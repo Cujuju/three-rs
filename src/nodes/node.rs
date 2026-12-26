@@ -763,16 +763,6 @@ pub enum BufferSource {
     ClippingIntersection,
     /// The same for the context's `unionPlanes`.
     ClippingUnion,
-    /// `buffer( previousBoneMatrices, 'mat4', bones )` — `Skinning.js`'
-    /// `getPreviousSkinnedPosition()`: the skeleton's bone matrices as they
-    /// were before this frame's `skeleton.update()`, for the
-    /// `positionPrevious` of a draw into a `velocity` MRT.
-    PreviousBoneMatrices,
-    /// `referenceBuffer( 'skeleton.boneMatrices', 'mat4', bones )` — the
-    /// skeleton's bone matrices as one `array< mat4x4<f32>, N >`. Three falls
-    /// back to a bone *texture* when `bones * 64` passes the uniform buffer
-    /// limit; the ladder's skeletons fit (Michelle is 65 bones, 4160 bytes).
-    BoneMatrices,
     /// A per-instance attribute the caller fills itself — three.js'
     /// `new InstancedBufferAttribute( array, itemSize )` on the geometry, e.g.
     /// `BatchedText`'s `aGlyphUV` / `aGlyphBounds` / `aColor` / `aOpacity`.
@@ -820,13 +810,6 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
-    /// `buffer( skeleton.boneMatrices, 'mat4', bones )` — `computeSkinning()`'s
-    /// bone matrices: a plain uniform `BufferNode` over the skeleton's own
-    /// array rather than `SkinningNode`'s `referenceBuffer`, so it is resolved
-    /// from the skeleton it names and not from a render object. The
-    /// skeleton's `OnObjectUpdate` (`skeleton.update()`, once per frame) runs
-    /// when the buffer is written.
-    SkeletonBoneMatrices(SkeletonRef),
     /// `uniformArray( values )` over an array the application keeps changing
     /// — a JavaScript array the shader's owner writes into. The reader returns
     /// the elements already padded to four floats each; the buffer is rewritten
@@ -866,10 +849,25 @@ impl BufferSource {
     }
 }
 
-/// The skeleton behind [`BufferSource::SkeletonBoneMatrices`], compared by
-/// identity: one skeleton is one buffer however many kernels read it.
+/// The skeleton behind [`TextureSource::SkeletonBones`], compared by identity.
 #[derive(Clone)]
 pub struct SkeletonRef(pub(crate) Rc<RefCell<crate::objects::Skeleton>>);
+
+impl SkeletonRef {
+    pub(crate) fn new(skeleton: Rc<RefCell<crate::objects::Skeleton>>) -> Self {
+        Self(skeleton)
+    }
+
+    fn address(&self) -> usize {
+        Rc::as_ptr(&self.0) as *const u8 as usize
+    }
+}
+
+impl std::fmt::Debug for SkeletonRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SkeletonRef").field(&self.address()).finish()
+    }
+}
 
 impl PartialEq for SkeletonRef {
     fn eq(&self, other: &Self) -> bool {
@@ -1037,6 +1035,15 @@ pub enum TextureSource {
     Storage(Texture, StorageAccess),
     /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`.
     Storage3D(Data3DTexture, StorageAccess),
+    /// `texture( skeleton.boneTexture )`, whose `value` `Skinning.js`' object
+    /// update sets to the drawn object's skeleton's: the renderer resolves it
+    /// for each draw, so skeletons share a program.
+    Bones,
+    /// The same for `skeleton.previousBoneTexture`.
+    PreviousBones,
+    /// `computeSkinning()`'s `texture( skeleton.boneTexture )`: a kernel draws
+    /// no object, so this names its skeleton.
+    SkeletonBones(SkeletonRef),
 }
 
 impl TextureSource {
@@ -1050,6 +1057,13 @@ impl TextureSource {
             TextureSource::Data(t) => t.id(),
             TextureSource::CubeDepth(t) => t.id(),
             TextureSource::Texture3D(t) | TextureSource::Storage3D(t, _) => t.id(),
+            // A `TextureId` counts up from the bottom and an address is
+            // never this high, so neither is ever another texture's.
+            TextureSource::Bones => usize::MAX,
+            TextureSource::PreviousBones => usize::MAX - 1,
+            TextureSource::SkeletonBones(skeleton) => {
+                skeleton.0.borrow_mut().ensure_bone_texture().id()
+            }
         }
     }
 
@@ -1128,6 +1142,11 @@ impl TextureSource {
             TextureSource::CubeDepth(cube) => cube.owner(),
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
+            TextureSource::Bones
+            | TextureSource::PreviousBones
+            | TextureSource::SkeletonBones(_) => {
+                unreachable!("three-rs: resolved to the skeleton's texture before it is viewed")
+            }
         }
     }
 }
@@ -2298,16 +2317,11 @@ impl std::hash::Hash for BufferSource {
             }
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
-            BufferSource::SkeletonBoneMatrices(skeleton) => {
-                (Rc::as_ptr(&skeleton.0) as *const u8 as usize).hash(state)
-            }
             BufferSource::Live(value) => value.hash(state),
             BufferSource::InstanceMatrix
             | BufferSource::InstanceColor
             | BufferSource::MorphInfluences
             | BufferSource::PreviousMorphInfluences
-            | BufferSource::BoneMatrices
-            | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
             | BufferSource::ClippingIntersection
@@ -2362,6 +2376,8 @@ impl std::hash::Hash for TextureSource {
                 texture.id().hash(state);
                 access.hash(state);
             }
+            TextureSource::Bones | TextureSource::PreviousBones => {}
+            TextureSource::SkeletonBones(skeleton) => skeleton.address().hash(state),
         }
     }
 }
@@ -2382,8 +2398,6 @@ impl std::fmt::Debug for BufferSource {
                 .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
             BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
-            BufferSource::BoneMatrices => f.write_str("BoneMatrices"),
-            BufferSource::PreviousBoneMatrices => f.write_str("PreviousBoneMatrices"),
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),
             BufferSource::CameraProjectionMatrices => f.write_str("CameraProjectionMatrices"),
             BufferSource::ClippingIntersection => f.write_str("ClippingIntersection"),
@@ -2400,10 +2414,6 @@ impl std::fmt::Debug for BufferSource {
                 .debug_struct("StorageData")
                 .field("init", &format_args!("{} words", init.len()))
                 .field("read_only", read_only)
-                .finish(),
-            BufferSource::SkeletonBoneMatrices(skeleton) => f
-                .debug_tuple("SkeletonBoneMatrices")
-                .field(&format_args!("{} bones", skeleton.0.borrow().bones.len()))
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
         }

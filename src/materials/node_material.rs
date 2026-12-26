@@ -673,7 +673,11 @@ fn setup_inner(
     // `if ( object.isSkinnedMesh === true ) skinning( object ).append()` —
     // second, so the bind matrix sees the morphed position.
     if let Some(entry) = &ctx.skin {
-        pre_vertex.extend(crate::nodes::skinning::skinning(entry));
+        pre_vertex.extend(crate::nodes::skinning::skinning(
+            entry,
+            !ctx.geometry_missing_normal,
+            ctx.has_tangent_attribute,
+        ));
     }
 
     //

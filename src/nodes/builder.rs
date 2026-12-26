@@ -1558,6 +1558,9 @@ impl NodeBuilder {
                     TextureKind::FloatData2D
                 },
             ),
+            TextureSource::Bones
+            | TextureSource::PreviousBones
+            | TextureSource::SkeletonBones(_) => (source.id(), TextureKind::FloatData2D),
             TextureSource::CubeDepth(t) => (t.id(), TextureKind::DepthCube),
             TextureSource::Texture3D(t) => {
                 // The unfilterable 3D path (`textureLoad` against
@@ -4259,8 +4262,8 @@ impl NodeBuilder {
                         | UniformSource::PreviousCameraViewMatrix
                 )
             }),
-            BindingDesc::Buffer { source, .. } => {
-                matches!(source, BufferSource::PreviousBoneMatrices)
+            BindingDesc::Texture { source, .. } => {
+                matches!(source, TextureSource::PreviousBones)
             }
             _ => false,
         });

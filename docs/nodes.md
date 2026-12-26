@@ -614,11 +614,11 @@ differences, each verified to be pixel-neutral.
   (three times in `m03_vertex_Ch03_Body`), because `OperatorNode` is a
   `TempNode` whose usage count is taken per *generated* argument. This port
   promotes it to one var and indexes that. Same matrix.
-* **No bone texture.** `getBoneMatricesNode()` picks a `DataTexture` over the
-  uniform array when the skeleton exceeds the device's uniform-buffer limit.
-  Only the uniform branch is ported (`src/nodes/skinning.rs`); Michelle is 65
-  bones = 4160 bytes, and a skeleton large enough to need the texture would
-  fail loudly on the binding, not silently in the pixels.
+* **The bones are a texture.** As of r188 `Skinning.js` always reads
+  `skeleton.boneTexture`, four `rgba32float` texels per bone fetched with
+  `textureLoad`, whatever the bone count. The bone count is therefore in
+  neither the shader nor the program key: `TextureSource::Bones` names the
+  slot, and the renderer fills it with the drawn object's texture.
 * **`TBNViewMatrix` is keyed by sub-build *and side*.** Three caches the frame
   on the builder; this port caches it in a map keyed by the sub-build layer and
   `material.side`, because `negateOnBackSide` makes a `DoubleSide` material's
@@ -4752,9 +4752,9 @@ result is `bindMatrixInverse * Σ w·B·(bindMatrix * p)`, as a `vec3`.
   buffer is written. It is hashed and compared by identity.
 * **Bone matrices without a draw.** The mesh is hidden
   (`child.visible = false`), so it never reaches the render list, and
-  nothing else would call `skeleton.update()`. `BufferSource::SkeletonBoneMatrices`
-  carries the skeleton. `Renderer::skeleton_bone_buffer()` updates it once per
-  frame and writes the uniform array, as `SkinningNode.update()` does.
+  nothing else would call `skeleton.update()`. `TextureSource::SkeletonBones`
+  carries the skeleton, and resolving it updates the skeleton once per frame
+  and gives its bone texture, as `computeSkinning()`'s object update does.
 
 ### 44.3 `.toAttribute()` and `Sprite.count`
 
@@ -5871,9 +5871,9 @@ scene has lights. That path now starts with three's
 The previous clip position goes through `positionPrevious`, a varying that
 starts as `positionGeometry`. When `builder.needsPreviousData()` is true,
 meaning the renderer's MRT has `velocity`, `SkinningNode` reassigns it,
-before the current skinning. It skins with `previousBoneMatrices`, a second
-storage buffer that `SkinningNode.update()` fills from last frame's
-`skeleton.boneMatrices` before it updates the skeleton, and with last frame's
+before the current skinning. It skins with `skeleton.previousBoneTexture`,
+which the object update fills from last frame's `skeleton.boneMatrices`
+before it updates the skeleton, and with last frame's
 `bindMatrixInverse`, which for an attached mesh follows its world matrix.
 `morphReference()` runs before that and morphs `positionPrevious` with last
 frame's base and influences.
@@ -5891,7 +5891,6 @@ maps, each keyed by id:
 
 - camera → `{ frameId, previous and current view and projection }` and a map
   of object → previous and current `matrixWorld`;
-- skeleton → last bone matrices;
 - mesh → previous and current `bindMatrixInverse`;
 - mesh → previous and current morph influences.
 
@@ -5907,13 +5906,12 @@ bind-matrix and morph histories roll by the same rule (`History::roll`).
 
 **Skinning.** `SkinEntry` has a `previous` flag, part of the program key. The
 main pass sets it when the renderer's MRT has `velocity`. With the flag set,
-`skinning()` declares a `BufferSource::PreviousBoneMatrices` buffer and skins
-`positionPrevious` with it. That code comes first, so the buffer takes the
-lower binding, as in three's dump. `update_skeleton` calls
-`VelocityState::rotate_bones` just before `skeleton.update()`, inside the
-`FRAME` claim. It stores the bones the skeleton is about to overwrite.
-`previous_bones` returns them, and seeds itself from the updated bones on
-first sight. The mesh's `bindMatrixInverse` has a history of its own, read
+`skinning()` declares a `TextureSource::PreviousBones` texture and skins
+`positionPrevious` with it. That code comes first, so the texture takes the
+lower binding, as in three's dump. The texture is the skeleton's own
+`previous_bone_texture`: `update_skeleton` copies the bones the skeleton is
+about to overwrite into it, inside the `FRAME` claim, and a draw that asks
+for it first seeds it from the updated bones. The mesh's `bindMatrixInverse` has a history of its own, read
 through `UniformSource::PreviousBindMatrixInverse`.
 
 **Morphing.** `MorphEntry` has the same `previous` flag, set the same way.

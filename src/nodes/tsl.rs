@@ -6519,6 +6519,12 @@ pub fn texture_load_texel(map: &DataTexture, coord: NodeRef, ty: Type) -> NodeRe
     )
 }
 
+/// `boneTexture.load( ivec2( x, y ) )` — [`texture_load_texel`] of a float
+/// texture the renderer resolves.
+pub(crate) fn texture_load_float_texel(source: &TextureSource, coord: NodeRef) -> NodeRef {
+    texture_node(source.clone(), coord, SampleMode::LoadTexel, Type::Vec4)
+}
+
 /// `textureNode.load( coord )` on a colour texture — `textureLoad( t,
 /// vec2<i32>( coord ), u32( 0u ) )`, the unfiltered, unclamped texel fetch.
 /// `TRAANode` reads the velocity attachment this way.

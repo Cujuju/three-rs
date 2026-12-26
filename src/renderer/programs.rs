@@ -645,13 +645,6 @@ pub struct UniformContext<'a> {
     /// `Sprite.center`, for `SpriteNodeMaterial`'s
     /// `reference( 'center', 'vec2', object )`.
     pub object_center: Vector2,
-    /// `skeleton.boneMatrices` — the flat `mat4` array the bone buffer holds,
-    /// already updated for this frame.
-    pub bone_matrices: &'a [f32],
-    /// `previousBoneMatrices` — the same skeleton's bones before this frame's
-    /// update, for a draw whose `positionPrevious` is skinned. Empty
-    /// otherwise.
-    pub previous_bone_matrices: &'a [f32],
     /// `VelocityNode`'s four matrices for this draw, from
     /// [`VelocityState::update`](crate::nodes::velocity::VelocityState).
     /// Identity — and never read — for a program that binds none of them.
@@ -752,8 +745,6 @@ impl Default for UniformContext<'_> {
             bind_matrix_inverse: Matrix4::identity(),
             previous_bind_matrix_inverse: Matrix4::identity(),
             object_center: Vector2::new(0.5, 0.5),
-            bone_matrices: &[],
-            previous_bone_matrices: &[],
             velocity: Default::default(),
             camera_id: 0,
             object: None,
