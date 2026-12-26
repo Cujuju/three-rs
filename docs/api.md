@@ -280,6 +280,28 @@ textures.
   keeps the three.js correspondence. `set_data` panics on the wrong byte count
   and on a texture the renderer does not own.
 
+- **No `CanvasTexture` / `VideoTexture` / `VideoFrameTexture` wrapper types;
+  `wasm32`-only `Texture::from_external_image( source )` /
+  `set_external_image( source )`** (#13). On every target, `Texture::new` +
+  `Texture::set_data` already matches `CanvasTexture`'s defaults (`flip_y =
+  true`, `generate_mipmaps = true`, `LinearMipmapLinear`, `Linear`,
+  `ClampToEdge`, `NoColorSpace`, `premultiply_alpha = false`) and uploads on
+  first use, so a renaming wrapper buys nothing. On `wasm32`,
+  `Texture::from_external_image` takes `wgpu::ExternalImageSource` directly
+  (canvas, offscreen canvas, video, bitmap, image, `ImageData`, `VideoFrame`)
+  and uploads via `GPUQueue.copyExternalImageToTexture` (called through JS
+  reflection so JS exceptions are caught and logged once per texture version
+  instead of panicking inside wgpu), giving video variants `VideoTexture`'s
+  defaults (`generate_mipmaps = false`, `MinFilter::Linear`). Resizing a canvas
+  and calling `set_needs_update()` reallocates the GPU texture (where three.js
+  requires disposing and recreating the texture); an unready or unusable source
+  (unloaded/seeking video, incomplete image, closed `VideoFrame`, zero-sized,
+  no-context, cross-origin tainted or offscreen-transferred canvas) keeps the
+  previous uploaded frame if one exists, or binds a 1×1 transparent-black
+  placeholder on first use. Browser-source clones mint a fresh `content_id` and
+  never share GPU uploads (matching three.js' `WebGPURenderer`), so cloning
+  after redrawing a canvas picks up the new pixels immediately.
+
 - **`InstancedBufferAttribute::array()` / `array_mut()` / `set_needs_update()`
   / `version()` / `add_update_range()` / `clear_update_ranges()` /
   `update_ranges()`** — `attribute.needsUpdate = true` and `updateRanges`, for

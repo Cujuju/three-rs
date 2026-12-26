@@ -105,6 +105,16 @@ examples pass Three's own screenshots at Three's own threshold, with no skip
 list: the worst is `webgpu_mrt` at 0.08% different pixels against a 0.1%
 limit, then `webgpu_deferred` at 0.06%; 29 of the 40 round to 0.00%.
 
+A separate probe verifies `Texture::from_external_image` (all seven
+`wgpu::ExternalImageSource` variants, `flip_y`, sRGB, `premultiply_alpha`,
+mipmaps, resize, unusable canvases and video playback/seeking) without adding
+test exports to `web/dist/`:
+
+    cargo build --target wasm32-unknown-unknown -p three-rs-web --example external_image_probe
+    wasm-bindgen --target web --out-dir target/web-probe --out-name external_image_probe \
+      target/wasm32-unknown-unknown/debug/examples/external_image_probe.wasm
+    node tools/web_canvas_texture.mjs
+
 ## Where the assets come from
 
 Nothing of three.js' is committed here, the same promise `examples/gallery.rs`

@@ -150,17 +150,80 @@ pub struct TextureInner {
     /// for every 2-D texture, which is what marks this one as an array: it
     /// is bound as `texture_2d_array<f32>` and sampled with a layer index.
     pub depth: u32,
-    /// `Texture.premultiplyAlpha`. Only `KTX2Loader` sets it, from the DFD's
-    /// `KHR_DF_FLAG_ALPHA_PREMULTIPLIED`; it is recorded, not acted on — three's
-    /// WebGPU backend ignores it for compressed uploads as well.
+    /// `Texture.premultiplyAlpha`. Passed to `copy_external_image_to_texture`
+    /// for browser image sources on `wasm32`; for CPU and compressed uploads it
+    /// is recorded (e.g. from KTX2's `KHR_DF_FLAG_ALPHA_PREMULTIPLIED`) and not
+    /// acted on, as three.js' WebGPU backend ignores it there as well.
     pub premultiply_alpha: bool,
     /// `texture.isStorageTexture` — a [`Texture::storage`]: created with
     /// `STORAGE_BINDING` and written by a compute kernel's `textureStore()`.
     /// It starts empty unless [`Texture::set_data`] gave it bytes.
     pub is_storage: bool,
+    /// Browser image/canvas/video source for `Queue::copy_external_image_to_texture`.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) external_image: Option<wgpu::ExternalImageSource>,
 }
 
-/// Cloning is a handle copy, as in JS.
+/// 2D texture handle (cloning is a handle copy, as in JS).
+///
+/// # Drawn and live content (`CanvasTexture`)
+///
+/// There is no separate `CanvasTexture` wrapper type: [`Texture::new`] carries
+/// the exact defaults of three.js' `new CanvasTexture( canvas )` (`flip_y =
+/// true`, `generate_mipmaps = true`, [`MinFilter::LinearMipmapLinear`],
+/// [`TextureFilter::Linear`], [`Wrapping::ClampToEdge`],
+/// [`ColorSpace::NoColorSpace`], `premultiply_alpha = false`), and the renderer
+/// uploads it on first use without an extra `needsUpdate`.
+///
+/// - **Label drawn once (CPU RGBA8):** paint into a `Vec<u8>` (top row first,
+///   4 bytes per pixel), pass it to [`Texture::new`], and set
+///   [`ColorSpace::Srgb`] for colour art or text:
+///
+///   ```
+///   use three_rs::{ColorSpace, Texture};
+///
+///   let (w, h) = (64, 32);
+///   let mut rgba = vec![0u8; (w * h * 4) as usize];
+///   for px in rgba.chunks_exact_mut(4) {
+///       px.copy_from_slice(&[240, 220, 40, 255]);
+///   }
+///   let label = Texture::new(w, h, Some(rgba));
+///   label.set_color_space(ColorSpace::Srgb);
+///   # assert_eq!(label.size(), (64, 32));
+///   ```
+///
+/// - **Screen redrawn every frame (CPU RGBA8):** hand each frame's buffer to
+///   [`Texture::set_data`]. At the same size and format, the renderer rewrites
+///   the existing `wgpu::Texture` in place and regenerates its mip chain
+///   without reallocating or rebuilding views and bind groups. Call
+///   [`Texture::set_size`] before `set_data` when dimensions change:
+///
+///   ```
+///   use three_rs::{ColorSpace, Texture};
+///
+///   let (w, h) = (64, 64);
+///   let screen = Texture::new(w, h, Some(vec![0u8; (w * h * 4) as usize]));
+///   screen.set_color_space(ColorSpace::Srgb);
+///
+///   // Inside the per-frame loop:
+///   let mut frame = vec![0u8; (w * h * 4) as usize];
+///   frame[0..4].copy_from_slice(&[255, 0, 0, 255]);
+///   screen.set_data(frame);
+///   # assert_eq!(screen.version(), 1);
+///   ```
+///
+/// - **Browser `<canvas>`, `<video>`, `ImageBitmap`, `VideoFrame` (`wasm32`):**
+///   construct with `Texture::from_external_image(wgpu::ExternalImageSource::...)`
+///   and call [`Texture::set_needs_update`] after redrawing (or
+///   `Texture::set_external_image` to swap in a new `VideoFrame` /
+///   `ImageBitmap`). The renderer copies directly through WebGPU's
+///   `GPUQueue.copyExternalImageToTexture`.
+///
+/// - **Pixels already on the GPU:** wrap a caller-owned `wgpu::Texture` with
+///   [`Texture::external`] for zero-copy sampling (e.g. a dmabuf or video
+///   decoder output), or use
+///   [`Renderer::copy_texture_to_texture`](crate::Renderer::copy_texture_to_texture)
+///   for GPU-to-GPU sub-region copies between renderer-owned textures.
 #[derive(Clone)]
 pub struct Texture(Rc<RefCell<TextureInner>>, TextureId);
 
@@ -213,9 +276,92 @@ impl Texture {
                 depth: 0,
                 premultiply_alpha: false,
                 is_storage: false,
+                #[cfg(target_arch = "wasm32")]
+                external_image: None,
             })),
             TextureId::next(),
         )
+    }
+
+    /// `new CanvasTexture( canvas )`, `new VideoTexture( video )` and
+    /// `new VideoFrameTexture()` — a browser image source uploaded through
+    /// WebGPU's `GPUQueue.copyExternalImageToTexture` (`wasm32` only).
+    ///
+    /// Covers every variant of [`wgpu::ExternalImageSource`]:
+    /// `HTMLCanvasElement`, `OffscreenCanvas`, `HTMLVideoElement`,
+    /// `ImageBitmap`, `HTMLImageElement`, `ImageData` and `VideoFrame`.
+    ///
+    /// Canvas, bitmap, image and `ImageData` sources keep `Texture` /
+    /// `CanvasTexture` defaults (`flip_y = true`, `generate_mipmaps = true`,
+    /// [`MinFilter::LinearMipmapLinear`], [`TextureFilter::Linear`],
+    /// [`Wrapping::ClampToEdge`], [`ColorSpace::NoColorSpace`],
+    /// `premultiply_alpha = false`). `HTMLVideoElement` and `VideoFrame`
+    /// sources follow `VideoTexture` (`generate_mipmaps = false`,
+    /// [`MinFilter::Linear`]); call [`set_generate_mipmaps`](Self::set_generate_mipmaps)
+    /// and [`set_min_filter`](Self::set_min_filter) to opt into mipmaps. Set
+    /// [`set_color_space(ColorSpace::Srgb)`](Self::set_color_space) for sRGB
+    /// colour content (including video, as three.js' `WebGPURenderer` expects).
+    ///
+    /// As in three.js, subsequent draws into the source are not polled: call
+    /// [`set_needs_update`](Self::set_needs_update) after redrawing a canvas
+    /// or when a new video frame is ready, or
+    /// [`set_external_image`](Self::set_external_image) to swap in a new
+    /// `VideoFrame` or `ImageBitmap`. Resizing a canvas and calling
+    /// `set_needs_update` reallocates the GPU texture to the new dimensions.
+    /// An unready or unusable source (unloaded or seeking video, incomplete
+    /// image, closed `VideoFrame`, zero-sized, no-context, cross-origin tainted
+    /// or offscreen-transferred canvas) keeps the previous uploaded frame if
+    /// one exists, or binds a 1×1 transparent-black placeholder on first use;
+    /// failed copies warn once per texture `version` rather than panicking.
+    /// Once such a source becomes usable, call `set_needs_update` again to
+    /// upload it.
+    /// Clones of a browser-source texture do not share GPU uploads, matching
+    /// three.js' `WebGPURenderer`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_external_image(source: wgpu::ExternalImageSource) -> Self {
+        let is_video = matches!(
+            source,
+            wgpu::ExternalImageSource::HTMLVideoElement(_)
+                | wgpu::ExternalImageSource::VideoFrame(_)
+        );
+        let (width, height) = external_image_ready_size(&source).unwrap_or((1, 1));
+        let texture = Self::new(width, height, None);
+        {
+            let mut inner = texture.0.borrow_mut();
+            if is_video {
+                inner.generate_mipmaps = false;
+                inner.min_filter = MinFilter::Linear;
+            }
+            inner.external_image = Some(source);
+        }
+        texture
+    }
+
+    /// Replaces this texture's browser image source (e.g. a fresh WebCodecs
+    /// `VideoFrame` or `ImageBitmap`, the port's `VideoFrameTexture.setFrame`),
+    /// mints a fresh content id so siblings keep their upload, and bumps
+    /// `version` so the next render copies from the new source.
+    ///
+    /// Panics on a [`Texture::external`] or render-target texture that the
+    /// renderer does not own.
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_external_image(&self, source: wgpu::ExternalImageSource) {
+        assert!(
+            self.0.borrow().own_gpu,
+            "three-rs: set_external_image on a texture the renderer does not own \
+             (an external texture, or a render target's)"
+        );
+        let mut inner = self.0.borrow_mut();
+        // An unready source keeps the size of the frame that stays on screen.
+        if let Some((width, height)) = external_image_ready_size(&source) {
+            inner.width = width;
+            inner.height = height;
+        }
+        inner.data = None;
+        inner.mipmaps.clear();
+        inner.external_image = Some(source);
+        inner.bump_content_id();
+        inner.version += 1;
     }
 
     /// The texture behind a render target's colour attachment: no image data,
@@ -519,10 +665,18 @@ impl Texture {
     /// and `channel` stay per clone. Changes to image data or upload settings
     /// take effect on first use or when `version` moves (`set_data`,
     /// `set_needs_update`), splitting from siblings if needed; storage,
-    /// render-target, external and `copy_texture_to_texture` destination
-    /// textures do not share uploads.
+    /// render-target, external, browser external-image (`wasm32`) and
+    /// `copy_texture_to_texture` destination textures do not share uploads.
     pub fn clone_texture(&self) -> Self {
         let inner = self.0.borrow();
+        #[cfg(target_arch = "wasm32")]
+        let content_id = if inner.external_image.is_some() {
+            next_content_id()
+        } else {
+            inner.content_id
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let content_id = inner.content_id;
         Self(
             Rc::new(RefCell::new(TextureInner {
                 width: inner.width,
@@ -548,10 +702,12 @@ impl Texture {
                 gpu: None,
                 format: inner.format,
                 version: inner.version,
-                content_id: inner.content_id,
+                content_id,
                 depth: inner.depth,
                 premultiply_alpha: inner.premultiply_alpha,
                 is_storage: inner.is_storage,
+                #[cfg(target_arch = "wasm32")]
+                external_image: inner.external_image.clone(),
             })),
             TextureId::next(),
         )
@@ -626,6 +782,10 @@ impl Texture {
             );
         }
         inner.bump_content_id();
+        #[cfg(target_arch = "wasm32")]
+        if !mipmaps.is_empty() {
+            inner.external_image = None;
+        }
         inner.mipmaps = mipmaps;
     }
 
@@ -800,6 +960,10 @@ impl Texture {
         );
         let mut inner = self.0.borrow_mut();
         inner.data = Some(data);
+        #[cfg(target_arch = "wasm32")]
+        {
+            inner.external_image = None;
+        }
         inner.bump_content_id();
         inner.version += 1;
     }
@@ -809,6 +973,24 @@ impl Texture {
     /// upload settings.
     pub fn set_needs_update(&self) {
         self.0.borrow_mut().version += 1;
+    }
+
+    /// For browser external images (`wasm32`), checks readiness and returns
+    /// `Some(Some((w, h)))` when ready or `Some(None)` when unready. Always
+    /// `None` for CPU textures and off `wasm32`.
+    pub(crate) fn external_image_state(&self) -> Option<Option<(u32, u32)>> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.0
+                .borrow()
+                .external_image
+                .as_ref()
+                .map(external_image_ready_size)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
     }
 
     /// `Texture.version` — how many times this texture has been marked changed.
@@ -905,8 +1087,8 @@ impl TextureInner {
 /// binding description that reaches here. The length stands in for the pixels.
 impl std::fmt::Debug for TextureInner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TextureInner")
-            .field("width", &self.width)
+        let mut ds = f.debug_struct("TextureInner");
+        ds.field("width", &self.width)
             .field("height", &self.height)
             .field("data", &self.data.as_ref().map(|data| DataLen(data.len())))
             .field("color_space", &self.color_space)
@@ -928,9 +1110,46 @@ impl std::fmt::Debug for TextureInner {
             .field("format", &self.format)
             .field("depth", &self.depth)
             .field("premultiply_alpha", &self.premultiply_alpha)
-            .field("is_storage", &self.is_storage)
-            .finish()
+            .field("is_storage", &self.is_storage);
+        #[cfg(target_arch = "wasm32")]
+        ds.field("external_image", &self.external_image.is_some());
+        ds.finish()
     }
+}
+
+/// Pixel dimensions of a browser [`wgpu::ExternalImageSource`] when its
+/// media/image/frame metadata reports a non-empty frame, or `None` for an
+/// unloaded/seeking video, incomplete image, closed `VideoFrame`, or
+/// zero-sized source. Other copy failures (no-context, cross-origin tainted,
+/// or offscreen-transferred canvases) are caught when calling
+/// `GPUQueue.copyExternalImageToTexture`.
+#[cfg(target_arch = "wasm32")]
+fn external_image_ready_size(source: &wgpu::ExternalImageSource) -> Option<(u32, u32)> {
+    let (width, height) = match source {
+        wgpu::ExternalImageSource::HTMLVideoElement(video) => {
+            if video.ready_state() < web_sys::HtmlMediaElement::HAVE_CURRENT_DATA {
+                return None;
+            }
+            (video.video_width(), video.video_height())
+        }
+        wgpu::ExternalImageSource::HTMLImageElement(image) => {
+            if !image.complete() {
+                return None;
+            }
+            (image.natural_width(), image.natural_height())
+        }
+        wgpu::ExternalImageSource::VideoFrame(frame) => {
+            if frame.coded_width() == 0 || frame.coded_height() == 0 {
+                return None;
+            }
+            (frame.display_width(), frame.display_height())
+        }
+        wgpu::ExternalImageSource::HTMLCanvasElement(canvas) => (canvas.width(), canvas.height()),
+        wgpu::ExternalImageSource::OffscreenCanvas(canvas) => (canvas.width(), canvas.height()),
+        wgpu::ExternalImageSource::ImageBitmap(bitmap) => (bitmap.width(), bitmap.height()),
+        wgpu::ExternalImageSource::ImageData(data) => (data.width(), data.height()),
+    };
+    (width > 0 && height > 0).then_some((width, height))
 }
 
 /// `data: 1048576 bytes` in place of a million numbers.
@@ -970,6 +1189,23 @@ mod tests {
     #[test]
     fn a_new_texture_is_at_version_zero() {
         assert_eq!(rgba(2, 2).version(), 0);
+    }
+
+    /// `Texture::new` matches three.js' `new CanvasTexture( canvas )` defaults.
+    #[test]
+    fn new_texture_matches_canvas_texture_defaults() {
+        let texture = rgba(4, 4);
+        let inner = texture.borrow();
+        assert!(inner.flip_y);
+        assert!(inner.generate_mipmaps);
+        assert_eq!(inner.color_space, ColorSpace::NoColorSpace);
+        assert_eq!(inner.mag_filter, TextureFilter::Linear);
+        assert_eq!(inner.min_filter, MinFilter::LinearMipmapLinear);
+        assert_eq!(inner.wrap_s, Wrapping::ClampToEdge);
+        assert_eq!(inner.wrap_t, Wrapping::ClampToEdge);
+        assert_eq!(inner.anisotropy, 1);
+        assert!(!inner.premultiply_alpha);
+        assert_eq!(inner.format, wgpu::TextureFormat::Rgba8Unorm);
     }
 
     #[test]
