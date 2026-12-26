@@ -1565,7 +1565,10 @@ function every material in the crate goes through. The port's shape:
 
 * [`OutputContext`](crate::materials::OutputContext) is a field of
   `SetupContext`, so it is part of the program cache key by construction
-  rather than by remembering to hash it.
+  rather than by remembering to hash it. It carries two nodes, because three's
+  closure sets `renderOutputNode.premultipliedAlpha =
+  builder.material.premultipliedAlpha`: a material with straight alpha skips
+  the unpremultiply and the premultiply around the transform.
 * `MaterialFlow::output_assign` carries the hook's *own*
   `output.assign( materialOutputNode )`, which is why a direct-pipeline
   fragment shader assigns the `Output` property twice in a row. That is
@@ -1587,9 +1590,8 @@ function every material in the crate goes through. The port's shape:
   `faceDirection`, plus uniform renumbering. The tail from the doubled
   `Output =` through `sRGBTransferOETF` is statement for statement three's.
 * **The background quad** matches `m00` / `m01` statement for statement; what
-  differs is uniform order inside the two structs, the `// codes` order with
-  `fn0` / `fn1` swapped, and the order of two `var<private>` declarations —
-  all §8 entries already.
+  differs is uniform order inside the two structs and the order of two
+  `var<private>` declarations — both §8 entries already.
 
 ## 16. `webgpu_postprocessing_bloom` — the glTF scene under the bloom
 
