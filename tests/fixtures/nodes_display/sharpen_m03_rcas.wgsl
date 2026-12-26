@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -38,42 +38,47 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 	let nodeConst0 = vec2<i32>( i32( floor( ( nodeVarying0.x * f32( textureDimensions( nodeUniform0, 0 ).x ) ) ) ), i32( floor( ( nodeVarying0.y * f32( textureDimensions( nodeUniform0, 0 ).y ) ) ) ) );
 	const nodeConst1 = exp2( ( - 0.2 ) );
 	nodeVar0 = textureLoad( nodeUniform0, ( nodeConst0 + vec2<i32>( 0, -1 ) ), u32( 0u ) );
+	let nodeConst2 = nodeVar0;
 	nodeVar1 = textureLoad( nodeUniform0, ( nodeConst0 + vec2<i32>( -1, 0 ) ), u32( 0u ) );
+	let nodeConst3 = nodeVar1;
 	nodeVar2 = textureLoad( nodeUniform0, ( nodeConst0 + vec2<i32>( 1, 0 ) ), u32( 0u ) );
+	let nodeConst4 = nodeVar2;
 	nodeVar3 = textureLoad( nodeUniform0, ( nodeConst0 + vec2<i32>( 0, 1 ) ), u32( 0u ) );
-	let nodeConst2 = min( min( nodeVar0.xyz, nodeVar1.xyz ), min( nodeVar2.xyz, nodeVar3.xyz ) );
-	let nodeConst3 = max( max( nodeVar0.xyz, nodeVar1.xyz ), max( nodeVar2.xyz, nodeVar3.xyz ) );
-	const nodeConst4 = 0.1875;
+	let nodeConst5 = nodeVar3;
+	let nodeConst6 = min( min( nodeConst2.xyz, nodeConst3.xyz ), min( nodeConst4.xyz, nodeConst5.xyz ) );
+	let nodeConst7 = max( max( nodeConst2.xyz, nodeConst3.xyz ), max( nodeConst4.xyz, nodeConst5.xyz ) );
+	const nodeConst8 = 0.1875;
 	nodeVar4 = textureLoad( nodeUniform0, nodeConst0, u32( 0u ) );
-	let nodeConst5 = ( min( nodeConst2, nodeVar4.xyz ) / ( nodeConst3 * vec3<f32>( 4.0 ) ) );
-	let nodeConst6 = ( ( vec3<f32>( 1.0, 1.0, 1.0 ) - max( nodeConst3, nodeVar4.xyz ) ) / ( ( nodeConst2 * vec3<f32>( 4.0 ) ) - vec3<f32>( 4.0 ) ) );
-	let nodeConst7 = max( ( - nodeConst5 ), nodeConst6 );
-	let nodeConst8 = ( max( ( - nodeConst4 ), min( max( nodeConst7.x, max( nodeConst7.y, nodeConst7.z ) ), 0.0 ) ) * nodeConst1 );
-	let nodeConst9 = ( nodeVar0.y + ( ( nodeVar0.z + nodeVar0.x ) * 0.5 ) );
-	let nodeConst10 = ( nodeVar1.y + ( ( nodeVar1.z + nodeVar1.x ) * 0.5 ) );
-	let nodeConst11 = ( nodeVar2.y + ( ( nodeVar2.z + nodeVar2.x ) * 0.5 ) );
-	let nodeConst12 = ( nodeVar3.y + ( ( nodeVar3.z + nodeVar3.x ) * 0.5 ) );
-	let nodeConst13 = ( nodeVar4.y + ( ( nodeVar4.z + nodeVar4.x ) * 0.5 ) );
-	let nodeConst14 = ( ( ( ( ( nodeConst9 + nodeConst10 ) + nodeConst11 ) + nodeConst12 ) * 0.25 ) - nodeConst13 );
-	let nodeConst15 = ( max( max( nodeConst9, nodeConst10 ), max( nodeConst13, max( nodeConst11, nodeConst12 ) ) ) - min( min( nodeConst9, nodeConst10 ), min( nodeConst13, min( nodeConst11, nodeConst12 ) ) ) );
-	let nodeConst16 = ( 1.0 - ( clamp( ( abs( nodeConst14 ) / max( nodeConst15, 0.0000152587890625 ) ), 0.0, 1.0 ) * 0.5 ) );
+	let nodeConst9 = nodeVar4;
+	let nodeConst10 = ( min( nodeConst6, nodeConst9.xyz ) / ( nodeConst7 * vec3<f32>( 4.0 ) ) );
+	let nodeConst11 = ( ( vec3<f32>( 1.0, 1.0, 1.0 ) - max( nodeConst7, nodeConst9.xyz ) ) / ( ( nodeConst6 * vec3<f32>( 4.0 ) ) - vec3<f32>( 4.0 ) ) );
+	let nodeConst12 = max( ( - nodeConst10 ), nodeConst11 );
+	let nodeConst13 = ( max( ( - nodeConst8 ), min( max( nodeConst12.x, max( nodeConst12.y, nodeConst12.z ) ), 0.0 ) ) * nodeConst1 );
+	let nodeConst14 = ( nodeConst2.y + ( ( nodeConst2.z + nodeConst2.x ) * 0.5 ) );
+	let nodeConst15 = ( nodeConst3.y + ( ( nodeConst3.z + nodeConst3.x ) * 0.5 ) );
+	let nodeConst16 = ( nodeConst4.y + ( ( nodeConst4.z + nodeConst4.x ) * 0.5 ) );
+	let nodeConst17 = ( nodeConst5.y + ( ( nodeConst5.z + nodeConst5.x ) * 0.5 ) );
+	let nodeConst18 = ( nodeConst9.y + ( ( nodeConst9.z + nodeConst9.x ) * 0.5 ) );
+	let nodeConst19 = ( ( ( ( ( nodeConst14 + nodeConst15 ) + nodeConst16 ) + nodeConst17 ) * 0.25 ) - nodeConst18 );
+	let nodeConst20 = ( max( max( nodeConst14, nodeConst15 ), max( nodeConst18, max( nodeConst16, nodeConst17 ) ) ) - min( min( nodeConst14, nodeConst15 ), min( nodeConst18, min( nodeConst16, nodeConst17 ) ) ) );
+	let nodeConst21 = ( 1.0 - ( clamp( ( abs( nodeConst19 ) / max( nodeConst20, 0.0000152587890625 ) ), 0.0, 1.0 ) * 0.5 ) );
 
 	if ( ( false == true ) ) {
 
-		nodeVar5 = ( nodeConst8 * nodeConst16 );
+		nodeVar5 = ( nodeConst13 * nodeConst21 );
 
 	} else {
 
-		nodeVar5 = nodeConst8;
+		nodeVar5 = nodeConst13;
 
 	}
 
-	let nodeConst17 = nodeVar5;
-	let nodeConst18 = ( ( ( ( ( ( nodeVar0.xyz + nodeVar1.xyz ) + nodeVar2.xyz ) + nodeVar3.xyz ) * vec3<f32>( nodeConst17 ) ) + nodeVar4.xyz ) / vec3<f32>( ( ( nodeConst17 * 4.0 ) + 1.0 ) ) );
+	let nodeConst22 = nodeVar5;
+	let nodeConst23 = ( ( ( ( ( ( nodeConst2.xyz + nodeConst3.xyz ) + nodeConst4.xyz ) + nodeConst5.xyz ) * vec3<f32>( nodeConst22 ) ) + nodeConst9.xyz ) / vec3<f32>( ( ( nodeConst22 * 4.0 ) + 1.0 ) ) );
 
 	// result
 
-	output.color = vec4<f32>( nodeConst18, nodeVar4.w );
+	output.color = vec4<f32>( nodeConst23, nodeConst9.w );
 
 	return output;
 

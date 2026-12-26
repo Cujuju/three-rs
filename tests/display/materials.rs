@@ -984,14 +984,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         fixture: "temporal_reproject_m09_resolve_specular.wgsl",
         material: resolve,
     });
-    // `tools/dump-pages/sharpen.html` `m03` and `m06`: `sharpen( scenePass,
+    // `tools/dump-pages/sharpen.html` `m03` and `m05`: `sharpen( scenePass,
     // 0.2 )`'s RCAS quad, then `sharpen( a, 0.5, true )`'s over the `RTT`
     // three's `convertToTexture()` makes of the first.
     for (label, fixture, sharpness, denoise) in [
         ("sharpen_rcas", "sharpen_m03_rcas.wgsl", 0.2, false),
         (
             "sharpen_rcas_denoise",
-            "sharpen_m06_rcas_denoise.wgsl",
+            "sharpen_m05_rcas_denoise.wgsl",
             0.5,
             true,
         ),
@@ -1354,7 +1354,7 @@ fn environment_quads(quads: &mut Vec<DisplayQuad>) {
     ));
 }
 
-/// `webgpu_upscaling_fsr1` `m36` and `m38`: `fsr1( scenePass )`'s EASU quad
+/// `webgpu_upscaling_fsr1` `m35` and `m36`: `fsr1( scenePass )`'s EASU quad
 /// over the half-resolution pass, then its RCAS quad over the EASU target,
 /// at the default sharpness 0.2 without `denoise`.
 fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
@@ -1362,12 +1362,12 @@ fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
     for (label, fixture, material) in [
         (
             "fsr1_easu",
-            "webgpu_upscaling_fsr1_m36_easu.wgsl",
+            "webgpu_upscaling_fsr1_m35_easu.wgsl",
             fsr1.easu_material(),
         ),
         (
             "fsr1_rcas",
-            "webgpu_upscaling_fsr1_m38_rcas.wgsl",
+            "webgpu_upscaling_fsr1_m36_rcas.wgsl",
             fsr1.rcas_material(),
         ),
     ] {

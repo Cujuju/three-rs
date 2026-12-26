@@ -9204,8 +9204,8 @@ EASU is three's `Fn` statement for statement:
 - The `select`s assign into `dir.x` and `dir`, as three's `.assign()` and
   `.mulAssign()` do.
 
-The page's dump gives the two fixtures. Module `m36` is
-`fsr1_easu_matches_three` and `m38` is `fsr1_rcas_matches_three`. Since
+The page's dump gives the two fixtures. Module `m35` is
+`fsr1_easu_matches_three` and `m36` is `fsr1_rcas_matches_three`. Since
 `denoise` does not change the graph, there is no denoise dump. Against the
 dump the WGSL differs only cosmetically:
 
