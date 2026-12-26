@@ -191,6 +191,17 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **glTF out-of-range node-tree indices return `Err` instead of panicking** (#49):
+  `GltfLoader` now validates `node.children`, `scene.nodes`, `node.mesh`,
+  `node.skin`, `skin.joints` and animation `target.node` indices against their
+  arrays and returns `Error::Gltf(GltfError::MissingIndex)` on out-of-range or
+  non-integer values.
+- **glTF shared scene nodes, `nodes[i].weights`, joints with meshes, and `U+FEFF`
+  node names** (#60): `GltfLoader` now clones nodes reused across scenes
+  (matching `loadScene`'s `SkeletonUtils.clone`), applies `nodes[i].weights`
+  over `meshes[i].weights`, keeps skin joints with meshes as `Bone` nodes with
+  the mesh attached as a child, and uses `animation::property_binding::sanitize_node_name`
+  so `U+FEFF` is replaced with `_`.
 - **Total-order float sorting on `NaN` inputs** (#45): `RenderList`,
   `Raycaster`, `Css2DRenderer`, `animation_utils::get_keyframe_order`,
   `ShapePath`, and `earcut` now share one total order (`-0.0 == +0.0`, `NaN`

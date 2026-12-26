@@ -736,25 +736,12 @@ fn assert_light_matches(node: &ObjectRef, expected: &Value, label: &str) {
     }
 }
 
-fn assert_snapshot_matches(gltf: &mut Gltf, expected: &Value, phase: &str) {
-    // 1. `gltf.cameras`
-    let exp_cameras = expected["cameras"].as_array().unwrap();
-    assert_eq!(
-        gltf.cameras.len(),
-        exp_cameras.len(),
-        "{phase}: gltf.cameras len"
-    );
-    for (i, exp) in exp_cameras.iter().enumerate() {
-        assert_camera_matches(&gltf.cameras[i], exp, &format!("{phase} gltf.cameras[{i}]"));
-    }
-
-    // 2. Full node traversal: every node's type, name, flags, child count,
-    // position, userData, and morph influences.
+fn assert_scene_snapshot_matches(gltf: &Gltf, root: &ObjectRef, expected: &Value, phase: &str) {
     let mut all_nodes = Vec::new();
     let mut scene_camera_nodes = Vec::new();
     let mut scene_light_nodes = Vec::new();
     let mut morph_nodes = Vec::new();
-    gltf.scene.traverse(&mut |node| {
+    root.traverse(&mut |node| {
         all_nodes.push(node.clone());
         let obj = node.borrow();
         if obj.is_camera {
@@ -804,6 +791,13 @@ fn assert_snapshot_matches(gltf: &mut Gltf, expected: &Value, phase: &str) {
             &exp["position"],
             &format!("{phase} nodes[{i}] ({}) position", obj.name),
         );
+        if let Some(matrix_world) = exp.get("matrix_world") {
+            assert_slice_close(
+                &obj.matrix_world.elements,
+                matrix_world,
+                &format!("{phase} nodes[{i}] ({}) matrix_world", obj.name),
+            );
+        }
         assert_eq!(
             Value::Object(obj.user_data.clone()),
             exp["user_data"],
@@ -854,16 +848,39 @@ fn assert_snapshot_matches(gltf: &mut Gltf, expected: &Value, phase: &str) {
         assert_light_matches(node, exp, &format!("{phase} scene_lights[{i}]"));
     }
 
-    // 3. Root and scene userData (including unknown extensions)
+    assert_eq!(
+        Value::Object(root.borrow().user_data.clone()),
+        expected["scene_user_data"],
+        "{phase} scene user_data"
+    );
+}
+
+fn assert_snapshot_matches(gltf: &mut Gltf, expected: &Value, phase: &str) {
+    // 1. `gltf.cameras`
+    let exp_cameras = expected["cameras"].as_array().unwrap();
+    assert_eq!(
+        gltf.cameras.len(),
+        exp_cameras.len(),
+        "{phase}: gltf.cameras len"
+    );
+    for (i, exp) in exp_cameras.iter().enumerate() {
+        assert_camera_matches(&gltf.cameras[i], exp, &format!("{phase} gltf.cameras[{i}]"));
+    }
+
+    // 2. Primary scene (`gltf.scene`) and every scene in `gltf.scenes`.
+    assert_scene_snapshot_matches(gltf, &gltf.scene, expected, phase);
+    if let Some(exp_scenes) = expected.get("scenes").and_then(Value::as_array) {
+        assert_eq!(gltf.scenes.len(), exp_scenes.len(), "{phase}: scenes len");
+        for (i, (scene, exp)) in gltf.scenes.iter().zip(exp_scenes).enumerate() {
+            assert_scene_snapshot_matches(gltf, scene, exp, &format!("{phase} scenes[{i}]"));
+        }
+    }
+
+    // 3. Root userData (including unknown extensions)
     assert_eq!(
         Value::Object(gltf.user_data.clone()),
         expected["root_user_data"],
         "{phase} root user_data"
-    );
-    assert_eq!(
-        Value::Object(gltf.scene.borrow().user_data.clone()),
-        expected["scene_user_data"],
-        "{phase} scene user_data"
     );
 }
 
@@ -1629,4 +1646,421 @@ fn malformed_cameras_and_lights_return_errors() {
             other => panic!("expected MissingIndex light, got {other:?}"),
         }
     }
+}
+
+/// Issue #49: out-of-range or invalid node-tree indices (`children`,
+/// `scenes[*].nodes`, `mesh`, `skin`, `skins[*].joints`, `camera`, and
+/// animation `target.node`) return `Err(Error::Gltf(GltfError::MissingIndex))`
+/// instead of panicking or silently dropping malformed entries.
+#[test]
+fn out_of_range_node_tree_indices_return_errors() {
+    let parse_err = |doc: Value| {
+        GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default())
+            .err()
+            .expect("expected parse error")
+    };
+
+    // Out-of-range child index on a scene node and on an unreferenced node.
+    for doc in [
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "children": [1] }],
+            "scenes": [{ "nodes": [0] }]
+        }),
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{}, { "children": [5] }],
+            "scenes": [{ "nodes": [0] }]
+        }),
+    ] {
+        match parse_err(doc) {
+            Error::Gltf(GltfError::MissingIndex { kind: "node", .. }) => {}
+            other => panic!("expected MissingIndex node for bad children, got {other:?}"),
+        }
+    }
+
+    for bad_child in [json!(-1), json!("x")] {
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "children": [bad_child] }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        match parse_err(doc) {
+            Error::Gltf(GltfError::MissingIndex { kind: "node", .. }) => {}
+            other => panic!("expected MissingIndex node for invalid child, got {other:?}"),
+        }
+    }
+
+    // Out-of-range or invalid scene `nodes` index.
+    for bad_root in [json!(3), json!(-1), json!("x")] {
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{}],
+            "scenes": [{ "nodes": [bad_root] }]
+        });
+        match parse_err(doc) {
+            Error::Gltf(GltfError::MissingIndex { kind: "node", .. }) => {}
+            other => panic!("expected MissingIndex node for scene.nodes, got {other:?}"),
+        }
+    }
+
+    // Out-of-range or invalid node `mesh` index.
+    for bad_mesh in [json!(2), json!(-1), json!("x")] {
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "mesh": bad_mesh }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        match parse_err(doc) {
+            Error::Gltf(GltfError::MissingIndex { kind: "mesh", .. }) => {}
+            other => panic!("expected MissingIndex mesh, got {other:?}"),
+        }
+    }
+
+    // Out-of-range or invalid node `skin` index (both with and without a mesh).
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
+    for bad_skin in [json!(2), json!(-1), json!("x")] {
+        let doc_with_mesh = json!({
+            "asset": { "version": "2.0" },
+            "buffers": buffers,
+            "bufferViews": buffer_views,
+            "accessors": accessors,
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "nodes": [{ "mesh": 0, "skin": bad_skin }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        match parse_err(doc_with_mesh) {
+            Error::Gltf(GltfError::MissingIndex { kind: "skin", .. }) => {}
+            other => panic!("expected MissingIndex skin (with mesh), got {other:?}"),
+        }
+
+        let doc_without_mesh = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "skin": bad_skin }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        match parse_err(doc_without_mesh) {
+            Error::Gltf(GltfError::MissingIndex { kind: "skin", .. }) => {}
+            other => panic!("expected MissingIndex skin (without mesh), got {other:?}"),
+        }
+    }
+
+    // Out-of-range or invalid `skins[*].joints` index.
+    for bad_joint in [json!(4), json!(-1), json!("x")] {
+        let doc = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{}],
+            "skins": [{ "joints": [bad_joint] }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        match parse_err(doc) {
+            Error::Gltf(GltfError::MissingIndex { kind: "node", .. }) => {}
+            other => panic!("expected MissingIndex node for skin.joints, got {other:?}"),
+        }
+    }
+
+    // Out-of-range animation channel `target.node`.
+    let bad_anim_node = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "nodes": [{}],
+        "scenes": [{ "nodes": [0] }],
+        "animations": [{
+            "samplers": [{ "input": 2, "output": 5 }],
+            "channels": [{ "sampler": 0, "target": { "node": 9, "path": "translation" } }]
+        }]
+    });
+    match parse_err(bad_anim_node) {
+        Error::Gltf(GltfError::MissingIndex {
+            kind: "node",
+            index: 9,
+        }) => {}
+        other => panic!("expected MissingIndex node 9 for animation target, got {other:?}"),
+    }
+}
+
+/// Issue #60 (case 1): nodes shared by multiple scenes (or already parented)
+/// are cloned into later scenes via `SkeletonUtils.clone` semantics rather than
+/// stolen from the first scene, preserving meshes, morphs, cameras, lights, and
+/// skinned-mesh skeletons independently in every scene.
+#[test]
+fn shared_scene_nodes_are_cloned_like_three_js() {
+    let (buffers, buffer_views, mut accessors) = morph_and_name_test_buffers();
+    let zeros = accessors.as_array().unwrap().len();
+    accessors.as_array_mut().unwrap().extend([
+        json!({ "componentType": 5121, "count": 3, "type": "VEC4" }),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC4" }),
+    ]);
+
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "extensionsUsed": ["KHR_lights_punctual"],
+        "extensions": {
+            "KHR_lights_punctual": {
+                "lights": [{ "name": "SharedSceneSpot", "type": "spot", "intensity": 2.0 }]
+            }
+        },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "cameras": [{
+            "name": "SharedSceneCam",
+            "type": "perspective",
+            "perspective": { "yfov": 0.6, "znear": 0.1, "zfar": 100.0 }
+        }],
+        "meshes": [
+            {
+                "name": "MorphBox",
+                "weights": [0.25],
+                "primitives": [{ "attributes": { "POSITION": 0 }, "targets": [{ "POSITION": 1 }] }]
+            },
+            {
+                "name": "Rigged",
+                "primitives": [{
+                    "attributes": { "POSITION": 0, "JOINTS_0": zeros, "WEIGHTS_0": zeros + 1 }
+                }]
+            }
+        ],
+        "skins": [{ "joints": [4] }],
+        "nodes": [
+            // 0: shared root holding a morph child (1), camera (2), spot light (3), and rigged subtree (5)
+            { "name": "SharedRoot", "translation": [1.0, 2.0, 3.0], "children": [1, 2, 3, 5] },
+            // 1: morph mesh child (also listed directly as a root in SceneC -> already parented)
+            { "name": "MorphChild", "mesh": 0, "translation": [0.0, 1.0, 0.0] },
+            // 2: camera child
+            { "name": "CamChild", "camera": 0, "translation": [0.0, 0.0, 5.0] },
+            // 3: spot light child
+            {
+                "name": "SpotChild",
+                "translation": [2.0, 0.0, 0.0],
+                "extensions": { "KHR_lights_punctual": { "light": 0 } }
+            },
+            // 4: joint bone under RigRoot
+            { "name": "JointBone", "translation": [0.0, 2.0, 0.0] },
+            // 5: container for rigged mesh (6) and its bone (4)
+            { "name": "RigRoot", "children": [4, 6] },
+            // 6: skinned mesh
+            { "name": "RigMesh", "mesh": 1, "skin": 0 }
+        ],
+        "scenes": [
+            { "name": "SceneA", "nodes": [0] },
+            { "name": "SceneB", "nodes": [0] },
+            { "name": "SceneC", "nodes": [0] }
+        ],
+        "scene": 0,
+        "animations": [{
+            "name": "AnimShared",
+            "samplers": [
+                { "input": 2, "output": 3, "interpolation": "LINEAR" },
+                { "input": 2, "output": 5, "interpolation": "LINEAR" }
+            ],
+            "channels": [
+                { "sampler": 0, "target": { "node": 1, "path": "weights" } },
+                { "sampler": 1, "target": { "node": 4, "path": "translation" } }
+            ]
+        }]
+    });
+
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let Some(reference) = run_reference(ReferenceInput::Json(&bytes), None) else {
+        return;
+    };
+
+    let mut gltf = GltfLoader::parse(&bytes, Default::default()).expect("parse shared scenes");
+    assert_eq!(gltf.scenes.len(), 3);
+    assert_snapshot_matches(&mut gltf, &reference["initial"], "shared-scenes-initial");
+
+    // Distinct ObjectRef instances between SceneA and SceneB, and SceneB's
+    // cloned SkinnedMesh binds to SceneB's cloned bone (not SceneA's).
+    let root_a = gltf.scenes[0].get_object_by_name("SharedRoot").unwrap();
+    let root_b = gltf.scenes[1].get_object_by_name("SharedRoot").unwrap();
+    assert!(!ObjectRef::ptr_eq(&root_a, &root_b));
+
+    let bone_a = gltf.scenes[0].get_object_by_name("JointBone").unwrap();
+    let bone_b = gltf.scenes[1].get_object_by_name("JointBone").unwrap();
+    let rig_b = gltf.scenes[1].get_object_by_name("RigMesh").unwrap();
+    let skel_b_bone = rig_b
+        .borrow()
+        .skinned_mesh()
+        .unwrap()
+        .skeleton
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .bones[0]
+        .clone();
+    assert!(ObjectRef::ptr_eq(&skel_b_bone, &bone_b));
+    assert!(!ObjectRef::ptr_eq(&skel_b_bone, &bone_a));
+
+    // Animating SceneB independently drives SceneB's morph and bone without
+    // mutating SceneA.
+    let mut mixer_b = AnimationMixer::new(Box::new(gltf.scene_resolver_for(&gltf.scenes[1])));
+    let action_b = mixer_b.clip_action(&gltf.animations[0], None, None);
+    mixer_b.play(action_b);
+    mixer_b.update(1.0);
+
+    let morph_a = gltf.scenes[0].get_object_by_name("MorphChild").unwrap();
+    let morph_b = gltf.scenes[1].get_object_by_name("MorphChild").unwrap();
+    assert_close(
+        morph_a.borrow().payload.morph_target_influences()[0],
+        0.25,
+        "SceneA morph untouched",
+    );
+    assert_close(
+        morph_b.borrow().payload.morph_target_influences()[0],
+        0.75,
+        "SceneB morph animated",
+    );
+    assert_close(bone_a.borrow().position.x, 0.0, "SceneA bone untouched");
+    assert_close(bone_b.borrow().position.x, 5.0, "SceneB bone animated");
+
+    // Also verify when `scene: 1` selects the cloned scene as `gltf.scene`.
+    let mut doc_scene1 = doc;
+    doc_scene1["scene"] = json!(1);
+    assert_animated_gltf_matches_three_js(&doc_scene1, "0.0,1.0", "shared-scene-1-primary");
+}
+
+/// Issue #60 (case 2): `nodes[i].weights` sets or overrides `meshes[i].weights`
+/// on both single-primitive and multi-primitive morph meshes, including partial
+/// overrides and multiple nodes referencing the same mesh.
+#[test]
+fn node_weights_override_mesh_weights_like_three_js() {
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
+    let prim_two_targets = json!({
+        "attributes": { "POSITION": 0 },
+        "targets": [{ "POSITION": 1 }, { "POSITION": 1 }]
+    });
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [
+            {
+                "name": "WithMeshWeights",
+                "weights": [0.1, 0.2],
+                "primitives": [prim_two_targets]
+            },
+            {
+                "name": "NoMeshWeights",
+                "primitives": [prim_two_targets]
+            },
+            {
+                "name": "MultiPrim",
+                "weights": [0.1, 0.2],
+                "primitives": [prim_two_targets, prim_two_targets]
+            }
+        ],
+        "nodes": [
+            // Full override of mesh weights
+            { "name": "FullOverride", "mesh": 0, "weights": [0.7, 0.8] },
+            // Partial override keeps second mesh weight
+            { "name": "PartialOverride", "mesh": 0, "weights": [0.9] },
+            // No node weights keeps mesh weights
+            { "name": "DefaultMeshWeights", "mesh": 0 },
+            // Node weights when mesh has no weights
+            { "name": "OnlyNodeWeights", "mesh": 1, "weights": [0.3, 0.6] },
+            // Multi-primitive mesh overridden by node weights
+            { "name": "MultiOverride", "mesh": 2, "weights": [0.4, 0.5] }
+        ],
+        "scenes": [{ "nodes": [0, 1, 2, 3, 4] }],
+        "scene": 0
+    });
+
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let Some(reference) = run_reference(ReferenceInput::Json(&bytes), None) else {
+        return;
+    };
+
+    let mut gltf = GltfLoader::parse(&bytes, Default::default()).expect("parse node weights");
+    assert_snapshot_matches(&mut gltf, &reference["initial"], "node-weights");
+}
+
+/// Issue #60 (case 3): a skin joint that also carries a mesh (single-primitive,
+/// multi-primitive, or skinned) keeps its `Bone` type and attaches the mesh as
+/// a child, matching three.js `_loadNodeShallow`.
+#[test]
+fn skin_joints_with_meshes_stay_bones_like_three_js() {
+    let (buffers, buffer_views, mut accessors) = morph_and_name_test_buffers();
+    let zeros = accessors.as_array().unwrap().len();
+    accessors.as_array_mut().unwrap().extend([
+        json!({ "componentType": 5121, "count": 3, "type": "VEC4" }),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC4" }),
+    ]);
+
+    let single_prim = json!({ "attributes": { "POSITION": 0 } });
+    let skinned_prim = json!({
+        "attributes": { "POSITION": 0, "JOINTS_0": zeros, "WEIGHTS_0": zeros + 1 }
+    });
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [
+            { "name": "HeadBone", "primitives": [single_prim] },
+            { "name": "JointMulti", "primitives": [single_prim, single_prim] },
+            { "name": "SkinBody", "primitives": [skinned_prim] },
+            { "name": "HandSkinBody", "primitives": [skinned_prim] }
+        ],
+        "skins": [{ "joints": [1, 2, 3] }],
+        "nodes": [
+            { "name": "Body", "mesh": 2, "skin": 0 },
+            // Joint 1: single-primitive mesh (same name as bone) + child node
+            { "name": "HeadBone", "mesh": 0, "translation": [0.0, 1.0, 0.0], "children": [2] },
+            // Joint 2: multi-primitive mesh
+            { "name": "ArmBone", "mesh": 1, "translation": [1.0, 0.0, 0.0], "children": [3] },
+            // Joint 3: joint carrying a skinned mesh of its own
+            { "name": "HandBone", "mesh": 3, "skin": 0, "translation": [0.0, 0.5, 0.0] }
+        ],
+        "scenes": [{ "nodes": [0, 1] }],
+        "scene": 0,
+        "animations": [{
+            "name": "MoveHeadBone",
+            "samplers": [{ "input": 2, "output": 5, "interpolation": "LINEAR" }],
+            "channels": [{ "sampler": 0, "target": { "node": 1, "path": "translation" } }]
+        }]
+    });
+
+    assert_animated_gltf_matches_three_js(&doc, "0.0,1.0", "joints-with-meshes");
+
+    // Verify the skeleton bones themselves kept `Bone` type.
+    let gltf = GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default()).unwrap();
+    for bone in &gltf.skins[0].borrow().bones {
+        assert_eq!(bone.borrow().object_type, "Bone");
+        assert!(three_rs::objects::is_bone(&bone.borrow()));
+    }
+}
+
+/// Issue #60 (case 4): `U+FEFF` (BOM / ZWNBSP) in glTF names is replaced with
+/// `_` by `PropertyBinding.sanitizeNodeName`, while `userData.name` keeps the
+/// original unsanitized string.
+#[test]
+fn ufeff_in_node_names_sanitizes_like_three_js() {
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [{
+            "name": "\u{feff}Mesh\u{feff}Part",
+            "primitives": [{ "attributes": { "POSITION": 0 } }]
+        }],
+        "nodes": [
+            { "name": "\u{feff}Root\u{feff}Node", "children": [1] },
+            { "name": "Child\u{feff}One", "mesh": 0 }
+        ],
+        "scenes": [{ "name": "\u{feff}Main\u{feff}Scene", "nodes": [0] }],
+        "scene": 0,
+        "animations": [{
+            "name": "MoveBom",
+            "samplers": [{ "input": 2, "output": 5, "interpolation": "LINEAR" }],
+            "channels": [{ "sampler": 0, "target": { "node": 0, "path": "translation" } }]
+        }]
+    });
+
+    assert_animated_gltf_matches_three_js(&doc, "0.0,1.0", "ufeff-node-names");
 }
