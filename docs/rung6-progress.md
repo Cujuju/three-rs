@@ -81,8 +81,11 @@ tree built, because the graded frame's morph influences are 0.
   `geometry.morphAttributes`), but nothing animates it yet — an example that
   morphs per frame needs the influences re-uploaded per draw, which the existing
   per-item `UniformContext` already supports.
-- `morphAttributes.normal` / `.color` are not ported: `getEntry()` hard-codes
-  `vertexDataCount = 1` and `morphReference()` skips the `normalLocal` half.
+- `morphAttributes.normal` and `.color` came later, with r188's morph colours:
+  `getEntry()` packs up to three texels per vertex, `morphReference()` blends
+  `normalLocal` and sums the colours, and `morphColor()` applies the sum to the
+  vertex colour. `webgpu_sandbox` grades the colours; no page grades the
+  normals. `InstancedMesh.morphTexture` is not ported.
 - The lighting-context accumulators are lazy now, so a new lighting model that
   reads one before assigning it gets the `toVar()` at its first use, which is
   what Three does.

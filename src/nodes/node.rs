@@ -306,6 +306,10 @@ pub enum UniformSource {
     /// `Morph.js`' `base = uniform( 1 )`, updated per object to
     /// `1 - Σ morphTargetInfluences` (or 1 when the targets are relative).
     MorphBase,
+    /// The same share of the blend from last frame's influences —
+    /// `getBaseInfluence( geometry, getPreviousMorphInfluences( object, frameId
+    /// ) )`, which scales `positionPrevious`.
+    PreviousMorphBase,
     /// `lightPosition( light )` / `lightTargetPosition( light )` — the world
     /// positions `lightTargetDirection` differences.
     LightWorldPosition(usize),
@@ -392,12 +396,16 @@ pub enum UniformSource {
     BindMatrix,
     /// `bindMatrixInverse` — see [`UniformSource::BindMatrix`].
     BindMatrixInverse,
+    /// `getPreviousBindMatrixInverseNode()` — `bindMatrixInverse` as the last
+    /// frame left it, in the object group. Read only by a skinned
+    /// `positionPrevious`.
+    PreviousBindMatrixInverse,
     /// `reference( 'center', 'vec2', object )` — `Sprite.center`, read by
     /// `SpriteNodeMaterial.setupPositionView()`, in the object group.
     ObjectCenter,
     /// `VelocityNode.previousModelWorldMatrix` — the object's `matrixWorld`
-    /// as the last velocity draw of it left it (`getPreviousMatrix( object
-    /// )`), in the object group. See [`crate::nodes::velocity`].
+    /// as the last frame that drew it through this camera left it
+    /// (`objectData.previousModelWorldMatrix`), in the object group. See [`crate::nodes::velocity`].
     PreviousModelWorldMatrix,
     /// `VelocityNode.currentProjectionMatrix` — the camera's projection, or
     /// the unjittered one `setProjectionMatrix()` handed the node, in the
@@ -685,8 +693,10 @@ impl UniformSource {
             | UniformSource::MaterialPointSize
             | UniformSource::EnvRotationMatrix
             | UniformSource::MorphBase
+            | UniformSource::PreviousMorphBase
             | UniformSource::BindMatrix
             | UniformSource::BindMatrixInverse
+            | UniformSource::PreviousBindMatrixInverse
             | UniformSource::ObjectCenter
             | UniformSource::PreviousModelWorldMatrix
             | UniformSource::Value(_)
@@ -729,6 +739,9 @@ pub enum BufferSource {
     /// `Morph.js`' `uniformArray( mesh.morphTargetInfluences, 'float' )` — one
     /// `vec4` per morph target with the influence in `.x`.
     MorphInfluences,
+    /// The same array as the last frame left it
+    /// (`getPreviousMorphInfluences()`), for a morphed `positionPrevious`.
+    PreviousMorphInfluences,
     /// `uniformArray( values )` — a constant array the application supplies,
     /// already padded to one `vec4` per element the way
     /// `UniformArrayNode.updateBuffer()` pads it. `BloomNode.bloomTintColors`
@@ -2277,6 +2290,7 @@ impl std::hash::Hash for BufferSource {
             BufferSource::InstanceMatrix
             | BufferSource::InstanceColor
             | BufferSource::MorphInfluences
+            | BufferSource::PreviousMorphInfluences
             | BufferSource::BoneMatrices
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
@@ -2337,6 +2351,7 @@ impl std::fmt::Debug for BufferSource {
                 .field("init", &format_args!("{} words", init.len()))
                 .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
+            BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
             BufferSource::BoneMatrices => f.write_str("BoneMatrices"),
             BufferSource::PreviousBoneMatrices => f.write_str("PreviousBoneMatrices"),
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),

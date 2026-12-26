@@ -633,9 +633,16 @@ pub struct UniformContext<'a> {
     pub morph_base: f64,
     /// `mesh.morphTargetInfluences` — the `uniformArray` contents.
     pub morph_influences: &'a [f64],
+    /// The same two as the last frame left them, for a draw whose
+    /// `positionPrevious` is morphed. `1` and empty otherwise.
+    pub previous_morph_base: f64,
+    pub previous_morph_influences: &'a [f64],
     /// `SkinnedMesh.bindMatrix` / `.bindMatrixInverse`.
     pub bind_matrix: Matrix4,
     pub bind_matrix_inverse: Matrix4,
+    /// `.bindMatrixInverse` as the last frame left it, for a draw whose
+    /// `positionPrevious` is skinned. Identity otherwise.
+    pub previous_bind_matrix_inverse: Matrix4,
     /// `Sprite.center`, for `SpriteNodeMaterial`'s
     /// `reference( 'center', 'vec2', object )`.
     pub object_center: Vector2,
@@ -739,8 +746,11 @@ impl Default for UniformContext<'_> {
             lights: &[],
             morph_base: 1.0,
             morph_influences: &[],
+            previous_morph_base: 1.0,
+            previous_morph_influences: &[],
             bind_matrix: Matrix4::identity(),
             bind_matrix_inverse: Matrix4::identity(),
+            previous_bind_matrix_inverse: Matrix4::identity(),
             object_center: Vector2::new(0.5, 0.5),
             bone_matrices: &[],
             previous_bone_matrices: &[],
@@ -1050,6 +1060,10 @@ impl UniformContext<'_> {
                 // `Morph.js`' `OnObjectUpdate`: `base.value = 1 - Σ influences`
                 // (or 1 when `morphTargetsRelative`).
                 UniformSource::MorphBase => vec![self.morph_base as f32],
+                UniformSource::PreviousMorphBase => vec![self.previous_morph_base as f32],
+                UniformSource::PreviousBindMatrixInverse => {
+                    self.previous_bind_matrix_inverse.to_f32_array().to_vec()
+                }
                 UniformSource::BindMatrix => self.bind_matrix.to_f32_array().to_vec(),
                 UniformSource::BindMatrixInverse => {
                     self.bind_matrix_inverse.to_f32_array().to_vec()

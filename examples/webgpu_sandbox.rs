@@ -1,10 +1,12 @@
-//! Port of three.js/examples/webgpu_sandbox.html. Six independent node
+//! Port of three.js/examples/webgpu_sandbox.html. Seven independent node
 //! materials share one scene, including a vertex texture fetch, a compressed
-//! texture with animated emission and alpha test, and point and line draws.
+//! texture with animated emission and alpha test, point and line draws, and a
+//! box that morphs into a sphere while its vertex colours go from red to blue.
 
 use std::rc::Rc;
 use three_rs::addons::controls::OrbitControls;
-use three_rs::geometries::box_geometry_default;
+use three_rs::core::BufferAttribute;
+use three_rs::geometries::{box_geometry, box_geometry_default};
 use three_rs::nodes::tsl::{
     attribute, checker, mix, normal_local, osc_sine, position_local, texture, texture_uv, time, uv,
     vec2,
@@ -12,6 +14,7 @@ use three_rs::nodes::tsl::{
 use three_rs::nodes::Type;
 use three_rs::testing::DeterministicRandom;
 use three_rs::textures::{Texture, Wrapping};
+use three_rs::utils::now_ms;
 use three_rs::{
     plane_geometry, sphere_geometry, BufferGeometry, Color, Ktx2Loader, Line,
     LineBasicNodeMaterial, Mesh, MeshBasicNodeMaterial, ObjectRef, PerspectiveCamera, Points,
@@ -22,15 +25,12 @@ pub const INNER_WIDTH: f64 = 800.;
 pub const INNER_HEIGHT: f64 = 500.;
 pub const DPR: f64 = 1.;
 
-/// The inspector constructs five lists before the point cloud. Each calls
-/// Math.random() for a DOM id (examples/jsm/inspector/ui/List.js).
-const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 pub struct App {
     pub renderer: Renderer,
     pub scene: Scene,
     pub camera: PerspectiveCamera,
     pub cube: ObjectRef,
+    pub morph_mesh: ObjectRef,
 }
 
 pub fn init() -> App {
@@ -67,7 +67,7 @@ pub fn init() -> App {
         0.5,
     ));
     let cube = Mesh::new(Rc::new(box_geometry_default()), material);
-    cube.borrow_mut().position.y = 1.;
+    cube.borrow_mut().position.set(-1., 1., 0.);
     scene.add(&cube);
 
     // One sample node supplies both the displacement distance in the vertex
@@ -77,7 +77,7 @@ pub fn init() -> App {
     material.position_node = Some(position_local().add(normal_local().mul(height.clone())));
     material.color_node = Some(height);
     let sphere = Mesh::new(Rc::new(sphere_geometry(0.5, 64, 64)), material);
-    sphere.borrow_mut().position.set(-2., -1., 0.);
+    sphere.borrow_mut().position.set(-3., -1., 0.);
     scene.add(&sphere);
 
     let data = Texture::data_rgba8(512, 512, [255, 0, 0, 255].repeat(512 * 512));
@@ -85,7 +85,7 @@ pub fn init() -> App {
     material.color_node = Some(texture(&data).add(Color::from_hex(0x0000ff)));
     material.transparent = true;
     let plane = Mesh::new(Rc::new(plane_geometry(1., 1., 1, 1)), material);
-    plane.borrow_mut().position.y = -1.;
+    plane.borrow_mut().position.set(-1., -1., 0.);
     scene.add(&plane);
 
     let mut material = MeshBasicNodeMaterial::new();
@@ -101,11 +101,10 @@ pub fn init() -> App {
         uvs.set_y(i, 1. - uvs.get_y(i));
     }
     let plate = Mesh::new(Rc::new(geometry), material);
-    plate.borrow_mut().position.set(-2., 1., 0.);
+    plate.borrow_mut().position.set(-3., 1., 0.);
     scene.add(&plate);
 
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
     let mut coord = || random.next() - 0.5;
     let points: Vec<_> = (0..1000)
         .map(|_| Vector3::new(coord(), coord(), coord()))
@@ -115,7 +114,7 @@ pub fn init() -> App {
     let mut material = PointsNodeMaterial::points();
     material.color_node = Some(position_local().mul(3.));
     let cloud = Points::new(Rc::new(geometry), material);
-    cloud.borrow_mut().position.set(2., -1., 0.);
+    cloud.borrow_mut().position.set(1., -1., 0.);
     scene.add(&cloud);
 
     let mut geometry = BufferGeometry::new();
@@ -130,14 +129,40 @@ pub fn init() -> App {
     let mut material = LineBasicNodeMaterial::line(Color::from_hex(0xffffff));
     material.color_node = Some(attribute("color", Type::Vec3));
     let line = Line::new(Rc::new(geometry), material);
-    line.borrow_mut().position.set(2., 1., 0.);
+    line.borrow_mut().position.set(1., 1., 0.);
     scene.add(&line);
+
+    // The target pulls every vertex onto a sphere and swaps red for blue.
+    let mut geometry = box_geometry(1., 1., 1., 8, 8, 8);
+    let positions = geometry.get_attribute("position").unwrap();
+    let count = positions.count();
+    let mut morph_positions = Vec::with_capacity(count * 3);
+    for i in 0..count {
+        let mut vertex = positions.get_vector3(i);
+        vertex.normalize().multiply_scalar(0.7);
+        morph_positions.extend([vertex.x as f32, vertex.y as f32, vertex.z as f32]);
+    }
+    geometry.set_attribute(
+        "color",
+        BufferAttribute::new([1f32, 0., 0.].repeat(count), 3),
+    );
+    geometry.set_morph_attribute("position", vec![BufferAttribute::new(morph_positions, 3)]);
+    geometry.set_morph_attribute(
+        "color",
+        vec![BufferAttribute::new([0f32, 0., 1.].repeat(count), 3)],
+    );
+    let mut material = MeshBasicNodeMaterial::new();
+    material.vertex_colors = true;
+    let morph_mesh = Mesh::new(Rc::new(geometry), material);
+    morph_mesh.borrow_mut().position.set(3., 1., 0.);
+    scene.add(&morph_mesh);
 
     App {
         renderer,
         scene,
         camera,
         cube,
+        morph_mesh,
     }
 }
 
@@ -146,6 +171,14 @@ pub fn animate(app: &mut App) {
     app.cube
         .borrow_mut()
         .set_rotation(rotation.x + 0.01, rotation.y + 0.02, rotation.z);
+    // `Math.sin( performance.now() * 0.002 ) * 0.5 + 0.5`.
+    let influence = (now_ms() * 0.002).sin() * 0.5 + 0.5;
+    app.morph_mesh
+        .borrow_mut()
+        .payload
+        .mesh_mut()
+        .unwrap()
+        .morph_target_influences[0] = influence;
     app.renderer.render(&app.scene, &mut app.camera);
 }
 

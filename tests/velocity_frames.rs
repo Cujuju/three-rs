@@ -2,8 +2,9 @@
 //! first frame an object and a camera are seen, carries the screen-space
 //! motion on the frame after one of them moves, and is zero again once they
 //! hold still. A skinned mesh moves through its bones (`positionPrevious`
-//! skinned with last frame's bones) and a projection override is what the
-//! camera history records.
+//! skinned with last frame's bones), a morphed mesh through its influences
+//! (`positionPrevious` morphed with last frame's), and a projection override
+//! is what the camera history records. Each camera keeps its own history.
 //!
 //! `webgpu_postprocessing_motion_blur`'s graded frame is a first frame, where
 //! every velocity is zero, so the motion itself is checked here.
@@ -15,7 +16,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use three_rs::cameras::RenderCamera;
-use three_rs::core::BufferAttribute;
+use three_rs::core::{BufferAttribute, ObjectRef};
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::nodes::mrt;
@@ -69,6 +70,14 @@ impl Rig {
     /// the screen. The port has no animation loop; a render to the screen is
     /// what closes a frame, and the camera history rolls once per frame.
     fn frame(&mut self) -> [f32; 2] {
+        self.draw();
+        let texel = self.probe();
+        self.end_frame();
+        texel
+    }
+
+    /// The scene into the target, through the rig's camera.
+    fn draw(&mut self) {
         self.renderer.set_render_target(Some(self.target.clone()));
         self.renderer.set_mrt(Some(mrt(vec![
             ("output", output_property()),
@@ -76,7 +85,16 @@ impl Rig {
         ])));
         self.renderer.render(&self.scene, &mut self.camera);
         self.renderer.set_mrt(None);
+    }
 
+    fn end_frame(&mut self) {
+        self.renderer.set_render_target(None);
+        self.renderer
+            .render_quad(&QuadMesh::new(MeshBasicNodeMaterial::new()));
+    }
+
+    /// The velocity attachment's centre texel.
+    fn probe(&mut self) -> [f32; 2] {
         let mut options = RenderTargetOptions::default();
         options.texture_type = TextureType::HalfFloat;
         options.depth_buffer = false;
@@ -88,9 +106,6 @@ impl Rig {
         material.depth_write = false;
         self.renderer.set_render_target(Some(probe.clone()));
         self.renderer.render_quad(&QuadMesh::new(material));
-        self.renderer.set_render_target(None);
-        self.renderer
-            .render_quad(&QuadMesh::new(MeshBasicNodeMaterial::new()));
 
         let pixels = self
             .renderer
@@ -123,6 +138,9 @@ fn velocity_follows_the_motion() {
 
     let renderer = an_object_that_moves(Rig::new(renderer, Scene::new()));
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
+    let renderer = an_attached_skinned_mesh_that_moves(renderer);
+    let renderer = a_mesh_that_morphs(renderer);
+    let renderer = two_cameras_in_one_frame(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
 
@@ -153,19 +171,7 @@ fn an_object_that_moves(mut rig: Rig) -> Renderer {
 /// `positionPrevious` skinned with last frame's bones: the mesh never moves,
 /// its one bone does.
 fn a_skinned_mesh_whose_bone_moves(renderer: Renderer) -> Renderer {
-    let mut geometry = plane_geometry(20.0, 20.0, 1, 1);
-    let count = geometry.position().unwrap().count();
-    geometry.set_attribute("skinIndex", BufferAttribute::new(vec![0.0; count * 4], 4));
-    geometry.set_attribute(
-        "skinWeight",
-        BufferAttribute::new([1.0, 0.0, 0.0, 0.0].repeat(count), 4),
-    );
-    let mesh = SkinnedMesh::new(Rc::new(geometry), MeshBasicNodeMaterial::new());
-    let bone = Bone::new();
-    mesh.add(&bone);
-    let skeleton = Rc::new(RefCell::new(Skeleton::new(vec![bone.clone()], None)));
-    SkinnedMesh::bind(&mesh, skeleton, None);
-
+    let (mesh, bone) = skinned_plane();
     let scene = Scene::new();
     scene.add(&mesh);
     let mut rig = Rig::new(renderer, scene);
@@ -180,6 +186,114 @@ fn a_skinned_mesh_whose_bone_moves(renderer: Renderer) -> Renderer {
     );
 
     assert_near(rig.frame(), [0.0, 0.0], "the bone at rest");
+    rig.renderer
+}
+
+fn skinned_plane() -> (ObjectRef, ObjectRef) {
+    let mut geometry = plane_geometry(20.0, 20.0, 1, 1);
+    let count = geometry.position().unwrap().count();
+    geometry.set_attribute("skinIndex", BufferAttribute::new(vec![0.0; count * 4], 4));
+    geometry.set_attribute(
+        "skinWeight",
+        BufferAttribute::new([1.0, 0.0, 0.0, 0.0].repeat(count), 4),
+    );
+    let mesh = SkinnedMesh::new(Rc::new(geometry), MeshBasicNodeMaterial::new());
+    let bone = Bone::new();
+    mesh.add(&bone);
+    let skeleton = Rc::new(RefCell::new(Skeleton::new(vec![bone.clone()], None)));
+    SkinnedMesh::bind(&mesh, skeleton, None);
+    (mesh, bone)
+}
+
+/// An attached skinned mesh that moves carries its bone along, and its
+/// `bindMatrixInverse` follows its world matrix. Last frame's skinned position
+/// needs last frame's inverse: with this frame's, the previous model matrix
+/// would be applied to a point already displaced by the move, and the motion
+/// would come out doubled.
+fn an_attached_skinned_mesh_that_moves(renderer: Renderer) -> Renderer {
+    let (mesh, _bone) = skinned_plane();
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+
+    assert_near(rig.frame(), [0.0, 0.0], "the attached mesh's first frame");
+    mesh.borrow_mut().position.x = 1.0;
+    assert_near(
+        rig.frame(),
+        [ONE_UNIT_NDC, 0.0],
+        "the frame after the attached mesh moves",
+    );
+    assert_near(rig.frame(), [0.0, 0.0], "the attached mesh at rest");
+    rig.renderer
+}
+
+/// `positionPrevious` morphed with last frame's influences: the target is the
+/// plane one unit to the right, and the influence slides the plane onto it.
+fn a_mesh_that_morphs(renderer: Renderer) -> Renderer {
+    let mut geometry = plane_geometry(20.0, 20.0, 1, 1);
+    let positions = geometry.position().unwrap();
+    let mut target = Vec::new();
+    for i in 0..positions.count() {
+        let vertex = positions.get_vector3(i);
+        target.extend([vertex.x as f32 + 1.0, vertex.y as f32, vertex.z as f32]);
+    }
+    geometry.set_morph_attribute("position", vec![BufferAttribute::new(target, 3)]);
+    let mesh = Mesh::new(Rc::new(geometry), MeshBasicNodeMaterial::new());
+    let set_influence = |value: f64| {
+        mesh.borrow_mut()
+            .payload
+            .mesh_mut()
+            .unwrap()
+            .morph_target_influences[0] = value;
+    };
+    set_influence(0.5);
+
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+
+    assert_near(rig.frame(), [0.0, 0.0], "the morphed mesh's first frame");
+    set_influence(1.0);
+    assert_near(
+        rig.frame(),
+        [0.5 * ONE_UNIT_NDC, 0.0],
+        "the frame after the influence changes",
+    );
+    assert_near(rig.frame(), [0.0, 0.0], "the influence at rest");
+    rig.renderer
+}
+
+/// Two cameras drawing one scene each frame: each sees its own last view, not
+/// the other's, and the object's history does not roll between the two.
+fn two_cameras_in_one_frame(renderer: Renderer) -> Renderer {
+    let mesh = Mesh::new(plane(), MeshBasicNodeMaterial::new());
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    let mut other = PerspectiveCamera::new(60.0, 1.0, 0.1, 100.0);
+    other.node.borrow_mut().position.set(0.0, 1.0, 5.0);
+
+    let mut frame = |rig: &mut Rig| {
+        rig.draw();
+        let first = rig.probe();
+        std::mem::swap(&mut rig.camera, &mut other);
+        rig.draw();
+        let second = rig.probe();
+        std::mem::swap(&mut rig.camera, &mut other);
+        rig.end_frame();
+        [first, second]
+    };
+
+    for velocity in frame(&mut rig) {
+        assert_near(velocity, [0.0, 0.0], "each camera's first frame");
+    }
+    mesh.borrow_mut().position.x = 1.0;
+    for velocity in frame(&mut rig) {
+        assert_near(velocity, [ONE_UNIT_NDC, 0.0], "the move, from each camera");
+    }
+    for velocity in frame(&mut rig) {
+        assert_near(velocity, [0.0, 0.0], "the object at rest, from each camera");
+    }
     rig.renderer
 }
 
