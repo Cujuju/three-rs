@@ -293,10 +293,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     ));
 
     // tools/dump-pages/outline_selected.html — webgpu_postprocessing_outline
-    // with the torus selected before the first frame — `m01` to `m11`:
+    // with the torus selected before the first frame — `m01` to `m09`:
     // `OutlineNode`'s depth and prepare-mask scene materials and its quads,
     // with the page's `edgeGlow` and `edgeThickness` uniforms. The sprite
-    // variants (`m02`, `m04`) are not in the dump: the page has no sprites.
+    // variants are not in the dump: the page has no sprites.
     // The X and Y draws of each blur are one module in three; the port's Y
     // materials differ only in the texture and the baked direction.
     let outline_pass = outline(
@@ -331,25 +331,25 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
         (
             "outline_edge_detection",
-            "outline_selected_m07_outline_edge_detection.wgsl",
+            "outline_selected_m06_outline_edge_detection.wgsl",
             materials[5],
             true,
         ),
         (
             "outline_separable_blur",
-            "outline_selected_m09_outline_separable_blur.wgsl",
+            "outline_selected_m07_outline_separable_blur.wgsl",
             materials[6],
             true,
         ),
         (
             "outline_separable_blur2",
-            "outline_selected_m10_outline_separable_blur2.wgsl",
+            "outline_selected_m08_outline_separable_blur2.wgsl",
             materials[8],
             true,
         ),
         (
             "outline_composite",
-            "outline_selected_m11_outline_composite.wgsl",
+            "outline_selected_m09_outline_composite.wgsl",
             materials[10],
             true,
         ),
@@ -819,7 +819,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: resolve,
     });
 
-    // webgpu_postprocessing_outline `m09`: the page's `renderPipeline.outputNode
+    // webgpu_postprocessing_outline `m08`: the page's `renderPipeline.outputNode
     // = outlinePulse.add( scenePass )`, through the default output transform.
     let color_uniform = |hex| {
         let c = Color::from_hex(hex);
@@ -838,7 +838,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         .select(outline_color.clone().mul(osc), outline_color);
     quads.push(quad(
         "outline_output",
-        "webgpu_postprocessing_outline_m09_output.wgsl",
+        "webgpu_postprocessing_outline_m08_output.wgsl",
         render_output(
             outline_pulse.add(texture_uv(&input(), uv())),
             ToneMapping::None,

@@ -22,6 +22,7 @@ mod renderer_state;
 mod screen_reads;
 mod ssaa_pass;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -437,6 +438,9 @@ const VARIANT_FRONT_SIDE: u64 = 5;
 /// `MaterialKey::variant` (hashed with the function's own variant and the
 /// draw's) for a material a [`RenderObjectFunction`] derived.
 const VARIANT_RENDER_OBJECT_FUNCTION: u64 = 7;
+/// `MaterialKey::variant` (hashed with the pass material's id and the draw's
+/// side) for `OutlineNode._getPassMaterial( cache, base, source )`.
+const VARIANT_OUTLINE_PASS: u64 = 8;
 
 /// How [`Renderer::render`] holds its camera: a mutable borrow the caller
 /// lends for the call, or a `RefCell` the caller shares with a pass, which
@@ -505,7 +509,8 @@ impl<'a> IntoSceneCamera<'a> for &'a std::rc::Rc<std::cell::RefCell<dyn RenderCa
 /// ```js
 /// renderer.setRenderObjectFunction( ( object, …, material, … ) => {
 ///     if ( this._selectionCache.has( object ) === draw_selected ) {
-///         const overrideMaterial = object.isSprite ? spriteMaterial : material;
+///         const baseMaterial = object.isSprite ? spriteMaterial : passMaterial;
+///         const overrideMaterial = this._getPassMaterial( cache, baseMaterial, material );
 ///         renderer.renderObject( object, …, overrideMaterial, … );
 ///     }
 /// } );
@@ -513,7 +518,8 @@ impl<'a> IntoSceneCamera<'a> for &'a std::rc::Rc<std::cell::RefCell<dyn RenderCa
 ///
 /// Every object whose membership in `selected` differs from `draw_selected`
 /// is skipped, and every other one is drawn with `material` (`sprite_material`
-/// for a sprite) in place of its own. `resetSceneState()`'s `scene.background
+/// for a sprite) in place of its own, carrying its own `positionNode`
+/// ([`OutlineSelection::pass_material`]). `resetSceneState()`'s `scene.background
 /// = null` is the skybox and colour background being ignored for the
 /// render. The shadow maps are not rendered either: three renders them from
 /// `ShadowNode.updateBefore()`, which only a lit material's program reaches,
@@ -530,7 +536,7 @@ pub(crate) struct OutlineSelection {
 }
 
 impl OutlineSelection {
-    /// The material `object` is drawn with, or `None` when this pass skips it.
+    /// The pass's material for `object`, or `None` when this pass skips it.
     fn material_for(&self, object: &crate::core::Object3D) -> Option<&MeshBasicNodeMaterial> {
         (self.selected.contains(&object.id) == self.draw_selected).then(|| {
             if object.payload.is_sprite() {
@@ -539,6 +545,34 @@ impl OutlineSelection {
                 &*self.material
             }
         })
+    }
+
+    /// `OutlineNode._getPassMaterial( cache, base, original )`: `base` itself
+    /// for an object whose own material moves no vertices, and otherwise a
+    /// clone of it with that material's `positionNode`, so the object lands in
+    /// the pass where it is drawn. Three caches one clone per source material
+    /// and pass; here the clone is made per draw and its key, taken from the
+    /// source, is what persists.
+    fn pass_material<'a>(
+        base: &'a MeshBasicNodeMaterial,
+        original: Option<&MeshBasicNodeMaterial>,
+        side_variant: u64,
+    ) -> (Cow<'a, MeshBasicNodeMaterial>, MaterialKey) {
+        match original.filter(|original| original.position_node.is_some()) {
+            None => (
+                Cow::Borrowed(base),
+                MaterialKey::of(base).variant(side_variant),
+            ),
+            Some(original) => {
+                let mut material = base.clone();
+                material.position_node = original.position_node.clone();
+                let variant = hash_of(&(VARIANT_OUTLINE_PASS, base.id.get(), side_variant));
+                (
+                    Cow::Owned(material),
+                    MaterialKey::of(original).variant(variant),
+                )
+            }
+        }
     }
 }
 
@@ -2420,8 +2454,16 @@ impl Renderer {
                 Some(Side::Front) => VARIANT_FRONT_SIDE,
                 _ => 0,
             };
-            let key = MaterialKey::of(material).variant(side_variant);
-            let mut material = material.clone();
+            let (material, key) = match &self.outline_selection {
+                Some(_) => {
+                    OutlineSelection::pass_material(material, item.material(&object), side_variant)
+                }
+                None => (
+                    Cow::Borrowed(material),
+                    MaterialKey::of(material).variant(side_variant),
+                ),
+            };
+            let mut material = material.into_owned();
             if let Some(side) = side {
                 material.side = side;
             }

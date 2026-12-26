@@ -40,6 +40,8 @@ ways:
   - behind a blocker, the ring is green;
   - `edgeGlow = 1`, written to its uniform, adds outline but none inside;
   - a plain render afterwards is unchanged, so the selection hook is reset;
+  - an object displaced by its material's `positionNode` is outlined, and
+    blocks, where it is displaced to;
   - an orthographic camera also gets a ring;
   - deselecting clears the composite, which stays clear.
 

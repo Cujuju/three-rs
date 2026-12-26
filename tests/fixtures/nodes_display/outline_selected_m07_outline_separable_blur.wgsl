@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -22,8 +22,7 @@ var<private> output : OutputStruct;
 
 struct objectStruct {
 	nodeUniform1 : f32,
-	nodeUniform3 : mat3x3<f32>,
-	nodeUniform4 : vec2<f32>
+	nodeUniform3 : vec2<f32>
 };
 @binding( 2 ) @group( 0 )
 var<uniform> object : objectStruct;
@@ -51,15 +50,15 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 	nodeVar0 = ( vec2<f32>( 1.0, 1.0 ) / vec2<f32>( textureDimensions( nodeUniform0, 0 ) ) );
 	nodeVar1 = ( object.nodeUniform1 / 2.0 );
 	nodeVar2 = ( 0.39894 * ( exp( ( ( ( -0.5 * 0.0 ) * 0.0 ) / ( nodeVar1 * nodeVar1 ) ) ) / nodeVar1 ) );
-	nodeVar3 = textureSample( nodeUniform2, nodeUniform2_sampler, ( object.nodeUniform3 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
+	nodeVar3 = textureSample( nodeUniform2, nodeUniform2_sampler, nodeVarying0 );
 	nodeVar4 = ( nodeVar3 * vec4<f32>( nodeVar2 ) );
-	nodeVar5 = ( ( ( object.nodeUniform4 * nodeVar0 ) * vec2<f32>( object.nodeUniform1 ) ) / vec2<f32>( 4.0 ) );
+	nodeVar5 = ( ( ( object.nodeUniform3 * nodeVar0 ) * vec2<f32>( object.nodeUniform1 ) ) / vec2<f32>( 4.0 ) );
 	nodeVar6 = nodeVar5;
 
 	for ( var i : i32 = 1; i <= 4; i ++ ) {
 
-		nodeVar7 = textureSample( nodeUniform2, nodeUniform2_sampler, ( object.nodeUniform3 * vec3<f32>( ( nodeVarying0 + nodeVar6 ), 1.0 ) ).xy );
-		nodeVar8 = textureSample( nodeUniform2, nodeUniform2_sampler, ( object.nodeUniform3 * vec3<f32>( ( nodeVarying0 - nodeVar6 ), 1.0 ) ).xy );
+		nodeVar7 = textureSample( nodeUniform2, nodeUniform2_sampler, ( nodeVarying0 + nodeVar6 ) );
+		nodeVar8 = textureSample( nodeUniform2, nodeUniform2_sampler, ( nodeVarying0 - nodeVar6 ) );
 		let nodeConst0 = ( ( object.nodeUniform1 * f32( i ) ) / 4.0 );
 		let nodeConst1 = ( 0.39894 * ( exp( ( ( ( -0.5 * nodeConst0 ) * nodeConst0 ) / ( nodeVar1 * nodeVar1 ) ) ) / nodeVar1 ) );
 		nodeVar4 = ( nodeVar4 + ( ( nodeVar7 + nodeVar8 ) * vec4<f32>( nodeConst1 ) ) );

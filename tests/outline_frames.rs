@@ -13,6 +13,9 @@
 //!   ring instead, with no red;
 //! * an orthographic camera takes `prepareMask`'s other branch and gives the
 //!   same visible ring;
+//! * an object whose material has a `positionNode` is drawn into both passes
+//!   where the node puts it: a displaced selection's ring goes round its
+//!   displaced silhouette, and a blocker displaced off it hides nothing;
 //! * clearing the selection clears the composite on the next frame;
 //! * `edgeGlow` above 0, written to its uniform between frames, adds the
 //!   quarter-resolution blur: more outline, still none inside the selection;
@@ -29,7 +32,7 @@ use std::rc::Rc;
 use three_rs::cameras::OrthographicCamera;
 use three_rs::geometries::box_geometry;
 use three_rs::nodes::display::{outline, OutlineNode, OutlineParams};
-use three_rs::nodes::tsl::uniform_settable;
+use three_rs::nodes::tsl::{position_local, uniform_settable, vec3};
 use three_rs::nodes::Type;
 use three_rs::{
     Color, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, RenderPipeline, Renderer,
@@ -50,6 +53,14 @@ fn frame(pipeline: &mut RenderPipeline, renderer: &mut Renderer) -> Vec<(u8, u8)
 fn white_box(size: f64) -> three_rs::ObjectRef {
     let mut material = MeshBasicNodeMaterial::new();
     material.color = Color::from_hex(0xffffff);
+    Mesh::new(Rc::new(box_geometry(size, size, size, 1, 1, 1)), material)
+}
+
+/// A white unlit box whose `positionNode` moves every vertex by `x`.
+fn displaced_box(size: f64, x: f64) -> three_rs::ObjectRef {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color = Color::from_hex(0xffffff);
+    material.position_node = Some(position_local().add(vec3(x, 0.0, 0.0)));
     Mesh::new(Rc::new(box_geometry(size, size, size, 1, 1, 1)), material)
 }
 
@@ -225,6 +236,35 @@ fn outline_draws_visible_and_hidden_edges() {
     assert!(cleared.iter().all(|&(r, g)| r == 0 && g == 0));
     let still = frame(&mut pipeline, &mut renderer);
     assert!(still.iter().all(|&(r, g)| r == 0 && g == 0));
+
+    // `_getPassMaterial()`: a selection moved by its `positionNode`, half a
+    // box to the right of where its geometry is.
+    scene.borrow().remove(&selected);
+    let moved = displaced_box(0.8, 0.7);
+    scene.borrow().add(&moved);
+    let moved_inside = silhouette(&mut renderer, &scene, &mut *camera.borrow_mut());
+    assert!(
+        moved_inside != inside && moved_inside.iter().filter(|&&p| p).count() > 50,
+        "the positionNode did not move the box"
+    );
+    outline_pass.set_selected_objects(vec![moved.clone()]);
+    let visible = frame(&mut pipeline, &mut renderer);
+    let ring = assert_ring(&visible, &moved_inside, "displaced selection");
+    assert!(ring.iter().all(|&(_, g)| g == 0));
+
+    // A blocker whose geometry is in front of the selection and whose
+    // `positionNode` is not: still all visible. Undisplaced it would hide it.
+    let blocker = displaced_box(1.6, -20.0);
+    blocker.borrow_mut().position.set(0.4, 0.0, 1.5);
+    scene.borrow().add(&blocker);
+    let unhidden = frame(&mut pipeline, &mut renderer);
+    assert!(
+        unhidden == visible,
+        "a blocker displaced out of view still hides the selection"
+    );
+    scene.borrow().remove(&blocker);
+    scene.borrow().remove(&moved);
+    scene.borrow().add(&selected);
 
     // An orthographic camera: `orthographicDepthToViewZ()`.
     let mut ortho = OrthographicCamera::new(-1.2, 1.2, 1.2, -1.2, 0.1, 10.0);

@@ -7099,7 +7099,11 @@ so it has a hook that does the same: `Renderer.outline_selection`, an
 (`src/renderer/mod.rs`). While it is set, the opaque and transparent loops
 skip every object whose membership in `selected` differs from
 `draw_selected`, and draw the rest with the pass's material in place of
-their own. It is `pub(crate)` and set only for the length of
+their own. An object whose own material has a `positionNode` gets a clone of
+the pass's material carrying that node (r188's `_getPassMaterial()`), so its
+outline goes round where it is displaced to. Three caches one clone per
+source material and pass; the port clones per draw and caches the program,
+under the source material's key hashed with the pass material's id. It is `pub(crate)` and set only for the length of
 `render_selection()`, the same scoping as `toon_outline` for
 `ToonOutlinePassNode`.
 
@@ -7146,7 +7150,8 @@ lazy creation at bind time, so `update_before()` calls
   selected box gets a red ring outside its silhouette and no green, that a
   blocker in front turns the ring green, that `edgeGlow = 1` adds outline
   without reaching inside the selection, that a plain render after the
-  outline frame is unchanged (the selection hook is put back), that
+  outline frame is unchanged (the selection hook is put back), that a
+  `positionNode` moves an object in both scene passes, that
   deselecting clears the composite and it stays clear, and that an
   orthographic camera also gets a ring.
 
@@ -7166,9 +7171,9 @@ the pointer to `OrbitControls` only, as it does for
   builds its materials once.
 - `getTextureNode()` as a separate object. `OutlineNode::node()` *is* the
   composite tap.
-- Renaming the scene (`Outline [ Depth ]`, `Outline [ Mask ]`) and the quad
-  for the two renders. In three these names only label the passes in the
-  inspector.
+- Renaming the scene (`Outline / Non-Selected Objects Pass`, `Outline /
+  Selected Objects Pass`) and the quad for the two renders. In three these
+  names only label the passes in the inspector.
 
 ## 73. `Lut3DNode` and the LUT loaders (`webgpu_postprocessing_3dlut`)
 
