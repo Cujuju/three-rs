@@ -24,6 +24,8 @@ use super::node::{
 };
 use super::wgsl::{self, TextureKind};
 
+mod dead_code;
+
 /// `WebGPUCapabilities.getUniformBufferLimit()` —
 /// `device.limits.maxUniformBufferBindingSize`. A thread-local because the
 /// nodes that branch on it (`InstanceNode`, later `SkinningNode`)
@@ -854,6 +856,8 @@ pub struct NodeBuilder {
     fn_counter: usize,
     /// `usageCount`, keyed on `(data cache, node)`.
     usage: HashMap<(usize, usize), u32>,
+    /// Which variables are read, and what follows from it.
+    dead_code: dead_code::DeadCode,
     /// `NodeBuilder.getOutputType()` — the fragment entry point's
     /// `@location( 0 )` type. Three reads it off the render target's colour
     /// texture: `vec2` for an `RGFormat` target (the VSM blur passes'
@@ -963,6 +967,7 @@ impl NodeBuilder {
             fn_names: HashMap::new(),
             fn_counter: 0,
             usage: HashMap::new(),
+            dead_code: Default::default(),
             output_type: Type::Vec4,
             array_cameras: None,
             geometry_has_tangent: true,
@@ -1016,6 +1021,7 @@ impl NodeBuilder {
             }
             _ => {}
         }
+        self.note_usage(node);
         if self.increase_usage(node) > 1 {
             // A block is an inline `Fn()` call. In three's analyze stage
             // `StackNode.build()` runs at every reach and builds every
@@ -1030,6 +1036,8 @@ impl NodeBuilder {
             if let Node::Block { result, .. } = node.node() {
                 let result = result.clone();
                 self.analyze(&result);
+            } else {
+                self.note_usage_through(node);
             }
             return;
         }
@@ -1039,6 +1047,9 @@ impl NodeBuilder {
             Node::Context { value, .. } => Some(push_context_value(value)),
             _ => None,
         };
+        if self.analyze_scoped(node) {
+            return;
+        }
         for child in self.children(node) {
             self.analyze(&child);
         }
@@ -1903,6 +1914,7 @@ impl NodeBuilder {
             return name;
         }
 
+        self.debug_assert_analyzed(node);
         if self.needs_var(node) {
             let snippet = self.generate_inner(node);
             let name = self.declare_var(None, node.ty());
@@ -2577,9 +2589,7 @@ impl NodeBuilder {
         ));
         self.emit(String::new());
         self.push_scope();
-        for stmt in &body {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&body);
         self.pop_scope();
         self.emit(String::new());
         self.emit("}".to_string());
@@ -2830,13 +2840,24 @@ impl NodeBuilder {
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
         let scond = self.generate(&cond);
+        // `ConditionalNode.generate()`: with neither arm left the condition
+        // was built for its effects, and with only the `else` left it is
+        // negated and the `else` takes the `if`'s place.
+        let else_body = if self.all_dead(&else_body) {
+            Vec::new()
+        } else {
+            else_body
+        };
+        let (scond, body, else_body) = match (self.all_dead(&body), else_body.is_empty()) {
+            (true, true) => return String::new(),
+            (true, false) => (format!("!( {scond} )"), else_body, Vec::new()),
+            _ => (scond, body, else_body),
+        };
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
         self.push_scope();
-        for statement in &body {
-            self.generate_statement(statement);
-        }
+        self.generate_statements(&body);
         self.if_arm_tail(&body);
         self.pop_scope();
         self.emit(String::new());
@@ -2847,9 +2868,7 @@ impl NodeBuilder {
             self.emit("} else {".to_string());
             self.emit(String::new());
             self.push_scope();
-            for statement in &else_body {
-                self.generate_statement(statement);
-            }
+            self.generate_statements(&else_body);
             self.if_arm_tail(&else_body);
             self.pop_scope();
             self.emit(String::new());
@@ -2953,18 +2972,18 @@ impl NodeBuilder {
         // `If()` is a statement list, not an expression: three.js emits
         // everything ahead of the result var first, then the var's own
         // initialiser, then the condition, then the block.
-        for stmt in &pre {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&pre);
         let name = self.generate(&result);
         let scond = self.generate(&cond);
+        if self.all_dead(&body) {
+            self.cache_put(CacheKey::node(node), name.clone());
+            return name;
+        }
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
         self.push_scope();
-        for stmt in &body {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&body);
         self.emit(String::new());
         self.pop_scope();
         self.emit(String::new());
@@ -3395,9 +3414,7 @@ impl NodeBuilder {
             // `normalNode`. See `docs/nodes.md` §36.
             Node::Block { statements, result } => {
                 let (statements, result) = (statements.clone(), result.clone());
-                for stmt in &statements {
-                    self.generate_statement(stmt);
-                }
+                self.generate_statements(&statements);
                 let snippet = self.generate(&result);
                 self.cache_put(CacheKey::node(node), snippet.clone());
                 snippet
@@ -3625,32 +3642,24 @@ impl NodeBuilder {
         };
         self.fn_names.insert(stage_key, name.clone());
 
-        let params: Vec<NodeRef> = def
-            .params
-            .iter()
-            .map(|(n, t)| NodeRef::new(Node::Param { name: n, ty: *t }))
-            .collect();
-
         // The body is analysed and generated in its own scope: its own var
         // numbering and its own local declarations.
-        let saved_usage = std::mem::take(&mut self.usage);
-        let body = (def.body)(&params);
-        self.analyze(&body);
-
-        self.fn_scopes.push(FnScope {
-            lines: Vec::new(),
-            indent: 1,
-            locals: Vec::new(),
-            var_counter: 0,
-            const_counter: 0,
-            cache: NodeCache::default(),
+        let (result, scope) = self.with_fn_body(def, |builder, body| {
+            builder.fn_scopes.push(FnScope {
+                lines: Vec::new(),
+                indent: 1,
+                locals: Vec::new(),
+                var_counter: 0,
+                const_counter: 0,
+                cache: NodeCache::default(),
+            });
+            let result = builder.format(body, def.ret);
+            let scope = builder
+                .fn_scopes
+                .pop()
+                .expect("three-rs: the fn scope pushed above is still on the stack");
+            (result, scope)
         });
-        let result = self.format(&body, def.ret);
-        let scope = self
-            .fn_scopes
-            .pop()
-            .expect("three-rs: the fn scope pushed above is still on the stack");
-        self.usage = saved_usage;
 
         let mut src = String::new();
         let sig: Vec<String> = def
@@ -3865,12 +3874,13 @@ impl NodeBuilder {
             u32::try_from(count).expect("ComputeNode count must fit the WGSL u32 index")
         });
         self.stage = Stage::Compute;
+        self.note_statement_list(&flow.statements);
         for stmt in &flow.statements {
-            self.analyze(stmt);
+            self.prepare(stmt);
         }
-        for stmt in &flow.statements {
-            self.generate_statement(stmt);
-        }
+        self.analyze_statements(&flow.statements);
+        self.analyze_pending();
+        self.generate_statements(&flow.statements);
 
         // `ComputeNode.setup()` builds its bounds check *after* the kernel body
         // (`src/nodes/gpgpu/ComputeNode.js`), so the `uniform( count, 'uint' )`
@@ -4036,59 +4046,81 @@ impl NodeBuilder {
         self.geometry_attributes
             .clone_from(&flow.geometry_attributes);
         self.clip_distances = flow.clip_distances;
-        // Each stage's flow is analysed in that stage, as three's
+        // A red target's `Output` is the `f32` the program writes.
+        let output_property = super::tsl::property(
+            "Output",
+            match self.output_type {
+                Type::F32 => Type::F32,
+                _ => Type::Vec4,
+            },
+        );
+        // `NodeMaterial.setup()`'s `output.assign( resultNode )`, and the
+        // assignment a `getOutput` hook makes of its own: statements like any
+        // other, so dead unless something reads `Output` — a custom
+        // `outputNode`, an MRT's `output` member.
+        let mut fragment_statements = flow.fragment_statements.clone();
+        if flow.emit_output_property {
+            for value in std::iter::once(&flow.output).chain(&flow.output_assign) {
+                fragment_statements.push(output_property.assign(value.clone()));
+            }
+        }
+        // An `outputStruct()` fragment node has no value: its members are
+        // `flow.mrt`'s.
+        let struct_output = matches!(flow.output.node(), Node::OutputStruct { .. });
+        // What the entry point writes: the MRT's members, or the material's
+        // `outputNode`, or the output itself.
+        let results: Vec<NodeRef> = match (&flow.mrt, &flow.output_node) {
+            (Some(members), _) => members.iter().map(|(member, _)| member.clone()).collect(),
+            (None, Some(node)) => vec![node.clone()],
+            (None, None) if struct_output => Vec::new(),
+            (None, None) => vec![flow.output.clone()],
+        };
+
+        // Each stage's flow is set up and analysed in that stage, as three's
         // `build()` sets the shader stage before every stage's pass: a
         // [`CustomNode`] that branches on the stage (`clip_space`) is set up
         // in the stage that first reaches it.
         self.stage = Stage::Vertex;
+        self.note_statement_list(&flow.pre_vertex_statements);
+        self.note_statement_list(&fragment_statements);
+        self.note_statement_list(&flow.vertex_statements);
         for stmt in &flow.pre_vertex_statements {
-            self.analyze(stmt);
+            self.prepare(stmt);
         }
         self.stage = Stage::Fragment;
+        for node in flow
+            .depth
+            .iter()
+            .chain(&fragment_statements)
+            .chain(&results)
+        {
+            self.prepare(node);
+        }
+        self.stage = Stage::Vertex;
+        for node in &flow.vertex_statements {
+            self.prepare(node);
+        }
+        self.prepare(&flow.position);
+
+        self.analyze_statements(&flow.pre_vertex_statements);
+        self.stage = Stage::Fragment;
+        // The result first and the statements last to first: a statement is
+        // dead when nothing after it reads what it stores.
+        for node in &results {
+            self.analyze(node);
+        }
+        self.analyze_statements(&fragment_statements);
         if let Some(node) = &flow.depth {
             self.analyze(node);
         }
-        for stmt in &flow.fragment_statements {
-            self.analyze(stmt);
-        }
-        // The output node is reached twice — once by the `Output` property and
-        // once by `output.color` — which is what gives it its own var.
-        // An `outputStruct()` fragment node has no value: its members are
-        // `flow.mrt`'s.
-        let struct_output = matches!(flow.output.node(), Node::OutputStruct { .. });
-        if !struct_output {
-            self.analyze(&flow.output);
-        }
-        // The basic output is reached twice — once by the `Output` property and
-        // once by `output.color` — which is what gives it its own var. With a
-        // custom `outputNode` it is reached only by `Output`.
-        // With MRT the basic output is reached only by `Output`, exactly as
-        // with a custom `outputNode`: `NodeMaterial.setup()` assigns it to the
-        // property and then hands the *MRT node* to the result, and the MRT's
-        // `output` member reads the property back rather than the node.
-        if flow.emit_output_property && flow.output_node.is_none() && flow.mrt.is_none() {
-            self.analyze(&flow.output);
-        }
-        if let Some(node) = &flow.output_assign {
-            self.analyze(node);
-        }
-        if let Some(node) = &flow.output_node {
-            self.analyze(node);
-        }
-        for (member, _) in flow.mrt.iter().flatten() {
-            self.analyze(member);
-        }
         self.stage = Stage::Vertex;
-        for stmt in &flow.vertex_statements {
-            self.analyze(stmt);
-        }
         self.analyze(&flow.position);
         self.analyze(&flow.position);
+        self.analyze_statements(&flow.vertex_statements);
+        self.analyze_pending();
 
         self.stage = Stage::Vertex;
-        for stmt in &flow.pre_vertex_statements {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&flow.pre_vertex_statements);
 
         self.stage = Stage::Fragment;
         // `setupDepth()` runs before `setupDiffuseColor()`, so `output.depth`
@@ -4099,44 +4131,16 @@ impl NodeBuilder {
             let snippet = self.format(&node, Type::F32);
             self.emit(format!("output.depth = {snippet};"));
         }
-        for stmt in &flow.fragment_statements {
-            self.generate_statement(stmt);
-        }
-        // `NodeMaterial.setup()` registers the `Output` property *before* the
-        // output node's own flow runs, so `Output` is declared above the temps
-        // that flow needs — the order three's own dumps show.
-        // A red target's `Output` is the `f32` the program writes.
-        let output_prop_ty = match self.output_type {
-            Type::F32 => Type::F32,
-            _ => Type::Vec4,
-        };
-        let output_prop = flow
-            .emit_output_property
-            .then(|| self.declare_var(Some("Output"), output_prop_ty));
+        self.generate_statements(&fragment_statements);
         // The entry point writes a `vec4`: three builds the output node with
         // `vec4` as its output type, so a `fragmentNode` that returns a
         // `vec3` — `webgpu_tsl_interoperability`'s `crtFragment` — is widened
         // here rather than assigned as it is.
         let output_type = self.output_type;
-        let mut color = if struct_output {
-            String::new()
-        } else {
-            self.format(&flow.output, output_type)
+        let color = match &results[..] {
+            [node] if flow.mrt.is_none() => self.format(node, output_type),
+            _ => String::new(),
         };
-        if let Some(output_prop) = &output_prop {
-            self.emit(format!("{output_prop} = {color};"));
-        }
-        // The hook's own assign, which is why a direct-pipeline fragment has
-        // `Output = nodeVarN;` twice.
-        if let (Some(output_prop), Some(node)) = (&output_prop, &flow.output_assign) {
-            let node = node.clone();
-            let snippet = self.generate(&node);
-            self.emit(format!("{output_prop} = {snippet};"));
-        }
-        if let Some(node) = &flow.output_node {
-            let node = node.clone();
-            color = self.format(&node, output_type);
-        }
         // `OutputStructNode.generate()`: one `output.mN = <member>` line per
         // member, pushed onto the *flow* — the entry point's result section is
         // then empty and only `return output;` is left.
@@ -4148,9 +4152,7 @@ impl NodeBuilder {
         }
 
         self.stage = Stage::Vertex;
-        for stmt in &flow.vertex_statements {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&flow.vertex_statements);
         let position = self.generate(&flow.position);
 
         let fragment_wgsl = self.assemble_with_mrt(

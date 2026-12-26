@@ -1,5 +1,5 @@
 //! The WGSL gate for `ClippingNode`'s three modes, against three.js' own
-//! dumps at 5f610f5 (verbatim output of `tools/dump-webgpu.mjs`):
+//! dumps at r188 (verbatim output of `tools/dump-webgpu.mjs`):
 //!
 //! - `clipping()` and the software `clippingAlpha()` from
 //!   `tests/fixtures/clipping_discard/`, a page of the port's own
@@ -23,6 +23,11 @@
 //!
 //! - lines that are empty or only whitespace, and the `// directives` header
 //!   (its *contents* are compared);
+//! - the name of a uniform array: `nodeUniformN` in three since r188, the
+//!   port's `NodeBuffer_N`;
+//! - `var nodeVarN : T = name;`, three's copy of an accessor `Fn()` (here
+//!   `positionView`) read in a loop, undone: the port's accessor is the
+//!   varying itself;
 //! - the numbers in `nodeUniformN` / `nodeVarN` / `nodeConstN` and
 //!   `NodeBuffer_N`, renumbered on both sides by order of first appearance;
 //! - the binding numbers of the render group: three numbers group 0 in the
@@ -74,9 +79,61 @@ fn renumber(wgsl: &str, prefix: &str) -> String {
     result
 }
 
+/// Three's spelling of a uniform array, `struct nodeUniformNStruct { value :
+/// array< … > }`, as the port's `NodeBuffer_N`.
+fn name_buffers(wgsl: &str) -> String {
+    let lines: Vec<&str> = wgsl.lines().collect();
+    let mut out = wgsl.to_string();
+    for pair in lines.windows(2) {
+        let name = pair[0]
+            .strip_prefix("struct ")
+            .and_then(|rest| rest.strip_suffix("Struct {"))
+            .filter(|_| pair[1].starts_with("\tvalue : array<"));
+        if let Some(number) = name.and_then(|name| name.strip_prefix("nodeUniform")) {
+            for end in ["Struct", ".", " "] {
+                out = out.replace(
+                    &format!("nodeUniform{number}{end}"),
+                    &format!("NodeBuffer_{number}{end}"),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Undo `var nodeVarN : T = name;` where `name` is a plain name or member:
+/// a copy, read-only from there on.
+fn undo_copies(wgsl: &str) -> String {
+    let copies: Vec<(&str, &str, &str)> = wgsl
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line
+                .trim_start()
+                .strip_prefix("var nodeVar")?
+                .split_once(' ')?;
+            let value = rest.split_once(" = ")?.1.strip_suffix(';')?;
+            value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._".contains(c))
+                .then_some((line, name, value))
+        })
+        .collect();
+    let mut out: String = wgsl
+        .lines()
+        .filter(|line| !copies.iter().any(|(copy, ..)| copy == line))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    for (_, name, value) in copies {
+        for end in [",", " ", ";"] {
+            out = out.replace(&format!("nodeVar{name}{end}"), &format!("{value}{end}"));
+        }
+    }
+    out
+}
+
 /// Apply the rules in the module comment.
 fn canonical(wgsl: &str) -> String {
-    let mut out: String = wgsl
+    let mut out: String = undo_copies(&name_buffers(wgsl))
         .lines()
         .filter(|line| !line.trim().is_empty())
         .filter(|line| *line != "// directives")
@@ -167,28 +224,13 @@ fn assert_same(port: &str, three: &str, what: &str) {
             three.lines().count()
         ));
     }
-    panic!("{what}: generated WGSL differs from three.js 5f610f5\n{report}\n--- port ---\n{port}\n--- three ---\n{three}\n");
+    panic!("{what}: generated WGSL differs from three.js r188\n{report}\n--- port ---\n{port}\n--- three ---\n{three}\n");
 }
 
 /// Three's `subBuild( node, 'VERTEX' )` of the position chain (§8, "`VERTEX_`
-/// sub-builds"), undone on three's side as `tests/nodes_sky_wgsl.rs` does.
+/// sub-builds"), undone on three's side.
 fn undo_vertex_sub_build(three: &str) -> String {
-    let let_line = three
-        .lines()
-        .find(|l| l.trim_start().starts_with("let VERTEX_nodeConst"))
-        .expect("three's projected-position temp");
-    let (name, value) = let_line
-        .trim_start()
-        .trim_start_matches("let ")
-        .split_once(" = ")
-        .unwrap();
-    three
-        .lines()
-        .filter(|l| *l != let_line)
-        .map(|l| l.replace(name, value.trim_end_matches(';')))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("VERTEX_", "")
+    three.replace("VERTEX_", "")
 }
 
 /// A setup context under a `ClippingContext` with `union` and
@@ -237,8 +279,8 @@ fn clipping_matches_three() {
         "clipping() fragment flow",
     );
     assert_same(
-        &section(&program.fragment_wgsl, "// vars", "var<private> Output"),
-        &section(DISCARD_FRAGMENT, "// vars", "var<private> Output"),
+        &section(&program.fragment_wgsl, "// vars", "// codes"),
+        &section(DISCARD_FRAGMENT, "// vars", "// codes"),
         "clipping() vars",
     );
     assert_same(
@@ -271,8 +313,8 @@ fn clipping_alpha_matches_three() {
         "clippingAlpha() fragment flow",
     );
     assert_same(
-        &section(&program.fragment_wgsl, "// vars", "var<private> Output"),
-        &section(ALPHA_FRAGMENT, "// vars", "var<private> Output"),
+        &section(&program.fragment_wgsl, "// vars", "// codes"),
+        &section(ALPHA_FRAGMENT, "// vars", "// codes"),
         "clippingAlpha() vars",
     );
     assert_same(

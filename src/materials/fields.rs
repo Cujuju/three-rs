@@ -502,8 +502,9 @@ const DIFFUSE: &[Field] = &[
     Map,
     VertexColors,
 ];
-/// `setupAmbientOcclusion()`, which every flow runs; only Basic's and the lit
-/// flows' lighting then reads `AmbientOcclusion`.
+/// `setupAmbientOcclusion()`, which every flow runs. Only Basic's and the lit
+/// flows' lighting then reads `AmbientOcclusion`: in the other flows the
+/// assignment is dead code, and three r188 emits neither it nor the map.
 const AO: &[Field] = &[AoMap, AoMapIntensity];
 /// `setupNormal()`: the material normal the lit flows shade with.
 const NORMAL: &[Field] = &[
@@ -640,7 +641,7 @@ impl MaterialKind {
                 flow: Flow::Normal,
                 // No `colorNode`, no vertex colours, no alpha test: only the
                 // opacity reaches the packed normal's `w`.
-                reads: &[&[Opacity, OpacityNode, AlphaMap], AO, NORMAL],
+                reads: &[&[Opacity, OpacityNode, AlphaMap], NORMAL],
                 // No lighting step for a backdrop blend to sit in.
                 loud: &[EnvMap, PmremEnv, BackdropNode],
                 draw: &[],
@@ -650,7 +651,6 @@ impl MaterialKind {
                 // `SpriteNodeMaterial.setupPositionView()`'s billboard.
                 reads: &[
                     DIFFUSE,
-                    AO,
                     UNLIT_EMISSIVE,
                     BACKDROP,
                     &[ScaleNode, RotationNode, Rotation, SizeAttenuation],
@@ -665,7 +665,6 @@ impl MaterialKind {
                 // none of the three.
                 reads: &[
                     DIFFUSE,
-                    AO,
                     UNLIT_EMISSIVE,
                     BACKDROP,
                     &[ScaleNode, RotationNode, SizeNode],
@@ -676,13 +675,7 @@ impl MaterialKind {
             MaterialKind::Line2 => KindTable {
                 flow: Flow::Unlit,
                 // `Line2NodeMaterial`'s screen-space quad and coverage.
-                reads: &[
-                    DIFFUSE,
-                    AO,
-                    UNLIT_EMISSIVE,
-                    BACKDROP,
-                    &[Linewidth, WorldUnits],
-                ],
+                reads: &[DIFFUSE, UNLIT_EMISSIVE, BACKDROP, &[Linewidth, WorldUnits]],
                 loud: &[EnvMap, PmremEnv],
                 draw: &[],
             },
@@ -836,6 +829,13 @@ mod tests {
             geometry_attributes,
             viewport_opaque_mip: Some(crate::materials::transmission::OpaqueFrame {
                 texture: Texture::new(4, 4, None),
+            }),
+            // The anisotropy frame is dead code unless an environment reads
+            // the bent normal.
+            environment: matches!(kind, MaterialKind::Physical).then(|| {
+                crate::materials::environment::Environment::Node(
+                    crate::materials::environment::EnvironmentNode::new(|uv, _| uv.xyz()),
+                )
             }),
             ..SetupContext::default()
         }

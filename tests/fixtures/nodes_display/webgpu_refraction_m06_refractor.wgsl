@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -29,20 +29,19 @@ struct objectStruct {
 var<uniform> object : objectStruct;
 
 struct renderStruct {
+	nodeUniform6 : vec2<f32>,
 	cameraNear : f32,
 	cameraFar : f32,
 	cameraProjectionMatrix : mat4x4<f32>,
-	cameraViewMatrix : mat4x4<f32>,
-	nodeUniform6 : vec2<f32>
+	cameraViewMatrix : mat4x4<f32>
 };
 @binding( 0 ) @group( 0 )
 var<uniform> render : renderStruct;
 
 // vars
 var<private> DiffuseColor : vec4<f32>;
-var<private> Output : vec4<f32>;
-var<private> indirectDiffuse : vec3<f32>;
-var<private> ambientOcclusion : f32;
+var<private> directSpecular : vec3<f32>;
+var<private> indirectSpecular : vec3<f32>;
 var<private> totalDiffuse : vec3<f32>;
 var<private> nodeVar0 : vec2<f32>;
 var<private> nodeVar1 : vec4<f32>;
@@ -51,8 +50,6 @@ var<private> nodeVar3 : vec2<u32>;
 var<private> nodeVar4 : vec4<f32>;
 var<private> nodeVar5 : vec2<u32>;
 var<private> totalSpecular : vec3<f32>;
-var<private> directSpecular : vec3<f32>;
-var<private> indirectSpecular : vec3<f32>;
 var<private> outgoingLight : vec3<f32>;
 
 // codes
@@ -70,7 +67,7 @@ fn tsl_coord_clampS_clampT_2d( coord : vec2f ) -> vec2f {
 
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
-	@location( 1 ) nodeVarying4 : vec2<f32>,
+	@location( 1 ) nodeVarying3 : vec2<f32>,
 	@builtin( position ) fragCoord : vec4<f32> ) -> OutputStruct {
 
 	// flow
@@ -78,40 +75,33 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	DiffuseColor = vec4<f32>( object.nodeUniform0, 1.0 );
 	DiffuseColor.w = ( DiffuseColor.w * object.nodeUniform1 );
-	indirectDiffuse = vec3<f32>( 0.0, 0.0, 0.0 );
-	indirectDiffuse = vec4<f32>( 0.0, 0.0, 0.0, 0.0 ).xyz;
-	indirectDiffuse = ( vec4<f32>( indirectDiffuse, 1.0 ) + vec4<f32>( 1.0, 1.0, 1.0, 0.0 ) ).xyz;
-	ambientOcclusion = 1.0;
-	indirectDiffuse = ( indirectDiffuse * vec3<f32>( ambientOcclusion ) );
-	indirectDiffuse = ( indirectDiffuse * DiffuseColor.xyz );
-	nodeVar1 = textureSample( nodeUniform7, nodeUniform7_sampler, ( nodeVarying4 * vec2<f32>( 5.0 ) ) );
-	let nodeConst0 = ( ( fragCoord.xy / render.nodeUniform6 ) + ( ( ( nodeVar1.xy * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ) * vec2<f32>( 0.1 ) ) );
+	directSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
+	indirectSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
+	let nodeConst0 = ( fragCoord.xy / render.nodeUniform6 );
+	nodeVar1 = textureSample( nodeUniform7, nodeUniform7_sampler, ( nodeVarying3 * vec2<f32>( 5.0 ) ) );
+	let nodeConst1 = ( nodeConst0 + ( ( ( nodeVar1.xy * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ) * vec2<f32>( 0.1 ) ) );
 	nodeVar3 = textureDimensions( nodeUniform5, u32( 0 ) );
-	nodeVar2 = textureLoad( nodeUniform5, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeConst0 ) * vec2<f32>( nodeVar3 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar3 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
+	nodeVar2 = textureLoad( nodeUniform5, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeConst1 ) * vec2<f32>( nodeVar3 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar3 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
 
 	if ( ( ( ( ( ( ( render.cameraNear * render.cameraFar ) / ( ( ( render.cameraFar - render.cameraNear ) * nodeVar2 ) - render.cameraFar ) ) + render.cameraNear ) / ( render.cameraNear - render.cameraFar ) ) - ( ( v_positionView.z + render.cameraNear ) / ( render.cameraNear - render.cameraFar ) ) ) < 0.0 ) ) {
 
-		nodeVar0 = ( fragCoord.xy / render.nodeUniform6 );
+		nodeVar0 = nodeConst0;
 
 	} else {
 
-		nodeVar0 = nodeConst0;
+		nodeVar0 = nodeConst1;
 
 	}
 
 	nodeVar5 = textureDimensions( nodeUniform2, u32( 0 ) );
 	nodeVar4 = textureLoad( nodeUniform2, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar0 ) * vec2<f32>( nodeVar5 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar5 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
 	totalDiffuse = nodeVar4.xyz;
-	directSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
-	indirectSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
 	totalSpecular = ( directSpecular + indirectSpecular );
 	outgoingLight = ( totalDiffuse + totalSpecular );
-	let nodeConst1 = max( vec4<f32>( outgoingLight, DiffuseColor.w ), vec4<f32>( 0.0 ) );
-	Output = nodeConst1;
 
 	// result
 
-	output.color = nodeConst1;
+	output.color = max( vec4<f32>( outgoingLight, DiffuseColor.w ), vec4<f32>( 0.0 ) );
 
 	return output;
 
