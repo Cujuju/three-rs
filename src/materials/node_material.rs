@@ -134,6 +134,10 @@ pub struct SetupContext {
     /// which every non-transparent material drawn by that pass multiplies into
     /// its `AmbientOcclusion`. See [`AoContext`].
     pub ambient_occlusion: Option<AoContext>,
+    /// `builder.context.getIndirectSpecular` — the pass's
+    /// `builtinIndirectSpecularContext( node )`. See
+    /// [`IndirectSpecularContext`].
+    pub indirect_specular: Option<IndirectSpecularContext>,
     /// `builder.clippingContext` — the planes of the `ClippingGroup`s above
     /// the object. Its plane *counts* and whether the device clips in
     /// hardware change the generated WGSL; the plane values do not, and stay
@@ -180,6 +184,31 @@ pub struct AoContext {
 }
 
 impl std::hash::Hash for AoContext {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.node.key().hash(state);
+    }
+}
+
+/// `builtinIndirectSpecularContext( indirectSpecularNode )` — the
+/// `getIndirectSpecular` hook a pass installs on the renderer's context node.
+///
+/// ```js
+/// getIndirectSpecular: ( inputNode, { material } ) => {
+///     if ( material.transparent === true ) return inputNode;
+///     return indirectSpecularNode;
+/// }
+/// ```
+///
+/// As with [`AoContext`] the closure's body is fixed and only the node
+/// travels, keyed on its identity in the program's cache key. The physical
+/// lighting model is the one reader.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct IndirectSpecularContext {
+    pub node: NodeRef,
+}
+
+impl std::hash::Hash for IndirectSpecularContext {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.node.key().hash(state);
     }
@@ -1915,7 +1944,14 @@ fn setup_standard(
         }
         // `PhysicalLightingModel.indirect()`.
         model.indirect_diffuse(fragment);
-        model.indirect_specular(material.environment_specular, fragment);
+        // `builtinIndirectSpecularContext`'s `getIndirectSpecular`: a
+        // transparent material keeps its environment alone.
+        let source = ctx
+            .indirect_specular
+            .as_ref()
+            .filter(|_| !material.transparent)
+            .map(|source| &source.node);
+        model.indirect_specular(material.environment_specular, source, fragment);
         model.ambient_occlusion(fragment);
 
         // Transmission's own backdrop wins over `material.backdropNode`:
@@ -2116,6 +2152,73 @@ mod tests {
         assert_ne!(with, hasher.hash_one(lit(Some(ao_context()))));
         drop(ao);
     }
+
+    /// A `vec4` source over a 2D colour target, read at `screenUV`.
+    fn indirect_specular_context() -> IndirectSpecularContext {
+        let target = RenderTarget::new(16, 16);
+        IndirectSpecularContext {
+            node: texture_uv(&target.texture(), screen_uv()),
+        }
+    }
+
+    fn reflective(indirect_specular: Option<IndirectSpecularContext>) -> SetupContext {
+        SetupContext {
+            indirect_specular,
+            ..lit(None)
+        }
+    }
+
+    /// `applyIndirectCoverage( radiance, source )` goes in ahead of the
+    /// scattering, inside the specular var, as `webgpu_postprocessing_ssr_mirror`'s
+    /// floor has it in three's dump.
+    #[test]
+    fn builtin_indirect_specular_context_covers_the_radiance() {
+        let wgsl = fragment(&standard(), &reflective(Some(indirect_specular_context())));
+        let body = lines(&wgsl);
+        let tap = position(&body, "( fragCoord.xy / render.");
+        // The tap in the texture node's own var, then the `toVar()` over it.
+        let var = body[tap + 1].split(' ').next().unwrap();
+        assert!(var.starts_with("nodeVar"), "{wgsl}");
+        let specular = body
+            .iter()
+            .skip(tap)
+            .find(|line| line.contains("( radiance * vec3<f32>( ( 1.0 - "))
+            .unwrap_or_else(|| panic!("{wgsl}"));
+        assert!(
+            specular.contains(&format!(
+                "( ( ( radiance * vec3<f32>( ( 1.0 - {var}.w ) ) ) + {var}.xyz ) * mix( "
+            )),
+            "{wgsl}"
+        );
+        // The diffuse half never reads it.
+        assert!(tap > position(&body, "indirectDiffuse = ( indirectDiffuse + "));
+    }
+
+    #[test]
+    fn builtin_indirect_specular_context_skips_transparent_materials() {
+        let mut material = standard();
+        material.transparent = true;
+        assert_eq!(
+            fragment(&material, &reflective(Some(indirect_specular_context()))),
+            fragment(&material, &reflective(None))
+        );
+    }
+
+    #[test]
+    fn builtin_indirect_specular_context_is_part_of_the_cache_key() {
+        use std::hash::{BuildHasher, RandomState};
+        let hasher = RandomState::new();
+        let source = indirect_specular_context();
+        let with = hasher.hash_one(reflective(Some(source.clone())));
+        assert_eq!(with, hasher.hash_one(reflective(Some(source.clone()))));
+        assert_ne!(with, hasher.hash_one(reflective(None)));
+        assert_ne!(
+            with,
+            hasher.hash_one(reflective(Some(indirect_specular_context())))
+        );
+        drop(source);
+    }
+
     /// A plain `envMap` is sampled only by `MeshBasicNodeMaterial`: Sprite,
     /// Points and Line2 reach the same unlit flow but three never wraps their
     /// `envMap` in a `BasicEnvironmentNode`, so with `env_map` set they bind

@@ -531,6 +531,7 @@ impl NodeUpdate for SssState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
             let mut renderer = renderer.save_state();
             renderer.context_shadow = None;
+            renderer.context_indirect_specular = None;
             renderer.update_before_node(&pass);
         }
 

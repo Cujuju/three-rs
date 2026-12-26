@@ -94,6 +94,7 @@ pub(crate) struct RendererState {
     camera_layers: Option<Layers>,
     context_shadow: Option<ShadowContext>,
     context_ao: Option<NodeRef>,
+    context_indirect_specular: Option<NodeRef>,
     render_objects: RenderObjects,
     tone_mapping: ToneMapping,
     tone_mapping_exposure: f64,
@@ -145,6 +146,7 @@ impl HoldsRendererState for Renderer {
             camera_layers: self.camera_layers,
             context_shadow: self.context_shadow.clone(),
             context_ao: self.context_ao.clone(),
+            context_indirect_specular: self.context_indirect_specular.clone(),
             render_objects: RenderObjects {
                 toon_outline: self.toon_outline.clone(),
                 function: self.render_object_function.clone(),
@@ -174,6 +176,7 @@ impl HoldsRendererState for Renderer {
         self.camera_layers = state.camera_layers;
         self.context_shadow = state.context_shadow;
         self.context_ao = state.context_ao;
+        self.context_indirect_specular = state.context_indirect_specular;
         self.toon_outline = state.render_objects.toon_outline;
         self.render_object_function = state.render_objects.function;
         self.oit = state.render_objects.oit;
@@ -314,6 +317,7 @@ mod tests {
             camera_layers: None,
             context_shadow: None,
             context_ao: None,
+            context_indirect_specular: None,
             render_objects: RenderObjects::default(),
             tone_mapping: ToneMapping::None,
             tone_mapping_exposure: 1.0,
@@ -341,6 +345,7 @@ mod tests {
             camera_layers: Some(Layers::default()),
             context_shadow: None,
             context_ao: Some(crate::nodes::tsl::float(1.0)),
+            context_indirect_specular: Some(crate::nodes::tsl::float(0.5)),
             render_objects: RenderObjects {
                 oit: Some(OitRenderObjects::Accumulate),
                 ..RenderObjects::default()
@@ -372,6 +377,11 @@ mod tests {
             a.context_ao.as_ref().map(NodeRef::key),
             b.context_ao.as_ref().map(NodeRef::key),
             "context ao"
+        );
+        assert_eq!(
+            a.context_indirect_specular.as_ref().map(NodeRef::key),
+            b.context_indirect_specular.as_ref().map(NodeRef::key),
+            "context indirect specular"
         );
         assert_eq!(a.render_objects.oit, b.render_objects.oit);
         assert_eq!(

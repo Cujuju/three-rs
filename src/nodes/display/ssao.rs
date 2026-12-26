@@ -359,8 +359,10 @@ impl NodeUpdate for SsaoState {
         // pass is found through the depth attachment it owns.
         if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
             let outer_ao = renderer.context_ao.take();
+            let outer_specular = renderer.context_indirect_specular.take();
             renderer.update_before_node(&pass);
             renderer.context_ao = outer_ao;
+            renderer.context_indirect_specular = outer_specular;
         }
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.
