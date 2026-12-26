@@ -1,5 +1,5 @@
-//! A map's filters and wrap modes are part of the program's cache key
-//! (issue #276).
+//! A map's filters, wrap modes and uv channel are part of the program's cache
+//! key (issue #276; the channel is three.js #34773).
 //!
 //! On the WebGPU backend `RenderObject.getMaterialCacheKey()` folds every
 //! texture-valued material property's `magFilter`, `minFilter`, `wrapS`,
@@ -11,7 +11,7 @@
 //! port keyed a material's programs on its id and version only, so a change
 //! to either after the first draw kept drawing with the stale program.
 //!
-//! One quad, one map, three changes after the first draw:
+//! One quad, one map, four changes after the first draw:
 //!
 //! 1. `Linear` → `Nearest` on both filters: the texel boundary under the probe
 //!    goes from a blend to one pure texel, and the frame builds one program,
@@ -22,6 +22,8 @@
 //!    no sampler to carry the wrap mode; the stale program clamps forever.
 //! 3. Back to `Linear`: the blend returns. The stale (unfilterable) program
 //!    would keep the pure texel, since `textureLoad` never interpolates.
+//! 4. `channel` 0 → 1: the map's default uv reads `uv1`, which this quad pins
+//!    to one texel. The stale program keeps sampling along `uv`.
 //!
 //! Each change frame builds exactly one program and the frame after it builds
 //! none, so the sampler state costs a steady frame nothing.
@@ -34,6 +36,7 @@
 
 use std::rc::Rc;
 
+use three_rs::core::BufferAttribute;
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::textures::Wrapping;
@@ -132,7 +135,11 @@ fn sampler_state_changes_after_the_first_draw_rebuild_the_program() {
 
     let mut scene = Scene::new();
     scene.set_background(Color::from_hex(0x000000));
-    let geometry = Rc::new(plane_geometry((HALF * 2) as f64, (HALF * 2) as f64, 1, 1));
+    let mut geometry = plane_geometry((HALF * 2) as f64, (HALF * 2) as f64, 1, 1);
+    // `uv1` is one point, `( 0.375, 0.375 )`: `( 0.75, 0.75 )` after the
+    // repeat, the centre of the white texel.
+    geometry.set_attribute("uv1", BufferAttribute::new(vec![0.375; 8], 2));
+    let geometry = Rc::new(geometry);
     let mesh = Mesh::new(geometry, material);
     mesh.borrow_mut()
         .position
@@ -200,5 +207,15 @@ fn sampler_state_changes_after_the_first_draw_rebuild_the_program() {
     assert!(
         past_one[0] > 200 && past_one[1] < 120 && past_one[2] == 0,
         "linear again, repeated: the sampler tiles, so mostly red, got {past_one:?}"
+    );
+
+    // 4. The other uv set: every pixel is `uv1`'s white texel.
+    map.set_channel(1);
+    let channel = change_frame(&mut renderer, &mut scene, &mut camera, "channel 1");
+    assert_eq!(rgb(&channel, SEAM), [255; 3], "channel 1: `uv1`'s texel");
+    assert_eq!(
+        rgb(&channel, PAST_ONE),
+        [255; 3],
+        "channel 1: the same texel everywhere"
     );
 }
