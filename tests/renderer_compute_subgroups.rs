@@ -125,17 +125,17 @@ fn reject_oversized_direct_grids_before_they_can_wrap() {
 
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
     let out = instanced_array(1, Type::U32);
-    let mut flow = ComputeFlow::new(
-        vec![if_then(
-            instance_index().equal(uint(0)),
-            vec![out.element(uint(0)).assign(uint(7))],
-        )],
-        u32::MAX as usize,
-    );
-    // The count fits, but rounding the last row up would repeat index
-    // zero. An indirect dispatch using one group is still well-defined.
+    let statements = vec![if_then(
+        instance_index().equal(uint(0)),
+        vec![out.element(uint(0)).assign(uint(7))],
+    )];
     let one = IndirectStorageBufferAttribute::new(vec![1, 1, 1], 3);
-    renderer.compute_indirect(&flow, &one).unwrap();
+    renderer
+        .compute_indirect(&ComputeFlow::kernel(statements.clone()), &one)
+        .unwrap();
+    // The count fits, but rounding the last row up would repeat index
+    // zero.
+    let mut flow = ComputeFlow::new(statements, u32::MAX as usize);
     assert_eq!(renderer.read_storage_buffer_u32(&out).unwrap(), [7]);
     for size in [[64, 1, 1], [1, 1, 1], [0, 1, 1], [u32::MAX, 2, 1]] {
         flow.workgroup_size = size;

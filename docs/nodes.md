@@ -1161,11 +1161,16 @@ stage, a buffer the shader writes, and a frame made of four submits.
 ### 11.1 `ComputeFlow` and `build_compute()`
 
 `ComputeFlow` is the port of three's `ComputeNode`: a list of statements, the
-number of invocations wanted, a workgroup size, an optional name, and an
+number of invocations wanted (if it names one), a workgroup size, an optional
+name, and an
 optional `on_init` — a second `ComputeFlow` the renderer runs exactly once,
 the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
+`ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
+guard, and the workgroup counts come with the dispatch. As in three, a dispatch
+takes its size from one or the other. `compute_indirect()` refuses a counted
+flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.
@@ -3347,7 +3352,8 @@ when indexed.
 CPU. `Renderer::read_indirect_buffer()` reads the arguments back, for tests.
 
 `Renderer::compute_indirect( flow, attr )` is `computeIndirect`: the dispatch
-size comes from the attribute's first three words.
+size comes from the attribute's first three words, so the flow is a
+`ComputeFlow::kernel()` (§11.1).
 
 Two smaller pieces ride along:
 

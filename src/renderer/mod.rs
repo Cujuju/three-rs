@@ -4498,8 +4498,13 @@ impl Renderer {
     /// `computeNode.onInitFunction = null` after the first call.
     ///
     /// Returns [`Error::ComputeDispatch`] if the scalar count, the padded grid
-    /// or its flattened indices cannot be represented safely.
+    /// or its flattened indices cannot be represented safely, and
+    /// [`Error::ComputeDispatchSize`] for a [`ComputeFlow::kernel`], which has
+    /// no count to size the dispatch from.
     pub fn compute(&mut self, flow: &ComputeFlow) -> Result<(), Error> {
+        if flow.count.is_none() {
+            return Err(Error::ComputeDispatchSize { count: None });
+        }
         self.compute_dispatch(flow, None)
     }
 
@@ -4532,9 +4537,10 @@ impl Renderer {
     /// when `dispatchSize.isIndirectStorageBufferAttribute`), so an earlier
     /// kernel can decide how much work this one does.
     ///
-    /// The bounds check `if ( instanceIndex >= count ) { return; }` is still
-    /// generated against the flow's own `count`, as it is in three, unless
-    /// the kernel has a barrier (`docs/nodes.md` §84.6).
+    /// The kernel must be a [`ComputeFlow::kernel`]. Three throws for one made
+    /// with `compute( count )`, whose bounds check would be against a count
+    /// the dispatch does not follow, and this returns
+    /// [`Error::ComputeDispatchSize`].
     pub fn compute_indirect(
         &mut self,
         flow: &ComputeFlow,
@@ -4544,6 +4550,9 @@ impl Renderer {
             dispatch.array().len() >= 3,
             "three-rs: an indirect dispatch reads three u32 workgroup counts"
         );
+        if flow.count.is_some() {
+            return Err(Error::ComputeDispatchSize { count: flow.count });
+        }
         self.compute_dispatch(flow, Some(dispatch))
     }
 
@@ -4575,10 +4584,12 @@ impl Renderer {
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
     ) -> Result<(), Error> {
         let invalid_dispatch = || Error::ComputeDispatch {
-            count: flow.count,
+            count: flow.count.unwrap_or_default(),
             workgroup_size: flow.workgroup_size,
         };
-        if u32::try_from(flow.count).is_err()
+        if flow
+            .count
+            .is_some_and(|count| u32::try_from(count).is_err())
             || flow.workgroup_size.contains(&0)
             || flow
                 .workgroup_size
@@ -4605,8 +4616,7 @@ impl Renderer {
             }
         };
 
-        // An indirect dispatch supplies its own dimensions. It can reuse
-        // this shader even if the equivalent direct grid is too large.
+        // An indirect dispatch supplies its own dimensions.
         if indirect.is_none() && !program.direct_dispatch_valid {
             return Err(invalid_dispatch());
         }

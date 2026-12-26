@@ -376,3 +376,16 @@ fn smoke_sprite_matches_three_spelling() {
         "{fragment}"
     );
 }
+
+/// `ComputeNode.generate()` writes the bounds check only for a count, so a
+/// `computeKernel()` has neither the line nor its uniform.
+#[test]
+fn a_kernel_without_a_count_has_no_bounds_check() {
+    let out = instanced_array(64, Type::U32);
+    let step = || vec![out.element(instance_index()).assign(uint(1))];
+    let counted = NodeBuilder::new().build_compute(&ComputeFlow::new(step(), 64));
+    let kernel = NodeBuilder::new().build_compute(&ComputeFlow::kernel(step()));
+    assert!(counted.wgsl.contains("{ return; }"), "{}", counted.wgsl);
+    assert!(!kernel.wgsl.contains("{ return; }"), "{}", kernel.wgsl);
+    assert!(!kernel.wgsl.contains("var<uniform>"), "{}", kernel.wgsl);
+}

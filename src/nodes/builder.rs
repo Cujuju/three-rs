@@ -257,10 +257,11 @@ pub struct VertexBufferDesc {
     pub attributes: Vec<(u32, Type, u64, wgpu::VertexFormat)>,
 }
 
-/// One `ComputeNode` — `Fn( () => { … } )().compute( count, workgroupSize )`.
+/// One `ComputeNode` — `Fn( () => { … } )().compute( count, workgroupSize )`,
+/// or `.computeKernel( workgroupSize )` for a kernel that names no count.
 ///
-/// Built with [`ComputeFlow::new`], which takes the two things three's
-/// `.compute()` cannot default; the rest are fields to set afterwards
+/// Built with [`ComputeFlow::new`] or [`ComputeFlow::kernel`], which take what
+/// the two cannot default; the rest are fields to set afterwards
 /// (`docs/api.md` decision 3).
 #[derive(Clone)]
 #[non_exhaustive]
@@ -269,8 +270,11 @@ pub struct ComputeFlow {
     pub statements: Vec<NodeRef>,
     /// `.compute( count )` — the number of invocations the kernel is *for*, and
     /// the bound the generated early-return checks `instanceIndex` against,
-    /// unless the kernel has a barrier (`docs/nodes.md` §84.6).
-    pub count: usize,
+    /// unless the kernel has a barrier (`docs/nodes.md` §84.6). `None` is a
+    /// `computeKernel()`: no bounds check, and the workgroup counts come with
+    /// the dispatch
+    /// ([`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
+    pub count: Option<usize>,
     /// `ComputeNode`'s `workgroupSize`, padded to three components exactly as
     /// `computeKernel( node, workgroupSize = [ 64 ] )` pads it.
     pub workgroup_size: [u32; 3],
@@ -288,8 +292,18 @@ impl ComputeFlow {
     /// `[ 64 ]`, no name and no `onInit`.
     pub fn new(statements: Vec<NodeRef>, count: usize) -> Self {
         Self {
+            count: Some(count),
+            ..Self::kernel(statements)
+        }
+    }
+
+    /// `computeKernel( Fn( () => { statements } )() )`: the kernel body with
+    /// no invocation count, for a dispatch that brings its own workgroup
+    /// counts. The other fields are as in [`new`](Self::new).
+    pub fn kernel(statements: Vec<NodeRef>) -> Self {
+        Self {
             statements,
-            count,
+            count: None,
             workgroup_size: [64, 1, 1],
             name: None,
             on_init: None,
@@ -354,7 +368,7 @@ pub struct ComputeProgram {
     pub groups: Vec<Vec<BindingDesc>>,
     /// `@workgroup_size`, padded to three components.
     pub workgroup_size: [u32; 3],
-    /// The `dispatchWorkgroups` arguments.
+    /// The `dispatchWorkgroups` arguments, zero for a kernel with no count.
     pub dispatch: [u32; 3],
     pub(crate) direct_dispatch_valid: bool,
     /// The kernel reads a subgroup builtin or calls a subgroup function, so
@@ -3844,8 +3858,9 @@ impl NodeBuilder {
         flow: &ComputeFlow,
         limit: u32,
     ) -> ComputeProgram {
-        let count =
-            u32::try_from(flow.count).expect("ComputeNode count must fit the WGSL u32 index");
+        let count = flow.count.map(|count| {
+            u32::try_from(count).expect("ComputeNode count must fit the WGSL u32 index")
+        });
         self.stage = Stage::Compute;
         for stmt in &flow.statements {
             self.analyze(stmt);
@@ -3862,15 +3877,15 @@ impl NodeBuilder {
         //
         // A barrier turns `allowEarlyReturns` off (`BarrierNode.setup()`): the
         // check would leave the barrier in non-uniform control flow, so three
-        // builds neither the line nor its uniform.
-        let guard = if self.stages[Stage::Compute.index()].barrier {
-            None
-        } else {
+        // builds neither the line nor its uniform. Nor does it for a
+        // `computeKernel()`, which has no count to check.
+        let barrier = self.stages[Stage::Compute.index()].barrier;
+        let guard = count.filter(|_| !barrier).map(|count| {
             let count = super::tsl::uniform_value(Type::U32, vec![f64::from(count)]);
             let cond = super::tsl::instance_index().greater_than_equal(count);
             let snippet = self.generate(&cond);
-            Some(format!("\tif {snippet} {{ return; }}"))
-        };
+            format!("\tif {snippet} {{ return; }}")
+        });
 
         let mut prefix = Vec::new();
         if let Some(name) = &flow.name {
@@ -3910,7 +3925,9 @@ impl NodeBuilder {
         groups.hash(&mut hasher);
         let cache_key = hasher.finish();
 
-        let dispatch = compute_dispatch(count, flow.workgroup_size, limit);
+        let dispatch = count.map_or([0; 3], |count| {
+            compute_dispatch(count, flow.workgroup_size, limit)
+        });
 
         // Padding at the end of the last row can overflow the flattened
         // u32 index even when count itself fits. A wrapped index would
