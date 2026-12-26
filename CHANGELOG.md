@@ -17,10 +17,11 @@ have their own sections after the release they ship with. The format follows [Ke
   browser shell forwards `web_sys::PointerEvent::pointer_type()`.
 - **`DataArrayTexture` per-layer updates and mutation** (#2): `layer_updates` /
   `add_layer_update()` / `clear_layer_updates()`, `with_f32()` / `with_f32_mut()`,
-  `set_needs_update()`, and `version()`. First upload sends every layer; subsequent
-  updates upload only flagged layers (or every layer when none are flagged) and
-  clear `layer_updates`, matching three.js `DataArrayTexture` and
-  `WebGPUTextureUtils.updateTexture()`.
+  `set_needs_update()`, and `version()`. An update uploads only flagged layers (or
+  every layer when none are flagged) and clears `layer_updates`, as three.js
+  does. Unlike three.js, the first upload always sends every layer.
+  `DataArrayTexture::new` now panics if `data` is not exactly
+  `width * height * 4 * depth` floats.
 
 - **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
   `Start`, `Change` and `End` in three.js dispatch order across

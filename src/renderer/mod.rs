@@ -6279,9 +6279,6 @@ impl Renderer {
 
     /// `Textures.updateTexture()` for a 2D `Texture`: upload the image with
     /// `flipY` applied, then generate the mip chain.
-    /// `WebGPUTextureUtils.createTexture()` for a `DataArrayTexture` with
-    /// `type = FloatType`: an `rgba32float` 2-D-array texture, one layer per
-    /// morph target, uploaded once and read with `textureLoad` only.
     /// `WebGPUTextureUtils.updateTexture()` for a `DataTexture`: one mip, no
     /// sampler, re-uploaded whenever `needsUpdate` has bumped the version —
     /// `BatchedMesh` rewrites its indirect table every frame.
@@ -6347,9 +6344,10 @@ impl Renderer {
 
     /// `WebGPUTextureUtils.createTexture()` / `updateTexture()` for a
     /// `DataArrayTexture` with `type = FloatType`: an `rgba32float` 2-D-array
-    /// texture, read with `textureLoad` only. First upload sends every layer;
-    /// later updates send only `layer_updates` when non-empty (or every layer
-    /// when empty) and clear `layer_updates`.
+    /// texture, read with `textureLoad` only. An update sends only
+    /// `layer_updates` when non-empty (or every layer when empty) and clears
+    /// them. Unlike three.js, the first upload ignores the flags and sends
+    /// every layer, so an unflagged layer never starts out as zeros.
     fn ensure_data_array_texture(&mut self, texture: &DataArrayTexture) -> wgpu::Texture {
         const RGBA32F_FLOATS_PER_TEXEL: usize = 4;
         const RGBA32F_BYTES_PER_TEXEL: u32 = 16;
@@ -6382,10 +6380,6 @@ impl Renderer {
                 if !created && !inner.layer_updates.is_empty() {
                     let layer_floats = width as usize * height as usize * RGBA32F_FLOATS_PER_TEXEL;
                     for &layer in &inner.layer_updates {
-                        assert!(
-                            layer < depth,
-                            "three-rs: layer index {layer} out of range for DataArrayTexture with depth {depth}"
-                        );
                         let start = layer as usize * layer_floats;
                         let slice = &inner.data[start..start + layer_floats];
                         self.queue.write_texture(
