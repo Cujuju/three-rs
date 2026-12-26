@@ -23,8 +23,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `GltfLoader` now keeps the three-values-per-key tangent layout instead of
   linearising it, covering translation, scale, rotation, morph weights,
   normalized integer outputs, single-key and out-of-range clamping, and
-  `clone` / `trim` / `scale` / `optimize` / `subclip` / `make_clip_additive`.
-  Verified live against three.js under node (`tests/gltf_cubicspline.rs`).
+  `clone` / `trim` / `scale` / `optimize` / `subclip`, all verified live
+  against three.js under node (`tests/gltf_cubicspline.rs`).
+  `make_clip_additive` also handles these tracks; for a reference time between
+  two keys it subtracts the interpolated value where three.js produces `NaN`.
 
 - **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
   (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,

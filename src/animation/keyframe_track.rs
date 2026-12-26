@@ -371,7 +371,8 @@ impl KeyframeTrack {
         }
     }
 
-    /// `getInterpolation()`.
+    /// `getInterpolation()`. For a glTF `CUBICSPLINE` track three.js returns
+    /// `undefined`; this returns the type's default mode.
     pub fn get_interpolation(&self) -> InterpolationMode {
         self.interpolation
     }
@@ -678,7 +679,8 @@ impl KeyframeTrack {
         self.clone()
     }
 
-    /// `KeyframeTrack.toJSON( track )`.
+    /// `KeyframeTrack.toJSON( track )`. As in three.js, the JSON does not record
+    /// that a track is glTF `CUBICSPLINE`, so parsing it back misreads the tangents.
     pub fn to_json(&self) -> Value {
         let mut json = Map::new();
 

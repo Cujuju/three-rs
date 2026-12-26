@@ -18,8 +18,8 @@
 //! - Three aliases `interpolant.resultBuffer = binding.buffer` so that
 //!   `evaluate()` writes straight into the `PropertyMixer`'s `incoming` region.
 //!   Two owners cannot share one buffer here, so `_update` evaluates into the
-//!   interpolant's own result buffer and copies `valueSize` values into
-//!   `buffer[ 0 .. valueSize ]` — bit-for-bit the same input to `accumulate`.
+//!   interpolant's own result buffer and copies its values to the front of
+//!   `buffer` — bit-for-bit the same input to `accumulate`.
 //! - Three shares one `_interpolantSettings` object between every interpolant
 //!   of the action, so `_setEndings` mutates all of them at once. Here the
 //!   settings live on the action and are pushed into each interpolant's
@@ -428,7 +428,8 @@ impl AnimationAction {
                     continue;
                 };
 
-                // Stands in for `interpolant.resultBuffer = binding.buffer`.
+                // Stands in for `interpolant.resultBuffer = binding.buffer`. Clips can
+                // give one property different sizes; the shorter writes a prefix, as in three.
                 let n = values.len().min(property_mixer.value_size);
                 property_mixer.buffer[..n].copy_from_slice(&values[..n]);
 

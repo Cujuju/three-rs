@@ -771,6 +771,7 @@ fn gltf_cubicspline_matches_three_js_live() {
         .zip(ops["additiveEnd"].as_array().unwrap())
         .enumerate()
     {
+        // make_clip_additive multiplies quaternions in the wrong order (#34).
         if track.value_type() == three_rs::animation::TrackValueType::Quaternion {
             continue;
         }

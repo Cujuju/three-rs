@@ -288,8 +288,9 @@ pub fn make_clip_additive(
             let end_index = start_index + reference_value_size - reference_offset * 2;
             reference_value = reference_track.values[start_index..end_index].to_vec();
         } else {
-            // Interpolate to the reference value. The interpolant's result buffer
-            // already holds `sample_size` elements without cubic-spline tangents.
+            // Interpolate to the reference value. Deliberate divergence: a glTF
+            // cubic-spline result has no tangents, so three.js' offset slice is
+            // empty and turns the keys into NaN. The whole result is used here.
             let start_index = reference_offset;
             let end_index = reference_value_size - reference_offset;
             reference_value = match reference_track.create_interpolant(None) {
