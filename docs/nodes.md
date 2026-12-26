@@ -78,17 +78,14 @@ uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
 finished list. `Fn()` is `Node::Call { body: Rc<dyn Fn(&[NodeRef]) -> NodeRef>,
 layout: Option<FnLayout> }`. With `layout: None` the body is *inlined* into the
-current stack, which is what Three does for a `Fn()` without one:
-`saturation()` appears three times expanded inside one expression in
-`webgpu_rtt`'s FX fragment, not as a `fn` call. With a layout it emits a real
-`fn fnN ( … ) -> T` into the `// codes` section — that is how
-`sRGBTransferOETF` and the premultiply helpers appear in the output pass, and
-it is the hook rung 7's custom `Fn()` lands on. Since r188 a layout has a name
-only when its author gives one (`ApplyFXAA`'s `FxaaPixelShader`): the shorthand `setLayout( [ 'float', … ], … )`
-leaves it to `FnNode`, which writes `fnN`. `FnLayout::name` is `None` for
-those. Three numbers `fnN` as the modules load, the port as the builder meets
-them, so tests match functions by text (`tests/wgsl/functions.rs`), never by
-number.
+current stack, which is what Three does for a `Fn()` without one. With a
+layout it emits a real `fn fnN ( … ) -> T` into the `// codes` section — that
+is how `sRGBTransferOETF` and the premultiply helpers appear in the output
+pass, and it is the hook rung 7's custom `Fn()` lands on. The short layout r188
+writes throughout, `Fn( …, { color: 'vec3', return: 'float' } )`, has no name
+and `FnNode` makes it `fnN`; `FnDef::name` is `None` for those. Three
+numbers `fnN` as its modules load, the port as the builder meets them, so tests
+match functions by text (`tests/wgsl/functions.rs`), never by number.
 
 Why an enum rather than `dyn Node`: the node set is closed (this is a port of a
 fixed library, not a plugin surface), and an exhaustive `match` in
