@@ -16,10 +16,11 @@ serial e2e ladder is unchanged at **0 / 60 / 31 / 4 / 0 / 0 / 18 / 1 / 7 / 40**.
 | material | `MeshBasicNodeMaterial::line( color )` and `pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;` — no new `MaterialKind`, decided by the dump (below). |
 | geometry | `BufferGeometry::set_from_points()`, faithful to `setFromPoints()`'s in-place vs fresh-attribute branches. |
 | shadows | Both shadow item loops (planar and cube) now read geometry/material off the payload and take the topology from `Primitive::of()`, so a line with `castShadow` casts a hairline shadow instead of panicking. |
-| gates | `tests/renderer_lines.rs` (4 deterministic readback tests), `examples/dump_wgsl.rs`'s `line_basic` section, and the d3-three image assertion. |
+| gates | `tests/renderer_lines.rs` (5 deterministic readback tests), `examples/dump_wgsl.rs`'s `line_basic` section, and the d3-three image assertion. |
 
 `LineLoop` is deliberately absent: `Renderer._projectObject()` errors on it
-("Please use THREE.Line or THREE.LineSegments"), so there is nothing to port.
+("Please use THREE.Line or THREE.LineSegments"), so there is nothing to port
+(closed loops: see the docs of `Line`).
 
 ## The material decision, from the dump
 
@@ -96,7 +97,7 @@ module doc.
 ## Left out, and why
 
 * **`LineLoop`** — `_projectObject()` errors on it; the port does the same by
-  not having the type.
+  not having the type (closed loops: see the docs of `Line`).
 * **`computeLineDistances()`** — only `LineDashedMaterial` reads
   `lineDistance`, and there is no dashed material in the port.
 * **`PointList` topology / `Points`** — no `Points` object yet; the arm is

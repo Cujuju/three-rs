@@ -8,6 +8,7 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Closed line loops** (#15): the docs of `Line` show how to draw one.
 - **`ShadowNodeMaterial`** (#18): `MeshBasicNodeMaterial::shadow()` is a
   transparent surface that draws only the shadows it receives, with `color`,
   `opacity` and fog. As in three.js, a scene with no lights at all draws it

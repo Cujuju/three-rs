@@ -19,7 +19,9 @@
 //!   three segments. `LineLoop`'s closing segment — which three.js refuses to
 //!   render at all — would light the fourth edge.
 //! - **A five-point closed strip is four segments**, so the shape closes
-//!   because the geometry says so and not because the renderer adds anything.
+//!   because the geometry says so and not because the renderer adds anything;
+//!   an indexed four-vertex strip with `[0, 1, 2, 3, 0]` closes the same way
+//!   without copying vertices.
 //! - **`LineSegments` is a list, not a strip.** Four vertices are two
 //!   independent segments; a strip would join vertex 1 to vertex 2 across the
 //!   middle of the frame.
@@ -118,6 +120,37 @@ fn assert_background(pixels: &[u8], column: usize, row: usize, what: &str) {
     );
 }
 
+#[track_caller]
+fn assert_closed_rectangle(pixels: &[u8]) {
+    let (left, right) = (column_of(X0), column_of(X1));
+    let (bottom, top) = (row_of(Y0), row_of(Y1));
+
+    // All four edges, sampled away from the corners so a missing segment cannot
+    // hide behind its neighbour's endpoint.
+    for column in (left + 1)..right {
+        assert_white(pixels, column, bottom, "bottom edge");
+        assert_white(pixels, column, top, "top edge");
+    }
+    for row in (top + 1)..bottom {
+        assert_white(pixels, left, row, "left edge");
+        assert_white(pixels, right, row, "right edge");
+    }
+
+    // Hairlines, not a filled quad: the inside is background. This is the
+    // assertion a `triangle-list` pipeline fails.
+    for row in (top + 1)..bottom {
+        for column in (left + 1)..right {
+            assert_background(pixels, column, row, "interior");
+        }
+    }
+
+    // And nothing outside the rectangle.
+    assert_background(pixels, left - 1, bottom, "outside, left of the bottom edge");
+    assert_background(pixels, right + 1, top, "outside, right of the top edge");
+    assert_background(pixels, left, bottom + 1, "outside, below the left edge");
+    assert_background(pixels, right, top - 1, "outside, above the right edge");
+}
+
 /// The page's own shape: `new Line( geometry.setFromPoints( [ a, b, c, e, a ] ) )`.
 #[test]
 fn a_five_point_line_strip_draws_a_closed_rectangle() {
@@ -130,38 +163,29 @@ fn a_five_point_line_strip_draws_a_closed_rectangle() {
         scene.add(&Line::new(from_points(&[a, b, c, e, a]), white()));
     });
 
-    let (left, right) = (column_of(X0), column_of(X1));
-    let (bottom, top) = (row_of(Y0), row_of(Y1));
+    assert_closed_rectangle(&pixels);
+}
 
-    // All four edges, sampled away from the corners so a missing segment cannot
-    // hide behind its neighbour's endpoint.
-    for column in (left + 1)..right {
-        assert_white(&pixels, column, bottom, "bottom edge");
-        assert_white(&pixels, column, top, "top edge");
-    }
-    for row in (top + 1)..bottom {
-        assert_white(&pixels, left, row, "left edge");
-        assert_white(&pixels, right, row, "right edge");
-    }
+/// Four unique vertices plus index `[0, 1, 2, 3, 0]` draw the same closed
+/// rectangle without copying vertex attributes.
+#[test]
+fn an_indexed_line_strip_closes_without_copying_vertices() {
+    let a = Vector3::new(X0, Y0, 0.0);
+    let b = Vector3::new(X1, Y0, 0.0);
+    let c = Vector3::new(X1, Y1, 0.0);
+    let e = Vector3::new(X0, Y1, 0.0);
 
-    // Hairlines, not a filled quad: the inside is background. This is the
-    // assertion a `triangle-list` pipeline fails.
-    for row in (top + 1)..bottom {
-        for column in (left + 1)..right {
-            assert_background(&pixels, column, row, "interior");
-        }
-    }
+    let mut geometry = BufferGeometry::new();
+    geometry.set_from_points(&[a, b, c, e]);
+    geometry.set_index(&[0, 1, 2, 3, 0]);
+    assert_eq!(geometry.position().unwrap().count(), 4);
 
-    // And nothing outside the rectangle.
-    assert_background(
-        &pixels,
-        left - 1,
-        bottom,
-        "outside, left of the bottom edge",
-    );
-    assert_background(&pixels, right + 1, top, "outside, right of the top edge");
-    assert_background(&pixels, left, bottom + 1, "outside, below the left edge");
-    assert_background(&pixels, right, top - 1, "outside, above the right edge");
+    let geometry = Rc::new(geometry);
+    let pixels = render(|scene| {
+        scene.add(&Line::new(geometry, white()));
+    });
+
+    assert_closed_rectangle(&pixels);
 }
 
 /// Four points are three segments — the strip does not close itself. Three.js
