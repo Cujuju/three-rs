@@ -63,7 +63,14 @@ fn json_vec3(value: &Value) -> [f64; 3] {
     ]
 }
 
-fn build_parented_scene() -> (
+/// The rig and speaker-mount scales, as in `SCALES` of the reference script.
+const UNIFORM: [[f64; 3]; 2] = [[2.0, 2.0, 2.0], [1.5, 1.5, 1.5]];
+const NON_UNIFORM: [[f64; 3]; 2] = [[3.0, 1.0, 1.0], [1.0, 2.0, 0.5]];
+const NEGATIVE: [[f64; 3]; 2] = [[-1.0, 1.0, 1.0], [1.0, 1.0, -2.0]];
+
+fn build_parented_scene(
+    [rig_scale, mount_scale]: [[f64; 3]; 2],
+) -> (
     Scene,
     PerspectiveCamera,
     three_rs::ObjectRef,
@@ -76,7 +83,7 @@ fn build_parented_scene() -> (
         let mut r = rig.borrow_mut();
         r.position.set(1.5, -0.5, 2.0);
         r.set_rotation(0.2, 0.7, -0.15);
-        r.scale.set(2.0, 2.0, 2.0);
+        r.scale.set(rig_scale[0], rig_scale[1], rig_scale[2]);
     }
 
     let camera = PerspectiveCamera::new(60.0, 16.0 / 9.0, 0.1, 100.0);
@@ -101,7 +108,7 @@ fn build_parented_scene() -> (
         let mut m = speaker_mount.borrow_mut();
         m.position.set(-3.0, 1.25, -4.5);
         m.set_rotation(-0.4, 1.1, 0.25);
-        m.scale.set(1.5, 1.5, 1.5);
+        m.scale.set(mount_scale[0], mount_scale[1], mount_scale[2]);
     }
 
     let source = Object3D::new_node();
@@ -118,7 +125,7 @@ fn build_parented_scene() -> (
 
 #[test]
 fn listener_and_source_pose_invariants() {
-    let (scene, camera, listener, source) = build_parented_scene();
+    let (scene, camera, _, source) = build_parented_scene(UNIFORM);
     scene.update_matrix_world();
 
     let (cam_pos, cam_fwd, cam_up) = listener_pose(&camera.matrix_world());
@@ -135,12 +142,11 @@ fn listener_and_source_pose_invariants() {
         "camera forward is -get_world_direction",
     );
 
-    // Single-node ancestor refresh produces the same pose as a full scene walk.
-    let (_, _, _) = listener_pose(&listener.borrow().matrix_world);
     let (src_pos, src_fwd) = source_pose(&source.borrow().matrix_world);
     assert!((src_fwd.length() - 1.0).abs() <= TOLERANCE);
 
-    let (_fresh_scene, _, _, fresh_source) = build_parented_scene();
+    // Single-node ancestor refresh produces the same pose as a full scene walk.
+    let (_fresh_scene, _, _, fresh_source) = build_parented_scene(UNIFORM);
     fresh_source.update_world_matrix(true, false);
     let (fresh_pos, fresh_fwd) = source_pose(&fresh_source.borrow().matrix_world);
     assert_vec3_close(fresh_pos, [src_pos.x, src_pos.y, src_pos.z], "source pos");
@@ -218,52 +224,56 @@ fn parented_listener_and_source_match_three_js() {
     let reference: Value = serde_json::from_slice(&output.stdout).expect("JSON from oracle");
     assert_eq!(reference["revision"], "187dev");
 
-    let (scene, camera, listener, source) = build_parented_scene();
-    scene.update_matrix_world();
+    let cases = reference["cases"].as_array().expect("one case per scale");
+    assert_eq!(cases.len(), 3);
+    for (scales, case) in [UNIFORM, NON_UNIFORM, NEGATIVE].into_iter().zip(cases) {
+        let (scene, camera, listener, source) = build_parented_scene(scales);
+        scene.update_matrix_world();
 
-    let (cam_pos, cam_fwd, cam_up) = listener_pose(&camera.matrix_world());
-    assert_vec3_close(
-        cam_pos,
-        json_vec3(&reference["camera_listener"]["position"]),
-        "camera listener position",
-    );
-    assert_vec3_close(
-        cam_fwd,
-        json_vec3(&reference["camera_listener"]["forward"]),
-        "camera listener forward",
-    );
-    assert_vec3_close(
-        cam_up,
-        json_vec3(&reference["camera_listener"]["up"]),
-        "camera listener up",
-    );
+        let (cam_pos, cam_fwd, cam_up) = listener_pose(&camera.matrix_world());
+        assert_vec3_close(
+            cam_pos,
+            json_vec3(&case["camera_listener"]["position"]),
+            "camera listener position",
+        );
+        assert_vec3_close(
+            cam_fwd,
+            json_vec3(&case["camera_listener"]["forward"]),
+            "camera listener forward",
+        );
+        assert_vec3_close(
+            cam_up,
+            json_vec3(&case["camera_listener"]["up"]),
+            "camera listener up",
+        );
 
-    let (child_pos, child_fwd, child_up) = listener_pose(&listener.borrow().matrix_world);
-    assert_vec3_close(
-        child_pos,
-        json_vec3(&reference["child_listener"]["position"]),
-        "child listener position",
-    );
-    assert_vec3_close(
-        child_fwd,
-        json_vec3(&reference["child_listener"]["forward"]),
-        "child listener forward",
-    );
-    assert_vec3_close(
-        child_up,
-        json_vec3(&reference["child_listener"]["up"]),
-        "child listener up",
-    );
+        let (child_pos, child_fwd, child_up) = listener_pose(&listener.borrow().matrix_world);
+        assert_vec3_close(
+            child_pos,
+            json_vec3(&case["child_listener"]["position"]),
+            "child listener position",
+        );
+        assert_vec3_close(
+            child_fwd,
+            json_vec3(&case["child_listener"]["forward"]),
+            "child listener forward",
+        );
+        assert_vec3_close(
+            child_up,
+            json_vec3(&case["child_listener"]["up"]),
+            "child listener up",
+        );
 
-    let (src_pos, src_fwd) = source_pose(&source.borrow().matrix_world);
-    assert_vec3_close(
-        src_pos,
-        json_vec3(&reference["source"]["position"]),
-        "source position",
-    );
-    assert_vec3_close(
-        src_fwd,
-        json_vec3(&reference["source"]["orientation"]),
-        "source orientation",
-    );
+        let (src_pos, src_fwd) = source_pose(&source.borrow().matrix_world);
+        assert_vec3_close(
+            src_pos,
+            json_vec3(&case["source"]["position"]),
+            "source position",
+        );
+        assert_vec3_close(
+            src_fwd,
+            json_vec3(&case["source"]["orientation"]),
+            "source orientation",
+        );
+    }
 }

@@ -498,42 +498,38 @@ chooses and reads 3D poses from the scene graph each frame.
 
 ### What three.js reads from the scene graph
 
-In three.js (`src/audio/AudioListener.js` and `src/audio/PositionalAudio.js`
-at `5f610f5`), both types extend `Object3D` and run inside
-`updateMatrixWorld()`. Both decompose `matrixWorld` into
-`(position, quaternion, scale)` in right-handed world space (+X right, +Y up)
-and discard scale so direction vectors stay unit-length and orthogonal:
+In three.js at `5f610f5`, `AudioListener` and `PositionalAudio` extend
+`Object3D` and read their pose in `updateMatrixWorld()`. Both decompose
+`matrixWorld` and drop the scale:
 
-- **`AudioListener`** (usually a child of the camera): world `position`,
-  `forward` = `(0, 0, -1)` rotated by `quaternion` (local `-Z`, camera look
-  direction), and `up` = `(0, 1, 0)` rotated by `quaternion` (local `+Y`).
-- **`PositionalAudio`** (usually a child of a mesh or scene node): world
-  `position` and `orientation` (directional cone forward) = `(0, 0, 1)` rotated
-  by `quaternion` (local `+Z`, opposite Z sign from the listener).
+- **`AudioListener`**, usually a child of the camera: world position, forward
+  (local `-Z`) and up (local `+Y`).
+- **`PositionalAudio`**, usually a child of a mesh: world position and
+  orientation, the direction its cone faces (local `+Z`).
+
+A rotated node under a non-uniformly scaled parent gets only approximate
+directions, which may not be unit length, in three.js and here. Normalize them
+if your audio library needs unit vectors.
+
+three.js does not update a `PositionalAudio` that is not playing, and where the
+browser allows it, it ramps to a new pose over the frame time instead of jumping
+to it.
 
 ### Reading the same poses in `three-rs`
 
-1. **Refresh world matrices.** `Renderer::render(&scene, &mut camera)` calls
-   `scene.update_matrix_world()` and `camera.update_matrix_world()`. If you
-   read poses before rendering, or without a renderer, call
-   `scene.update_matrix_world()` for everything in the scene, plus
-   `camera.update_matrix_world()` when the camera is not a descendant of
-   `scene` (a standalone `PerspectiveCamera`, an `OrthographicCamera`, or an
-   `ArrayCamera`). `PerspectiveCamera::update_matrix_world()` updates the
-   camera and its children, not its parent, so update the scene first when the
-   camera is parented under a rig; to refresh one `ObjectRef` and its ancestors
-   without walking the whole scene, call `node.update_world_matrix(true, false)`.
-2. **Read `matrix_world`.** Read a camera's world matrix with
-   `RenderCamera::matrix_world(&camera)` (works for `PerspectiveCamera`,
-   `OrthographicCamera`, and `ArrayCamera`) or
-   `camera.node.borrow().matrix_world`. Read any scene-graph object's world
-   matrix — a source mesh, a child emitter node, or a listener node added to
-   `camera.node` — with `object.borrow().matrix_world`.
-3. **Decompose and orient.** Decompose `matrix_world` once and rotate the
-   local basis vector by the world quaternion. Do not call
-   `camera.node.get_world_direction()` for the listener forward vector:
-   `ObjectRef::get_world_direction()` returns local `+Z`, not the camera's `-Z`
-   look direction.
+First make sure the world matrices are current:
+
+- After `Renderer::render(&scene, &mut camera)` there is nothing to do for
+  objects in the scene.
+- Before rendering, or without a renderer, call `scene.update_matrix_world()`.
+- A camera outside the scene also needs `camera.update_matrix_world()`. If that
+  camera has parents, update their root before it, with
+  `root.update_matrix_world(false)`; rendering does not do that for you.
+
+Then read `camera.matrix_world()` (from the `RenderCamera` trait) or
+`object.borrow().matrix_world`, and decompose it as below. Do not use
+`camera.node.get_world_direction()` for the listener: it returns local `+Z`,
+the opposite of where the camera looks.
 
 ```rust
 use three_rs::{

@@ -89,7 +89,14 @@ function makeStubContext() {
 
 }
 
-function runScene( listenerOffset ) {
+// Rig and speaker-mount scales: uniform, non-uniform, negative.
+const SCALES = [
+	[[ 2, 2, 2 ], [ 1.5, 1.5, 1.5 ]],
+	[[ 3, 1, 1 ], [ 1, 2, 0.5 ]],
+	[[ - 1, 1, 1 ], [ 1, 1, - 2 ]],
+];
+
+function runScene( [ rigScale, mountScale ], listenerOffset ) {
 
 	const { context, recorded } = makeStubContext();
 	AudioContext.setContext( context );
@@ -99,7 +106,7 @@ function runScene( listenerOffset ) {
 	const rig = new Group();
 	rig.position.set( 1.5, - 0.5, 2.0 );
 	rig.rotation.set( 0.2, 0.7, - 0.15 );
-	rig.scale.set( 2.0, 2.0, 2.0 );
+	rig.scale.set( ...rigScale );
 
 	const camera = new PerspectiveCamera( 60, 16 / 9, 0.1, 100 );
 	camera.position.set( 0.0, 1.7, 0.25 );
@@ -120,7 +127,7 @@ function runScene( listenerOffset ) {
 	const speakerMount = new Group();
 	speakerMount.position.set( - 3.0, 1.25, - 4.5 );
 	speakerMount.rotation.set( - 0.4, 1.1, 0.25 );
-	speakerMount.scale.set( 1.5, 1.5, 1.5 );
+	speakerMount.scale.set( ...mountScale );
 
 	const sound = new PositionalAudio( listener );
 	sound.position.set( 0.5, - 0.75, 1.2 );
@@ -135,14 +142,15 @@ function runScene( listenerOffset ) {
 
 }
 
-const cameraListener = runScene( false );
-const childListener = runScene( true );
+const cases = SCALES.map( scales => {
 
-process.stdout.write(
-	JSON.stringify( {
-		revision: REVISION,
-		camera_listener: cameraListener.listener,
-		child_listener: childListener.listener,
-		source: childListener.panner,
-	} ) + '\n',
-);
+	const child = runScene( scales, true );
+	return {
+		camera_listener: runScene( scales, false ).listener,
+		child_listener: child.listener,
+		source: child.panner,
+	};
+
+} );
+
+process.stdout.write( JSON.stringify( { revision: REVISION, cases } ) + '\n' );

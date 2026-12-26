@@ -329,11 +329,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `AudioListener` | N.A. | — | — | audio DOM; audio stays outside three-rs — see [positional audio poses](scene-graph.md#positional-audio-poses) |
-| `PositionalAudio` | N.A. | — | — | audio DOM; audio stays outside three-rs — see [positional audio poses](scene-graph.md#positional-audio-poses) |
-| `AudioContext` | N.A. | — | — | audio DOM; audio stays outside three-rs — see [positional audio poses](scene-graph.md#positional-audio-poses) |
-| `AudioAnalyser` | N.A. | — | — | audio DOM; audio stays outside three-rs — see [positional audio poses](scene-graph.md#positional-audio-poses) |
-| `Audio` | N.A. | — | — | audio DOM; audio stays outside three-rs — see [positional audio poses](scene-graph.md#positional-audio-poses) |
+| `AudioListener` | N.A. | — | — | audio DOM; see [positional audio poses](scene-graph.md#positional-audio-poses) |
+| `PositionalAudio` | N.A. | — | — | audio DOM; see [positional audio poses](scene-graph.md#positional-audio-poses) |
+| `AudioContext` | N.A. | — | — | audio DOM |
+| `AudioAnalyser` | N.A. | — | — | audio DOM |
+| `Audio` | N.A. | — | — | audio DOM |
 
 ## materials
 
