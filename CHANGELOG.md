@@ -16,6 +16,11 @@ have their own sections after the release they ship with. The format follows [Ke
   reloading a discarded MSAA target across passes panics cleanly on all
   backends.
 
+- **Material `polygon_offset`, `polygon_offset_factor` and `polygon_offset_units`.**
+  Wired into `RenderState` (pipeline cache key) and `wgpu::DepthBiasState` on
+  `TriangleList` pipelines, matching three.js `WebGPUPipelineUtils`. (Breaking
+  for struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
+
 ### Fixed
 
 - **`DirectRenderPipeline` transparency.** Inlined `renderOutput()` now skips
