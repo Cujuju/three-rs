@@ -7,7 +7,7 @@
 //! with the current surface), clips it to the YCoCg variance box of the
 //! current 3×3 neighbourhood, and writes the clipped history with
 //! `1 / frameCount` in alpha — the blend weight a downstream accumulating pass
-//! (`RecurrentDenoiseNode` on `webgpu_postprocessing_ssr_denoise`) gives the
+//! (`RecurrentDenoiseNode`) gives the
 //! current frame. The `Specular` mode also reprojects the reflection's
 //! parallax hit point (the beauty's alpha carries the SSR ray length) and
 //! blends the two histories.

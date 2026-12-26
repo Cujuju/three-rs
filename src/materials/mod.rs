@@ -376,7 +376,8 @@ pub struct MeshBasicNodeMaterial {
     /// Whether `PhysicalLightingModel.indirectSpecular()` reads the
     /// environment's specular radiance. `true` is three's model.
     ///
-    /// `false` is the patch `webgpu_postprocessing_ssr_denoise` applies to
+    /// `false` is the patch `webgpu_postprocessing_ssr_denoise` (a page three.js
+    /// r188 deleted) applied to
     /// `PhysicalLightingModel.prototype.indirectSpecular`, where screen-space
     /// reflections supply all the specular: `builder.context.radiance =
     /// vec3( 0 )` and, on a clearcoat model, `clearcoatRadiance.assign(

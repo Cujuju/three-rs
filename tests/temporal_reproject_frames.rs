@@ -1,6 +1,6 @@
 //! `temporal_reproject()`, over frames. Three has no page that isolates the
-//! node (it is a stage of `webgpu_postprocessing_ssr_denoise`, which is not a
-//! rung yet), so the seed and resolve shaders are gated against three's dump
+//! node (it was a stage of `webgpu_postprocessing_ssr_denoise`, which r188
+//! deleted), so the seed and resolve shaders are gated against three's dump
 //! in `tests/nodes_display_wgsl.rs` and what the frames do is checked here.
 //!
 //! The scene is `traa_frames`'s: a white box, turned so its silhouette has

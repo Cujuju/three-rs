@@ -1,7 +1,8 @@
 //! Port of `three.js/examples/jsm/tsl/display/RecurrentDenoiseNode.js` — the
 //! edge-aware spatial denoiser, with an optional Karis-style temporal blend,
-//! that `webgpu_postprocessing_ssr_denoise` runs over its temporally
-//! reprojected SSR.
+//! for stochastic SSR after [`temporal_reproject`](super::temporal_reproject()).
+//! Its gates come from `webgpu_postprocessing_ssr_denoise`, a page three.js r188
+//! deleted; `webgpu_postprocessing_ssr_stochastic` replaced it.
 //!
 //! Every pixel takes eight taps on a golden-angle Vogel disk, laid out in
 //! view space on the surface's tangent plane (`'diffuse'`) or across the

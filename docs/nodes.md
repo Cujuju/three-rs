@@ -6070,6 +6070,10 @@ material's beauty at the contact and nowhere else.
 
 ## 65. `SSRNode` and `SMAANode` (`webgpu_postprocessing_ssr`)
 
+three.js r188 rebuilt `SSRNode` and deleted the page. This section describes
+the port, which is the node as it was before that; its gates are the deleted
+page's dumps. No graded page reaches it.
+
 ### 65.1 What three does
 
 `ssr( colorNode, depthNode, normalNode, { metalnessNode, roughnessNode,
@@ -6264,8 +6268,6 @@ graph:
 - `resolutionScale ≠ 1`;
 - an orthographic camera;
 - a logarithmic depth buffer.
-
-`docs/webgpu_postprocessing_ssr-progress.md` has the rung.
 
 ## 66. `DepthOfFieldNode` and `outputStruct()` (`webgpu_postprocessing_dof`, `webgpu_postprocessing_dof_basic`)
 
@@ -8524,8 +8526,8 @@ registered as the updater of the target's texture, as `TraaState` is (§63).
 `set_size` is there, though `update_before` resizes every frame as three
 does.
 
-No graded page reaches it yet. `webgpu_postprocessing_ssr_denoise` calls it
-once, as `sharpen( traa( … ), 0 )`, behind SSR, a denoiser and TRAA.
+No graded page reaches it. `webgpu_postprocessing_ssr_denoise`, which
+three.js r188 deleted, called it once, as `sharpen( traa( … ), 0 )`, behind SSR, a denoiser and TRAA.
 `tools/dump-pages/sharpen.html` isolates both variants:
 `sharpen( scenePass, 0.2 )`, then `sharpen( a, 0.5, true )` over the `RTT` that
 three's `convertToTexture()` makes of the first. The dump's `m03` and `m06`
@@ -8837,6 +8839,9 @@ the following:
 
 ## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain
 
+three.js r188 deleted this page and the port's example went with it. The node
+changes it needed stay, and so do the WGSL gates below.
+
 ### 89.1 What three does
 
 The page draws the Warkarma dungeon, lit by a shadowed sun and the quarry
@@ -8878,7 +8883,6 @@ in the dump.
 
 ### 89.2 The port
 
-`examples/webgpu_postprocessing_ssr_denoise.rs` follows `init()` in order.
 The MRT's two per-material members are deferred (§23) and read
 `material_metalness_value()` / `material_roughness_value()`, which are new.
 They return the node `MaterialNode.setup()` builds for the material being
@@ -8951,15 +8955,6 @@ What is gated off or not ported:
 - The GUI, the compare modes and the outputs other than `Combined`.
 - The UV transforms are one per texture, where three has one per map slot,
   so uniform names differ.
-
-`tests/ssr_denoise_frames.rs` runs the whole chain at 64×64 over a white
-unlit box on a rough metal floor with the patched lighting, so the only
-light on the floor is the box's reflection. The first frame is finite in
-the SSR and denoise targets, the mirror image is lit and the far floor dark.
-Over sixteen frames the reflection holds still (centroid within a pixel,
-the lit count within 10 %, the mean within a dozen levels) while the
-denoised floor's per-pixel variance over a window of four frames falls
-below half its first value. A resize restarts the targets at the new size.
 ## 90. `TAAUNode` (`webgpu_upscaling_taau`)
 
 ### 90.1 What three does
