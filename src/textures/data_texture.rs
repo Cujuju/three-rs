@@ -79,6 +79,13 @@ impl DataTexture {
         )
     }
 
+    /// `texture.clone()` followed by `image.data = image.data.slice()`: a new
+    /// texture over its own copy of the data, where `Clone` copies the handle.
+    pub(crate) fn deep_clone(&self) -> Self {
+        let inner = self.0.borrow();
+        Self::new(inner.data.clone(), inner.width, inner.height)
+    }
+
     /// `texture.id` — unique per texture, stable for its lifetime.
     pub fn id(&self) -> usize {
         self.1.get()

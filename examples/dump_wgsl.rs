@@ -1448,7 +1448,7 @@ fn main() {
         let geometry_id = mesh.add_geometry(&three_rs::box_geometry(2.0, 2.0, 2.0, 1, 1, 1));
         let instance_id = mesh.add_instance(geometry_id);
         mesh.set_color_at(instance_id, &three_rs::Color::new(1.0, 1.0, 1.0));
-        mesh.batch_entry()
+        mesh.batch_entry(0)
     };
     show(
         "mesh_batch",
