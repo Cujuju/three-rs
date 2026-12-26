@@ -2333,11 +2333,12 @@ impl NodeBuilder {
                 // `textureLoad( t, coord ).x` on the `r32uint`
                 // indirect table: Three splits the `uvec4` and caches
                 // the scalar, so the swizzle rides along with the
-                // fetch rather than becoming a second property.
-                if node.ty().components() == 1 {
-                    format!("{snippet}.x")
-                } else {
-                    snippet
+                // fetch rather than becoming a second property. An
+                // `RGFormat` map is a `vec2` node, read as `.xy`.
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
                 }
             }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
