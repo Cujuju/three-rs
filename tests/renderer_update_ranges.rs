@@ -783,6 +783,253 @@ fn check_storage_attribute_and_two_renderers() {
     );
 }
 
+fn check_wireframe_rebuilds_after_index_change() {
+    let mut geom = BufferGeometry::new();
+    geom.set_attribute("position", BufferAttribute::new(two_quads_positions(), 3));
+    // Start drawing only the left quad.
+    geom.set_index(&[0, 1, 2, 0, 2, 3]);
+    let geom = Rc::new(geom);
+
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color = Color::from_hex(0xffffff);
+    material.wireframe = true;
+
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    scene.add(&Mesh::new(geom.clone(), material));
+
+    let mut camera = ortho_camera();
+    let mut renderer = new_renderer();
+
+    let bright_in = |pixels: &[u8], col_start: usize, col_end: usize| -> usize {
+        let mut count = 0;
+        for row in 0..H {
+            for col in col_start..col_end {
+                if rgb(pixels, col, row)[0] > 16 {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert!(
+        bright_in(&pixels, 0, W / 2 - 2) > 0,
+        "wireframe initially draws left quad"
+    );
+    assert_eq!(
+        bright_in(&pixels, W / 2 + 2, W),
+        0,
+        "wireframe initially draws nothing on right"
+    );
+
+    // Move the index in place to the right quad and bump version.
+    let idx = geom.get_index().unwrap();
+    if let TypedArray::U16(v) = &mut *idx.data_mut() {
+        v.copy_from_slice(&[4, 5, 6, 4, 6, 7]);
+    }
+    idx.add_update_range(0, 6);
+    idx.set_needs_update();
+
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(
+        bright_in(&pixels, 0, W / 2 - 2),
+        0,
+        "wireframe index rebuilt: left quad no longer drawn"
+    );
+    assert!(
+        bright_in(&pixels, W / 2 + 2, W) > 0,
+        "wireframe index rebuilt: right quad is now drawn"
+    );
+    assert!(idx.update_ranges().is_empty());
+}
+
+fn check_index_replace_and_remove() {
+    let h = H as f32;
+    // Two non-indexed triangles: vertices 0..3 cover the left half (red),
+    // vertices 3..6 cover the right half (green).
+    let mut geom = BufferGeometry::new();
+    geom.set_attribute(
+        "position",
+        BufferAttribute::new(
+            vec![
+                0.0,
+                0.0,
+                0.0, //
+                HALF,
+                0.0,
+                0.0, //
+                0.0,
+                h * 2.0,
+                0.0, //
+                HALF,
+                0.0,
+                0.0, //
+                W as f32,
+                0.0,
+                0.0, //
+                HALF,
+                h * 2.0,
+                0.0,
+            ],
+            3,
+        ),
+    );
+    geom.set_attribute(
+        "color",
+        BufferAttribute::new(
+            vec![
+                1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, //
+                0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+            ],
+            3,
+        ),
+    );
+    geom.set_index(&[0, 1, 2]);
+
+    let mesh = Mesh::new(Rc::new(geom), vertex_color_material());
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    scene.add(&mesh);
+
+    let mut camera = ortho_camera();
+    let mut renderer = new_renderer();
+
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(left_px(&pixels), [255, 0, 0], "initial index draws left");
+    assert_eq!(right_px(&pixels), [0, 0, 0], "initial index skips right");
+    let cache_len = renderer.geometry_cache_len();
+
+    // Replace index on the mesh via a cloned geometry (since the renderer holds
+    // a Weak<BufferGeometry>, Rc::get_mut is unavailable on an uploaded geometry;
+    // cloning mints a fresh id and sweeps the old entry on the next render).
+    {
+        let mut obj = mesh.borrow_mut();
+        let mesh_data = obj.mesh_mut().unwrap();
+        let mut next = (*mesh_data.geometry).clone();
+        next.set_index(&[0, 1, 2, 3, 4, 5]);
+        mesh_data.geometry = Rc::new(next);
+    }
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(left_px(&pixels), [255, 0, 0], "replaced index draws left");
+    assert_eq!(right_px(&pixels), [0, 255, 0], "replaced index draws right");
+    assert_eq!(
+        renderer.geometry_cache_len(),
+        cache_len,
+        "old indexed geometry was evicted"
+    );
+
+    // Shrink the index in place via interior mutability (hits refresh_geometry
+    // resize/reallocate path) so only the right triangle stays indexed.
+    {
+        let obj = mesh.borrow();
+        let idx = obj.geometry().unwrap().get_index().unwrap();
+        if let TypedArray::U16(v) = &mut *idx.data_mut() {
+            v.copy_from_slice(&[3, 4, 5, 0, 0, 0]);
+            v.truncate(3);
+        }
+        idx.add_update_range(0, 1);
+        idx.set_needs_update();
+    }
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(left_px(&pixels), [0, 0, 0], "shrunk index skips left");
+    assert_eq!(right_px(&pixels), [0, 255, 0], "shrunk index draws right");
+
+    // Remove index on the mesh: geometry now draws non-indexed (both triangles).
+    {
+        let mut obj = mesh.borrow_mut();
+        let mesh_data = obj.mesh_mut().unwrap();
+        let mut next = (*mesh_data.geometry).clone();
+        next.index = None;
+        mesh_data.geometry = Rc::new(next);
+    }
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(left_px(&pixels), [255, 0, 0], "removed index draws left");
+    assert_eq!(right_px(&pixels), [0, 255, 0], "removed index draws right");
+    assert_eq!(renderer.geometry_cache_len(), cache_len);
+}
+
+fn check_shared_interleaved_buffer_resize_across_geometries() {
+    // Stride 6 (position xyz + color rgb), initially 6 vertices (two triangles
+    // forming a rectangle covering x in 0..HALF, y in 0..H/2 in red). Two
+    // geometries share this InterleavedBuffer non-indexed: mesh A draws the top
+    // band (y in 0..H/2) and mesh B draws the bottom band (y in H/2..H).
+    let half_h = (H / 2) as f32;
+    let quad_verts = |x0: f32, x1: f32, c: [f32; 3]| -> Vec<f32> {
+        let pts = [
+            [x0, 0.0, 0.0],
+            [x1, 0.0, 0.0],
+            [x1, half_h, 0.0],
+            [x0, 0.0, 0.0],
+            [x1, half_h, 0.0],
+            [x0, half_h, 0.0],
+        ];
+        pts.iter()
+            .flat_map(|p| [p[0], p[1], p[2], c[0], c[1], c[2]])
+            .collect()
+    };
+    let shared = Rc::new(InterleavedBuffer::new(
+        quad_verts(0.0, HALF, [1.0, 0.0, 0.0]),
+        6,
+    ));
+
+    let make_geom = || {
+        let mut geom = BufferGeometry::new();
+        geom.set_attribute(
+            "position",
+            BufferAttribute::interleaved(shared.clone(), 3, 0, false),
+        );
+        geom.set_attribute(
+            "color",
+            BufferAttribute::interleaved(shared.clone(), 3, 3, false),
+        );
+        Rc::new(geom)
+    };
+
+    let mesh_a = Mesh::new(make_geom(), vertex_color_material());
+    let mesh_b = Mesh::new(make_geom(), vertex_color_material());
+    mesh_b.borrow_mut().position.y = half_h as f64;
+
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    scene.add(&mesh_a);
+    scene.add(&mesh_b);
+
+    let mut camera = ortho_camera();
+    let mut renderer = new_renderer();
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(rgb(&pixels, W / 4, H / 4), [255, 0, 0]);
+    assert_eq!(rgb(&pixels, 3 * W / 4, H / 4), [0, 0, 0]);
+    assert_eq!(rgb(&pixels, W / 4, 3 * H / 4), [255, 0, 0]);
+    assert_eq!(rgb(&pixels, 3 * W / 4, 3 * H / 4), [0, 0, 0]);
+
+    // Grow the shared InterleavedBuffer with a second rectangle covering the
+    // right half in green, queueing only a small range: reallocation must
+    // upload whole and BOTH geometries must see the new GPU buffer and count.
+    shared
+        .array_mut()
+        .extend_from_slice(&quad_verts(HALF, W as f32, [0.0, 1.0, 0.0]));
+    shared.add_update_range(0, 6);
+    shared.set_needs_update();
+
+    let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+    assert_eq!(rgb(&pixels, W / 4, H / 4), [255, 0, 0]);
+    assert_eq!(
+        rgb(&pixels, 3 * W / 4, H / 4),
+        [0, 255, 0],
+        "first geometry sees resized shared interleaved buffer"
+    );
+    assert_eq!(rgb(&pixels, W / 4, 3 * H / 4), [255, 0, 0]);
+    assert_eq!(
+        rgb(&pixels, 3 * W / 4, 3 * H / 4),
+        [0, 255, 0],
+        "second geometry sees resized shared interleaved buffer and updated vertex count"
+    );
+    assert!(shared.update_ranges().is_empty());
+    assert_eq!(renderer.info().build.buffers_written, 1);
+}
+
 #[test]
 fn update_ranges_upload_only_specified_bytes() {
     check_vertex_f32_and_two_bumps_and_resize();
@@ -795,4 +1042,7 @@ fn update_ranges_upload_only_specified_bytes() {
     check_geometry_instanced_attribute();
     check_shared_interleaved_buffer_across_geometries();
     check_storage_attribute_and_two_renderers();
+    check_wireframe_rebuilds_after_index_change();
+    check_index_replace_and_remove();
+    check_shared_interleaved_buffer_resize_across_geometries();
 }

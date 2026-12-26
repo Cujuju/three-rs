@@ -277,8 +277,7 @@ textures.
   the value they write differs from the one there, so an animation loop that
   re-sets unchanged matrices uploads nothing. three.js' `setMatrixAt` needs the
   flag; here it does not. Queued `UpdateRange`s restrict the upload to those
-  elements and are cleared after every stale cached usage entry for that
-  attribute in the renderer has been updated; omitting ranges uploads the whole
+  elements and are cleared after the upload; omitting ranges uploads the whole
   array.
 
 ## 7. A material field the port does not read says so

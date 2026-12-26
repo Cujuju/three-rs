@@ -256,7 +256,10 @@ pub fn run_std_geometry_tests(label: &str, geometry: &BufferGeometry) {
             position.count()
         );
         if index.kind() == ArrayKind::U16 {
-            assert!(max <= 65535, "{label}: Uint16 index overflowed");
+            assert!(
+                max < u16::MAX as u32,
+                "{label}: Uint16 index reached primitive-restart value"
+            );
         }
     }
 
@@ -279,11 +282,18 @@ pub fn run_std_geometry_tests(label: &str, geometry: &BufferGeometry) {
 /// fits; generators that hand `setIndex` a ready-made `Uint32Array` (the
 /// `TeapotGeometry` addon) are exempt, hence the separate check.
 pub fn check_index_is_narrowest(label: &str, geometry: &BufferGeometry) {
+    const U16_PRIMITIVE_RESTART_INDEX: u32 = u16::MAX as u32;
     let index = geometry.index.as_ref().expect("index");
     let max = index_values(index).into_iter().max().unwrap_or(0);
     match index.kind() {
-        ArrayKind::U16 => assert!(max <= 65535, "{label}: Uint16 index overflowed"),
-        ArrayKind::U32 => assert!(max > 65535, "{label}: Uint32 index where Uint16 fits"),
+        ArrayKind::U16 => assert!(
+            max < U16_PRIMITIVE_RESTART_INDEX,
+            "{label}: Uint16 index reached primitive-restart value"
+        ),
+        ArrayKind::U32 => assert!(
+            max >= U16_PRIMITIVE_RESTART_INDEX,
+            "{label}: Uint32 index where Uint16 fits"
+        ),
         other => panic!("{label}: unexpected index array type {other:?}"),
     }
 }

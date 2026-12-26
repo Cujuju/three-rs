@@ -7658,8 +7658,8 @@ impl Renderer {
                     if wrote {
                         self.info.build.buffers_written += 1;
                     }
+                    attribute.clear_update_ranges();
                 }
-                attribute.clear_update_ranges();
                 buffer
             }
             // Neither a kernel nor an earlier draw has made it yet.
@@ -8021,10 +8021,9 @@ impl Renderer {
     /// The GPU buffer behind an `InstancedBufferAttribute`, as three.js'
     /// `Attributes.update()` keeps it: created and filled whole the first time
     /// the attribute is drawn, written again only when its version has moved
-    /// since, and then into the buffer it already has unless the array was
-    /// resized (issue #89). Queued [`UpdateRange`]s write only those byte
-    /// slices into every stale cached usage entry for `attribute.id` before
-    /// clearing the ranges once; omitting ranges writes the whole array.
+    /// since, and then into the buffer it already has unless the array outgrew
+    /// it (issue #89). Queued [`UpdateRange`]s write only those byte slices
+    /// before clearing the ranges; omitting ranges writes the whole array.
     /// Each refresh counts one `buffers_written`, and a steady frame counts
     /// none.
     ///
@@ -8045,61 +8044,35 @@ impl Renderer {
             if entry.version == attribute.version {
                 return entry.buffer.clone();
             }
-        }
-
-        let ranges = attribute.update_ranges.borrow().clone();
-        let elem_len = attribute.array.len();
-        let stale_keys: Vec<(usize, wgpu::BufferUsages)> = self
-            .attribute_buffers
-            .iter()
-            .filter(|((id, _), entry)| *id == attribute.id && entry.version != attribute.version)
-            .map(|(k, _)| *k)
-            .collect();
-        for key in stale_keys {
-            let (_, entry_usage) = key;
-            let same_size = self.attribute_buffers[&key].buffer.gpu.size() == bytes.len() as u64;
-            if same_size {
+            if entry.buffer.gpu.size() >= bytes.len() as u64 {
                 let wrote = Self::write_f32_ranges(
                     &self.queue,
-                    &self.attribute_buffers[&key].buffer.gpu,
+                    &entry.buffer.gpu,
                     bytes,
-                    elem_len,
-                    &ranges,
+                    attribute.array.len(),
+                    &attribute.update_ranges.borrow(),
                 );
-                let entry = self.attribute_buffers.get_mut(&key).unwrap();
+                attribute.update_ranges.borrow_mut().clear();
                 entry.version = attribute.version;
                 if wrote {
                     self.info.build.buffers_written += 1;
                 }
-            } else {
-                let buffer = self.create_buffer_init(label, bytes, entry_usage);
-                let buffer = self.serial(buffer);
-                let entry = self.attribute_buffers.get_mut(&key).unwrap();
-                entry.buffer = buffer;
-                entry.version = attribute.version;
-                self.info.build.buffers_written += 1;
+                return entry.buffer.clone();
             }
         }
-
-        let result = if let Some(entry) = self.attribute_buffers.get(&(attribute.id, usage)) {
-            entry.buffer.clone()
-        } else {
-            let buffer = self.create_buffer_init(label, bytes, usage);
-            let buffer = self.serial(buffer);
-            self.info.build.buffers_written += 1;
-            self.attribute_buffers.insert(
-                (attribute.id, usage),
-                AttributeBuffer {
-                    buffer: buffer.clone(),
-                    version: attribute.version,
-                    last_used: frames,
-                },
-            );
-            buffer
-        };
-
+        let buffer = self.create_buffer_init(label, bytes, usage);
+        let buffer = self.serial(buffer);
         attribute.update_ranges.borrow_mut().clear();
-        result
+        self.info.build.buffers_written += 1;
+        self.attribute_buffers.insert(
+            (attribute.id, usage),
+            AttributeBuffer {
+                buffer: buffer.clone(),
+                version: attribute.version,
+                last_used: frames,
+            },
+        );
+        buffer
     }
 
     fn create_buffer_init(

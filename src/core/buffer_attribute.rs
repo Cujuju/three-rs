@@ -209,8 +209,8 @@
 //!   geometry that refreshes it clears the ranges while every other view and
 //!   geometry reads the same updated GPU buffer;
 //! - an [`InstancedBufferAttribute`](crate::objects::InstancedBufferAttribute)
-//!   cached under more than one buffer usage in the same renderer updates every
-//!   stale entry for its id before clearing the ranges once;
+//!   owns one GPU buffer per `(id, usage)` entry and clears the ranges once
+//!   that entry is created or refreshed;
 //! - across separate `Renderer` instances, the first renderer to upload clears
 //!   the ranges and any second renderer that later sees the bumped version with
 //!   empty ranges safely falls back to a full upload, matching three.js.

@@ -114,6 +114,12 @@ pub struct BoundingSphere {
     pub radius: f64,
 }
 
+/// WebGPU / WebGL `PRIMITIVE_RESTART_FIXED_INDEX` for 16-bit indices
+/// (`0xffff`). Any index at or above this value requires `Uint32` so it is not
+/// rewritten to `0xffffffff` as primitive restart (`arrayNeedsUint32` in
+/// three.js `src/utils.js`).
+const U16_PRIMITIVE_RESTART_INDEX: u32 = u16::MAX as u32;
+
 /// `BufferGeometry.index`: the array type three.js picks for it, `Uint16Array`
 /// or `Uint32Array`, kept distinct because the renderer uploads them at
 /// different widths.
@@ -547,11 +553,12 @@ impl BufferGeometry {
         self.index.as_mut()
     }
 
-    /// `BufferGeometry.setIndex( array )` — picks `Uint16` when it fits, the
-    /// same rule three.js uses.
+    /// `BufferGeometry.setIndex( array )` — picks `Uint16` when every index is
+    /// below [`U16_PRIMITIVE_RESTART_INDEX`] (`65535`), matching three.js'
+    /// `arrayNeedsUint32()`.
     pub fn set_index(&mut self, indices: &[u32]) {
         let max = indices.iter().copied().max().unwrap_or(0);
-        self.index = Some(if max > 65535 {
+        self.index = Some(if max >= U16_PRIMITIVE_RESTART_INDEX {
             BufferAttribute::uint32(indices.to_vec(), 1, false)
         } else {
             BufferAttribute::uint16(indices.iter().map(|&i| i as u16).collect(), 1, false)
@@ -1088,5 +1095,27 @@ mod tests {
         };
         geometry.bounding_sphere = Some(sphere);
         assert_eq!(geometry.compute_bounding_sphere(), Some(sphere));
+    }
+
+    #[test]
+    fn set_index_promotes_primitive_restart_value_to_u32() {
+        use super::super::ArrayKind;
+
+        let mut geometry = BufferGeometry::new();
+        geometry.set_index(&[0, 1, 65534]);
+        let index = geometry.get_index().unwrap();
+        assert_eq!(index.kind(), ArrayKind::U16);
+        assert_eq!(
+            index.upload_index_bytes(),
+            bytemuck::cast_slice::<u32, u8>(&[0, 1, 65534])
+        );
+
+        geometry.set_index(&[0, 1, 65535]);
+        let index = geometry.get_index().unwrap();
+        assert_eq!(index.kind(), ArrayKind::U32);
+        assert_eq!(
+            index.upload_index_bytes(),
+            bytemuck::cast_slice::<u32, u8>(&[0, 1, 65535])
+        );
     }
 }
