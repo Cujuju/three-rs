@@ -570,6 +570,10 @@ impl PassNode {
     /// so its `|previous − current|` is `|0 − current|` and the whole image is
     /// a saturated version of the box. Rendering the previous buffer, or
     /// swapping in the other order, is a different picture.
+    ///
+    /// `'depth'` gives the previous frame's depth attachment, a depth tap like
+    /// `getTextureNode( 'depth' )`'s. Panics for a pass that borrows another
+    /// pass's depth texture.
     pub fn previous_texture_node(&self, name: &str) -> NodeRef {
         if let Some(node) = self.previous_texture_nodes.borrow().get(name) {
             return node.clone();
@@ -577,9 +581,22 @@ impl PassNode {
         // `if ( this._textureNodes[ name ] === undefined ) this.getTextureNode(
         // name );` — the attachment has to exist before its shadow does.
         let _ = self.texture_node(name);
-        let texture = self.render_target.add_previous_texture(name);
-        self.link(texture.id());
-        let node = texture_uv(&texture, uv());
+        let node = if name == DEPTH_ATTACHMENT {
+            // The toggle swaps the GPU textures behind the two handles
+            // (`RenderTarget::add_previous_texture()`), which would move the
+            // depth under the pass this one borrows it from.
+            assert!(
+                self.owns_depth_texture,
+                "three-rs: a pass rendering into another pass's depth texture has no previous depth"
+            );
+            let texture = self.render_target.add_previous_depth_texture();
+            self.link(texture.id());
+            pass_depth_texture(&texture)
+        } else {
+            let texture = self.render_target.add_previous_texture(name);
+            self.link(texture.id());
+            texture_uv(&texture, uv())
+        };
         self.previous_texture_nodes
             .borrow_mut()
             .insert(name.to_string(), node.clone());
@@ -862,6 +879,45 @@ mod tests {
 
         let shadow = pass.render_target().add_previous_texture(OUTPUT_ATTACHMENT);
         assert!(!attachments.contains(&shadow.id()));
+    }
+
+    /// `getPreviousTextureNode( 'depth' )`: `toggleTexture()` alternates
+    /// `renderTarget.depthTexture` with the previous one. In the port the two
+    /// handles stay put and their GPU textures alternate, so what is checked
+    /// here is that the pair is distinct, is one descriptor, and adds no
+    /// colour attachment. `tests/renderer_depth_textures.rs` reads the pixels.
+    #[test]
+    fn the_previous_depth_texture_follows_the_depth_attachment() {
+        let pass = PassNode::new();
+        let previous = pass.previous_texture_node(DEPTH_ATTACHMENT);
+        assert_ne!(pass.texture_node(DEPTH_ATTACHMENT).key(), previous.key());
+        assert_eq!(
+            previous.key(),
+            pass.previous_texture_node(DEPTH_ATTACHMENT).key()
+        );
+        assert_eq!(pass.render_target().textures().len(), 1);
+
+        let current = pass.depth_texture();
+        let shadow = pass.render_target().add_previous_depth_texture();
+        assert_ne!(current.id(), shadow.id());
+        assert!(crate::nodes::frame::texture_update(shadow.id()).is_some());
+
+        pass.0.sync_before_build(4);
+        assert!(current.is_multisample() && shadow.is_multisample());
+
+        current
+            .set_type(crate::textures::TextureType::Float)
+            .unwrap();
+        pass.render_target().toggle_texture(DEPTH_ATTACHMENT);
+        assert_eq!(shadow.texture_type(), current.texture_type());
+        assert_eq!(pass.depth_texture().id(), current.id());
+    }
+
+    #[test]
+    #[should_panic(expected = "has no previous depth")]
+    fn a_borrowed_depth_texture_has_no_previous() {
+        let owner = PassNode::new();
+        borrowing(&owner, None).previous_texture_node(DEPTH_ATTACHMENT);
     }
 
     /// `options.samples === undefined ? renderer.samples : options.samples`,

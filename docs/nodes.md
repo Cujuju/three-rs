@@ -1584,7 +1584,10 @@ shader needed it.
   is immutable and holds its texture handle for good, so the pair alternates
   behind two fixed handles (`Texture::swap_gpu`) and every bind group,
   pipeline and cache key keyed on them stays valid. See
-  `docs/postprocessing.md`, "The previous frame".
+  `docs/postprocessing.md`, "The previous frame". `getPreviousTextureNode(
+  'depth' )` is the same swap on the depth attachment
+  (`DepthTexture::swap_gpu`), so a pass that borrows another pass's depth
+  texture has no previous one: the swap would move it under its owner.
 * The scene fragment has no divergence left. It used to fold the fog's
   colour, near and far in as constants (the old §8 entry); since `scene.fog`
   (§28) the page's `new THREE.Fog( 0x0487e2, 7, 25 )` is ported as written,

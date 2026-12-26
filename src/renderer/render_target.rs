@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::DEPTH_ATTACHMENT;
 use crate::error::Error;
 use crate::math::Vector4;
 use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
@@ -132,6 +133,10 @@ pub(crate) struct RenderTargetInner {
     /// and allocated with the target but **never** a colour attachment. See
     /// [`RenderTarget::add_previous_texture`].
     pub previous_textures: Vec<(String, Texture)>,
+    /// `PassNode._previousTextures.depth` — the depth attachment's
+    /// counterpart to `previous_textures`. See
+    /// [`RenderTarget::add_previous_depth_texture`].
+    pub previous_depth_texture: Option<DepthTexture>,
     /// The MSAA colour texture `samples > 1` asks for; the single-sample
     /// `color` texture is then its resolve target.
     pub msaa: Option<wgpu::Texture>,
@@ -233,6 +238,7 @@ impl RenderTarget {
             texture_name: None,
             extra_textures: Vec::new(),
             previous_textures: Vec::new(),
+            previous_depth_texture: None,
             msaa: None,
             msaa_extra: Vec::new(),
             depth: None,
@@ -346,10 +352,41 @@ impl RenderTarget {
         texture
     }
 
+    /// `PassNode.getPreviousTexture( 'depth' )`: [`Self::add_previous_texture`]
+    /// for the depth attachment. The clone follows the attachment's type,
+    /// sample count and filters, which `PassNode._setupRenderTarget()` keeps in
+    /// step (`_previousTextures[ name ].type = _textures[ name ].type`).
+    ///
+    /// Panics for a target without a `DepthTexture`, where three has no
+    /// `_textures.depth` to clone.
+    pub(crate) fn add_previous_depth_texture(&self) -> DepthTexture {
+        let mut inner = self.0.borrow_mut();
+        if let Some(texture) = &inner.previous_depth_texture {
+            return texture.clone();
+        }
+        let texture = inner
+            .depth_texture
+            .as_ref()
+            .expect("three-rs: a previous depth texture needs a target with a DepthTexture")
+            .clone_texture();
+        inner.previous_depth_texture = Some(texture.clone());
+        texture
+    }
+
     /// `PassNode.toggleTexture( name )` — see [`Self::add_previous_texture`].
     /// A no-op for a name that has no previous texture, exactly as three's is.
     pub(crate) fn toggle_texture(&self, name: &str) {
         let inner = self.0.borrow();
+        if name == DEPTH_ATTACHMENT {
+            // `if ( texture === this.renderTarget.depthTexture )`.
+            if let (Some(current), Some(previous)) =
+                (&inner.depth_texture, &inner.previous_depth_texture)
+            {
+                previous.follow(current);
+                current.swap_gpu(previous);
+            }
+            return;
+        }
         let Some((_, previous)) = inner.previous_textures.iter().find(|(n, _)| n == name) else {
             return;
         };
@@ -613,6 +650,9 @@ impl RenderTarget {
                     depth_texture.inner().borrow_mut().gpu = None;
                 }
             }
+            if let Some(previous) = &inner.previous_depth_texture {
+                previous.inner().borrow_mut().gpu = None;
+            }
             for (_, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
                 texture.set_size(width, height);
                 texture.clear_gpu();
@@ -669,6 +709,9 @@ impl RenderTarget {
                 .is_some_and(|owner| owner.ptr_eq(&target));
             if owned {
                 depth.set_multisample(samples > 1);
+            }
+            if let Some(previous) = &inner.previous_depth_texture {
+                previous.follow(depth);
             }
         }
     }

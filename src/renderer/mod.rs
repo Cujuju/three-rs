@@ -8620,7 +8620,17 @@ impl Renderer {
                 Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
         }
 
-        if let Some(depth_texture) = &inner.depth_texture {
+        // `_previousTextures.depth` is the same descriptor again, and like the
+        // colour ones reads as zero until its turn as the attachment.
+        if let (Some(depth), Some(previous)) = (&inner.depth_texture, &inner.previous_depth_texture)
+        {
+            previous.follow(depth);
+        }
+        for depth_texture in inner
+            .depth_texture
+            .iter()
+            .chain(&inner.previous_depth_texture)
+        {
             let format = depth_texture.gpu_format();
             let mut depth = depth_texture.inner().borrow_mut();
             if depth.gpu.is_none() {

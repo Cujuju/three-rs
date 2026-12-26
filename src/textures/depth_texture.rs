@@ -169,6 +169,49 @@ impl DepthTexture {
         }
     }
 
+    /// `depthTexture.clone()` for `PassNode.getPreviousTexture( 'depth' )`: a
+    /// texture of its own, with this one's descriptor and no GPU object yet.
+    pub(crate) fn clone_texture(&self) -> Self {
+        let clone = Self::new();
+        clone.follow(self);
+        clone
+    }
+
+    /// Take `other`'s descriptor. The GPU texture stays only if it already is
+    /// what the descriptor asks for.
+    pub(crate) fn follow(&self, other: &DepthTexture) {
+        if Rc::ptr_eq(&self.0, &other.0) {
+            return;
+        }
+        let other = other.0.borrow();
+        let mut inner = self.0.borrow_mut();
+        if inner.texture_type != other.texture_type
+            || inner.multisample != other.multisample
+            || (other.copyable && !inner.copyable)
+        {
+            inner.gpu = None;
+        }
+        inner.texture_type = other.texture_type;
+        inner.multisample = other.multisample;
+        inner.copyable = other.copyable;
+        inner.min_filter = other.min_filter;
+        inner.mag_filter = other.mag_filter;
+    }
+
+    /// Exchange the GPU textures behind two handles, as
+    /// [`Texture::swap_gpu`](super::Texture::swap_gpu) does for a colour
+    /// attachment.
+    pub(crate) fn swap_gpu(&self, other: &DepthTexture) {
+        if Rc::ptr_eq(&self.0, &other.0) {
+            return;
+        }
+        let mut a = self.0.borrow_mut();
+        let mut b = other.0.borrow_mut();
+        std::mem::swap(&mut a.gpu, &mut b.gpu);
+        std::mem::swap(&mut a.width, &mut b.width);
+        std::mem::swap(&mut a.height, &mut b.height);
+    }
+
     /// Whether this depth texture is a multisampled render-target attachment.
     pub fn is_multisample(&self) -> bool {
         self.0.borrow().multisample
