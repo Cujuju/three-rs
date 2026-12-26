@@ -142,6 +142,11 @@ pub trait RenderCamera: sealed::Sealed {
     fn sub_cameras(&self) -> &[PerspectiveCamera] {
         &[]
     }
+    /// `camera.perCameraFrustumCulled` — whether objects are culled per
+    /// sub-camera as well. `false` for every camera but an [`ArrayCamera`].
+    fn per_camera_frustum_culled(&self) -> bool {
+        false
+    }
     /// The camera as a scene-graph object — `Camera extends Object3D` — for
     /// what needs the object itself rather than a copy of its matrices
     /// (`CameraHelper`'s `this.matrix = camera.matrixWorld`). `None` for a
