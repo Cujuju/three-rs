@@ -251,8 +251,12 @@ impl InstancedMesh {
     ///
     /// A geometry with no position attribute has no sphere to spread, so this
     /// leaves [`InstancedMesh::bounding_sphere`] alone; three.js would throw.
+    /// External vertex data with no `geometry.bounding_sphere` clears it.
     pub fn compute_bounding_sphere(&mut self) {
         let Some(geometry_sphere) = self.mesh.geometry.compute_bounding_sphere() else {
+            if self.mesh.geometry.has_external_shape() {
+                self.bounding_sphere = None;
+            }
             return;
         };
         let mut bounding_sphere = Sphere::default();

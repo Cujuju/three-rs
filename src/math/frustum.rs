@@ -115,17 +115,26 @@ impl Frustum {
 
     /// `Frustum.intersectsObject()`.
     ///
-    /// Diverges from three.js in the degenerate case: a geometry with no
-    /// `position` attribute has no bounding sphere at all here, where three.js
-    /// would leave `geometry.boundingSphere` `null` and throw. This returns
-    /// `false` (nothing to intersect) instead.
+    /// Diverges from three.js in two cases where no CPU bounding sphere exists:
+    /// a geometry with no `position` attribute returns `false` (nothing to
+    /// intersect, where three.js would throw), while a geometry whose shape is
+    /// backed by an external GPU buffer with no explicit `bounding_sphere`
+    /// returns `true` (conservatively visible).
     pub fn intersects_object(&self, object: &ObjectRef) -> bool {
-        let object = object.borrow();
-        let Some(sphere) = object.payload.bounding_sphere_in(&object.matrix_world) else {
-            return false;
-        };
+        self.intersects_object_node(&object.borrow())
+    }
 
-        self.intersects_sphere(&sphere)
+    /// Shared frustum-cull check for [`intersects_object`](Self::intersects_object)
+    /// and the render list: tests the object's bounding sphere against this
+    /// frustum, treating an unknown sphere caused by an external GPU shape
+    /// attribute as visible and a geometry with no `position` at all as outside.
+    pub(crate) fn intersects_object_node(&self, object: &crate::core::Object3D) -> bool {
+        match object.payload.bounding_sphere_in(&object.matrix_world) {
+            Some(sphere) => self.intersects_sphere(&sphere),
+            None => object.geometry().is_some_and(|geometry| {
+                geometry.position().is_some() && geometry.has_external_shape()
+            }),
+        }
     }
 
     /// `Frustum.intersectsSprite()`: the sprite's quad, bounded by a sphere of

@@ -7525,7 +7525,9 @@ impl Renderer {
         let mut buffers: Vec<(BufferKey, wgpu::Buffer, u32)> = Vec::new();
         let mut buffers_written = 0u64;
         for (_, attribute) in geometry.attributes() {
-            let key = attribute.buffer_key();
+            let Some(key) = attribute.buffer_key() else {
+                continue;
+            };
             if matches!(key, BufferKey::Storage(_)) {
                 continue;
             }
@@ -7676,16 +7678,18 @@ impl Renderer {
         gpu.buffers.retain(|(key, _, _)| {
             geometry
                 .attributes()
-                .any(|(_, attribute)| attribute.buffer_key() == *key)
+                .any(|(_, attribute)| attribute.buffer_key() == Some(*key))
         });
 
         for (name, attribute) in geometry.attributes() {
             let key = attribute.buffer_key();
-            if matches!(key, BufferKey::Storage(_)) {
+            if matches!(key, Some(BufferKey::Storage(_))) {
                 continue;
             }
-            if let Some(data) = attribute.data_buffer() {
-                self.sync_interleaved_buffer(data);
+            if key.is_none() || attribute.data_buffer().is_some() {
+                if let Some(data) = attribute.data_buffer().filter(|d| !d.is_external()) {
+                    self.sync_interleaved_buffer(data);
+                }
                 if name == "position" {
                     let count = attribute.count() as u32;
                     let gpu = &mut self.geometries.get_mut(&id).unwrap().gpu;
@@ -7698,6 +7702,7 @@ impl Renderer {
                 }
                 continue;
             }
+            let key = key.expect("three-rs: external attributes returned above");
             let version = attribute.version();
             let gpu = &self.geometries[&id].gpu;
             let slot = gpu.buffers.iter().position(|(k, _, _)| *k == key);
@@ -7847,7 +7852,12 @@ impl Renderer {
         let attribute = geometry
             .get_attribute(name)
             .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"));
-        let key = attribute.buffer_key();
+        if let Some(buffer) = attribute.external_buffer() {
+            return buffer;
+        }
+        let key = attribute
+            .buffer_key()
+            .expect("three-rs: external attributes returned above");
         if let BufferKey::Interleaved(id) = key {
             return self
                 .interleaved_buffers

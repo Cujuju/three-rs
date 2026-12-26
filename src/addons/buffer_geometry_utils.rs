@@ -36,6 +36,17 @@ fn merge_err(reason: impl Into<String>) -> Error {
     }
 }
 
+fn has_external_data(geometry: &BufferGeometry) -> bool {
+    geometry
+        .index
+        .as_ref()
+        .is_some_and(BufferAttribute::is_external)
+        || geometry.attributes().any(|(_, a)| a.is_external())
+        || geometry
+            .morph_attributes()
+            .any(|(_, list)| list.iter().any(BufferAttribute::is_external))
+}
+
 /// `BufferGeometryUtils.mergeGeometries( geometries, useGroups = false )` —
 /// merges compatible geometries into one [`BufferGeometry`].
 ///
@@ -85,6 +96,11 @@ pub fn merge_geometries(
     let mut group_offset = 0usize;
 
     for (i, &geometry) in geometries.iter().enumerate() {
+        if has_external_data(geometry) {
+            return Err(merge_err(format!(
+                ".mergeGeometries() failed with geometry at index {i}: external GPU buffers have no CPU data."
+            )));
+        }
         // Ensure that all geometries are indexed, or none.
         if is_indexed != geometry.index.is_some() {
             return Err(merge_err(format!(
@@ -293,6 +309,11 @@ pub fn merge_attributes(attributes: &[&BufferAttribute]) -> Result<BufferAttribu
     let mut array_length = 0usize;
 
     for &attribute in attributes {
+        if attribute.is_external() {
+            return Err(merge_err(
+                ".mergeAttributes() failed: external GPU buffer attributes have no CPU data.",
+            ));
+        }
         if attribute.kind() != kind {
             return Err(merge_err(
                 ".mergeAttributes() failed. BufferAttribute.array must be of consistent array \
@@ -409,6 +430,12 @@ pub fn merge_vertices_default(geometry: &BufferGeometry) -> Result<BufferGeometr
 /// a `position` attribute, has a zero `item_size` on `index`/`position`, or
 /// exceeds `u32::MAX` unique vertices.
 pub fn merge_vertices(geometry: &BufferGeometry, tolerance: f64) -> Result<BufferGeometry, Error> {
+    if has_external_data(geometry) {
+        return Err(merge_err(
+            ".mergeVertices() failed: external GPU buffers have no CPU data.",
+        ));
+    }
+
     let tolerance = js_max(tolerance, f64::EPSILON);
 
     let indices = geometry.index.as_ref();

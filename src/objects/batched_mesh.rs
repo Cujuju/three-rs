@@ -319,6 +319,17 @@ impl BatchedMesh {
             batch.index.is_some(),
             "THREE.BatchedMesh: All geometries must consistently have \"index\"."
         );
+        if geometry
+            .index
+            .as_ref()
+            .is_some_and(BufferAttribute::is_external)
+            || batch
+                .index
+                .as_ref()
+                .is_some_and(BufferAttribute::is_external)
+        {
+            crate::core::panic_external("BufferAttribute");
+        }
         for (name, dst) in batch.attributes() {
             let src = geometry.get_attribute(name).unwrap_or_else(|| {
                 panic!(
@@ -326,6 +337,9 @@ impl BatchedMesh {
                      All geometries must have consistent attributes."
                 )
             });
+            if src.is_external() || dst.is_external() {
+                crate::core::panic_external("BufferAttribute");
+            }
             assert_eq!(
                 src.item_size, dst.item_size,
                 "THREE.BatchedMesh: All attributes must have a consistent itemSize."
@@ -335,6 +349,15 @@ impl BatchedMesh {
 
     /// `addGeometry( geometry )` with the default reserved counts.
     pub fn add_geometry(&mut self, geometry: &BufferGeometry) -> usize {
+        if !self.geometry_initialized
+            && (geometry
+                .index
+                .as_ref()
+                .is_some_and(BufferAttribute::is_external)
+                || geometry.attributes().any(|(_, attr)| attr.is_external()))
+        {
+            crate::core::panic_external("BufferAttribute");
+        }
         self.initialize_geometry(geometry);
         self.validate_geometry(geometry);
 
@@ -547,7 +570,7 @@ impl BatchedMesh {
     /// `getBoundingBoxAt( geometryId, target )` — computed from the packed
     /// geometry's own index range, so it costs nothing until the first cull.
     pub fn bounding_box_at(&mut self, geometry_id: usize) -> Option<Box3> {
-        if geometry_id >= self.geometry_count {
+        if geometry_id >= self.geometry_count || self.mesh.geometry.has_external_shape() {
             return None;
         }
         if self.geometry_info[geometry_id].bounding_box.is_none() {
@@ -570,7 +593,7 @@ impl BatchedMesh {
 
     /// `getBoundingSphereAt( geometryId, target )`.
     pub fn bounding_sphere_at(&mut self, geometry_id: usize) -> Option<Sphere> {
-        if geometry_id >= self.geometry_count {
+        if geometry_id >= self.geometry_count || self.mesh.geometry.has_external_shape() {
             return None;
         }
         if self.geometry_info[geometry_id].bounding_sphere.is_none() {
@@ -719,16 +742,21 @@ impl BatchedMesh {
                 }
                 let geometry_id = info.geometry_index;
                 let matrix = self.matrix_at(i);
-                let mut sphere = match self.bounding_sphere_at(geometry_id) {
-                    Some(sphere) => sphere,
+                let center = match self.bounding_sphere_at(geometry_id) {
+                    Some(mut sphere) => {
+                        sphere.apply_matrix4(&matrix);
+                        if self.per_object_frustum_culled && !frustum.intersects_sphere(&sphere) {
+                            continue;
+                        }
+                        sphere.center
+                    }
+                    None if self.mesh.geometry.has_external_shape() => {
+                        let mut c = Vector3::ZERO;
+                        c.set_from_matrix_position(&matrix);
+                        c
+                    }
                     None => continue,
                 };
-                sphere.apply_matrix4(&matrix);
-
-                let culled = self.per_object_frustum_culled && !frustum.intersects_sphere(&sphere);
-                if culled {
-                    continue;
-                }
                 let range = &self.geometry_info[geometry_id];
                 // `_temp.subVectors( _sphere.center, _vector ).dot( _forward )`
                 // — deliberately `_vector`, not the camera position: the
@@ -738,7 +766,7 @@ impl BatchedMesh {
                 // last geometry visited. Three does this; the graded frame is
                 // that first frame, so the port does it too.
                 let mut temp = Vector3::ZERO;
-                temp.sub_vectors(&sphere.center, &self.shared_vector);
+                temp.sub_vectors(&center, &self.shared_vector);
                 let z = temp.dot(&forward);
                 list.push(MultiDrawItem {
                     start: range.start,

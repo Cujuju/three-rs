@@ -91,6 +91,9 @@ impl Points {
         let local_threshold = threshold / ((scale.x + scale.y + scale.z) / 3.0);
         let local_threshold_sq = local_threshold * local_threshold;
 
+        if geometry.has_external_shape() {
+            return;
+        }
         let Some(position) = geometry.position() else {
             return;
         };

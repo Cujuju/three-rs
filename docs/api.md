@@ -251,6 +251,16 @@ textures.
   applies the transfer on sample and a mismatch is a wrong-looking frame rather
   than an error.
 
+- **`BufferAttribute::external` / `external_instanced` and
+  `InterleavedBuffer::external` / `external_instanced`** (#3) — the vertex
+  buffer twin of `Texture::external`, covering three.js apps that write through
+  `renderer.backend.get( attribute ).buffer`. A `wgpu::Buffer` carries only
+  size and `BufferUsages`, so callers supply `( ArrayKind, item_size, count,
+  normalized )` or `( ArrayKind, stride, count )`, replace in place via
+  `set_external_buffer( gpu, count )`, and receive `Error::ExternalBuffer` on
+  validation failures (decision 5). See `core::buffer_attribute` §8 for the
+  layout, device, ownership and CPU-read rules.
+
 - **`Texture::set_data( data )` / `set_needs_update()` / `version()`** —
   `texture.needsUpdate = true`. A texture whose pixels change every frame at
   the same size and format (a screencast frame, an shm client buffer) had no

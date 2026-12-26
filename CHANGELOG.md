@@ -30,6 +30,10 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js logs and returns `null`, with live Node oracle tests against
   three.js covering indexed/non-indexed inputs, groups, morph attributes,
   typed/normalized/interleaved buffers and vertex-merge tolerances.
+- **External GPU-backed vertex buffers** (#3): `BufferAttribute::external` /
+  `external_instanced`, `InterleavedBuffer::external` / `external_instanced`,
+  `is_external()`, `set_external_buffer( gpu, count )`, `InterleavedBuffer::kind()`
+  and `Error::ExternalBuffer` (`tests/renderer_external_buffer.rs`).
 
 - **`Css2DObject` and `Css2DRenderer`** (`addons::renderers`, #16): host-neutral
   port of `examples/jsm/renderers/CSS2DRenderer.js`. `Css2DObject` lives in
