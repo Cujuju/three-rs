@@ -7194,14 +7194,21 @@ impl Renderer {
             i += 3;
         }
 
-        // Three builds a `Uint16BufferAttribute` below 65535 vertices, but
-        // `WebGPUAttributeUtils.createAttribute()` widens every non-normalized
-        // `Uint16Array` to a `Uint32Array` on upload, so the GPU always sees
-        // `uint32` — as three's dump of `webgpu_camera` shows.
-        let (bytes, format) = (
-            bytemuck::cast_slice(&indices).to_vec(),
-            wgpu::IndexFormat::Uint32,
-        );
+        // `geometryPosition.count >= 65535 ? Uint32BufferAttribute :
+        // Uint16BufferAttribute`, and an index buffer keeps its type on
+        // upload.
+        let (bytes, format) = if vertex_count >= 65535 {
+            (
+                bytemuck::cast_slice(&indices).to_vec(),
+                wgpu::IndexFormat::Uint32,
+            )
+        } else {
+            let indices: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
+            (
+                bytemuck::cast_slice(&indices).to_vec(),
+                wgpu::IndexFormat::Uint16,
+            )
+        };
         let buffer = self.create_buffer_init(
             "three-rs wireframe index",
             &bytes,

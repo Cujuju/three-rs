@@ -4978,11 +4978,8 @@ No shader reads it. In three it changes three things, all in the renderer:
   `getWireframeIndex()`'s: each triangle `a b c` becomes `a b b c c a`, read
   from the index, or from the vertex order when there is no index. The port
   builds it once per geometry (`GeometryGpu::wireframe_index`) the first time
-  a wireframe material draws that geometry. It is always `uint32`. Three
-  builds a `Uint16BufferAttribute` below 65535 vertices, but
-  `WebGPUAttributeUtils.createAttribute()` widens every non-normalized
-  `Uint16Array` to `Uint32Array` on upload, and three's dump of
-  `webgpu_camera` shows `format: "uint32"`.
+  a wireframe material draws that geometry. It is `uint16` below 65535 vertices and
+  `uint32` from there on, as three's is.
 * `RenderObject.getDrawParameters()`'s `rangeFactor = 2` scales `drawRange` to
   the doubled index count.
 
