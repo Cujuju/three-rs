@@ -358,6 +358,33 @@ fn texturegrad_fragment_matches_three() {
     );
 }
 
+/// `WGSLNodeBuilder.getNodeAccess()` keeps a read-write storage texture
+/// read-write in the fragment stage (three.js e416bdcc36), and makes a
+/// write-only one read-only there.
+#[test]
+fn a_read_write_storage_texture_stays_read_write_in_the_fragment_stage() {
+    use three_rs::nodes::tsl::{storage_texture, uint, uvec2};
+    use three_rs::nodes::StorageAccess;
+
+    for (access, declared) in [
+        (StorageAccess::ReadWrite, "read_write"),
+        (StorageAccess::WriteOnly, "read"),
+    ] {
+        let storage = storage_texture(&Texture::storage(4, 4)).set_access(access);
+        let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+        material.color_node = Some(storage.load(uvec2(uint(1), uint(2))));
+        let flow = setup(&material, &SetupContext::default(), None);
+        let program = NodeBuilder::new().build(&flow);
+        assert!(
+            program
+                .fragment_wgsl
+                .contains(&format!("texture_storage_2d<rgba8unorm, {declared}>;")),
+            "{}",
+            program.fragment_wgsl
+        );
+    }
+}
+
 /// `texture( map ).grad( dx, dy )` on a nearest-filtered map. The map is
 /// unfilterable, so it has no sampler for `textureSampleGrad` to take, and
 /// `generateTextureGrad()` falls back to `generateTexture()`'s `textureLoad`

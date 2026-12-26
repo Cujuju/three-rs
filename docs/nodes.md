@@ -3105,10 +3105,9 @@ sampler.
 The declaration is `texture_storage_2d<format, access>` (or `_3d`), with the
 format from the texture (`wgsl::storage_format()`, which panics on a format
 WGSL cannot store) and the access from the node. Outside a compute stage
-three's `getNodeAccess()` forces `read` whatever the node says, and so does
-the port (`TextureKind::declaration`), because a fragment or vertex stage cannot
-declare a writable storage texture without a feature the ladder does not ask
-for.
+three's `getNodeAccess()` forces `read`, except that a `READ_WRITE` texture
+stays `read_write` in the fragment stage, and so does the port
+(`StorageAccess::in_stages`).
 
 `textureStore( t, uvec2( posX, posY ), value )` is a statement, not a value:
 `Node::TextureStore` pushes `textureStore( t, vec2<u32>( … ), … );` and
@@ -3343,11 +3342,9 @@ are WebGPU's: `[ vertexCount, instanceCount, firstVertex, firstInstance ]`,
 or `[ indexCount, instanceCount, firstIndex, baseVertex, firstInstance ]`
 when indexed.
 
-`renderer.info()` records the CPU-side counts for an indirect draw, as
-three's `WebGPUBackend.draw()` does (`info.update( object, vertexCount,
-instanceCount )` after the indirect branch). What the GPU actually drew is
-not known on the CPU, so neither counts it. `Renderer::read_indirect_buffer()`
-reads the arguments back, for tests.
+`renderer.info()` leaves an indirect draw out of its draw counts, as three's
+`WebGPUBackend.draw()` does: what the GPU actually drew is not known on the
+CPU. `Renderer::read_indirect_buffer()` reads the arguments back, for tests.
 
 `Renderer::compute_indirect( flow, attr )` is `computeIndirect`: the dispatch
 size comes from the attribute's first three words.

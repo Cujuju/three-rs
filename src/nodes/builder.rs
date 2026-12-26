@@ -4278,7 +4278,7 @@ impl NodeBuilder {
                         let name = self.texture_name(source);
                         out.push_str(&format!(
                             "@binding( {binding} ) @group( {gi} ) var {name} : {};\n",
-                            kind.declaration(stage == Stage::Compute)
+                            kind.declaration(stage == Stage::Compute, stage == Stage::Fragment)
                         ));
                     }
                     _ => {}
