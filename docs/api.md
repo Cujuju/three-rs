@@ -607,7 +607,7 @@ on a render to the screen, and every render into a render target before that
 What is forgotten is everything the renderer caches under the id of a value it
 does not own, and so cannot ask whether that value is still alive: a
 material's built node programs (`node_builder_states`), node-owned buffers
-such as a `range()` fill (`buffers`), each draw's uniform, bone and morph
+such as a `uniformArray()` (`buffers`), each draw's uniform, bone and morph
 buffers (`slot_buffers`), texture views (`views`) and bind groups
 (`bind_group_cache`). Once no surviving material state names a compiled
 program for the same window, the program and its pipelines go too. What is

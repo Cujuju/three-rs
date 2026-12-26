@@ -314,13 +314,13 @@ mod particles;
 /// `webgpu_particles`' smoke sprite, against three's dump of the same page
 /// (its `m03` / `m04`). Structural, for the reasons
 /// [`render_material_reads_the_instanced_attributes`] gives; what is checked
-/// is what the rung adds: the `range()` buffers are uniform arrays of 2000
-/// `vec4`s read by `instanceIndex` in the vertex stage and by the flat
-/// varying in the fragment stage, `lifeTime`'s `mod( 1 )` is the
+/// is what the rung adds: `range()` hashes `instanceIndex` in the vertex stage
+/// and the flat varying in the fragment stage, `lifeTime`'s `mod( 1 )` is the
 /// `tsl_mod_float` helper, and `rotateUV()` is `rotate( uv - center ) +
 /// center` with `RotateNode`'s `mat2x2`.
 #[test]
 fn smoke_sprite_matches_three_spelling() {
+    three_rs::testing::reset_page();
     let (smoke, _) = particles::materials(&three_rs::textures::Texture::new(1, 1, None));
     let ctx = SetupContext::default();
     let program = NodeBuilder::new().build(&setup(&smoke, &ctx, None));
@@ -333,10 +333,7 @@ fn smoke_sprite_matches_three_spelling() {
             ),
             "{wgsl}"
         );
-        assert!(
-            wgsl.contains("\tvalue : array< vec4<f32>, 2000 >\n"),
-            "{wgsl}"
-        );
+        assert!(!wgsl.contains("NodeBuffer_"), "{wgsl}");
     }
     // Three writes `positionNode`'s value into the varying the fragment
     // stage's colour reads; the port writes the var that holds it.
@@ -357,19 +354,20 @@ fn smoke_sprite_matches_three_spelling() {
         ),
         "{vertex}"
     );
+    // `lifeRange`, the page's first `range()`, so its salt is 0.
     assert!(
-        fragment.contains("NodeBuffer_0.value[ nodeVarying0 ].x"),
+        fragment.contains("( ( nodeVarying0 * 4u ) + ( object.nodeUniform2 ^ 0u ) )"),
         "{fragment}"
     );
     assert!(
         fragment.contains(
-            " * ( nodeVarying2 - vec2<f32>( 0.5, 0.5 ) ) ) + vec2<f32>( 0.5, 0.5 ) ) );\n"
+            " * ( nodeVarying1 - vec2<f32>( 0.5, 0.5 ) ) ) + vec2<f32>( 0.5, 0.5 ) ) );\n"
         ),
         "{fragment}"
     );
     assert!(
         fragment.contains(
-            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar6.w * ( 1.0 - nodeVar2 ) ) );\n"
+            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar8.w * ( 1.0 - nodeVar3 ) ) );\n"
         ),
         "{fragment}"
     );

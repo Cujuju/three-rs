@@ -28,6 +28,8 @@ fn gpu() -> std::sync::MutexGuard<'static, ()> {
     // test thread the rung landed on, once, before any example code runs.
     let guard = GPU.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     three_rs::testing::pin_time(Some(0.0));
+    // And a page numbers its objects from the start: `range()` hashes the ids.
+    three_rs::testing::reset_page();
     guard
 }
 
@@ -7660,9 +7662,10 @@ fn a_dropped_geometry_does_not_lend_its_buffers_to_the_next_one() {
 #[test]
 fn churning_geometry_and_materials_does_not_grow_the_caches() {
     use std::rc::Rc;
-    use three_rs::materials::{instanced_range, MeshBasicNodeMaterial};
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::nodes::tsl::{instance_index, uniform_array_vec3};
     use three_rs::{
-        box_geometry, Color, InstancedMesh, PerspectiveCamera, Renderer, RendererParameters, Scene,
+        box_geometry, InstancedMesh, PerspectiveCamera, Renderer, RendererParameters, Scene,
     };
 
     const FRAMES: usize = 50;
@@ -7683,13 +7686,13 @@ fn churning_geometry_and_materials_does_not_grow_the_caches() {
     let mut bindings = Vec::new();
     for frame in 0..FRAMES {
         // A new geometry and a new material every frame, both dropped with the
-        // scene at the end of it. `instanced_range` is what puts an entry in
+        // scene at the end of it. The `uniformArray` is what puts an entry in
         // the third cache.
         let size = 1.0 + frame as f64 * 0.01;
         let geometry = Rc::new(box_geometry(size, size, size, 1, 1, 1));
         let mut material = MeshBasicNodeMaterial::new();
         material.color_node =
-            Some(instanced_range(Color::from_hex(0x000000), Color::from_hex(0xffffff), 8).xyz());
+            Some(uniform_array_vec3(&[[1.0; 3]; 8]).element_xyz(instance_index()));
         let mesh = InstancedMesh::new(geometry, material, 8);
         let scene = Scene::new();
         scene.add(&mesh);

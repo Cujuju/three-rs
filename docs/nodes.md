@@ -455,9 +455,7 @@ differences, each verified to be pixel-neutral.
   port assigns locations in flow order: since rung 6 `positionLocal = position`
   is emitted first, so `position` takes 0, the four instance-matrix `vec4`s
   1–4 and `normal` 5; Three's dump puts both geometry attributes first.
-  Pixel-neutral, but note it is *not* free: the same flow order decides which
-  `range()` buffer is filled first, which is load-bearing (§9.2,
-  `tests/nodes_range_buffers.rs`). Same class as the binding-index swap: the vertex buffer
+  Pixel-neutral. Same class as the binding-index swap: the vertex buffer
   layouts come from the same `AttributeSlot`s the shader's declarations do.
 * **Matrix column index literal.** `m[ 0u ]` where Three prints `m[ 0 ]`.
 * **`NORMAL_normalView` with no normal map.** Three always runs its
@@ -729,12 +727,6 @@ differences, each verified to be pixel-neutral.
   `opaqueRaymarchingTexture` or `Texture3DNode.normal()` explains them —
   unexplained, and the port does not declare them. The gate compares the
   uniform block and the flow, not the `// vars` block.
-* **One flat `instanceIndex` varying per `range()` (§33).** Every
-  `tsl::instanced_range` wraps its own `instanceIndex` in its own varying (§9),
-  so `webgpu_particles`' smoke sprite passes two flat `u32` varyings holding
-  the same value, where three's `IndexNode` gives the one `instanceIndex` one
-  varying. Same values, one extra interpolant, and the later `@location`s
-  shift by one.
 * **`varyings.positionLocal = positionLocal` (§33).** Three writes every
   assignment to a varying straight into `varyings.name`, so its vertex stage
   has `varyings.positionLocal = position;` and later `varyings.positionLocal =
@@ -1009,39 +1001,26 @@ is **not** part of it (it is a separate discard). `setupDiffuseColor()` emits
 per-fragment alpha now reaches the output and the transparent render list (drawn
 after opaque, back to front — `reverse_painter_sort_stable`) shows it.
 
-### 9.2 `range()` and `instanceMatrix` as instanced vertex attributes
+### 9.2 `instanceMatrix` as instanced vertex attributes
 
-`RangeNode.setup()` and `createInstanceMatrixNode()` both branch on
+`createInstanceMatrixNode()` branches on
 `uniformBufferSize <= builder.getUniformBufferLimit()`, the limit being
 `device.limits.maxUniformBufferBindingSize` — 65536 in Chrome and under wgpu's
 `Limits::default()`, so the port branches exactly where Three's dumps do:
-
-| node | uniform-buffer size | branches at |
-|---|---|---|
-| `instanceMatrix` | `max( count, 1 ) * 16 * 4` | 1024 instances |
-| `range( min, max )` | `count * 4 * 4` | 4096 instances |
-
+the size is `max( count, 1 ) * 16 * 4`, which crosses it above 1024 instances.
 Under the limit: a uniform buffer read as `buffer( array, type, count ).element(
-instanceIndex )`, which is what rung 2 draws (1000 instances). Over it:
-
-* the matrices become `new InstancedInterleavedBuffer( array, 16, 1 )`, read as
-  four `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views at
-  float offsets 0/4/8/12 and joined back with `mat4( … )` — one vertex buffer,
-  `array_stride` 64, attribute offsets 0/16/32/48, `VertexStepMode::Instance`;
-* a `range()` becomes one instanced `vec4` attribute, `array_stride` 16. Because
-  the port reads it in the fragment stage, `AttributeNode.generate()`'s rule
-  applies — an attribute read outside the vertex stage becomes `varying( this )`
-  — so the whole `vec4` crosses through a generated varying rather than a
-  flat `instanceIndex` lookup.
+instanceIndex )`, which is what rung 2 draws (1000 instances). Over it
+the matrices become `new InstancedInterleavedBuffer( array, 16, 1 )`, read as four `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views at
+float offsets 0/4/8/12 and joined back with `mat4( … )` — one vertex buffer,
+`array_stride` 64, attribute offsets 0/16/32/48, `VertexStepMode::Instance`.
+(`range()` branched the same way until three.js r188, which stores nothing for
+it: §9.3.)
 
 `Node::InstancedAttribute { buffer: Rc<InstanceBuffer>, offset, ty }` is the node.
 **`Rc` identity is the buffer's identity everywhere**: the builder names
 attributes by `( Rc::as_ptr( buffer ), offset )`, `BindingDesc::Buffer` carries
 the source node's `id`, and the renderer caches one GPU buffer per id, uploaded
-once. So two `range( 0, 1 )` calls are two buffers with two different random
-fills, exactly as two `RangeNode`s are in three.js — a cache keyed on the
-*values* (`min`, `max`, `count`) would collapse them and hand every instance the
-first node's numbers, with no error anywhere.
+once.
 
 Buffer identity is deliberately **not** in `cache_key`: the instance matrix's
 node is made afresh by every `setup()` and the generated WGSL does not depend
@@ -1055,14 +1034,42 @@ buffer per geometry attribute and one per `InstanceBuffer`. The renderer resolve
 WGSL-keyed program cache, so two materials with identical shaders and different
 buffers cannot alias.
 
-Coverage: `tests/nodes_instanced_attributes.rs` pins each branch on both sides of
-both limits and the two-`range()` rule; `tests/renderer_instanced.rs` draws 1000,
-2000 and 5000 instances headless and counts pixels; `tests/nodes_range_buffers.rs`
-pins rung 13's four buffers, fill order included.
+Coverage: `tests/nodes_instanced_attributes.rs` pins the branch on both
+sides of the limit; `tests/renderer_instanced.rs` draws 1000, 2000 and 5000 instances headless and counts pixels.
 
-### 9.3 A `range()`'s `min` / `max` are `Vector4`s, and they disagree about `w`
+### 9.3 `range()` is a hash of the instance index
 
-`RangeNode.setup()` widens each end to a `Vector4` by three different rules:
+At r188 `RangeNode.setup()` stores nothing. Each instance's value is computed in
+the shader that reads it:
+
+```js
+const seed = this.objectSeed.bitXor( uint( this.salt ) );
+const index = instanceIndex.mul( 4 ).add( seed ).toVar();
+const random = vec4( hash( index ), hash( index.add( 1 ) ), … );
+return mix( vec4( min ), vec4( max ), random ).convert( longerType );
+```
+
+Two numbers decide the seed, and both are counters:
+
+* **`salt`** is `Math.imul( _rangeId ++, 0x85EBCA6B ) >>> 0`, so every `range()`
+  a page calls differs from the ones before it, and the order of the *calls*
+  matters. A literal in the WGSL.
+* **`objectSeed`** is `Math.imul( object.id, 0x9E3779B9 ) >>> 0`, a `u32`
+  uniform (`UniformSource::RangeObjectSeed`), so one material on two meshes
+  gives each its own values. It is a function of `Object3D.id`, which makes the
+  image depend on **how many objects were created before the mesh**.
+
+Three's own module graph creates seven `Object3D`s before the page's first line
+runs, so a page's first object is number 7; `core/object3d.rs` starts its
+counter there. `webgpu_tsl_galaxy` then makes the camera (7), the scene (8) and
+the mesh (9). An example has to construct its objects in the page's order, the
+ones it could otherwise leave out included, or every instance moves.
+
+Both counters are per page in a browser. In a process that draws several pages
+one after another (the e2e binary), `testing::reset_page()` puts them back.
+
+`RangeNode.setup()` widens each end to a `Vector4` by three different rules
+(`tsl::RangeValue`):
 
 | value | `Vector4` |
 |---|---|
@@ -1070,17 +1077,12 @@ pins rung 13's four buffers, fill order included.
 | a `Color` — `range( new Color( … ), … )` | `( r, g, b, 1 )` |
 | any other vector — `range( vec3( -1 ), vec3( 1 ) )` | `( x, y, z \|\| 0, w \|\| 0 )` |
 
-So a `vec3` range has `w` **0 at both ends**, not 1. The fourth draw per instance
-is still consumed — the loop is `stride * count` long regardless — it just lands
-on a constant. `BufferSource::Range` therefore carries `[f64; 4]` rather than a
-`Color`; the `Color` spelling the port shipped at rung 2 forced `w = 1` and would
-have shifted rung 13's whole random sequence had it survived.
+and the node ends in a `convert()` to the longer of the two ends' own types —
+which for a narrowing is a swizzle: `range( 0, 1 )` reads `….x` and
+`range( vec3( … ), … )` reads `….xyz`. `tsl::range` returns the narrowed node.
 
-`RangeNode.getNodeType()` is the value's own type, and the buffer is a `vec4`, so
-the node ends in a `convert()` — which for a narrowing is `NodeBuilder.format()`,
-i.e. a swizzle: `range( 0, 1 )` reads `….x` and `range( vec3( … ), … )` reads
-`….xyz`. `tsl::instanced_range` returns the narrowed node, so callers do not
-swizzle again.
+`tests/nodes_range.rs` compares the galaxy's four ranges with three's dump,
+salts included, and pins the id the mesh gets.
 
 ## 10. `SpriteNodeMaterial` and the `setupPositionView` seam (rung 13)
 
@@ -3471,8 +3473,8 @@ port writes the same cast when the depth texture's type is `UnsignedInt`.
 
 ### Divergences specific to this section
 
-The two new classes are in §8: one flat `instanceIndex` varying per
-`range()`, and `varyings.positionLocal` written once from the var. Compute
+The new class is in §8: `varyings.positionLocal` written once from the var.
+Compute
 modules also have the subgroup omission and the banner that §8 already
 lists. Apart from those, both of `webgpu_struct_drawindirect`'s kernels
 match three's dump line for line once generated names are renumbered.

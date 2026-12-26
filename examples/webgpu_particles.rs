@@ -18,17 +18,17 @@
 //! instances through an indexed indirect draw — and `docs/webgpu_particles-progress.md`
 //! says what that does and does not prove.
 //!
-//! `new Inspector()` is not ported: it draws nothing from `Math.random()`, and
-//! its `speed` slider is hidden by `clean-page.js`.
+//! `new Inspector()` is not ported: its `speed` slider is hidden by
+//! `clean-page.js`.
 
 use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
 use three_rs::core::IndirectStorageBufferAttribute;
-use three_rs::materials::{instanced_range, Blending, MeshBasicNodeMaterial};
+use three_rs::materials::{Blending, MeshBasicNodeMaterial};
 use three_rs::nodes::tsl::{
-    float, mix, mod_float, position_local, rotate_uv_about, texture_uv, time, uniform_value, uv,
-    vec2, vec3,
+    float, mix, mod_float, position_local, range, rotate_uv_about, texture_uv, time, uniform_value,
+    uv, vec2, vec3,
 };
 use three_rs::nodes::Type;
 use three_rs::textures::Texture;
@@ -73,18 +73,11 @@ fn color(hex: u32) -> three_rs::nodes::NodeRef {
 pub fn materials(map: &Texture) -> (MeshBasicNodeMaterial, MeshBasicNodeMaterial) {
     // create nodes
 
-    let smoke_count = SMOKE_COUNT;
-
-    // `const lifeRange = range( .1, 1 );` — one buffer, read by both
-    // materials. Each `range()` is sized by the object it is first set up on;
-    // the smoke mesh is drawn first, with `count = 2000`.
-    let life_range = instanced_range(0.1, 1.0, smoke_count);
+    // `const lifeRange = range( .1, 1 );` — read by both
+    // materials, and hashed with each object's own id.
+    let life_range = range(0.1, 1.0);
     // `const offsetRange = range( new THREE.Vector3( - 2, 3, - 2 ), new THREE.Vector3( 2, 5, 2 ) );`
-    let offset_range = instanced_range(
-        Vector3::new(-2.0, 3.0, -2.0),
-        Vector3::new(2.0, 5.0, 2.0),
-        smoke_count,
-    );
+    let offset_range = range(Vector3::new(-2.0, 3.0, -2.0), Vector3::new(2.0, 5.0, 2.0));
 
     // `const speed = uniform( .2 );`
     let speed = uniform_value(Type::F32, vec![0.2]);
@@ -93,8 +86,8 @@ pub fn materials(map: &Texture) -> (MeshBasicNodeMaterial, MeshBasicNodeMaterial
 
     // `const lifeTime = scaledTime.mul( lifeRange ).mod( 1 );`
     let life_time = mod_float(scaled_time.mul(life_range.clone()), float(1.0));
-    let scale_range = instanced_range(0.3, 2.0, smoke_count);
-    let rotate_range = instanced_range(0.1, 4.0, smoke_count);
+    let scale_range = range(0.3, 2.0);
+    let rotate_range = range(0.1, 4.0);
 
     // `const life = lifeTime.div( lifeRange );`
     let life = life_time.div(life_range);
@@ -138,19 +131,11 @@ pub fn materials(map: &Texture) -> (MeshBasicNodeMaterial, MeshBasicNodeMaterial
     smoke_material.scale_node = Some(scale_node.clone());
     smoke_material.depth_write = false;
 
-    let fire_count = FIRE_COUNT;
-
     let mut fire_material = MeshBasicNodeMaterial::sprite();
     // `mix( color( 0xb72f17 ), color( 0xb72f17 ), life )`
     fire_material.color_node = Some(mix(color(0xb72f17), color(0xb72f17), life));
-    fire_material.position_node = Some(
-        instanced_range(
-            Vector3::new(-1.0, 1.0, -1.0),
-            Vector3::new(1.0, 2.0, 1.0),
-            fire_count,
-        )
-        .mul(life_time),
-    );
+    fire_material.position_node =
+        Some(range(Vector3::new(-1.0, 1.0, -1.0), Vector3::new(1.0, 2.0, 1.0)).mul(life_time));
     fire_material.scale_node = Some(scale_node);
     fire_material.opacity_node = Some(opacity_node.mul(float(0.5)));
     fire_material.blending = Blending::Additive;

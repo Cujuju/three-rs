@@ -14,9 +14,9 @@
 use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
-use three_rs::materials::{instanced_range, MeshBasicNodeMaterial};
+use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::nodes::tsl::{
-    float, length, mix, time, two_pi, uniform_value, uv, vec3_join, vec4_join,
+    float, length, mix, range, time, two_pi, uniform_value, uv, vec3_join, vec4_join,
 };
 use three_rs::nodes::Type;
 use three_rs::{
@@ -45,7 +45,7 @@ pub struct App {
 
 /// The page's material graph, from `const material = new
 /// THREE.SpriteNodeMaterial( … )` down to `material.colorNode = …`. Split out so
-/// `examples/dump_wgsl.rs` and `tests/nodes_range_buffers.rs` build the same
+/// `examples/dump_wgsl.rs` and `tests/nodes_range.rs` build the same
 /// graph the graded frame does.
 pub fn galaxy_material() -> MeshBasicNodeMaterial {
     // galaxy
@@ -61,17 +61,17 @@ pub fn galaxy_material() -> MeshBasicNodeMaterial {
     //   const size = uniform( 0.08 );
     //   material.scaleNode = range( 0, 1 ).mul( size );
     let size = uniform_value(Type::F32, vec![0.08]);
-    material.scale_node = Some(instanced_range(0.0, 1.0, COUNT).mul(size));
+    material.scale_node = Some(range(0.0, 1.0).mul(size));
 
     //   const radiusRatio = range( 0, 1 );
     //   const radius = radiusRatio.pow( 1.5 ).mul( 5 ).toVar();
-    let radius_ratio = instanced_range(0.0, 1.0, COUNT);
+    let radius_ratio = range(0.0, 1.0);
     let radius = radius_ratio.pow(float(1.5)).mul(float(5.0));
     let radius = three_rs::nodes::tsl::to_var(None, radius);
 
     //   const branchAngle = range( 0, branches ).floor().mul( TWO_PI.div( branches ) );
     //   const angle = branchAngle.add( time.mul( radiusRatio.oneMinus() ) );
-    let branch_angle = instanced_range(0.0, BRANCHES, COUNT)
+    let branch_angle = range(0.0, BRANCHES)
         .floor()
         .mul(two_pi().div(float(BRANCHES)));
     let angle = branch_angle.add(time().mul(radius_ratio.one_minus()));
@@ -81,14 +81,10 @@ pub fn galaxy_material() -> MeshBasicNodeMaterial {
 
     //   const randomOffset = range( vec3( - 1 ), vec3( 1 ) ).pow3()
     //       .mul( radiusRatio ).add( 0.2 );
-    let random_offset = instanced_range(
-        Vector3::new(-1.0, -1.0, -1.0),
-        Vector3::new(1.0, 1.0, 1.0),
-        COUNT,
-    )
-    .pow3()
-    .mul(radius_ratio.clone())
-    .add(float(0.2));
+    let random_offset = range(Vector3::new(-1.0, -1.0, -1.0), Vector3::new(1.0, 1.0, 1.0))
+        .pow3()
+        .mul(radius_ratio.clone())
+        .add(float(0.2));
 
     //   material.positionNode = position.add( randomOffset );
     material.position_node = Some(position.add(random_offset));

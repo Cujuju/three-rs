@@ -118,25 +118,6 @@ fn assert_body_of(name: &str, ours: String) {
     );
 }
 
-/// Asserts each of three's expressions appears in the port's `main`.
-fn assert_contains(name: &str, node: NodeRef, expressions: &[&str]) -> String {
-    let ours = fragment(node);
-    let theirs = body(&fixture(name));
-    let got = body(&ours);
-    for e in expressions {
-        let e = normalise(e);
-        assert!(
-            theirs.contains(&e),
-            "{name}: the test's expectation is not in three's dump: {e}"
-        );
-        assert!(
-            got.contains(&e),
-            "{name}: missing `{e}`\n--- port ---\n{ours}"
-        );
-    }
-    ours
-}
-
 fn x() -> NodeRef {
     uv().x()
 }
@@ -369,19 +350,36 @@ fn increment_decrement() {
 
 #[test]
 fn hash_and_rand() {
-    let ours = assert_contains(
-        "hash_rand",
-        vec4_join(vec![hash(x().mul(100.0)), rand(uv()), float(0.0), float(1.0)]),
-        &["fract( ( sin( tsl_mod_float( dot( nodeVarying, vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) )"],
-    );
-    // three's `state` / `word` are `let nodeConst0/1`; here `nodeVar0/1`.
-    let got = body(&ours);
+    let ours = fragment(vec4_join(vec![
+        hash(x().mul(100.0)),
+        rand(uv()),
+        float(0.0),
+        float(1.0),
+    ]));
+    let theirs = fixture("hash_rand");
+    // Each is a layout `Fn`, so a function of its own that `main` calls. Three
+    // numbers them page-wide and spells `state` / `word` as `let`s; here they
+    // are assigned `var`s.
+    let got = body(&ours)
+        .replace("fn0(", "hash(")
+        .replace("fn1(", "rand(");
+    let want = body(&theirs)
+        .replace("fn5(", "hash(")
+        .replace("fn0(", "rand(");
+    assert_eq!(got, want, "--- port ---\n{ours}");
+
+    let (got, want) = (codes(&ours), codes(&theirs));
     for e in [
-        "nodeVar0 = ( ( u32( ( nodeVarying.x * 100.0 ) ) * 747796405u ) + 2891336453u );",
-        "nodeVar1 = ( ( ( nodeVar0 >> ( ( nodeVar0 >> 28u ) + 4u ) ) ^ nodeVar0 ) * 277803737u );",
-        "( f32( ( ( nodeVar1 >> 22u ) ^ nodeVar1 ) ) * 2.3283064365386963e-10 )",
+        "( seed : u32 ) -> f32 {",
+        "nodeConst0 = ( ( seed * 747796405u ) + 2891336453u );",
+        "nodeConst1 = ( ( ( nodeConst0 >> ( ( nodeConst0 >> 28u ) + 4u ) ) ^ nodeConst0 ) * 277803737u );",
+        "return ( f32( ( ( nodeConst1 >> 22u ) ^ nodeConst1 ) ) * 2.3283064365386963e-10 );",
+        "( uv : vec2<f32> ) -> f32 {",
+        "return fract( ( sin( tsl_mod_float( dot( uv, vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) );",
     ] {
-        assert!(got.contains(e), "missing `{e}`\n{ours}");
+        assert!(want.contains(e), "not in three's dump: {e}");
+        let e = e.replace("nodeConst", "nodeVar");
+        assert!(got.contains(&e), "missing `{e}`\n{ours}");
     }
 }
 

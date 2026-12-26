@@ -81,6 +81,22 @@ pub fn pin_time(ms: Option<f64>) {
     crate::utils::time::pin(ms);
 }
 
+/// Restarts the counters a page load restarts in three.js: `_object3DId`
+/// (`Object3D.id`) and `RangeNode`'s `_rangeId`.
+///
+/// `range()` hashes both into the values it generates, so an example draws the
+/// frame three draws only if its objects and range nodes are numbered from the
+/// start. A process that runs one example needs nothing; one that builds
+/// several on a thread, as the e2e harness and the viewer do, calls this before
+/// each. The counters are per thread.
+///
+/// Renderers cache by `Object3D.id`, so nothing built before the call may be
+/// drawn by a renderer that also draws what is built after it.
+pub fn reset_page() {
+    crate::core::object3d::reset_ids();
+    crate::nodes::tsl::reset_range_id();
+}
+
 /// Writes RGBA8 pixels as a PNG — the same container `page.screenshot()`
 /// produces, so the comparator's decode path is identical.
 ///

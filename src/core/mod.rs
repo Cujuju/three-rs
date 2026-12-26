@@ -5,7 +5,7 @@ mod buffer_geometry;
 mod events;
 mod indirect_storage_buffer_attribute;
 mod layers;
-mod object3d;
+pub(crate) mod object3d;
 pub(crate) mod object_ref;
 mod raycaster;
 mod timer;

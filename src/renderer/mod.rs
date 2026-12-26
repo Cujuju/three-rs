@@ -66,7 +66,6 @@ use crate::nodes::{BindingDesc, ComputeFlow, NodeBuilder, NodeProgram, Type};
 use crate::objects::{
     Background, InstanceData, InstancedBufferAttribute, QuadMesh, Scene, SceneFog, SubDraw,
 };
-use crate::testing::DeterministicRandom;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DataTextureData,
     DepthTexture, Texture, TextureFilter, TextureOwner, TextureType,
@@ -122,8 +121,7 @@ pub const COMPRESSION_FEATURES: wgpu::Features = wgpu::Features::TEXTURE_COMPRES
 /// build never sees or requests it.
 pub const SUBGROUP_FEATURES: wgpu::Features = wgpu::Features::SUBGROUP;
 
-/// A cached GPU buffer that is filled exactly once — `range()`'s random draw,
-/// or one upload of an `InstancedBufferAttribute`'s array — with the same
+/// A cached GPU buffer that is filled exactly once — one upload of an `InstancedBufferAttribute`'s array — with the same
 /// `render()`-clock stamp the material states carry.
 struct BufferEntry {
     buffer: Serial<wgpu::Buffer>,
@@ -1105,9 +1103,7 @@ pub struct Renderer {
     /// `WebGPUTexturePassUtils.transferPipelines`, keyed by texture format.
     mipmap_pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// `BufferNode` / `InstanceBuffer` storage, keyed by the node's own
-    /// identity (`BufferId`, a never-reused counter) — a `range()` buffer must
-    /// be filled only once, since filling it draws from `Math.random`. Aged out
-    /// by [`CACHE_GRACE_FRAMES`] (`docs/api.md` decision 13); the node itself
+    /// identity (`BufferId`, a never-reused counter). Aged out by [`CACHE_GRACE_FRAMES`] (`docs/api.md` decision 13); the node itself
     /// is a material's, not the renderer's, so there is no strong count to
     /// read.
     buffers: HashMap<usize, BufferEntry>,
@@ -1197,11 +1193,6 @@ pub struct Renderer {
     /// the e2e path.
     present: Option<present::Present>,
 
-    /// The page's `Math.random`, as the harness replaces it. `RangeNode.setup()`
-    /// draws from it while the material is being built — the only consumer in
-    /// `three.webgpu.js` (`MathUtils.generateUUID` uses the pattern the
-    /// harness rewrites to the unseeded `Math._random`).
-    random: DeterministicRandom,
     /// `renderer.toneMapping`.
     pub tone_mapping: ToneMapping,
     /// `renderer.shadowMap.enabled`.
@@ -1487,9 +1478,8 @@ impl Renderer {
 
         // `WebGPUCapabilities.getUniformBufferLimit()`. `Limits::default()`
         // asks for WebGPU's guaranteed minimum, 64 KiB, which is also what
-        // Chrome reports on the grader's adapter — so `RangeNode` and
-        // `InstanceNode` branch exactly where three.js' dumps show them
-        // branching.
+        // Chrome reports on the grader's adapter — so `InstanceNode`
+        // branches exactly where three.js' dumps show it branching.
         crate::nodes::builder::set_uniform_buffer_limit(
             device.limits().max_uniform_buffer_binding_size as usize,
         );
@@ -1586,7 +1576,6 @@ impl Renderer {
             tone_mapping_exposure: 1.0,
             fullscreen_pass: false,
             present: None,
-            random: DeterministicRandom::new(),
             tone_mapping: ToneMapping::None,
             shadow_map_enabled: false,
             shadow_map_type: ShadowMapType::default(),
@@ -1704,8 +1693,8 @@ impl Renderer {
     /// display handle, or there is no surface to present to. An example's
     /// `init()` is the page's code and builds its own instance, so the host
     /// swaps this one in underneath — and must not lose the
-    /// `RendererParameters` the example chose, the shadow map and tone mapping
-    /// it set, or how far it has already advanced the page's `Math.random`.
+    /// `RendererParameters` the example chose, or the shadow map and tone
+    /// mapping it set.
     /// Doing it here rather than in the host means the host needs no table of
     /// per-example renderer settings.
     ///
@@ -1728,7 +1717,6 @@ impl Renderer {
         renderer.shadow_map_transmitted = self.shadow_map_transmitted;
         renderer.tone_mapping = self.tone_mapping;
         renderer.tone_mapping_exposure = self.tone_mapping_exposure;
-        renderer.random = self.random.clone();
         Ok(renderer)
     }
 
@@ -3976,7 +3964,7 @@ impl Renderer {
             // material's `NodeProgram`, never from the compiled `Program`: the
             // program key is the shader text plus the vertex layout shape, so
             // two materials that differ only in which texture or which
-            // `range()` buffer they name share one `Program` — and must still
+            // `uniformArray()` they name share one `Program` — and must still
             // draw with their own resources. `Program` holds none.
             let owner = SlotOwner::Draw(occurrences.next(DrawKey {
                 object: object.as_ref().map(|object| object.id),
@@ -5573,8 +5561,7 @@ impl Renderer {
         }
     }
 
-    /// A `BufferNode`'s uniform buffer. `range()` is filled from the page's
-    /// `Math.random` exactly once, because `RangeNode.setup()` runs once.
+    /// A `BufferNode`'s uniform buffer.
     // Eight arguments: `instanceColor` joined `instanceMatrix` here when the
     // radial-blur rung landed on top of the batched-mesh one, and the two
     // attributes are resolved the same way by `buffer_for` below. Bundling
@@ -5706,7 +5693,6 @@ impl Renderer {
         self.buffer_for(
             id,
             source,
-            count,
             instance_matrix,
             instance_color,
             wgpu::BufferUsages::UNIFORM,
@@ -5801,10 +5787,8 @@ impl Renderer {
     }
 
     /// The vertex buffer behind an `InstancedBufferAttribute`. Same contents as
-    /// the uniform path, different usage — `RangeNode` and
-    /// `createInstanceMatrixNode()` pick between the two on
-    /// `maxUniformBufferBindingSize`, and the fill must not depend on which
-    /// branch was taken.
+    /// the uniform path, different usage — `createInstanceMatrixNode()` picks
+    /// between the two on `maxUniformBufferBindingSize`.
     fn instance_buffer(
         &mut self,
         buffer: &Rc<crate::nodes::node::InstanceBuffer>,
@@ -5828,7 +5812,6 @@ impl Renderer {
         self.buffer_for(
             id,
             &buffer.source,
-            buffer.count,
             instance_matrix,
             instance_color,
             wgpu::BufferUsages::VERTEX,
@@ -5836,17 +5819,14 @@ impl Renderer {
         .gpu
     }
 
-    /// `range()` is filled from the page's `Math.random` exactly once, because
-    /// `RangeNode.setup()` runs once — so the buffer is cached on the node's own
-    /// identity, never on its min/max/count, which two `range( 0, 1 )` calls
-    /// share. The instance matrix and colours are cached on their attribute's
-    /// id instead and re-written when its version moves; see
+    /// A buffer the application supplies is cached on the node's own identity.
+    /// The instance matrix and colours are cached on their attribute's id
+    /// instead and re-written when its version moves; see
     /// [`attribute_buffer`](Self::attribute_buffer).
     fn buffer_for(
         &mut self,
         id: usize,
         source: &BufferSource,
-        count: usize,
         instance_matrix: &Option<InstanceData>,
         instance_color: &Option<InstanceData>,
         usage: wgpu::BufferUsages,
@@ -5931,35 +5911,6 @@ impl Renderer {
                         buffer: buffer.clone(),
                         last_used: frames,
                         data: Some(data.clone()),
-                    },
-                );
-                buffer
-            }
-            BufferSource::Range { min, max } => {
-                let frames = self.node_frame.frame_id;
-                if let Some(entry) = self.buffers.get_mut(&id) {
-                    entry.last_used = frames;
-                    return entry.buffer.clone();
-                }
-
-                // `min`/`max` are the `Vector4`s `RangeNode.setup()` built;
-                // see `BufferSource::Range`.
-                let (min, max) = (*min, *max);
-
-                let range = fill_range(&mut self.random, min, max, count);
-
-                let buffer = self.create_buffer_init(
-                    "three-rs range()",
-                    bytemuck::cast_slice(&range),
-                    usage,
-                );
-                let buffer = self.serial(buffer);
-                self.buffers.insert(
-                    id,
-                    BufferEntry {
-                        buffer: buffer.clone(),
-                        last_used: frames,
-                        data: None,
                     },
                 );
                 buffer
@@ -7603,7 +7554,7 @@ impl Renderer {
         )
     }
 
-    /// Entries in the `range()` / instance-buffer caches: the node buffers and
+    /// Entries in the node-buffer / instance-buffer caches: the node buffers and
     /// the `InstancedBufferAttribute` buffers, both aged out by use.
     #[doc(hidden)]
     pub fn buffer_cache_len(&self) -> usize {
@@ -8603,37 +8554,6 @@ async fn pick_adapter(instance: &wgpu::Instance) -> Result<wgpu::Adapter, Error>
         .into_iter()
         .next()
         .ok_or(Error::NoAdapter { wanted: None })
-}
-
-/// `RangeNode.setup()`'s fill loop (`src/nodes/geometry/RangeNode.js:155`):
-///
-/// ```js
-/// for ( let i = 0; i < stride * count; i ++ ) {
-///     const index = i % stride;
-///     array[ i ] = MathUtils.lerp( min.getComponent( index ),
-///                                  max.getComponent( index ), Math.random() );
-/// }
-/// ```
-///
-/// One draw per component per instance — four per instance even when the range
-/// is a `vec3`, whose fourth component is a constant. A free function so a test
-/// can drive it in the order the program's vertex buffers report without a GPU.
-#[doc(hidden)]
-pub fn fill_range(
-    random: &mut DeterministicRandom,
-    min: [f64; 4],
-    max: [f64; 4],
-    count: usize,
-) -> Vec<f32> {
-    let stride = 4usize;
-    let mut range = vec![0f32; stride * count];
-    for (i, value) in range.iter_mut().enumerate() {
-        let index = i % stride;
-        let t = random.next();
-        // `MathUtils.lerp( x, y, t ) = ( 1 - t ) * x + t * y`
-        *value = ((1.0 - t) * min[index] + t * max[index]) as f32;
-    }
-    range
 }
 
 /// `hash( … )` from `NodeUtils.js`, for the pieces of a cache key that are not

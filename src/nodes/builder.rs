@@ -26,7 +26,7 @@ use super::wgsl::{self, TextureKind};
 
 /// `WebGPUCapabilities.getUniformBufferLimit()` —
 /// `device.limits.maxUniformBufferBindingSize`. A thread-local because the
-/// nodes that branch on it (`RangeNode`, `InstanceNode`, later `SkinningNode`)
+/// nodes that branch on it (`InstanceNode`, later `SkinningNode`)
 /// are built by free TSL functions with no builder in hand; `Renderer::new()`
 /// sets it from the device it opened. The default is WebGPU's guaranteed
 /// minimum, 64 KiB — the value Chrome reports on the grader's adapter, and the
@@ -155,7 +155,7 @@ pub enum BindingDesc {
         /// Which shader stages read this binding.
         visibility: Visibility,
     },
-    /// A storage buffer binding — `BufferNode` (`range()`, `storage()`, …).
+    /// A storage buffer binding — `BufferNode` (`uniformArray()`, `storage()`, …).
     Buffer {
         /// The binding's name in the shader.
         name: String,

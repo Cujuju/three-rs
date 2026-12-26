@@ -895,7 +895,9 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // `tools/dump-pages/film_sepia_bleach.html` `m03`, `m05`, `m07` and
     // `m09`: `bleach( scenePass, uniform( 0.8 ) )`, `sepia()` of its texture
     // and `film()` of that, with no intensity, each converted to a texture,
-    // then `film( …, uniform( 0.5 ) )` as the `RenderPipeline`'s output.
+    // then `film( …, uniform( 0.5 ) )` as the `RenderPipeline`'s output. The two
+    // `film()` files are r188's, where the page's identical vertex modules are
+    // one and these are its `m05` and `m06`.
     quads.push(quad(
         "bleach_bypass",
         "film_sepia_bleach_m03_bleach_bypass.wgsl",

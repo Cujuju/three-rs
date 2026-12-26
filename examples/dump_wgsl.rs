@@ -198,12 +198,7 @@ fn main() {
     let mut inst = MeshBasicNodeMaterial::new();
     inst.color_node = Some(mix(
         normal_world(),
-        three_rs::materials::instanced_range(
-            Color::new(0.0, 1.0, 0.0),
-            Color::new(0.0, 0.0, 1.0),
-            1000,
-        )
-        .xyz(),
+        three_rs::nodes::tsl::range(Color::new(0.0, 1.0, 0.0), Color::new(0.0, 0.0, 1.0)),
         osc_sine(time().mul(float(0.1))),
     ));
     show(
@@ -909,21 +904,15 @@ fn main() {
     show_fog("phong_light_sphere", &sphere, four.clone(), Some(&fog));
 
     // The instanced-attribute path: the same material as rung 2's, with an
-    // instance count whose matrices (2000 * 64 = 128000 bytes) and whose
-    // `range()` (2000 * 16 = 32000 bytes) straddle the 64 KiB uniform buffer
-    // limit, so the matrix becomes four instanced `vec4` attributes and the
-    // range stays a uniform buffer. Nothing in the ladder reaches this yet;
+    // instance count whose matrices (2000 * 64 = 128000 bytes) are past the
+    // 64 KiB uniform buffer limit, so the matrix becomes four instanced `vec4`
+    // attributes. Nothing in the ladder reaches this yet;
     // rung 13 (20000 sprites) and sdf-text's glyph quads do.
     const MANY: usize = 2000;
     let mut many = MeshBasicNodeMaterial::new();
     many.color_node = Some(mix(
         normal_world(),
-        three_rs::materials::instanced_range(
-            Color::new(0.0, 1.0, 0.0),
-            Color::new(0.0, 0.0, 1.0),
-            MANY,
-        )
-        .xyz(),
+        three_rs::nodes::tsl::range(Color::new(0.0, 1.0, 0.0), Color::new(0.0, 0.0, 1.0)),
         osc_sine(time().mul(float(0.1))),
     ));
     show(

@@ -1086,17 +1086,6 @@ pub fn quad_vertex_node() -> NodeRef {
     join(Type::Vec4, vec![x, y, float(0.0), float(1.0)])
 }
 
-/// `RangeNode` on an instanced mesh: one `vec4` per instance, from a uniform
-/// buffer indexed by a flat `instanceIndex` varying or, past the uniform buffer
-/// limit, from an instanced vertex attribute.
-pub fn instanced_range(
-    min: impl Into<crate::nodes::tsl::RangeValue>,
-    max: impl Into<crate::nodes::tsl::RangeValue>,
-    count: usize,
-) -> NodeRef {
-    crate::nodes::tsl::instanced_range(min, max, count)
-}
-
 /// `Renderer._renderOutput()`'s material: the framebuffer texture sampled at
 /// the fragment coordinate, through `renderOutput()`.
 #[doc(hidden)]

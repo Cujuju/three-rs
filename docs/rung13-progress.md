@@ -68,6 +68,12 @@ the default. Fixed.
 
 ## Determinism: the PRNG offset, and the fill order
 
+**Superseded at r188**, where `range()` hashes the instance index and reads
+neither `Math.random()` nor a buffer: `docs/nodes.md` §9.3 and
+`tests/nodes_range.rs`. The page is at 0 of 100000 pixels there. What follows is
+how the page worked at the earlier pins; `skip_random_draws()`, `fill_range()`
+and `BufferSource::Range` are gone.
+
 Two things have to be right or every instance gets the wrong numbers, and nothing
 errors.
 

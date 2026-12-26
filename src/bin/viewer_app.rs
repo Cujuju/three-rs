@@ -912,10 +912,10 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
             // `NodeFrame`, so nothing here has to know which clock the example
             // uses.
             //
-            // A fresh scene per time, not just a fresh renderer: `range()`'s
-            // draws from the deterministic `Math.random` are consumed per
-            // render in this port, so a second render in the same renderer
-            // would see a different sequence than three.js' first frame does.
+            // A fresh page per time, not just a fresh renderer: `range()`
+            // hashes the object ids, so each scene has to number its objects
+            // as three.js' first frame does.
+            three_rs::testing::reset_page();
             three_rs::testing::pin_time(Some(time * 1000.0));
             let mut scene = Example::build(which, None);
             if index == 0 {

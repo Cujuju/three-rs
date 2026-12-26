@@ -15,9 +15,9 @@ pub mod transmission;
 
 pub use node_material::{
     background_color_node, background_environment_color_node, background_node_color_node,
-    background_pmrem_color_node, background_vertex_node, instanced_range, output_fragment_node,
-    quad_vertex_node, render_output, setup, shadow_material, shadow_material_for,
-    tone_mapping_node, AoContext, MrtContext, OutputContext, SetupContext,
+    background_pmrem_color_node, background_vertex_node, output_fragment_node, quad_vertex_node,
+    render_output, setup, shadow_material, shadow_material_for, tone_mapping_node, AoContext,
+    MrtContext, OutputContext, SetupContext,
 };
 
 pub use blending::{BlendEquation, BlendFactor, BlendMode, Blending};
