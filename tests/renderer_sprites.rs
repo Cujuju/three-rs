@@ -94,7 +94,7 @@ fn example_program() -> three_rs::nodes::NodeProgram {
     NodeBuilder::new().build(&setup(&material, &ctx, None))
 }
 
-/// Not a whole-file diff. The vendored three.js is r187dev, which differs from
+/// Not a whole-file diff. The dump is r188's, which differs from
 /// the r186 generator the port follows in ways that have nothing to do with
 /// sprites (`nodeConst` lets, `VERTEX_` sub-build temps, the render struct's
 /// member order — `docs/nodes.md` §8). And the example's
@@ -122,6 +122,26 @@ fn sprite_vertex_matches_three() {
         "sprite position\n{}",
         program.vertex_wgsl
     );
+}
+
+/// `sizeAttenuation === false` scales the quad by `-mvPosition.z` under every
+/// camera but an orthographic one (`camera.isOrthographicCamera !== true`).
+#[test]
+fn unattenuated_scale_skips_an_orthographic_camera() {
+    let position = |orthographic: bool, size_attenuation: bool| {
+        let mut material = SpriteNodeMaterial::sprite();
+        material.size_attenuation = size_attenuation;
+        let ctx = SetupContext {
+            sprite: true,
+            orthographic,
+            ..SetupContext::default()
+        };
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        sprite_position(&program.vertex_wgsl)
+    };
+    let attenuated = position(false, true);
+    assert_ne!(position(false, false), attenuated, "perspective");
+    assert_eq!(position(true, false), attenuated, "orthographic");
 }
 
 /// A `SpriteNodeMaterial` on something that is not a `Sprite` has no

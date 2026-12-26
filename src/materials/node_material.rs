@@ -560,7 +560,7 @@ fn setup_overridden(
     // builder )` — the seam `SpriteNodeMaterial` overrides. Built here, before
     // either stage is flowed, exactly as `NodeMaterial.setup()` installs it.
     let position_view = match material.kind {
-        MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx.sprite)),
+        MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx)),
         MaterialKind::Points => Some(setup_position_view_points()),
         _ => None,
     };
@@ -864,7 +864,7 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 /// let scale = vec2( modelWorldMatrix[ 0 ].xyz.length(),
 ///                   modelWorldMatrix[ 1 ].xyz.length() );
 /// if ( scaleNode !== null ) scale = scale.mul( vec2( scaleNode ) );
-/// if ( camera.isPerspectiveCamera && sizeAttenuation === false )
+/// if ( camera.isOrthographicCamera !== true && sizeAttenuation === false )
 ///     scale = scale.mul( mvPosition.z.negate() );
 /// let alignedPosition = positionGeometry.xy;
 /// if ( object.center && object.center.isVector2 )
@@ -880,8 +880,9 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 /// sprite too.
 ///
 /// `object.center` exists only on a [`Sprite`](crate::objects::Sprite), so
-/// `has_center` is [`SetupContext::sprite`].
-fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool) -> NodeRef {
+/// it is gated on [`SetupContext::sprite`]. An orthographic camera leaves the
+/// size alone: its `mvPosition.z` says nothing about apparent size.
+fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> NodeRef {
     let position = match &material.position_node {
         Some(_) => position_local(),
         None => vec3(0.0, 0.0, 0.0),
@@ -898,14 +899,12 @@ fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool
     if let Some(scale_node) = &material.scale_node {
         scale = scale.mul(to_vec2(scale_node.clone()));
     }
-    if !material.size_attenuation {
-        // The perspective-camera branch; the ladder's only sprite material
-        // leaves `sizeAttenuation` at its default `true`, which omits it.
+    if !ctx.orthographic && !material.size_attenuation {
         scale = scale.mul(mv_position.z().negate());
     }
 
     let mut aligned = position_geometry().xy();
-    if has_center {
+    if ctx.sprite {
         let center = uniform(
             UniformSource::ObjectCenter,
             Type::Vec2,
@@ -936,7 +935,7 @@ fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool
 /// ```ignore
 /// let pointSize = sizeNode !== null ? vec2( sizeNode ) : materialPointSize;
 /// pointSize = pointSize.mul( screenDPR );
-/// if ( camera.isPerspectiveCamera && sizeAttenuation === true )
+/// if ( camera.isOrthographicCamera !== true && sizeAttenuation === true )
 ///     pointSize = pointSize.mul( scale.div( positionView.z.negate() ) );
 /// if ( scaleNode ) pointSize = pointSize.mul( vec2( scaleNode ) );
 /// let offset = positionGeometry.xy;
