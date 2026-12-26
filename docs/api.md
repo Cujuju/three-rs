@@ -494,7 +494,7 @@ and `LineVector`) is sealed (C-SEALED). It is the bound the generic curves put
 on their point type, implemented for `Vector2` and `Vector3` as three.js'
 curves are, and sealing it is what lets it gain a method later. `RenderCamera`
 is sealed the same way, for the same reason: it is the render path's slice of
-`Camera`, implemented for `ArrayCamera`, `OrthographicCamera` and
+`Camera`, implemented for `ArrayCamera`, `GltfCamera`, `OrthographicCamera` and
 `PerspectiveCamera` only, and the trait gains a method as the render path
 needs one rather than growing a new one beside it. The traits
 users are meant to implement (`Curve`, `CustomNode`, `LightingModel`,
