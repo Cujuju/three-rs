@@ -30,6 +30,7 @@
 //! * a skinned mesh's `bindMatrixInverse` — see [`crate::nodes::skinning`]
 //!   (the bone matrices' previous frame is the skeleton's own
 //!   [`previous_bone_texture`](crate::objects::Skeleton::previous_bone_texture));
+//! * an instanced mesh's `instanceMatrix` — see `tsl::instanced_mesh`;
 //! * a morphed mesh's `morphTargetInfluences` — see [`crate::nodes::morph`].
 
 use std::collections::HashMap;
@@ -42,6 +43,7 @@ use crate::nodes::tsl::{
     vec4_join,
 };
 use crate::nodes::NodeRef;
+use crate::objects::InstanceData;
 
 /// `velocity` — `nodeImmutable( VelocityNode )`, a `vec2`.
 ///
@@ -213,6 +215,9 @@ pub struct VelocityState {
     cameras: HashMap<u32, CameraData>,
     /// `_bindMatrices`: each skinned mesh's `bindMatrixInverse`.
     bind_matrices: ObjectHistories<Matrix4>,
+    /// `Instance.js`' `_previousMatrices`: each instanced mesh's matrices,
+    /// under the id of a buffer of their own.
+    instance_matrices: ObjectHistories<InstanceData>,
     /// `_previousMorphInfluences`: each morphed mesh's influences.
     morph_influences: ObjectHistories<Vec<f64>>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
@@ -286,6 +291,36 @@ impl VelocityState {
         )
     }
 
+    /// `getPreviousMatrix( object )`: the mesh's `instanceMatrix` as last frame
+    /// left it. A mesh whose number of matrices changed starts over, as in
+    /// three.
+    pub(crate) fn previous_instance_matrix(
+        &mut self,
+        frame_id: u64,
+        object: &SceneNode,
+        matrices: &InstanceData,
+    ) -> InstanceData {
+        let id = object.borrow().id;
+        let buffer = match self.instance_matrices.get(&id) {
+            Some((_, history)) if history.previous.count() == matrices.count() => {
+                history.previous.id
+            }
+            _ => {
+                self.instance_matrices.remove(&id);
+                matrices.cloned().id
+            }
+        };
+        roll_object(
+            &mut self.instance_matrices,
+            frame_id,
+            object,
+            InstanceData {
+                id: buffer,
+                ..matrices.clone()
+            },
+        )
+    }
+
     /// `getPreviousBindMatrixInverseNode()`'s update: the mesh's
     /// `bindMatrixInverse` as last frame left it. An attached mesh's follows
     /// its `matrixWorld`, so skinning last frame's bones with this frame's
@@ -309,6 +344,7 @@ impl VelocityState {
     pub(crate) fn sweep(&mut self, frame_id: u64, grace: u64) {
         sweep_objects(&mut self.bind_matrices);
         sweep_objects(&mut self.morph_influences);
+        sweep_objects(&mut self.instance_matrices);
         if !self.cameras.is_empty() {
             let cutoff = frame_id.saturating_sub(grace);
             self.cameras

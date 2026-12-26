@@ -729,6 +729,10 @@ pub struct UniformNode {
 pub enum BufferSource {
     /// `InstancedMesh.instanceMatrix`.
     InstanceMatrix,
+    /// `Instance.js`' `PreviousInstanceMatrixNode`: the same matrices as the
+    /// last frame left them, for the `positionPrevious` of a draw into a
+    /// `velocity` MRT.
+    PreviousInstanceMatrix,
     /// `InstancedMesh.instanceColor` — `setColorAt()`'s three floats per
     /// instance, always a `stepMode: 'instance'` vertex buffer (three.js wraps
     /// it in a fresh `InstancedBufferAttribute( colors.array, 3 )` and never
@@ -971,11 +975,9 @@ impl BufferId {
 /// The CPU-side buffer behind one or more *instanced vertex attributes* —
 /// three.js' `InstancedBufferAttribute` / `InstancedInterleavedBuffer`.
 ///
-/// `createInstanceMatrixNode()` branches on
-/// `uniformBufferSize <= builder.getUniformBufferLimit()`: under the limit the
-/// data is a uniform buffer indexed by `instanceIndex` ([`BufferNode`]), over it
-/// an instanced attribute, which is what lifts the ~1024-instance cap the
-/// 64 KiB uniform binding imposes. `Rc` identity is the buffer's identity.
+/// An `InstancedMesh`'s matrices are one of these unless its geometry leaves
+/// no vertex buffer for them — see
+/// [`InstanceEntry`](crate::nodes::tsl::InstanceEntry). `Rc` identity is the buffer's identity.
 #[derive(Debug)]
 pub struct InstanceBuffer {
     /// This buffer's identity — see [`BufferId`].
@@ -2319,6 +2321,7 @@ impl std::hash::Hash for BufferSource {
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
             BufferSource::InstanceMatrix
+            | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstanceColor
             | BufferSource::MorphInfluences
             | BufferSource::PreviousMorphInfluences
@@ -2388,6 +2391,7 @@ impl std::fmt::Debug for BufferSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BufferSource::InstanceMatrix => f.write_str("InstanceMatrix"),
+            BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
             BufferSource::Storage => f.write_str("Storage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),

@@ -990,16 +990,25 @@ after opaque, back to front — `reverse_painter_sort_stable`) shows it.
 
 ### 9.2 `instanceMatrix` as instanced vertex attributes
 
-`createInstanceMatrixNode()` branches on
+Since r188 `Instance.js` asks `canReferenceInstanceData()` first: do the
+geometry's attributes, the matrices, the colours (if any) and last frame's
+matrices (under a `velocity` MRT) fit in eight vertex buffers? They nearly
+always do, and then the matrices are `referenceAttribute( 'instanceMatrix',
+'mat4' )`: one vertex buffer bound per object, read as four `vec4` views at
+float offsets 0/4/8/12 and joined back with `mat4( … )` — `array_stride` 64,
+attribute offsets 0/16/32/48, `VertexStepMode::Instance`. The instance count is
+in neither the shader nor the program key, so meshes of different counts share
+one program.
+
+`tsl::InstanceEntry` is that decision, and the part of the program key it
+makes. When the data do not fit, the count goes into the entry (three's
+`builder.objectSpecific`) and `createInstanceMatrixNode()` branches on
 `uniformBufferSize <= builder.getUniformBufferLimit()`, the limit being
 `device.limits.maxUniformBufferBindingSize` — 65536 in Chrome and under wgpu's
-`Limits::default()`, so the port branches exactly where Three's dumps do:
-the size is `max( count, 1 ) * 16 * 4`, which crosses it above 1024 instances.
-Under the limit: a uniform buffer read as `buffer( array, type, count ).element(
-instanceIndex )`, which is what rung 2 draws (1000 instances). Over it
-the matrices become `new InstancedInterleavedBuffer( array, 16, 1 )`, read as four `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views at
-float offsets 0/4/8/12 and joined back with `mat4( … )` — one vertex buffer,
-`array_stride` 64, attribute offsets 0/16/32/48, `VertexStepMode::Instance`.
+`Limits::default()` — with a size of `max( count, 1 ) * 16 * 4`, which crosses
+it above 1024 instances. Under the limit: a uniform buffer read as `buffer(
+array, type, count ).element( instanceIndex )`. Over it: the vertex buffer
+again.
 (`range()` branched the same way until three.js r188, which stores nothing for
 it: §9.3.)
 
@@ -1021,8 +1030,9 @@ buffer per geometry attribute and one per `InstanceBuffer`. The renderer resolve
 WGSL-keyed program cache, so two materials with identical shaders and different
 buffers cannot alias.
 
-Coverage: `tests/nodes_instanced_attributes.rs` pins the branch on both
-sides of the limit; `tests/renderer_instanced.rs` draws 1000, 2000 and 5000 instances headless and counts pixels.
+Coverage: `tests/nodes_instanced_attributes.rs` pins the rule
+and both sides of the limit; `tests/renderer_instanced.rs` draws 1000 instances
+from each kind of buffer, then 2000 and 5000, headless, and counts pixels.
 
 ### 9.3 `range()` is a hash of the instance index
 
@@ -5920,14 +5930,21 @@ through `UniformSource::PreviousBindMatrixInverse`.
 `positionLocal`, adds each target weighted by
 `BufferSource::PreviousMorphInfluences`.
 
+**Instancing.** `InstanceEntry::previous` is the same flag again.
+`instanced_mesh()` then multiplies `positionPrevious` by
+`BufferSource::PreviousInstanceMatrix`, a second vertex buffer. Its contents
+are the `instanceMatrix` array as the last frame left it, one more history in
+`VelocityState`, under an attribute id of its own so that it has a GPU buffer
+of its own. Three copies the array after each draw of the object; here it
+rolls once per frame, like the other histories.
+
 **The override.** `Renderer::set_velocity_projection_matrix( Option<Matrix4> )`
 is `velocity.setProjectionMatrix()`. It sits on the renderer because the
 store does.
 
 ### 62.3 Not ported
 
-- `positionPrevious` for instancing, batching and `Line2`.
-- The bone-texture path.
+- `positionPrevious` for batching and `Line2`.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.
 

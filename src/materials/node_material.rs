@@ -31,18 +31,17 @@ pub struct SetupContext {
     /// no `envNode` of its own. `None` for every pass that is not a scene
     /// draw (the background quad, the shadow pass, `render_quad`).
     pub environment: Option<environment::Environment>,
-    /// `Some(count)` when the object is an `InstancedMesh`, which is what makes
-    /// `NodeMaterial.setupPosition()` insert the `InstanceNode` transform.
-    pub instance_count: Option<usize>,
+    /// `Some` when the object is an `InstancedMesh`, which is what makes
+    /// `NodeMaterial.setupPosition()` insert `instancedMesh( object )`.
+    pub instance: Option<InstanceEntry>,
     /// `InstancedMesh.instanceColor` is present, so `range()` resolves against
     /// the instance index.
     pub instanced: bool,
-    /// `Some(count)` when the object is an `InstancedMesh` that has had
-    /// `setColorAt()` called on it — `NodeMaterial.setupDiffuseColor()`'s
-    /// `if ( object.instanceColor )` branch. The count sizes the instanced
-    /// vertex buffer; the colours themselves travel with the draw, not with
-    /// the node, so two meshes sharing a material cannot share a fill.
-    pub instance_color: Option<usize>,
+    /// The object is an `InstancedMesh` that has had `setColorAt()` called on
+    /// it — `NodeMaterial.setupDiffuseColor()`'s `if ( object.instanceColor )`
+    /// branch. The colours themselves travel with the draw, not with the node,
+    /// so two meshes sharing a material cannot share a fill.
+    pub instance_color: bool,
     /// The pass' lights in `Scene.lights` order — the default `LightsNode` list
     /// when the material sets no `lights_node`. Each entry carries the light's
     /// kind and, when this object receives its shadow, the shadow map to sample;
@@ -423,8 +422,8 @@ fn setup_diffuse_color(
             None => factor,
         });
     };
-    if let Some(count) = ctx.instance_color {
-        multiply(instance_color(count));
+    if ctx.instance_color {
+        multiply(instance_color());
     }
     if ctx.batch.as_ref().is_some_and(|b| b.colors.is_some()) {
         multiply(crate::nodes::batch::batch_color());
@@ -697,31 +696,12 @@ fn setup_inner(
         pre_vertex.extend(crate::nodes::batch::batch(entry, ctx.has_tangent_attribute));
     }
 
-    if let Some(count) = ctx.instance_count {
-        let matrix = instance_matrix(count);
-        pre_vertex.push(
-            position_local().assign(
-                matrix
-                    .mul(vec4_join(vec![position_local(), float(1.0)]))
-                    .xyz(),
-            ),
-        );
-        // `InstanceNode`: the normal is transformed by the inverse transpose of
-        // the instance matrix' upper 3x3.
-        let m3 = join(
-            Type::Mat3,
-            vec![
-                matrix.element(0).xyz(),
-                matrix.element(1).xyz(),
-                matrix.element(2).xyz(),
-            ],
-        );
-        let inv_t = transpose(inverse(m3.clone()));
-        pre_vertex.push(normal_local().assign(inv_t.mul(normal_local()).normalize()));
-        // A tangent lies in the surface, so it takes the matrix itself.
-        if ctx.has_tangent_attribute {
-            pre_vertex.push(tangent_local().assign(m3.mul(tangent_local())));
-        }
+    if let Some(entry) = &ctx.instance {
+        pre_vertex.extend(instanced_mesh(
+            entry,
+            !ctx.geometry_missing_normal,
+            ctx.has_tangent_attribute,
+        ));
     }
 
     // `setupHardwareClipping()` and `setupClipping()`: a `ClippingGroup`'s

@@ -208,9 +208,9 @@ fn main() {
             environment: None,
             lighting_disabled: false,
             viewport_opaque_mip: None,
-            instance_count: Some(1000),
+            instance: Some(InstanceEntry::new(1000, 3, false, false)),
             instanced: true,
-            instance_color: None,
+            instance_color: false,
             lights: Vec::new(),
             morph: None,
             skin: None,
@@ -338,9 +338,9 @@ fn main() {
         "radial_blur_scene",
         &radial_scene,
         SetupContext {
-            instance_count: Some(100),
+            instance: Some(InstanceEntry::new(100, 3, true, false)),
             instanced: true,
-            instance_color: Some(100),
+            instance_color: true,
             lights: vec![
                 LightDesc {
                     index: 0,
@@ -399,9 +399,9 @@ fn main() {
         "ssaa_scene",
         &ssaa_scene,
         SetupContext {
-            instance_count: Some(120),
+            instance: Some(InstanceEntry::new(120, 3, true, false)),
             instanced: true,
-            instance_color: Some(120),
+            instance_color: true,
             lights: (0..3)
                 .map(|index| LightDesc {
                     index,
@@ -643,9 +643,9 @@ fn main() {
         "anamorphic_scene",
         &anamorphic_scene,
         SetupContext {
-            instance_count: Some(200),
+            instance: Some(InstanceEntry::new(200, 3, true, false)),
             instanced: true,
-            instance_color: Some(200),
+            instance_color: true,
             ..SetupContext::default()
         },
     );
@@ -925,7 +925,7 @@ fn main() {
         "instance_mesh_2000",
         &many,
         SetupContext {
-            instance_count: Some(MANY),
+            instance: Some(InstanceEntry::new(MANY, 3, false, false)),
             instanced: true,
             ..SetupContext::default()
         },
@@ -963,7 +963,12 @@ fn main() {
         "tsl_galaxy_sprite",
         &webgpu_tsl_galaxy::galaxy_material(),
         SetupContext {
-            instance_count: Some(webgpu_tsl_galaxy::COUNT),
+            instance: Some(InstanceEntry::new(
+                webgpu_tsl_galaxy::COUNT,
+                3,
+                false,
+                false,
+            )),
             instanced: true,
             ..SetupContext::default()
         },
@@ -2415,7 +2420,7 @@ fn dump_room_environment() {
         "room_boxes",
         &boxes,
         SetupContext {
-            instance_count: Some(6),
+            instance: Some(InstanceEntry::new(6, 3, false, false)),
             instanced: true,
             ..point.clone()
         },
@@ -2730,7 +2735,7 @@ fn dump_scene_fog() {
         "fog_height",
         &MeshBasicNodeMaterial::phong(Color::from_hex(0xcd959a)),
         SetupContext {
-            instance_count: Some(100),
+            instance: Some(InstanceEntry::new(100, 3, false, false)),
             instanced: true,
             lights: vec![
                 LightDesc {
@@ -3032,9 +3037,9 @@ fn dump_materials_alphahash() {
         "materials_alphahash",
         &material,
         SetupContext {
-            instance_count: Some(27),
+            instance: Some(InstanceEntry::new(27, 3, true, false)),
             instanced: true,
-            instance_color: Some(27),
+            instance_color: true,
             environment: Some(Environment::Pmrem(environment.handle())),
             ..SetupContext::default()
         },

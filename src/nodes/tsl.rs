@@ -3085,7 +3085,7 @@ accessor!(
     uniform(UniformSource::Time, Type::F32, UniformGroup::Render, None)
 );
 accessor!(
-    /// `viewportSize` — `ScreenNode.SIZE`, the bound target's dimensions.
+    /// `screenSize` in `ScreenNode.js`, the bound target's dimensions.
     viewport_size,
     uniform(
         UniformSource::ViewportSize,
@@ -3095,7 +3095,7 @@ accessor!(
     )
 );
 accessor!(
-    /// `viewport` — `ScreenNode.VIEWPORT`, `( x, y, width, height )` in
+    /// `viewport` in `ScreenNode.js`, `( x, y, width, height )` in
     /// physical pixels. `.zw` is the pair a screen-space line width divides by.
     viewport,
     uniform(
@@ -3116,7 +3116,7 @@ accessor!(
     )
 );
 accessor!(
-    /// `screenSize` — `ScreenNode.SIZE`, the bound target's dimensions in
+    /// `screenSize` in `ScreenNode.js`, the bound target's dimensions in
     /// physical pixels. The same node as [`viewport_size`]: three's
     /// `viewportSize` is the viewport rectangle's `.zw`, and the two only
     /// differ under a viewport smaller than the target, which no page that
@@ -3125,8 +3125,8 @@ accessor!(
     viewport_size()
 );
 accessor!(
-    /// `screenCoordinate` — `ScreenNode.COORDINATE`, the fragment's position
-    /// in physical pixels: `fragCoord.xy`, y down, as WebGPU has it.
+    /// `screenCoordinate` in `ScreenNode.js`, the fragment's position in
+    /// physical pixels: `fragCoord.xy`, y down, as WebGPU has it.
     screen_coordinate,
     frag_coord().xy()
 );
@@ -3218,15 +3218,14 @@ accessor!(
 );
 
 accessor!(
-    /// `screenUV` — `ScreenNode`'s `UV` scope: `screenCoordinate.div(
-    /// screenSize )`, the fragment's position normalised into `[0,1]`.
+    /// `screenUV` in `ScreenNode.js`: `screenCoordinate.div( screenSize )`, the fragment's position normalised into `[0,1]`.
     ///
-    /// No Y flip, so y points *down*: `ScreenNode` flips only under WebGL
-    /// (`builder.renderer.backend.isWebGLBackend`), and `webgpu_skinning`'s
+    /// No Y flip, so y points *down*: `screenCoordinate` flips only under
+    /// WebGL (`builder.isFlipY()`), and `webgpu_skinning`'s
     /// dumped background shader reads `( fragCoord.xy / render.nodeUniform0 ).y`
     /// straight.
     screen_uv,
-    frag_coord().xy().div(viewport_size())
+    screen_coordinate().div(screen_size())
 );
 
 accessor!(
@@ -6253,31 +6252,30 @@ fn instanced_attribute(buffer: &Rc<InstanceBuffer>, offset: usize, ty: Type) -> 
 }
 
 /// `createInstanceMatrixNode( builder, instanceMatrix )`
-/// (`src/nodes/accessors/Instance.js:27`).
+/// (`src/nodes/accessors/Instance.js`), for a mesh whose instance data do not
+/// fit beside its geometry's vertex buffers.
 ///
 /// Under the uniform buffer limit the matrices are a `buffer( array, 'mat4',
-/// count ).element( instanceIndex )`; over it they are an
-/// `InstancedInterleavedBuffer( array, 16, 1 )` read as four
-/// `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views joined
-/// back into a `mat4`. The second branch is what lets an `InstancedMesh` go
-/// past `maxUniformBufferBindingSize / 64` ≈ 1024 instances.
-pub(crate) fn instance_matrix(count: usize) -> NodeRef {
+/// count ).element( instanceIndex )`; over it they are
+/// [`instance_matrix_attribute`]'s four columns after all.
+fn instance_matrix(source: BufferSource, count: usize) -> NodeRef {
     let matrix_count = count.max(1);
     let uniform_buffer_size = matrix_count * 16 * 4;
 
     if uniform_buffer_size <= crate::nodes::builder::uniform_buffer_limit() {
-        return buffer_element(
-            BufferSource::InstanceMatrix,
-            Type::Mat4,
-            count,
-            instance_index(),
-        );
+        return buffer_element(source, Type::Mat4, count, instance_index());
     }
+    instance_matrix_attribute(source, matrix_count)
+}
 
+/// `referenceAttribute( 'instanceMatrix', 'mat4' )` — the matrices as one
+/// instance-stepped vertex buffer, 16 floats a stride, read as four `vec4`
+/// attributes and joined.
+fn instance_matrix_attribute(source: BufferSource, count: usize) -> NodeRef {
     let interleaved = Rc::new(InstanceBuffer {
         id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::InstanceMatrix,
-        count: matrix_count,
+        source,
+        count,
         item_size: 16,
         per_vertex: false,
     });
@@ -6289,17 +6287,93 @@ pub(crate) fn instance_matrix(count: usize) -> NodeRef {
     )
 }
 
-/// `instanceColor` — `varyingProperty( 'vec3', 'vInstanceColor' )` fed by
-/// `instancedBufferAttribute( new InstancedBufferAttribute( colors.array, 3 ),
-/// 'vec3', 3, 0 )` (`src/nodes/accessors/Instance.js`).
+/// `instancedMesh( object )` (`src/nodes/accessors/Instance.js`), less the
+/// colour, which [`instance_color`] is: the statements that carry
+/// `positionLocal`, `positionPrevious`, `normalLocal` and `tangentLocal` into
+/// the instance.
+pub(crate) fn instanced_mesh(
+    entry: &InstanceEntry,
+    has_normal: bool,
+    has_tangent: bool,
+) -> Vec<NodeRef> {
+    let matrix = |source: BufferSource| match entry.count {
+        None => instance_matrix_attribute(source, 1),
+        Some(count) => instance_matrix(source, count),
+    };
+    let transform = |matrix: &NodeRef, position: NodeRef| {
+        matrix.mul(vec4_join(vec![position, float(1.0)])).xyz()
+    };
+
+    let instance_matrix = matrix(BufferSource::InstanceMatrix);
+    let mut statements =
+        vec![position_local().assign(transform(&instance_matrix, position_local()))];
+    if entry.previous {
+        let previous = matrix(BufferSource::PreviousInstanceMatrix);
+        statements.push(position_previous().assign(transform(&previous, position_previous())));
+    }
+
+    let m3 = join(
+        Type::Mat3,
+        (0..3).map(|i| instance_matrix.element(i).xyz()).collect(),
+    );
+    // `transformNormal( normalLocal, instanceMatrixNode )`: the inverse
+    // transpose.
+    if has_normal {
+        statements.push(
+            normal_local().assign(
+                transpose(inverse(m3.clone()))
+                    .mul(normal_local())
+                    .normalize(),
+            ),
+        );
+    }
+    // A tangent lies in the surface, so it takes the matrix itself.
+    if has_tangent {
+        statements.push(tangent_local().assign(m3.mul(tangent_local())));
+    }
+    statements
+}
+
+/// How an `InstancedMesh`'s data reach its shader — `Instance.js`'
+/// `canReferenceInstanceData()` and `builder.needsPreviousData()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
+pub struct InstanceEntry {
+    /// `None` when the matrices are a vertex buffer bound per object, as they
+    /// are whenever they fit: the count is then in neither the shader nor the
+    /// program key. `Some( instanceMatrix.count )` when they do not and the
+    /// program is built for this object (`builder.objectSpecific`), which may
+    /// put them in a uniform array of that size.
+    pub count: Option<usize>,
+    /// `positionPrevious` is instanced too, by last frame's matrices.
+    pub previous: bool,
+}
+
+impl InstanceEntry {
+    /// `MAX_VERTEX_BUFFERS`, the default limit of vertex buffers in WebGPU.
+    const MAX_VERTEX_BUFFERS: usize = 8;
+
+    /// `count` matrices on a geometry of `attributes` attributes. The instance
+    /// data take up to three vertex buffers next to the geometry's.
+    pub fn new(count: usize, attributes: usize, color: bool, previous: bool) -> Self {
+        let buffers = attributes + 1 + usize::from(color) + usize::from(previous);
+        Self {
+            count: (buffers > Self::MAX_VERTEX_BUFFERS).then_some(count),
+            previous,
+        }
+    }
+}
+
+/// `instanceColor` — `varyingProperty( 'vec3', 'vInstanceColor' )`, which
+/// `instancedMesh()` assigns `referenceAttribute( 'instanceColor', 'vec3' )`.
 ///
-/// Unlike the matrices there is no uniform-buffer branch: three.js always
-/// re-wraps the colours as an instanced vertex attribute.
-pub fn instance_color(count: usize) -> NodeRef {
+/// Unlike the matrices there is no uniform-buffer branch: the colours are
+/// always an instance-stepped vertex buffer.
+pub fn instance_color() -> NodeRef {
     let buffer = Rc::new(InstanceBuffer {
         id: crate::nodes::node::BufferId::next(),
         source: BufferSource::InstanceColor,
-        count: count.max(1),
+        count: 1,
         item_size: 3,
         per_vertex: false,
     });

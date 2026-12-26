@@ -114,7 +114,7 @@ impl InstancedBufferAttribute {
 /// An [`InstancedBufferAttribute`] as one frame's draws see it. It keeps the
 /// attribute's id, which a clone of the attribute would not, and holds the
 /// array by `Rc` only until the frame's render list is dropped.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct InstanceData {
     pub id: usize,
     pub version: u32,
@@ -123,6 +123,15 @@ pub(crate) struct InstanceData {
 }
 
 impl InstanceData {
+    /// `attribute.clone()`: the same array under an id, and so a GPU buffer,
+    /// of its own.
+    pub fn cloned(&self) -> Self {
+        Self {
+            id: AttributeId::default().get(),
+            ..self.clone()
+        }
+    }
+
     /// `BufferAttribute.count`.
     pub fn count(&self) -> usize {
         self.array.len() / self.item_size

@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::{Vector2, Vector3, Vector4};
-use three_rs::nodes::tsl::range;
+use three_rs::nodes::tsl::{range, InstanceEntry};
 use three_rs::nodes::{NodeBuilder, NodeProgram, Type};
 use three_rs::testing::reset_page;
 use three_rs::{box_geometry, Color, InstancedMesh, PerspectiveCamera, Scene};
@@ -102,7 +102,7 @@ fn hash_function(wgsl: &str) -> Vec<String> {
 
 fn build(material: &MeshBasicNodeMaterial, count: usize) -> NodeProgram {
     let context = SetupContext {
-        instance_count: Some(count),
+        instance: Some(InstanceEntry::new(count, 3, false, false)),
         instanced: true,
         ..SetupContext::default()
     };
