@@ -158,6 +158,35 @@ pub struct KeyEvent {
     pub shift_key: bool,
 }
 
+/// An event [`OrbitControls`] dispatches — the three events three.js'
+/// `OrbitControls` sends through `EventDispatcher`.
+///
+/// The set is closed; read queued events in dispatch order with
+/// [`OrbitControls::take_events`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrbitControlsEvent {
+    /// `'start'`: an interaction began (pointer down into an active action, or
+    /// mouse wheel).
+    Start,
+    /// `'change'`: the camera or target moved in [`OrbitControls::update`], or
+    /// [`OrbitControls::reset`] ran.
+    Change,
+    /// `'end'`: an interaction ended (the last tracked pointer released, or
+    /// mouse wheel finished).
+    End,
+}
+
+impl OrbitControlsEvent {
+    /// The JS event's `type` (`"start"`, `"change"` or `"end"`).
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Change => "change",
+            Self::End => "end",
+        }
+    }
+}
+
 /// Orbit, dolly and pan a camera around a target.
 ///
 /// A port of `examples/jsm/controls/OrbitControls.js`: the same fields with
@@ -187,6 +216,17 @@ pub struct KeyEvent {
 /// distance to the target, and `_handleMouseMove*` end by calling
 /// `this.update()`, so the JS's handlers touch `this.object` too.
 ///
+/// # Events
+///
+/// Three's `OrbitControls` dispatches `'start'`, `'change'` and `'end'`
+/// through `EventDispatcher`. Here they are typed [`OrbitControlsEvent`]
+/// values queued in three.js dispatch order across input handlers,
+/// [`reset`](Self::reset) and [`update`](Self::update), and drained with
+/// [`take_events`](Self::take_events). [`update`](Self::update) still returns
+/// whether the camera or target changed, and [`wheel`](Self::wheel) /
+/// [`key`](Self::key) still return whether the host should call
+/// `preventDefault()`.
+///
 /// # What is left out
 ///
 /// - **Touch.** `_handleTouchStart*` / `_handleTouchMove*` and the two-finger
@@ -201,9 +241,6 @@ pub struct KeyEvent {
 ///   ported example to grade such a branch against. [`min_zoom`](Self::min_zoom)
 ///   and [`max_zoom`](Self::max_zoom) are kept as fields so that adding the
 ///   branch later is not an API change.
-/// - **Events.** `change`, `start` and `end` are not dispatched; `update()`
-///   returns the boolean the `change` dispatch is guarded by, which is what a
-///   render-on-demand host needs.
 /// - `cursorStyle`, which is a CSS property of an element this crate does not
 ///   have.
 pub struct OrbitControls {
@@ -319,9 +356,9 @@ pub struct OrbitControls {
     /// `_pointers` — the ids currently down, in order.
     pointers: Vec<i32>,
 
-    /// Whether any [`update`](Self::update) since construction (or the last
-    /// [`take_changed`](Self::take_changed)) moved the camera or target.
-    changed: bool,
+    /// Dispatched events accumulated since construction or the last
+    /// [`take_events`](Self::take_events), oldest first.
+    events: Vec<OrbitControlsEvent>,
 
     /// The element's `clientWidth` / `clientHeight`.
     element_width: f64,
@@ -428,27 +465,28 @@ impl OrbitControls {
 
             pointers: Vec::new(),
 
-            changed: false,
+            events: Vec::new(),
 
             element_width: 800.0,
             element_height: 500.0,
         };
 
         controls.update(camera, None);
-        controls.changed = false;
+        // Constructor's initial `update()` runs before any listener can attach in JS.
+        controls.events.clear();
         controls
     }
 
-    /// Returns whether any [`update`](Self::update) — including those called by
-    /// [`pointer_move`](Self::pointer_move), [`wheel`](Self::wheel),
-    /// [`key`](Self::key) and [`reset`](Self::reset) — moved the camera or
-    /// target since construction or the previous call, and clears the flag.
+    /// Drains the `'start'`, `'change'` and `'end'` events queued since
+    /// construction or the previous call, in three.js dispatch order.
     ///
-    /// Replaces three.js's `'change'` event for on-demand renderers without
-    /// altering [`wheel`](Self::wheel) or [`key`](Self::key)'s `preventDefault`
-    /// return value.
-    pub fn take_changed(&mut self) -> bool {
-        std::mem::replace(&mut self.changed, false)
+    /// Events accumulate across [`pointer_down`](Self::pointer_down),
+    /// [`pointer_move`](Self::pointer_move), [`pointer_up`](Self::pointer_up),
+    /// [`wheel`](Self::wheel), [`key`](Self::key), [`reset`](Self::reset) and
+    /// [`update`](Self::update) until drained, so a host may poll either after
+    /// each input call or once per frame.
+    pub fn take_events(&mut self) -> Vec<OrbitControlsEvent> {
+        std::mem::take(&mut self.events)
     }
 
     /// The element's `clientWidth` and `clientHeight`.
@@ -490,6 +528,7 @@ impl OrbitControls {
         camera.node.borrow_mut().position = self.position0;
         camera.zoom = self.zoom0;
         camera.update_projection_matrix();
+        self.events.push(OrbitControlsEvent::Change);
 
         self.update(camera, None);
 
@@ -502,9 +541,8 @@ impl OrbitControls {
     /// it: with it, the turn is frame-rate independent; without it, the JS
     /// falls back to a per-frame angle that assumes 60 fps.
     ///
-    /// Returns whether the camera or the target actually moved — the JS's
-    /// guard on dispatching `change`, which is what a page that renders on
-    /// demand rather than on a loop keys off.
+    /// Returns whether the camera or the target actually moved, and queues
+    /// [`OrbitControlsEvent::Change`] when it did.
     pub fn update(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
         // `this.object.up` is not const across a program's life, and the two
         // quaternions are derived from it.
@@ -687,10 +725,12 @@ impl OrbitControls {
             || 8.0 * (1.0 - self.last_quaternion.dot(&quaternion)) > EPS
             || self.last_target_position.distance_to_squared(&self.target) > EPS
         {
+            self.events.push(OrbitControlsEvent::Change);
+
             self.last_position = position;
             self.last_quaternion = quaternion;
             self.last_target_position = self.target;
-            self.changed = true;
+
             return true;
         }
 
@@ -870,6 +910,10 @@ impl OrbitControls {
             }
             MouseAction::None => self.state = State::None,
         }
+
+        if self.state != State::None {
+            self.events.push(OrbitControlsEvent::Start);
+        }
     }
 
     /// `onPointerMove` for a mouse pointer.
@@ -933,9 +977,15 @@ impl OrbitControls {
 
     /// `onPointerUp`.
     pub fn pointer_up(&mut self, event: &PointerEvent) {
+        // In JS, `pointerup` is only attached while pointers are tracked.
+        if self.pointers.is_empty() {
+            return;
+        }
+
         self.pointers.retain(|id| *id != event.pointer_id);
 
         if self.pointers.is_empty() {
+            self.events.push(OrbitControlsEvent::End);
             self.state = State::None;
         }
     }
@@ -949,6 +999,8 @@ impl OrbitControls {
         if !self.enabled || !self.enable_zoom || self.state != State::None {
             return false;
         }
+
+        self.events.push(OrbitControlsEvent::Start);
 
         // `_customWheelEvent( event )`.
         let mut delta_y = event.delta_y;
@@ -974,6 +1026,8 @@ impl OrbitControls {
         }
 
         self.update(camera, None);
+
+        self.events.push(OrbitControlsEvent::End);
         true
     }
 

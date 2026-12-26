@@ -8,11 +8,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
-- **`OrbitControls::take_changed()`.** Latches whether any `update()` —
-  including those invoked by `pointer_move()`, `wheel()`, `key()` and
-  `reset()` — moved the camera or target since the last check, so on-demand
-  renderers can tell when to redraw without changing `wheel()`/`key()`'s
-  `preventDefault` return value.
+- **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
+  `Start`, `Change` and `End` in three.js dispatch order across
+  `pointer_down()`, `pointer_move()`, `pointer_up()`, `wheel()`, `key()`,
+  `reset()` and `update()`, drained with `take_events()`, while keeping
+  `update()`'s change `bool` and `wheel()`/`key()`'s `preventDefault` return
+  values unchanged.
 
 ## [0.4.0] - 2026-12-24
 
