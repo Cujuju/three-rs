@@ -5105,7 +5105,7 @@ impl Renderer {
     /// the RGBA8 bytes the GPU holds, top-down — what
     /// `readRenderTargetPixelsAsync( cubeTarget, 0, 0, w, w, 0, faceIndex )`
     /// resolves to. An sRGB target's bytes come back still encoded, as
-    /// three's do; `LightProbeGenerator.fromCubeRenderTarget()` decodes them.
+    /// three's do.
     pub fn read_cube_pixels_rgba8(
         &mut self,
         cube: &CubeTexture,
@@ -5122,10 +5122,8 @@ impl Renderer {
 
     /// [`read_cube_pixels_rgba8`](Self::read_cube_pixels_rgba8) for a caller
     /// that cannot block — see
-    /// [`read_canvas_pixels_async`](Self::read_canvas_pixels_async). This is
-    /// the readback `LightProbeGenerator.fromCubeRenderTarget()` awaits, the
-    /// one that lets `webgpu_lightprobe_cubecamera` build its probe in a
-    /// browser (issue #261).
+    /// [`read_canvas_pixels_async`](Self::read_canvas_pixels_async). A
+    /// browser needs it (issue #261).
     pub async fn read_cube_pixels_rgba8_async(
         &mut self,
         cube: &CubeTexture,
@@ -5674,17 +5672,6 @@ impl Renderer {
         if let BufferSource::SkeletonBoneMatrices(skeleton) = source {
             return self.skeleton_bone_buffer(slot, skeleton, count);
         }
-        // `LightProbeNode.lightProbe` — the probe's coefficients times its
-        // intensity, which `LightProbeNode.update()` copies in every frame.
-        if let BufferSource::LightProbe(index) = source {
-            let sh = uniforms.lights.get(*index).map_or([[0.0; 4]; 9], |l| l.sh);
-            return self.slot_buffer(
-                slot,
-                "three-rs lightProbe",
-                bytemuck::cast_slice(&sh),
-                wgpu::BufferUsages::UNIFORM,
-            );
-        }
         // A `uniformArray()` over an array the application changes, read now.
         if let BufferSource::Live(value) = source {
             let mut data = vec![0f32; count * 4];
@@ -5866,7 +5853,6 @@ impl Renderer {
     ) -> Serial<wgpu::Buffer> {
         match source {
             BufferSource::MorphInfluences
-            | BufferSource::LightProbe(_)
             | BufferSource::Live(_)
             | BufferSource::BoneMatrices
             | BufferSource::PreviousBoneMatrices
@@ -8754,7 +8740,6 @@ fn gather_light_state(
         shadow_blur_samples: shadow.map_or(8.0, |s| s.blur_samples as f64),
         shadow_map_size: shadow.map_or(Vector2::new(512.0, 512.0), |s| s.map_size),
         shadow_intensity: shadow.map_or(1.0, |s| s.intensity),
-        sh: light.sh_intensity(),
     }
 }
 

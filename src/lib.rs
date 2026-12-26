@@ -173,9 +173,11 @@ pub use geometries::{
     torus_knot_geometry,
 };
 pub use helpers::{CameraHelper, GridHelper};
+#[allow(deprecated)] // still exported, as three.js r188 still exports it
+pub use lights::LightProbe;
 pub use lights::{
-    AmbientLight, DirectionalLight, HemisphereLight, Light, LightKind, LightObject, LightProbe,
-    LightShadow, PointLight, ShadowCamera, SpotLight,
+    AmbientLight, DirectionalLight, HemisphereLight, Light, LightKind, LightObject, LightShadow,
+    PointLight, ShadowCamera, SpotLight,
 };
 pub use loaders::{
     BufferGeometryLoader, CubeTextureLoader, HdrCubeTextureLoader, HdrLoader, Ktx2Loader,

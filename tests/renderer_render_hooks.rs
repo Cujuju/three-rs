@@ -12,19 +12,17 @@
 //! and "after" the draws. Also: the arguments (the object's own node, the
 //! scene, the camera, the target the scene is drawn into), that a culled or
 //! invisible object's hooks do not run, that a hook can replace itself, and
-//! that `LightProbeHelper` follows its probe through its hook alone.
+//! that a hook can move the object it is about to draw.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::addons::helpers::LightProbeHelper;
 use three_rs::core::ObjectRef;
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
-use three_rs::math::SphericalHarmonics3;
 use three_rs::renderer::RenderTarget;
 use three_rs::{
-    Color, LightProbe, Mesh, OrthographicCamera, RenderCamera, Renderer, RendererParameters, Scene,
+    Color, Mesh, OrthographicCamera, RenderCamera, Renderer, RendererParameters, Scene,
 };
 
 type Log = Rc<RefCell<Vec<(String, u64)>>>;
@@ -194,19 +192,24 @@ fn hooks_run_in_three_order_around_the_draws() {
         .collect();
     assert_eq!(names, vec!["first", "replacement"]);
 
-    // `LightProbeHelper.onBeforeRender()` moves the helper to its probe; no
-    // `update()` call is made after the probe moves.
-    let probe = LightProbe::new(SphericalHarmonics3::default(), 1.0);
-    let helper = LightProbeHelper::new(&probe, 2.0);
-    scene.add(&probe);
-    scene.add(&helper.node);
-    probe.borrow_mut().position.set(3.0, -2.0, 0.0);
+    // A hook that makes its object follow another, as three's helpers do.
+    let leader = quad("leader", 0.0);
+    let follower = quad("follower", 0.0);
+    scene.add(&leader);
+    scene.add(&follower);
+    let followed = leader.downgrade();
+    follower
+        .borrow_mut()
+        .set_on_before_render(move |node, _renderer, _scene, _camera, _group| {
+            let position = followed.upgrade().unwrap().borrow().position;
+            node.borrow_mut().position = position;
+        });
+    leader.borrow_mut().position.set(3.0, -2.0, 0.0);
     renderer.render(&scene, &mut camera);
-    let object = helper.node.borrow();
+    let object = follower.borrow();
     assert_eq!(
         (object.position.x, object.position.y, object.position.z),
         (3.0, -2.0, 0.0),
-        "the helper followed the probe"
+        "the hook moved its object"
     );
-    assert_eq!(object.scale.x, 2.0, "scaled to size");
 }

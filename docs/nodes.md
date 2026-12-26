@@ -257,7 +257,7 @@ which sections describe it.
 | deferred at rung 4 | graded by | described in |
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
-| lights themselves | the same pages, `webgpu_lights_selective`, `webgpu_lightprobe` | `lights_node()` in §40, `lights( [ … ] )` in §78, `LightProbeNode` in §60 |
+| lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
 | shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
@@ -5624,107 +5624,37 @@ All of these are existing §8 classes, applied in the fixture test.
 * **`VERTEX_` sub-builds** and **render-struct member order**, as in every
   rung. The fixture test undoes the first on three's side and compares the
   uniform structs by membership.
-## 60. `LightProbeNode` and `getShIrradianceAt()` (`webgpu_lightprobe`, `webgpu_lightprobe_cubecamera`)
+## 60. `getShIrradianceAt()`, and what is left of `LightProbe`
 
-A `LightProbe` is a light that only adds irradiance. three's
-`LightProbeNode.setup()` is one line:
+three.js r188 removed `LightProbe` from the renderers (#35615). The class is
+deprecated and warns when constructed, `LightProbeNode` is an empty shell, and
+neither node library registers it. `LightsNode.setupLightsNode()` therefore
+finds no node for the light, warns, and moves on to the next one.
 
-```js
-builder.context.irradiance.addAssign( getShIrradianceAt( normalWorld, this.lightProbe ) );
-```
+The port does the same. `LightKind::Probe` stays, so the renderer still counts
+the light as it traverses the scene, but `phong::setup_light`, the per-light
+step every lighting model shares, warns once and returns nothing for it.
+`LightProbe`, `LightProbeGenerator` and `LightProbeHelper` are `#[deprecated]`:
+the first keeps its coefficients and `copy()`, the second returns empty probes,
+the third is an invisible mesh. `tests/nodes_light_probe.rs` checks that a
+probe leaves a material's WGSL as it was without one.
 
-where `this.lightProbe` is a `uniformArray()` of nine `vec3`s, laid out as
-`vec4`s. Its `update()` copies `sh.coefficients[ i ] * intensity` into that
-array every frame. Like an ambient or hemisphere light, it never reaches the
-lighting model's `direct()`, so it has no shadow, direction or position.
+`get_sh_irradiance_at` stays, because r188 still has `getShIrradianceAt()` for
+`LightProbeGrid`, which is not ported. It is Ramamoorthi and Hanrahan's
+quadratic form, and the constants include the cosine lobe, so the sum is
+irradiance rather than radiance. Each product is built in three's order and its
+`2.0 * k` constants are folded the way JavaScript folds them, so the WGSL
+matches three's exactly, apart from the buffer's node id. The same test file
+asserts that, against a line dumped from `webgpu_lightprobe` before r188
+deleted the page.
 
-### 60.1 Where it enters
-
-Every lighting model reads its lights through `phong::setup_light`, which
-ports `LightsNode.setupLightsNode()`'s per-light step. `LightKind::Probe`
-takes the same early return as `Ambient` and `Hemisphere`: it pushes
-`irradiance = irradiance + get_sh_irradiance_at( normal_world(),
-light_probe_sh( index ) )` and gives the model no `( lightDirection,
-lightColor )` pair. In the PBR flow this `irradiance` becomes
-`PhysicalLightingModel.indirect()`'s diffuse term, `irradiance *
-BRDF_Lambert( diffuseColor )`, the same place an ambient light goes. Phong,
-Lambert and Toon do the same through their own `indirect()`.
-
-`light_probe_sh( index )` is a 9-element `vec4` `uniformArray`. Its
-`BufferSource::LightProbe( index )` is filled per draw from
-`LightState.sh`, which the renderer fills from `LightObject::sh_intensity()`.
-That multiplies by the intensity on the CPU, as `LightProbeNode.update()`
-does. The `w` lane is padding.
-
-`get_sh_irradiance_at` is a public TSL function, so `LightProbeHelper` can
-call it too. It is Ramamoorthi and Hanrahan's quadratic form, and the
-constants include the cosine lobe, so the sum is irradiance rather than
-radiance. Each product is built in three's order and its `2.0 * k` constants
-are folded the way JavaScript folds them, so the WGSL line matches three's
-`webgpu_lightprobe` dump exactly, apart from the buffer's node id.
-`tests/nodes_light_probe.rs` asserts that line and checks that it comes after
-`irradiance = vec3( 0 )` and after `normalWorld`, never before.
-
-### 60.2 A Phong-family fix that came with it
+### 60.1 The irradiance zero
 
 `setup_phong` used to emit `irradiance = vec3( 0 )` after the light loop
-unless the scene had an ambient light. For an ambient light it hoists the
-zero ahead of the loop, because `AmbientLightNode` reads `irradiance` before
-anything else assigns it. A hemisphere light also adds from inside the loop,
-so with a hemisphere light and no ambient light, a Phong, Lambert or Toon
-material wiped the hemisphere's contribution. A probe would have been wiped
-the same way. The zero now goes ahead of the loop when any
-irradiance-only light (ambient, hemisphere, probe) is present.
-`phong_hemisphere_without_ambient_keeps_its_irradiance` is the regression
-test. No graded rung lit a Phong material that way, which is why the ladder
-never saw it.
-
-### 60.3 `LightProbeGenerator`
-
-The addon lives in `src/addons/lights.rs`. Both entry points share one loop
-(`Projection`). It weights each texel by its solid angle, projects the
-texel onto the nine basis functions, and normalises the weights to sum to
-4π. The entry points differ only in how they read a texel and where it sits
-on the cube.
-
-- `from_cube_texture()` reads the decoded 8-bit face bytes that
-  `CubeTextureLoader` already holds. three draws each image onto a canvas and
-  calls `getImageData()`. For the PNG and JPEG cubes this addon accepts, the
-  bytes are the same. A cube that is not `UnsignedByteType`, or that has no
-  pixels, returns an `Err`. `tools/light_probe_generator_reference.mjs` runs
-  three's own generator under node, with a canvas stub that returns the same
-  bytes. `tests/addons_light_probe_generator.rs` matches it to 1e-9 on the
-  pisa cube and on a patterned cube, in both colour spaces.
-- `from_cube_render_target()` reads a cube render target back one face at a
-  time, as `readRenderTargetPixelsAsync( ..., faceIndex )` does, and uses
-  three's WebGPU face table (`flip = 1`). A cube target's faces are stored
-  as the cube camera drew them, which is not the orientation of a
-  `CubeTexture`'s images, so its signs differ from `from_cube_texture()`'s.
-  The pixel grader cannot see a wrong sign in either table: a wrong band-1
-  sign tints the probe sphere by less than the colour threshold. So
-  `tests/renderer_cube_camera.rs` (GPU) captures the pisa background with a
-  `CubeCamera` and checks that `from_cube_render_target()` agrees with
-  `from_cube_texture()` on the same cube, coefficient by coefficient, to 1%
-  of the DC term. A sign or axis swapped in the face table fails it.
-
-### 60.4 `CubeCamera`
-
-`webgpu_lightprobe_cubecamera` captures the background with the `CubeCamera`
-of §59.3 into a `CubeRenderTarget`, and
-`LightProbeGenerator::from_cube_render_target` reads that target's cube back.
-
-### Divergences specific to these rungs
-
-- `LightProbe::copy()` copies the `Light` half (colour, intensity, `sh`) but
-  not `Object3D.copy()`'s transform, since the port has no general form of
-  that. Both pages copy from a probe the generator made at the origin, and
-  then set the position themselves.
-- `LightProbeHelper`'s `sh` and `intensity` uniforms are read from the probe
-  every draw, as `onBeforeRender()` makes them. Its position and scale half
-  is `update()`, which the page calls each frame, because a port object has
-  no per-object render hook.
-- Several probes are summed in light-list order, which is scene traversal
-  order, as in three. Neither page has more than one probe.
+unless the scene had an ambient light, so with a hemisphere light and no
+ambient light, a Phong, Lambert or Toon material wiped what the hemisphere had
+added. The zero now lands above the first statement that touches `irradiance`.
+`phong_hemisphere_without_ambient_keeps_its_irradiance` is the regression test.
 ## 61. Screen reads: the viewport texture nodes and the framebuffer copy (issue #169)
 
 ### 61.1 What three does
