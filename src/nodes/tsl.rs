@@ -6467,8 +6467,7 @@ pub fn depth_texture_load(map: &DepthTexture, coord: NodeRef) -> NodeRef {
 /// integer coordinate still goes through `getTransformedUV()`:
 /// `textureLoad( t, vec2<i32>( ( map.matrix * vec3<f32>( vec2<f32>( coord ),
 /// 1.0 ) ).xy ), u32( 0u ) )`, one `mat3x3` uniform shared per map as
-/// [`texture`]'s is. `TemporalReprojectNode` reads its history and previous
-/// normal this way.
+/// [`texture`]'s is.
 pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture2D(map.clone()),
@@ -6480,8 +6479,7 @@ pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
 
 /// [`texture_load_transformed`] on a depth texture — `textureLoad( texture(
 /// depthTexture ), coord ).r`, an `f32` read through the (identity) uv
-/// matrix `texture()` gives the node. `TemporalReprojectNode`'s previous
-/// depth.
+/// matrix `texture()` gives the node.
 pub fn depth_texture_load_transformed(map: &DepthTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),

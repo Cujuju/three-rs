@@ -1799,11 +1799,11 @@ fn webgpu_postprocessing_retro() {
 /// Littlest Tokyo drawn at half resolution and upsampled by `taau()`, then
 /// sharpened by RCAS.
 ///
-/// Ignored: three.js itself scores 540 of 100000 pixels (0.5%) against its
-/// own `webgpu_upscaling_taau.jpg` on this machine, over the 0.1% limit, and
-/// the port scores 539. Against three's own frame here
-/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800×500) 25 pixels differ by
-/// more than 2 of 255 (max 12). See `docs/webgpu_upscaling_taau-progress.md`.
+/// Ignored: three.js r188 itself scores 612 of 100000 pixels (0.6%) against
+/// its own `webgpu_upscaling_taau.jpg` on this machine, over the 0.1% limit,
+/// and the port scores 611. Against three's own frame here
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800×500) 252 pixels differ by
+/// more than 2 of 255 (max 14). See `docs/webgpu_upscaling_taau-progress.md`.
 #[test]
 #[ignore = "three.js itself fails its own reference for this page on this machine"]
 fn webgpu_upscaling_taau() {
@@ -6727,6 +6727,11 @@ fn steady_frame_builds_nothing() {
         // `$init`: the app, for a page whose `init()` is `async` and has to
         // be blocked on with `pollster::block_on( $module::init() )`.
         ($module:ident, $textures:expr, $steady_from:expr, $init:expr) => {
+            rung!($module, $textures, $steady_from, $init, ["", ""])
+        };
+        // `$after`: one empty label per frame after the first, for a page
+        // whose first steady frame is later than the third.
+        ($module:ident, $textures:expr, $steady_from:expr, $init:expr, [$($after:literal),*]) => {
             rung(|| {
                 let mut app = $init;
 
@@ -6736,10 +6741,7 @@ fn steady_frame_builds_nothing() {
                     &mut app,
                     |app| &mut app.renderer,
                     &mut |app: &mut $module::App| $module::animate(app),
-                    &mut [
-                        ("", &mut |_: &mut $module::App| {}),
-                        ("", &mut |_: &mut $module::App| {}),
-                    ],
+                    &mut [$(($after, &mut |_: &mut $module::App| {})),*],
                 )
                 .unwrap();
 
@@ -6905,10 +6907,19 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_retro);
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
-    // `updateBefore()` does. Frame two is the first to bind the resized
-    // texture, and makes its one view and the resolve's one bind group.
-    // Frame three must create nothing.
-    rung!(webgpu_upscaling_taau, 0, 2);
+    // `Reprojection.update()` does. The history and the resolve also swap
+    // every frame, so frame two is the first to see each of them over its
+    // other allocation, and the first to bind the resized depth: it makes
+    // their views and the resolve's and the sharpen's bind groups. Frame
+    // three is back on frame one's history, now with the resized depth, a
+    // pairing that needs one more bind group. Frame four must create nothing.
+    rung!(
+        webgpu_upscaling_taau,
+        0,
+        3,
+        webgpu_upscaling_taau::init(),
+        ["", "", ""]
+    );
     rung!(webgpu_upscaling_fsr1);
     rung!(webgpu_backdrop);
     rung!(webgpu_oit);

@@ -35,7 +35,7 @@ grade against itself would claim more than it shows.
     `convertToTexture` quad that multiplies the beauty by the AO and adds
     `diffuse × GI` (fixture `…_m09_rtt.wgsl`).
   - `ssgi_traa_resolve_matches_three` checks the TRAA resolve over that
-    composite (fixture `…_m11_traa_resolve.wgsl`). The TRAA helpers are
+    composite (fixture `…_m12_traa_resolve.wgsl`). The TRAA helpers are
     already gated by `traa_*_matches_three`.
 
   The dump's other quads are the scene pass and the output pass, which are
