@@ -359,6 +359,10 @@ pub struct OrbitControls {
     /// Dispatched events accumulated since construction or the last
     /// [`take_events`](Self::take_events), oldest first.
     events: Vec<OrbitControlsEvent>,
+    /// Prefix of `events` already queued when the previous public
+    /// [`update`](Self::update) returned; dropped on entry to the next one if
+    /// still undrained.
+    stale_events: usize,
 
     /// The element's `clientWidth` / `clientHeight`.
     element_width: f64,
@@ -466,12 +470,13 @@ impl OrbitControls {
             pointers: Vec::new(),
 
             events: Vec::new(),
+            stale_events: 0,
 
             element_width: 800.0,
             element_height: 500.0,
         };
 
-        controls.update(camera, None);
+        controls.update_inner(camera, None);
         // Constructor's initial `update()` runs before any listener can attach in JS.
         controls.events.clear();
         controls
@@ -483,9 +488,15 @@ impl OrbitControls {
     /// Events accumulate across [`pointer_down`](Self::pointer_down),
     /// [`pointer_move`](Self::pointer_move), [`pointer_up`](Self::pointer_up),
     /// [`wheel`](Self::wheel), [`key`](Self::key), [`reset`](Self::reset) and
-    /// [`update`](Self::update) until drained, so a host may poll either after
-    /// each input call or once per frame.
+    /// [`update`](Self::update) until drained. On entry, each public
+    /// [`update`](Self::update) discards events that were already queued when
+    /// the previous public [`update`](Self::update) returned and still went
+    /// undrained, so an event survives until the start of the second
+    /// [`update`](Self::update) after it is queued. A host may therefore drain
+    /// once per frame either before or after [`update`](Self::update), while a
+    /// caller that never drains stays bounded.
     pub fn take_events(&mut self) -> Vec<OrbitControlsEvent> {
+        self.stale_events = 0;
         std::mem::take(&mut self.events)
     }
 
@@ -530,7 +541,7 @@ impl OrbitControls {
         camera.update_projection_matrix();
         self.events.push(OrbitControlsEvent::Change);
 
-        self.update(camera, None);
+        self.update_inner(camera, None);
 
         self.state = State::None;
     }
@@ -542,8 +553,19 @@ impl OrbitControls {
     /// falls back to a per-frame angle that assumes 60 fps.
     ///
     /// Returns whether the camera or the target actually moved, and queues
-    /// [`OrbitControlsEvent::Change`] when it did.
+    /// [`OrbitControlsEvent::Change`] when it did. On entry, discards any
+    /// events that were already queued when the previous public `update()`
+    /// returned and still went undrained (see [`take_events`](Self::take_events)).
     pub fn update(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
+        if self.stale_events > 0 {
+            self.events.drain(..self.stale_events);
+        }
+        let changed = self.update_inner(camera, delta);
+        self.stale_events = self.events.len();
+        changed
+    }
+
+    fn update_inner(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
         // `this.object.up` is not const across a program's life, and the two
         // quaternions are derived from it.
         let up = camera.node.borrow().up;
@@ -938,7 +960,7 @@ impl OrbitControls {
                 self.rotate_up(TWO_PI * self.rotate_delta.y / height);
 
                 self.rotate_start = self.rotate_end;
-                self.update(camera, None);
+                self.update_inner(camera, None);
             }
             State::Dolly => {
                 if !self.enable_zoom {
@@ -955,7 +977,7 @@ impl OrbitControls {
                 }
 
                 self.dolly_start = self.dolly_end;
-                self.update(camera, None);
+                self.update_inner(camera, None);
             }
             State::Pan => {
                 if !self.enable_pan {
@@ -969,7 +991,7 @@ impl OrbitControls {
                 self.pan(self.pan_delta.x, self.pan_delta.y, camera);
 
                 self.pan_start = self.pan_end;
-                self.update(camera, None);
+                self.update_inner(camera, None);
             }
             State::None => {}
         }
@@ -1025,7 +1047,7 @@ impl OrbitControls {
             self.dolly_out(self.zoom_scale(delta_y));
         }
 
-        self.update(camera, None);
+        self.update_inner(camera, None);
 
         self.events.push(OrbitControlsEvent::End);
         true
@@ -1084,7 +1106,7 @@ impl OrbitControls {
             }
         }
 
-        self.update(camera, None);
+        self.update_inner(camera, None);
         true
     }
 }

@@ -535,6 +535,16 @@ shape its events need:
   so a change it makes is first seen by the next `update()`. Clearing on
   `update()` keeps a caller that never drains from growing the queue, and
   matches three, where an event with no listener at dispatch time is gone.
+- **`OrbitControls`** queues `OrbitControlsEvent`: `Start`, `Change` and
+  `End`, drained with `take_events()` in three.js dispatch order while keeping
+  `update()`'s change `bool` and `wheel()`/`key()`'s `preventDefault` `bool`
+  returns. Unlike the mixer, input handlers (`pointer_down`, `pointer_move`,
+  `pointer_up`, `wheel`, `key`) and `reset()` queue events between per-frame
+  `update()` calls, so `update()` discards on entry only events that were
+  already queued when the previous `update()` returned and still went
+  undrained; each event survives until the start of the second `update()`
+  after it is queued, so a host may drain once per frame either before or
+  after `update()`, while a caller that never drains stays bounded.
 - **`dispose`** is `Drop`. A texture, render target or geometry is an `Rc`
   handle and the renderer frees what it made for it once the last handle is
   gone (`docs/scene-graph.md`, "Identity and eviction"); a material ages out.

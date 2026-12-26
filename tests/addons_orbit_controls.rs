@@ -704,7 +704,9 @@ fn events_follow_three_js_order_without_node() {
     controls.reset(&mut camera);
     assert_eq!(controls.take_events(), vec![Change]);
 
-    // Multi-pointer: End fires only when the last tracked pointer releases.
+    // Port-specific until touch lands (#5): three.js does not take this path
+    // for mouse pointers, which share one pointerId. End fires only when the
+    // last tracked pointer releases.
     let second = PointerEvent {
         pointer_id: 2,
         ..pointer(MouseButton::Left, 420.0, 250.0)
@@ -716,6 +718,70 @@ fn events_follow_three_js_order_without_node() {
     assert_eq!(controls.take_events(), vec![]);
     controls.pointer_up(&pointer(MouseButton::Left, 400.0, 250.0));
     assert_eq!(controls.take_events(), vec![End]);
+}
+
+#[test]
+fn undrained_queue_stays_bounded_and_per_frame_drain_works_before_or_after_update() {
+    use OrbitControlsEvent::{Change, End, Start};
+
+    // (a) Many undrained auto-rotate updates keep the queue bounded.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+        controls.auto_rotate = true;
+        controls.auto_rotate_speed = 2.0;
+
+        for _ in 0..100 {
+            assert!(controls.update(&mut camera, Some(1.0 / 60.0)));
+        }
+        assert_eq!(controls.take_events(), vec![Change]);
+    }
+
+    // (b) Draining once per frame after update() keeps input events in order.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        assert!(!controls.update(&mut camera, None));
+        assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+        // An undrained drag survives the first update() and is dropped on entry
+        // to the second update().
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        controls.update(&mut camera, None);
+        controls.update(&mut camera, None);
+        assert_eq!(controls.take_events(), vec![]);
+    }
+
+    // (c) Draining once per frame before update() keeps both the previous
+    // frame's update() event and the new frame's input events in order.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+        controls.enable_damping = true;
+        controls.damping_factor = 0.2;
+
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+        // Frame 1 update() coasts and queues Change.
+        assert!(controls.update(&mut camera, None));
+
+        // Frame 2 input arrives before frame 2's drain-then-update.
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 440.0, 210.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 440.0, 210.0));
+        assert_eq!(controls.take_events(), vec![Change, Start, Change, End]);
+        assert!(controls.update(&mut camera, None));
+        assert_eq!(controls.take_events(), vec![Change]);
+    }
 }
 
 #[test]
