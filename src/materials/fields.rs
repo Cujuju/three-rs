@@ -45,6 +45,8 @@ pub(crate) enum Field {
     RefractionRatio,
     EnvMap,
     PmremEnv,
+    EnvMapIntensity,
+    EnvMapRotation,
     ColorNode,
     OpacityNode,
     AlphaTestNode,
@@ -125,7 +127,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 76] = {
+    pub(crate) const ALL: [Field; 78] = {
         use Field::*;
         [
             Color,
@@ -134,6 +136,8 @@ impl Field {
             RefractionRatio,
             EnvMap,
             PmremEnv,
+            EnvMapIntensity,
+            EnvMapRotation,
             ColorNode,
             OpacityNode,
             AlphaTestNode,
@@ -217,6 +221,8 @@ impl Field {
             RefractionRatio => "refractionRatio",
             EnvMap => "envMap",
             PmremEnv => "envMap (PMREM)",
+            EnvMapIntensity => "envMapIntensity",
+            EnvMapRotation => "envMapRotation",
             ColorNode => "colorNode",
             OpacityNode => "opacityNode",
             AlphaTestNode => "alphaTestNode",
@@ -335,6 +341,8 @@ impl Field {
             | Opacity
             | Reflectivity
             | RefractionRatio
+            | EnvMapIntensity
+            | EnvMapRotation
             | AlphaTest
             | AlphaHash
             | Specular
@@ -523,6 +531,8 @@ const PHONG_SPECULAR: &[Field] = &[Specular, Shininess, SpecularNode];
 /// environment `PhysicalLightingModel` samples.
 const STANDARD: &[Field] = &[
     PmremEnv,
+    EnvMapIntensity,
+    EnvMapRotation,
     Metalness,
     Roughness,
     MetalnessMap,
@@ -583,7 +593,7 @@ impl MaterialKind {
                     AO,
                     UNLIT_EMISSIVE,
                     BACKDROP,
-                    &[EnvMap, Reflectivity],
+                    &[EnvMap, EnvMapRotation, Reflectivity],
                     NORMAL,
                 ],
                 loud: &[PmremEnv],
@@ -843,6 +853,11 @@ mod tests {
     fn requires(kind: MaterialKind, field: Field) -> Vec<Field> {
         let mut fields = match field {
             Reflectivity => vec![EnvMap],
+            EnvMapIntensity => vec![PmremEnv],
+            EnvMapRotation => match kind {
+                MaterialKind::Basic => vec![EnvMap],
+                _ => vec![PmremEnv],
+            },
             AoMapIntensity => vec![AoMap],
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
@@ -887,6 +902,8 @@ mod tests {
                     max_lod: float(8.0),
                 })
             }
+            EnvMapIntensity => m.env_map_intensity = 0.5,
+            EnvMapRotation => m.env_map_rotation = crate::math::Euler::new(0.0, 0.5, 0.0),
             ColorNode => m.color_node = t.node(field),
             OpacityNode => m.opacity_node = t.node(field).map(|n| n.x()),
             AlphaTestNode => m.alpha_test_node = t.node(field).map(|n| n.x()),
@@ -976,6 +993,8 @@ mod tests {
             Opacity => Probe::Uniform(&[U::MaterialOpacity]),
             Reflectivity => Probe::Uniform(&[U::MaterialReflectivity]),
             RefractionRatio => Probe::Uniform(&[U::MaterialRefractionRatio]),
+            EnvMapIntensity => Probe::Uniform(&[U::MaterialEnvIntensity]),
+            EnvMapRotation => Probe::Uniform(&[U::EnvRotationMatrix]),
             AlphaTest => Probe::Uniform(&[U::MaterialAlphaTest]),
             Specular => Probe::Uniform(&[U::MaterialSpecular]),
             Shininess => Probe::Uniform(&[U::MaterialShininess]),

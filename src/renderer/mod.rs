@@ -2713,7 +2713,7 @@ impl Renderer {
             .collect();
 
         let camera_uniforms = UniformContext {
-            env_rotation: scene_env_rotation(scene),
+            scene_env_rotation: scene_env_rotation(scene),
             camera_id: camera.id(),
             camera_projection: camera.projection_matrix(),
             camera_projection_inverse: camera.projection_matrix_inverse(),
@@ -3961,6 +3961,7 @@ impl Renderer {
                 Default::default()
             };
 
+            let has_material_env = has_material_env_map(&item.material);
             let uniforms = UniformContext {
                 velocity,
                 previous_bone_matrices: &item.previous_bone_matrices,
@@ -4007,25 +4008,30 @@ impl Renderer {
                 material_attenuation_distance: item.material.attenuation_distance,
                 material_attenuation_color: item.material.attenuation_color,
                 material_ao_map_intensity: item.material.ao_map_intensity,
-                // `materialEnvRotation`: the scene's rotation reaches only the
-                // materials that read the scene environment; an own `envMap`
-                // uses `material.envMapRotation`, which is always zero here.
-                env_rotation: if item.material.env_map.is_some() {
+                // `MaterialProperties.js` (`materialEnvRotation`):
+                // `( hasSceneEnvironment && material.envMap === null ) ?
+                // scene.environmentRotation : material.envMapRotation`,
+                // transposed. `Background.material` (`object.is_none()`) is a
+                // bare `NodeMaterial` whose `envMap` and `envMapRotation` are
+                // `undefined`, so three gives it identity.
+                env_rotation: if item.object.is_none() {
                     Matrix4::identity()
+                } else if has_material_env {
+                    env_rotation_matrix(&item.material.env_map_rotation)
+                } else if let Some(scene_rot) = camera_uniforms.scene_env_rotation {
+                    scene_rot
                 } else {
-                    camera_uniforms.env_rotation
+                    env_rotation_matrix(&item.material.env_map_rotation)
                 },
                 material_light_map_intensity: item.material.light_map_intensity,
                 material_point_size: item.material.size,
-                // `EnvironmentNode.setup()`: `material.envMap ? reference(
-                // 'envMapIntensity', … material ) : reference(
-                // 'environmentIntensity', … scene )`. The port's envMap is
-                // `pmrem_env`, whose intensity stays 1; the scene's
-                // environment is the draw's `setup.environment`.
-                material_env_intensity: if item.setup.environment.is_some() {
-                    camera_uniforms.scene_environment_intensity
+                // `MaterialProperties.js` (`materialEnvIntensity`):
+                // `material.envMap ? material.envMapIntensity :
+                // scene.environmentIntensity`.
+                material_env_intensity: if has_material_env {
+                    item.material.env_map_intensity
                 } else {
-                    1.0
+                    camera_uniforms.scene_environment_intensity
                 },
                 tone_mapping_exposure: self.tone_mapping_exposure,
                 material_line_width: item.material.linewidth,
@@ -9143,17 +9149,34 @@ fn update_skeleton(
     }
 }
 
-/// The scene half of three's `materialEnvRotation`:
-/// `makeRotationFromEuler( scene.environmentRotation ).transpose()` while the
-/// scene has an environment (a PMREM or an `environmentNode`), identity
-/// otherwise.
-fn scene_env_rotation(scene: &Scene) -> Matrix4 {
+/// Three's `materialEnvRotation` transform:
+/// `makeRotationFromEuler( rotation ).transpose()` (inverse of the orthonormal
+/// rotation).
+fn env_rotation_matrix(rotation: &crate::math::Euler) -> Matrix4 {
     let mut m = Matrix4::identity();
-    if scene.environment.is_some() || scene.environment_node.is_some() {
-        m.make_rotation_from_euler(&scene.environment_rotation)
-            .transpose();
-    }
+    m.make_rotation_from_euler(rotation).transpose();
     m
+}
+
+/// The scene half of three's `materialEnvRotation`:
+/// `Some( makeRotationFromEuler( scene.environmentRotation ).transpose() )`
+/// while the scene has an environment (a PMREM or an `environmentNode`), `None`
+/// otherwise.
+fn scene_env_rotation(scene: &Scene) -> Option<Matrix4> {
+    (scene.environment.is_some() || scene.environment_node.is_some())
+        .then(|| env_rotation_matrix(&scene.environment_rotation))
+}
+
+/// Whether `material` carries its own environment map (`material.envMap` in
+/// three.js): `pmrem_env` on PBR kinds, `env_map` on `Basic`.
+fn has_material_env_map(material: &MeshBasicNodeMaterial) -> bool {
+    match material.kind {
+        materials::MaterialKind::Standard | materials::MaterialKind::Physical => {
+            material.pmrem_env.is_some()
+        }
+        materials::MaterialKind::Basic => material.env_map.is_some(),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
