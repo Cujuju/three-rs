@@ -4035,6 +4035,7 @@ impl Renderer {
                 viewport_size: Vector2::new(target.width as f64, target.height as f64),
                 viewport: target.viewport.to_vector4(),
                 screen_dpr: self.pixel_ratio,
+                point_size_scale: 0.5 * self.height,
                 clipping: item.setup.clipping.as_deref(),
                 ..camera_uniforms
             };

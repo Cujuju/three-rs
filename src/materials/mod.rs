@@ -209,8 +209,9 @@ pub enum MaterialKind {
     Physical,
     /// `PointsNodeMaterial extends SpriteNodeMaterial`. `setupVertex()` returns
     /// `super.setupVertex()` — the plain MVP path — when `object.isPoints`, so
-    /// the sprite quad expansion is *not* taken; the only thing it keeps from
-    /// `SpriteNodeMaterial` is `setupPositionView()` and `transparent = true`.
+    /// the sprite quad expansion is *not* taken; on a `Sprite`, it runs
+    /// `setupVertexSprite()` to expand each quad corner by `sizeNode` or
+    /// `materialPointSize`, with optional perspective `sizeAttenuation`.
     Points,
     /// `MeshNormalNodeMaterial` — no lighting model at all. It overrides
     /// `setupDiffuseColor()` outright with the packed view-space normal, so it
@@ -248,8 +249,8 @@ pub enum MaterialKind {
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
-///   `roughness`, `bump_scale`, `rotation`, `reflectivity`, `refraction_ratio`,
-///   `env_map_intensity`, `env_map_rotation` — is uploaded every
+///   `roughness`, `bump_scale`, `size`, `rotation`, `reflectivity`,
+///   `refraction_ratio`, `env_map_intensity`, `env_map_rotation` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `depth_func`, `color_write`, the
 ///   `polygon_offset*` and `stencil_*` fields and the blend factors are
@@ -611,8 +612,10 @@ pub struct MeshBasicNodeMaterial {
     /// rather than `Points`. Read by `setupVertexSprite()` only.
     pub size_node: Option<NodeRef>,
     /// `PointsMaterial.size` — the `materialPointSize` uniform. Read by
-    /// [`material_point_size`](crate::nodes::tsl::material_point_size) only;
-    /// the points flow sizes a sprite by [`size_node`](Self::size_node).
+    /// [`material_point_size`](crate::nodes::tsl::material_point_size) and by
+    /// `PointsNodeMaterial.setupVertexSprite()` when [`size_node`](Self::size_node)
+    /// is `None` (on a [`Sprite`](crate::objects::Sprite); a `Points` object
+    /// always draws 1-pixel primitives in WebGPU).
     pub size: f64,
     /// `SpriteMaterial.rotation` — the `materialRotation` uniform.
     pub rotation: f64,
@@ -623,8 +626,13 @@ pub struct MeshBasicNodeMaterial {
     /// pixel". It is read by the fat-line material, which turns each segment
     /// into a screen-space quad and so can honour a width.
     pub linewidth: f64,
-    /// `SpriteNodeMaterial.sizeAttenuation`. `true` (the default) is the branch
-    /// that *omits* the `mvPosition.z.negate()` scale factor.
+    /// `SpriteNodeMaterial.sizeAttenuation` / `PointsMaterial.sizeAttenuation`.
+    /// Defaults to `true`. On a `PointsNodeMaterial` drawing a `Sprite` under a
+    /// perspective camera, `true` scales `pointSize` by
+    /// `( 0.5 * renderer.size().1 ) / -positionView.z`; on an orthographic
+    /// camera or when `false`, no distance attenuation is applied. On a
+    /// `SpriteNodeMaterial`, `true` omits the `mvPosition.z.negate()` scale
+    /// factor.
     pub size_attenuation: bool,
     /// `NodeMaterial.vertexNode` — replaces the whole clip-position flow.
     pub vertex_node: Option<NodeRef>,

@@ -30,11 +30,11 @@
 use std::rc::Rc;
 
 use three_rs::core::BufferGeometry;
-use three_rs::nodes::tsl::{float, instance_index, position_local, vec3_join};
+use three_rs::nodes::tsl::{float, instance_index, position_local, vec2, vec3, vec3_join};
 use three_rs::nodes::Type;
 use three_rs::{
-    Color, OrthographicCamera, Points, PointsNodeMaterial, Renderer, RendererParameters, Scene,
-    Vector3,
+    Color, OrthographicCamera, PerspectiveCamera, Points, PointsNodeMaterial, Renderer,
+    RendererParameters, Scene, Sprite, Vector3,
 };
 
 const W: usize = 64;
@@ -205,4 +205,295 @@ fn count_is_the_instance_count() {
         .map(|i| Vector3::new(origin.x + STEP * i as f64, origin.y, origin.z))
         .collect();
     assert_exactly(&pixels, &expected, "one vertex, eight instances");
+}
+
+// ---------------------------------------------------------------------------
+// PointsNodeMaterial size & sizeAttenuation (issue #9)
+// ---------------------------------------------------------------------------
+
+const SIZE_CANVAS: usize = 128;
+const NEAR_Z: f64 = 32.0;
+const FAR_Z: f64 = 64.0;
+const LIT_THRESHOLD: u8 = 128;
+
+/// Measures `(width, height, lit_count)` of the non-background bounding box in
+/// an RGBA framebuffer of size `width x height`.
+fn lit_extent(pixels: &[u8], width: usize, height: usize) -> (usize, usize, usize) {
+    let mut min_x = width;
+    let mut max_x = 0usize;
+    let mut min_y = height;
+    let mut max_y = 0usize;
+    let mut count = 0usize;
+    for y in 0..height {
+        for x in 0..width {
+            let at = (y * width + x) * 4;
+            if pixels[at] >= LIT_THRESHOLD
+                || pixels[at + 1] >= LIT_THRESHOLD
+                || pixels[at + 2] >= LIT_THRESHOLD
+            {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                count += 1;
+            }
+        }
+    }
+    if count == 0 {
+        return (0, 0, 0);
+    }
+    (max_x - min_x + 1, max_y - min_y + 1, count)
+}
+
+fn render_sprite_point(
+    mut material: PointsNodeMaterial,
+    logical_size: usize,
+    pixel_ratio: f64,
+    perspective: bool,
+    camera_z: f64,
+) -> (usize, usize, usize) {
+    // `PointsNodeMaterial` on a `Sprite` takes `positionNode` for the point
+    // centre so the quad's `[-0.5, 0.5]` vertices only contribute the screen-
+    // space `offset`, not an extra 1x1 world quad.
+    if material.position_node.is_none() {
+        material.position_node = Some(vec3(0.0, 0.0, 0.0));
+    }
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    let sprite = Sprite::new(material);
+    scene.add(&sprite);
+
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_pixel_ratio(pixel_ratio);
+    renderer.set_size(logical_size as f64, logical_size as f64);
+
+    if perspective {
+        let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 500.0);
+        camera.node.borrow_mut().position.z = camera_z;
+        camera.update_matrix_world();
+        renderer.render(&scene, &mut camera);
+    } else {
+        let half = logical_size as f64 * 0.5;
+        let mut camera = OrthographicCamera::new(-half, half, half, -half, 0.1, 500.0);
+        camera.object.position.z = camera_z;
+        camera.update_matrix_world();
+        renderer.render(&scene, &mut camera);
+    }
+
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    let expected_phys = (logical_size as f64 * pixel_ratio).floor() as usize;
+    assert_eq!((w as usize, h as usize), (expected_phys, expected_phys));
+    lit_extent(&pixels, w as usize, h as usize)
+}
+
+/// Perspective camera with `size_attenuation = true` (the default) scales by
+/// `(0.5 * logical_height) / -positionView.z`, and with `size_attenuation = false`
+/// keeps a constant pixel extent at every distance.
+#[test]
+fn sprite_point_size_perspective_attenuation_on_and_off() {
+    // At H = 128, scale = 64. At z = 32, scale / d = 2.0; at z = 64, scale / d = 1.0.
+    for &(size, near_expected, far_expected) in &[(4.0, 8, 4), (8.0, 16, 8), (16.0, 32, 16)] {
+        let mut mat = PointsNodeMaterial::points();
+        mat.size = size;
+        assert!(mat.size_attenuation, "sizeAttenuation defaults to true");
+
+        let (w_near, h_near, count_near) =
+            render_sprite_point(mat.clone(), SIZE_CANVAS, 1.0, true, NEAR_Z);
+        assert_eq!(
+            (w_near, h_near, count_near),
+            (near_expected, near_expected, near_expected * near_expected),
+            "perspective attenuated size={size} at z={NEAR_Z}"
+        );
+
+        let (w_far, h_far, count_far) = render_sprite_point(mat, SIZE_CANVAS, 1.0, true, FAR_Z);
+        assert_eq!(
+            (w_far, h_far, count_far),
+            (far_expected, far_expected, far_expected * far_expected),
+            "perspective attenuated size={size} at z={FAR_Z}"
+        );
+    }
+
+    // With size_attenuation = false, pixel size equals `size` at both distances.
+    for &size in &[4.0, 12.0, 24.0] {
+        let expected = size as usize;
+        let mut mat = PointsNodeMaterial::points();
+        mat.size = size;
+        mat.size_attenuation = false;
+
+        for &z in &[NEAR_Z, FAR_Z] {
+            let (w, h, count) = render_sprite_point(mat.clone(), SIZE_CANVAS, 1.0, true, z);
+            assert_eq!(
+                (w, h, count),
+                (expected, expected, expected * expected),
+                "perspective unattenuated size={size} at z={z}"
+            );
+        }
+    }
+}
+
+/// Orthographic cameras ignore `size_attenuation`: point extent stays `size`
+/// at both distances whether `size_attenuation` is true or false.
+#[test]
+fn sprite_point_size_orthographic_ignores_attenuation() {
+    for &attenuation in &[true, false] {
+        for &size in &[4.0, 12.0, 24.0] {
+            let expected = size as usize;
+            let mut mat = PointsNodeMaterial::points();
+            mat.size = size;
+            mat.size_attenuation = attenuation;
+
+            for &z in &[NEAR_Z, FAR_Z] {
+                let (w, h, count) = render_sprite_point(mat.clone(), SIZE_CANVAS, 1.0, false, z);
+                assert_eq!(
+                    (w, h, count),
+                    (expected, expected, expected * expected),
+                    "orthographic size={size} attenuation={attenuation} at z={z}"
+                );
+            }
+        }
+    }
+}
+
+/// `screenDPR` scales the drawn point in physical pixels while `scale` uses
+/// half the logical height (`0.5 * renderer.size().1`), so DPR is not applied
+/// twice when `size_attenuation` is on.
+#[test]
+fn sprite_point_size_pixel_ratio_and_logical_height() {
+    // Logical 64x64 at DPR 2 -> physical 128x128, scale = 0.5 * 64 = 32.
+    let logical = 64;
+    let dpr = 2.0;
+
+    // Unattenuated: size 8 * DPR 2 = 16 physical px.
+    let mut unatt = PointsNodeMaterial::points();
+    unatt.size = 8.0;
+    unatt.size_attenuation = false;
+    assert_eq!(
+        render_sprite_point(unatt, logical, dpr, true, NEAR_Z),
+        (16, 16, 256),
+        "unattenuated DPR=2"
+    );
+
+    // Attenuated: scale = 32. At z=32 -> 8 * 2 * (32/32) = 16 px; at z=64 -> 8 px.
+    let mut att = PointsNodeMaterial::points();
+    att.size = 8.0;
+    att.size_attenuation = true;
+    assert_eq!(
+        render_sprite_point(att.clone(), logical, dpr, true, NEAR_Z),
+        (16, 16, 256),
+        "attenuated DPR=2 at z=32"
+    );
+    assert_eq!(
+        render_sprite_point(att, logical, dpr, true, FAR_Z),
+        (8, 8, 64),
+        "attenuated DPR=2 at z=64"
+    );
+}
+
+/// `size` is a uniform (`materialPointSize`): mutating it between frames
+/// changes the rendered point extent without compiling a program or building a
+/// pipeline.
+#[test]
+fn changing_material_size_rebuilds_no_pipeline() {
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    let mut mat = PointsNodeMaterial::points();
+    mat.position_node = Some(vec3(0.0, 0.0, 0.0));
+    mat.size = 6.0;
+    mat.size_attenuation = false;
+    let sprite = Sprite::new(mat);
+    scene.add(&sprite);
+
+    let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 500.0);
+    camera.node.borrow_mut().position.z = FAR_Z;
+    camera.update_matrix_world();
+
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(SIZE_CANVAS as f64, SIZE_CANVAS as f64);
+
+    renderer.render(&scene, &mut camera);
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(lit_extent(&pixels, w as usize, h as usize), (6, 6, 36));
+
+    // Mutate `size` without calling `set_needs_update()`.
+    sprite
+        .borrow_mut()
+        .payload
+        .sprite_mut()
+        .unwrap()
+        .material
+        .size = 18.0;
+
+    renderer.render(&scene, &mut camera);
+    let build = renderer.info().build;
+    assert_eq!(
+        build.programs_compiled, 0,
+        "changing size must not recompile program"
+    );
+    assert_eq!(
+        build.pipelines_built, 0,
+        "changing size must not rebuild pipeline"
+    );
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(lit_extent(&pixels, w as usize, h as usize), (18, 18, 324));
+}
+
+/// `size_node` replaces `size`, and `scale_node` multiplies `pointSize` after
+/// attenuation; `Points` primitives always stay 1 pixel regardless of `size`.
+#[test]
+fn size_node_overrides_size_scale_node_multiplies_and_points_stay_one_pixel() {
+    let mut override_mat = PointsNodeMaterial::points();
+    override_mat.size = 24.0;
+    override_mat.size_node = Some(float(6.0));
+    override_mat.size_attenuation = false;
+    assert_eq!(
+        render_sprite_point(override_mat, SIZE_CANVAS, 1.0, true, FAR_Z),
+        (6, 6, 36),
+        "size_node overrides material.size"
+    );
+
+    let mut scaled_mat = PointsNodeMaterial::points();
+    scaled_mat.size = 6.0;
+    scaled_mat.scale_node = Some(vec2(2.0, 3.0));
+    scaled_mat.size_attenuation = false;
+    assert_eq!(
+        render_sprite_point(scaled_mat, SIZE_CANVAS, 1.0, true, FAR_Z),
+        (12, 18, 12 * 18),
+        "scale_node multiplies material.size per axis"
+    );
+
+    let mut scaled_att = PointsNodeMaterial::points();
+    scaled_att.size = 6.0;
+    scaled_att.scale_node = Some(float(2.0));
+    scaled_att.size_attenuation = true;
+    // scale = 64, z = 32 -> attenuation factor = 2 -> 6 * 2 * 2 = 24.
+    assert_eq!(
+        render_sprite_point(scaled_att, SIZE_CANVAS, 1.0, true, NEAR_Z),
+        (24, 24, 24 * 24),
+        "scale_node multiplies attenuated material.size"
+    );
+
+    // A `Points` object draws 1-pixel point primitives even with a large `size`.
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    let mut points_mat = PointsNodeMaterial::points();
+    points_mat.size = 24.0;
+    points_mat.size_attenuation = true;
+    scene.add(&Points::new(
+        from_points(&[Vector3::new(0.0, 0.0, 0.0)]),
+        points_mat,
+    ));
+    let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 500.0);
+    camera.node.borrow_mut().position.z = NEAR_Z;
+    camera.update_matrix_world();
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(SIZE_CANVAS as f64, SIZE_CANVAS as f64);
+    renderer.render(&scene, &mut camera);
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(
+        lit_extent(&pixels, w as usize, h as usize),
+        (1, 1, 1),
+        "Points primitive ignores size and draws 1 pixel"
+    );
 }

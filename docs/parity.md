@@ -17,7 +17,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 7 | 1 | 3 | 0 | 64% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 4 | 19 | 11 | 2 | 12% |
+| materials | 36 | 6 | 17 | 11 | 2 | 18% |
 | textures | 18 | 8 | 4 | 1 | 5 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 15 | 6 | 60 | 23 | 19% |
-| **total** | **1319** | **840** | **141** | **215** | **123** | **70%** |
+| **total** | **1319** | **842** | **139** | **215** | **123** | **70%** |
 
 TSL by family:
 
@@ -337,7 +337,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 4 Present, 19 Partial, 11 Absent, 2 N.A.
+36 rows: 6 Present, 17 Partial, 11 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -345,7 +345,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SpriteMaterial` | Present | MaterialKind::Sprite, MeshBasicNodeMaterial::sprite (src/materials/mod.rs:794) | tests/objects_sprite.rs, tests/renderer_sprites.rs; webgpu_sprites | same impl as SpriteNodeMaterial |
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
-| `PointsMaterial` | Partial | MaterialKind::Points, ::points (src/materials/mod.rs:811) | tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | no size scalar (materialPointSize) or attenuated sprite-size branch (node_material.rs:880) |
+| `PointsMaterial` | Present | MaterialKind::Points, ::points (src/materials/mod.rs:811) | tests/nodes_points_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | same impl as PointsNodeMaterial; `size` and `sizeAttenuation` apply on a `Sprite`, while `Points` primitives are 1 pixel in WebGPU |
 | `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:939) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps, anisotropic direct BRDF |
 | `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:925) | webgpu_lights_physical, webgpu_loader_gltf, tests/renderer_env_map_params.rs | no displacementMap, lightMap; raw envMap ignored (needs pmrem_env) |
 | `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:884) | webgpu_lights_phong, webgpu_shadowmap | no lightMap, specularMap, displacementMap; envMap and aoMap ignored (docs/api.md §7) |
@@ -373,7 +373,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshSSSNodeMaterial` | Absent | — | — | not ported |
 | `MeshToonNodeMaterial` | Partial | MeshToonNodeMaterial alias (src/materials/mod.rs:958), src/materials/toon.rs | webgpu_materials_toon | no lightMap, displacementMap; aoMap ignored |
 | `MeshMatcapNodeMaterial` | Absent | — | — | not ported |
-| `PointsNodeMaterial` | Partial | PointsNodeMaterial alias (src/materials/mod.rs:963) | tests/nodes_compute_indirect_wgsl.rs; webgpu_instance_points, webgpu_compute_points | no materialPointSize scalar; attenuated sprite-size branch not ported |
+| `PointsNodeMaterial` | Present | PointsNodeMaterial alias (src/materials/mod.rs:963) | tests/nodes_points_wgsl.rs, tests/nodes_compute_indirect_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | `setupVertexSprite()` honours `size` (`materialPointSize`), `sizeNode`, `scaleNode`, `rotationNode`, `screenDPR`, and perspective `sizeAttenuation` |
 | `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:961), ::sprite (src/materials/mod.rs:794) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
 | `ShadowNodeMaterial` | Absent | — | — | no ShadowMaskModel |
 | `VolumeNodeMaterial` | Absent | — | — | not ported |
@@ -1261,7 +1261,7 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `materialLineGapSize` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md:100), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs:23) |
 | `materialLineWidth` | Present | material_line_width (src/nodes/tsl.rs:2343) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `materialLineDashOffset` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md:100), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs:23) |
-| `materialPointSize` | Present | material_point_size (src/nodes/tsl.rs:2613) | tests/nodes_tsl_batch.rs (material_point_size_matches) | the points flow sizes by sizeNode, not this uniform |
+| `materialPointSize` | Present | material_point_size (src/nodes/tsl.rs:2854) | tests/nodes_tsl_batch.rs (material_point_size_matches), tests/nodes_points_wgsl.rs, tests/renderer_points.rs | used by `PointsNodeMaterial.setupVertexSprite()` when `sizeNode` is unset |
 | `materialDispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs:15 |
 | `materialRetroreflectivity` | Absent | — | — | needs a retroreflectivity material field and the retroreflective lobe of PhysicalLightingModel.direct() (three r187 PhysicalLightingModel.js:689) |
 | `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:2683) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies lightMap |

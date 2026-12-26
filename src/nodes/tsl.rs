@@ -3051,6 +3051,17 @@ accessor!(
     )
 );
 accessor!(
+    /// `PointsNodeMaterial.js`' module-private `scale` uniform:
+    /// `0.5 * renderer.getSize( _size ).y`, in `renderGroup`.
+    pub(crate) point_size_scale,
+    uniform(
+        UniformSource::PointSizeScale,
+        Type::F32,
+        UniformGroup::Render,
+        None
+    )
+);
+accessor!(
     /// `screenSize` — `ScreenNode.SIZE`, the bound target's dimensions in
     /// physical pixels. The same node as [`viewport_size`]: three's
     /// `viewportSize` is the viewport rectangle's `.zw`, and the two only

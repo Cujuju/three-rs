@@ -21,6 +21,14 @@ have their own sections after the release they ship with. The format follows [Ke
   Verified against three.js under node (`tools/css2d_renderer_reference.mjs`,
   `tests/addons_css2d_renderer.rs`).
 
+- **`PointsNodeMaterial` `size` and `size_attenuation`** (#9):
+  `setup_vertex_sprite` now falls back to the `materialPointSize` uniform
+  (`material.size`, default `1.0`) when `size_node` is `None` and ports
+  three.js' perspective `size_attenuation` branch (`0.5 * renderer.size().1 /
+  -positionView.z`, default `true`, omitted on orthographic cameras and on
+  1-pixel `Points` primitives). Changing `size` uploads a uniform without
+  rebuilding pipelines; the renderer's unsupported-field warning for `size`
+  and `size_attenuation` on `PointsNodeMaterial` is removed.
 - **`OrbitControls` orthographic cameras** (#7): sealed `OrbitCamera` and
   `OrbitCameraRef` traits implemented for `PerspectiveCamera`,
   `OrthographicCamera`, `ArrayCamera`, `&`, `&mut`, `Ref`, `RefMut`, `Box` and
