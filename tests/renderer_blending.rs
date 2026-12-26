@@ -14,8 +14,8 @@ use std::rc::Rc;
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::Blending;
 use three_rs::{
-    Color, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters, Scene,
-    Vector3,
+    Color, DirectRenderPipeline, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer,
+    RendererParameters, Scene, Vector3,
 };
 
 const WIDTH: f64 = 200.0;
@@ -24,7 +24,7 @@ const HEIGHT: f64 = 200.0;
 /// An opaque red quad at z = 0, and a green one at z = 0.01 — nearer the camera —
 /// covering its right half, with `blending` / `transparent` / `opacity` set by
 /// the caller.
-fn render(overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
+fn render_scene(direct: bool, overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
     let mut camera = PerspectiveCamera::new(60.0, WIDTH / HEIGHT, 0.1, 100.0);
     camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     camera.look_at(&Vector3::ZERO);
@@ -49,11 +49,20 @@ fn render(overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
     renderer.set_pixel_ratio(1.0);
     renderer.set_size(WIDTH, HEIGHT);
-    renderer.render(&scene, &mut camera);
+    if direct {
+        let pipeline = DirectRenderPipeline::new();
+        pipeline.render(&mut renderer, &mut scene, &mut camera);
+    } else {
+        renderer.render(&scene, &mut camera);
+    }
 
     let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
     assert_eq!((width, height), (WIDTH as u32, HEIGHT as u32));
     pixels
+}
+
+fn render(overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
+    render_scene(false, overlay)
 }
 
 /// The pixel at the centre of the overlap, as `( r, g, b )`.
@@ -103,5 +112,34 @@ fn blending_reaches_the_pipeline() {
     assert!(
         r > 200 && g > 200 && b < 40,
         "an additive overlay over red should be yellow, got {r} {g} {b}"
+    );
+
+    // `DirectRenderPipeline` applies `renderOutput` inside each material
+    // shader. A straight-alpha (`premultiplied_alpha = false`) translucent
+    // material must not be unpremultiplied/premultiplied around the output
+    // transform, or `NormalBlending` applies alpha a second time and dims it.
+    let direct_straight = render_scene(true, |material| {
+        material.color = Color::new(0.0, 0.25, 0.0);
+        material.transparent = true;
+        material.opacity = 0.5;
+    });
+    let direct_premul = render_scene(true, |material| {
+        material.color = Color::new(0.0, 0.25, 0.0);
+        material.transparent = true;
+        material.opacity = 0.5;
+        material.premultiplied_alpha = true;
+    });
+    let (sr, sg, sb) = overlap(&direct_straight);
+    let (pr, pg, pb) = overlap(&direct_premul);
+    println!("direct straight overlap: {sr} {sg} {sb}, premul overlap: {pr} {pg} {pb}");
+    // Linear 0.25 -> sRGB ~0.537 (~137); blended at 0.5 over red (255, 0, 0)
+    // yields ~(128, 69, 0) for both straight and premultiplied alpha.
+    assert!(
+        sr.abs_diff(pr) <= 2 && sg.abs_diff(pg) <= 2 && sb.abs_diff(pb) <= 2,
+        "DirectRenderPipeline straight ({sr},{sg},{sb}) and premultiplied ({pr},{pg},{pb}) should match"
+    );
+    assert!(
+        (60..=80).contains(&sg),
+        "DirectRenderPipeline straight green channel should be ~69, got {sg}"
     );
 }

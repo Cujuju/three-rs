@@ -202,12 +202,33 @@ impl std::hash::Hash for AoContext {
 #[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct OutputContext {
+    /// Pipeline output for a straight-alpha material (`premultiplied_alpha == false`).
     pub node: NodeRef,
+    /// Pipeline output for a premultiplied material (`premultiplied_alpha == true`).
+    pub premultiplied_node: NodeRef,
+}
+
+impl OutputContext {
+    /// Build an `OutputContext` that applies `renderOutput` (when
+    /// `tone_mapping` is `Some`) with `premultipliedAlpha` matching each
+    /// material (three.js #34948).
+    pub fn new(output_node: NodeRef, tone_mapping: Option<ToneMapping>) -> Self {
+        match tone_mapping {
+            Some(tone_mapping) => Self {
+                node: render_output_with_alpha(output_node.clone(), tone_mapping, false),
+                premultiplied_node: render_output_with_alpha(output_node, tone_mapping, true),
+            },
+            None => Self {
+                node: output_node.clone(),
+                premultiplied_node: output_node,
+            },
+        }
+    }
 }
 
 impl std::hash::Hash for OutputContext {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.node.key().hash(state);
+        (self.node.key(), self.premultiplied_node.key()).hash(state);
     }
 }
 
@@ -797,7 +818,11 @@ fn setup_inner(
     let (output_assign, output_node) = match &ctx.output {
         Some(context) => (
             Some(material_output.unwrap_or_else(|| output.clone())),
-            Some(context.node.clone()),
+            Some(if material.premultiplied_alpha {
+                context.premultiplied_node.clone()
+            } else {
+                context.node.clone()
+            }),
         ),
         None => (None, material_output),
     };
@@ -1109,17 +1134,36 @@ pub fn output_fragment_node(
     render_output(color, tone_mapping)
 }
 
-/// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
-/// unpremultiply, then `toneMapping` — which `ToneMappingNode` applies to the
-/// colour only — then the sRGB OETF and the premultiply back.
-pub fn render_output(color: NodeRef, tone_mapping: ToneMapping) -> NodeRef {
+/// `RenderOutputNode.setup()` with an sRGB output space: clamps alpha,
+/// unpremultiplies (when `premultiplied_alpha`), applies `toneMapping` to RGB,
+/// encodes with the sRGB OETF, and premultiplies back (when
+/// `premultiplied_alpha`).
+pub(crate) fn render_output_with_alpha(
+    color: NodeRef,
+    tone_mapping: ToneMapping,
+    premultiplied_alpha: bool,
+) -> NodeRef {
     let clamped = vec4_join(vec![color.rgb(), color.a().clamp(float(0.0), float(1.0))]);
-    let unpremultiplied = unpremultiply_alpha(clamped);
+    let input = if premultiplied_alpha {
+        unpremultiply_alpha(clamped)
+    } else {
+        clamped
+    };
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
-    let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), unpremultiplied);
+    let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
     let encoded = vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]);
-    premultiply_alpha(encoded)
+    if premultiplied_alpha {
+        premultiply_alpha(encoded)
+    } else {
+        encoded
+    }
+}
+
+/// `RenderOutputNode.setup()` with an sRGB output space and premultiplied
+/// alpha (the default for framebuffer textures).
+pub fn render_output(color: NodeRef, tone_mapping: ToneMapping) -> NodeRef {
+    render_output_with_alpha(color, tone_mapping, true)
 }
 
 /// `color.toneMapping( mode, exposure )` —

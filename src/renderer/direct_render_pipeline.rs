@@ -18,7 +18,7 @@
 use std::cell::RefCell;
 
 use crate::cameras::RenderCamera;
-use crate::materials::{render_output, OutputContext, ToneMapping};
+use crate::materials::{OutputContext, ToneMapping};
 use crate::math::Color;
 use crate::nodes::node::Type;
 use crate::nodes::tsl::{output_property, uniform_value};
@@ -113,12 +113,10 @@ impl DirectRenderPipeline {
                 return context.clone();
             }
         }
-        let node = if self.output_color_transform {
-            render_output(output_node, tone_mapping)
-        } else {
-            output_node
-        };
-        let context = OutputContext { node };
+        let context = OutputContext::new(
+            output_node,
+            self.output_color_transform.then_some(tone_mapping),
+        );
         *cell = Some((built_for, context.clone()));
         context
     }
