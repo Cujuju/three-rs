@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -21,7 +21,7 @@ var<private> output : OutputStruct;
 
 
 // codes
-fn Schlick_to_F0 ( f : vec3<f32>, f90 : f32, dotVH : f32 ) -> vec3<f32> {
+fn fn127 ( f : vec3<f32>, f90 : f32, dotVH : f32 ) -> vec3<f32> {
 
 	
 
@@ -37,7 +37,7 @@ fn Schlick_to_F0 ( f : vec3<f32>, f90 : f32, dotVH : f32 ) -> vec3<f32> {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -45,7 +45,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( Schlick_to_F0( vec3<f32>( nodeVarying4, 0.5 ), 1.0, nodeVarying4.x ), 1.0 );
+	output.color = vec4<f32>( fn127( vec3<f32>( nodeVarying3, 0.5 ), 1.0, nodeVarying3.x ), 1.0 );
 
 	return output;
 

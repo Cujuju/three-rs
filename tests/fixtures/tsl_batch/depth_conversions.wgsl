@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -33,7 +33,7 @@ var<uniform> render : renderStruct;
 
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
-	@location( 1 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+	@location( 1 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -41,7 +41,7 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	// result
 
-	output.color = vec4<f32>( ( ( v_positionView.z + render.cameraFar ) / ( render.cameraFar - render.cameraNear ) ), ( ( ( render.cameraNear - render.cameraFar ) * nodeVarying4.x ) - render.cameraNear ), ( ( render.cameraNear * ( v_positionView.z + render.cameraFar ) ) / ( v_positionView.z * ( render.cameraNear - render.cameraFar ) ) ), 1.0 );
+	output.color = vec4<f32>( ( ( v_positionView.z + render.cameraFar ) / ( render.cameraFar - render.cameraNear ) ), ( ( ( render.cameraNear - render.cameraFar ) * nodeVarying3.x ) - render.cameraNear ), ( ( render.cameraNear * ( v_positionView.z + render.cameraFar ) ) / ( v_positionView.z * ( render.cameraNear - render.cameraFar ) ) ), 1.0 );
 
 	return output;
 

@@ -71,7 +71,7 @@ fn an_instance_matrix_at_the_limit_is_a_uniform_buffer() {
     let program = program(1024);
     assert!(instanced_buffers(&program).is_empty());
     assert!(!program.vertex_wgsl.contains("nodeAttribute"));
-    assert_eq!(buffer_names(&program), vec!["NodeBuffer_0".to_string()]);
+    assert_eq!(buffer_names(&program), vec!["nodeUniform0".to_string()]);
 }
 
 #[test]
@@ -90,10 +90,10 @@ fn an_instance_matrix_over_the_limit_is_four_interleaved_vec4_attributes() {
     assert!(buffer_names(&program).is_empty());
 
     // Attributes are numbered in flow order: `positionLocal = position` first,
-    // then the four `vec4` instanced attributes the instance transform reads,
-    // then `normal`. Each geometry attribute sits in a per-vertex buffer of its
-    // own. (Three's dump puts both geometry attributes first; cosmetic, see
-    // docs/nodes.md §9.)
+    // then the four `vec4` instanced attributes the instance transform reads.
+    // The instance transform also writes `normalLocal`, which a basic material
+    // never reads, so since r188 neither the write nor the `normal` attribute
+    // is there.
     let slots: Vec<(&str, Type)> = program
         .attributes
         .iter()
@@ -107,7 +107,6 @@ fn an_instance_matrix_over_the_limit_is_four_interleaved_vec4_attributes() {
             ("nodeAttribute1", Type::Vec4),
             ("nodeAttribute2", Type::Vec4),
             ("nodeAttribute3", Type::Vec4),
-            ("normal", Type::Vec3),
         ]
     );
     let instanced: Vec<bool> = program
@@ -115,5 +114,5 @@ fn an_instance_matrix_over_the_limit_is_four_interleaved_vec4_attributes() {
         .iter()
         .map(|desc| desc.instanced)
         .collect();
-    assert_eq!(instanced, vec![false, true, false]);
+    assert_eq!(instanced, vec![false, true]);
 }

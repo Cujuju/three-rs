@@ -93,6 +93,33 @@ impl Type {
         }
     }
 
+    /// `NodeBuilder.changeComponentType()`: this scalar or vector type over
+    /// `component`. A type with no components (`void`) is left alone.
+    pub(crate) fn with_component(self, component: Type) -> Type {
+        match self.components() {
+            0 => self,
+            n => Type::vector_of(component, n),
+        }
+    }
+
+    /// `NodeBuilder.getIntegerType()`: an integer type keeps itself, anything
+    /// else becomes the `i32` type of its width.
+    pub(crate) fn integer(self) -> Type {
+        match self.component_type() {
+            Type::I32 | Type::U32 => self,
+            _ => self.with_component(Type::I32),
+        }
+    }
+
+    /// `NodeBuilder.getVectorFromMatrix()`.
+    pub(crate) fn vector_from_matrix(self) -> Type {
+        match self {
+            Type::Mat2 => Type::Vec2,
+            Type::Mat3 => Type::Vec3,
+            _ => Type::Vec4,
+        }
+    }
+
     /// The vector type with `self`'s component type and `n` components.
     pub fn vector_of(component: Type, n: usize) -> Type {
         match (component, n) {
@@ -850,14 +877,14 @@ impl BufferSource {
     /// The group the binding joins and the name three gives it: the two
     /// camera arrays are `renderGroup` buffers named by `setName()`, the
     /// clipping planes are unnamed `renderGroup` buffers, and everything else
-    /// is an object-group `NodeBuffer_N` (`None`).
+    /// is an object-group `nodeUniformN` (`None`).
     pub(crate) fn group_and_name(&self) -> (UniformGroup, Option<&'static str>) {
         match self {
             BufferSource::CameraViewMatrices => (UniformGroup::Render, Some("cameraViewMatrices")),
             BufferSource::CameraProjectionMatrices => {
                 (UniformGroup::Render, Some("cameraProjectionMatrices"))
             }
-            // `setGroup( renderGroup )` without a name: `NodeBuffer_N`.
+            // `setGroup( renderGroup )` without a name: `nodeUniformN`.
             BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
                 (UniformGroup::Render, None)
             }
@@ -1314,6 +1341,97 @@ pub struct VarDef {
     pub value: NodeRef,
     /// The variable's WGSL type.
     pub ty: Type,
+    /// `toVar( name, 'private' )`: the variable is in the private address
+    /// space, declared in module scope whatever uses it.
+    pub private: bool,
+    /// Where the variable was created.
+    pub(crate) origin: Origin,
+}
+
+/// Where in the graph's construction a variable was created: what three reads
+/// off the stack that was current when `toVar()` ran. The port has no current
+/// stack, so a variable is stamped with the layout `fn` whose body was being
+/// built and with the time, which a [`Node::Loop`] is stamped with too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Origin {
+    /// The `fn` body being built, 0 outside of all of them.
+    pub(crate) function: usize,
+    /// 0 for a constant shared by every graph, like an accessor.
+    pub(crate) time: u64,
+}
+
+thread_local! {
+    static ORIGIN: std::cell::Cell<(Origin, bool)> =
+        const { std::cell::Cell::new((Origin { function: 0, time: 0 }, false)) };
+}
+
+impl Origin {
+    /// The stamp of a node created now.
+    pub(crate) fn now() -> Self {
+        ORIGIN.with(|cell| {
+            let (mut origin, shared) = cell.get();
+            origin.time += 1;
+            cell.set((origin, shared));
+            if shared {
+                Origin::default()
+            } else {
+                origin
+            }
+        })
+    }
+
+    /// The stamp of a value that has no place of its own: it is computed where
+    /// it is first read.
+    pub(crate) fn nowhere() -> Self {
+        Self {
+            function: 0,
+            time: u64::MAX,
+        }
+    }
+
+    /// A number for a `fn` body no other one of this thread has.
+    pub(crate) fn unique() -> usize {
+        Self::now();
+        ORIGIN.with(|cell| cell.get().0.time as usize)
+    }
+
+    /// The `fn` body being built, analysed or generated.
+    pub(crate) fn function() -> usize {
+        ORIGIN.with(|cell| cell.get().0.function)
+    }
+
+    /// Until the guard drops, nodes are created in the body of `function`.
+    pub(crate) fn enter(function: usize) -> OriginGuard {
+        Self::set(function, false)
+    }
+
+    /// Until the guard drops, nodes are created outside of every graph.
+    fn enter_shared() -> OriginGuard {
+        Self::set(0, true)
+    }
+
+    fn set(function: usize, shared: bool) -> OriginGuard {
+        ORIGIN.with(|cell| {
+            let (mut origin, outer_shared) = cell.get();
+            let guard = OriginGuard(origin.function, outer_shared);
+            origin.function = function;
+            cell.set((origin, shared));
+            guard
+        })
+    }
+}
+
+/// Restores what [`Origin::enter`] replaced.
+pub(crate) struct OriginGuard(usize, bool);
+
+impl Drop for OriginGuard {
+    fn drop(&mut self) {
+        ORIGIN.with(|cell| {
+            let (mut origin, _) = cell.get();
+            origin.function = self.0;
+            cell.set((origin, self.1));
+        });
+    }
 }
 
 /// Sampling choices used by `webgpu_centroid_sampling`. The variants pair
@@ -1588,6 +1706,10 @@ pub enum Node {
         ty: Type,
         /// One entry per component.
         values: Vec<f64>,
+        /// `ConstNode.isWeak`: a bare number rather than an explicit
+        /// `float()` / `int()` / …, which adopts the type of the operands
+        /// beside it.
+        weak: bool,
     },
     /// `array< f32, N >( … )` — `QuadMesh`'s `vertexNode`.
     ConstArray {
@@ -1608,7 +1730,7 @@ pub enum Node {
     },
     /// `UniformNode`.
     Uniform(Rc<UniformNode>),
-    /// `BufferNode` element access: `NodeBuffer_N.value[ index ]`.
+    /// `BufferNode` element access: `nodeUniformN.value[ index ]`.
     BufferElement {
         /// The buffer being indexed.
         buffer: Rc<BufferNode>,
@@ -1651,12 +1773,12 @@ pub enum Node {
     },
     /// `VarNode` — a cached `var<private>`.
     Var(Rc<VarDef>),
-    /// `VarNode` with `intent` set, as it ends up when something assigns to
-    /// it — see [`to_var_intent`](crate::nodes::tsl::to_var_intent). A WGSL
+    /// `toAssignable()` — a `VarNode` the assignment that follows may write
+    /// to. See [`to_assignable`](crate::nodes::tsl::to_assignable). A WGSL
     /// function-scope `var`, declared with its value where it is first
     /// built (`var nodeVar0 : vec3<f32> = …;`) instead of hoisted into the
     /// `// vars` block.
-    VarIntent(Rc<VarDef>),
+    Assignable(Rc<VarDef>),
     /// `VarNode` with `readOnly` set — `node.toConst()`. A WGSL `let`, so it is
     /// declared where it is assigned and, unlike a `var<private>`, cannot be
     /// written again.
@@ -1830,6 +1952,10 @@ pub enum Node {
         update: Option<NodeRef>,
         /// The loop body's statements.
         body: Vec<NodeRef>,
+        /// When the body began to be built: a variable older than that was
+        /// created outside of the loop. 0 if the body was built by the caller
+        /// and nobody can tell.
+        opened: u64,
     },
     /// `Break()` — a bare `break;` out of the innermost `Loop`.
     Break,
@@ -1917,7 +2043,7 @@ pub enum Node {
         ty: Type,
     },
     /// `storageStruct.get( 'member' )` — `MemberNode` on a
-    /// [`BufferSource::Struct`] storage buffer: `NodeBuffer_N.member`.
+    /// [`BufferSource::Struct`] storage buffer: `nodeUniformN.member`.
     StructMember {
         /// The struct buffer.
         buffer: Rc<BufferNode>,
@@ -2060,6 +2186,17 @@ impl NodeRef {
         Rc::as_ptr(&self.0) as *const u8 as usize
     }
 
+    /// `ConstNode.isWeak`: the value of a bare number, which has no type of its
+    /// own to impose on the other operands.
+    pub(crate) fn weak_value(&self) -> Option<f64> {
+        match self.node() {
+            Node::Const {
+                values, weak: true, ..
+            } => Some(values[0]),
+            _ => None,
+        }
+    }
+
     /// `Node.getNodeType( builder )`.
     pub fn ty(&self) -> Type {
         match &*self.0 {
@@ -2072,7 +2209,7 @@ impl NodeRef {
             Node::InstancedAttribute { ty, .. } => *ty,
             Node::Builtin(b) => b.ty(),
             Node::Var(v) => v.ty,
-            Node::VarIntent(v) => v.ty,
+            Node::Assignable(v) => v.ty,
             Node::Let(v) => v.ty,
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => v.ty,
             Node::TextureSize { .. } => Type::UVec2,
@@ -2130,8 +2267,11 @@ impl From<&NodeRef> for NodeRef {
     }
 }
 
-/// `float( x )` from a Rust number — the `From` impls are what let TSL methods
-/// take `impl Into<NodeRef>` and read like the JS.
+/// A bare number — the `From` impls are what let TSL methods take
+/// `impl Into<NodeRef>` and read like the JS. It is a *weak* constant
+/// (`ConstNode.isWeak`), whichever Rust number it was: `x.mul( 2.0 )` and
+/// `x.mul( 2 )` both follow `x`'s type, where `x.mul( float( 2 ) )` promotes an
+/// integer `x` to `float`.
 macro_rules! const_from {
     ($t:ty, $ty:expr) => {
         impl From<$t> for NodeRef {
@@ -2139,6 +2279,7 @@ macro_rules! const_from {
                 NodeRef::new(Node::Const {
                     ty: $ty,
                     values: vec![v as f64],
+                    weak: true,
                 })
             }
         }
@@ -2155,6 +2296,7 @@ impl From<bool> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Bool,
             values: vec![if v { 1.0 } else { 0.0 }],
+            weak: false,
         })
     }
 }
@@ -2164,6 +2306,7 @@ impl From<Color> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![c.r, c.g, c.b],
+            weak: false,
         })
     }
 }
@@ -2173,6 +2316,7 @@ impl From<Vector2> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec2,
             values: vec![v.x, v.y],
+            weak: false,
         })
     }
 }
@@ -2182,6 +2326,7 @@ impl From<Vector3> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![v.x, v.y, v.z],
+            weak: false,
         })
     }
 }
@@ -2191,7 +2336,45 @@ impl From<Matrix4> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Mat4,
             values: m.elements.to_vec(),
+            weak: false,
         })
+    }
+}
+
+/// `NodeBuilder.getPromotedComponentType( ...nodes )`: the component type the
+/// operands of an operator or a math method share. Explicit types promote
+/// `bool` < `uint` < `int` < `float`; a weak constant then adopts that type,
+/// truncated like any other integer constant, unless it is out of the integer
+/// type's range. Weak constants alone are `float`.
+pub(crate) fn promoted_component_type(nodes: &[&NodeRef]) -> Type {
+    let rank = |ty: Type| match ty {
+        Type::Bool => 0,
+        Type::U32 => 1,
+        Type::I32 => 2,
+        _ => 3,
+    };
+    let mut ty: Option<Type> = None;
+    let (mut has_weak, mut fits_uint, mut fits_int) = (false, true, true);
+    for node in nodes {
+        if let Some(value) = node.weak_value() {
+            let value = value.trunc();
+            has_weak = true;
+            fits_uint &= (0.0..=4294967295.0).contains(&value);
+            fits_int &= (-2147483648.0..=2147483647.0).contains(&value);
+        } else if node.ty().components() > 0 {
+            let component = node.ty().component_type();
+            if ty.is_none_or(|t| rank(component) > rank(t)) {
+                ty = Some(component);
+            }
+        }
+    }
+    match ty {
+        None => Type::F32,
+        Some(Type::Bool) if has_weak => Type::F32,
+        Some(Type::U32) if !fits_uint && fits_int => Type::I32,
+        Some(Type::U32) if !fits_uint => Type::F32,
+        Some(Type::I32) if !fits_int => Type::F32,
+        Some(ty) => ty,
     }
 }
 
@@ -2219,6 +2402,8 @@ impl<T: Clone + 'static> Lazy<T> {
     pub fn get(&self, init: impl FnOnce() -> T) -> T {
         let mut slot = self.cell.borrow_mut();
         if slot.is_none() {
+            // A constant belongs to no graph, whoever asks for it first.
+            let _shared = Origin::enter_shared();
             *slot = Some(init());
         }
         slot.as_ref()

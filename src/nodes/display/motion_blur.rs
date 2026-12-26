@@ -1,7 +1,7 @@
 //! Port of `three.js/examples/jsm/tsl/display/MotionBlur.js`.
 
 use crate::nodes::node::Type;
-use crate::nodes::tsl::{block, float, int, loop_options, texture_uv, to_const, to_var, uv, vec4};
+use crate::nodes::tsl::{block, float, int, loop_options, texture_uv, to_temp, to_var, uv, vec4};
 use crate::nodes::NodeRef;
 use crate::textures::Texture;
 
@@ -19,7 +19,7 @@ pub fn motion_blur(input: &Texture, velocity: NodeRef, num_samples: i32) -> Node
     let color_result = to_var(None, vec4(0.0, 0.0, 0.0, 0.0));
     // `const fSamples = float( numSamples )`: a conversion node, so its reads
     // share one constant per scope.
-    let f_samples = to_const(None, float(num_samples as f64));
+    let f_samples = to_temp(float(num_samples as f64));
     // The samples sit symmetrically around the pixel: `center` is the middle
     // index and `spacing` the number of gaps, at least one.
     let center = f_samples.sub(float(1.0)).mul(float(0.5));

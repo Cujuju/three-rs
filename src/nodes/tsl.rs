@@ -16,9 +16,9 @@ use std::rc::Rc;
 
 use super::builder::{current_context, push_context};
 use super::node::{
-    BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer, Lazy,
-    LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type, UniformGroup,
-    UniformNode, UniformSource, VarDef, VaryingDef,
+    promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
+    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, Origin, SampleMode,
+    SettableValue, Type, UniformGroup, UniformNode, UniformSource, VarDef, VaryingDef,
 };
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Matrix3};
@@ -98,11 +98,31 @@ impl std::hash::Hash for OverrideNodes {
 /// Install an [`OverrideNodes`] for the duration of one material's setup —
 /// `renderer.contextNode` / `material.contextNode` in three, which live for
 /// exactly that long.
+///
+/// `NodeBuilder.mergeContext()`: overrides already in force stay in force, the
+/// inner entry winning for a node both replace; no overrides leaves the outer
+/// ones alone.
 pub(crate) fn with_override_nodes<R>(
     overrides: Option<&OverrideNodes>,
     f: impl FnOnce() -> R,
 ) -> R {
-    let _overrides = push_context(|cx| cx.override_nodes = overrides.cloned());
+    let _overrides = push_context(|cx| {
+        if let Some(inner) = overrides {
+            let merged = cx.override_nodes.get_or_insert_default();
+            for (slot, node) in [
+                (&mut merged.position_view, &inner.position_view),
+                (
+                    &mut merged.position_view_direction,
+                    &inner.position_view_direction,
+                ),
+                (&mut merged.normal_view, &inner.normal_view),
+            ] {
+                if node.is_some() {
+                    slot.clone_from(node);
+                }
+            }
+        }
+    });
     f()
 }
 
@@ -314,7 +334,11 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
 // ---------------------------------------------------------------------------
 
 fn constant(ty: Type, values: Vec<f64>) -> NodeRef {
-    NodeRef::new(Node::Const { ty, values })
+    NodeRef::new(Node::Const {
+        ty,
+        values,
+        weak: false,
+    })
 }
 
 /// `float( x )`.
@@ -530,6 +554,38 @@ pub fn to_var(name: Option<&'static str>, value: NodeRef) -> NodeRef {
         name: name.map(sub_build_name),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
+    })))
+}
+
+/// `node.toVar( name, 'private' )`: a variable in the private address space.
+/// It is declared in module scope, so every `Fn()` with a layout can read and
+/// assign it, and an unnamed one is `privateVarN`. Any other variable is moved
+/// there when a function uses it without declaring it; this asks for it.
+pub fn to_private_var(name: Option<&'static str>, value: NodeRef) -> NodeRef {
+    let ty = value.ty();
+    NodeRef::new(Node::Var(Rc::new(VarDef {
+        name: name.map(sub_build_name),
+        value,
+        ty,
+        private: true,
+        origin: Origin::now(),
+    })))
+}
+
+/// A node that is no variable in three, but which three's analysis gives a
+/// `let` because it is read more than once (`TempNode`). The port's operators
+/// have no such analysis, so the place asks for it. Unlike a
+/// [`to_const`], it is computed where it is first read, also in a loop.
+pub(crate) fn to_temp(value: NodeRef) -> NodeRef {
+    let ty = value.ty();
+    NodeRef::new(Node::Let(Rc::new(VarDef {
+        name: None,
+        value,
+        ty,
+        private: false,
+        origin: Origin::nowhere(),
     })))
 }
 
@@ -542,28 +598,36 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
         name: name.map(sub_build_name),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
 }
 
-/// `node.toVarIntent()` — what `pow()`, `mix()` and the other
-/// `nodeProxyIntent` functions wrap their result in — for a node that is then
-/// assigned to.
+/// `node.toAssignable()` — what `pow()`, `mix()` and the other
+/// `nodeProxyAssignable` functions return — for a node that is then assigned
+/// to.
 ///
-/// Three's intent var is transparent until an `assign()` targets it: built as
-/// a value it is its inner node, and built as an assignment target it becomes
-/// a function-scope `var nodeVarN : T = …;` (`NodeVar.local`). The port
-/// decides at construction rather than at build, so this is the second form
-/// only, and a caller uses it where the JS goes on to `.mulAssign()` (or any
-/// other assign) the result of one of those functions — `SkyMesh`'s
-/// `Lin.mulAssign( … )` is the first. Everywhere else the plain node already
-/// is three's output.
-pub fn to_var_intent(value: NodeRef) -> NodeRef {
+/// Three's assignable node is an expression until an `assign()` targets it, at
+/// which point it is declared as a function-scope `var nodeVarN : T = …;`. The
+/// port decides at construction rather than at build, so this is the second
+/// form only, and a caller uses it where the JS goes on to `.mulAssign()` (or
+/// any other assign) the result of one of those functions. Everywhere else the
+/// plain node already is three's output.
+pub fn to_assignable(value: NodeRef) -> NodeRef {
     let ty = value.ty();
-    NodeRef::new(Node::VarIntent(Rc::new(VarDef {
+    NodeRef::new(Node::Assignable(Rc::new(VarDef {
         name: None,
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
+}
+
+/// The name [`to_assignable`] had before three.js r188.
+#[deprecated(note = "renamed `to_assignable`, as three.js r188 renamed `toVarIntent()`")]
+pub fn to_var_intent(value: NodeRef) -> NodeRef {
+    to_assignable(value)
 }
 
 /// `toVar( name )` for a var that keeps its name inside a sub-build layer.
@@ -576,6 +640,8 @@ fn to_var_untagged(name: &'static str, value: NodeRef) -> NodeRef {
         name: Some(name.to_string()),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
 }
 
@@ -636,197 +702,230 @@ const COMPARISONS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
 /// either operand.
 const LOGICAL: [&str; 2] = ["&&", "||"];
 
-/// `OperatorNode.getNodeType()` plus the operand padding
-/// `NodeBuilder.format()` performs: `mat4 * vec3` becomes
-/// `mat4 * vec4( v, 1.0 )`.
+/// `~`, `&`, `|`, `^` and the shifts take the integer type of the *left* operand.
+const INTEGER: [&str; 5] = ["&", "|", "^", ">>", "<<"];
+
+/// `OperatorNode.getNodeType()`. The operands are converted when the node is
+/// generated (`generate_op`).
 fn binary(op: &'static str, a: NodeRef, b: NodeRef) -> NodeRef {
     let (ta, tb) = (a.ty(), b.ty());
-
-    if LOGICAL.contains(&op) {
-        return NodeRef::new(Node::Op {
-            op,
-            a,
-            b,
-            ty: Type::Bool,
-        });
-    }
-
-    if COMPARISONS.contains(&op) {
-        let n = ta.components().max(tb.components());
-        let ty = if n == 1 {
-            Type::Bool
+    let ty = if LOGICAL.contains(&op) {
+        Type::Bool
+    } else if COMPARISONS.contains(&op) {
+        match ta.components().max(tb.components()) {
+            0 | 1 => Type::Bool,
+            n => Type::vector_of(Type::Bool, n),
+        }
+    } else if INTEGER.contains(&op) {
+        ta.integer()
+    } else if ta.is_matrix() {
+        if tb.is_matrix() || tb.components() <= 1 {
+            ta
         } else {
-            Type::vector_of(Type::Bool, n)
-        };
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    // matrix * vector: the result is a vector as wide as the matrix, and a
-    // too-short vector is padded with 1.0 (`NodeBuilder.format`).
-    if ta.is_matrix() && !tb.is_matrix() && tb.components() > 1 {
-        let want = match ta {
-            Type::Mat4 => 4,
-            Type::Mat2 => 2,
-            _ => 3,
-        };
-        let ty = Type::vector_of(Type::F32, want);
-        let b = pad(b, want);
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    // vector * matrix: the row-vector form three.js uses for inverse-transpose
-    // transforms (`vec4( n, 0.0 ) * cameraViewMatrix`).
-    // A *scalar* times a matrix is not this: `OperatorNode.generate()` keeps
-    // `typeA = 'float'` and scales the matrix (`skinWeight.x * boneMat`), so it
-    // must not be padded into a row vector.
-    if tb.is_matrix() && !ta.is_matrix() && ta.components() > 1 {
-        let want = match tb {
-            Type::Mat4 => 4,
-            Type::Mat2 => 2,
-            _ => 3,
-        };
-        let ty = Type::vector_of(Type::F32, want);
-        let a = pad(a, want);
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    let ty = if ta.is_matrix() {
-        ta
-    } else if tb.is_matrix() || tb.components() > ta.components() {
-        tb
+            ta.vector_from_matrix()
+        }
+    } else if tb.is_matrix() {
+        if ta.components() <= 1 {
+            tb
+        } else {
+            tb.vector_from_matrix()
+        }
     } else {
-        ta
+        let longer = if tb.components() > ta.components() {
+            tb
+        } else {
+            ta
+        };
+        longer.with_component(promoted_component_type(&[&a, &b]))
     };
+
+    // `getOperatorMethod()`: WGSL's `%` truncates where GLSL's `mod()` floors,
+    // so a float remainder is a polyfill; integers use the operator.
+    if op == "%" {
+        let name = match ty {
+            Type::F32 => Some("tsl_mod_float"),
+            Type::Vec2 => Some("tsl_mod_vec2"),
+            Type::Vec3 => Some("tsl_mod_vec3"),
+            Type::Vec4 => Some("tsl_mod_vec4"),
+            _ => None,
+        };
+        if let Some(name) = name {
+            return math(name, vec![a, b], ty);
+        }
+    }
 
     NodeRef::new(Node::Op { op, a, b, ty })
 }
 
-/// `NodeBuilder.format( snippet, 'vec3', 'vec4' )` — pad with 1.0.
-fn pad(node: NodeRef, want: usize) -> NodeRef {
-    let have = node.ty().components();
-    if have >= want {
-        return node;
+/// `MathNode._floatMethods`, by the names the methods have in WGSL: the ones
+/// only defined for floating-point types, whose integer operands are converted.
+const FLOAT_METHODS: [&str; 41] = [
+    "radians",
+    "degrees",
+    "exp",
+    "exp2",
+    "log",
+    "log2",
+    "sqrt",
+    "inverseSqrt",
+    "floor",
+    "ceil",
+    "normalize",
+    "fract",
+    "sin",
+    "sinh",
+    "cos",
+    "cosh",
+    "tan",
+    "tanh",
+    "asin",
+    "asinh",
+    "acos",
+    "acosh",
+    "atan",
+    "atan2",
+    "atanh",
+    "length",
+    "dpdx",
+    "- dpdy",
+    "round",
+    "trunc",
+    "fwidth",
+    "step",
+    "reflect",
+    "distance",
+    "dot",
+    "cross",
+    "pow",
+    "mix",
+    "refract",
+    "smoothstep",
+    "faceForward",
+];
+
+/// `MathNode.getInputType()`: the longest operand's width, a matrix counting as
+/// zero, over the promoted component type — `float` for [`FLOAT_METHODS`].
+pub(crate) fn math_input_type(name: &str, args: &[NodeRef]) -> Type {
+    let ty = |i: usize| args.get(i).map_or(Type::Void, |n| n.ty());
+    let len = |i: usize| match ty(i) {
+        t if t.is_matrix() => 0,
+        t => t.components(),
+    };
+    let (a, b, c) = (len(0), len(1), len(2));
+    let longest = if a > b && a > c {
+        ty(0)
+    } else if b > c {
+        ty(1)
+    } else if c > a {
+        ty(2)
+    } else {
+        ty(0)
+    };
+    if longest.is_matrix() {
+        return longest;
     }
-    let mut args = vec![node];
-    for _ in have..want - 1 {
-        args.push(float(0.0));
-    }
-    args.push(float(1.0));
-    join(Type::vector_of(Type::F32, want), args)
+    let component = if FLOAT_METHODS.contains(&name) {
+        Type::F32
+    } else {
+        promoted_component_type(&args.iter().collect::<Vec<_>>())
+    };
+    longest.with_component(component)
 }
 
+/// A `MathNode`, typed by `MathNode.getNodeType()`.
+fn math_node(name: &'static str, args: Vec<NodeRef>) -> NodeRef {
+    let ty = match name {
+        "length" | "distance" | "dot" | "determinant" => Type::F32,
+        "cross" => Type::Vec3,
+        "all" | "any" => Type::Bool,
+        _ => math_input_type(name, &args),
+    };
+    math(name, args, ty)
+}
+
+/// A node whose result type its method fixes: packing, bitcasts, polyfills.
 fn math(name: &'static str, args: Vec<NodeRef>, ty: Type) -> NodeRef {
     NodeRef::new(Node::Math { name, args, ty })
 }
 
 /// `all( x )` — whether every component of a boolean vector is true.
 pub fn all(x: impl Into<NodeRef>) -> NodeRef {
-    math("all", vec![x.into()], Type::Bool)
+    math_node("all", vec![x.into()])
 }
 
 /// `mix( a, b, t )`.
 pub fn mix(a: impl Into<NodeRef>, b: impl Into<NodeRef>, t: impl Into<NodeRef>) -> NodeRef {
-    let (a, b, t) = (a.into(), b.into(), t.into());
-    let ty = if b.ty().components() > a.ty().components() {
-        b.ty()
-    } else {
-        a.ty()
-    };
-    math("mix", vec![a, b, t], ty)
+    math_node("mix", vec![a.into(), b.into(), t.into()])
 }
 
 /// `dot( a, b )`.
 pub fn dot(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    math("dot", vec![a.into(), b.into()], Type::F32)
+    math_node("dot", vec![a.into(), b.into()])
 }
 
 /// `cross( a, b )`.
 pub fn cross(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("cross", vec![a, b.into()], ty)
+    math_node("cross", vec![a.into(), b.into()])
 }
 
 /// `refract( i, n, eta )`.
 pub fn refract(i: impl Into<NodeRef>, n: impl Into<NodeRef>, eta: impl Into<NodeRef>) -> NodeRef {
-    let i = i.into();
-    let ty = i.ty();
-    math("refract", vec![i, n.into(), eta.into()], ty)
+    math_node("refract", vec![i.into(), n.into(), eta.into()])
 }
 
 /// `ceil( x )`.
 pub fn ceil(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("ceil", vec![x], ty)
+    math_node("ceil", vec![x.into()])
 }
 
 /// `reflect( i, n )`.
 pub fn reflect(i: impl Into<NodeRef>, n: impl Into<NodeRef>) -> NodeRef {
-    let i = i.into();
-    let ty = i.ty();
-    math("reflect", vec![i, n.into()], ty)
+    math_node("reflect", vec![i.into(), n.into()])
 }
 
 /// `floor( x )`.
 pub fn floor(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("floor", vec![x], ty)
+    math_node("floor", vec![x.into()])
 }
 
 /// `fract( x )`.
 pub fn fract(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("fract", vec![x], ty)
+    math_node("fract", vec![x.into()])
 }
 
 /// `sign( x )`.
 pub fn sign(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("sign", vec![x], ty)
+    math_node("sign", vec![x.into()])
 }
 
 /// `exp2( x )`.
 pub fn exp2(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("exp2", vec![x], ty)
+    math_node("exp2", vec![x.into()])
 }
 
 /// `log2( x )` — `MathNode.LOG2`.
 pub fn log2(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("log2", vec![x], ty)
+    math_node("log2", vec![x.into()])
 }
 
 /// `log( x )` — the natural logarithm, `MathNode.LOG`.
 pub fn log(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("log", vec![x], ty)
+    math_node("log", vec![x.into()])
 }
 
 /// `exp( x )` — `MathNode.EXP`.
 pub fn exp(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("exp", vec![x], ty)
+    math_node("exp", vec![x.into()])
 }
 
 /// `min( a, b )` as a free function, to match [`max`].
 pub fn min_of(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("min", vec![a, b.into()], ty)
+    math_node("min", vec![a.into(), b.into()])
 }
 
 /// `length( v )` — a scalar out of any vector.
 pub fn length(v: impl Into<NodeRef>) -> NodeRef {
-    math("length", vec![v.into()], Type::F32)
+    math_node("length", vec![v.into()])
 }
 
 /// `a.distance( b )` — `MathNode.DISTANCE`, a scalar out of two vectors.
@@ -835,7 +934,7 @@ pub fn length(v: impl Into<NodeRef>) -> NodeRef {
 /// `screenUV.distance( 0.5 )` is `distance( uv, vec2<f32>( 0.5 ) )`, and the
 /// splat of the scalar is what the builder's `distance` arm is for.
 pub fn distance(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    math("distance", vec![a.into(), b.into()], Type::F32)
+    math_node("distance", vec![a.into(), b.into()])
 }
 
 /// `TWO_PI` — `three.js/src/nodes/math/MathUtils.js`. A `float` const node, so
@@ -912,23 +1011,19 @@ pub fn rotate(position: impl Into<NodeRef>, rotation: impl Into<NodeRef>) -> Nod
 
 /// `abs( x )`.
 pub fn abs(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("abs", vec![x], ty)
+    math_node("abs", vec![x.into()])
 }
 
 /// `fwidth( x )`. `WGSLNodeBuilder`'s method table maps `dFdx`/`dFdy` but not
 /// `fwidth`, so `MathNode.FWIDTH` reaches WGSL as the builtin of the same name.
 pub fn fwidth(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("fwidth", vec![x], ty)
+    math_node("fwidth", vec![x.into()])
 }
 
-/// `x.mod( y )` on floats. WGSL has no `%` for floats the way three.js' node
-/// system means it, so `MathNode` emits a helper; see `wgsl::MOD_FLOAT_SNIPPET`.
+/// `x.mod( y )` — the same node as [`NodeRef::modulo`], which lowers to a helper
+/// on floats; see `wgsl::MOD_FLOAT_SNIPPET`.
 pub fn mod_float(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
-    math("tsl_mod_float", vec![x.into(), y.into()], Type::F32)
+    binary("%", x.into(), y.into())
 }
 
 /// `smoothstep( low, high, x )` — `MathNode.SMOOTHSTEP`, typed (and its
@@ -939,34 +1034,37 @@ pub fn smoothstep(
     high: impl Into<NodeRef>,
     x: impl Into<NodeRef>,
 ) -> NodeRef {
-    let (low, high, x) = (low.into(), high.into(), x.into());
-    let ty = wrappers::math_input_type(&[&low, &high, &x]);
-    math("smoothstep", vec![low, high, x], ty)
+    math_node("smoothstep", vec![low.into(), high.into(), x.into()])
 }
 
 /// `dFdx( x )` — WGSL `dpdx`.
 pub fn dpdx(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("dpdx", vec![x], ty)
+    math_node("dpdx", vec![x.into()])
 }
 
 /// `dFdy( x )`. `WGSLNodeBuilder`'s method table maps `dFdy` to the string
 /// `'- dpdy'`, so the emitted call carries the sign flip that takes WGSL's
 /// framebuffer-down derivative back to GLSL's up convention.
 pub fn dpdy(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("- dpdy", vec![x], ty)
+    math_node("- dpdy", vec![x.into()])
 }
 
-/// Port of `three.js/src/nodes/procedural/Checker.js`. An `Fn()` with no
-/// layout, so it inlines: `sign( mod( floor( uv.x * 2 ) + floor( uv.y * 2 ), 2 ) )`.
+/// Port of `three.js/src/nodes/procedural/Checker.js`:
+/// `sign( mod( floor( uv.x * 2 ) + floor( uv.y * 2 ), 2 ) )`. A `Fn()` with a
+/// layout, so it is a WGSL function. Three's `coord` defaults to `uv()`.
 pub fn checker(coord: impl Into<NodeRef>) -> NodeRef {
-    let uv = coord.into().mul(2.0);
-    let cx = floor(uv.x());
-    let cy = floor(uv.y());
-    sign(mod_float(cx.add(cy), 2.0))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("coord", Type::Vec2)], Type::F32, |args| {
+                let uv = args[0].mul(2.0);
+                let cx = floor(uv.x());
+                let cy = floor(uv.y());
+                sign(mod_float(cx.add(cy), 2.0))
+            })
+        })
+    });
+    call(&def, vec![coord.into()])
 }
 
 /// Port of `three.js/src/nodes/display/ViewportDepthNode.js`'
@@ -1022,7 +1120,7 @@ pub fn get_screen_position_from_clip(clip_position: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("getScreenPositionFromClip"),
+                None,
                 vec![("clipPosition", Type::Vec4)],
                 Type::Vec2,
                 |args| {
@@ -1042,18 +1140,38 @@ pub fn get_screen_position_from_clip(clip_position: NodeRef) -> NodeRef {
 /// `getScreenPosition( viewPosition, projectionMatrix )` —
 /// `PostProcessingUtils.js`: the screen uv a view-space position projects
 /// to, `y` flipped (three flips it unconditionally, on every backend). The
-/// uv before the flip is a `toVar()`.
+/// uv before the flip is a `toVar()`. A `Fn()` with a layout, so it is a
+/// WGSL function.
 pub fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> NodeRef {
-    let sample_clip_pos = projection_matrix.mul(vec4_join(vec![view_position, float(1.0)]));
-    let sample_uv = to_var(
-        None,
-        sample_clip_pos
-            .xy()
-            .div(sample_clip_pos.w())
-            .mul(0.5)
-            .add(0.5),
-    );
-    vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()])
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("viewPosition", Type::Vec3),
+                    ("projectionMatrix", Type::Mat4),
+                ],
+                Type::Vec2,
+                |args| {
+                    let sample_clip_pos = args[1].mul(vec4_join(vec![args[0].clone(), float(1.0)]));
+                    let sample_uv = to_var(
+                        None,
+                        sample_clip_pos
+                            .xy()
+                            .div(sample_clip_pos.w())
+                            .mul(0.5)
+                            .add(0.5),
+                    );
+                    block(
+                        vec![sample_uv.clone()],
+                        vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()]),
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![view_position, projection_matrix])
 }
 
 /// `getScreenPositionAndDepth( viewPosition, projectionMatrix )` —
@@ -1639,19 +1757,10 @@ pub fn direct_point_light(
     cutoff_distance: NodeRef,
     decay_exponent: NodeRef,
 ) -> (NodeRef, NodeRef) {
-    use crate::materials::phong::{
-        distance_attenuation_no_cutoff, distance_attenuation_with_cutoff,
-    };
-    // `getDistanceAttenuation` is an `If`/`Else`; three re-emits the
-    // `length()` in each branch, so each branch gets its own node here
-    // (one shared node would be hoisted into a var per scope).
-    let attenuation = cutoff_distance.greater_than(0.0).select(
-        distance_attenuation_with_cutoff(
-            length(light_vector.clone()),
-            cutoff_distance,
-            decay_exponent.clone(),
-        ),
-        distance_attenuation_no_cutoff(length(light_vector.clone()), decay_exponent),
+    let attenuation = crate::materials::phong::distance_attenuation(
+        length(light_vector.clone()),
+        cutoff_distance,
+        decay_exponent,
     );
     (light_vector.normalize(), color.mul(attenuation))
 }
@@ -2027,9 +2136,7 @@ pub fn tone_mapping_exposure() -> NodeRef {
 
 /// `inverseSqrt( x )`.
 pub fn inverse_sqrt(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("inverseSqrt", vec![x], ty)
+    math_node("inverseSqrt", vec![x.into()])
 }
 
 /// `AccessorsUtils.js`' `TBNViewMatrix` — `mat3( tangentView, bitangentView,
@@ -2096,16 +2203,12 @@ fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
 
 /// `sqrt( x )`.
 pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("sqrt", vec![x], ty)
+    math_node("sqrt", vec![x.into()])
 }
 
 /// `max( a, b )`.
 pub fn max(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("max", vec![a, b.into()], ty)
+    math_node("max", vec![a.into(), b.into()])
 }
 
 // ---------------------------------------------------------------------------
@@ -2128,13 +2231,10 @@ fn swizzle(node: NodeRef, components: &'static str) -> NodeRef {
     if components == whole(node.ty()) {
         return node;
     }
-    // `SplitNode.generate()` on a `float` / `int` / `uint`: "ignore
-    // .components if .node returns float/integer" — the scalar is built at
-    // the swizzle's own type, which `builder.format()` widens by splatting
-    // (`vec3<f32>( s )`). `.y` on a scalar is the scalar itself.
-    if node.ty().components() == 1 {
-        let ty = Type::vector_of(node.ty().component_type(), components.len());
-        return node.to(ty);
+    // `.y` on a scalar is the scalar itself; `.xyz` on one is a `SplitNode`
+    // that `generate_swizzle` splats.
+    if node.ty().components() == 1 && components.len() == 1 {
+        return node;
     }
     let ty = Type::vector_of(node.ty().component_type(), components.len());
     NodeRef::new(Node::Swizzle {
@@ -2162,8 +2262,8 @@ impl NodeRef {
     pub fn div(&self, other: impl Into<NodeRef>) -> NodeRef {
         binary("/", self.clone(), other.into())
     }
-    /// `OperatorNode( '%' )` — integer remainder. (`MathNode`'s float `mod`
-    /// is [`mod_float`], which lowers to a helper instead.)
+    /// `OperatorNode( '%' )` — `( a % b )` on integers, and the floored
+    /// `tsl_mod_*` helper on floats.
     pub fn modulo(&self, other: impl Into<NodeRef>) -> NodeRef {
         binary("%", self.clone(), other.into())
     }
@@ -2227,74 +2327,62 @@ impl NodeRef {
 
     /// `oneMinus()` — `1.0 - x`, emitted in that order.
     pub fn one_minus(&self) -> NodeRef {
-        binary("-", float(1.0), self.clone())
+        binary("-", 1.0.into(), self.clone())
     }
 
     /// `x.negate()` — `-x`.
     pub fn negate(&self) -> NodeRef {
         NodeRef::new(Node::Neg {
             node: self.clone(),
-            ty: self.ty(),
+            ty: math_input_type("negate", std::slice::from_ref(self)),
         })
     }
 
     // --- builtins ---
     /// `x.normalize()` — `MathNode.NORMALIZE`.
     pub fn normalize(&self) -> NodeRef {
-        math("normalize", vec![self.clone()], self.ty())
+        math_node("normalize", vec![self.clone()])
     }
     /// `x.cos()` — `MathNode.COS`.
     pub fn cos(&self) -> NodeRef {
-        math("cos", vec![self.clone()], self.ty())
+        math_node("cos", vec![self.clone()])
     }
     /// `x.sin()` — `MathNode.SIN`.
     pub fn sin(&self) -> NodeRef {
-        math("sin", vec![self.clone()], self.ty())
+        math_node("sin", vec![self.clone()])
     }
     /// `x.asin()` — `MathNode.ASIN`.
     pub fn asin(&self) -> NodeRef {
-        math("asin", vec![self.clone()], self.ty())
+        math_node("asin", vec![self.clone()])
     }
     /// `y.atan( x )` — `MathNode.ATAN` with two arguments, which WGSL spells
     /// `atan2( y, x )`. The receiver is the numerator, as in TSL.
     pub fn atan2(&self, x: impl Into<NodeRef>) -> NodeRef {
-        math("atan2", vec![self.clone(), x.into()], self.ty())
+        math_node("atan2", vec![self.clone(), x.into()])
     }
     /// `x.floor()` — `MathNode.FLOOR`.
     pub fn floor(&self) -> NodeRef {
-        math("floor", vec![self.clone()], self.ty())
+        math_node("floor", vec![self.clone()])
     }
     /// `x.fract()` — `MathNode.FRACT`.
     pub fn fract(&self) -> NodeRef {
-        math("fract", vec![self.clone()], self.ty())
+        math_node("fract", vec![self.clone()])
     }
     /// `x.sqrt()` — `MathNode.SQRT`.
     pub fn sqrt(&self) -> NodeRef {
-        math("sqrt", vec![self.clone()], self.ty())
+        math_node("sqrt", vec![self.clone()])
     }
     /// `x.abs()` — `MathNode.ABS`.
     pub fn abs(&self) -> NodeRef {
-        math("abs", vec![self.clone()], self.ty())
+        math_node("abs", vec![self.clone()])
     }
-    /// `saturate()` — `clamp( x, 0, 1 )`, which three.js emits with vector
-    /// bounds when `x` is a vector.
+    /// `saturate()` — `clamp( x, 0, 1 )`.
     pub fn saturate(&self) -> NodeRef {
-        let ty = self.ty();
-        let lo = if ty.components() > 1 {
-            constant(ty, vec![0.0; ty.components()])
-        } else {
-            float(0.0)
-        };
-        let hi = if ty.components() > 1 {
-            constant(ty, vec![1.0; ty.components()])
-        } else {
-            float(1.0)
-        };
-        math("clamp", vec![self.clone(), lo, hi], ty)
+        self.clamp(0.0, 1.0)
     }
     /// `x.pow( y )` — `MathNode.POW`.
     pub fn pow(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("pow", vec![self.clone(), other.into()], self.ty())
+        math_node("pow", vec![self.clone(), other.into()])
     }
     /// `pow3( x )` — `MathNode`'s `POW3` is the multiplication chain
     /// `x * x * x`, not a `pow()` call.
@@ -2313,15 +2401,15 @@ impl NodeRef {
     }
     /// `x.max( y )` — `MathNode.MAX`.
     pub fn max(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("max", vec![self.clone(), other.into()], self.ty())
+        math_node("max", vec![self.clone(), other.into()])
     }
     /// `x.min( y )` — `MathNode.MIN`.
     pub fn min(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("min", vec![self.clone(), other.into()], self.ty())
+        math_node("min", vec![self.clone(), other.into()])
     }
     /// `x.clamp( lo, hi )` — `MathNode.CLAMP`.
     pub fn clamp(&self, lo: impl Into<NodeRef>, hi: impl Into<NodeRef>) -> NodeRef {
-        math("clamp", vec![self.clone(), lo.into(), hi.into()], self.ty())
+        math_node("clamp", vec![self.clone(), lo.into(), hi.into()])
     }
     /// `a.dot( b )` — see [`dot`].
     pub fn dot(&self, other: impl Into<NodeRef>) -> NodeRef {
@@ -5448,7 +5536,7 @@ pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> Nod
 }
 
 impl StorageArray {
-    /// `.element( index )` — `NodeBuffer_N.value[ index ]`.
+    /// `.element( index )` — `nodeUniformN.value[ index ]`.
     pub fn element(&self, index: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.buffer.clone(),
@@ -5856,7 +5944,7 @@ pub fn storage_struct(
 }
 
 impl StorageStruct {
-    /// `.get( 'member' )` — `MemberNode`: `NodeBuffer_N.member`.
+    /// `.get( 'member' )` — `MemberNode`: `nodeUniformN.member`.
     pub fn get(&self, member: &str) -> NodeRef {
         let BufferSource::Struct { layout, .. } = &self.0.source else {
             unreachable!("three-rs: a StorageStruct is always a struct buffer")
@@ -5980,7 +6068,7 @@ pub fn texture_barrier() -> NodeRef {
 ///
 /// Held by the caller like a [`StorageArray`], because its identity is the
 /// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
-/// the *same* `NodeBuffer_N` binding.
+/// the *same* `nodeUniformN` binding.
 #[derive(Clone)]
 pub struct UniformArray(Rc<BufferNode>);
 
@@ -6035,7 +6123,7 @@ pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
 }
 
 impl UniformArray {
-    /// `.element( i )` — `NodeBuffer_N.value[ i ].xyz`.
+    /// `.element( i )` — `nodeUniformN.value[ i ].xyz`.
     pub fn element(&self, index: usize) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.0.clone(),
@@ -6044,7 +6132,7 @@ impl UniformArray {
         .xyz()
     }
 
-    /// `.element( i )` on a `Vector2` array — `NodeBuffer_N.value[ i ].xy`,
+    /// `.element( i )` on a `Vector2` array — `nodeUniformN.value[ i ].xy`,
     /// the index a node (a loop's `i`).
     pub fn element_xy(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -6055,7 +6143,7 @@ impl UniformArray {
     }
 
     /// `.element( i )` on a `Vector3` array with a node index (a loop's `i`)
-    /// — `NodeBuffer_N.value[ i ].xyz`.
+    /// — `nodeUniformN.value[ i ].xyz`.
     pub fn element_xyz(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.0.clone(),
@@ -6064,7 +6152,7 @@ impl UniformArray {
         .xyz()
     }
 
-    /// `.element( i )` on a float array — `NodeBuffer_N.value[ i ].x`, the
+    /// `.element( i )` on a float array — `nodeUniformN.value[ i ].x`, the
     /// index a node (a loop's `i`, or a `u32` constant).
     pub fn element_x(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -6386,6 +6474,7 @@ pub fn loop_statement(count: usize, index: NodeRef, body: Vec<NodeRef>) -> NodeR
         condition: "<",
         update: None,
         body,
+        opened: 0,
     })
 }
 
@@ -6400,7 +6489,7 @@ pub(crate) fn if_statement(cond: NodeRef, body: Vec<NodeRef>) -> NodeRef {
 
 /// `ivec2( x, y )`.
 pub fn ivec2(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
-    join(Type::IVec2, vec![x.into(), y.into()])
+    wrappers::convert_type(Type::IVec2, vec![x.into(), y.into()])
 }
 
 /// `textureSize( textureLoad( map ), level )` — `textureDimensions`, a
@@ -6757,25 +6846,31 @@ pub fn saturation_with(
     call(&def, vec![color, adjustment, luminance_coefficients])
 }
 
-/// `hue( color, adjustment )` — ported verbatim from `ColorAdjustment.js`.
+/// `hue( color, adjustment )` — `ColorAdjustment.js`, a real `fn` since
+/// three gives it a layout. A `vec4` colour is narrowed to its `rgb` at the
+/// call.
 pub fn hue(color: NodeRef, adjustment: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            inline_fn(2, Type::Vec3, |args| {
-                let (color, adjustment) = (args[0].clone(), args[1].clone());
-                let k = vec3(0.57735, 0.57735, 0.57735);
-                let cos_angle = adjustment.cos();
-                color
-                    .rgb()
-                    .mul(cos_angle.clone())
-                    .add(
-                        k.cross(color.rgb())
-                            .mul(adjustment.sin())
-                            .add(k.mul(dot(k.clone(), color.rgb()).mul(cos_angle.one_minus()))),
-                    )
-                    .max(float(0.0))
-            })
+            shader_fn(
+                None,
+                vec![("color", Type::Vec3), ("adjustment", Type::F32)],
+                Type::Vec3,
+                |args| {
+                    let (color, adjustment) = (args[0].clone(), args[1].clone());
+                    let k = vec3(0.57735, 0.57735, 0.57735);
+                    let cos_angle = adjustment.cos();
+                    color
+                        .mul(cos_angle.clone())
+                        .add(
+                            k.cross(color.clone())
+                                .mul(adjustment.sin())
+                                .add(k.mul(dot(k.clone(), color).mul(cos_angle.one_minus()))),
+                        )
+                        .max(float(0.0))
+                },
+            )
         })
     });
     call(&def, vec![color, adjustment])
@@ -6820,7 +6915,7 @@ pub fn blend_overlay(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendOverlay"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6848,7 +6943,7 @@ pub fn blend_burn(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendBurn"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6873,7 +6968,7 @@ pub fn blend_dodge(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendDodge"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6893,7 +6988,7 @@ pub fn blend_screen(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendScreen"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6914,7 +7009,7 @@ pub fn blend_color(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendColor"),
+                None,
                 vec![("base", Type::Vec4), ("blend", Type::Vec4)],
                 Type::Vec4,
                 |args| {
@@ -6935,25 +7030,35 @@ pub fn blend_color(base: NodeRef, blend: NodeRef) -> NodeRef {
     call(&def, vec![base, blend])
 }
 
-/// `vibrance( color, adjustment )` — `ColorAdjustment.js`, a `Fn()` with no
-/// layout, so inlined: saturation that leaves already-saturated colours
-/// alone. Three's `adjustment` defaults to `float( 0 )`; pass it.
+/// `vibrance( color, adjustment )` — `ColorAdjustment.js`, a real `fn`:
+/// saturation that leaves already-saturated colours alone. Three's
+/// `adjustment` defaults to `float( 0 )`; pass it.
 pub fn vibrance(color: NodeRef, adjustment: impl Into<NodeRef>) -> NodeRef {
-    let average = color.x().add(color.y()).add(color.z()).div(float(3.0));
-    let mx = color.x().max(color.y().max(color.z()));
-    let amt = mx
-        .clone()
-        .sub(average)
-        .mul(adjustment.into())
-        .mul(float(-3.0));
-    mix(color.rgb(), mx, amt).max(float(0.0))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("color", Type::Vec3), ("adjustment", Type::F32)],
+                Type::Vec3,
+                |args| {
+                    let (color, adjustment) = (args[0].clone(), args[1].clone());
+                    let average = color.x().add(color.y()).add(color.z()).div(float(3.0));
+                    let mx = color.x().max(color.y().max(color.z()));
+                    let amt = mx.sub(average).mul(adjustment).mul(float(-3.0));
+                    mix(color, mx, amt).max(float(0.0))
+                },
+            )
+        })
+    });
+    call(&def, vec![color, adjustment.into()])
 }
 
 /// `cdl( color, slope, offset, power, saturation, luminanceCoefficients )` —
-/// `ColorAdjustment.js`, the ASC Color Decision List v1.2 grade, a `Fn()`
-/// with no layout, so inlined. Three's defaults are `slope = vec3( 1 )`,
-/// `offset = vec3( 0 )`, `power = vec3( 1 )`, `saturation = float( 1 )` and
-/// the Rec. 709 coefficients `vec3( 0.2126, 0.7152, 0.0722 )`; pass them.
+/// `ColorAdjustment.js`, the ASC Color Decision List v1.2 grade, a real
+/// `fn`. Three's defaults are `slope = vec3( 1 )`, `offset = vec3( 0 )`,
+/// `power = vec3( 1 )`, `saturation = float( 1 )` and the Rec. 709
+/// coefficients `vec3( 0.2126, 0.7152, 0.0722 )`; pass them.
 pub fn cdl(
     color: NodeRef,
     slope: NodeRef,
@@ -6962,28 +7067,59 @@ pub fn cdl(
     saturation: impl Into<NodeRef>,
     luminance_coefficients: NodeRef,
 ) -> NodeRef {
-    let luma = color.rgb().dot(luminance_coefficients);
-    let v = to_var_intent(color.rgb().mul(slope).add(offset).max(float(0.0)));
-    // Three's `pv = v.pow( power )` is one node read in three `If` scopes, and
-    // its builder re-emits it in each; a fresh `pow` per channel does the
-    // same here, where one shared node would be promoted to a var per scope.
-    let channel = |c: &'static str| {
-        if_then(
-            v.swizzle(c).greater_than(0.0),
-            vec![v.swizzle(c).assign(v.clone().pow(power.clone()).swizzle(c))],
-        )
-    };
-    let statements = vec![
-        channel("x"),
-        channel("y"),
-        channel("z"),
-        v.assign(
-            luma.clone()
-                .add(v.clone().sub(luma).mul(saturation.into()))
-                .max(float(0.0)),
-        ),
-    ];
-    block(statements, vec4_join(vec![v.rgb(), color.a()]))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("color", Type::Vec4),
+                    ("slope", Type::Vec3),
+                    ("offset", Type::Vec3),
+                    ("power", Type::Vec3),
+                    ("saturation", Type::F32),
+                    ("luminanceCoefficients", Type::Vec3),
+                ],
+                Type::Vec4,
+                |args| {
+                    let (color, slope, offset) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+                    let (power, saturation) = (args[3].clone(), args[4].clone());
+                    let luma = color.rgb().dot(args[5].clone());
+                    let v = to_assignable(color.rgb().mul(slope).add(offset).max(float(0.0)));
+                    let pv = v.clone().pow(power);
+                    let channel = |c: &'static str| {
+                        if_then(
+                            v.swizzle(c).greater_than(0.0),
+                            vec![v.swizzle(c).assign(pv.swizzle(c))],
+                        )
+                    };
+                    let statements = vec![
+                        channel("x"),
+                        channel("y"),
+                        channel("z"),
+                        v.assign(
+                            luma.clone()
+                                .add(v.clone().sub(luma).mul(saturation))
+                                .max(float(0.0)),
+                        ),
+                    ];
+                    block(statements, vec4_join(vec![v.rgb(), color.a()]))
+                },
+            )
+        })
+    });
+    call(
+        &def,
+        vec![
+            color,
+            slope,
+            offset,
+            power,
+            saturation.into(),
+            luminance_coefficients,
+        ],
+    )
 }
 
 /// `oscSine( t )` — `Oscillators.js`: `t.add( 0.75 ).mul( PI2 ).sin().mul( 0.5 ).add( 0.5 )`.
@@ -7000,22 +7136,17 @@ pub fn srgb_transfer_oetf(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("sRGBTransferOETF"),
-                vec![("color", Type::Vec3)],
-                Type::Vec3,
-                |args| {
-                    let color = args[0].clone();
-                    mix(
-                        color
-                            .pow(float(0.41666))
-                            .mul(float(1.055))
-                            .sub(float(0.055)),
-                        color.mul(float(12.92)),
-                        color.less_than_equal(float(0.0031308)).to(Type::Vec3),
-                    )
-                },
-            )
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                mix(
+                    color
+                        .pow(float(0.41666))
+                        .mul(float(1.055))
+                        .sub(float(0.055)),
+                    color.mul(float(12.92)),
+                    color.less_than_equal(float(0.0031308)).to(Type::Vec3),
+                )
+            })
         })
     });
     call(&def, vec![color])
@@ -7028,7 +7159,7 @@ pub fn linear_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("linearToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7050,7 +7181,7 @@ pub fn cineon_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("cineonToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7080,22 +7211,17 @@ pub fn srgb_transfer_eotf(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("sRGBTransferEOTF"),
-                vec![("color", Type::Vec3)],
-                Type::Vec3,
-                |args| {
-                    let color = args[0].clone();
-                    mix(
-                        color
-                            .mul(float(0.9478672986))
-                            .add(float(0.0521327014))
-                            .pow(float(2.4)),
-                        color.mul(float(0.0773993808)),
-                        color.less_than_equal(float(0.04045)).to(Type::Vec3),
-                    )
-                },
-            )
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                mix(
+                    color
+                        .mul(float(0.9478672986))
+                        .add(float(0.0521327014))
+                        .pow(float(2.4)),
+                    color.mul(float(0.0773993808)),
+                    color.less_than_equal(float(0.04045)).to(Type::Vec3),
+                )
+            })
         })
     });
     call(&def, vec![color])
@@ -7119,7 +7245,7 @@ pub fn reinhard_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("reinhardToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7188,6 +7314,7 @@ pub fn loop_n(
         name,
         ty: Type::I32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: None,
@@ -7196,6 +7323,7 @@ pub fn loop_n(
         condition: "<",
         update: None,
         body,
+        opened,
     })
 }
 
@@ -7216,6 +7344,7 @@ pub fn loop_range(
         name,
         ty: Type::I32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7224,6 +7353,7 @@ pub fn loop_range(
         update: None,
         index,
         body,
+        opened,
     })
 }
 
@@ -7243,6 +7373,7 @@ pub fn loop_options(
     body: impl FnOnce(&NodeRef) -> Vec<NodeRef>,
 ) -> NodeRef {
     let index = NodeRef::new(Node::Param { name, ty });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7251,6 +7382,7 @@ pub fn loop_options(
         condition,
         update: None,
         body,
+        opened,
     })
 }
 
@@ -7268,6 +7400,7 @@ pub fn loop_float(
         name,
         ty: Type::F32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7276,6 +7409,7 @@ pub fn loop_float(
         condition: "<",
         update: Some(update),
         body,
+        opened,
     })
 }
 
@@ -7348,14 +7482,7 @@ pub fn wgsl_select(f: NodeRef, t: NodeRef, cond: NodeRef) -> NodeRef {
 
 /// `step( edge, x )`.
 pub fn step(edge: impl Into<NodeRef>, x: impl Into<NodeRef>) -> NodeRef {
-    let (edge, x) = (edge.into(), x.into());
-    // `MathNode.getNodeType()`: the wider of the two operands.
-    let ty = if edge.ty().components() > x.ty().components() {
-        edge.ty()
-    } else {
-        x.ty()
-    };
-    math("step", vec![edge, x], ty)
+    math_node("step", vec![edge.into(), x.into()])
 }
 
 /// `uint( x )`.
@@ -7408,16 +7535,11 @@ pub fn interleaved_gradient_noise(position: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("interleavedGradientNoise"),
-                vec![("position", Type::Vec2)],
-                Type::F32,
-                |args| {
-                    float(52.9829189)
-                        .mul(dot(args[0].clone(), vec2(0.06711056, 0.00583715)).fract())
-                        .fract()
-                },
-            )
+            shader_fn(None, vec![("position", Type::Vec2)], Type::F32, |args| {
+                float(52.9829189)
+                    .mul(dot(args[0].clone(), vec2(0.06711056, 0.00583715)).fract())
+                    .fract()
+            })
         })
     });
     call(&def, vec![position])
@@ -7430,7 +7552,7 @@ pub fn vogel_disk_sample(sample_index: NodeRef, samples_count: NodeRef, phi: Nod
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("vogelDiskSample"),
+                None,
                 vec![
                     ("sampleIndex", Type::I32),
                     ("samplesCount", Type::I32),
@@ -7458,6 +7580,27 @@ pub fn vogel_disk_sample(sample_index: NodeRef, samples_count: NodeRef, phi: Nod
     call(&def, vec![sample_index, samples_count, phi])
 }
 
+/// `RRTAndODTFit( color )` — `ToneMappingFunctions.js`, the fit
+/// [`aces_filmic_tone_mapping`] calls; a real `fn`.
+fn rrt_and_odt_fit(color: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                let a = color
+                    .mul(color.add(float(0.0245786)))
+                    .sub(float(0.000090537));
+                let b = color
+                    .mul(color.mul(float(0.983729)).add(float(0.432951)))
+                    .add(float(0.238081));
+                a.div(b)
+            })
+        })
+    });
+    call(&def, vec![color])
+}
+
 /// `acesFilmicToneMapping( color, exposure )` —
 /// `ToneMappingFunctions.js`, emitted as a real `fn`.
 pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
@@ -7465,7 +7608,7 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("acesFilmicToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7488,16 +7631,7 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                         ],
                     );
                     let c = input.mul(color.mul(exposure).div(float(0.6)));
-                    // `RRTAndODTFit( v )`.
-                    let a = c
-                        .clone()
-                        .mul(c.clone().add(float(0.0245786)))
-                        .sub(float(0.000090537));
-                    let b = c
-                        .clone()
-                        .mul(c.mul(float(0.983729)).add(float(0.432951)))
-                        .add(float(0.238081));
-                    output.mul(a.div(b)).saturate()
+                    output.mul(rrt_and_odt_fit(c)).saturate()
                 },
             )
         })
@@ -7505,9 +7639,38 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     call(&def, vec![color, exposure])
 }
 
+/// `agxDefaultContrastApprox( x )` — `ToneMappingFunctions.js`, the
+/// polynomial [`agx_tone_mapping`] calls; a real `fn` with three `toVar()`s.
+fn agx_default_contrast_approx(x: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("x", Type::Vec3)], Type::Vec3, |args| {
+                let x = to_var(None, args[0].clone());
+                let x2 = to_var(None, x.mul(x.clone()));
+                let x4 = to_var(None, x2.mul(x2.clone()));
+                let contrast = float(15.5)
+                    .mul(x4.mul(x2.clone()))
+                    .sub(float(40.14).mul(x4.mul(x.clone())))
+                    .add(
+                        float(31.96)
+                            .mul(x4.clone())
+                            .sub(float(6.868).mul(x2.mul(x.clone())))
+                            .add(
+                                float(0.4298)
+                                    .mul(x2.clone())
+                                    .add(float(0.1191).mul(x.clone()).sub(float(0.00232))),
+                            ),
+                    );
+                block(vec![x, x2, x4], contrast)
+            })
+        })
+    });
+    call(&def, vec![x])
+}
+
 /// `agxToneMapping( color, exposure )` — `ToneMappingFunctions.js`' AgX,
-/// emitted as a real `fn`. `agxDefaultContrastApprox` has no layout upstream,
-/// so it inlines here too, with its three `toVar()`s.
+/// emitted as a real `fn`.
 ///
 /// The matrices are `mat3( vec3, vec3, vec3 )` — columns — and are written
 /// out column by column, as the WGSL prints them. The first and last are
@@ -7517,7 +7680,7 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("agxToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7570,23 +7733,6 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                     let max_ev = float(4.026069);
 
                     let colortone = to_var(None, color);
-                    // `agxDefaultContrastApprox( colortone )`, inlined.
-                    let x = to_var(None, colortone.clone());
-                    let x2 = to_var(None, x.clone().mul(x.clone()));
-                    let x4 = to_var(None, x2.clone().mul(x2.clone()));
-                    let contrast = float(15.5)
-                        .mul(x4.clone().mul(x2.clone()))
-                        .sub(float(40.14).mul(x4.clone().mul(x.clone())))
-                        .add(
-                            float(31.96)
-                                .mul(x4)
-                                .sub(float(6.868).mul(x2.clone().mul(x.clone())))
-                                .add(
-                                    float(0.4298)
-                                        .mul(x2)
-                                        .add(float(0.1191).mul(x).sub(float(0.00232))),
-                                ),
-                        );
                     block(
                         vec![
                             colortone.assign(colortone.mul(exposure)),
@@ -7596,7 +7742,7 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                             colortone.assign(log2(colortone.clone())),
                             colortone.assign(colortone.sub(min_ev()).div(max_ev.sub(min_ev()))),
                             colortone.assign(colortone.clamp(0.0, 1.0)),
-                            colortone.assign(contrast),
+                            colortone.assign(agx_default_contrast_approx(colortone.clone())),
                             colortone.assign(outset.mul(colortone.clone())),
                             colortone.assign(
                                 max(vec3(0.0, 0.0, 0.0), colortone.clone())
@@ -7624,7 +7770,7 @@ pub fn neutral_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("neutralToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7704,9 +7850,90 @@ mod tests {
         assert!(matches!(s.x().node(), Node::Const { .. }));
         assert_eq!(s.y().ty(), Type::F32);
         assert!(matches!(s.y().node(), Node::Const { .. }));
-        // `.xyz` is the float widened to a vec3 — a cast, never `s.xyz`.
-        let v = s.xyz();
-        assert_eq!(v.ty(), Type::Vec3);
-        assert!(matches!(v.node(), Node::Cast { ty: Type::Vec3, .. }));
+        // `.xyz` is a vec3, splatted when it is generated.
+        assert_eq!(s.xyz().ty(), Type::Vec3);
+        assert_eq!(s.xyz().x().ty(), Type::F32);
+    }
+
+    #[test]
+    fn operators_promote_the_component_type() {
+        let p = |name, ty| property(name, ty);
+        let (f, i, u, b) = (
+            p("f", Type::F32),
+            p("i", Type::I32),
+            p("u", Type::U32),
+            p("b", Type::Bool),
+        );
+        assert_eq!(i.mul(&f).ty(), Type::F32);
+        assert_eq!(u.add(&i).ty(), Type::I32);
+        assert_eq!(b.add(&u).ty(), Type::U32);
+        assert_eq!(p("iv", Type::IVec3).mul(&f).ty(), Type::Vec3);
+        assert_eq!(f.mul(p("uv", Type::UVec2)).ty(), Type::Vec2);
+        // An explicit `float()` promotes; a bare number does not.
+        assert_eq!(i.mul(float(2.0)).ty(), Type::F32);
+        assert_eq!(i.mul(2.5).ty(), Type::I32);
+        assert_eq!(f.mul(2).ty(), Type::F32);
+        // Unless it does not fit.
+        assert_eq!(u.add(-1.0).ty(), Type::I32);
+        assert_eq!(u.add(-3e9).ty(), Type::F32);
+        assert_eq!(i.add(3e9).ty(), Type::F32);
+        assert_eq!(u.add(3e9).ty(), Type::U32);
+        // Bare numbers alone, or with a bool, are floats.
+        assert_eq!(b.add(1).ty(), Type::F32);
+        assert_eq!(NodeRef::from(1).add(2).ty(), Type::F32);
+        // Integer operators follow the left operand.
+        assert_eq!(f.bit_and(&u).ty(), Type::I32);
+        assert_eq!(u.shift_left(&i).ty(), Type::U32);
+        // A matrix with any scalar stays the matrix.
+        assert_eq!(p("m", Type::Mat3).mul(&i).ty(), Type::Mat3);
+        assert_eq!(i.mul(p("m", Type::Mat3)).ty(), Type::Mat3);
+        assert_eq!(p("m", Type::Mat4).mul(p("v", Type::Vec3)).ty(), Type::Vec4);
+    }
+
+    #[test]
+    fn math_methods_promote_their_operands() {
+        let (f, i, u) = (
+            property("f", Type::F32),
+            property("i", Type::I32),
+            property("u", Type::U32),
+        );
+        let iv = property("iv", Type::IVec3);
+        assert_eq!(i.max(&f).ty(), Type::F32);
+        assert_eq!(u.min(&i).ty(), Type::I32);
+        assert_eq!(i.clamp(0, 10).ty(), Type::I32);
+        assert_eq!(i.max(&iv).ty(), Type::IVec3);
+        assert_eq!(iv.abs().ty(), Type::IVec3);
+        // Methods only defined for floats convert whatever they are given.
+        assert_eq!(i.sin().ty(), Type::F32);
+        assert_eq!(iv.floor().ty(), Type::Vec3);
+        assert_eq!(u.pow(2).ty(), Type::F32);
+        assert_eq!(mix(0.0, 1.0, vec3(0.0, 0.5, 1.0)).ty(), Type::Vec3);
+    }
+
+    #[test]
+    fn nested_override_nodes_merge() {
+        let (outer, inner) = (float(1.0), float(2.0));
+        let first = OverrideNodes {
+            position_view: Some(outer.clone()),
+            normal_view: Some(outer.clone()),
+            ..Default::default()
+        };
+        let second = OverrideNodes {
+            normal_view: Some(inner.clone()),
+            ..Default::default()
+        };
+        let key =
+            |pick: fn(&OverrideNodes) -> &Option<NodeRef>| override_node(pick).map(|n| n.key());
+        with_override_nodes(Some(&first), || {
+            with_override_nodes(Some(&second), || {
+                assert_eq!(key(|o| &o.position_view), Some(outer.key()));
+                assert_eq!(key(|o| &o.normal_view), Some(inner.key()));
+            });
+            with_override_nodes(None, || {
+                assert_eq!(key(|o| &o.normal_view), Some(outer.key()));
+            });
+            assert_eq!(key(|o| &o.normal_view), Some(outer.key()));
+        });
+        assert_eq!(key(|o| &o.normal_view), None);
     }
 }

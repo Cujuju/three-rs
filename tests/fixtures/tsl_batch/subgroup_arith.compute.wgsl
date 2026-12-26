@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 enable subgroups;
@@ -14,11 +14,11 @@ var<private> instanceIndex : u32;
 
 // uniforms
 
-struct NodeBuffer_2506Struct {
+struct nodeUniform0Struct {
 	value : array< f32 >
 };
 @binding( 0 ) @group( 0 )
-var<storage, read_write> NodeBuffer_2506 : NodeBuffer_2506Struct;
+var<storage, read_write> nodeUniform0 : nodeUniform0Struct;
 
 // vars
 
@@ -49,7 +49,7 @@ fn main( @builtin( global_invocation_id ) globalId : vec3<u32>,
 
 	// flow -> subgroup_arith
 	workgroupBarrier();
-	NodeBuffer_2506.value[ instanceIndex ] = ( ( ( ( ( ( ( subgroupAdd( f32( instanceIndex ) ) + subgroupInclusiveAdd( f32( instanceIndex ) ) ) + subgroupExclusiveAdd( f32( instanceIndex ) ) ) + subgroupMul( f32( instanceIndex ) ) ) + subgroupInclusiveMul( f32( instanceIndex ) ) ) + subgroupExclusiveMul( f32( instanceIndex ) ) ) + subgroupMin( f32( instanceIndex ) ) ) + subgroupMax( f32( instanceIndex ) ) );
+	nodeUniform0.value[ instanceIndex ] = ( ( ( ( ( ( ( subgroupAdd( f32( instanceIndex ) ) + subgroupInclusiveAdd( f32( instanceIndex ) ) ) + subgroupExclusiveAdd( f32( instanceIndex ) ) ) + subgroupMul( f32( instanceIndex ) ) ) + subgroupInclusiveMul( f32( instanceIndex ) ) ) + subgroupExclusiveMul( f32( instanceIndex ) ) ) + subgroupMin( f32( instanceIndex ) ) ) + subgroupMax( f32( instanceIndex ) ) );
 
 	
 

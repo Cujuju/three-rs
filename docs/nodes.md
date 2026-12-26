@@ -78,12 +78,14 @@ uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
 finished list. `Fn()` is `Node::Call { body: Rc<dyn Fn(&[NodeRef]) -> NodeRef>,
 layout: Option<FnLayout> }`. With `layout: None` the body is *inlined* into the
-current stack, which is what Three does and what the dumps show: `saturation()`
-appears three times expanded inside one expression in `webgpu_rtt`'s FX
-fragment, not as a `fn` call. With a layout it emits a real
-`fn tsl_name(...) -> T` into the `// codes` section — that is how
-`sRGBTransferOETF` and the premultiply helpers appear in the output pass, and
-it is the hook rung 7's custom `Fn()` lands on.
+current stack, which is what Three does for a `Fn()` without one. With a
+layout it emits a real `fn fnN ( … ) -> T` into the `// codes` section — that
+is how `sRGBTransferOETF` and the premultiply helpers appear in the output
+pass, and it is the hook rung 7's custom `Fn()` lands on. The short layout r188
+writes throughout, `Fn( …, { color: 'vec3', return: 'float' } )`, has no name
+and `FnNode` makes it `fnN`; `FnDef::name` is `None` for those. Three
+numbers `fnN` as its modules load, the port as the builder meets them, so tests
+match functions by text (`tests/wgsl/functions.rs`), never by number.
 
 Why an enum rather than `dyn Node`: the node set is closed (this is a port of a
 fixed library, not a plugin surface), and an exhaustive `match` in
@@ -395,16 +397,21 @@ differences, each verified to be pixel-neutral.
   built; the widening half is the part that is load-bearing.
 * **Generated names.** `nodeVarN` / `nodeUniformN` / `nodeVaryingN` counters are
   allocated by this port's own traversal order, so the numbers differ from the
-  dumps even where the structure matches. Two more counters join them at
-  `webgpu_postprocessing_bloom_selective`: a `NodeBuffer_N` block is numbered
-  from the port's own buffer table rather than from three's node id
-  (`NodeBuffer_0` against the dump's `NodeBuffer_1297`), and a uniform *buffer*
-  does not consume a `nodeUniformN` index here where three.js gives it one —
-  so `Bloom_comp`'s object struct runs `0, 2, 4, 6, 8, 10, 11` where three's
-  runs `0, 3, 5, 7, 9, 11, 12`. Numbering the buffer would shift every green
-  dump for nothing. Semantic names (`DiffuseColor`,
+  dumps even where the structure matches. A storage buffer or a uniform array
+  takes its `nodeUniformN` from the same counter as every other uniform, as
+  three's does since r188 (8f82d1ef76). Semantic names (`DiffuseColor`,
   `positionLocal`, `modelViewMatrix`, `v_normalViewGeometry`,
   `cameraProjectionMatrix`) do match.
+* **A copy of a varying.** `positionView` is `varying( … ).toVar()` in three,
+  so a stage can open with `var nodeVarN : vec3<f32> = v_positionView;` and
+  read the copy. The port's accessor is the varying.
+* **The default uv of a sampled cube texture.** `cubeTexture( t ).sample( uv )`
+  keeps the unsampled node as its `referenceNode`, a child, so its default uv,
+  `reflectVector`, counts as read. Nothing generates it, unless a loop is around
+  the sample: `reflectVector` was created outside of the loop, so three assigns
+  it, `normalView` and `positionViewDirection` ahead of the loop and never uses
+  them (`Background_Blur_Gaussian`, `PMREM_Integration`). The port's sample has
+  no such child and does not write the lines.
 * **`DiffuseColor.w = 1.0`.** Emitted under `builder.isOpaque()`, as
   `setupDiffuseColor()` does (see §9.1). Three emits it for three of the four
   examples but not for `webgpu_depth_texture`'s scene material, despite
@@ -661,11 +668,6 @@ differences, each verified to be pixel-neutral.
   from the same descriptors.
   `tests/nodes_clipping_wgsl.rs` compares with the group-0 binding numbers
   canonicalised.
-* **`IBLSheenBRDF` is inlined at every call (§25).** Three gives it no
-  `setLayout`, so it is not a `fn`; each of its readers — `direct()`,
-  `indirectDiffuse()` and `indirectSpecular()` — rebuilds the whole fit. The port does the same, because the calls are
-  separate `NodeRef`s and the builder promotes by `Rc` identity. Identical
-  arithmetic, identical text apart from the temp numbers.
 * **`uv().flipY()` as a texture coordinate is not re-declared (§29).** In
   `webgpu_textures_2d-array_compressed` three writes the flip as `nodeVar0 =
   nodeVarying4; let nodeVar0 = vec2<f32>( nodeVar0.x, 1.0 - nodeVar0.y );` —
@@ -695,8 +697,7 @@ differences, each verified to be pixel-neutral.
 * **Usage-promoted temps (§31).** Three at 5f610f5 turns a temp that is read
   more than once into `let nodeConstN` without a `toConst()` in the source:
   `webgpu_compute_texture`'s `posX`, `posY`, `x`, `y` and `v`,
-  `RaymarchingBox`'s hit-box temps and `webgpu_volume_perlin`'s
-  `surfacePos + 0.5`. The port's builder still promotes such a temp to a
+  and `webgpu_volume_perlin`'s `surfacePos + 0.5`. The port's builder still promotes such a temp to a
   `nodeVarN`, so both examples and `raymarching_box()` ask for `to_const`
   where the dump has a `let`, with a comment at each. The material tail's
   output value, `let nodeConstN = max( vec4<f32>( DiffuseColor.xyz,
@@ -895,8 +896,9 @@ The vertex stage is where the port and three genuinely disagree:
 `mx_frame`, which reads `frameId`, a node the port does not have. Three's
 unreachable internal overloads (`mx_hash_int_0/3/4`,
 `mx_cell_noise_float_0/3`, `mx_cell_noise_vec3_0/3`) are also not ported:
-no export resolves to them. `tests/nodes_mx_library.rs` compares every
-`mx_*` fn line for line with r186's dump of
+no export resolves to them. Every one of the library's `Fn`s has a layout at
+r188, so each is a function, nameless in the WGSL. `tests/nodes_mx_library.rs`
+compares every one with r188's dump of
 `tests/fixtures/materialx_library/page.html`. It makes two concessions:
 
 * **`mx_hsvtorgb` is compared by skeleton only.** Three's body reads `f`,
@@ -1215,7 +1217,7 @@ The graded frame is 400x250 and black except for a 2x2 block of lit pixels, so
 Three's comparator passes it whether the simulation runs or the compute passes
 never dispatch at all. The rung's gates are `tests/nodes_compute_wgsl.rs`,
 which diffs both generated kernels against `docs/rung12/*.compute.wgsl`
-(three.js r186's own output) whole-file, and
+(three.js r188's own output) whole-file, and
 `tests/renderer_compute_points.rs`, which reads the storage buffers back and
 checks 300 000 particles against the same arithmetic on the CPU. See
 `docs/rung12-progress.md`.
@@ -2451,15 +2453,14 @@ is inlined is three's, and it is decided by `setLayout`:
 
 | three | here | shape |
 | --- | --- | --- |
-| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn D_Charlie( roughness : f32, dotNH : f32 ) -> f32` |
-| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn V_Neubelt( dotNV : f32, dotNL : f32 ) -> f32` |
+| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn fnN ( roughness : f32, dotNH : f32 ) -> f32` |
+| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn fnN ( dotNV : f32, dotNL : f32 ) -> f32` |
 | `BRDF_Sheen` (plain `Fn`) | `brdf_sheen()` | inlined — `sheen * D * V` |
-| `IBLSheenBRDF` (plain `Fn`) | `ibl_sheen_brdf()` | inlined, once per call |
+| `IBLSheenBRDF` (`setLayout` since r188) | `ibl_sheen_brdf()` | a real `fn`, called by each reader |
 
 `IBLSheenBRDF` is the analytic fit of the Charlie BRDF integrated over the
-hemisphere, and `indirectDiffuse()` and `indirectSpecular()` each rebuild it in
-full. The port produces the same copies for a different reason (separate
-`NodeRef`s, and the builder caches by `Rc` identity); §8 records it.
+hemisphere; `direct()`, `indirectDiffuse()` and `indirectSpecular()` each call
+it.
 
 `brdf_sheen` — the *direct* lobe — is unreachable on this page, because there
 are no lights. It is ported anyway, and the fact that no dump pins it is stated
@@ -2546,8 +2547,7 @@ constant, `SpecularColor = vec3<f32>( 0.04, 0.04, 0.04 )`, with `SpecularF90 =
 
 ### 25.7 Divergences
 
-Nothing new beyond the bullet §8 gained for this rung (`IBLSheenBRDF` inlined
-at every call).
+Nothing new.
 Everything else between the port's fabric fragment and three's
 `m10_fragment_fragment_fabric_Mystere_Mango_Velvet.wgsl` is in classes §8
 already lists: generated `nodeVarN` numbering, the hoisted accumulator zeros,
@@ -3407,7 +3407,7 @@ struct DrawBuffer {
 
 
 // uniforms
-@binding( 0 ) @group( 0 ) var<storage, read_write> NodeBuffer_0 : DrawBuffer;
+@binding( 0 ) @group( 0 ) var<storage, read_write> nodeUniform0 : DrawBuffer;
 ```
 
 These are three's spellings, reproduced exactly: the `// structs` section
@@ -3851,7 +3851,7 @@ frustum holds it, and it is then drawn for every sub-camera.
   Group numbers count the groups in use, so pages without an array camera
   keep `Render = 0, Object = 1` byte for byte. The two matrix arrays sit in
   the render group under three's fixed names `cameraViewMatrices` and
-  `cameraProjectionMatrices`, not `NodeBuffer_N`.
+  `cameraProjectionMatrices`, not `nodeUniformN`.
 * **The cache key.** `SetupContext::array_cameras` is the sub-camera count,
   so a material drawn through both kinds of camera builds two programs. The
   shadow passes set it to 0.
@@ -4575,7 +4575,7 @@ off, derivative_uniformity )`.
 
 **`uniformArray( [ floats ] )`.** `tsl::uniform_array_f32` pads each float
 to a `vec4`, and `UniformArray::element_x( index )` reads it back as
-`NodeBuffer_N.value[ i ].x`. The index is a node, either `uint( 0 )` or the
+`nodeUniformN.value[ i ].x`. The index is a node, either `uint( 0 )` or the
 loop's `i`, as in three.
 
 **`Loop( { start: 1, end: float( 6 ) } )`.** Three writes the header as
@@ -4838,11 +4838,11 @@ xy ), z ) )`, and `hash2D` is `fract( 1e4 * sin( 17 x + 0.1 y ) * ( 0.1 + abs(
 sin( 13 y + x ) ) ) )`. The two hashes are mixed by `fract( log2( pixScale ) )`
 and then passed through the uniform-distribution CDF. The CDF's three cases
 are a nested `select`, and the result is clamped to `[ 1e-6, 1 ]`. The outer
-function has a `setLayout`, so it becomes a real WGSL `fn`; the two hashes are
-plain `Fn()`s, inlined at each call.
+function has a `setLayout`, and since r188 so do the two hashes, so all three
+are WGSL `fn`s.
 
-`src/nodes/alpha_hash.rs` builds the same graph: `shader_fn` with the layout,
-and `inline_fn` for the hashes. `Material.alpha_hash` is the flag, and
+`src/nodes/alpha_hash.rs` builds the same graph, each a `shader_fn` with the
+layout. `Material.alpha_hash` is the flag, and
 `node_material.rs` emits the discard at three's point in `setup_diffuse_color`.
 The two pages' materials pay nothing when the flag is off.
 
@@ -5584,7 +5584,7 @@ otherwise. This includes an explicit `Some(0)` for a single-sampled pass.
 * The full ladder keeps every pixel count. The converted examples render
   their passes from the output quad's draw.
 
-## 59. `SkyNode`, `toVarIntent()` and `CubeCamera` (`webgpu_sky`)
+## 59. `SkyNode`, `toAssignable()` and `CubeCamera` (`webgpu_sky`)
 
 `webgpu_sky` scales a `SkyMesh` to 450 000 and reflects it in a sphere
 through a `CubeCamera` that re-renders the scene into a 256² half-float
@@ -5600,18 +5600,18 @@ since upstream copies the uniforms onto the mesh.
 `tests/nodes_sky_wgsl.rs` gates both stages, and the baked noise's fragment,
 against three's dump.
 
-### 59.1 `Node::VarIntent`
+### 59.1 `Node::Assignable`
 
-`pow()`, `mix()` and the other `nodeProxyIntent` functions wrap their result
-in `toVarIntent()`. Three's intent var is transparent until an assignment
-targets it. Then `VarNode.generate()` takes its `nodeVar.local` branch: a
-function-scope `var nodeVarN : T = …;` written where the var is first built,
-with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
+`pow()`, `mix()` and the other `nodeProxyAssignable` functions return
+`node.toAssignable()` (r188; it was a wrapping `toVarIntent()` before). An
+assignable node is an expression until an assignment targets it. Then it is
+declared as a function-scope `var nodeVarN : T = …;` written where it is first
+built, with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
 the page then `mulAssign`ed, so three's fragment had `var nodeVar0 : vec3<f32>
 = pow( … );`. At r188 `Lin` is an explicit `.toVar()`.
 
-The port decides at construction, not at build. `tsl::to_var_intent()`
-builds `Node::VarIntent`, which is always the assigned form. A caller uses
+The port decides at construction, not at build. `tsl::to_assignable()`
+builds `Node::Assignable`, which is always the assigned form. A caller uses
 it only where the JS assigns to the result of one of those functions.
 Everywhere else the plain node is already three's output. The var counts on
 the same `nodeVarN` counter as a hoisted var, as three's `_var` counter
@@ -8679,7 +8679,7 @@ The other module-level `Fn`s inline in three, and each is an
 `#[inline(never)]` helper here. In the diffuse resolve, the neighbourhood is
 only read, so three emits it where it is first read; in the specular one,
 `stdDevRayLength` is assigned, so it is a variable declared up front. The
-port does the same (`to_var_intent` in specular mode only).
+port does the same (`to_assignable` in specular mode only).
 
 Three's `originalHistoryColor = vec3( historyColor.rgb )` is the same node as
 `historyColor.rgb`. The clip-distance confidence therefore reads the colour
@@ -8966,7 +8966,7 @@ Three fixes the chain needed:
   time a binding reads it; `RecurrentDenoiseState` now calls
   `init_render_target` on a restart, before scheduling the input. The
   clear stays where three has it.
-- **A struct-typed `VarIntent` declares its struct.** The reprojection's
+- **A struct-typed `Assignable` declares its struct.** The reprojection's
   specular neighbourhood is a struct, and was declared `var nodeVarN :
   void`.
 - **`saturation()` shares one `.rgb`.** Three's swizzle getter caches its
@@ -9699,3 +9699,101 @@ It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
 under a light is untested. So are dispersion and the multi-object
 `transparentDoublePass` order (§96.3).
+
+## 97. Component types in operators and math methods
+
+r188 (#33695) settles the component type of an operator or a math method from
+all of its operands. `promoted_component_type` in `src/nodes/node.rs` is
+`NodeBuilder.getPromotedComponentType()`, and `binary()` and
+`math_input_type()` in `src/nodes/tsl.rs` are the `getNodeType()` /
+`getInputType()` rules of `OperatorNode` and `MathNode`.
+
+- The order is `bool`, `u32`, `i32`, `f32`: `u + i` is an `i32`, `i * f` an
+  `f32`, and `ivec3 * float` a `vec3`.
+- A bare number is *weak* (`Node::Const { weak: true, .. }`): it takes the
+  type of the operands beside it. `u.mul( 2.7 )` is `( u * 2u )`, while
+  `u.mul( float( 2.7 ) )` is `( f32( u ) * 2.7 )`. One that the type cannot hold
+  widens it, so `u.sub( -1.0 )` is an `i32` and `i.add( 3e9 )` an `f32`. Bare
+  numbers on their own are floats. `i32` and `u32` Rust literals are weak too.
+- `%`, shifts and bitwise operators on integers stay integers. `%` on floats
+  is `tsl_mod_*`. A shift's right operand is always `u32`.
+- `sin`, `sqrt`, `pow`, `mix`, `step`, `dot` and the others WGSL defines only
+  for floats (`FLOAT_METHODS`) take floats whatever they are given. `abs`,
+  `min`, `max`, `clamp` and `sign` promote like an operator.
+- `int( 2.7 )` is `2` and `uint( -1 )` is `0u`: integer constants truncate, and
+  unsigned ones clamp at zero.
+- A scalar's `.xyz` widens it once, `vec3<f32>( f )`, and chains from there:
+  `f.xyz.x` is `vec3<f32>( f ).x`.
+
+`mixed_component_types_match_three` in `tests/nodes_tsl_batch.rs` checks 65
+mixes against r188's own kernel for them.
+
+`renderer.contextNode` and `material.contextNode` overrides now merge
+(`NodeBuilder.mergeContext()`, #35108), the inner one winning for a node both
+replace.
+
+One difference remains: a bitwise operator whose *left* operand is a bare Rust
+integer keeps the literal's Rust type, where JS has only one kind of number.
+
+## 98. What is not generated, and where a variable is
+
+r188 decides both from the node graph (#35640, #35784, #35933, #35934, #35067).
+The code is in `src/nodes/builder/dead_code.rs` and
+`src/nodes/builder/scope.rs`; `tests/nodes_tsl_reference.rs` compares it with the
+reference three's own unit tests use.
+
+### 98.1 Dead code
+
+A statement is left out when nothing reads what it makes: a `Var` nobody reads,
+an assignment to one, an `If` with two dead arms, a `Loop` with a dead body. An
+`If` whose first arm alone is dead is negated. A statement stays, whatever reads
+it, when it calls a function that is not pure or is itself a side effect: a
+storage or property write, `Discard`, `Break`, `Return`, a barrier.
+
+A stack is analysed from its result back to its first statement, repeatedly until
+nothing new is read, because a reader has to be known before what it reads.
+Inside a loop a later iteration can read what an earlier one wrote, so a block
+nested in a loop's body counts every statement.
+
+A test that wants a variable in the shader has to read it.
+
+### 98.2 Calls as statements
+
+`Fn()` calls, `wgslFn()` calls and calls of a function that returns `void` can be
+statements. A call whose value is not used is written `fn0( … );`, and is dead if
+the function is pure. A `wgslFn` is never pure.
+
+### 98.3 Variables of another function
+
+An `Fn()` with a layout may read and assign a `to_var` its caller, or nobody,
+declares. The variable is then `var<private>` in module scope, the function only
+names it, and the caller assigns the initial value: at the variable's own
+statement if it is one, and otherwise ahead of the outermost block the call is
+in. `to_private_var` puts a variable there from the start. An unnamed one is
+`privateVarN`, from the counter `nodeVarN` uses. In a kernel with a barrier these
+stay in module scope while the kernel's other vars are local to `main`.
+
+Three takes a variable's place from the stack that is current when `toVar()`
+runs. The port has no current stack. `Origin` stamps each variable with the
+function whose body is being built and with a time.
+
+### 98.4 Variables of an outer block
+
+A variable created before a loop and first used in it is assigned before the
+loop. `loop_n` and its siblings stamp the time before they call their closure.
+`loop_statement` takes a body that is already built, so nothing can be told to
+be older than the loop, and its variables stay where they are first used: list
+such a variable as a statement ahead of the loop.
+
+A value three only holds in a `let` because it is read more than once is not a
+variable and is not moved. Where the port asks for that `let` it uses `to_temp`,
+not `to_const`.
+
+A variable first used in an arm of a conditional is assigned in that arm. A later
+arm of the same condition reuses it if the condition is held in a variable nothing
+assigns, since the two arms then run together.
+
+### 98.5 Not ported
+
+`While()` has no counterpart in the port, so three's `dead code keeps loop
+condition` case is not in the tests.

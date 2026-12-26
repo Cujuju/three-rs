@@ -8,15 +8,19 @@
 //! caller's: `callback` gets the ray position and the stride and returns the
 //! statements of the loop body.
 
+use std::rc::Rc;
+
+use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::{
-    camera_position, discard, float, if_then, loop_float, max, min_of, model_world_matrix_inverse,
-    position_geometry, to_const, to_var, to_varying, vec2_join, vec3s, vec4_join,
+    call, camera_position, discard, float, if_then, loop_float, max, min_of,
+    model_world_matrix_inverse, position_geometry, shader_fn, to_const, to_var, to_varying,
+    vec2_join, vec3s, vec4_join,
 };
-use crate::nodes::NodeRef;
+use crate::nodes::{NodeRef, Type};
 
 /// `hitBox( { orig, dir } )` — the slab test against `[ -0.5, 0.5 ]³`,
-/// returning `vec2( tNear, tFar )`. An inlined `Fn()`, so its temps land in
-/// the caller's flow.
+/// returning `vec2( tNear, tFar )`. A `Fn()` with a layout, so it is a WGSL
+/// function.
 ///
 /// The `to_const`s are not in the JS. Three at 5f610f5 turns an expression
 /// that is read more than once into a `let nodeConstN` on its own; this
@@ -24,21 +28,35 @@ use crate::nodes::NodeRef;
 /// (`docs/nodes.md` §8, "Usage-promoted temps"), so the addon asks for the
 /// `let` where three's dump has one and the two flows match line for line.
 fn hit_box(orig: &NodeRef, dir: &NodeRef) -> NodeRef {
-    let box_min = vec3s(-0.5);
-    let box_max = vec3s(0.5);
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("orig", Type::Vec3), ("dir", Type::Vec3)],
+                Type::Vec2,
+                |args| {
+                    let (orig, dir) = (args[0].clone(), args[1].clone());
+                    let box_min = vec3s(-0.5);
+                    let box_max = vec3s(0.5);
 
-    let inv_dir = to_const(None, dir.reciprocal());
+                    let inv_dir = to_const(None, dir.reciprocal());
 
-    let tmin_tmp = to_const(None, box_min.sub(orig).mul(&inv_dir));
-    let tmax_tmp = to_const(None, box_max.sub(orig).mul(&inv_dir));
+                    let tmin_tmp = to_const(None, box_min.sub(&orig).mul(&inv_dir));
+                    let tmax_tmp = to_const(None, box_max.sub(&orig).mul(&inv_dir));
 
-    let tmin = to_const(None, min_of(&tmin_tmp, &tmax_tmp));
-    let tmax = to_const(None, max(&tmin_tmp, &tmax_tmp));
+                    let tmin = to_const(None, min_of(&tmin_tmp, &tmax_tmp));
+                    let tmax = to_const(None, max(&tmin_tmp, &tmax_tmp));
 
-    let t0 = max(tmin.x(), max(tmin.y(), tmin.z()));
-    let t1 = min_of(tmax.x(), min_of(tmax.y(), tmax.z()));
+                    let t0 = max(tmin.x(), max(tmin.y(), tmin.z()));
+                    let t1 = min_of(tmax.x(), min_of(tmax.y(), tmax.z()));
 
-    vec2_join(vec![t0, t1])
+                    vec2_join(vec![t0, t1])
+                },
+            )
+        })
+    });
+    call(&def, vec![orig.clone(), dir.clone()])
 }
 
 /// `RaymarchingBox( steps, callback )`, as the statements it adds to the

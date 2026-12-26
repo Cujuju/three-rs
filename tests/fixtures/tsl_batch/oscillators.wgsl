@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -31,7 +31,7 @@ var<uniform> render : renderStruct;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -39,7 +39,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( abs( ( ( fract( ( render.nodeUniform0 + 0.5 ) ) * 2.0 ) - 1.0 ) ), round( fract( render.nodeUniform0 ) ), fract( nodeVarying4.x ), ( ( sin( ( ( render.nodeUniform0 + 0.75 ) * 6.283185307179586 ) ) * 0.5 ) + 0.5 ) );
+	output.color = vec4<f32>( abs( ( ( fract( ( render.nodeUniform0 + 0.5 ) ) * 2.0 ) - 1.0 ) ), round( fract( render.nodeUniform0 ) ), fract( nodeVarying3.x ), ( ( sin( ( ( render.nodeUniform0 + 0.75 ) * 6.283185307179586 ) ) * 0.5 ) + 0.5 ) );
 
 	return output;
 

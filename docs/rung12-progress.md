@@ -94,13 +94,13 @@ each is a silently-wrong-pixels bug and none is visible in this rung's frame:
 | `info.compute.calls` | `src/renderer/info.rs` |
 | the two kernels and the material | `examples/webgpu_compute_points.rs` |
 
-Both kernels generate WGSL byte-identical to three.js r186's own dump —
+Both kernels generate WGSL byte-identical to three.js r188's own dump —
 `docs/rung12/precompute_velocity.compute.wgsl` and
 `update_particles.compute.wgsl`, diffed whole-file by
 `tests/nodes_compute_wgsl.rs` — modulo the normalisations that test's
 `canonical()` performs and §8 justifies: the banner, `enable subgroups;`, the
-`@builtin( subgroup_size )` parameter, and first-appearance renumbering of
-`NodeBuffer_` / `nodeUniform` / `nodeVarying` / `nodeVar`.
+`@builtin( subgroup_size )` parameter, three's `let nodeConstN` against an
+assigned `nodeVarN`, and first-appearance renumbering of `nodeUniform` / `nodeVarying` / `nodeVar`.
 
 Two template bugs fell out of reading three's compute template beside its
 render one, and improved every existing rung: a blank line after `// codes`,

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -57,12 +57,12 @@ var<private> nodeVar25 : vec3<f32>;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	nodeVar0 = vec2<i32>( ( nodeVarying4 * vec2<f32>( textureDimensions( nodeUniform0, 0 ) ) ) );
+	nodeVar0 = vec2<i32>( ( nodeVarying3 * vec2<f32>( textureDimensions( nodeUniform0, 0 ) ) ) );
 	nodeVar1 = textureLoad( nodeUniform0, nodeVar0, u32( 0u ) );
 	nodeVar2 = nodeVar1;
 	nodeVar3 = textureLoad( nodeUniform0, ( nodeVar0 - vec2<i32>( 2, 0 ) ), u32( 0u ) );
@@ -85,18 +85,18 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 	nodeVar20 = abs( ( ( ( 2.0 * nodeVar8 ) - nodeVar10 ) - nodeVar2 ) );
 	nodeVar21 = abs( ( ( ( 2.0 * nodeVar14 ) - nodeVar12 ) - nodeVar2 ) );
 	nodeVar22 = abs( ( ( ( 2.0 * nodeVar16 ) - nodeVar18 ) - nodeVar2 ) );
-	let nodeConst0 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVarying4.x, ( 1.0 - nodeVarying4.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar2 ), 1.0 ) );
+	let nodeConst0 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVarying3.x, ( 1.0 - nodeVarying3.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar2 ), 1.0 ) );
 	nodeVar23 = ( nodeConst0.xyz / vec3<f32>( nodeConst0.w ) );
 
 	if ( ( nodeVar19 < nodeVar20 ) ) {
 
-		let nodeConst1 = ( nodeVarying4 - vec2<f32>( ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).x ) ), 0.0 ) );
+		let nodeConst1 = ( nodeVarying3 - vec2<f32>( ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).x ) ), 0.0 ) );
 		let nodeConst2 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeConst1.x, ( 1.0 - nodeConst1.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar6 ), 1.0 ) );
 		nodeVar24 = ( nodeVar23 - ( nodeConst2.xyz / vec3<f32>( nodeConst2.w ) ) );
 
 	} else {
 
-		let nodeConst3 = ( nodeVarying4 + vec2<f32>( ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).x ) ), 0.0 ) );
+		let nodeConst3 = ( nodeVarying3 + vec2<f32>( ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).x ) ), 0.0 ) );
 		let nodeConst4 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeConst3.x, ( 1.0 - nodeConst3.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar8 ), 1.0 ) );
 		nodeVar24 = ( ( - nodeVar23 ) + ( nodeConst4.xyz / vec3<f32>( nodeConst4.w ) ) );
 
@@ -105,13 +105,13 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	if ( ( nodeVar21 < nodeVar22 ) ) {
 
-		let nodeConst5 = ( nodeVarying4 + vec2<f32>( 0.0, ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).y ) ) ) );
+		let nodeConst5 = ( nodeVarying3 + vec2<f32>( 0.0, ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).y ) ) ) );
 		let nodeConst6 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeConst5.x, ( 1.0 - nodeConst5.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar14 ), 1.0 ) );
 		nodeVar25 = ( nodeVar23 - ( nodeConst6.xyz / vec3<f32>( nodeConst6.w ) ) );
 
 	} else {
 
-		let nodeConst7 = ( nodeVarying4 - vec2<f32>( 0.0, ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).y ) ) ) );
+		let nodeConst7 = ( nodeVarying3 - vec2<f32>( 0.0, ( 1.0 / f32( textureDimensions( nodeUniform0, 0 ).y ) ) ) );
 		let nodeConst8 = ( render.cameraProjectionMatrixInverse * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeConst7.x, ( 1.0 - nodeConst7.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar16 ), 1.0 ) );
 		nodeVar25 = ( ( - nodeVar23 ) + ( nodeConst8.xyz / vec3<f32>( nodeConst8.w ) ) );
 

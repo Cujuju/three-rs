@@ -181,9 +181,9 @@ pub(crate) fn convert(snippet: &str, from: Type, to: Type) -> String {
 pub(crate) fn constant(ty: Type, values: &[f64]) -> String {
     match ty {
         Type::F32 => number(values[0]),
-        Type::I32 => format!("{}", js_round(values[0]) as i64),
-        // `value >= 0 ? `${ Math.round( value ) }u` : '0u'`.
-        Type::U32 => format!("{}u", js_round(values[0].max(0.0)) as u64),
+        // `Math.trunc( value )`; a `uint` is `value >= 0 ? … : '0u'`.
+        Type::I32 => format!("{}", values[0].trunc() as i64),
+        Type::U32 => format!("{}u", values[0].max(0.0).trunc() as u64),
         Type::Bool => (values[0] != 0.0).to_string(),
         _ => {
             // `NodeBuilder.generateConst()` recurses per component with the
@@ -212,11 +212,6 @@ pub(crate) fn default_constant(ty: Type) -> String {
         Type::Vec4 | Type::UVec4 | Type::IVec4 | Type::BVec4 => constant(ty, &[0.0, 0.0, 0.0, 1.0]),
         _ => constant(ty, &vec![0.0; ty.components()]),
     }
-}
-
-/// JS `Math.round()`: halves round towards +∞ (`Math.round( -2.5 )` is -2).
-fn js_round(v: f64) -> f64 {
-    (v + 0.5).floor()
 }
 
 /// The WGSL sample-type of a texture binding, as the bind-group layout needs it.

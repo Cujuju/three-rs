@@ -5,8 +5,8 @@
 //! `tests/nodes_tsl_batch.rs`.
 //!
 //! Three exports them through `nodeProxyIntent`, which wraps the node in
-//! `.toVarIntent()`; as everywhere in the port the plain node is three's
-//! output, and [`to_var_intent`](super::to_var_intent) is the caller's when
+//! `.toAssignable()`; as everywhere in the port the plain node is three's
+//! output, and [`to_assignable`](super::to_assignable) is the caller's when
 //! the result is assigned to.
 //!
 //! Building one enables `subgroups` in its stage, as `SubgroupFunctionNode.

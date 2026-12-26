@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -27,7 +27,7 @@ var<uniform> object : objectStruct;
 
 
 // codes
-fn LTC_EdgeVectorFormFactor ( v1 : vec3<f32>, v2 : vec3<f32> ) -> vec3<f32> {
+fn fn130 ( v1 : vec3<f32>, v2 : vec3<f32> ) -> vec3<f32> {
 
 	var nodeVar0 : f32;
 	var nodeVar1 : f32;
@@ -41,11 +41,13 @@ fn LTC_EdgeVectorFormFactor ( v1 : vec3<f32>, v2 : vec3<f32> ) -> vec3<f32> {
 
 	if ( ( nodeConst0 > 0.0 ) ) {
 
-		nodeVar3 = ( nodeVar1 / nodeVar2 );
+		let nodeConst1 = ( nodeVar1 / nodeVar2 );
+		nodeVar3 = nodeConst1;
 
 	} else {
 
-		nodeVar3 = ( ( inverseSqrt( max( ( 1.0 - ( nodeConst0 * nodeConst0 ) ), 1e-7 ) ) * 0.5 ) - ( nodeVar1 / nodeVar2 ) );
+		let nodeConst1 = ( nodeVar1 / nodeVar2 );
+		nodeVar3 = ( ( inverseSqrt( max( ( 1.0 - ( nodeConst0 * nodeConst0 ) ), 1e-7 ) ) * 0.5 ) - nodeConst1 );
 
 	}
 
@@ -55,7 +57,7 @@ fn LTC_EdgeVectorFormFactor ( v1 : vec3<f32>, v2 : vec3<f32> ) -> vec3<f32> {
 }
 
 
-fn LTC_ClippedSphereFormFactor ( f : vec3<f32> ) -> f32 {
+fn fn129 ( f : vec3<f32> ) -> f32 {
 
 	
 
@@ -66,7 +68,7 @@ fn LTC_ClippedSphereFormFactor ( f : vec3<f32> ) -> f32 {
 }
 
 
-fn LTC_Evaluate ( N : vec3<f32>, V : vec3<f32>, P : vec3<f32>, mInv : mat3x3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec3<f32>, p3 : vec3<f32> ) -> vec3<f32> {
+fn fn131 ( N : vec3<f32>, V : vec3<f32>, P : vec3<f32>, mInv : mat3x3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec3<f32>, p3 : vec3<f32> ) -> vec3<f32> {
 
 	var nodeVar0 : vec3<f32>;
 	var nodeVar1 : vec3<f32>;
@@ -91,11 +93,11 @@ fn LTC_Evaluate ( N : vec3<f32>, V : vec3<f32>, P : vec3<f32>, mInv : mat3x3<f32
 		nodeVar6 = normalize( ( nodeVar3 * ( p2 - P ) ) );
 		nodeVar7 = normalize( ( nodeVar3 * ( p3 - P ) ) );
 		nodeVar8 = vec3<f32>( 0.0, 0.0, 0.0 );
-		nodeVar8 = ( nodeVar8 + LTC_EdgeVectorFormFactor( nodeVar4, nodeVar5 ) );
-		nodeVar8 = ( nodeVar8 + LTC_EdgeVectorFormFactor( nodeVar5, nodeVar6 ) );
-		nodeVar8 = ( nodeVar8 + LTC_EdgeVectorFormFactor( nodeVar6, nodeVar7 ) );
-		nodeVar8 = ( nodeVar8 + LTC_EdgeVectorFormFactor( nodeVar7, nodeVar4 ) );
-		nodeVar2 = vec3<f32>( LTC_ClippedSphereFormFactor( nodeVar8 ) );
+		nodeVar8 = ( nodeVar8 + fn130( nodeVar4, nodeVar5 ) );
+		nodeVar8 = ( nodeVar8 + fn130( nodeVar5, nodeVar6 ) );
+		nodeVar8 = ( nodeVar8 + fn130( nodeVar6, nodeVar7 ) );
+		nodeVar8 = ( nodeVar8 + fn130( nodeVar7, nodeVar4 ) );
+		nodeVar2 = vec3<f32>( fn129( nodeVar8 ) );
 		
 
 	}
@@ -106,7 +108,7 @@ fn LTC_Evaluate ( N : vec3<f32>, V : vec3<f32>, P : vec3<f32>, mInv : mat3x3<f32
 }
 
 
-fn LTC_Evaluate_Volume ( P : vec3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec3<f32>, p3 : vec3<f32> ) -> vec3<f32> {
+fn fn132 ( P : vec3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec3<f32>, p3 : vec3<f32> ) -> vec3<f32> {
 
 	var nodeVar0 : vec3<f32>;
 	var nodeVar1 : vec3<f32>;
@@ -128,11 +130,11 @@ fn LTC_Evaluate_Volume ( P : vec3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec
 		nodeVar5 = normalize( ( p2 - P ) );
 		nodeVar6 = normalize( ( p3 - P ) );
 		nodeVar7 = vec3<f32>( 0.0, 0.0, 0.0 );
-		nodeVar7 = ( nodeVar7 + LTC_EdgeVectorFormFactor( nodeVar3, nodeVar4 ) );
-		nodeVar7 = ( nodeVar7 + LTC_EdgeVectorFormFactor( nodeVar4, nodeVar5 ) );
-		nodeVar7 = ( nodeVar7 + LTC_EdgeVectorFormFactor( nodeVar5, nodeVar6 ) );
-		nodeVar7 = ( nodeVar7 + LTC_EdgeVectorFormFactor( nodeVar6, nodeVar3 ) );
-		nodeVar2 = vec3<f32>( LTC_ClippedSphereFormFactor( abs( nodeVar7 ) ) );
+		nodeVar7 = ( nodeVar7 + fn130( nodeVar3, nodeVar4 ) );
+		nodeVar7 = ( nodeVar7 + fn130( nodeVar4, nodeVar5 ) );
+		nodeVar7 = ( nodeVar7 + fn130( nodeVar5, nodeVar6 ) );
+		nodeVar7 = ( nodeVar7 + fn130( nodeVar6, nodeVar3 ) );
+		nodeVar2 = vec3<f32>( fn129( abs( nodeVar7 ) ) );
 		
 
 	}
@@ -143,7 +145,7 @@ fn LTC_Evaluate_Volume ( P : vec3<f32>, p0 : vec3<f32>, p1 : vec3<f32>, p2 : vec
 }
 
 
-fn LTC_Uv ( N : vec3<f32>, V : vec3<f32>, roughness : f32 ) -> vec2<f32> {
+fn fn128 ( N : vec3<f32>, V : vec3<f32>, roughness : f32 ) -> vec2<f32> {
 
 	
 
@@ -158,17 +160,17 @@ fn LTC_Uv ( N : vec3<f32>, V : vec3<f32>, roughness : f32 ) -> vec2<f32> {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	let nodeConst0 = normalize( vec3<f32>( nodeVarying4, 1.0 ) );
-	let nodeConst1 = vec3<f32>( nodeVarying4, 0.0 );
+	let nodeConst0 = normalize( vec3<f32>( nodeVarying3, 1.0 ) );
+	let nodeConst1 = vec3<f32>( nodeVarying3, 0.0 );
 
 	// result
 
-	output.color = ( vec4<f32>( ( LTC_Evaluate( vec3<f32>( 0.0, 0.0, 1.0 ), nodeConst0, nodeConst1, mat3x3<f32>( object.nodeUniform0[ 0 ].xyz, object.nodeUniform0[ 1 ].xyz, object.nodeUniform0[ 2 ].xyz ), vec3<f32>( -1.0, -1.0, 2.0 ), vec3<f32>( 1.0, -1.0, 2.0 ), vec3<f32>( 1.0, 1.0, 2.0 ), vec3<f32>( -1.0, 1.0, 2.0 ) ) + LTC_Evaluate_Volume( nodeConst1, vec3<f32>( -1.0, -1.0, 2.0 ), vec3<f32>( 1.0, -1.0, 2.0 ), vec3<f32>( 1.0, 1.0, 2.0 ), vec3<f32>( -1.0, 1.0, 2.0 ) ) ), 1.0 ) + vec4<f32>( LTC_Uv( vec3<f32>( 0.0, 0.0, 1.0 ), nodeConst0, nodeVarying4.x ), 0.0, 0.0 ) );
+	output.color = ( vec4<f32>( ( fn131( vec3<f32>( 0.0, 0.0, 1.0 ), nodeConst0, nodeConst1, mat3x3<f32>( object.nodeUniform0[ 0 ].xyz, object.nodeUniform0[ 1 ].xyz, object.nodeUniform0[ 2 ].xyz ), vec3<f32>( -1.0, -1.0, 2.0 ), vec3<f32>( 1.0, -1.0, 2.0 ), vec3<f32>( 1.0, 1.0, 2.0 ), vec3<f32>( -1.0, 1.0, 2.0 ) ) + fn132( nodeConst1, vec3<f32>( -1.0, -1.0, 2.0 ), vec3<f32>( 1.0, -1.0, 2.0 ), vec3<f32>( 1.0, 1.0, 2.0 ), vec3<f32>( -1.0, 1.0, 2.0 ) ) ), 1.0 ) + vec4<f32>( fn128( vec3<f32>( 0.0, 0.0, 1.0 ), nodeConst0, nodeVarying3.x ), 0.0, 0.0 ) );
 
 	return output;
 

@@ -199,6 +199,6 @@ fn two_equal_ranges_differ_and_store_nothing() {
 
         let without = build(&MeshBasicNodeMaterial::new(), count);
         assert_eq!(with.vertex_buffers().len(), without.vertex_buffers().len());
-        assert!(!with.fragment_wgsl.contains("NodeBuffer_"));
+        assert!(!with.fragment_wgsl.contains("array<"));
     }
 }

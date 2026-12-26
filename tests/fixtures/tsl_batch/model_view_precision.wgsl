@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -42,14 +42,14 @@ var<private> normalLocal : vec3<f32>;
 
 @fragment
 fn main( @location( 0 ) positionLocal : vec3<f32>,
-	@location( 1 ) nodeVarying4 : vec3<f32> ) -> OutputStruct {
+	@location( 1 ) nodeVarying3 : vec3<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
 	highpModelViewMatrix = object.nodeUniform2;
 	highpModelNormalViewMatrix = object.nodeUniform3;
-	normalLocal = nodeVarying4;
+	normalLocal = nodeVarying3;
 
 	// result
 

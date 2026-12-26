@@ -9,9 +9,10 @@
 //! probes whose vertex stage the port shapes itself (`tangentWorld`'s varying,
 //! `clipSpace`).
 //!
-//! The comparison normalises the one thing that legitimately differs between
+//! The comparison normalises the two things that legitimately differ between
 //! the two builders — the varying's number, which depends on how many
-//! varyings the vertex stage allocated first. Where the port writes a shared
+//! varyings the vertex stage allocated first, and the number in a generated
+//! function name. Where the port writes a shared
 //! intermediate as a `var<private> nodeVarN` and three as a `let nodeConstN`
 //! (the general §8 divergence in `docs/nodes.md`), the test pins the
 //! expression three emits rather than the whole body, and says so.
@@ -22,7 +23,7 @@ use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Matrix2;
 use three_rs::nodes::builder::VertexBufferSource;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, ComputeProgram, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{ComputeFlow, ComputeProgram, Node, NodeBuilder, NodeProgram, NodeRef, Type};
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -69,8 +70,41 @@ fn normalise(wgsl: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Every generated function name, `fnN`, renamed by the order the functions
+/// are defined in. Three numbers a layout when its module is evaluated, from
+/// one counter for the whole library, so the numbers in a dump say only which
+/// file was imported first; the port numbers the ones a program uses.
+fn renumber_functions(wgsl: &str) -> String {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let names: Vec<&str> = wgsl
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|line| line.split([' ', '(']).next())
+        .filter(|name| {
+            name.strip_prefix("fn")
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        })
+        .collect();
+    let mut out = String::with_capacity(wgsl.len());
+    let mut rest = wgsl;
+    while !rest.is_empty() {
+        let end = match rest.find(|c| !is_word(c)) {
+            Some(0) => rest.chars().next().unwrap().len_utf8(),
+            Some(at) => at,
+            None => rest.len(),
+        };
+        match names.iter().position(|name| *name == &rest[..end]) {
+            Some(index) => out.push_str(&format!("fn{index}")),
+            None => out.push_str(&rest[..end]),
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
 /// The statements of `main` from `// flow` to `return output;`, normalised.
 fn body(wgsl: &str) -> String {
+    let wgsl = &renumber_functions(wgsl);
     let start = wgsl.find("// flow").expect("no // flow");
     let end = wgsl[start..].find("return output;").expect("no return") + start;
     normalise(&wgsl[start..end])
@@ -81,6 +115,7 @@ fn body(wgsl: &str) -> String {
 
 /// The `// codes` section, normalised.
 fn codes(wgsl: &str) -> String {
+    let wgsl = &renumber_functions(wgsl);
     let start = wgsl.find("// codes").expect("no // codes");
     let end = wgsl[start..].find("@fragment").expect("no @fragment") + start;
     normalise(&wgsl[start..end])
@@ -115,6 +150,11 @@ fn assert_body_of(name: &str, ours: String) {
         body(&ours),
         body(&theirs),
         "{name}: main differs\n--- port ---\n{ours}"
+    );
+    assert_eq!(
+        canonical_codes(&ours),
+        canonical_codes(&theirs),
+        "{name}: functions differ\n--- port ---\n{ours}"
     );
 }
 
@@ -358,15 +398,8 @@ fn hash_and_rand() {
     ]));
     let theirs = fixture("hash_rand");
     // Each is a layout `Fn`, so a function of its own that `main` calls. Three
-    // numbers them page-wide and spells `state` / `word` as `let`s; here they
-    // are assigned `var`s.
-    let got = body(&ours)
-        .replace("fn0(", "hash(")
-        .replace("fn1(", "rand(");
-    let want = body(&theirs)
-        .replace("fn5(", "hash(")
-        .replace("fn0(", "rand(");
-    assert_eq!(got, want, "--- port ---\n{ours}");
+    // spells `state` / `word` as `let`s; here they are assigned `var`s.
+    assert_eq!(body(&ours), body(&theirs), "--- port ---\n{ours}");
 
     let (got, want) = (codes(&ours), codes(&theirs));
     for e in [
@@ -409,16 +442,12 @@ fn oscillators() {
 
 #[test]
 fn uv_utils() {
-    let ours = fragment(vec4_join(vec![
-        rotate_uv(uv(), time()),
-        spherize_uv(uv(), 10.0),
-    ]));
     // `rotate()`'s cos / sin and `spherizeUV`'s delta / delta² are `let
     // nodeConstN` in three and `nodeVarN` here (docs/nodes.md §8).
-    let theirs = body(&fixture("uv_utils"))
-        .replace("let nodeConst", "nodeVar")
-        .replace("nodeConst", "nodeVar");
-    assert_eq!(body(&ours), theirs, "--- port ---\n{ours}");
+    assert_canonical(
+        "uv_utils",
+        vec4_join(vec![rotate_uv(uv(), time()), spherize_uv(uv(), 10.0)]),
+    );
 }
 
 #[test]
@@ -639,6 +668,37 @@ fn rename_locals(text: &str, prefix: &str) -> String {
     out
 }
 
+/// Every `let nodeConstN` given a number of its own, and the uses after it
+/// with it. Three's sibling branches each have their `let nodeConst1`, which
+/// are two values; the port's `var`s for them are two names.
+fn fresh_lets(text: &str) -> String {
+    let mut text = text.to_string();
+    let mut at = 0;
+    let mut fresh = 90_000;
+    while let Some(found) = text[at..].find("let nodeConst") {
+        let name_at = at + found + "let ".len();
+        let end = text[name_at..].find(' ').expect("a name") + name_at;
+        let name = text[name_at..end].to_string();
+        let mut rest = String::new();
+        let mut tail = &text[name_at..];
+        while let Some(use_at) = tail.find(&name) {
+            let after = &tail[use_at + name.len()..];
+            rest.push_str(&tail[..use_at]);
+            if after.starts_with(|c: char| c.is_ascii_digit()) {
+                rest.push_str(&name);
+            } else {
+                rest.push_str(&format!("nodeConst{fresh}"));
+            }
+            tail = after;
+        }
+        rest.push_str(tail);
+        text.replace_range(name_at.., &rest);
+        fresh += 1;
+        at = name_at;
+    }
+    text
+}
+
 /// [`codes`] up to the §8 let-vs-var divergence, function by function: each
 /// `let nodeConstN = X;` becomes `nodeConstN = X;`, each hoisted `var nodeVarN :
 /// T;` declaration is dropped, and the locals of each `fn` are renamed as
@@ -647,7 +707,7 @@ fn rename_locals(text: &str, prefix: &str) -> String {
 /// the names and declarations differ while the statements, their order and
 /// every expression match.
 fn canonical_codes(wgsl: &str) -> String {
-    let text = codes(wgsl).replace("let nodeConst", "nodeConst");
+    let text = fresh_lets(&codes(wgsl)).replace("let nodeConst", "nodeConst");
     let mut kept = Vec::new();
     for statement in text.split_inclusive("; ") {
         let declaration = statement
@@ -669,13 +729,19 @@ fn canonical_codes(wgsl: &str) -> String {
         .join(" fn ")
 }
 
-/// Asserts the port's `main` equals three's up to [`canonical`].
+/// Asserts the port's `main` equals three's up to [`canonical`], and the
+/// functions it calls up to [`canonical_codes`].
 fn assert_canonical(name: &str, node: NodeRef) {
-    let ours = fragment(node);
+    let (ours, theirs) = (fragment(node), fixture(name));
     assert_eq!(
         canonical(&ours),
-        canonical(&fixture(name)),
+        canonical(&theirs),
         "{name}: main differs\n--- port ---\n{ours}"
+    );
+    assert_eq!(
+        canonical_codes(&ours),
+        canonical_codes(&theirs),
+        "{name}: functions differ\n--- port ---\n{ours}"
     );
 }
 
@@ -1236,10 +1302,7 @@ fn cineon_tone_mapping_node_matches() {
     ));
     let theirs = fixture("cineon_tone_mapping");
     // Only the call is pinned in `main`: `docs/nodes.md` §68.8.
-    assert!(
-        body(&ours).contains("cineonToneMapping( "),
-        "--- port ---\n{ours}"
-    );
+    assert!(body(&ours).contains("fn0( "), "--- port ---\n{ours}");
     // `fn`-local `var` read back as three's `let`: `docs/nodes.md` §8.
     assert_eq!(codes_as_lets(&ours), codes(&theirs), "--- port ---\n{ours}");
 }
@@ -1302,45 +1365,9 @@ fn screen_position_matches() {
     );
 }
 
-/// Every WGSL function `wgsl` declares renamed `functionK`, in declaration
-/// order: r188 no longer names a `Fn` it gives a layout, so its dumps number
-/// them where the port may still carry the name.
-fn renumber_functions(wgsl: &str) -> String {
-    let codes = wgsl.split("// codes").nth(1).unwrap().to_string();
-    let names: Vec<String> = codes
-        .split("\nfn ")
-        .skip(1)
-        .map(|f| f[..f.find([' ', '(']).unwrap()].to_string())
-        .filter(|name| name != "main")
-        .collect();
-    let mut out = wgsl.to_string();
-    for (k, name) in names.iter().enumerate() {
-        for call in ["(", " ("] {
-            out = out.replace(&format!(" {name}{call}"), &format!(" function{k}{call}"));
-        }
-    }
-    out
-}
-
-/// The port's `main` and every function it calls equal three's up to
-/// [`canonical_codes`] and [`renumber_functions`].
-fn assert_function(name: &str, node: NodeRef) {
-    let ours = fragment(node);
-    let (a, b) = (
-        renumber_functions(&ours),
-        renumber_functions(&fixture(name)),
-    );
-    assert_eq!(canonical(&a), canonical(&b), "{name}\n--- port ---\n{ours}");
-    assert_eq!(
-        canonical_codes(&a),
-        canonical_codes(&b),
-        "{name}\n--- port ---\n{ours}"
-    );
-}
-
 #[test]
 fn safe_half_float_matches() {
-    assert_function(
+    assert_canonical(
         "safe_half_float",
         safe_half_float(vec4_join(vec![uv().mul(1e5), uv().sub(0.5)])),
     );
@@ -1348,7 +1375,7 @@ fn safe_half_float_matches() {
 
 #[test]
 fn screen_position_and_depth_matches() {
-    assert_function(
+    assert_canonical(
         "screen_position_and_depth",
         vec4_join(vec![
             get_screen_position_and_depth(position_view(), camera_projection_matrix()),
@@ -1359,7 +1386,7 @@ fn screen_position_and_depth_matches() {
 
 #[test]
 fn depth_tests_match() {
-    assert_function(
+    assert_canonical(
         "depth_tests",
         vec4_join(vec![
             is_background_depth(x()).to(Type::F32),
@@ -1373,7 +1400,7 @@ fn depth_tests_match() {
 #[test]
 fn orthonormal_basis_matches() {
     let normal = vec3_join(vec![uv(), float(1.0)]).normalize();
-    assert_function(
+    assert_canonical(
         "orthonormal_basis",
         vec4_join(vec![
             orthonormal_basis(normal).mul(vec3_join(vec![uv(), float(0.5)])),
@@ -1385,7 +1412,7 @@ fn orthonormal_basis_matches() {
 #[test]
 fn r_sequence_matches() {
     let index = to_const(None, uv().x().mul(1000.0).to(Type::I32));
-    assert_function(
+    assert_canonical(
         "r_sequence",
         r_sequence(index.clone(), 4)
             .add(vec4_join(vec![
@@ -2219,12 +2246,28 @@ fn compute_fixture(name: &str) -> String {
 /// of names that come from counters three ran for the whole page, and — for a
 /// kernel with no subgroup node — the `enable subgroups;` line and
 /// `@builtin( subgroup_size )` parameter three writes into every kernel on a
-/// device that has the feature (`strip_subgroups`).
+/// device that has the feature (`strip_subgroups`). A fixture dumped from r188
+/// and the port name a storage buffer `nodeUniformN` where r187 wrote
+/// `NodeBuffer_N`.
 fn canonical_compute(wgsl: &str, strip_subgroups: bool) -> String {
-    let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
-        "// three-rs - Node System",
-    );
+    let mut out = wgsl
+        .replace(
+            "// Three.js r187dev - Node System",
+            "// three-rs - Node System",
+        )
+        .replace(
+            "// Three.js r188 - Node System",
+            "// three-rs - Node System",
+        );
+    for line in wgsl.lines().filter(|l| l.starts_with("var<storage")) {
+        let name = line.split_whitespace().rev().nth(2).unwrap_or("");
+        if let Some(n) = name.strip_prefix("nodeUniform") {
+            out = out
+                .replace(&format!("{name}Struct"), &format!("NodeBuffer_{n}Struct"))
+                .replace(&format!("{name} :"), &format!("NodeBuffer_{n} :"))
+                .replace(&format!("{name}."), &format!("NodeBuffer_{n}."));
+        }
+    }
     if strip_subgroups {
         out = out.replace("enable subgroups;\n", "");
         out = out.replace(
@@ -2727,4 +2770,157 @@ fn subgroup_size_outside_compute_is_zero() {
     ]));
     assert!(ours.contains("f32( 0u )"), "{ours}");
     assert!(!ours.contains("enable subgroups;"), "{ours}");
+}
+
+/// What each operator and math method makes of operands whose component types
+/// differ, statement by statement (`docs/nodes.md` §97).
+///
+/// The fixture is r188's kernel for `tools/dump-pages/type_promotion.html`
+/// (`node tools/dump-webgpu.mjs type_promotion --html
+/// tools/dump-pages/type_promotion.html`): one `out[ i ] += probe` per probe,
+/// in the order below. Uniform and buffer names are set aside, and `iv`, which
+/// three hoists into a `let`, is compared by the expression it stands for.
+#[test]
+fn mixed_component_types_match_three() {
+    let f = uniform_value(Type::F32, vec![1.5]);
+    let i = uniform_value(Type::I32, vec![3.0]);
+    let v = uniform_value(Type::Vec3, vec![1.0, 2.0, 3.0]);
+    let m = uniform_value(
+        Type::Mat3,
+        vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    );
+    let u = instance_index;
+    let iv = || ivec3(&i, 2.0, 3.0);
+
+    // `int( x )` / `uint( x )` of a number the port's typed `int()` cannot take.
+    let constant = |ty, value| {
+        NodeRef::new(Node::Const {
+            ty,
+            values: vec![value],
+            weak: false,
+        })
+    };
+
+    let probes: Vec<(&str, NodeRef)> = vec![
+        ("u * 2", u().mul(2.0)),
+        ("u * 2.7", u().mul(2.7)),
+        ("u * float( 2.7 )", u().mul(float(2.7))),
+        ("u - -1", u().sub(-1.0)),
+        ("i + 3e9", i.add(3e9)),
+        ("i + u", i.add(u())),
+        ("i * f", i.mul(&f)),
+        ("f * i", f.mul(&i)),
+        ("iv * f", iv().mul(&f)),
+        ("v * i", v.mul(&i)),
+        ("v + iv", v.add(iv())),
+        ("u % 4", u().modulo(4.0)),
+        ("i % u", i.modulo(u())),
+        ("i % f", i.modulo(&f)),
+        ("v % 2", v.modulo(2.0)),
+        ("u << i", u().shift_left(&i)),
+        ("i >> 2", i.shift_right(2.0)),
+        ("i & 7", i.bit_and(7.0)),
+        ("u ^ i", u().bit_xor(&i)),
+        ("~i", i.bit_not()),
+        ("m * i * v", m.mul(&i).mul(&v)),
+        ("i * m * v", i.mul(&m).mul(&v)),
+        ("m * v", m.mul(&v)),
+        ("v * m", v.mul(&m)),
+        ("u < 4", u().less_than(4.0)),
+        ("i > u", i.greater_than(u())),
+        ("u == f", u().equal(&f)),
+        (
+            "u > 0 && i < 2",
+            u().greater_than(0.0).and(i.less_than(2.0)),
+        ),
+        ("oneMinus( u )", u().one_minus()),
+        ("-i", i.negate()),
+        ("!i", i.not()),
+        ("max( i, f )", max(&i, &f)),
+        ("min( u, i )", u().min(&i)),
+        ("max( u, 1 )", u().max(1.0)),
+        ("clamp( i, 0, 10 )", i.clamp(0.0, 10.0)),
+        ("saturate( i )", i.saturate()),
+        ("saturate( v )", v.saturate()),
+        ("abs( i )", i.abs()),
+        ("sin( i )", i.sin()),
+        ("floor( iv )", iv().floor()),
+        ("sqrt( u )", u().sqrt()),
+        ("pow( u, 2 )", u().pow(2.0)),
+        ("pow( f, i )", f.pow(&i)),
+        ("mix( u, i, 0.5 )", mix(u(), &i, 0.5)),
+        ("mix( v, vec3( 1 ), i )", mix(&v, vec3(1.0, 1.0, 1.0), &i)),
+        ("step( i, u )", step(&i, u())),
+        ("smoothstep( 0, 10, i )", smoothstep(0.0, 10.0, &i)),
+        ("dot( iv, v )", dot(iv(), &v)),
+        ("cross( iv, v )", cross(iv(), &v)),
+        ("reciprocal( i )", i.reciprocal()),
+        ("difference( i, u )", i.difference(u())),
+        ("max( iv, 2 )", iv().max(2.0)),
+        ("refract( v, v, i )", refract(&v, &v, &i)),
+        ("int( 2.7 )", constant(Type::I32, 2.7)),
+        ("int( -2.7 )", constant(Type::I32, -2.7)),
+        ("uint( -1 )", constant(Type::U32, -1.0)),
+        ("uint( 2.7 )", constant(Type::U32, 2.7)),
+        ("ivec2( 1, 2 )", ivec2(1.0, 2.0)),
+        (
+            "vec3( i, 1, 2 )",
+            vec3_join(vec![i.clone(), float(1.0), float(2.0)]),
+        ),
+        ("ivec3( f, 1, 2 )", ivec3(&f, 1.0, 2.0)),
+        ("f.xyz", f.xyz()),
+        ("f.xy", f.xy()),
+        ("i.xyz", i.xyz()),
+        ("f.xyz.x", f.xyz().x()),
+        ("f.xxy.yz", f.swizzle("xxy").yz()),
+    ];
+
+    /// The right-hand side of every `out[ i ] = ( out[ i ] + … );`.
+    fn addends(wgsl: &str) -> Vec<String> {
+        wgsl.lines()
+            .filter_map(|line| line.trim().split_once("[ instanceIndex ] + "))
+            .map(|(_, addend)| addend.to_string())
+            .collect()
+    }
+
+    let theirs = compute_fixture("type_promotion")
+        .replace(
+            "nodeConst0",
+            "vec3<i32>( object.nodeUniform1, i32( 2.0 ), i32( 3.0 ) )",
+        )
+        .replace("object.nodeUniform1", "i")
+        .replace("object.nodeUniform2", "f")
+        .replace("object.nodeUniform3", "v")
+        .replace("object.nodeUniform4", "m");
+    let theirs = addends(&theirs);
+    assert_eq!(theirs.len(), probes.len(), "one statement per probe");
+
+    let out = instanced_array(64, Type::Vec4);
+    let mut report = String::new();
+    for ((name, probe), theirs) in probes.into_iter().zip(theirs) {
+        let program = kernel(
+            "type_promotion",
+            vec![out.element(instance_index()).add_assign(probe)],
+        );
+        validate(&program.wgsl, name);
+        let mut wgsl = program.wgsl.clone();
+        for member in program.wgsl.lines().map(str::trim) {
+            let Some((uniform, ty)) = member.trim_end_matches(',').split_once(" : ") else {
+                continue;
+            };
+            let short = match ty {
+                "i32" => "i",
+                "f32" => "f",
+                "vec3<f32>" => "v",
+                "mat3x3<f32>" => "m",
+                _ => continue,
+            };
+            wgsl = wgsl.replace(&format!("object.{uniform}"), short);
+        }
+        let ours = addends(&wgsl);
+        if ours != [theirs.clone()] {
+            report.push_str(&format!("{name}\n  port : {ours:?}\n  three: {theirs:?}\n"));
+        }
+    }
+    assert!(report.is_empty(), "\n{report}");
 }

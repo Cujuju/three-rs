@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -32,7 +32,7 @@ fn tsl_mod_float( x : f32, y : f32 ) -> f32 { return x - y * floor( x / y ); }
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -42,7 +42,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( ( ( nodeVarying4 + vec2<f32>( tsl_mod_float( nodeConst0, vec2<f32>( 6.0, 4.0 ).x ), ( vec2<f32>( 6.0, 4.0 ).y - ceil( ( ( nodeConst0 + 1.0 ) / vec2<f32>( 6.0, 4.0 ).x ) ) ) ) ) * ( vec2<f32>( 1.0 ) / vec2<f32>( 6.0, 4.0 ) ) ), ( ( nodeVarying4 + vec2<f32>( tsl_mod_float( nodeConst1, vec2<f32>( 3.0, 3.0 ).x ), ( vec2<f32>( 3.0, 3.0 ).y - ceil( ( ( nodeConst1 + 1.0 ) / vec2<f32>( 3.0, 3.0 ).x ) ) ) ) ) * ( vec2<f32>( 1.0 ) / vec2<f32>( 3.0, 3.0 ) ) ) );
+	output.color = vec4<f32>( ( ( nodeVarying3 + vec2<f32>( tsl_mod_float( nodeConst0, vec2<f32>( 6.0, 4.0 ).x ), ( vec2<f32>( 6.0, 4.0 ).y - ceil( ( ( nodeConst0 + 1.0 ) / vec2<f32>( 6.0, 4.0 ).x ) ) ) ) ) * ( vec2<f32>( 1.0 ) / vec2<f32>( 6.0, 4.0 ) ) ), ( ( nodeVarying3 + vec2<f32>( tsl_mod_float( nodeConst1, vec2<f32>( 3.0, 3.0 ).x ), ( vec2<f32>( 3.0, 3.0 ).y - ceil( ( ( nodeConst1 + 1.0 ) / vec2<f32>( 3.0, 3.0 ).x ) ) ) ) ) * ( vec2<f32>( 1.0 ) / vec2<f32>( 3.0, 3.0 ) ) ) );
 
 	return output;
 

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 
@@ -34,11 +34,10 @@ var<private> varyings : VaryingsStruct;
 var<private> modelViewMatrix : mat4x4<f32>;
 var<private> tangentLocal : vec3<f32>;
 var<private> VERTEX_tangentView : vec3<f32>;
-var<private> v_modelViewProjection : vec4<f32>;
-var<private> v_positionView : vec3<f32>;
-var<private> positionLocal : vec3<f32>;
 var<private> v_tangentView : vec3<f32>;
 var<private> VERTEX_v_modelViewProjection : vec4<f32>;
+var<private> v_positionView : vec3<f32>;
+var<private> positionLocal : vec3<f32>;
 
 // codes
 
@@ -56,8 +55,7 @@ fn main( @location( 0 ) position : vec3<f32> ) -> VaryingsStruct {
 	varyings.v_tangentWorld = normalize( ( render.cameraWorldMatrix * vec4<f32>( VERTEX_tangentView, 0.0 ) ).xyz );
 	positionLocal = position;
 	v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	let VERTEX_nodeConst0 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
-	VERTEX_v_modelViewProjection = VERTEX_nodeConst0;
+	VERTEX_v_modelViewProjection = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
 
 	// result
 

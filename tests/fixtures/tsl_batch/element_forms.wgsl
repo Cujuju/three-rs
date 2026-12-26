@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -24,7 +24,7 @@ var<private> output : OutputStruct;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -32,7 +32,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( smoothstep( 0.2, 0.8, nodeVarying4.x ), step( 0.5, nodeVarying4.y ), smoothstep( vec2<f32>( 0.0 ), vec2<f32>( 1.0 ), nodeVarying4 ) );
+	output.color = vec4<f32>( smoothstep( 0.2, 0.8, nodeVarying3.x ), step( 0.5, nodeVarying3.y ), smoothstep( vec2<f32>( 0.0 ), vec2<f32>( 1.0 ), nodeVarying3 ) );
 
 	return output;
 

@@ -396,7 +396,7 @@ impl BloomNode {
         let bloom_factors = array_var(vec![1.0, 0.8, 0.6, 0.4, 0.2]);
         // `this.bloomTintColors` — five white `Vector3`s, which the page never
         // changes. A `uniformArray`, not five uniforms: one `array< vec4<f32>,
-        // 5 >` uniform block (`dump/m11`'s `NodeBuffer_1297`).
+        // 5 >` uniform block (`dump/m11`'s `nodeUniformN`).
         let tints = uniform_array_vec3(&[[1.0, 1.0, 1.0]; N_MIPS]);
 
         let mut sum: Option<NodeRef> = None;

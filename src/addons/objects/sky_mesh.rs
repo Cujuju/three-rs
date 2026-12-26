@@ -24,8 +24,8 @@ use crate::nodes::node::{FnDef, Lazy, SettableValue, UniformSource};
 use crate::nodes::tsl::{
     block, call, camera_position, dot, exp, float, floor, fract, if_then, inverse_sqrt, log2,
     loop_n, max, min_of, mix, mod_, model_view_projection, position_world, shader_fn, smoothstep,
-    time, to_const, to_var, to_varying, uniform_render, uniform_settable, uv, vec2, vec2_join,
-    vec3, vec3s, vec4_join,
+    time, to_const, to_temp, to_var, to_varying, uniform_render, uniform_settable, uv, vec2,
+    vec2_join, vec3, vec3s, vec4_join,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::objects::Mesh;
@@ -793,10 +793,9 @@ fn color_node(u: &Uniforms, direction_node: NodeRef, noise_texture: &RttNode) ->
                 .clamp(0.0, 1.0),
         );
 
-        let depth_norm = to_const(None, max(0.18, float(0.88).sub(threshold.mul(0.88))));
+        let depth_norm = to_temp(max(0.18, float(0.88).sub(threshold.mul(0.88))));
         let path_stretch = float(1.0).div(max(direction.y(), 0.28));
-        let step_sigma = to_const(
-            None,
+        let step_sigma = to_temp(
             u.cloud_density
                 .mul(22.0 / 4.0)
                 .mul(mix(1.0, path_stretch, 0.55)),

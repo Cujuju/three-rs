@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -24,12 +24,12 @@ var<private> nodeVar0 : i32;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	nodeVar0 = i32( ( nodeVarying4.x * 10.0 ) );
+	nodeVar0 = i32( ( nodeVarying3.x * 10.0 ) );
 	let nodeConst0 = nodeVar0;
 	nodeVar0 = ( nodeVar0 + 1 );
 	let nodeConst1 = nodeVar0;

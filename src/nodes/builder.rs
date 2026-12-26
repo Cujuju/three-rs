@@ -18,11 +18,14 @@ use crate::core::{AttributeDesc, AttributeLayout};
 
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
-    BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer,
-    Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup, UniformNode,
-    UniformSource, UpdateType, VaryingDef,
+    promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
+    InstanceBuffer, Interpolation, Node, NodeRef, Origin, SampleMode, TextureSource, Type,
+    UniformGroup, UniformNode, UniformSource, UpdateType, VarDef, VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
+
+mod dead_code;
+mod scope;
 
 /// `WebGPUCapabilities.getUniformBufferLimit()` —
 /// `device.limits.maxUniformBufferBindingSize`. A thread-local because the
@@ -65,6 +68,10 @@ impl Stage {
             Stage::Vertex => 1,
             Stage::Compute => 2,
         }
+    }
+
+    fn from_index(index: usize) -> Self {
+        [Stage::Fragment, Stage::Vertex, Stage::Compute][index]
     }
 }
 
@@ -510,6 +517,12 @@ impl CacheKey {
 struct NodeCache {
     data: HashMap<CacheKey, String>,
     parent: Option<Box<NodeCache>>,
+    /// `flowBlock.guard`: the immutable condition this block runs under.
+    guard: Option<String>,
+    /// The variables generated in the blocks that closed under a guard, by
+    /// guard: `Node._checkFlowBlock()` lets a later block of the same parent
+    /// and guard reuse them, since the two run together.
+    guarded: HashMap<String, HashMap<CacheKey, String>>,
 }
 
 impl NodeCache {
@@ -536,6 +549,17 @@ impl NodeCache {
         self.parent = Some(Box::new(parent));
     }
 
+    /// [`push_child`](Self::push_child) for a block under `guard`.
+    fn push_guarded(&mut self, guard: Option<String>) {
+        let seen = guard
+            .as_ref()
+            .and_then(|guard| self.guarded.get(guard))
+            .cloned();
+        self.push_child();
+        self.data = seen.unwrap_or_default();
+        self.guard = guard;
+    }
+
     /// Drop this cache's entries and restore its parent: `builder.setCache(
     /// previousCache )`.
     fn pop_child(&mut self) {
@@ -544,6 +568,20 @@ impl NodeCache {
             .take()
             .expect("three-rs: a NodeCache child is popped only after it was pushed");
         *self = *parent;
+    }
+
+    /// [`pop_child`](Self::pop_child), keeping what `keep` says is a
+    /// variable of the function's scope for the next block under the guard.
+    fn pop_guarded(&mut self, keep: impl Fn(&CacheKey) -> bool) {
+        let guard = self.guard.take();
+        let data = std::mem::take(&mut self.data);
+        self.pop_child();
+        if let Some(guard) = guard {
+            self.guarded
+                .entry(guard)
+                .or_default()
+                .extend(data.into_iter().filter(|(key, _)| keep(key)));
+        }
     }
 }
 
@@ -748,6 +786,10 @@ struct StageState {
     indent: usize,
     decls: Vec<(String, String)>,
     declared: HashSet<String>,
+    /// The names in `decls` that are in the private address space for what
+    /// they are, not for where the port declares every stage var: a barrier
+    /// does not move them into `main`.
+    private: HashSet<String>,
     attributes: Vec<AttributeSlot>,
     builtins: Vec<Builtin>,
     /// `WGSLNodeBuilder.enableSubGroups()` has run for this stage: its
@@ -790,13 +832,13 @@ pub struct NodeBuilder {
     stages: [StageState; 3],
     fn_scopes: Vec<FnScope>,
     groups: HashMap<UniformGroup, GroupState>,
-    /// `nodeUniformN` / `nodeVarN` / `nodeVaryingN` / `NodeBuffer_N` counters.
+    /// `nodeUniformN` / `nodeVarN` / `nodeVaryingN` counters. Buffers without
+    /// a name of their own share `nodeUniformN` with uniforms and textures.
     uniform_counter: usize,
     var_counter: usize,
     /// `nodeConstN` — `toConst()`'s counter, separate from `nodeVarN`'s.
     const_counter: usize,
     varying_counter: usize,
-    buffer_counter: usize,
     /// `WorkgroupArray_N` — one name per `workgroupArray()`, by identity, and
     /// the `var<workgroup>` lines `WGSLNodeBuilder.getScopedArrays()` puts
     /// under `// locals`, in first-use order.
@@ -838,6 +880,12 @@ pub struct NodeBuilder {
     /// parents; a first write lands in the current one. The generated
     /// snippets are the other half, in [`NodeCache`]. See `docs/nodes.md` §45.
     data_cache: usize,
+    /// The [`Node::Var`]s generated so far, which are visible in the whole
+    /// function: what [`NodeCache`] may keep for a block of the same guard.
+    function_vars: HashSet<usize>,
+    /// `getVarFromNode()` in `builder.globalVars`: the module-scope name of
+    /// each private variable, per stage.
+    private_vars: HashMap<(usize, usize), String>,
     data_parents: Vec<Option<usize>>,
     /// `getCacheFromNode( isolateNode )`: each isolate's data cache, and the
     /// node itself, held for the reason `outputs` holds its nodes.
@@ -854,6 +902,8 @@ pub struct NodeBuilder {
     fn_counter: usize,
     /// `usageCount`, keyed on `(data cache, node)`.
     usage: HashMap<(usize, usize), u32>,
+    /// Which variables are read, and what follows from it.
+    dead_code: dead_code::DeadCode,
     /// `NodeBuilder.getOutputType()` — the fragment entry point's
     /// `@location( 0 )` type. Three reads it off the render target's colour
     /// texture: `vec2` for an `RGFormat` target (the VSM blur passes'
@@ -942,7 +992,6 @@ impl NodeBuilder {
             var_counter: 0,
             const_counter: 0,
             varying_counter: 0,
-            buffer_counter: 0,
             workgroup_names: HashMap::new(),
             workgroup_locals: Vec::new(),
             statement: None,
@@ -956,6 +1005,8 @@ impl NodeBuilder {
             reassigned_varyings: std::collections::HashSet::new(),
             outputs: HashMap::new(),
             data_cache: 0,
+            function_vars: HashSet::new(),
+            private_vars: HashMap::new(),
             data_parents: vec![None],
             isolate_caches: HashMap::new(),
             isolate_snippets: HashMap::new(),
@@ -963,6 +1014,7 @@ impl NodeBuilder {
             fn_names: HashMap::new(),
             fn_counter: 0,
             usage: HashMap::new(),
+            dead_code: Default::default(),
             output_type: Type::Vec4,
             array_cameras: None,
             geometry_has_tangent: true,
@@ -1016,6 +1068,7 @@ impl NodeBuilder {
             }
             _ => {}
         }
+        self.note_usage(node);
         if self.increase_usage(node) > 1 {
             // A block is an inline `Fn()` call. In three's analyze stage
             // `StackNode.build()` runs at every reach and builds every
@@ -1030,6 +1083,8 @@ impl NodeBuilder {
             if let Node::Block { result, .. } = node.node() {
                 let result = result.clone();
                 self.analyze(&result);
+            } else {
+                self.note_usage_through(node);
             }
             return;
         }
@@ -1039,6 +1094,9 @@ impl NodeBuilder {
             Node::Context { value, .. } => Some(push_context_value(value)),
             _ => None,
         };
+        if self.analyze_scoped(node) {
+            return;
+        }
         for child in self.children(node) {
             self.analyze(&child);
         }
@@ -1113,7 +1171,7 @@ impl NodeBuilder {
             Node::Compute { output, .. } => vec![output.clone()],
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
-            Node::VarIntent(v) => vec![v.value.clone()],
+            Node::Assignable(v) => vec![v.value.clone()],
             Node::Let(v) => vec![v.value.clone()],
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => vec![v.value.clone()],
             Node::Assign { target, value } => vec![value.clone(), target.clone()],
@@ -1172,7 +1230,10 @@ impl NodeBuilder {
                 .params
                 .iter()
                 .zip(args)
-                .filter(|((_, kind), _)| matches!(kind, crate::nodes::code::ParamKind::Value(_)))
+                .filter(|((_, kind), _)| {
+                    use crate::nodes::code::ParamKind;
+                    matches!(kind, ParamKind::Value(_) | ParamKind::Pointer)
+                })
                 .map(|(_, arg)| arg.clone())
                 .collect(),
             Node::Select { cond, a, b, .. } => vec![cond.clone(), a.clone(), b.clone()],
@@ -1313,24 +1374,26 @@ impl NodeBuilder {
 
     /// Open a block scope: one tab deeper, and a child [`NodeCache`].
     fn push_scope(&mut self) {
-        if let Some(scope) = self.fn_scopes.last_mut() {
-            scope.cache.push_child();
-            scope.indent += 1;
-        } else {
-            let s = &mut self.stages[self.stage.index()];
-            s.cache.push_child();
-            s.indent += 1;
+        self.push_guarded_scope(None);
+    }
+
+    /// [`push_scope`](Self::push_scope) for an arm of a conditional.
+    fn push_guarded_scope(&mut self, guard: Option<String>) {
+        self.cache_mut().push_guarded(guard);
+        match self.fn_scopes.last_mut() {
+            Some(scope) => scope.indent += 1,
+            None => self.stages[self.stage.index()].indent += 1,
         }
     }
 
     fn pop_scope(&mut self) {
-        if let Some(scope) = self.fn_scopes.last_mut() {
-            scope.cache.pop_child();
-            scope.indent -= 1;
-        } else {
-            let s = &mut self.stages[self.stage.index()];
-            s.cache.pop_child();
-            s.indent -= 1;
+        let vars = std::mem::take(&mut self.function_vars);
+        self.cache_mut()
+            .pop_guarded(|key| matches!(key, CacheKey::Node(key) if vars.contains(key)));
+        self.function_vars = vars;
+        match self.fn_scopes.last_mut() {
+            Some(scope) => scope.indent -= 1,
+            None => self.stages[self.stage.index()].indent -= 1,
         }
     }
 
@@ -1392,7 +1455,7 @@ impl NodeBuilder {
         name
     }
 
-    /// The name of a [`Node::VarIntent`]: a `nodeVarN` like
+    /// The name of a [`Node::Assignable`]: a `nodeVarN` like
     /// [`declare_var`](Self::declare_var)'s, but declared by the statement that
     /// assigns it, so neither the stage's `// vars` block nor a function's
     /// locals list gets an entry.
@@ -1718,8 +1781,8 @@ impl NodeBuilder {
         let name = match fixed_name {
             Some(name) => name.to_string(),
             None => {
-                let name = format!("NodeBuffer_{}", self.buffer_counter);
-                self.buffer_counter += 1;
+                let name = format!("nodeUniform{}", self.uniform_counter);
+                self.uniform_counter += 1;
                 name
             }
         };
@@ -1877,9 +1940,11 @@ impl NodeBuilder {
             }
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
-            Node::Call { def, .. } if def.layout => self.usage_of(node) > 1,
+            Node::Call { def, .. } if def.layout => {
+                def.ret != Type::Void && self.usage_of(node) > 1
+            }
             // `FunctionCallNode` is a `TempNode` whatever it calls.
-            Node::CodeCall { .. } => self.usage_of(node) > 1,
+            Node::CodeCall { def, .. } => def.ret != Type::Void && self.usage_of(node) > 1,
             // `Node.build()`'s `cacheResult`: a cacheable node with a value,
             // reached more than once.
             Node::Custom(custom) => {
@@ -1903,6 +1968,7 @@ impl NodeBuilder {
             return name;
         }
 
+        self.debug_assert_analyzed(node);
         if self.needs_var(node) {
             let snippet = self.generate_inner(node);
             let name = self.declare_var(None, node.ty());
@@ -1919,11 +1985,34 @@ impl NodeBuilder {
         // another scalar number type is regenerated as that type's literal
         // (`_regNum = /float|u?int/`), so `state.mul( 747796405 )` on a `u32`
         // is `747796405u`, not a conversion.
-        if let Node::Const { ty, values } = node.node() {
+        if let Node::Const { ty, values, weak } = node.node() {
             let numeric = |t: Type| matches!(t, Type::F32 | Type::I32 | Type::U32);
             if numeric(*ty) && numeric(want) {
-                return wgsl::constant(want, values);
+                // An integer constant truncates before it is anything else.
+                let value = match ty {
+                    Type::I32 => values[0].trunc(),
+                    Type::U32 => values[0].max(0.0).trunc(),
+                    _ => values[0],
+                };
+                return wgsl::constant(want, &[value]);
             }
+            // A bare number is a `float` in three, whichever Rust number it
+            // was here.
+            if *weak {
+                return wgsl::convert(&wgsl::constant(Type::F32, values), Type::F32, want);
+            }
+        }
+        // `SplitNode.generate()` of a scalar ignores its components and builds
+        // the scalar as the requested type: `s.xyz` asked for as a `vec4` is
+        // `vec4<f32>( s )`.
+        match node.node() {
+            Node::Swizzle { node: inner, .. }
+                if inner.ty().components() == 1 && want != Type::Void =>
+            {
+                let inner = inner.clone();
+                return self.format(&inner, want);
+            }
+            _ => {}
         }
         let snippet = self.generate(node);
         wgsl::convert(&snippet, node.ty(), want)
@@ -1942,7 +2031,9 @@ impl NodeBuilder {
         match target.node() {
             Node::Swizzle {
                 node, components, ..
-            } if components.len() > 1 => Some((node.clone(), components)),
+            } if components.len() > 1 && node.ty().components() > 1 => {
+                Some((node.clone(), components))
+            }
             _ => None,
         }
     }
@@ -2505,18 +2596,22 @@ impl NodeBuilder {
             condition,
             update,
             body,
+            opened,
         } = node.node()
         else {
             unreachable!()
         };
-        let (start, count, index, condition, update, body) = (
+        let (start, count, index, condition, update, body, opened) = (
             start.clone(),
             count.clone(),
             index.clone(),
             *condition,
             update.clone(),
             body.clone(),
+            *opened,
         );
+        self.generate_captured_in(node);
+        self.generate_outside_loop(&body, opened);
         // The start is generated before the end, which is the order
         // three.js' `LoopNode` builds them in and so the order their
         // vars and uniforms are numbered in.
@@ -2552,9 +2647,7 @@ impl NodeBuilder {
         ));
         self.emit(String::new());
         self.push_scope();
-        for stmt in &body {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&body);
         self.pop_scope();
         self.emit(String::new());
         self.emit("}".to_string());
@@ -2576,49 +2669,26 @@ impl NodeBuilder {
         if let Some(snippet) = wgsl::polyfill(name) {
             self.add_code(name, snippet);
         }
-        // `mix`'s interpolant and `cross`/`reflect`'s operands keep
-        // their own types; everything else is widened to the result
-        // type, as `MathNode.generate()` does.
-        // `MathNode.getInputType()`: a method whose result is narrower
-        // than its operands widens its operands to the wider *operand*,
-        // not to the result type. `distance` returns an `f32` from two
-        // vectors, so `format( a, ty )` would swizzle them down; `dot`
-        // is the same, and `luminance( vec4 )` is the case that makes
-        // it load-bearing (`webgpu_postprocessing_difference`): three
-        // widens the `vec3` coefficients to `vec4( vec3( … ), 1.0 )`,
-        // so the alpha difference is weighted 1.0 and not dropped.
-        let input_ty = args
-            .iter()
-            .map(|a| a.ty())
-            .max_by_key(|t| t.components())
-            .unwrap_or(ty);
+        // `MathNode.generate()` builds its operands at `getInputType()`, which
+        // is not the result type where the method narrows: `distance` returns
+        // an `f32` from two vectors, and `luminance( vec4 )`
+        // (`webgpu_postprocessing_difference`) widens its `vec3` coefficients to
+        // `vec4( vec3( … ), 1.0 )`, so the alpha difference is weighted 1.0.
+        let input_ty = crate::nodes::tsl::math_input_type(name, &args);
         let parts: Vec<String> = args
             .iter()
             .enumerate()
             .map(|(i, a)| match name {
-                "distance" => self.format(a, input_ty),
-                "mix" if i == 2 => self.generate(a),
-                // `MathNode.REFRACT`: I and N take the input type, eta
-                // is built as a `float`.
+                "cross" => self.format(a, ty),
+                // A scalar interpolant and `refract`'s eta are `float`s.
+                "mix" if i == 2 && a.ty().components() == 1 => self.format(a, Type::F32),
                 "refract" if i == 2 => self.format(a, Type::F32),
-                "refract" => self.format(a, input_ty),
-                "dot" => self.format(a, input_ty),
-                "cross" | "reflect" | "normalize" | "transpose" | "tsl_inverse_mat2"
-                | "tsl_inverse_mat3" | "tsl_inverse_mat4" | "determinant" | "length" | "dpdx"
-                | "- dpdy" | "inverseSqrt" | "all" | "any" => self.generate(a),
-                // `select( f, t, cond )`'s condition is a bool, and the
-                // MaterialX helpers pass their own already-typed
-                // operands; nothing here is widened.
-                "select" | "fract" | "sqrt" | "abs" => self.generate(a),
-                // `MathNode.generate()` builds both of `step`'s
-                // operands at the input type, so a scalar edge
-                // widens: `step( vec3<f32>( 0.5 ), base )` in
-                // `blendOverlay` — WGSL has no mixed overload.
-                "step" => self.format(a, input_ty),
-                // `BitcastNode` builds its operand as it stands; the
-                // result type is the cast's, not the input's.
-                n if n.starts_with("bitcast<") => self.generate(a),
-                _ => self.format(a, ty),
+                // `OperatorNode`s that lower to a helper take the result type.
+                n if n.starts_with("tsl_mod_") || n == "tsl_xor" => self.format(a, ty),
+                // `select( f, t, cond )`'s condition is a bool, and
+                // `BitcastNode` builds its operand as it stands.
+                n if n == "select" || n.starts_with("bitcast<") => self.generate(a),
+                _ => self.format(a, input_ty),
             })
             .collect();
         format!("{name}( {} )", parts.join(", "))
@@ -2630,58 +2700,38 @@ impl NodeBuilder {
             unreachable!()
         };
         let (op, a, b, ty) = (*op, a.clone(), b.clone(), *ty);
-        // A comparison's operands are formatted to the wider
-        // *operand* type (`OperatorNode.getNodeType()`'s
-        // `typeA`/`typeB`), not to its `bool` result; the component
-        // type is the operand's, so a `u32` comparison stays `u32`.
-        let want = if ty.component_type() == Type::Bool {
-            let (ta, tb) = (a.ty(), b.ty());
-            if ta.components() > 1 {
-                ta
-            } else if tb.components() > 1 {
-                tb
-            } else if ta != tb {
-                Type::F32
-            } else {
-                ta
+        let (ta, tb) = (a.ty(), b.ty());
+        let scalar = |t: Type| t.components() == 1;
+        // `OperatorNode.generate()`'s operand types.
+        let (want_a, want_b) = match op {
+            "<" | ">" | "<=" | ">=" | "==" | "!=" => {
+                let longer = if tb.components() > ta.components() {
+                    tb
+                } else {
+                    ta
+                };
+                let ty = longer.with_component(promoted_component_type(&[&a, &b]));
+                (ty, ty)
             }
-        } else {
-            ty
+            ">>" | "<<" => (ty, tb.with_component(Type::U32)),
+            _ if ta.is_matrix() && scalar(tb) => (ta, Type::F32),
+            _ if ta.is_matrix() && !tb.is_matrix() => (ta, ta.vector_from_matrix()),
+            _ if tb.is_matrix() && scalar(ta) => (Type::F32, tb),
+            _ if tb.is_matrix() && !ta.is_matrix() => (tb.vector_from_matrix(), tb),
+            _ if ta.is_matrix() => (ta, tb),
+            _ => (ty, ty),
         };
-        // `OperatorNode.generate()`'s two matrix-and-scalar arms
-        // (`OperatorNode.js:360`). A matrix times a float is emitted
-        // with the *float first* — `( skinWeight.x * boneMat )`, not
-        // `( boneMat * skinWeight.x )` — and a float times a matrix is
-        // emitted with no enclosing parens at all. Neither operand is
-        // widened to the result type in either case. Both quirks are
-        // visible in Three's skinning dump, which multiplies the same
-        // pair both ways round in the two statements it emits.
-        if a.ty().is_matrix() && b.ty() == Type::F32 {
-            let sa = self.generate(&a);
-            let sb = self.generate(&b);
+        let sa = self.format(&a, want_a);
+        let sb = self.format(&b, want_b);
+        // A matrix times a scalar is emitted with the *scalar first*, and a
+        // scalar times a matrix with no enclosing parens at all. Both quirks
+        // are visible in three's skinning dump, which multiplies the same pair
+        // both ways round in the two statements it emits.
+        if ta.is_matrix() && scalar(tb) {
             format!("( {sb} {op} {sa} )")
-        } else if a.ty() == Type::F32 && b.ty().is_matrix() {
-            let sa = self.generate(&a);
-            let sb = self.generate(&b);
+        } else if scalar(ta) && tb.is_matrix() {
             format!("{sa} {op} {sb}")
-        } else if op == ">>" || op == "<<" {
-            // `OperatorNode`: a shift's amount is `changeComponentType(
-            // typeB, 'uint' )`, the value is the result type.
-            let sa = self.format(&a, want);
-            let amount = Type::vector_of(Type::U32, b.ty().components().max(1));
-            let sb = self.format(&b, amount);
-            format!("( {sa} {op} {sb} )")
         } else {
-            let sa = if a.ty().is_matrix() {
-                self.generate(&a)
-            } else {
-                self.format(&a, want)
-            };
-            let sb = if b.ty().is_matrix() {
-                self.generate(&b)
-            } else {
-                self.format(&b, want)
-            };
             format!("( {sa} {op} {sb} )")
         }
     }
@@ -2750,6 +2800,7 @@ impl NodeBuilder {
             unreachable!()
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
+        self.generate_captured_in(node);
         // `ConditionalNode.generate()` builds its result property
         // *before* the condition, so the result takes the lower
         // `nodeVarN` number when the condition itself needs vars.
@@ -2771,14 +2822,16 @@ impl NodeBuilder {
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
+        let guard = self.block_guard(&cond, &scond);
+        let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
+        self.push_guarded_scope(guard);
         let sa = self.format(&a, ty);
         self.emit(format!("{result} = {sa};"));
         self.pop_scope();
         self.emit(String::new());
         self.emit("} else {".to_string());
         self.emit(String::new());
-        self.push_scope();
+        self.push_guarded_scope(else_guard);
         let sb = self.format(&b, ty);
         self.emit(format!("{result} = {sb};"));
         self.pop_scope();
@@ -2803,6 +2856,11 @@ impl NodeBuilder {
             unreachable!()
         };
         let (inner, components) = (inner.clone(), *components);
+        // "ignore .components if .node returns float/integer but keep the
+        // snippet's type equal to the declared node type".
+        if inner.ty().components() == 1 {
+            return self.format(&inner, node.ty());
+        }
         // `SplitNode.generate()`: `if ( componentsLength >=
         // nodeTypeLength ) … node.build( builder, type )` — a
         // component past the end of the source *expands* the source
@@ -2842,14 +2900,33 @@ impl NodeBuilder {
             unreachable!()
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
+        self.generate_captured_in(node);
         let scond = self.generate(&cond);
+        let guard = self.block_guard(&cond, &scond);
+        let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
+        // `ConditionalNode.generate()`: with neither arm left the condition
+        // was built for its effects, and with only the `else` left it is
+        // negated and the `else` takes the `if`'s place.
+        let else_body = if self.all_dead(&else_body) {
+            Vec::new()
+        } else {
+            else_body
+        };
+        let (scond, guard, body, else_body) = match (self.all_dead(&body), else_body.is_empty()) {
+            (true, true) => return String::new(),
+            (true, false) => (
+                format!("!( {scond} )"),
+                else_guard.clone(),
+                else_body,
+                Vec::new(),
+            ),
+            _ => (scond, guard, body, else_body),
+        };
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
-        for statement in &body {
-            self.generate_statement(statement);
-        }
+        self.push_guarded_scope(guard);
+        self.generate_statements(&body);
         self.if_arm_tail(&body);
         self.pop_scope();
         self.emit(String::new());
@@ -2859,10 +2936,8 @@ impl NodeBuilder {
         if !else_body.is_empty() {
             self.emit("} else {".to_string());
             self.emit(String::new());
-            self.push_scope();
-            for statement in &else_body {
-                self.generate_statement(statement);
-            }
+            self.push_guarded_scope(else_guard);
+            self.generate_statements(&else_body);
             self.if_arm_tail(&else_body);
             self.pop_scope();
             self.emit(String::new());
@@ -2963,21 +3038,23 @@ impl NodeBuilder {
             unreachable!()
         };
         let (pre, result, cond, body) = (pre.clone(), result.clone(), cond.clone(), body.clone());
+        self.generate_captured_in(node);
         // `If()` is a statement list, not an expression: three.js emits
         // everything ahead of the result var first, then the var's own
         // initialiser, then the condition, then the block.
-        for stmt in &pre {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&pre);
         let name = self.generate(&result);
         let scond = self.generate(&cond);
+        let guard = self.block_guard(&cond, &scond);
+        if self.all_dead(&body) {
+            self.cache_put(CacheKey::node(node), name.clone());
+            return name;
+        }
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
-        for stmt in &body {
-            self.generate_statement(stmt);
-        }
+        self.push_guarded_scope(guard);
+        self.generate_statements(&body);
         self.emit(String::new());
         self.pop_scope();
         self.emit(String::new());
@@ -3084,7 +3161,7 @@ impl NodeBuilder {
 
     fn generate_inner(&mut self, node: &NodeRef) -> String {
         match node.node() {
-            Node::Const { ty, values } => wgsl::constant(*ty, values),
+            Node::Const { ty, values, .. } => wgsl::constant(*ty, values),
 
             Node::ConstArray { element_ty, values } => {
                 // A vector element is one `vec2<f32>( x, y )` per
@@ -3194,6 +3271,11 @@ impl NodeBuilder {
 
             Node::Var(v) => {
                 let v = v.clone();
+                // A function refers to a variable it does not declare: the
+                // caller has assigned it.
+                if v.is_global() {
+                    return self.private_var(node, &v);
+                }
                 let snippet = self.generate(&v.value);
                 // A struct value's var is declared as the struct:
                 // `ggxReflectionSample( … ).toVar()` is `nodeVar66 =
@@ -3202,9 +3284,11 @@ impl NodeBuilder {
                     Some(layout) if v.ty == Type::Void => {
                         self.declare_var_typed(v.name.as_deref(), layout.name.to_string())
                     }
+                    _ if v.private || self.is_captured(node) => self.private_var(node, &v),
                     _ => self.declare_var(v.name.as_deref(), v.ty),
                 };
                 self.emit(format!("{name} = {snippet};"));
+                self.function_vars.insert(node.key());
                 self.cache_put(CacheKey::node(node), name.clone());
                 name
             }
@@ -3213,7 +3297,7 @@ impl NodeBuilder {
             // `generateVarStatement()` in front of the first assignment, and no
             // entry in `vars`. Counted on the same `nodeVarN` counter as a
             // hoisted var, as three's `_var` counter is.
-            Node::VarIntent(v) => {
+            Node::Assignable(v) => {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
                 let name = self.local_var_name(v.name.as_deref());
@@ -3260,9 +3344,9 @@ impl NodeBuilder {
             // `wgsl::convert`).
             Node::Cast { .. } => self.generate_cast(node),
 
-            Node::Neg { node: inner, .. } => {
-                let inner = inner.clone();
-                let snippet = self.generate(&inner);
+            Node::Neg { node: inner, ty } => {
+                let (inner, ty) = (inner.clone(), *ty);
+                let snippet = self.format(&inner, ty);
                 format!("( - {snippet} )")
             }
 
@@ -3278,11 +3362,15 @@ impl NodeBuilder {
                 let parts: Vec<String> = args
                     .iter()
                     .map(|a| {
-                        let snippet = self.generate(a);
-                        if a.ty().component_type() == want {
+                        let (snippet, from) = match a.weak_value() {
+                            // A bare number is a `float` in three.
+                            Some(value) => (wgsl::constant(Type::F32, &[value]), Type::F32),
+                            None => (self.generate(a), a.ty()),
+                        };
+                        if from.component_type() == want {
                             snippet
                         } else {
-                            format!("{}( {snippet} )", wgsl::type_name(want))
+                            wgsl::convert(&snippet, from, from.with_component(want))
                         }
                     })
                     .collect();
@@ -3352,6 +3440,8 @@ impl NodeBuilder {
                     let body = self.call_body(node, &def, &args);
                     return self.generate(&body);
                 }
+                let is_statement = self.is_call_statement(node);
+                self.generate_captured(&def);
                 let name = self.emit_function(&def);
                 let parts: Vec<String> = args
                     .iter()
@@ -3361,7 +3451,11 @@ impl NodeBuilder {
                         self.format(a, want)
                     })
                     .collect();
-                format!("{name}( {} )", parts.join(", "))
+                self.finish_call(
+                    node,
+                    format!("{name}( {} )", parts.join(", ")),
+                    is_statement,
+                )
             }
 
             Node::Code(def) => {
@@ -3372,6 +3466,7 @@ impl NodeBuilder {
 
             Node::CodeCall { def, args } => {
                 let (def, args) = (def.clone(), args.clone());
+                let is_statement = self.is_call_statement(node);
                 self.emit_code_fn(&def);
                 let parts: Vec<String> = def
                     .params
@@ -3383,9 +3478,13 @@ impl NodeBuilder {
                         crate::nodes::code::ParamKind::Sampler => {
                             format!("{}_sampler", self.code_texture(arg).0)
                         }
+                        crate::nodes::code::ParamKind::Pointer => {
+                            format!("&{}", self.generate(arg))
+                        }
                     })
                     .collect();
-                format!("{}( {} )", def.name, parts.join(", "))
+                let call = format!("{}( {} )", def.name, parts.join(", "));
+                self.finish_call(node, call, is_statement)
             }
 
             Node::IfVar { .. } => self.generate_ifvar(node),
@@ -3404,9 +3503,7 @@ impl NodeBuilder {
             // `normalNode`. See `docs/nodes.md` §36.
             Node::Block { statements, result } => {
                 let (statements, result) = (statements.clone(), result.clone());
-                for stmt in &statements {
-                    self.generate_statement(stmt);
-                }
+                self.generate_statements(&statements);
                 let snippet = self.generate(&result);
                 self.cache_put(CacheKey::node(node), snippet.clone());
                 snippet
@@ -3434,7 +3531,7 @@ impl NodeBuilder {
 
             Node::Not { node: inner } => {
                 let inner = inner.clone();
-                let snippet = self.generate(&inner);
+                let snippet = self.format(&inner, node.ty());
                 format!("( ! {snippet} )")
             }
 
@@ -3557,9 +3654,9 @@ impl NodeBuilder {
             }
             // `OperatorNode.generate()`'s `'~'` arm: the operand is built as
             // its own type, `( ~ a )`.
-            Node::BitNot { node: inner, .. } => {
-                let inner = inner.clone();
-                let snippet = self.generate(&inner);
+            Node::BitNot { node: inner, ty } => {
+                let (inner, ty) = (inner.clone(), *ty);
+                let snippet = self.format(&inner, ty);
                 format!("( ~ {snippet} )")
             }
         }
@@ -3610,6 +3707,26 @@ impl NodeBuilder {
         }
     }
 
+    /// `FunctionCallNode.generate()`'s `isStatement`: the call `node` stands in
+    /// a statement list and nothing reads its value, or it has none. Asked
+    /// before the arguments are generated.
+    fn is_call_statement(&self, node: &NodeRef) -> bool {
+        node.ty() == Type::Void || (self.statement == Some(node.key()) && self.usage_of(node) <= 1)
+    }
+
+    /// The snippet of the call `node`. A statement is written here, once, and
+    /// has no value.
+    fn finish_call(&mut self, node: &NodeRef, call: String, is_statement: bool) -> String {
+        if !is_statement {
+            return call;
+        }
+        self.emit(String::new());
+        self.emit(format!("{call};"));
+        self.emit(String::new());
+        self.cache_put(CacheKey::node(node), String::new());
+        String::new()
+    }
+
     /// `FunctionNode` — emit a real WGSL `fn` once and return its name.
     fn emit_function(&mut self, def: &Rc<FnDef>) -> String {
         let key = Rc::as_ptr(def) as *const u8 as usize;
@@ -3634,32 +3751,30 @@ impl NodeBuilder {
         };
         self.fn_names.insert(stage_key, name.clone());
 
-        let params: Vec<NodeRef> = def
-            .params
-            .iter()
-            .map(|(n, t)| NodeRef::new(Node::Param { name: n, ty: *t }))
-            .collect();
-
         // The body is analysed and generated in its own scope: its own var
         // numbering and its own local declarations.
-        let saved_usage = std::mem::take(&mut self.usage);
-        let body = (def.body)(&params);
-        self.analyze(&body);
-
-        self.fn_scopes.push(FnScope {
-            lines: Vec::new(),
-            indent: 1,
-            locals: Vec::new(),
-            var_counter: 0,
-            const_counter: 0,
-            cache: NodeCache::default(),
+        let (result, scope) = self.with_fn_body(def, |builder, body| {
+            builder.fn_scopes.push(FnScope {
+                lines: Vec::new(),
+                indent: 1,
+                locals: Vec::new(),
+                var_counter: 0,
+                const_counter: 0,
+                cache: NodeCache::default(),
+            });
+            // A `fn` without a return value ends with its last statement.
+            let result = if def.ret == Type::Void {
+                builder.generate_statement(body);
+                None
+            } else {
+                Some(builder.format(body, def.ret))
+            };
+            let scope = builder
+                .fn_scopes
+                .pop()
+                .expect("three-rs: the fn scope pushed above is still on the stack");
+            (result, scope)
         });
-        let result = self.format(&body, def.ret);
-        let scope = self
-            .fn_scopes
-            .pop()
-            .expect("three-rs: the fn scope pushed above is still on the stack");
-        self.usage = saved_usage;
 
         let mut src = String::new();
         let sig: Vec<String> = def
@@ -3667,11 +3782,11 @@ impl NodeBuilder {
             .iter()
             .map(|(n, t)| format!("{n} : {}", wgsl::type_name(*t)))
             .collect();
-        src.push_str(&format!(
-            "fn {name} ( {} ) -> {} {{\n\n",
-            sig.join(", "),
-            wgsl::type_name(def.ret)
-        ));
+        let ret = match def.ret {
+            Type::Void => String::new(),
+            ty => format!("-> {}", wgsl::type_name(ty)),
+        };
+        src.push_str(&format!("fn {name} ( {} ) {ret} {{\n\n", sig.join(", ")));
         for (n, t) in &scope.locals {
             src.push_str(&format!("\tvar {n} : {t};\n"));
         }
@@ -3685,7 +3800,10 @@ impl NodeBuilder {
             src.push_str(line);
             src.push('\n');
         }
-        src.push_str(&format!("\n\treturn {result};\n\n}}\n"));
+        if let Some(result) = result {
+            src.push_str(&format!("\n\treturn {result};\n"));
+        }
+        src.push_str("\n}\n");
 
         self.add_code(&name, &src);
         name
@@ -3874,12 +3992,14 @@ impl NodeBuilder {
             u32::try_from(count).expect("ComputeNode count must fit the WGSL u32 index")
         });
         self.stage = Stage::Compute;
+        self.note_statement_list(&flow.statements);
         for stmt in &flow.statements {
-            self.analyze(stmt);
+            self.prepare(stmt);
         }
-        for stmt in &flow.statements {
-            self.generate_statement(stmt);
-        }
+        self.analyze_statements(&flow.statements);
+        self.analyze_pending();
+        self.declare_captured();
+        self.generate_statements(&flow.statements);
 
         // `ComputeNode.setup()` builds its bounds check *after* the kernel body
         // (`src/nodes/gpgpu/ComputeNode.js`), so the `uniform( count, 'uint' )`
@@ -4045,59 +4165,82 @@ impl NodeBuilder {
         self.geometry_attributes
             .clone_from(&flow.geometry_attributes);
         self.clip_distances = flow.clip_distances;
-        // Each stage's flow is analysed in that stage, as three's
+        // A red target's `Output` is the `f32` the program writes.
+        let output_property = super::tsl::property(
+            "Output",
+            match self.output_type {
+                Type::F32 => Type::F32,
+                _ => Type::Vec4,
+            },
+        );
+        // `NodeMaterial.setup()`'s `output.assign( resultNode )`, and the
+        // assignment a `getOutput` hook makes of its own: statements like any
+        // other, so dead unless something reads `Output` — a custom
+        // `outputNode`, an MRT's `output` member.
+        let mut fragment_statements = flow.fragment_statements.clone();
+        if flow.emit_output_property {
+            for value in std::iter::once(&flow.output).chain(&flow.output_assign) {
+                fragment_statements.push(output_property.assign(value.clone()));
+            }
+        }
+        // An `outputStruct()` fragment node has no value: its members are
+        // `flow.mrt`'s.
+        let struct_output = matches!(flow.output.node(), Node::OutputStruct { .. });
+        // What the entry point writes: the MRT's members, or the material's
+        // `outputNode`, or the output itself.
+        let results: Vec<NodeRef> = match (&flow.mrt, &flow.output_node) {
+            (Some(members), _) => members.iter().map(|(member, _)| member.clone()).collect(),
+            (None, Some(node)) => vec![node.clone()],
+            (None, None) if struct_output => Vec::new(),
+            (None, None) => vec![flow.output.clone()],
+        };
+
+        // Each stage's flow is set up and analysed in that stage, as three's
         // `build()` sets the shader stage before every stage's pass: a
         // [`CustomNode`] that branches on the stage (`clip_space`) is set up
         // in the stage that first reaches it.
         self.stage = Stage::Vertex;
+        self.note_statement_list(&flow.pre_vertex_statements);
+        self.note_statement_list(&fragment_statements);
+        self.note_statement_list(&flow.vertex_statements);
         for stmt in &flow.pre_vertex_statements {
-            self.analyze(stmt);
+            self.prepare(stmt);
         }
         self.stage = Stage::Fragment;
+        for node in flow
+            .depth
+            .iter()
+            .chain(&fragment_statements)
+            .chain(&results)
+        {
+            self.prepare(node);
+        }
+        self.stage = Stage::Vertex;
+        for node in &flow.vertex_statements {
+            self.prepare(node);
+        }
+        self.prepare(&flow.position);
+
+        self.analyze_statements(&flow.pre_vertex_statements);
+        self.stage = Stage::Fragment;
+        // The result first and the statements last to first: a statement is
+        // dead when nothing after it reads what it stores.
+        for node in &results {
+            self.analyze(node);
+        }
+        self.analyze_statements(&fragment_statements);
         if let Some(node) = &flow.depth {
             self.analyze(node);
         }
-        for stmt in &flow.fragment_statements {
-            self.analyze(stmt);
-        }
-        // The output node is reached twice — once by the `Output` property and
-        // once by `output.color` — which is what gives it its own var.
-        // An `outputStruct()` fragment node has no value: its members are
-        // `flow.mrt`'s.
-        let struct_output = matches!(flow.output.node(), Node::OutputStruct { .. });
-        if !struct_output {
-            self.analyze(&flow.output);
-        }
-        // The basic output is reached twice — once by the `Output` property and
-        // once by `output.color` — which is what gives it its own var. With a
-        // custom `outputNode` it is reached only by `Output`.
-        // With MRT the basic output is reached only by `Output`, exactly as
-        // with a custom `outputNode`: `NodeMaterial.setup()` assigns it to the
-        // property and then hands the *MRT node* to the result, and the MRT's
-        // `output` member reads the property back rather than the node.
-        if flow.emit_output_property && flow.output_node.is_none() && flow.mrt.is_none() {
-            self.analyze(&flow.output);
-        }
-        if let Some(node) = &flow.output_assign {
-            self.analyze(node);
-        }
-        if let Some(node) = &flow.output_node {
-            self.analyze(node);
-        }
-        for (member, _) in flow.mrt.iter().flatten() {
-            self.analyze(member);
-        }
         self.stage = Stage::Vertex;
-        for stmt in &flow.vertex_statements {
-            self.analyze(stmt);
-        }
         self.analyze(&flow.position);
         self.analyze(&flow.position);
+        self.analyze_statements(&flow.vertex_statements);
+        self.analyze_pending();
+        self.declare_captured();
 
         self.stage = Stage::Vertex;
-        for stmt in &flow.pre_vertex_statements {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&flow.pre_vertex_statements);
 
         self.stage = Stage::Fragment;
         // `setupDepth()` runs before `setupDiffuseColor()`, so `output.depth`
@@ -4108,44 +4251,16 @@ impl NodeBuilder {
             let snippet = self.format(&node, Type::F32);
             self.emit(format!("output.depth = {snippet};"));
         }
-        for stmt in &flow.fragment_statements {
-            self.generate_statement(stmt);
-        }
-        // `NodeMaterial.setup()` registers the `Output` property *before* the
-        // output node's own flow runs, so `Output` is declared above the temps
-        // that flow needs — the order three's own dumps show.
-        // A red target's `Output` is the `f32` the program writes.
-        let output_prop_ty = match self.output_type {
-            Type::F32 => Type::F32,
-            _ => Type::Vec4,
-        };
-        let output_prop = flow
-            .emit_output_property
-            .then(|| self.declare_var(Some("Output"), output_prop_ty));
+        self.generate_statements(&fragment_statements);
         // The entry point writes a `vec4`: three builds the output node with
         // `vec4` as its output type, so a `fragmentNode` that returns a
         // `vec3` — `webgpu_tsl_interoperability`'s `crtFragment` — is widened
         // here rather than assigned as it is.
         let output_type = self.output_type;
-        let mut color = if struct_output {
-            String::new()
-        } else {
-            self.format(&flow.output, output_type)
+        let color = match &results[..] {
+            [node] if flow.mrt.is_none() => self.format(node, output_type),
+            _ => String::new(),
         };
-        if let Some(output_prop) = &output_prop {
-            self.emit(format!("{output_prop} = {color};"));
-        }
-        // The hook's own assign, which is why a direct-pipeline fragment has
-        // `Output = nodeVarN;` twice.
-        if let (Some(output_prop), Some(node)) = (&output_prop, &flow.output_assign) {
-            let node = node.clone();
-            let snippet = self.generate(&node);
-            self.emit(format!("{output_prop} = {snippet};"));
-        }
-        if let Some(node) = &flow.output_node {
-            let node = node.clone();
-            color = self.format(&node, output_type);
-        }
         // `OutputStructNode.generate()`: one `output.mN = <member>` line per
         // member, pushed onto the *flow* — the entry point's result section is
         // then empty and only `return output;` is left.
@@ -4157,9 +4272,7 @@ impl NodeBuilder {
         }
 
         self.stage = Stage::Vertex;
-        for stmt in &flow.vertex_statements {
-            self.generate_statement(stmt);
-        }
+        self.generate_statements(&flow.vertex_statements);
         let position = self.generate(&flow.position);
 
         let fragment_wgsl = self.assemble_with_mrt(
@@ -4491,12 +4604,19 @@ impl NodeBuilder {
         // `// local vars` instead: `\n\t` + `var name : T;` joined by `\n\t`
         // + `\n`.
         let local_vars = if s.barrier {
-            let vars: Vec<String> = s
+            let (private, local): (Vec<_>, Vec<_>) = s
                 .decls
+                .iter()
+                .partition(|(name, _)| s.private.contains(name));
+            let vars: Vec<String> = local
                 .iter()
                 .map(|(name, ty)| format!("var {name} : {ty};"))
                 .collect();
-            out.push_str("// vars\n\n\n");
+            let private: Vec<String> = private
+                .iter()
+                .map(|(name, ty)| format!("var<private> {name} : {ty};"))
+                .collect();
+            out.push_str(&format!("// vars\n{}\n\n", private.join("\n")));
             format!("\n\t{}\n", vars.join("\n\t"))
         } else {
             let vars: Vec<String> = s

@@ -24,6 +24,9 @@ pub(crate) enum ParamKind {
     /// `sampler`: the argument is again a texture node, and what is passed is
     /// that binding's companion sampler.
     Sampler,
+    /// `ptr<function, f32>`: the argument must be a variable, and what is
+    /// passed is its address, so the function can assign it.
+    Pointer,
 }
 
 /// A parsed `wgslFn` — `CodeNode` plus the `WGSLNodeFunction` it holds.
@@ -36,7 +39,7 @@ pub struct CodeDef {
     pub code: String,
     /// The declared parameters, in declaration order.
     pub(crate) params: Vec<(String, ParamKind)>,
-    /// The return type. `void` is not modelled: nothing in the rung uses it.
+    /// The return type. A call of a `void` function is a statement.
     pub(crate) ret: Type,
     /// `CodeNode.includes` — the nodes three builds *before* this one, so
     /// whatever they declare is in scope for the hand-written body. Two kinds
@@ -232,6 +235,8 @@ fn param_kind(ty: &str) -> ParamKind {
         ParamKind::Sampler
     } else if ty.starts_with("texture") {
         ParamKind::Texture
+    } else if ty.starts_with("ptr<") {
+        ParamKind::Pointer
     } else {
         ParamKind::Value(
             param_type(ty).unwrap_or_else(|| panic!("three-rs: wgslFn parameter type `{ty}`")),
@@ -242,6 +247,7 @@ fn param_kind(ty: &str) -> ParamKind {
 /// `wgslTypeLib`, as far as the port's [`Type`] reaches.
 fn param_type(ty: &str) -> Option<Type> {
     Some(match ty {
+        "void" => Type::Void,
         "f32" => Type::F32,
         "i32" => Type::I32,
         "u32" => Type::U32,

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -39,14 +39,14 @@ var<private> nodeVar7 : vec4<f32>;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
 	let nodeConst0 = ( 0.5 * object.nodeUniform1 );
 	let nodeConst1 = vec4<f32>( vec2<f32>( textureDimensions( nodeUniform0, i32( nodeConst0 ) ) ), vec2<f32>( textureDimensions( nodeUniform0, i32( ( nodeConst0 + 1.0 ) ) ) ) );
-	let nodeConst2 = ( ( vec4<f32>( vec3<f32>( nodeVarying4, 0.0 ), 1.0 ).xyxy * nodeConst1 ) + vec4<f32>( 0.5 ) );
+	let nodeConst2 = ( ( vec4<f32>( vec3<f32>( nodeVarying3, 0.0 ), 1.0 ).xyxy * nodeConst1 ) + vec4<f32>( 0.5 ) );
 	let nodeConst3 = fract( nodeConst2 );
 	let nodeConst4 = ( vec4<f32>( 0.16666666666666666 ) * ( ( nodeConst3 * ( nodeConst3 * ( ( vec4<f32>( 3.0 ) * nodeConst3 ) - vec4<f32>( 6.0 ) ) ) ) + vec4<f32>( 4.0 ) ) );
 	let nodeConst5 = ( ( vec4<f32>( 0.16666666666666666 ) * ( ( nodeConst3 * ( ( nodeConst3 * ( ( - nodeConst3 ) + vec4<f32>( 3.0 ) ) ) - vec4<f32>( 3.0 ) ) ) + vec4<f32>( 1.0 ) ) ) + nodeConst4 );
