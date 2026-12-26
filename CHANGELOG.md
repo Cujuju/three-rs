@@ -17,6 +17,15 @@ have their own sections after the release they ship with. The format follows [Ke
   `min_zoom`/`max_zoom` clamping, `zoom_to_cursor`, and
   `save_state()`/`reset()` zoom restoration, verified against three.js for
   pose, zoom and `Start`/`Change`/`End` event order.
+- **glTF `CUBICSPLINE` animation** (#20): `GltfCubicSplineInterpolant`,
+  `GltfCubicSplineQuaternionInterpolant`, `TrackInterpolant::GltfCubicSpline` /
+  `GltfCubicSplineQuaternion`, and `KeyframeTrack::is_gltf_cubic_spline()`.
+  `GltfLoader` now keeps the three-values-per-key tangent layout instead of
+  linearising it, covering translation, scale, rotation, morph weights,
+  normalized integer outputs, single-key and out-of-range clamping, and
+  `clone` / `trim` / `scale` / `optimize` / `subclip` / `make_clip_additive`.
+  Verified live against three.js under node (`tests/gltf_cubicspline.rs`).
+
 - **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
   (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,
   `None`), `PointerEvent::pointer_type` (`PointerType`, defaulting to `Mouse`),

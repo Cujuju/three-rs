@@ -7,7 +7,8 @@
 //! into the `instancing` tests.
 
 use three_rs::math::{
-    cubic_interpolant, discrete_interpolant, linear_interpolant, quaternion_linear_interpolant,
+    cubic_interpolant, discrete_interpolant, gltf_cubic_spline_interpolant,
+    gltf_cubic_spline_quaternion_interpolant, linear_interpolant, quaternion_linear_interpolant,
 };
 use three_rs::math::{Interpolant, InterpolantData, Interpolation};
 
@@ -280,4 +281,49 @@ fn custom_evaluate() {
         [1.0],
         "evaluate after last keyframe"
     );
+}
+
+// GltfCubicSplineInterpolant / GltfCubicSplineQuaternionInterpolant
+
+#[test]
+fn gltf_cubic_spline_evaluate() {
+    let mut interpolant =
+        gltf_cubic_spline_interpolant(vec![0.0, 1.0], vec![0.0, 0.0, 1.0, -1.0, 1.0, 0.0], 1, None);
+
+    assert_eq!(interpolant.evaluate(-1.0), [0.0]);
+    assert_eq!(interpolant.evaluate(0.0), [0.0]);
+    assert_eq!(interpolant.evaluate(0.5), [0.75]);
+    assert_eq!(interpolant.evaluate(1.0), [1.0]);
+    assert_eq!(interpolant.evaluate(2.0), [1.0]);
+}
+
+#[test]
+fn gltf_cubic_spline_quaternion_normalizes_inside_interval() {
+    let mut interpolant = gltf_cubic_spline_quaternion_interpolant(
+        vec![0.0, 1.0],
+        vec![
+            0.0, 0.0, 0.0, 0.0, // in_0
+            0.0, 0.0, 0.0, 1.0, // v_0
+            2.0, 0.0, 0.0, 0.0, // out_0
+            0.0, 0.0, 0.0, 0.0, // in_1
+            0.0, 0.0, 0.0, 1.0, // v_1
+            0.0, 0.0, 0.0, 0.0, // out_1
+        ],
+        4,
+        None,
+    );
+
+    // At t = 0.5: raw Hermite result is [0.25, 0, 0, 1], normalized to unit length.
+    let actual = interpolant.evaluate(0.5).to_vec();
+    let len = (actual[0] * actual[0]
+        + actual[1] * actual[1]
+        + actual[2] * actual[2]
+        + actual[3] * actual[3])
+        .sqrt();
+    assert!((len - 1.0).abs() < 1e-12, "unit length: {len}");
+    assert!((actual[0] / actual[3] - 0.25).abs() < 1e-12);
+
+    // Boundary clamps copy the spline vertex directly.
+    assert_eq!(interpolant.evaluate(-0.5), [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(interpolant.evaluate(1.5), [0.0, 0.0, 0.0, 1.0]);
 }
