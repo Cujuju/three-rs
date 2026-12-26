@@ -3851,6 +3851,22 @@ impl Renderer {
             let stencil = target
                 .depth_format
                 .is_some_and(|format| format.has_stencil_aspect());
+            // `WebGPUPipelineUtils.createRenderPipeline()`: WebGPU accepts a
+            // non-zero depth bias only on triangle topologies, and three.js
+            // gates it on `TriangleList`.
+            let (depth_bias, depth_bias_slope_scale_bits) = if item.material.polygon_offset
+                && item.primitive.topology == wgpu::PrimitiveTopology::TriangleList
+            {
+                let slope = item.material.polygon_offset_factor as f32;
+                let slope = if slope == 0.0 || !slope.is_finite() {
+                    0.0_f32
+                } else {
+                    slope
+                };
+                (item.material.polygon_offset_units as i32, slope.to_bits())
+            } else {
+                (0, 0.0_f32.to_bits())
+            };
             let state = RenderState {
                 color_format: target.color_format,
                 color_attachments: 1 + target.extra_colors.len() as u32,
@@ -3861,6 +3877,8 @@ impl Renderer {
                 depth_test: item.material.depth_test,
                 depth_write: item.material.depth_write,
                 depth_func: item.material.depth_func,
+                depth_bias,
+                depth_bias_slope_scale_bits,
                 color_write: item.material.color_write,
                 stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
                 stencil_read_mask: if stencil {
