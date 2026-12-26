@@ -320,19 +320,18 @@ pub fn make_clip_additive(
 
             if reference_track_type == TrackValueType::Quaternion {
                 // Multiply the conjugate for quaternion track types
-                let (x, y, z, w) = (
+                let src1 = [
                     target_track.values[value_start],
                     target_track.values[value_start + 1],
                     target_track.values[value_start + 2],
                     target_track.values[value_start + 3],
-                );
-                let src0 = [x, y, z, w];
+                ];
                 Quaternion::multiply_quaternions_flat(
                     &mut target_track.values,
                     value_start,
-                    &src0,
-                    0,
                     &reference_value,
+                    0,
+                    &src1,
                     0,
                 );
             } else {

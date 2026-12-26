@@ -733,8 +733,7 @@ fn gltf_cubicspline_matches_three_js_live() {
         assert_track_matches(track, exp, &sample_times, &format!("ops.subclip[{i}]"));
     }
 
-    // make_clip_additive at start and end frames (skip quaternion tracks where
-    // pre-existing multiply_quaternions_flat operand order differs from three.js).
+    // make_clip_additive at start and end frames.
     let mut add_start = main_clip.clone_clip();
     animation_utils::make_clip_additive(&mut add_start, 0.0, None, 30.0);
     for (i, (track, exp)) in add_start
@@ -743,18 +742,6 @@ fn gltf_cubicspline_matches_three_js_live() {
         .zip(ops["additiveStart"].as_array().unwrap())
         .enumerate()
     {
-        if track.value_type() == three_rs::animation::TrackValueType::Quaternion {
-            // Verify tangents stayed untouched while the reference key vertex became identity.
-            let orig = &main_clip.tracks[i].values;
-            for c in 0..4 {
-                assert!((track.values[c] - orig[c]).abs() < TOLERANCE);
-                assert!((track.values[8 + c] - orig[8 + c]).abs() < TOLERANCE);
-            }
-            for (c, &ident) in [0.0, 0.0, 0.0, 1.0].iter().enumerate() {
-                assert!((track.values[4 + c] - ident).abs() < TOLERANCE);
-            }
-            continue;
-        }
         assert_track_matches(
             track,
             exp,
@@ -771,10 +758,6 @@ fn gltf_cubicspline_matches_three_js_live() {
         .zip(ops["additiveEnd"].as_array().unwrap())
         .enumerate()
     {
-        // make_clip_additive multiplies quaternions in the wrong order (#34).
-        if track.value_type() == three_rs::animation::TrackValueType::Quaternion {
-            continue;
-        }
         assert_track_matches(track, exp, &sample_times, &format!("ops.additiveEnd[{i}]"));
     }
 
