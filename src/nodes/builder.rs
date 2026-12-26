@@ -10,6 +10,7 @@
 //! the statements left to right, letting each node emit the lines it needs
 //! before the line that uses it.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -927,10 +928,32 @@ pub struct NodeBuilder {
 }
 
 /// `Camera.js`' `ArrayCamera` arm: `uniformArray( matrices ).element(
-/// cameraIndex )` for the view and the projection matrix.
+/// cameraIndex )` for the view, the projection and the world matrix.
 struct ArrayCameraNodes {
     view: NodeRef,
     projection: NodeRef,
+    world: NodeRef,
+    /// `lightViewPosition( light )`'s `ArrayCamera` arm, by light index. Kept
+    /// for the build, as three keeps it on `getLightData( light )`: every
+    /// read of one light's position is the same node, so it counts as one.
+    light_view_positions: RefCell<HashMap<usize, NodeRef>>,
+}
+
+impl ArrayCameraNodes {
+    /// `cameraViewMatrix.mul( vec4( lightPosition( light ), 1 ) ).xyz`.
+    fn light_view_position(&self, light: usize) -> NodeRef {
+        self.light_view_positions
+            .borrow_mut()
+            .entry(light)
+            .or_insert_with(|| {
+                let position = super::tsl::vec4_join(vec![
+                    super::tsl::light_world_position(light),
+                    super::tsl::float(1.0),
+                ]);
+                self.view.mul(position).xyz()
+            })
+            .clone()
+    }
 }
 
 impl Default for NodeBuilder {
@@ -4103,13 +4126,14 @@ impl NodeBuilder {
     /// Build for an `ArrayCamera` of `count` sub-cameras (0: an ordinary
     /// camera, and nothing changes).
     ///
-    /// three.js' `cameraViewMatrix` and `cameraProjectionMatrix` are
+    /// three.js' `cameraViewMatrix`, `cameraProjectionMatrix`,
+    /// `cameraWorldMatrix` and `lightViewPosition( light )` are
     /// `Fn( ( { camera } ) => … ).once()`, so which node they are is decided
     /// per build from `builder.camera`. The port's accessors are process-wide
     /// singletons that every cached node (`normalWorld`, `positionView`, a
     /// light's direction) already holds, so the decision is made here
-    /// instead: wherever the build reaches one of the two uniforms it builds
-    /// the array element in its place. The element's index is `cameraIndex`
+    /// instead: wherever the build reaches one of those uniforms it builds
+    /// the `ArrayCamera` arm in its place. The element's index is `cameraIndex`
     /// — `uniform( 0, 'uint' ).setName( 'u_cameraIndex' ).setGroup(
     /// sharedUniformGroup( 'cameraIndex' ) ).toVarying( 'v_cameraIndex' )`,
     /// which is flat because it is a `u32`. `docs/nodes.md` §40.
@@ -4143,18 +4167,24 @@ impl NodeBuilder {
         self.array_cameras = Some(ArrayCameraNodes {
             view: element(BufferSource::CameraViewMatrices),
             projection: element(BufferSource::CameraProjectionMatrices),
+            world: element(BufferSource::CameraWorldMatrices),
+            light_view_positions: RefCell::default(),
         });
         self
     }
 
-    /// The array element that stands in for `node` under an `ArrayCamera`,
-    /// when `node` is the camera's view or projection uniform.
+    /// The node that stands in for `node` under an `ArrayCamera`: the array
+    /// element when `node` is the camera's view, projection or world uniform,
+    /// and `lightViewPosition()`'s `ArrayCamera` arm when it is a light's
+    /// view position.
     fn array_camera_element(&self, node: &NodeRef) -> Option<NodeRef> {
         let nodes = self.array_cameras.as_ref()?;
         match node.node() {
             Node::Uniform(u) => match u.source {
                 UniformSource::CameraViewMatrix => Some(nodes.view.clone()),
                 UniformSource::CameraProjectionMatrix => Some(nodes.projection.clone()),
+                UniformSource::CameraWorldMatrix => Some(nodes.world.clone()),
+                UniformSource::LightViewPosition(light) => Some(nodes.light_view_position(light)),
                 _ => None,
             },
             _ => None,

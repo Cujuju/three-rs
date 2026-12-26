@@ -4,8 +4,9 @@
 //! `WebGPUBindingUtils` + `Bindings.updateBinding()`, generically driven by the
 //! descriptors the node builder produced — there is nothing per-material here.
 
+use crate::core::{Layers, Object3D};
 use crate::materials::{DepthFunc, Side};
-use crate::math::{Color, Matrix3, Matrix4, Vector2, Vector3, Vector4};
+use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
 use crate::nodes::{BindingDesc, BufferSource, NodeProgram, Type, UniformMember, UniformSource};
 
@@ -652,14 +653,49 @@ pub struct UniformContext<'a> {
     /// The camera the pass draws through (`camera.id`), which keys its
     /// velocity history. 0 for the renderer's own quads.
     pub camera_id: u32,
-    /// An `ArrayCamera`'s sub-cameras' `matrixWorldInverse` and
-    /// `projectionMatrix`, sixteen floats each in `camera.cameras` order —
-    /// what `cameraViewMatrices` / `cameraProjectionMatrices` hold. Empty
-    /// for every other camera.
+    /// An `ArrayCamera`'s sub-cameras' `matrixWorldInverse`,
+    /// `projectionMatrix` and `matrixWorld`, sixteen floats each in
+    /// `camera.cameras` order — what `cameraViewMatrices`,
+    /// `cameraProjectionMatrices` and `cameraWorldMatrices` hold. Empty for
+    /// every other camera.
     pub camera_view_matrices: &'a [f32],
     pub camera_projection_matrices: &'a [f32],
-    /// The same sub-cameras' `viewport`s, in CSS pixels.
-    pub camera_viewports: &'a [Vector4],
+    pub camera_world_matrices: &'a [f32],
+    /// What the draw loop reads of the same sub-cameras.
+    pub sub_cameras: &'a [SubCamera],
+}
+
+/// One `ArrayCamera` sub-camera, as `WebGPUBackend.draw()` reads it.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub struct SubCamera {
+    /// `subCamera.viewport`, in CSS pixels. Without one the draw keeps the
+    /// viewport that is set.
+    pub viewport: Option<Vector4>,
+    /// `subCamera.layers`.
+    pub layers: Layers,
+    /// `frustumArray.getFrustum( i )`, when `camera.perCameraFrustumCulled`
+    /// asks for the test.
+    pub frustum: Option<Frustum>,
+}
+
+impl SubCamera {
+    /// Whether `object` is drawn through this sub-camera. `None` is a draw
+    /// with no object of its own, the background, whose mesh three.js leaves
+    /// on layer 0 with `frustumCulled = false`.
+    pub(super) fn draws(&self, object: Option<&Object3D>) -> bool {
+        let Some(object) = object else {
+            return Layers::default().test(&self.layers);
+        };
+        object.layers.test(&self.layers)
+            && self.frustum.as_ref().is_none_or(|frustum| {
+                !object.frustum_culled
+                    || object
+                        .payload
+                        .bounding_sphere_in(&object.matrix_world)
+                        .is_some_and(|sphere| frustum.intersects_sphere(&sphere))
+            })
+    }
 }
 
 impl Default for UniformContext<'_> {
@@ -731,7 +767,8 @@ impl Default for UniformContext<'_> {
             camera_far: 2000.0,
             camera_view_matrices: &[],
             camera_projection_matrices: &[],
-            camera_viewports: &[],
+            camera_world_matrices: &[],
+            sub_cameras: &[],
             time: 0.0,
             delta_time: 0.0,
             frame_id: 0,

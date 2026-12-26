@@ -29,8 +29,8 @@ pub struct ArrayCamera {
     /// the sub-cameras that do not see it.
     ///
     /// It costs one more frustum test per sub-camera, so it pays only when the
-    /// sub-cameras' frustums barely overlap. The renderer does not read it
-    /// yet: every sub-camera draws what any of them sees.
+    /// sub-cameras' frustums barely overlap. The sub-cameras' `layers` are
+    /// tested whether or not it is set.
     pub per_camera_frustum_culled: bool,
 }
 

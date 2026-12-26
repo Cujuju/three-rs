@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::cameras::RenderCamera;
+use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{CoordinateSystem, Frustum, Matrix4};
@@ -44,7 +44,8 @@ pub(crate) struct RenderItem {
     /// (`RenderObject.getDrawParameters()`).
     pub group: Option<Group>,
     /// `renderItem.clippingContext` — the planes of the `ClippingGroup`s
-    /// above the object, in view space. `None` when no group clips it.
+    /// above the object, in view space (world space under an `ArrayCamera`).
+    /// `None` when no group clips it.
     pub clipping: Option<Rc<ClippingContext>>,
 }
 
@@ -154,7 +155,7 @@ pub(crate) struct ProjectCamera {
     /// camera.
     pub sub_frustums: Vec<Frustum>,
     /// `renderContext.clippingContext.updateGlobal( scene, camera )` — the
-    /// view matrix the `ClippingGroup` planes are projected with, whether
+    /// matrix the `ClippingGroup` planes are projected with, whether
     /// this is a shadow pass (where only `clipShadows` groups clip), and
     /// whether the device has `clip-distances`.
     pub clipping: ClippingView,
@@ -208,26 +209,31 @@ impl ProjectCamera {
         // nothing in the ladder turns it on.
         frustum.set_from_projection_matrix(&proj_screen_matrix, camera.coordinate_system(), false);
 
-        let sub_frustums = camera
-            .sub_cameras()
-            .iter()
-            .map(|sub| {
-                let mut matrix = Matrix4::identity();
-                matrix.multiply_matrices(&sub.projection_matrix, &sub.matrix_world_inverse);
-                let mut frustum = Frustum::default();
-                frustum.set_from_projection_matrix(&matrix, sub.coordinate_system, false);
-                frustum
-            })
-            .collect();
+        // `ClippingContext.updateGlobal()`: an `ArrayCamera`'s sub-cameras
+        // share the planes, so they stay in world space.
+        let clipping_matrix = if camera.sub_cameras().is_empty() {
+            camera.matrix_world_inverse()
+        } else {
+            Matrix4::identity()
+        };
 
         Self {
             layers: camera.layers(),
             proj_screen_matrix,
             frustum,
-            sub_frustums,
-            clipping: ClippingView::new(camera.matrix_world_inverse(), false, hardware_clipping),
+            sub_frustums: camera.sub_cameras().iter().map(sub_frustum).collect(),
+            clipping: ClippingView::new(clipping_matrix, false, hardware_clipping),
         }
     }
+}
+
+/// `FrustumArray.setFromArrayCamera()` for one sub-camera.
+pub(super) fn sub_frustum(camera: &PerspectiveCamera) -> Frustum {
+    let mut matrix = Matrix4::identity();
+    matrix.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+    let mut frustum = Frustum::default();
+    frustum.set_from_projection_matrix(&matrix, camera.coordinate_system, false);
+    frustum
 }
 
 /// `Renderer._projectObject( object, camera, groupOrder, renderList, … )`.

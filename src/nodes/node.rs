@@ -328,7 +328,9 @@ pub enum UniformSource {
     /// The decay exponent — see [`UniformSource::LightColorIntensity`].
     LightDecay(usize),
     /// The light's position through the camera view matrix — see
-    /// [`UniformSource::LightColorIntensity`].
+    /// [`UniformSource::LightColorIntensity`]. Under an `ArrayCamera` the
+    /// builder puts `cameraViewMatrix * lightPosition( light )` in its place,
+    /// since each sub-camera has its own view space (`lightViewPosition()`).
     LightViewPosition(usize),
     /// `Morph.js`' `base = uniform( 1 )`, updated per object to
     /// `1 - Σ morphTargetInfluences` (or 1 when the targets are relative).
@@ -782,15 +784,17 @@ pub enum BufferSource {
     UniformArray(Rc<Vec<f32>>),
     /// `Camera.js`' `uniformArray( matrices ).setGroup( renderGroup )
     /// .setName( 'cameraViewMatrices' )` — every `ArrayCamera` sub-camera's
-    /// `matrixWorldInverse`, rewritten per render. A render-group buffer, the
-    /// only one.
+    /// `matrixWorldInverse`, rewritten per render, in the render group.
     CameraViewMatrices,
     /// The same for `cameraProjectionMatrices` — the sub-cameras'
     /// `projectionMatrix`.
     CameraProjectionMatrices,
+    /// The same for `cameraWorldMatrices` — the sub-cameras' `matrixWorld`.
+    CameraWorldMatrices,
     /// `ClippingNode`'s `uniformArray( intersectionPlanes ).setGroup(
     /// renderGroup )` — the clipping context's intersection planes in view
-    /// space, one `vec4` each, written per draw from the draw's context.
+    /// space (world space under an `ArrayCamera`), one `vec4` each, written per
+    /// draw from the draw's context.
     ClippingIntersection,
     /// The same for the context's `unionPlanes`.
     ClippingUnion,
@@ -861,7 +865,7 @@ impl BufferSource {
         )
     }
 
-    /// The group the binding joins and the name three gives it: the two
+    /// The group the binding joins and the name three gives it: the
     /// camera arrays are `renderGroup` buffers named by `setName()`, the
     /// clipping planes are unnamed `renderGroup` buffers, and everything else
     /// is an object-group `nodeUniformN` (`None`).
@@ -870,6 +874,9 @@ impl BufferSource {
             BufferSource::CameraViewMatrices => (UniformGroup::Render, Some("cameraViewMatrices")),
             BufferSource::CameraProjectionMatrices => {
                 (UniformGroup::Render, Some("cameraProjectionMatrices"))
+            }
+            BufferSource::CameraWorldMatrices => {
+                (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
             // `setGroup( renderGroup )` without a name: `nodeUniformN`.
             BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
@@ -2512,6 +2519,7 @@ impl std::hash::Hash for BufferSource {
             | BufferSource::PreviousMorphInfluences
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraWorldMatrices
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
@@ -2589,6 +2597,7 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),
             BufferSource::CameraProjectionMatrices => f.write_str("CameraProjectionMatrices"),
+            BufferSource::CameraWorldMatrices => f.write_str("CameraWorldMatrices"),
             BufferSource::ClippingIntersection => f.write_str("ClippingIntersection"),
             BufferSource::ClippingUnion => f.write_str("ClippingUnion"),
             BufferSource::Attribute(data) => f
