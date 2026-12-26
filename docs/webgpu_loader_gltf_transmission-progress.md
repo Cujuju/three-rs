@@ -6,7 +6,7 @@ Intel Iris Xe, Mesa 25.3.6, Vulkan. Steady frame 2.9 ms, 6 draw calls, 26433
 triangles. Issue #230. `docs/nodes.md` §94 is the long form.
 
 `IridescentDishWithOlives.glb` under the same `royal_esplanade_2k.hdr.jpg`
-PMREM as the anisotropy rung (`scene.background` and `scene.environment`,
+as the anisotropy rung (`scene.background` and `scene.environment`,
 `backgroundBlurriness = 0.35`), ACES at exposure 1, a 45° camera at
 `( 0, 0.4, 0.7 )` orbiting `( 0, 0.1, 0 )`, and one animation clip. Four
 materials: two transmissive glasses stacked over each other (`glassDish`,

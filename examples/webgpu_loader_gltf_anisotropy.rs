@@ -29,9 +29,9 @@
 //!   tangent frame, and with the attribute present Three takes the
 //!   `Tangent.js` / `Bitangent.js` path rather than the derivative frame the
 //!   port had. The two produce visibly different highlights.
-//! * **`scene.backgroundBlurriness = 0.5`.** The background is the PMREM read
-//!   at that roughness, not the sharp cube every earlier environment example
-//!   draws.
+//! * **`scene.backgroundBlurriness = 0.5`.** The background is an angular
+//!   Gaussian blur of the HDR that the renderer bakes, not the sharp cube
+//!   and not the PMREM the materials read.
 //! * **The glass is transmissive.** That is the one piece of the page the port
 //!   does not have; see the progress doc.
 //!
@@ -107,10 +107,9 @@ pub fn init() -> App {
     let mut environment = PmremEnvironment::from_equirectangular(&texture);
     environment.update(&mut renderer).unwrap();
 
-    // `scene.background = texture` with `backgroundBlurriness = 0.5`: because
-    // the blur is non-zero, `Background.update()`'s `getTextureLevel` context
-    // makes the skybox a cubeUV read of the same PMREM, not the sharp cube.
-    scene.background = Some(Background::Pmrem(environment.handle()));
+    // `scene.background = texture` with `backgroundBlurriness = 0.5`: the
+    // renderer bakes an angular Gaussian blur of the texture for the skybox.
+    scene.background = Some(Background::Equirectangular(texture));
     scene.background_blurriness = 0.5;
     scene.environment = Some(environment.handle());
 

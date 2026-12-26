@@ -73,7 +73,7 @@ pub fn init() -> App {
 
     // `pmremGenerator.fromScene( new RoomEnvironment(), 0.04 ).texture`, as
     // both the background and the environment. With `backgroundBlurriness`
-    // non-zero the skybox is a cubeUV read of the same PMREM.
+    // non-zero the skybox is a rough read of the same PMREM.
     let mut room = RoomEnvironment::new();
     let environment = PmremEnvironment::from_scene(&mut renderer, &mut room, 0.04).unwrap();
     scene.background = Some(Background::Pmrem(environment.handle()));
