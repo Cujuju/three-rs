@@ -163,10 +163,12 @@ impl TransformControlsEvent {
     }
 }
 
-/// `pointer.pointerType`. Only a mouse or a pen hovers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `pointer.pointerType` — `'mouse'`, `'pen'` or `'touch'`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PointerType {
-    /// `'mouse'`.
+    /// `'mouse'`, and what a default-constructed [`PointerEvent`](super::PointerEvent)
+    /// carries.
+    #[default]
     Mouse,
     /// `'pen'`.
     Pen,

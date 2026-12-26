@@ -142,6 +142,24 @@ function pointer( button, x, y, modifiers = {} ) {
 
 }
 
+function touch( id, x, y ) {
+
+	return {
+		pointerId: id,
+		button: 0,
+		clientX: x,
+		clientY: y,
+		pageX: x,
+		pageY: y,
+		ctrlKey: false,
+		metaKey: false,
+		shiftKey: false,
+		pointerType: 'touch',
+		preventDefault: () => {}
+	};
+
+}
+
 function wheel( x, y, deltaY, deltaMode = 0, ctrlKey = false ) {
 
 	return {
@@ -589,6 +607,283 @@ const scenarios = {};
 	steps.push( record( controls, c, coastChanged ) );
 
 	scenarios.events = steps;
+
+}
+
+// 14. One-finger touch rotate, enabled and disabled.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 460, 220 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 500, 300 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 500, 300 ) );
+	steps.push( record( controls, c ) );
+
+	controls.enableRotate = false;
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 450, 210 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 450, 210 ) );
+	steps.push( record( controls, c ) );
+
+	scenarios.touch_one_finger_rotate = steps;
+
+}
+
+// 15. One-finger touch pan: screen-space, world-space, and disabled.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	controls.touches.ONE = THREE.TOUCH.PAN;
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 480, 190 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 420, 300 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 420, 300 ) );
+	steps.push( record( controls, c ) );
+
+	controls.screenSpacePanning = false;
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 470, 200 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 470, 200 ) );
+	steps.push( record( controls, c ) );
+
+	controls.enablePan = false;
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 450, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 450, 220 ) );
+	steps.push( record( controls, c ) );
+
+	scenarios.touch_one_finger_pan = steps;
+
+}
+
+// 16. Two-finger touch dolly-pan, finger lift back to one-finger rotate, and
+// zoomToCursor midpoint zoom.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+
+	controls._onPointerMove( touch( 1, 310, 230 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 510, 230 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	controls._onPointerMove( touch( 1, 360, 270 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 440, 270 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Lifting finger 2 re-enters one-finger touch start for finger 1.
+	controls._onPointerUp( touch( 2, 440, 270 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 420, 240 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 420, 240 ) );
+	steps.push( record( controls, c ) );
+
+	// Zoom to cursor tracks the midpoint of the two fingers.
+	controls.zoomToCursor = true;
+	controls._onPointerDown( touch( 1, 200, 140 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 320, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 380, 260 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 200, 140 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 380, 260 ) );
+	steps.push( record( controls, c ) );
+
+	scenarios.touch_two_finger_dolly_pan = steps;
+
+}
+
+// 17. Two-finger touch dolly-rotate, first-finger lift, and per-flag disables.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 330, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 510, 230 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Lift the first finger; finger 2 remains and becomes the single finger.
+	controls._onPointerUp( touch( 1, 330, 210 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 560, 280 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 560, 280 ) );
+	steps.push( record( controls, c ) );
+
+	// enableZoom = false: two-finger DOLLY_ROTATE still rotates.
+	controls.enableZoom = false;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 520, 200 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 520, 200 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+
+	// enableRotate = false: two-finger DOLLY_ROTATE dollies only, and lifting
+	// finger 2 re-enters disabled one-finger rotate (state -> NONE, no start).
+	controls.enableZoom = true;
+	controls.enableRotate = false;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 530, 250 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 530, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 410, 200 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 410, 200 ) );
+	steps.push( record( controls, c ) );
+
+	scenarios.touch_two_finger_dolly_rotate = steps;
+
+}
+
+// 18. Touch edge cases: null mappings, disabled two-finger early return,
+// three-finger transitions, and damped two-finger coasting.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	// Null mappings emit no start and do not move, while last up still emits end.
+	controls.touches.ONE = null;
+	controls.touches.TWO = null;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 500, 200 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 500, 200 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+
+	// Disabled DOLLY_PAN returns early, preserving TOUCH_ROTATE across two fingers.
+	controls.touches.ONE = THREE.TOUCH.ROTATE;
+	controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+	controls.enableZoom = false;
+	controls.enablePan = false;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 510, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 510, 210 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls.enableZoom = true;
+	controls.enablePan = true;
+
+	// Three fingers drop state to NONE until only one finger remains.
+	controls._onPointerDown( touch( 1, 300, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 3, 500, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 3, 540, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 3, 540, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 440, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 440, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 340, 220 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 340, 220 ) );
+	steps.push( record( controls, c ) );
+
+	// Damped two-finger dolly-pan coasts on update() after release.
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.2;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 520, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 520, 210 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	for ( let i = 0; i < 3; i ++ ) {
+
+		const changed = controls.update();
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	scenarios.touch_edge_cases = steps;
 
 }
 

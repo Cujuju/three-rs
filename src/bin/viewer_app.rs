@@ -57,8 +57,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use three_rs::addons::controls::{
-    Key as OrbitKey, KeyEvent, MouseButton as OrbitButton, OrbitControls, PointerEvent, WheelDelta,
-    WheelEvent,
+    Key as OrbitKey, KeyEvent, MouseButton as OrbitButton, OrbitControls, PointerEvent,
+    PointerType, WheelDelta, WheelEvent,
 };
 use three_rs::cameras::CameraMut;
 use three_rs::Renderer;
@@ -379,6 +379,7 @@ fn pointer_event(
 ) -> PointerEvent {
     PointerEvent {
         pointer_id: 1,
+        pointer_type: PointerType::Mouse,
         button: match button {
             Some(MouseButton::Left) | None => OrbitButton::Left,
             Some(MouseButton::Middle) => OrbitButton::Middle,
@@ -830,6 +831,7 @@ fn drive(
 
     let at = |button: OrbitButton, x: f64, y: f64| PointerEvent {
         pointer_id: 1,
+        pointer_type: PointerType::Mouse,
         button,
         client_x: x,
         client_y: y,

@@ -8,6 +8,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
+  (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,
+  `None`), `PointerEvent::pointer_type` (`PointerType`, defaulting to `Mouse`),
+  one-finger rotate and pan, two-finger dolly-pan and dolly-rotate, per-pointer
+  position tracking, and re-entering touch start when one of two fingers lifts,
+  matching three.js' camera poses and `Start`/`Change`/`End` event order. The
+  browser shell forwards `web_sys::PointerEvent::pointer_type()`.
 - **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
   `Start`, `Change` and `End` in three.js dispatch order across
   `pointer_down()`, `pointer_move()`, `pointer_up()`, `wheel()`, `key()`,
