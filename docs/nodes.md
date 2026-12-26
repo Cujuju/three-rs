@@ -4256,13 +4256,21 @@ the bloom pages), which names its attachments itself. Here the page does.
   `renderTarget.texture` once; the clone has the target's size, type and
   filters and an empty `name`. The page then sets `textures[ 0 ].name =
   'output'` and `textures[ 1 ].name = 'normal'`.
-* **The names are the whole contract.** `MRTNode.setup()` looks every output
-  name up in `renderer.getRenderTarget().textures` by `name`
-  (`getTextureIndex()`), and skips a name it does not find ("Ignore if the
-  output exists in the MRT but has never been used"). The readback page's
-  512² `readbackTarget` is `{ count: 2 }` and its textures are never named.
-  The graded frame is `'mrt'` and never renders into that target, so the dump
-  does not show what three writes to it.
+* **The names are the whole contract.** `MRTNode.setup()` walks
+  `renderer.getRenderTarget().textures` and writes each one
+  `outputNodes[ texture.name ] || vec4( 0 )`. The MRT it runs on is
+  `NodeMaterial.setup()`'s `mrt( { [ renderTarget.texture.name ]: output } )`,
+  with the renderer's and then the material's merged over it, so the first
+  attachment gets the material's output unless one of them names it. The
+  readback page's 512² `readbackTarget` is `{ count: 2 }` and its textures
+  are never named: both have the name `''`, and both get that output.
+* **When there is an MRT at all.** With a render target bound, a renderer MRT,
+  a material `mrtNode` or a second texture is each enough. A material with a
+  `fragmentNode` never has one. `outputStruct()` results keep their own
+  members.
+* **Blending.** With no renderer MRT every attachment has the material's
+  blending. With one, `output` has the material's and any other name has none
+  unless `setBlendMode()` gave it one.
 * **The clear value per attachment.** `WebGPUBackend.beginRender()` clears
   attachment 0 to `renderContext.clearColorValue` and every other attachment
   to `( 0, 0, 0, 1 )`, unless `MRTNode.setClearColor()` names one. The
@@ -4285,10 +4293,12 @@ the bloom pages), which names its attachments itself. Here the page does.
 
 * `RenderTarget::set_count()` and `RenderTarget::set_texture_name()`. They
   are setters, like `set_rg_format()`, so that `RenderTargetOptions` literals
-  across the tree do not change. Attachment 0 is always `output` in this port,
-  because the name lives on the target and not the texture. Naming it anything
-  else panics, where it would otherwise silently leave `mrt( { output } )`
-  unwritten.
+  across the tree do not change. Every attachment is unnamed until
+  `set_texture_name()` names it; `PassNode` names its own first one `output`.
+* `MrtContext` is what a draw knows of its target, and
+  `MrtContext::needed_by()` is the guard above. `tests/nodes_mrt_wgsl.rs`
+  gates each case against `tools/dump-pages/mrt_gaps.html`, and
+  `tests/renderer_mrt.rs` draws them.
 * `record_pass()` now clears the extra attachments to `( 0, 0, 0, 1 )` rather
   than to the pass's clear colour. That was wrong since MRT first landed, and
   no rung could see it: `webgpu_mrt` has a skybox over every pixel, and the
@@ -4325,12 +4335,10 @@ match exactly.
 * **The readback branch is not graded,** and neither is the Inspector
   dropdown that reaches it. `App::options` is the dropdown. The example's
   `main()` takes `THREE_RS_SELECTION=diffuse|normal`, so the branch can be
-  looked at. In the port, `'diffuse'` shows the knot, because attachment 0
-  answers to `output` whatever the page calls it. `'normal'` is black: the
-  unnamed attachment 1 gets only its `( 0, 0, 0, 1 )` clear, which is what
-  `getTextureIndex()` implies. Whether three's attachment 0, whose name is
-  empty, also stays unwritten there has not been checked against a dump of
-  that mode.
+  looked at. Both modes show the lit colour of the knot: neither attachment is
+  named, so each gets the material's output (§52.1), and `'normal'` does not
+  show normals.
+
 ## 44. Explicit-gradient and gathered taps, and two canvases on one (`webgpu_texturegrad`, `webgpu_texturegather`)
 
 `textureNode.grad( gradX, gradY )` is `SampleMode::Grad( grad_x, grad_y )`,

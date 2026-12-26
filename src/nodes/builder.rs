@@ -3767,8 +3767,9 @@ pub struct MaterialFlow {
     /// `context.getOutput`'s own `output.assign( materialOutputNode )` — a
     /// second write to the `Output` property, emitted immediately after
     /// `NodeMaterial.setup()`'s own and before the node the hook returned.
-    /// Only `DirectRenderPipeline` sets it; see
-    /// [`OutputContext`](crate::materials::OutputContext).
+    /// `DirectRenderPipeline` sets it (see
+    /// [`OutputContext`](crate::materials::OutputContext)), and so does an
+    /// `outputNode` under an MRT, whose members read it back.
     pub output_assign: Option<NodeRef>,
     /// `material.outputNode`. `NodeMaterial.setup()` assigns the *basic*
     /// output to the `Output` property and then hands `output.color` to this
@@ -4151,7 +4152,7 @@ impl NodeBuilder {
         // `Output = nodeVarN;` twice.
         if let (Some(output_prop), Some(node)) = (&output_prop, &flow.output_assign) {
             let node = node.clone();
-            let snippet = self.generate(&node);
+            let snippet = self.format(&node, output_prop_ty);
             self.emit(format!("{output_prop} = {snippet};"));
         }
         if let Some(node) = &flow.output_node {

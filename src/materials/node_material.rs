@@ -67,8 +67,9 @@ pub struct SetupContext {
     /// attachments — the pass-level half of `NodeMaterial.setup()`'s MRT
     /// branch, which only runs `if ( renderTarget !== null )`.
     ///
-    /// `None` is every draw into a single-attachment target, and leaves the
-    /// fragment stage's `OutputStruct { color }` shape alone.
+    /// The renderer sets it only for a draw whose fragment stage is an
+    /// `MRTNode` ([`MrtContext::needed_by`]); `None` is every other draw, and
+    /// leaves the fragment stage's `OutputStruct { color }` shape alone.
     pub mrt: Option<MrtContext>,
     /// `geometry.getAttribute( 'color' ).itemSize` —
     /// `VertexColorNode.generate()`'s
@@ -230,13 +231,15 @@ impl std::hash::Hash for OutputContext {
     }
 }
 
-/// What a draw into an MRT render target knows about it: the pass's MRT node
-/// (`renderer.getMRT()`) and `renderTarget.textures.map( t => t.name )`, which
-/// is what `MRTNode.setup()` resolves its output names against.
+/// What a draw into a render target knows about its attachments: the pass's
+/// MRT node (`renderer.getMRT()`) and `renderTarget.textures.map( t => t.name
+/// )`, which is what `MRTNode.setup()` looks its outputs up by.
 #[derive(Clone, Debug, Default, Hash)]
 #[doc(hidden)]
 pub struct MrtContext {
-    pub node: crate::nodes::MrtNode,
+    /// `renderer.getMRT()`, `None` for three's `null`.
+    pub node: Option<crate::nodes::MrtNode>,
+    /// `renderTarget.textures[ i ].name`, empty for an unnamed attachment.
     pub attachments: Vec<String>,
     /// `builder.getOutputType( index )` per attachment — the type
     /// `MRTNode.setup()` converts that member to. Empty is `vec4` for every
@@ -251,7 +254,7 @@ impl MrtContext {
     ///
     /// [`RenderTarget::output_types`]: crate::renderer::RenderTarget::output_types
     pub fn for_target(
-        node: crate::nodes::MrtNode,
+        node: Option<crate::nodes::MrtNode>,
         render_target: &crate::renderer::RenderTarget,
     ) -> Self {
         Self {
@@ -259,6 +262,27 @@ impl MrtContext {
             attachments: render_target.attachment_names(),
             output_types: render_target.output_types(),
         }
+    }
+
+    /// `NodeMaterial.setup()`'s guard on its MRT branch, less the
+    /// `isOutputStructNode` half of `needsMRT` (that result replaces the
+    /// members in `setup`): the renderer has an MRT, the material has one, or
+    /// the target has several textures. The branch is inside `if (
+    /// this.fragmentNode === null )`, so a `fragmentNode` never takes it.
+    pub fn needed_by(&self, material: &MeshBasicNodeMaterial) -> bool {
+        material.fragment_node.is_none()
+            && (self.node.is_some() || material.mrt_node.is_some() || self.attachments.len() > 1)
+    }
+
+    /// `mrt( { [ renderTarget.texture.name ]: output } )`, merged with the
+    /// renderer's MRT and then with the material's.
+    fn merged(&self, material: &MeshBasicNodeMaterial) -> crate::nodes::MrtNode {
+        let name = self.attachments.first().cloned().unwrap_or_default();
+        let mut merged = crate::nodes::mrt(vec![(name, output_property())]);
+        for node in self.node.iter().chain(&material.mrt_node) {
+            merged = merged.merge(node);
+        }
+        merged
     }
 }
 
@@ -783,18 +807,20 @@ fn setup_inner(
     };
 
     // `NodeMaterial.setup()`'s MRT branch, which runs only `if ( renderTarget
-    // !== null )`: the pass's MRT and the material's are merged with the
-    // material's winning, and the merged node — not the colour — becomes the
-    // fragment stage's result. The `Output` property assignment above has
-    // already happened, which is what lets the MRT's `output` member read it
-    // back (`output.m0 = Output;` in three's dump).
-    let mrt = ctx.mrt.as_ref().map(|context| {
-        let merged = match &material.mrt_node {
-            Some(material_mrt) => context.node.merge(material_mrt),
-            None => context.node.clone(),
-        };
-        merged.members(&context.attachments, &context.output_types)
-    });
+    // !== null )`: the target's first texture takes `output`, the pass's MRT
+    // and then the material's are merged over that, and the merged node — not
+    // the colour — becomes the fragment stage's result. The `Output` property
+    // assignment above has already happened, which is what lets the member read
+    // it back (`output.m0 = Output;` in three's dump).
+    let mrt = ctx
+        .mrt
+        .as_ref()
+        .filter(|context| context.needed_by(material))
+        .map(|context| {
+            context
+                .merged(material)
+                .members(&context.attachments, &context.output_types)
+        });
 
     // --- the vertex flow
     let position = match &material.vertex_node {
@@ -848,6 +874,9 @@ fn setup_inner(
             Some(material_output.unwrap_or_else(|| output.clone())),
             Some(context.node(material).clone()),
         ),
+        // `if ( isCustomOutput ) output.assign( resultNode )`: with an MRT
+        // the `outputNode` is what the members read `Output` for.
+        None if mrt.is_some() => (material_output, None),
         None => (None, material_output),
     };
 

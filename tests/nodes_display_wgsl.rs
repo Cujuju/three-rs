@@ -1527,7 +1527,7 @@ fn ssr_denoise_page_floor_matches_three() {
             shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
         }],
         mrt: Some(MrtContext {
-            node: scene_mrt,
+            node: Some(scene_mrt),
             attachments: ["output", "normal", "velocity", "diffuseColor"]
                 .map(String::from)
                 .to_vec(),
@@ -1964,10 +1964,10 @@ fn morph_colors_match_three() {
 fn previous_morph_matches_three() {
     let ctx = SetupContext {
         mrt: Some(three_rs::materials::MrtContext {
-            node: three_rs::nodes::mrt(vec![
+            node: Some(three_rs::nodes::mrt(vec![
                 ("output", three_rs::nodes::tsl::output_property()),
                 ("velocity", three_rs::nodes::velocity::velocity()),
-            ]),
+            ])),
             attachments: ["output", "velocity"].map(String::from).to_vec(),
             output_types: Vec::new(),
         }),

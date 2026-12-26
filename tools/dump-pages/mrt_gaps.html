@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three.js webgpu - MRT outputs per attachment</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			// NodeMaterial.setup()'s MRT branch and MRTNode.setup(), one material
+			// per case, each rendered once into a target of its own. The module
+			// labels are the material names. See tests/nodes_mrt_wgsl.rs.
+
+			import * as THREE from 'three/webgpu';
+			import { float, mrt, output, uv, vec4 } from 'three/tsl';
+
+			const cases = [
+				// [ name, attachment names, renderer MRT, material setup ]
+				[ 'mrt_none', [ 'output', 'glow' ], null ],
+				[ 'mrt_material_only', [ 'output', 'glow' ], null, ( m ) => { m.mrtNode = mrt( { glow: float( 0.75 ) } ); } ],
+				[ 'mrt_interior_gap', [ 'output', 'missing', 'glow' ], () => mrt( { glow: float( 0.75 ) } ) ],
+				[ 'mrt_trailing_gap', [ 'output', 'glow', 'missing' ], () => mrt( { output, glow: float( 0.75 ) } ) ],
+				[ 'mrt_unnamed', [ '', '' ], () => mrt( { output: uv(), glow: float( 0.75 ) } ) ],
+				[ 'mrt_output_node', [ 'output', 'glow' ], () => mrt( { glow: output.a } ), ( m ) => { m.outputNode = vec4( uv(), 0, 1 ); } ],
+				[ 'mrt_single_target', [ 'output' ], null, ( m ) => { m.mrtNode = mrt( { output: uv() } ); } ],
+				[ 'mrt_fragment_node', [ 'output', 'glow' ], () => mrt( { glow: float( 0.75 ) } ), ( m ) => { m.fragmentNode = vec4( uv(), 0, 1 ); } ],
+			];
+
+			init();
+
+			async function init() {
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+
+				const camera = new THREE.PerspectiveCamera( 50, 1, 0.1, 100 );
+				camera.position.z = 5;
+				const geometry = new THREE.PlaneGeometry( 1, 1 );
+
+				for ( const [ name, attachments, rendererMRT, configure ] of cases ) {
+
+					const target = new THREE.RenderTarget( 16, 16, { count: attachments.length } );
+					attachments.forEach( ( attachment, i ) => target.textures[ i ].name = attachment );
+
+					const material = new THREE.MeshBasicNodeMaterial( { color: 0x336699 } );
+					material.name = name;
+					if ( configure ) configure( material );
+
+					const scene = new THREE.Scene();
+					scene.add( new THREE.Mesh( geometry, material ) );
+
+					renderer.setMRT( rendererMRT ? rendererMRT() : null );
+					renderer.setRenderTarget( target );
+					renderer.render( scene, camera );
+
+				}
+
+				renderer.setMRT( null );
+				renderer.setRenderTarget( null );
+
+				const scene = new THREE.Scene();
+				renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+			}
+
+		</script>
+	</body>
+</html>

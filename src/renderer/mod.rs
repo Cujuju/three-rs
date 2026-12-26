@@ -820,12 +820,13 @@ struct PassTarget {
     /// Each is `( the view drawn into, its resolve target )`: under MSAA the
     /// first is multisampled and the second is the sampleable attachment.
     extra_colors: Vec<(wgpu::TextureView, Option<wgpu::TextureView>)>,
-    /// The extra attachments' own format and blend state, in the same order.
+    /// The extra attachments' own format and blend state, in the same order,
+    /// the blend being `None` where it is the material's (see `color_blend`).
     /// `PassNode.getTexture( name ).type = UnsignedByteType` makes one
     /// attachment `rgba8unorm` beside an `rgba16float` colour, and
     /// `mrtNode.setBlendMode( name, ... )` gives it a blend state of its own;
     /// the pipeline descriptor carries one `ColorTargetState` per attachment.
-    extra_color_targets: Vec<ExtraColorTarget>,
+    extra_color_targets: Vec<(wgpu::TextureFormat, Option<Option<wgpu::BlendState>>)>,
     /// Attachment 0's blend state when the MRT decides it rather than the
     /// material: `MRTNode.getBlendMode( textures[ 0 ].name )` is
     /// `MaterialBlending` only for an attachment named `output`, so a target
@@ -2162,16 +2163,20 @@ impl Renderer {
         // `NodeMaterial.setup()`'s MRT branch runs only `if ( renderTarget !==
         // null )`, so it is a property of the *pass*, not of the object:
         // resolved once here, from the MRT the caller set and the attachment
-        // names of the target being rendered into.
+        // names of the target being rendered into. The rest of the branch's
+        // guard is the material's (`MrtContext::needed_by`).
         // `NodeBuilder.needsPreviousData()`: `renderer.getMRT()` has a
         // `velocity` output. (Three also honours a per-object `useVelocity`
         // flag, which the port has no field for.)
         let needs_previous_data = self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"));
-        let mrt_context = match (&self.render_target, &self.mrt) {
-            (Some(render_target), Some(node)) => {
-                Some(MrtContext::for_target(node.clone(), render_target))
-            }
-            _ => None,
+        let mrt_context = self
+            .render_target
+            .as_ref()
+            .map(|render_target| MrtContext::for_target(self.mrt.clone(), render_target));
+        let mrt_for = |material: &MeshBasicNodeMaterial| {
+            mrt_context
+                .clone()
+                .filter(|context| context.needed_by(material))
         };
 
         // The skybox first, exactly where `renderList.unshift()` puts it.
@@ -2245,6 +2250,7 @@ impl Renderer {
                 )));
             }
 
+            let mrt = mrt_for(&material);
             items.push(Renderable {
                 object: None,
                 geometry: self.background_geometry(),
@@ -2261,7 +2267,7 @@ impl Renderer {
                     // so it writes every attachment. `webgpu_mrt`'s `diffuse`
                     // and `normal` bands show the environment because of this;
                     // with the MRT dropped they would show the clear colour.
-                    mrt: mrt_context.clone(),
+                    mrt,
                     ..SetupContext::default()
                 },
                 fog: None,
@@ -2741,7 +2747,7 @@ impl Renderer {
                     skin: skin.as_ref().map(|s| s.0),
                     batch: batch.clone(),
                     sprite: object.payload.is_sprite(),
-                    mrt: mrt_context.clone(),
+                    mrt: mrt_for(&material),
                     output: output_context.clone(),
                     // `VertexColorNode.generate()`'s
                     // `builder.geometry.getAttribute( 'color' )`: glTF
@@ -3904,6 +3910,12 @@ impl Renderer {
         let key = MaterialKey::of(&quad.material).variant(VARIANT_QUAD);
         let mut material = quad.material.clone();
         material.vertex_node = Some(materials::quad_vertex_node());
+        // A quad without a `fragmentNode` takes the MRT branch as a mesh does.
+        let mrt = self
+            .render_target
+            .as_ref()
+            .map(|render_target| MrtContext::for_target(self.mrt.clone(), render_target))
+            .filter(|context| context.needed_by(&material));
 
         let items = [Renderable {
             object: None,
@@ -3915,6 +3927,7 @@ impl Renderer {
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
                 orthographic: true,
+                mrt,
                 ..SetupContext::default()
             },
             model_world: Matrix4::identity(),
@@ -4120,7 +4133,11 @@ impl Renderer {
                 .iter_mut()
                 .zip(&target.extra_color_targets)
             {
-                *slot = Some(*extra);
+                let (format, blend) = *extra;
+                *slot = Some(ExtraColorTarget {
+                    format,
+                    blend: blend.unwrap_or_else(|| item.material.blend_state()),
+                });
             }
             // `renderObject.context.stencil`: the pass's depth buffer has a
             // stencil aspect.
@@ -8260,37 +8277,26 @@ impl Renderer {
                 }
             })
             .collect();
-        // `WebGPUPipelineUtils._getBlending()` reads the MRT's own blend mode
-        // for the attachment and, unlike the material's, applies it whatever
-        // `material.transparent` is.
-        let extra_color_targets: Vec<ExtraColorTarget> = inner
+        // `WebGPUPipelineUtils.createRenderPipeline()`: without an MRT every
+        // attachment has the material's blending. With one, each has
+        // `mrt.getBlendMode( texture.name )`, applied whatever
+        // `material.transparent` is: an unset `output` is the
+        // `MaterialBlending` seed, and any other unset name `_noBlending`.
+        let blend_of = |name: &str| {
+            let mrt = self.mrt.as_ref()?;
+            match mrt.blend_mode(name) {
+                Some(mode) => Some(materials::blending::blending(&mode)),
+                None => (name != OUTPUT_ATTACHMENT).then_some(None),
+            }
+        };
+        let extra_color_targets = inner
             .extra_textures
             .iter()
-            .map(|(name, texture)| ExtraColorTarget {
-                format: texture.format(),
-                blend: self
-                    .mrt
-                    .as_ref()
-                    .and_then(|mrt| mrt.blend_mode(name))
-                    .and_then(|mode| materials::blending::blending(&mode)),
-            })
+            .map(|(name, texture)| (texture.format(), blend_of(name)))
             .collect();
-        // Attachment 0 goes through the same `getBlendMode( texture.name )`:
-        // an unset `output` is the `MaterialBlending` seed (the material's
-        // own state), and any other unset name is `_noBlending`.
-        let name0 = inner
-            .texture_name
-            .clone()
-            .unwrap_or_else(|| OUTPUT_ATTACHMENT.to_string());
-        let color_blend = self
-            .mrt
-            .as_ref()
-            .and_then(|mrt| match mrt.blend_mode(&name0) {
-                Some(mode) => Some(materials::blending::blending(&mode)),
-                None => (name0 != OUTPUT_ATTACHMENT).then_some(None),
-            });
+        let color_blend = blend_of(&inner.texture_name);
         let clear_colors: Vec<Option<[f64; 4]>> = match &self.mrt {
-            Some(mrt) => std::iter::once(name0.as_str())
+            Some(mrt) => std::iter::once(inner.texture_name.as_str())
                 .chain(inner.extra_textures.iter().map(|(name, _)| name.as_str()))
                 .map(|name| mrt.clear_color(name))
                 .collect(),

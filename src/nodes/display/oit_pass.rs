@@ -227,7 +227,7 @@ impl OitPassNode {
     /// [`MrtContext::for_target`]: crate::materials::MrtContext::for_target
     #[doc(hidden)]
     pub fn mrt_context(&self) -> crate::materials::MrtContext {
-        crate::materials::MrtContext::for_target(self.mrt_node(), &self.0.oit_render_target)
+        crate::materials::MrtContext::for_target(Some(self.mrt_node()), &self.0.oit_render_target)
     }
 
     /// `renderTarget.textures` of the accumulation target — `accum`, then

@@ -260,6 +260,8 @@ impl PassNode {
             },
         )
         .expect("three-rs: PassNode's render target is a HalfFloat colour type");
+        // `renderTarget.texture.name = 'output'`.
+        render_target.set_texture_name(0, OUTPUT_ATTACHMENT);
         let owns_depth_texture =
             render_target.attach_depth_texture(options.depth_texture.unwrap_or_default());
 
