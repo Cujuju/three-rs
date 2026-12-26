@@ -521,16 +521,7 @@ impl Earcut {
             queue.push(self.get_leftmost(list));
         }
 
-        queue.sort_by(|&a, &b| {
-            let result = self.compare_x_y_slope(a, b);
-            if result < 0.0 {
-                std::cmp::Ordering::Less
-            } else if result > 0.0 {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
+        queue.sort_by(|&a, &b| self.compare_x_y_slope(a, b));
 
         // process holes from left to right
         for &hole in &queue {
@@ -540,21 +531,19 @@ impl Earcut {
         outer_node
     }
 
-    fn compare_x_y_slope(&self, a: NodeId, b: NodeId) -> f64 {
+    fn compare_x_y_slope(&self, a: NodeId, b: NodeId) -> std::cmp::Ordering {
+        use crate::math::math_utils::cmp_f64;
         let (an, bn) = (self.n(a), self.n(b));
-        let mut result = an.x - bn.x;
         // when the left-most point of 2 holes meet at a vertex, sort the holes counterclockwise so that when we find
         // the bridge to the outer shell is always the point that they meet at.
-        if result == 0.0 {
-            result = an.y - bn.y;
-            if result == 0.0 {
+        cmp_f64(an.x, bn.x)
+            .then_with(|| cmp_f64(an.y, bn.y))
+            .then_with(|| {
                 let (anx, bnx) = (self.n(an.next), self.n(bn.next));
                 let a_slope = (anx.y - an.y) / (anx.x - an.x);
                 let b_slope = (bnx.y - bn.y) / (bnx.x - bn.x);
-                result = a_slope - b_slope;
-            }
-        }
-        result
+                cmp_f64(a_slope, b_slope)
+            })
     }
 
     // find a bridge between vertices that connects hole with an outer ring and link it

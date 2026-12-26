@@ -328,3 +328,46 @@ fn a_ray_through_infinity_matches_three() {
     let (front, _) = front_and_behind();
     assert_eq!(raycaster.intersect_object(&front, true).len(), 19800);
 }
+
+#[test]
+fn intersect_objects_with_nan_distances_does_not_panic() {
+    const MESHES: usize = 50;
+    const NAN_EVERY: usize = 5;
+
+    let mut triangle = BufferGeometry::new();
+    triangle.set_from_points(&[
+        Vector3::new(-1.0, -1.0, 0.0),
+        Vector3::new(1.0, -1.0, 0.0),
+        Vector3::new(0.0, 1.0, 0.0),
+    ]);
+    let geometry = Rc::new(triangle);
+
+    let mut objects = Vec::with_capacity(MESHES);
+    for i in 0..MESHES {
+        let mesh = Mesh::new(geometry.clone(), None);
+        let z = if i % NAN_EVERY == 0 {
+            f64::NAN
+        } else {
+            -((MESHES - i + 2) as f64)
+        };
+        mesh.borrow_mut().position.set(0.0, 0.0, z);
+        mesh.update_matrix_world(false);
+        objects.push(mesh);
+    }
+
+    let raycaster = Raycaster::new(
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, -1.0),
+        0.0,
+        1000.0,
+    );
+    let hits = raycaster.intersect_objects(&objects, false);
+    assert_eq!(hits.len(), MESHES);
+
+    let finite_count = MESHES - MESHES.div_ceil(NAN_EVERY);
+    assert!(hits[..finite_count].iter().all(|h| h.distance.is_finite()));
+    assert!(hits[finite_count..].iter().all(|h| h.distance.is_nan()));
+    for pair in hits[..finite_count].windows(2) {
+        assert!(pair[0].distance <= pair[1].distance);
+    }
+}

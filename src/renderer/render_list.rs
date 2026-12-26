@@ -12,6 +12,7 @@ use std::rc::Rc;
 use crate::cameras::RenderCamera;
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
+use crate::math::math_utils::cmp_f64;
 use crate::math::{CoordinateSystem, Frustum, Matrix4};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
 use crate::objects::Payload;
@@ -62,25 +63,18 @@ impl RenderItem {
 
 /// `painterSortStable( a, b )`.
 fn painter_sort_stable(a: &RenderItem, b: &RenderItem) -> Ordering {
-    compare(a.group_order, b.group_order)
-        .then_with(|| compare(a.render_order, b.render_order))
-        .then_with(|| compare(a.z, b.z))
+    cmp_f64(a.group_order, b.group_order)
+        .then_with(|| cmp_f64(a.render_order, b.render_order))
+        .then_with(|| cmp_f64(a.z, b.z))
         .then_with(|| a.id.cmp(&b.id))
 }
 
 /// `reversePainterSortStable( a, b )` — the same, with `z` reversed.
 fn reverse_painter_sort_stable(a: &RenderItem, b: &RenderItem) -> Ordering {
-    compare(a.group_order, b.group_order)
-        .then_with(|| compare(a.render_order, b.render_order))
-        .then_with(|| compare(b.z, a.z))
+    cmp_f64(a.group_order, b.group_order)
+        .then_with(|| cmp_f64(a.render_order, b.render_order))
+        .then_with(|| cmp_f64(b.z, a.z))
         .then_with(|| a.id.cmp(&b.id))
-}
-
-/// `a - b` as a JS comparator sees it. `z` can be any finite float here, and a
-/// NaN would come from a degenerate projection matrix; JS treats a NaN
-/// comparator result as "equal", so `Ordering::Equal` is the faithful answer.
-fn compare(a: f64, b: f64) -> Ordering {
-    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
 
 /// `class RenderList`, minus the bundles, the transmissive double pass and the
@@ -955,5 +949,100 @@ mod tests {
         assert!(!clipped(&a));
         assert!(clipped(&b));
         assert!(!clipped(&c));
+    }
+
+    #[test]
+    fn opaque_sort_with_nan_depths_does_not_panic() {
+        const MESHES: usize = 50;
+        const NAN_EVERY: usize = 5;
+        let scene = Scene::new();
+        for i in 0..MESHES {
+            // Camera at z = 10 looking down -Z: increasing world z produces
+            // descending clip-space z, which triggers driftsort's total-order
+            // check when mixed with NaN.
+            let z = if i % NAN_EVERY == 0 {
+                f64::NAN
+            } else {
+                (i as f64) * 0.1 - 2.5
+            };
+            scene.add(&mesh_at(z));
+        }
+
+        let list = project(&scene, &camera());
+        assert_eq!(list.opaque.len(), MESHES);
+
+        let finite_count = MESHES - MESHES.div_ceil(NAN_EVERY);
+        assert!(list.opaque[..finite_count]
+            .iter()
+            .all(|item| item.z.is_finite()));
+        assert!(list.opaque[finite_count..]
+            .iter()
+            .all(|item| item.z.is_nan()));
+        for pair in list.opaque[..finite_count].windows(2) {
+            assert!(pair[0].z <= pair[1].z);
+        }
+    }
+
+    #[test]
+    fn transparent_sort_with_nan_depths_does_not_panic() {
+        const MESHES: usize = 50;
+        const NAN_EVERY: usize = 5;
+        let scene = Scene::new();
+        for i in 0..MESHES {
+            let z = if i % NAN_EVERY == 0 {
+                f64::NAN
+            } else {
+                ((MESHES - i) as f64) * 0.1 - 2.5
+            };
+            let node = mesh_at(z);
+            node.borrow_mut()
+                .mesh_mut()
+                .unwrap()
+                .material
+                .as_mut()
+                .unwrap()
+                .transparent = true;
+            scene.add(&node);
+        }
+
+        let list = project(&scene, &camera());
+        assert_eq!(list.transparent.len(), MESHES);
+
+        let nan_count = MESHES.div_ceil(NAN_EVERY);
+        assert!(list.transparent[..nan_count]
+            .iter()
+            .all(|item| item.z.is_nan()));
+        assert!(list.transparent[nan_count..]
+            .iter()
+            .all(|item| item.z.is_finite()));
+        for pair in list.transparent[nan_count..].windows(2) {
+            assert!(pair[0].z >= pair[1].z);
+        }
+    }
+
+    #[test]
+    fn signed_zero_depths_tie_and_fall_through_to_id() {
+        let make_item = |id: u32, group_order: f64, render_order: f64, z: f64| RenderItem {
+            node: mesh_at(0.0),
+            id,
+            group_order,
+            render_order,
+            z,
+            matrix_world: Matrix4::identity(),
+            group: None,
+            clipping: None,
+        };
+
+        // `-0.0` must tie with `+0.0` on every float key so the sort falls
+        // through to the next key rather than ordering `-0.0` before `+0.0`.
+        let mut list = RenderList::new();
+        list.opaque.push(make_item(2, -0.0, 0.0, -0.0));
+        list.opaque.push(make_item(1, 0.0, -0.0, 0.0));
+        list.transparent.push(make_item(2, -0.0, 0.0, 0.0));
+        list.transparent.push(make_item(1, 0.0, -0.0, -0.0));
+        list.sort();
+
+        assert_eq!([list.opaque[0].id, list.opaque[1].id], [1, 2]);
+        assert_eq!([list.transparent[0].id, list.transparent[1].id], [1, 2]);
     }
 }

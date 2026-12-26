@@ -4,6 +4,7 @@ use super::curve::Curve;
 use super::path::Path;
 use super::shape::Shape;
 use super::shape_utils;
+use crate::math::math_utils::cmp_f64;
 use crate::math::{Box2, Color, Vector2};
 
 /// The SVG fill rule [`ShapePath::to_shapes`] resolves nesting with; three.js
@@ -167,7 +168,7 @@ impl ShapePath {
             }
 
             if intercepts.len() > 1 {
-                intercepts.sort_by(|a, b| js_compare(a - b));
+                intercepts.sort_by(|a, b| cmp_f64(*a, *b));
                 point.x = (intercepts[0] + intercepts[1]) / 2.0;
             }
 
@@ -247,7 +248,7 @@ impl ShapePath {
         // reorientPaths() algorithm. (`Array.prototype.sort` is stable, as
         // `sort_by` is.)
 
-        entries.sort_by(|a, b| js_compare(b.abs_area - a.abs_area));
+        entries.sort_by(|a, b| cmp_f64(b.abs_area, a.abs_area));
 
         // Walk already-processed entries from closest-in-size to largest,
         // stopping at the innermost container. Accumulate the container's
@@ -344,17 +345,5 @@ impl ShapePath {
         }
 
         shapes
-    }
-}
-
-/// A JS comparator's return value as an `Ordering`: negative is less,
-/// positive greater, and zero or `NaN` equal.
-fn js_compare(result: f64) -> std::cmp::Ordering {
-    if result < 0.0 {
-        std::cmp::Ordering::Less
-    } else if result > 0.0 {
-        std::cmp::Ordering::Greater
-    } else {
-        std::cmp::Ordering::Equal
     }
 }
