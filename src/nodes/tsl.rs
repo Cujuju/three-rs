@@ -98,11 +98,31 @@ impl std::hash::Hash for OverrideNodes {
 /// Install an [`OverrideNodes`] for the duration of one material's setup —
 /// `renderer.contextNode` / `material.contextNode` in three, which live for
 /// exactly that long.
+///
+/// `NodeBuilder.mergeContext()`: overrides already in force stay in force, the
+/// inner entry winning for a node both replace; no overrides leaves the outer
+/// ones alone.
 pub(crate) fn with_override_nodes<R>(
     overrides: Option<&OverrideNodes>,
     f: impl FnOnce() -> R,
 ) -> R {
-    let _overrides = push_context(|cx| cx.override_nodes = overrides.cloned());
+    let _overrides = push_context(|cx| {
+        if let Some(inner) = overrides {
+            let merged = cx.override_nodes.get_or_insert_default();
+            for (slot, node) in [
+                (&mut merged.position_view, &inner.position_view),
+                (
+                    &mut merged.position_view_direction,
+                    &inner.position_view_direction,
+                ),
+                (&mut merged.normal_view, &inner.normal_view),
+            ] {
+                if node.is_some() {
+                    slot.clone_from(node);
+                }
+            }
+        }
+    });
     f()
 }
 
@@ -7712,5 +7732,32 @@ mod tests {
         let v = s.xyz();
         assert_eq!(v.ty(), Type::Vec3);
         assert!(matches!(v.node(), Node::Cast { ty: Type::Vec3, .. }));
+    }
+
+    #[test]
+    fn nested_override_nodes_merge() {
+        let (outer, inner) = (float(1.0), float(2.0));
+        let first = OverrideNodes {
+            position_view: Some(outer.clone()),
+            normal_view: Some(outer.clone()),
+            ..Default::default()
+        };
+        let second = OverrideNodes {
+            normal_view: Some(inner.clone()),
+            ..Default::default()
+        };
+        let key =
+            |pick: fn(&OverrideNodes) -> &Option<NodeRef>| override_node(pick).map(|n| n.key());
+        with_override_nodes(Some(&first), || {
+            with_override_nodes(Some(&second), || {
+                assert_eq!(key(|o| &o.position_view), Some(outer.key()));
+                assert_eq!(key(|o| &o.normal_view), Some(inner.key()));
+            });
+            with_override_nodes(None, || {
+                assert_eq!(key(|o| &o.normal_view), Some(outer.key()));
+            });
+            assert_eq!(key(|o| &o.normal_view), Some(outer.key()));
+        });
+        assert_eq!(key(|o| &o.normal_view), None);
     }
 }
