@@ -1,4 +1,7 @@
-//! Port of `three.js/examples/jsm/lights/LightProbeGenerator.js`.
+//! Port of `three.js/examples/jsm/lights/`: `LightProbeGenerator` and
+//! `RectAreaLightTexturesLib`.
+
+pub use super::rect_area_light_textures_lib::RectAreaLightTexturesLib;
 
 use crate::core::ObjectRef;
 use crate::error::Error;

@@ -232,6 +232,8 @@ fn main() {
             orthographic: false,
             ambient_occlusion: None,
             clipping: None,
+            float32_filterable: false,
+            rect_area_ltc_version: 0,
         },
     );
 

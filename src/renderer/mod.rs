@@ -2181,6 +2181,14 @@ impl Renderer {
                 (light.kind, object.cast_shadow && light.shadow.is_some())
             })
             .collect();
+        let rect_area_ltc_version = if light_descs
+            .iter()
+            .any(|(kind, _)| *kind == LightKind::RectArea)
+        {
+            crate::nodes::RectAreaLightNode::ltc_version()
+        } else {
+            0
+        };
 
         // `builtinShadowContext( shadow, light )` of the pass being rendered,
         // resolved to the light's index in the list: its `getShadow` hook
@@ -2577,6 +2585,8 @@ impl Renderer {
                     geometry_missing_normal: !geometry.has_attribute("normal"),
                     has_tangent_attribute: geometry.has_attribute("tangent"),
                     geometry_attributes: geometry.attribute_descs(),
+                    float32_filterable: self.float32_filterable,
+                    rect_area_ltc_version,
                 },
                 // `NodeManager.getFogNode( scene )`: `scene.fogNode ||
                 // this.get( scene ).fogNode` — an explicit fog node wins over
@@ -3103,6 +3113,8 @@ impl Renderer {
                         // attribute, or a zero on a geometry without one.
                         has_tangent_attribute: geometry.has_attribute("tangent"),
                         geometry_attributes: geometry.attribute_descs(),
+                        float32_filterable: self.float32_filterable,
+                        rect_area_ltc_version: 0,
                     },
                     fog: None,
                     model_world: item.matrix_world,
@@ -3517,6 +3529,8 @@ impl Renderer {
                         // attribute, or a zero on a geometry without one.
                         has_tangent_attribute: geometry.has_attribute("tangent"),
                         geometry_attributes: geometry.attribute_descs(),
+                        float32_filterable: self.float32_filterable,
+                        rect_area_ltc_version: 0,
                     },
                     fog: None,
                     model_world: item.matrix_world,
@@ -9083,7 +9097,8 @@ fn gather_light_state(
     camera_view: &Matrix4,
     shadow_map_enabled: bool,
 ) -> LightState {
-    let world_position = LightObject::world_position(&object.matrix_world);
+    let matrix_world = object.matrix_world;
+    let world_position = LightObject::world_position(&matrix_world);
     let shadow_rendered = object.cast_shadow && shadow_map_enabled;
     let light = object
         .light_mut()
@@ -9104,6 +9119,12 @@ fn gather_light_state(
     let mut view_position = world_position;
     view_position.apply_matrix4(camera_view);
 
+    let (half_width, half_height) = if light.kind == LightKind::RectArea {
+        light.rect_area_half_extents(&matrix_world, camera_view)
+    } else {
+        (crate::math::Vector3::ZERO, crate::math::Vector3::ZERO)
+    };
+
     let shadow = light.shadow.as_deref();
     LightState {
         color: light.color_intensity(),
@@ -9115,6 +9136,8 @@ fn gather_light_state(
         ground_color: light.ground_color_intensity(),
         cone_cos: light.cone_cos(),
         penumbra_cos: light.penumbra_cos(),
+        half_width,
+        half_height,
         shadow_matrix: shadow.map_or_else(Matrix4::identity, |s| s.matrix),
         shadow_camera_near: shadow.map_or(0.5, |s| s.camera.near()),
         shadow_camera_far: shadow.map_or(500.0, |s| s.camera.far()),

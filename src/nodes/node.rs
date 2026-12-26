@@ -312,6 +312,12 @@ pub enum UniformSource {
     LightConeCos(usize),
     /// `SpotLightNode.penumbraCosNode` — see [`UniformSource::LightConeCos`].
     LightPenumbraCos(usize),
+    /// `RectAreaLightNode.halfWidth` — view-space half-width axis of the light
+    /// at `index` in the renderer's light list.
+    LightHalfWidth(usize),
+    /// `RectAreaLightNode.halfHeight` — view-space half-height axis of the
+    /// light at `index` in the renderer's light list.
+    LightHalfHeight(usize),
     /// `ShadowNode`'s per-shadow references: `lightShadowMatrix( light )`, the
     /// shadow camera's near and far planes (`PointShadowNode`) and
     /// `reference( …, shadow )` for the five scalars.
@@ -2250,6 +2256,8 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::LightGroundColor(i)
             | UniformSource::LightConeCos(i)
             | UniformSource::LightPenumbraCos(i)
+            | UniformSource::LightHalfWidth(i)
+            | UniformSource::LightHalfHeight(i)
             | UniformSource::ShadowMatrix(i)
             | UniformSource::ShadowCameraNear(i)
             | UniformSource::ShadowCameraFar(i)

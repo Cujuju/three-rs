@@ -5,10 +5,10 @@
 //! names the JS it ports; the WGSL the shader-emitting ones produce is pinned
 //! against three's own dump in `tests/nodes_tsl_batch.rs`.
 //!
-//! The BRDF and LTC functions are standalone here: the port's own lighting
-//! calls none of them yet. `BRDF_GGX`'s anisotropic branch is not wired
-//! (`src/materials/physical.rs` evaluates the isotropic lobe for every
-//! material), and there is no `RectAreaLight` to feed `LTC_Evaluate`.
+//! `BRDF_GGX`'s anisotropic branch is not wired (`src/materials/physical.rs`
+//! evaluates the isotropic lobe for every material); `ltc_uv` and
+//! `ltc_evaluate` are driven by `RectAreaLightNode` and
+//! `PhysicalLightingModel::direct_rect_area`.
 
 use std::rc::Rc;
 

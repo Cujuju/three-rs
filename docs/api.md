@@ -115,10 +115,12 @@ not held is freed.
   arguments and expose the rest as fields or one-line setters, for the same
   reason.
   `LightProbe::new( sh, intensity )` returns a `ObjectRef`, as every other light
-  does, and keeps its coefficients in the light's `sh` field. The addons that
-  three.js writes as classes with static methods (`LightProbeGenerator`) are
-  unit structs with associated functions, so the call reads
-  `LightProbeGenerator::from_cube_texture( &cube )`. `CubeCamera` follows the
+  does, and keeps its coefficients in the light's `sh` field; `RectAreaLight::new(
+  color, intensity, width, height )` keeps `width` and `height` on `LightObject`.
+  Addons with static methods (`LightProbeGenerator`, `RectAreaLightTexturesLib`)
+  are unit structs with associated functions. `RectAreaLightNode::set_ltc` works
+  as in three.js for line-for-line ports and custom tables, but is optional:
+  first use lazily loads the built-in tables (decision 5). `CubeCamera` follows the
   cameras: it owns a `node` and its `render_target`, and its `update()` takes
   the renderer and the scene, as three's `update( renderer, scene )` does.
 - **Rust names throughout**, with the three.js name in the doc comment. This

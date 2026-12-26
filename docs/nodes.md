@@ -3789,8 +3789,8 @@ of their own (Points, Sprite, and Basic standing in for a bare
 trait is how a model the port does not ship gets in; it does not replace the
 built-in path.
 
-Not ported: `directRectArea()`, because the port has no `RectAreaLight`, and
-`ambientOcclusion()`, which is never called on a user model.
+Not ported: `ambientOcclusion()`, which is never called on a user model.
+`direct_rect_area()` is ported and dispatched for `LightKind::RectArea`.
 
 ### 40.2 `ArrayCamera`: how three does it
 
@@ -7558,11 +7558,13 @@ The features they wait on:
 - **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
   and the retroreflective lobe in `PhysicalLightingModel.direct()`.
 
-### 78.1 The BRDF and LTC functions are standalone
+### 78.1 Standalone BRDF and LTC functions
 
-The anisotropic GGX terms, `Schlick_to_F0` and the three LTC functions are
-layout functions emitted under three's names, so a graph can call them.
-Nothing in the port's own lighting calls them yet:
+The anisotropic GGX terms, `Schlick_to_F0` and `LTC_Evaluate_Volume` are
+layout functions emitted under three's names, so a graph can call them,
+though nothing in the port's own lighting calls them yet (`LTC_Uv` and
+`LTC_Evaluate` were originally standalone too and are now wired into
+`RectAreaLightNode` and `PhysicalLightingModel::direct_rect_area`):
 
 - `BRDF_GGX`'s anisotropic branch is still not wired. §26.5 explains why:
   no rung lights an anisotropic material, so the lobe would go into the
@@ -7571,11 +7573,11 @@ Nothing in the port's own lighting calls them yet:
 - `Schlick_to_F0`'s only callers in three's nodes are in the iridescence
   block of `PhysicalLightingModel.start()`, which turns `evalIridescence`'s
   Fresnel into the iridescence F0s.
-- The LTC functions are what `RectAreaLightNode` calls, and the port has no
-  `RectAreaLight`.
+- `LTC_Evaluate_Volume` remains standalone; `LTC_Uv` and `LTC_Evaluate` are
+  wired into `RectAreaLightNode` and `PhysicalLightingModel::direct_rect_area`.
 
-Because of this, the rows are Present, and each row's note says the function
-is standalone.
+Because of this, the rows are Present, and each still-unwired row's note
+says the function is standalone.
 
 The LTC port keeps three's statement order:
 

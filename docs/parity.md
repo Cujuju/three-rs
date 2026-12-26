@@ -14,20 +14,20 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
 | objects | 14 | 12 | 0 | 1 | 1 | 92% |
-| lights | 11 | 7 | 1 | 3 | 0 | 64% |
+| lights | 11 | 8 | 1 | 2 | 0 | 73% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 10 | 18 | 6 | 2 | 29% |
 | textures | 18 | 8 | 4 | 1 | 5 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
-| nodes | 141 | 101 | 27 | 8 | 5 | 74% |
+| nodes | 141 | 102 | 27 | 7 | 5 | 75% |
 | tsl | 683 | 573 | 50 | 35 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **853** | **140** | **203** | **123** | **71%** |
+| **total** | **1319** | **855** | **140** | **201** | **123** | **71%** |
 
 TSL by family:
 
@@ -287,13 +287,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## lights
 
-11 rows: 7 Present, 1 Partial, 3 Absent, 0 N.A.
+11 rows: 8 Present, 1 Partial, 2 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `SpotLight` | Partial | SpotLight (src/lights/light_object.rs:224) | webgpu_shadowmap | no SpotLight.map (projected texture) |
 | `PointLight` | Present | PointLight (src/lights/light_object.rs:182) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
-| `RectAreaLight` | Absent | — | — | not ported; comment only: src/materials/lighting_model.rs:117 |
+| `RectAreaLight` | Present | RectAreaLight (src/lights/light_object.rs) | tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs, unit tests | Standard and Physical (incl. clearcoat); `RectAreaLightTexturesLib` bit-exact with three.js |
 | `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:204) | webgpu_lights_physical |  |
 | `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:240) | webgpu_shadowmap, webgpu_fog_height |  |
 | `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:166) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
@@ -496,7 +496,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `InputNode` | Present | Node::Const/Uniform (src/nodes/node.rs:1313,1337) | all *_wgsl gates | role only (no base class) |
 | `InspectorNode` | N.A. | — | — | DOM inspector |
 | `IsolateNode` | Present | Node::Isolate (src/nodes/node.rs:1679), isolate (src/nodes/tsl.rs:158) | tests/nodes_custom.rs |  |
-| `LightingModel` | Partial | trait LightingModel (src/materials/lighting_model.rs:119) | webgpu_lights_custom (ungraded) | no directRectArea/ambientOcclusion; only ungraded example |
+| `LightingModel` | Partial | trait LightingModel (src/materials/lighting_model.rs) | webgpu_lights_custom (ungraded), tests/nodes_rect_area_light_wgsl.rs | no ambientOcclusion; direct_rect_area ported |
 | `MRTNode` | Present | MrtNode (src/nodes/mrt.rs:71) | tests/renderer_mrt.rs, webgpu_mrt, webgpu_oit | setBlendMode takes a full BlendMode; setClearColor/getClearColor per attachment (src/nodes/mrt.rs:171) |
 | `Node` | Present | NodeRef / enum Node (src/nodes/node.rs:1687,1311) | all *_wgsl gates | name clashes with core::Node #250 |
 | `NodeAttribute` | Present | AttributeSlot (src/nodes/builder.rs:180) | all *_wgsl gates |  |
@@ -588,7 +588,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PointLightNode` | Present | setup_light Point arm (src/materials/phong.rs:255) | webgpu_lights_physical |  |
 | `PointShadowNode` | Present | point_shadow (src/lights/point_shadow.rs:157) | webgpu_shadowmap_pointlight |  |
 | `ProjectorLightNode` | Absent | — | — | no ProjectorLight |
-| `RectAreaLightNode` | Absent | — | — | no RectAreaLight |
+| `RectAreaLightNode` | Present | RectAreaLightNode (src/nodes/rect_area_light.rs), Physical::direct_rect_area (src/materials/physical.rs) | tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | `set_ltc` optional (lazy built-in `RectAreaLightTexturesLib::init`); selects FP32/FP16 by `FLOAT32_FILTERABLE` |
 | `ShadowBaseNode` | Present | shadow_node (src/materials/phong.rs:171) | webgpu_shadowmap | role merged into ShadowNode |
 | `ShadowNode` | Present | shadow_node (src/materials/phong.rs:171), shadow_filter.rs | webgpu_shadowmap, tests/nodes_shadow_filters.rs |  |
 | `SpotLightNode` | Present | setup_light Spot arm (src/materials/phong.rs:264) | webgpu_shadowmap, webgpu_shadowmap_vsm |  |
@@ -1306,9 +1306,9 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `Schlick_to_F0` | Present | schlick_to_f0 (src/nodes/tsl/lighting.rs:188) | tests/nodes_tsl_batch.rs (schlick_to_f0_matches) | PhysicalLightingModel.start()'s iridescence block calls it; webgpu_loader_gltf_iridescence (graded) |
 | `V_GGX_SmithCorrelated` | Partial | v_ggx_smith_correlated (src/materials/physical.rs:63) | — | internal only (not public) |
 | `V_GGX_SmithCorrelated_Anisotropic` | Present | v_ggx_smith_correlated_anisotropic (src/nodes/tsl/lighting.rs:123) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) | standalone: BRDF_GGX's anisotropic branch is not wired (docs/nodes.md §26.5) |
-| `LTC_Evaluate` | Present | ltc_evaluate (src/nodes/tsl/lighting.rs:379) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md:3747) |
-| `LTC_Evaluate_Volume` | Present | ltc_evaluate_volume (src/nodes/tsl/lighting.rs:442) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md:3747) |
-| `LTC_Uv` | Present | ltc_uv (src/nodes/tsl/lighting.rs:221) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md:3747) |
+| `LTC_Evaluate` | Present | ltc_evaluate (src/nodes/tsl/lighting.rs:379) | tests/nodes_tsl_batch.rs (ltc_matches), tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | driven by `RectAreaLightNode` / `Physical::direct_rect_area` |
+| `LTC_Evaluate_Volume` | Present | ltc_evaluate_volume (src/nodes/tsl/lighting.rs:442) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone |
+| `LTC_Uv` | Present | ltc_uv (src/nodes/tsl/lighting.rs:221) | tests/nodes_tsl_batch.rs (ltc_matches), tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | driven by `RectAreaLightNode` / `Physical::direct_rect_area` |
 | `getGeometryRoughness` | Present | geometry_roughness (src/materials/physical.rs:35) | indirect: used by src/materials/physical.rs |  |
 | `getParallaxCorrectNormal` | Present | get_parallax_correct_normal (src/nodes/tsl.rs:1008) | tests/nodes_tsl_batch.rs (parallax_correct_normal_matches) |  |
 | `getRoughness` | Present | get_roughness (src/materials/physical.rs:51) | indirect: used by src/materials/node_material.rs |  |
@@ -1728,6 +1728,6 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 4. The display files are all ported now; what remains in that list is Partial only (`CRT.js`, `GodraysNode.js`, `RetroPassNode.js`, `SSSNode.js`), each a documented gap rather than a missing port.
 
 **Runners-up, and why they rank lower:**
-- RectAreaLight and LTC (3 pages).
+- RectAreaLightHelper (`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib` are ported; `webgpu_lights_rectarealight` still needs the helper).
 - The TSL long tail: 47 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r187 page needs them, but arbitrary glTF assets from users will.
