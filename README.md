@@ -139,8 +139,8 @@ root crate for the harness reason given under [Addons](#addons).
 `EXT_texture_webp`, and the `KHR_materials_*` extensions (specular, ior,
 clearcoat, sheen, transmission, volume, anisotropy, iridescence, diffuse
 roughness, emissive strength, unlit); not cameras, `KHR_lights_punctual`,
-cubic-spline animation (linearised) or AVIF. Textures from PNG, JPEG, GIF
-and WebP (an AVIF image is refused with an error), cube textures, KTX2,
+or AVIF. Textures from PNG, JPEG, GIF and WebP (an AVIF image is refused with
+an error), cube textures, KTX2,
 `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
 `BufferGeometryLoader`, `ObjLoader` (faces, no MTL), the LUT loaders
 (`.cube`, `.3dl`, image) and typeface.json fonts (`FontLoader`). Every

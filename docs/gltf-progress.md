@@ -78,9 +78,8 @@ too because it exercises two skins and a split mesh.
    `Payload::InstancedMesh`, so the rung worker adds a `Payload::SkinnedMesh`
    variant and moves `SkinnedMesh`'s geometry/skeleton into it (see
    `docs/scene-graph.md`).
-2. **CUBICSPLINE**: currently reduced to LINEAR by dropping the in/out tangents
-   (keeping only the middle value of each triple). Correct only for one-keyframe
-   tracks; neither test asset uses it. Needs `GLTFCubicSplineInterpolant`.
+2. **CUBICSPLINE**: done. The track keeps its tangents and plays through
+   `GltfCubicSplineInterpolant` (`tests/gltf_cubicspline.rs`).
 3. **Images/textures**: decode PNG/JPEG through `TextureLoader` (its API takes a
    path, not bytes — that needs a `from_bytes` entry point). Today only the bytes
    and the mimeType come out.
