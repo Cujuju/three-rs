@@ -1,5 +1,8 @@
 # `webgpu_postprocessing_fxaa`
 
+2026-12-26: against r188, 55 of 100000 pixels, and still byte-identical to
+three's own `actual_full.png` on this machine. The numbers below are 5f610f5's.
+
 Status: **green.** 56 of 100000 pixels against three.js 5f610f5's own
 `test/e2e/image.js`, threshold 0.1%. Intel Iris Xe, Mesa 25.3.6, wgpu on
 Vulkan. Steady frame 4.0 ms, 3 draw calls, 402 triangles. Three itself scores
