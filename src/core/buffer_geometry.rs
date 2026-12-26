@@ -298,6 +298,16 @@ pub struct BufferGeometry {
 /// [`GeometryId`] and fresh attribute ids, as for any clone.
 impl Clone for BufferGeometry {
     fn clone(&self) -> Self {
+        Self {
+            index: self.index.clone(),
+            ..self.clone_without_index()
+        }
+    }
+}
+
+impl BufferGeometry {
+    /// `geometry.clone()` for a caller that sets its own index.
+    pub(crate) fn clone_without_index(&self) -> Self {
         let mut buffers: HashMap<usize, Rc<InterleavedBuffer>> = HashMap::new();
         let attributes = self
             .attributes
@@ -315,7 +325,7 @@ impl Clone for BufferGeometry {
         Self {
             id: self.id.clone(),
             attributes,
-            index: self.index.clone(),
+            index: None,
             morph_attributes,
             morph_targets_relative: self.morph_targets_relative,
             groups: self.groups.clone(),
@@ -326,9 +336,7 @@ impl Clone for BufferGeometry {
             bounds: self.bounds.clone(),
         }
     }
-}
 
-impl BufferGeometry {
     /// `geometry.dispose()` — drops this handle, and nothing more. A mesh
     /// holds its geometry as an `Rc`, which is what this takes; the renderer
     /// frees the uploaded buffers once every handle is gone, at the top of the

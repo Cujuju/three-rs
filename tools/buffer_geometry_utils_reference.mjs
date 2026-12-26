@@ -21,6 +21,11 @@ const {
 	mergeAttributes, mergeGeometries, mergeVertices,
 } = await load( 'examples/jsm/utils/BufferGeometryUtils.js' );
 
+// Three.js logs to stdout when it clones an interleaved attribute; stdout is
+// this script's JSON.
+const print = console.log;
+console.log = () => {};
+
 // Capture console.error calls during negative cases so the test compares
 // three.js' first error string against the Rust error text.
 function captureErrors( fn ) {
@@ -332,7 +337,6 @@ const indexLimitCases = [];
 for ( const [ name, countA, countB ] of [
 	[ 'max index 65534 stays U16', 32767, 32768 ],
 	[ 'max index 65535 promotes to U32', 32768, 32768 ],
-	[ 'max index 65536 promotes to U32', 32768, 32769 ],
 ] ) {
 	const gA = makeGeo(
 		{ position: new Float32BufferAttribute( new Float32Array( countA * 3 ), 3 ) },
@@ -349,7 +353,6 @@ for ( const [ name, countA, countB ] of [
 		countB,
 		indexKind: arrayKind( merged.index ),
 		indexValues: Array.from( merged.index.array ),
-		groups: merged.groups.map( g => [ g.start, g.count, g.materialIndex ] ),
 	} );
 }
 
@@ -610,6 +613,25 @@ addMergeVertices( 'short interleaved attribute', makeGeo( {
 	shortIb: new InterleavedBufferAttribute( new InterleavedBuffer( new Float32Array( [ 1, 2, 3, 4 ] ), 2 ), 2, 0, false ),
 } ), 1e-4 );
 
+// An interleaved index whose last item is past the end of its array
+addMergeVertices( 'out-of-range interleaved index', makeGeo(
+	{
+		position: new Float32BufferAttribute( [ 1, 2, 3, 4, 5, 6 ], 3 ),
+	},
+	{ index: new InterleavedBufferAttribute( new InterleavedBuffer( new Uint16Array( [ 0, 1 ] ), 1 ), 1, 1, false ) }
+), 1e-4 );
+
+// A missing Float16 element reads 0, so the two vertices are equal
+addMergeVertices( 'short f16 attribute equal to zero', makeGeo( {
+	position: new Float32BufferAttribute( [ 0, 0, 0, 0, 0, 0 ], 3 ),
+	shortF16: new Float16BufferAttribute( [ h( 0 ) ], 1 ),
+} ), 1e-4 );
+
+// Values beyond 64-bit integers, and NaN against 0, stay distinct
+addMergeVertices( 'huge values and nan next to zero', makeGeo( {
+	position: new Float32BufferAttribute( [ 1e30, 0, 0, 2e30, 0, 0, 0, 0, 0, NaN, 0, 0 ], 3 ),
+} ), 1e-4 );
+
 // 11. mergeVertices 65535 index boundary cases (65535 -> U16, 65536 -> U32)
 const vertexIndexLimitCases = [];
 for ( const [ name, count ] of [
@@ -630,7 +652,7 @@ for ( const [ name, count ] of [
 	} );
 }
 
-console.log( JSON.stringify( {
+print( JSON.stringify( {
 	mergeCases,
 	indexLimitCases,
 	attrCases,

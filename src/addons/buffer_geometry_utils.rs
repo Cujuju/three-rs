@@ -53,8 +53,11 @@ fn merge_err(reason: impl Into<String>) -> Error {
 ///
 /// # Errors
 ///
-/// Returns [`Error::MergeGeometry`] when `geometries` is empty or any input
-/// fails the compatibility checks above.
+/// Returns [`Error::MergeGeometry`] when `geometries` is empty, any input fails
+/// the compatibility checks above, an indexed geometry has no `position`, an
+/// `index` or `position` has a zero `item_size`, or a merged index exceeds
+/// `u32::MAX`. With `use_groups`, also when an input has neither an `index` nor
+/// a `position`.
 pub fn merge_geometries(
     geometries: &[&BufferGeometry],
     use_groups: bool,
@@ -324,7 +327,27 @@ pub fn merge_attributes(attributes: &[&BufferAttribute]) -> Result<BufferAttribu
             .ok_or_else(|| merge_err(".mergeAttributes() failed: merged array length overflow."))?;
     }
 
-    if is_interleaved {
+    if is_interleaved && kind == ArrayKind::F16 {
+        // Three's array is a plain `Uint16Array` here, so its bits survive
+        // `getComponent` / `setComponent`; decoding would clamp ±Infinity.
+        let mut bits = Vec::with_capacity(array_length);
+        for &attribute in attributes {
+            let data = attribute.data();
+            let TypedArray::F16(source) = &*data else {
+                unreachable!("three-rs: merge_attributes validated matching ArrayKind");
+            };
+            for j in 0..attr_count(attribute) {
+                for c in 0..item_size {
+                    bits.push(component_slot(attribute, j, c).map_or(0, |slot| source[slot]));
+                }
+            }
+        }
+        Ok(BufferAttribute::from_typed(
+            TypedArray::F16(bits),
+            item_size,
+            normalized,
+        ))
+    } else if is_interleaved {
         let mut result = BufferAttribute::from_typed(
             TypedArray::zeros(kind, array_length),
             item_size,
@@ -494,7 +517,7 @@ pub fn merge_vertices(geometry: &BufferGeometry, tolerance: f64) -> Result<Buffe
         }
     }
 
-    let mut result = geometry.clone();
+    let mut result = geometry.clone_without_index();
     for (name, tmp_attr, tmp_morph) in &tmp_attributes {
         result.set_attribute(
             name,

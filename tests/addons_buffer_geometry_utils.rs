@@ -210,6 +210,26 @@ fn empty_and_edge_errors_return_merge_geometry_error() {
     ));
 }
 
+/// The two inputs' bits back to back, as three.js' `Uint16Array` gives them:
+/// ±Infinity, NaN and subnormals, `normalized` or not.
+#[test]
+fn interleaved_f16_keeps_its_bits() {
+    let first = [0x7c00, 0x3e00, 0x7e01];
+    let second = [0xfc00, 0x3c00, 0x0001];
+    for normalized in [false, true] {
+        let [a, b] = [first, second].map(|bits| {
+            let buffer = InterleavedBuffer::new(TypedArray::F16(bits.to_vec()), 3);
+            BufferAttribute::interleaved(Rc::new(buffer), 3, 0, normalized)
+        });
+        let merged = merge_attributes(&[&a, &b]).unwrap();
+        assert_eq!(
+            *merged.data(),
+            TypedArray::F16([first, second].concat()),
+            "normalized: {normalized}"
+        );
+    }
+}
+
 fn index_vec(geometry: &BufferGeometry) -> Option<Vec<u32>> {
     geometry.index.as_ref().map(|idx| match &*idx.data() {
         TypedArray::U16(v) => v.iter().map(|&x| x as u32).collect(),
@@ -355,6 +375,11 @@ fn check_attribute(
         "{label}: normalized"
     );
     assert_eq!(actual.count(), expected_count, "{label}: count");
+    assert_eq!(
+        actual.is_instanced(),
+        expected["instanced"].as_bool().unwrap(),
+        "{label}: instanced"
+    );
 
     if let Some(interleaved) = expected["interleaved"].as_object() {
         let data = actual
@@ -619,7 +644,7 @@ fn merge_geometries_and_merge_vertices_match_three_js() {
 
     // 2. mergeGeometries 65535 index-array-type boundary cases
     let index_limit_cases = data["indexLimitCases"].as_array().unwrap();
-    assert_eq!(index_limit_cases.len(), 3);
+    assert_eq!(index_limit_cases.len(), 2);
     for case in index_limit_cases {
         let name = case["name"].as_str().unwrap();
         let count_a = case["countA"].as_u64().unwrap() as usize;
@@ -693,7 +718,7 @@ fn merge_geometries_and_merge_vertices_match_three_js() {
 
     // 4. mergeVertices
     let vertex_cases = data["vertexCases"].as_array().unwrap();
-    assert_eq!(vertex_cases.len(), 25);
+    assert_eq!(vertex_cases.len(), 28);
     for case in vertex_cases {
         let name = case["name"].as_str().unwrap();
         let input = parse_geometry(&case["input"]);

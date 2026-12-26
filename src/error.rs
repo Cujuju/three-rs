@@ -152,7 +152,7 @@ pub enum Error {
     /// `BufferGeometryUtils.mergeGeometries()`, `mergeAttributes()` or
     /// `mergeVertices()` failed — empty input, missing `index`/`position`, or
     /// indices, attributes or morph targets that do not match across inputs.
-    /// `reason` is three.js' own message, less its
+    /// `reason` is three.js' own message where it logs one, less its
     /// `THREE.BufferGeometryUtils: ` prefix.
     MergeGeometry {
         /// Why the geometry or attribute merge failed.
