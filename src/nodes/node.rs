@@ -276,6 +276,16 @@ pub enum UniformSource {
     /// `screenDPR` — `uniform( 1 ).onRenderUpdate( ( { renderer } ) =>
     /// renderer.getPixelRatio() )`.
     ScreenDpr,
+    /// `SkyNode`'s `pixelAngle` — `uniform( 0.001 ).onRenderUpdate( … 2 / (
+    /// camera.projectionMatrix.elements[ 5 ] * height ) )`: the angle one
+    /// pixel covers at the centre of the view, with `height` the viewport's in
+    /// physical pixels. Negative for a `CubeCamera`'s faces, whose projection
+    /// is flipped, as it is in three.
+    CameraPixelAngle,
+    /// `SkyNode`'s `cameraDirection` — `uniform( viewDirection
+    /// ).onRenderUpdate( … setFromMatrixColumn( camera.matrixWorld, 2
+    /// ).negate() )`: the direction the camera looks in, in world space.
+    CameraDirection,
     /// `cameraNear` — `uniform( 'float' ).setName( 'cameraNear' )
     /// .setGroup( renderGroup ).onRenderUpdate( ( { camera } ) => camera.near )`.
     CameraNear,

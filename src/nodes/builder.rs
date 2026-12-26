@@ -2262,10 +2262,8 @@ impl NodeBuilder {
             {
                 self.generate_texture_lod(&texture, &name, kind, &suv, &level)
             }
-            SampleMode::Level(level)
-                if node.ty().components() == 1
-                    && !matches!(*texture, TextureSource::Texture2D(_)) =>
-            {
+            // A 2-D map's `float` is narrowed below, with its other modes.
+            SampleMode::Level(level) if node.ty().components() == 1 && !mode_is_color => {
                 let slevel = self.generate(&level);
                 format!("textureSampleLevel( {name}, {name}_sampler, {suv}, {slevel} ).x")
             }

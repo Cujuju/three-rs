@@ -165,6 +165,20 @@ pub(crate) struct RenderTargetInner {
     pub mip_level_count: u32,
 }
 
+impl RenderTargetInner {
+    /// `Textures.getMipLevels( texture )` for attachment 0:
+    /// `texture.mipmaps.length` when [`RenderTarget::set_mip_level_count`]
+    /// gave one, otherwise the full chain when the texture has
+    /// `generateMipmaps`, otherwise one.
+    pub fn color_mip_level_count(&self) -> u32 {
+        if self.mip_level_count > 1 {
+            self.mip_level_count
+        } else {
+            self.texture.mip_level_count()
+        }
+    }
+}
+
 /// Cloning is a handle copy, matching JS object identity.
 #[derive(Clone, Debug)]
 pub struct RenderTarget(Rc<RefCell<RenderTargetInner>>);
@@ -520,6 +534,21 @@ impl RenderTarget {
     /// [`set_mip_level_count`](Self::set_mip_level_count) said otherwise.
     pub fn mip_level_count(&self) -> u32 {
         self.0.borrow().mip_level_count
+    }
+
+    /// `options.generateMipmaps` — the colour texture has a full mip chain,
+    /// and every render into the target regenerates it from the level drawn
+    /// (`WebGPUBackend.finishRender()`). `false` by default, as
+    /// `RenderTarget`'s options have it. A mipmap filter set with
+    /// [`Texture::set_min_filter`] on [`texture`](Self::texture) is what makes
+    /// a sampler read it. Drops the GPU texture so it is recreated.
+    ///
+    /// Call it before [`set_count`](Self::set_count): the extra attachments
+    /// are clones of the first.
+    pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
+        let inner = self.0.borrow();
+        inner.texture.set_generate_mipmaps(generate_mipmaps);
+        inner.texture.clear_gpu();
     }
 
     /// `options.format = RedFormat` — a one-channel colour attachment:
