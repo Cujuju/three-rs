@@ -8635,7 +8635,13 @@ impl Renderer {
                 Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
         }
 
-        if let Some(depth_texture) = &inner.depth_texture {
+        // `passNode.getPreviousTexture( 'depth' )` is allocated beside the
+        // attachment it alternates with, as the previous colours are above.
+        for depth_texture in inner
+            .depth_texture
+            .iter()
+            .chain(&inner.previous_depth_texture)
+        {
             let format = depth_texture.gpu_format();
             let mut depth = depth_texture.inner().borrow_mut();
             if depth.gpu.is_none() {

@@ -597,6 +597,10 @@ impl PassNode {
         // `if ( this._textureNodes[ name ] === undefined ) this.getTextureNode(
         // name );` — the attachment has to exist before its shadow does.
         let _ = self.texture_node(name);
+        if name == DEPTH_ATTACHMENT {
+            let _ = self.previous_depth_texture();
+            return self.previous_texture_nodes.borrow()[name].clone();
+        }
         let texture = self.render_target.add_previous_texture(name);
         self.link(texture.id());
         let node = texture_uv(&texture, uv());
@@ -604,6 +608,23 @@ impl PassNode {
             .borrow_mut()
             .insert(name.to_string(), node.clone());
         node
+    }
+
+    /// `passNode.getPreviousTexture( 'depth' )` — the depth texture behind
+    /// [`previous_texture_node`](Self::previous_texture_node)`( "depth" )`,
+    /// for the nodes that take a [`DepthTexture`] rather than a node.
+    ///
+    /// Like the previous colour, it exists only for a pass that is asked for
+    /// it, and the pass then alternates between two depth textures.
+    pub fn previous_depth_texture(&self) -> DepthTexture {
+        let previous = self.render_target.add_previous_depth_texture();
+        self.link(previous.id());
+        // `toggleTexture()` runs for the names in this map.
+        self.previous_texture_nodes
+            .borrow_mut()
+            .entry(DEPTH_ATTACHMENT.to_string())
+            .or_insert_with(|| pass_depth_texture(&previous));
+        previous
     }
 
     /// `passNode.getTexture( name )`.
@@ -885,6 +906,26 @@ mod tests {
 
         let shadow = pass.render_target().add_previous_texture(OUTPUT_ATTACHMENT);
         assert!(!attachments.contains(&shadow.id()));
+    }
+
+    /// `getPreviousTextureNode( 'depth' )`: a second depth texture beside the
+    /// attachment, one per pass, multisampled as the pass is. No GPU.
+    #[test]
+    fn the_previous_depth_is_a_second_depth_texture() {
+        let pass = PassNode::new();
+        let previous = pass.previous_depth_texture();
+        assert_ne!(previous.id(), pass.depth_texture().id());
+        assert_eq!(previous.id(), pass.previous_depth_texture().id());
+        assert_eq!(
+            pass.previous_texture_node(DEPTH_ATTACHMENT).key(),
+            pass.previous_texture_node(DEPTH_ATTACHMENT).key()
+        );
+
+        pass.0.sync_before_build(4);
+        assert!(pass.depth_texture().is_multisample());
+        assert!(previous.is_multisample());
+        pass.render_target().set_size(8, 4);
+        assert_eq!(previous.id(), pass.previous_depth_texture().id());
     }
 
     /// `options.samples === undefined ? renderer.samples : options.samples`,

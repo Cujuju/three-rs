@@ -132,6 +132,9 @@ pub(crate) struct RenderTargetInner {
     /// and allocated with the target but **never** a colour attachment. See
     /// [`RenderTarget::add_previous_texture`].
     pub previous_textures: Vec<(String, Texture)>,
+    /// `PassNode._previousTextures.depth` — the depth attachment of the frame
+    /// before; see [`RenderTarget::add_previous_depth_texture`].
+    pub previous_depth_texture: Option<DepthTexture>,
     /// The MSAA colour texture `samples > 1` asks for; the single-sample
     /// `color` texture is then its resolve target.
     pub msaa: Option<wgpu::Texture>,
@@ -233,6 +236,7 @@ impl RenderTarget {
             texture_name: None,
             extra_textures: Vec::new(),
             previous_textures: Vec::new(),
+            previous_depth_texture: None,
             msaa: None,
             msaa_extra: Vec::new(),
             depth: None,
@@ -346,10 +350,41 @@ impl RenderTarget {
         texture
     }
 
+    /// `PassNode.getPreviousTexture( 'depth' )`: a clone of the target's depth
+    /// texture that holds the frame before this one's depth. It is
+    /// [`Self::add_previous_texture`] for the depth attachment: allocated and
+    /// resized with the target, and swapped with the current one by
+    /// [`Self::toggle_texture`].
+    ///
+    /// # Panics
+    ///
+    /// If the target has no depth texture.
+    pub(crate) fn add_previous_depth_texture(&self) -> DepthTexture {
+        let mut inner = self.0.borrow_mut();
+        if let Some(previous) = &inner.previous_depth_texture {
+            return previous.clone();
+        }
+        let previous = inner
+            .depth_texture
+            .as_ref()
+            .expect("three-rs: a previous depth needs the target to have a depth texture")
+            .clone_settings();
+        inner.previous_depth_texture = Some(previous.clone());
+        previous
+    }
+
     /// `PassNode.toggleTexture( name )` — see [`Self::add_previous_texture`].
     /// A no-op for a name that has no previous texture, exactly as three's is.
     pub(crate) fn toggle_texture(&self, name: &str) {
         let inner = self.0.borrow();
+        if name == super::pass::DEPTH_ATTACHMENT {
+            if let (Some(current), Some(previous)) =
+                (&inner.depth_texture, &inner.previous_depth_texture)
+            {
+                current.swap_gpu(previous);
+            }
+            return;
+        }
         let Some((_, previous)) = inner.previous_textures.iter().find(|(n, _)| n == name) else {
             return;
         };
@@ -613,6 +648,9 @@ impl RenderTarget {
                     depth_texture.inner().borrow_mut().gpu = None;
                 }
             }
+            if let Some(previous) = &inner.previous_depth_texture {
+                previous.inner().borrow_mut().gpu = None;
+            }
             for (_, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
                 texture.set_size(width, height);
                 texture.clear_gpu();
@@ -669,6 +707,9 @@ impl RenderTarget {
                 .is_some_and(|owner| owner.ptr_eq(&target));
             if owned {
                 depth.set_multisample(samples > 1);
+                if let Some(previous) = &inner.previous_depth_texture {
+                    previous.set_multisample(samples > 1);
+                }
             }
         }
     }

@@ -169,6 +169,39 @@ impl DepthTexture {
         }
     }
 
+    /// `depthTexture.clone()`: a new texture of the same type, filters and
+    /// sample count, with no size, contents or owner.
+    pub(crate) fn clone_settings(&self) -> Self {
+        let inner = self.0.borrow();
+        Self(
+            Rc::new(RefCell::new(DepthTextureInner {
+                texture_type: inner.texture_type,
+                mag_filter: inner.mag_filter,
+                min_filter: inner.min_filter,
+                width: 0,
+                height: 0,
+                gpu: None,
+                render_target: None,
+                multisample: inner.multisample,
+                copyable: inner.copyable,
+            })),
+            TextureId::next(),
+        )
+    }
+
+    /// Exchange the GPU textures behind two handles —
+    /// `PassNode.toggleTexture( 'depth' )`, as `RenderTarget` models it.
+    pub(crate) fn swap_gpu(&self, other: &DepthTexture) {
+        if Rc::ptr_eq(&self.0, &other.0) {
+            return;
+        }
+        let (mut a, mut b) = (self.0.borrow_mut(), other.0.borrow_mut());
+        let (a, b) = (&mut *a, &mut *b);
+        std::mem::swap(&mut a.gpu, &mut b.gpu);
+        std::mem::swap(&mut a.width, &mut b.width);
+        std::mem::swap(&mut a.height, &mut b.height);
+    }
+
     /// Whether this depth texture is a multisampled render-target attachment.
     pub fn is_multisample(&self) -> bool {
         self.0.borrow().multisample
