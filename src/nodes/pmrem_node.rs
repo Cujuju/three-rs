@@ -29,8 +29,9 @@ use crate::materials::environment::PmremHandle;
 use crate::nodes::node::Type;
 use crate::nodes::tsl::uniform_value;
 use crate::nodes::NodeRef;
+use crate::renderer::cube_map_generator::CubeMapSource;
 use crate::renderer::pmrem::{
-    allocate_target, cube_size_for, max_lod_for, PmremGenerator, PmremSource, SCENE_SIZE,
+    allocate_target, cube_size_for, max_lod_for, PmremGenerator, SCENE_SIZE,
 };
 use crate::renderer::Renderer;
 use crate::textures::{CubeTexture, Texture};
@@ -49,7 +50,7 @@ pub struct PmremEnvironment {
     /// The texture this environment is generated from, or `None` when it came
     /// from a scene — `fromScene` has no source texture to re-read, and it is
     /// generated eagerly, so [`update`](Self::update) has nothing left to do.
-    source: Option<PmremSource>,
+    source: Option<CubeMapSource>,
     generator: PmremGenerator,
     /// `this._texture.value` — the PMREM cube render target.
     texture: CubeTexture,
@@ -62,14 +63,14 @@ impl PmremEnvironment {
     /// `pmremTexture( cubeTexture )` — an environment that has not been built
     /// yet. Nothing is rendered until [`update`](Self::update).
     pub fn new(source: &CubeTexture) -> Self {
-        Self::from_source(PmremSource::Cube(source.clone()))
+        Self::from_source(CubeMapSource::Cube(source.clone()))
     }
 
     /// The same, from an equirectangular 2-D map — `scene.environment =
     /// hdrTexture`, which three funnels into
     /// `PMREMGenerator.fromEquirectangular`.
     pub fn from_equirectangular(source: &Texture) -> Self {
-        Self::from_source(PmremSource::Equirectangular(source.clone()))
+        Self::from_source(CubeMapSource::Equirectangular(source.clone()))
     }
 
     /// `radianceMap = pmremGenerator.fromScene( envScene ).texture` — the
@@ -97,12 +98,12 @@ impl PmremEnvironment {
         Ok(environment)
     }
 
-    fn from_source(source: PmremSource) -> Self {
+    fn from_source(source: CubeMapSource) -> Self {
         let size = cube_size_for(source.requested_size());
         Self::with_size(Some(source), size)
     }
 
-    fn with_size(source: Option<PmremSource>, size: u32) -> Self {
+    fn with_size(source: Option<CubeMapSource>, size: u32) -> Self {
         let texture = allocate_target(size);
         Self {
             source,

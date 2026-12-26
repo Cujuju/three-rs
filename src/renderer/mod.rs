@@ -4,6 +4,7 @@
 //! texture, read back.
 
 mod bindings;
+pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
 mod info;

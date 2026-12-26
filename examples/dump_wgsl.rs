@@ -1603,8 +1603,8 @@ fn main() {
     );
 
     // The `PMREMGenerator` materials of three.js 2f80402 on. Three's own dump
-    // of `PMREM_ggx` and `PMREM_integration` is `m03`/`m04` and `m05`/`m06` in
-    // `target/dumps/webgpu_pmrem_test/`; `PMREM_blur` is
+    // of `PMREM / GGX` and `PMREM / Integration` is `m03`/`m04` and `m05`/`m06` in
+    // `target/dumps/webgpu_pmrem_test/`; `PMREM / Blur` is
     // `webgpu_postprocessing_ca`'s. All three read the generator's source
     // cube; the uniforms they are driven with change no code.
     let hdr_cube = CubeTexture::new(
@@ -1621,7 +1621,7 @@ fn main() {
         show(label, &material, SetupContext::default());
     }
 
-    // `webgpu_pmrem_test`: `PMREM_equirect`, the 4-tap equirect-to-cube
+    // `webgpu_pmrem_test`: `PMREM / Equirect`, the 4-tap equirect-to-cube
     // material. Three's dump of it is `m00`/`m01` in
     // `target/dumps/webgpu_pmrem_test/`. The source is 1024×512,
     // as `spot1Lux.hdr` decodes; the shader does not depend on the size, but
