@@ -5288,10 +5288,12 @@ pub fn attribute_array(count: usize, element_ty: Type) -> StorageArray {
     }
 }
 
-/// `storageElement( storageBufferNode, indexNode )` — a
-/// `StorageArrayElementNode` (`src/nodes/utils/StorageArrayElementNode.js:143`),
-/// which is what `.element( index )` builds in three; see
-/// [`StorageArray::element`].
+/// `storageElement( storageBufferNode, indexNode )`, which three.js r188
+/// removed with `StorageArrayElementNode`: `.element( index )` builds a plain
+/// `ArrayElementNode` there. The WGSL is the same.
+#[deprecated(
+    note = "three.js r188 removed `storageElement()`; use `StorageArray::element()` instead"
+)]
 pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> NodeRef {
     storage.element(index)
 }

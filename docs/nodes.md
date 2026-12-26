@@ -6505,8 +6505,9 @@ nothing read the stage there.
 ## 68. TSL sweep 3: the display, lighting and material batch
 
 Twenty-nine `three/tsl` names, each gated against three's dump in
-`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which builds no shader
-and is unit-tested on the CPU. The batch covers the depth conversions, the
+`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which builds no shader,
+is unit-tested on the CPU, and has been private since three.js r188 stopped
+exporting it. The batch covers the depth conversions, the
 blend modes, `vibrance`, `cdl`, `cineonToneMapping`, the screen and viewport
 helpers, `directionToFaceDirection`, `depthPass`, `lightProjectionUV`,
 `directPointLight`, `getParallaxCorrectNormal`, the `MaterialNode` scopes,
@@ -8338,8 +8339,8 @@ workgroups of 64 run 128 times, and the guarded stores stay in range.
 
 ### 84.7 The storage rows
 
-- **`storageElement( storage, index )`** is `StorageArray::element`, which
-  is what three's `.element()` builds.
+- **`storageElement( storage, index )`** was `StorageArray::element` under
+  another name. three.js r188 removed it, so `storage_element` is deprecated.
 - **`atomicFunc( method, pointer, value )`** is the general constructor the
   `atomicAdd` family already used. It was private before as
   `atomic_function`; now it is public under three's name.

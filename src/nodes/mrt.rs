@@ -274,13 +274,10 @@ impl MrtNode {
     }
 }
 
-/// `getTextureIndex( textures, name )` — `MRTNode.js`: the position of the
-/// attachment called `name` among a render target's textures, which is the
-/// `@location` an MRT output of that name is written to. Three takes the
-/// textures and compares their `.name`; the port's attachments are named by
-/// the target (`renderTarget.textures.map( t => t.name )`), so this takes the
-/// names. `None` is three's `-1`.
-pub fn get_texture_index<S: AsRef<str>>(names: &[S], name: &str) -> Option<usize> {
+/// The position of the attachment called `name` among a render target's
+/// textures, which is the `@location` an MRT output of that name is written
+/// to. three.js exported it as `getTextureIndex()` until r188.
+fn get_texture_index<S: AsRef<str>>(names: &[S], name: &str) -> Option<usize> {
     names.iter().position(|n| n.as_ref() == name)
 }
 
@@ -309,6 +306,14 @@ impl Hash for MrtNode {
 mod tests {
     use super::*;
     use crate::nodes::tsl::{float, output_property};
+
+    #[test]
+    fn texture_index_finds_attachments() {
+        let names = ["output", "normal", "emissive"];
+        assert_eq!(get_texture_index(&names, "output"), Some(0));
+        assert_eq!(get_texture_index(&names, "emissive"), Some(2));
+        assert_eq!(get_texture_index(&names, "depth"), None);
+    }
 
     #[test]
     fn merge_keeps_the_pass_order_and_takes_the_material_value() {
