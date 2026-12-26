@@ -11,7 +11,7 @@ use std::rc::Rc;
 use crate::nodes::tsl::{
     block, depth_texture_sample, float, frag_coord, if_then, int, interleaved_gradient_noise,
     loop_n, max, shadow_blur_samples, shadow_map_compare, shadow_map_size, shadow_radius, sqrt,
-    step, texture_sample, to_var, vec2, vec2_join, vogel_disk_sample,
+    step, texture_level, to_var, vec2, vec2_join, vogel_disk_sample,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::textures::{CubeDepthTexture, DepthTexture, Texture};
@@ -195,7 +195,7 @@ pub fn pcf_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
     let map = depth_map(inputs, "PCFShadowFilter");
     let (index, coord) = (inputs.index, inputs.shadow_coord.clone());
     let texel_size = vec2(1.0, 1.0).div(shadow_map_size(index));
-    let radius_scaled = shadow_radius(index).mul(texel_size.x());
+    let radius_scaled = shadow_radius(index).mul(texel_size);
     // `6.28318530718` mirrors three.js's `PCFShadowFilter` literal (an approximation
     // of `TAU`, not the exact constant); keeping the same literal keeps this
     // pixel-identical to three.js's output.
@@ -233,7 +233,7 @@ pub fn vsm_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
 
     // The moments target is `RGFormat`, so the tap is already a `vec2` node
     // and `.rg` collapses into it (`NodeUtils.getTextureType`).
-    let distribution = texture_sample(&moments, coord.clone().xy()).xy();
+    let distribution = texture_level(&moments, coord.clone().xy(), float(0.0)).xy();
     let mean = distribution.clone().x();
     let variance = max(
         float(0.0000001),
@@ -290,7 +290,7 @@ pub fn vsm_pass_horizontal(index: usize, vertical: &Texture) -> NodeRef {
             .div(shadow_map_size(index));
         // An `RGFormat` texture is a `vec2` node in three
         // (`NodeUtils.getTextureType`), so the tap's own var is a `vec2`.
-        let distribution = texture_sample(vertical, uv).xy();
+        let distribution = texture_level(vertical, uv, float(0.0)).xy();
         (
             distribution.clone().x(),
             distribution
