@@ -6279,9 +6279,6 @@ impl Renderer {
 
     /// `Textures.updateTexture()` for a 2D `Texture`: upload the image with
     /// `flipY` applied, then generate the mip chain.
-    /// `WebGPUTextureUtils.createTexture()` for a `DataArrayTexture` with
-    /// `type = FloatType`: an `rgba32float` 2-D-array texture, one layer per
-    /// morph target, uploaded once and read with `textureLoad` only.
     /// `WebGPUTextureUtils.updateTexture()` for a `DataTexture`: one mip, no
     /// sampler, re-uploaded whenever `needsUpdate` has bumped the version —
     /// `BatchedMesh` rewrites its indirect table every frame.
@@ -6345,53 +6342,98 @@ impl Renderer {
         texture.with_gpu(|gpu| gpu.clone())
     }
 
+    /// `WebGPUTextureUtils.createTexture()` / `updateTexture()` for a
+    /// `DataArrayTexture` with `type = FloatType`: an `rgba32float` 2-D-array
+    /// texture, read with `textureLoad` only. An update sends only
+    /// `layer_updates` when non-empty (or every layer when empty) and clears
+    /// them. Unlike three.js, the first upload ignores the flags and sends
+    /// every layer, so an unflagged layer never starts out as zeros.
     fn ensure_data_array_texture(&mut self, texture: &DataArrayTexture) -> wgpu::Texture {
-        if texture.has_gpu() {
-            return texture.with_gpu(|gpu| gpu.clone());
-        }
+        const RGBA32F_FLOATS_PER_TEXEL: usize = 4;
+        const RGBA32F_BYTES_PER_TEXEL: u32 = 16;
 
         let (width, height, depth) = texture.size();
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("three-rs data array texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: depth,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-
-        {
-            let inner = texture.borrow();
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &gpu,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytemuck::cast_slice(&inner.data),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 16),
-                    rows_per_image: Some(height),
-                },
-                wgpu::Extent3d {
+        let created = !texture.has_gpu();
+        if created {
+            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("three-rs data array texture"),
+                size: wgpu::Extent3d {
                     width,
                     height,
                     depth_or_array_layers: depth,
                 },
-            );
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            texture.set_gpu(gpu);
         }
 
-        texture.set_gpu(gpu.clone());
-        self.info.build.textures_uploaded += 1;
-        gpu
+        if created || texture.needs_upload() {
+            let gpu = texture.with_gpu(|gpu| gpu.clone());
+            let bytes_per_row = width * RGBA32F_BYTES_PER_TEXEL;
+            {
+                let inner = texture.borrow();
+                if !created && !inner.layer_updates.is_empty() {
+                    let layer_floats = width as usize * height as usize * RGBA32F_FLOATS_PER_TEXEL;
+                    for &layer in &inner.layer_updates {
+                        let start = layer as usize * layer_floats;
+                        let slice = &inner.data[start..start + layer_floats];
+                        self.queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &gpu,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: layer,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            bytemuck::cast_slice(slice),
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(bytes_per_row),
+                                rows_per_image: Some(height),
+                            },
+                            wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
+                } else {
+                    self.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &gpu,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&inner.data),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(bytes_per_row),
+                            rows_per_image: Some(height),
+                        },
+                        wgpu::Extent3d {
+                            width,
+                            height,
+                            depth_or_array_layers: depth,
+                        },
+                    );
+                }
+            }
+            texture.clear_layer_updates();
+            texture.mark_uploaded();
+            self.info.build.textures_uploaded += 1;
+        }
+
+        texture.with_gpu(|gpu| gpu.clone())
     }
 
     fn ensure_texture_2d(&mut self, texture: &Texture) -> wgpu::Texture {
