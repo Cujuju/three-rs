@@ -4,18 +4,20 @@
 //!
 //! The parse is upstream's (see `lut_text` for the regexes): the first line
 //! made only of digits and spaces is the grid, whose length is the table size
-//! and whose steps must all be equal; every line that is exactly three numeric
+//! (its steps need not be equal: a 10-bit grid such as `0 341 682 1023` or
+//! `0 64 128 … 1023` is common); every line that is exactly three numeric
 //! tokens is a row, blue fastest, transposed into the red-fastest order a 3D
-//! texture wants; and the whole table is divided by the smallest power of two
-//! at or above its largest value, so 10-, 12- and 16-bit tables all land in
-//! `[0, 1]`. Upstream's quirks are kept:
+//! texture wants; and the whole table is divided by `2^bits - 1`, the largest
+//! value of the bit depth its own largest value needs, so the top of a 10-,
+//! 12- or 16-bit table is exactly 1. Upstream's quirks are kept:
 //!
 //! - the grid line is matched by the row pattern too when it has exactly three
 //!   entries, so a size-3 table reads it as its first row;
 //! - a grid line of spaces only is a grid of `[ 0 ]` — size 1;
-//! - an all-zero table divides by `2^-Infinity = 0` and is NaN throughout
-//!   (stored as 0 in a `Uint8Array`), and a token `Number()` cannot read makes
-//!   the maximum, and so every texel, NaN;
+//! - a table with no value above 1 is taken as already normalized and divided
+//!   by 1;
+//! - a token `Number()` cannot read makes the maximum, and so every texel, NaN
+//!   (stored as 0 in a `Uint8Array`);
 //! - a `Uint8Array` store truncates and wraps rather than clamping, and rows
 //!   past `size³` overwrite earlier texels, the layer indices being taken
 //!   modulo `size`.
@@ -109,20 +111,6 @@ impl Lut3dlLoader {
             "" => vec![0.0],
             trimmed => trimmed.split_whitespace().map(number).collect(),
         };
-        // `gridLines[ 1 ] - gridLines[ 0 ]` is `undefined - n`, NaN, for a
-        // one-entry grid; the check below never runs then.
-        let grid_step = grid_lines
-            .get(1)
-            .map_or(f64::NAN, |second| second - grid_lines[0]);
-        if grid_lines
-            .windows(2)
-            .any(|pair| grid_step != pair[1] - pair[0])
-        {
-            return Err(Error::Lut {
-                loader: LOADER,
-                reason: "Inconsistent grid size".into(),
-            });
-        }
 
         let unsigned_byte = self.texture_type == TextureType::UnsignedByte;
         let (size, length) = table_length(
@@ -150,8 +138,8 @@ impl Lut3dlLoader {
         }
 
         // Determine the bit depth to scale the values to [0.0, 1.0].
-        let bits = max_value.log2().ceil();
-        let max_bit_value = 2f64.powf(bits);
+        let bits = js_max(0.0, max_value.log2().ceil());
+        let max_bit_value = js_max(1.0, 2f64.powf(bits) - 1.0);
 
         let scale = if unsigned_byte { 255.0 } else { 1.0 };
         let texel = |i: usize, c: usize| f64::from(data_float[i + c]) / max_bit_value * scale;
