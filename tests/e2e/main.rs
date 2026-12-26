@@ -273,6 +273,10 @@ mod webgpu_postprocessing_sss;
 #[allow(dead_code)]
 mod webgpu_postprocessing_dof_basic;
 
+#[path = "../../examples/webgpu_postprocessing_dof.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_dof;
+
 #[path = "../../examples/webgpu_postprocessing_smaa.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_smaa;
@@ -2772,6 +2776,59 @@ fn webgpu_postprocessing_dof_basic() {
         webgpu_postprocessing_dof_basic::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// A grid of instanced spheres through a scene pass and `DepthOfFieldNode`'s
+/// nine draws.
+///
+/// three.js graded the page again in afd453f49e, after excepting it as a
+/// "Black screen". On this machine both three's own frame and the port's score
+/// 0 pixels against `webgpu_postprocessing_dof.jpg`. See
+/// `docs/webgpu_postprocessing_dof-progress.md`.
+#[test]
+fn webgpu_postprocessing_dof() {
+    let name = "webgpu_postprocessing_dof";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_dof::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_dof::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_postprocessing_dof::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// Two spinning boxes, one white wireframe and one brick-textured, through a
@@ -6933,6 +6990,9 @@ fn steady_frame_builds_nothing() {
     // The PMREM is built in `init()`; the steady frames are the scene pass,
     // the box-blurred mix and the FXAA quad.
     rung!(webgpu_postprocessing_dof_basic);
+    // The node's six targets are sized on the first frame; the steady frames
+    // are the scene pass, its nine quads and the output blit.
+    rung!(webgpu_postprocessing_dof);
     // SMAA's three targets are sized on the first frame and its lookup
     // textures uploaded once; the boxes only turn.
     rung!(webgpu_postprocessing_smaa);

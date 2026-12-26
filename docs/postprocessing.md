@@ -830,13 +830,12 @@ and the four graph pieces it brought: `outputStruct()`, red targets,
 `uniformArray( Vector2[] )`, and a Gaussian through the CoC texture's uv
 matrix.
 
-**There is no rung for it**, for TRAA's reason: three lists
-`webgpu_postprocessing_dof` in its e2e exception list. All seven distinct quad
-shaders are gated against three's dump instead (`dof_*` in
-`tests/nodes_display_wgsl.rs`), and the page is in the native viewer
-(`viewer postprocessing_dof`).
+`webgpu_postprocessing_dof` is graded, at 0 pixels: three r188 took the page
+off its e2e exception list. All seven distinct quad shaders are gated against
+three's dump as well (`dof_*` in `tests/nodes_display_wgsl.rs`), and the page
+is in the native viewer (`viewer postprocessing_dof`).
 
-`webgpu_postprocessing_dof_basic` is graded, but it does not use this node.
+`webgpu_postprocessing_dof_basic` is graded too, but it does not use this node.
 Its depth of field is a `boxBlur` of the pass, mixed in by
 `smoothstep( min, max, | viewZ - focus.z | )`.
 
