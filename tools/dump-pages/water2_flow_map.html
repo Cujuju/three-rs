@@ -14,6 +14,9 @@
 
 			The water is drawn straight to the canvas, with no RenderPipeline and
 			no MRT, and every option but the maps is left at its default.
+
+			r188 removed the flow map three shipped (Water_1_M_Flow.jpg), so any 2-D
+			texture stands in for it: only its being one reaches the WGSL.
 		-->
 		<script type="importmap">
 			{
@@ -47,7 +50,7 @@
 			const [ normalMap0, normalMap1, flowMap ] = await Promise.all( [
 				textureLoader.loadAsync( 'textures/water/Water_1_M_Normal.jpg' ),
 				textureLoader.loadAsync( 'textures/water/Water_2_M_Normal.jpg' ),
-				textureLoader.loadAsync( 'textures/water/Water_1_M_Flow.jpg' )
+				textureLoader.loadAsync( 'textures/uv_grid_opengl.jpg' )
 			] );
 
 			normalMap0.wrapS = normalMap0.wrapT = THREE.RepeatWrapping;
