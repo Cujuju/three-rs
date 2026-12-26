@@ -15,6 +15,11 @@ have their own sections after the release they ship with. The format follows [Ke
   `update()`'s change `bool` and `wheel()`/`key()`'s `preventDefault` return
   values unchanged.
 
+- **Material `polygon_offset`, `polygon_offset_factor` and `polygon_offset_units`.**
+  Wired into `RenderState` (pipeline cache key) and `wgpu::DepthBiasState` on
+  `TriangleList` pipelines, matching three.js `WebGPUPipelineUtils`. (Breaking
+  for struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections

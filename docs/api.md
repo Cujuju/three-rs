@@ -339,8 +339,7 @@ they do. Basic's row declares them, with the deviation noted beside it.
 
 Not fields, so nothing to be loud about: three.js properties the struct does
 not have at all — `clippingPlanes` (`WebGLRenderer`-only in three; planes
-come from a `ClippingGroup`), `sheenColorMap` / `sheenRoughnessMap`, `polygonOffset*`,
-`dithering`. (`wireframe` and the scalar `alpha_test` are fields and are
+come from a `ClippingGroup`), `sheenColorMap` / `sheenRoughnessMap`, `dithering`. (`wireframe` and the scalar `alpha_test` are fields and are
 honoured; `alpha_test_node` is the node form of the latter.)
 Setting one is a compile error, which is louder than a log line. A field
 three's own class for that kind lacks — `clearcoat` on a Standard material,
