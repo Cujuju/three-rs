@@ -5584,7 +5584,7 @@ otherwise. This includes an explicit `Some(0)` for a single-sampled pass.
 * The full ladder keeps every pixel count. The converted examples render
   their passes from the output quad's draw.
 
-## 59. `SkyNode`, `toVarIntent()` and `CubeCamera` (`webgpu_sky`)
+## 59. `SkyNode`, `toAssignable()` and `CubeCamera` (`webgpu_sky`)
 
 `webgpu_sky` scales a `SkyMesh` to 450 000 and reflects it in a sphere
 through a `CubeCamera` that re-renders the scene into a 256² half-float
@@ -5600,18 +5600,18 @@ since upstream copies the uniforms onto the mesh.
 `tests/nodes_sky_wgsl.rs` gates both stages, and the baked noise's fragment,
 against three's dump.
 
-### 59.1 `Node::VarIntent`
+### 59.1 `Node::Assignable`
 
-`pow()`, `mix()` and the other `nodeProxyIntent` functions wrap their result
-in `toVarIntent()`. Three's intent var is transparent until an assignment
-targets it. Then `VarNode.generate()` takes its `nodeVar.local` branch: a
-function-scope `var nodeVarN : T = …;` written where the var is first built,
-with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
+`pow()`, `mix()` and the other `nodeProxyAssignable` functions return
+`node.toAssignable()` (r188; it was a wrapping `toVarIntent()` before). An
+assignable node is an expression until an assignment targets it. Then it is
+declared as a function-scope `var nodeVarN : T = …;` written where it is first
+built, with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
 the page then `mulAssign`ed, so three's fragment had `var nodeVar0 : vec3<f32>
 = pow( … );`. At r188 `Lin` is an explicit `.toVar()`.
 
-The port decides at construction, not at build. `tsl::to_var_intent()`
-builds `Node::VarIntent`, which is always the assigned form. A caller uses
+The port decides at construction, not at build. `tsl::to_assignable()`
+builds `Node::Assignable`, which is always the assigned form. A caller uses
 it only where the JS assigns to the result of one of those functions.
 Everywhere else the plain node is already three's output. The var counts on
 the same `nodeVarN` counter as a hoisted var, as three's `_var` counter
@@ -8679,7 +8679,7 @@ The other module-level `Fn`s inline in three, and each is an
 `#[inline(never)]` helper here. In the diffuse resolve, the neighbourhood is
 only read, so three emits it where it is first read; in the specular one,
 `stdDevRayLength` is assigned, so it is a variable declared up front. The
-port does the same (`to_var_intent` in specular mode only).
+port does the same (`to_assignable` in specular mode only).
 
 Three's `originalHistoryColor = vec3( historyColor.rgb )` is the same node as
 `historyColor.rgb`. The clip-distance confidence therefore reads the colour
@@ -8966,7 +8966,7 @@ Three fixes the chain needed:
   time a binding reads it; `RecurrentDenoiseState` now calls
   `init_render_target` on a restart, before scheduling the input. The
   clear stays where three has it.
-- **A struct-typed `VarIntent` declares its struct.** The reprojection's
+- **A struct-typed `Assignable` declares its struct.** The reprojection's
   specular neighbourhood is a struct, and was declared `var nodeVarN :
   void`.
 - **`saturation()` shares one `.rgb`.** Three's swizzle getter caches its

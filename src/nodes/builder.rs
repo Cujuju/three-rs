@@ -1113,7 +1113,7 @@ impl NodeBuilder {
             Node::Compute { output, .. } => vec![output.clone()],
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
-            Node::VarIntent(v) => vec![v.value.clone()],
+            Node::Assignable(v) => vec![v.value.clone()],
             Node::Let(v) => vec![v.value.clone()],
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => vec![v.value.clone()],
             Node::Assign { target, value } => vec![value.clone(), target.clone()],
@@ -1392,7 +1392,7 @@ impl NodeBuilder {
         name
     }
 
-    /// The name of a [`Node::VarIntent`]: a `nodeVarN` like
+    /// The name of a [`Node::Assignable`]: a `nodeVarN` like
     /// [`declare_var`](Self::declare_var)'s, but declared by the statement that
     /// assigns it, so neither the stage's `// vars` block nor a function's
     /// locals list gets an entry.
@@ -3213,7 +3213,7 @@ impl NodeBuilder {
             // `generateVarStatement()` in front of the first assignment, and no
             // entry in `vars`. Counted on the same `nodeVarN` counter as a
             // hoisted var, as three's `_var` counter is.
-            Node::VarIntent(v) => {
+            Node::Assignable(v) => {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
                 let name = self.local_var_name(v.name.as_deref());

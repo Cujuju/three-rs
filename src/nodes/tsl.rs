@@ -545,25 +545,29 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
     })))
 }
 
-/// `node.toVarIntent()` — what `pow()`, `mix()` and the other
-/// `nodeProxyIntent` functions wrap their result in — for a node that is then
-/// assigned to.
+/// `node.toAssignable()` — what `pow()`, `mix()` and the other
+/// `nodeProxyAssignable` functions return — for a node that is then assigned
+/// to.
 ///
-/// Three's intent var is transparent until an `assign()` targets it: built as
-/// a value it is its inner node, and built as an assignment target it becomes
-/// a function-scope `var nodeVarN : T = …;` (`NodeVar.local`). The port
-/// decides at construction rather than at build, so this is the second form
-/// only, and a caller uses it where the JS goes on to `.mulAssign()` (or any
-/// other assign) the result of one of those functions — `SkyMesh`'s
-/// `Lin.mulAssign( … )` is the first. Everywhere else the plain node already
-/// is three's output.
-pub fn to_var_intent(value: NodeRef) -> NodeRef {
+/// Three's assignable node is an expression until an `assign()` targets it, at
+/// which point it is declared as a function-scope `var nodeVarN : T = …;`. The
+/// port decides at construction rather than at build, so this is the second
+/// form only, and a caller uses it where the JS goes on to `.mulAssign()` (or
+/// any other assign) the result of one of those functions. Everywhere else the
+/// plain node already is three's output.
+pub fn to_assignable(value: NodeRef) -> NodeRef {
     let ty = value.ty();
-    NodeRef::new(Node::VarIntent(Rc::new(VarDef {
+    NodeRef::new(Node::Assignable(Rc::new(VarDef {
         name: None,
         value,
         ty,
     })))
+}
+
+/// The name [`to_assignable`] had before three.js r188.
+#[deprecated(note = "renamed `to_assignable`, as three.js r188 renamed `toVarIntent()`")]
+pub fn to_var_intent(value: NodeRef) -> NodeRef {
+    to_assignable(value)
 }
 
 /// `toVar( name )` for a var that keeps its name inside a sub-build layer.
@@ -6963,7 +6967,7 @@ pub fn cdl(
     luminance_coefficients: NodeRef,
 ) -> NodeRef {
     let luma = color.rgb().dot(luminance_coefficients);
-    let v = to_var_intent(color.rgb().mul(slope).add(offset).max(float(0.0)));
+    let v = to_assignable(color.rgb().mul(slope).add(offset).max(float(0.0)));
     // Three's `pv = v.pow( power )` is one node read in three `If` scopes, and
     // its builder re-emits it in each; a fresh `pow` per channel does the
     // same here, where one shared node would be promoted to a var per scope.
