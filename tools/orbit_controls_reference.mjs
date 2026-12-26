@@ -472,4 +472,22 @@ const scenarios = {};
 
 }
 
+// 13. Changing `camera.up` after construction: `_quat` stays fixed to the
+// construction-time `up`, while `lookAt()` uses the current `camera.up`.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	c.up.set( 0, 0, 1 );
+	controls._onMouseDown( pointer( 0, 400, 250 ) );
+	controls._onMouseMove( pointer( 0, 480, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	scenarios.up_changed_after_construction = steps;
+
+}
+
 process.stdout.write( JSON.stringify( scenarios ) );

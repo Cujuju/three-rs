@@ -490,6 +490,42 @@ fn save_and_reset() -> Vec<Step> {
     steps
 }
 
+/// 13. Changing `camera.up` after construction keeps the construction-time orbit axis.
+fn up_changed_after_construction() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&controls, &camera, None)];
+
+    camera.node.borrow_mut().up.set(0.0, 0.0, 1.0);
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 480.0, 210.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&controls, &camera, None));
+
+    steps
+}
+
+#[test]
+fn orbit_axis_is_fixed_at_construction() {
+    let mut c1 = camera();
+    let mut controls1 = controls_on(&mut c1);
+    c1.node.borrow_mut().up.set(0.0, 0.0, 1.0);
+    controls1.pointer_down(&mut c1, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls1.pointer_move(&mut c1, &pointer(MouseButton::Left, 480.0, 210.0));
+
+    let mut c2 = camera();
+    let mut controls2 = controls_on(&mut c2);
+    controls2.pointer_down(&mut c2, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls2.pointer_move(&mut c2, &pointer(MouseButton::Left, 480.0, 210.0));
+
+    let p1 = c1.node.borrow().position;
+    let p2 = c2.node.borrow().position;
+    assert!(
+        p1.distance_to(&p2) < TOLERANCE,
+        "changing camera.up after construction must not change the orbit axis: {p1:?} vs {p2:?}"
+    );
+}
+
 #[test]
 fn the_port_does_what_three_js_does() {
     let Some(reference) = reference() else {
@@ -509,6 +545,10 @@ fn the_port_does_what_three_js_does() {
         ("modified_buttons", modified_buttons()),
         ("zoom_to_cursor", zoom_to_cursor()),
         ("save_and_reset", save_and_reset()),
+        (
+            "up_changed_after_construction",
+            up_changed_after_construction(),
+        ),
     ];
 
     // Neither side may quietly stop testing something: every scenario the
