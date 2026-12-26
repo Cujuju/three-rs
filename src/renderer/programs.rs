@@ -37,6 +37,13 @@ pub(crate) struct RenderState {
     pub depth_write: bool,
     /// `Material.depthFunc`, read only while `depth_test` is on.
     pub depth_func: DepthFunc,
+    /// `depthBias` (`Material.polygonOffsetUnits` truncated to `i32`), set only
+    /// when `polygon_offset` is on and `topology` is `TriangleList`.
+    pub depth_bias: i32,
+    /// `depthBiasSlopeScale` (`Material.polygonOffsetFactor as f32`) as raw
+    /// IEEE 754 bits with `-0.0` normalised to `+0.0` so `RenderState` stays
+    /// `Eq + Hash`.
+    pub depth_bias_slope_scale_bits: u32,
     /// `Material.colorWrite` — every attachment's write mask, all channels or
     /// none.
     pub color_write: bool,
@@ -305,7 +312,11 @@ impl Program {
                         write_mask: state.stencil_write_mask,
                     }
                 },
-                bias: wgpu::DepthBiasState::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: state.depth_bias,
+                    slope_scale: f32::from_bits(state.depth_bias_slope_scale_bits),
+                    clamp: 0.0,
+                },
             }),
             multisample: wgpu::MultisampleState {
                 count: state.sample_count,

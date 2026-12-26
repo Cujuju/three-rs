@@ -250,9 +250,9 @@ pub enum MaterialKind {
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
 ///   `roughness`, `bump_scale`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
 ///   frame and needs nothing, as in three.js.
-/// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
-///   fields and the blend factors are pipeline state, keyed per draw, and need
-///   nothing either.
+/// - `side`, `depth_test`, `depth_write`, `depth_func`, `color_write`, the
+///   `polygon_offset*` and `stencil_*` fields and the blend factors are
+///   pipeline state, keyed per draw, and need nothing either.
 /// - a map's (or `env_map`'s) filters and wrap modes need nothing: they are
 ///   part of the program's cache key, read off the textures at every draw, as
 ///   three's WebGPU backend reads them in `getMaterialCacheKey()`.
@@ -724,6 +724,13 @@ pub struct MeshBasicNodeMaterial {
     pub depth_write: bool,
     /// `Material.depthFunc` — the depth compare while `depth_test` is on.
     pub depth_func: DepthFunc,
+    /// `Material.polygonOffset` — whether to apply depth bias on triangle-list
+    /// draws (`WebGPUPipelineUtils.createRenderPipeline()`). Pipeline state.
+    pub polygon_offset: bool,
+    /// `Material.polygonOffsetFactor` — slope-scaled depth bias (`depthBiasSlopeScale`).
+    pub polygon_offset_factor: f64,
+    /// `Material.polygonOffsetUnits` — constant depth bias (`depthBias`, truncated to `i32`).
+    pub polygon_offset_units: f64,
     /// `Material.colorWrite` — `false` masks every colour channel
     /// (`GPUColorWrite.NONE`), as the stencil-writing caps in
     /// `webgpu_clipping_stencil` do. Pipeline state.
@@ -879,6 +886,9 @@ impl Default for MeshBasicNodeMaterial {
             depth_test: true,
             depth_write: true,
             depth_func: DepthFunc::LessEqual,
+            polygon_offset: false,
+            polygon_offset_factor: 0.0,
+            polygon_offset_units: 0.0,
             color_write: true,
             stencil_write: false,
             stencil_write_mask: 0xff,
