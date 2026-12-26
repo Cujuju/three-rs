@@ -18,6 +18,7 @@ three-rs/renderer_background_cache
 three-rs/renderer_batched_mesh_culled
 three-rs/renderer_blending
 three-rs/renderer_canvas_texture
+three-rs/renderer_host_canvas
 three-rs/renderer_compile
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points

@@ -129,6 +129,12 @@ have their own sections after the release they ship with. The format follows [Ke
   `DataArrayTexture::new` now panics if `data` is not exactly
   `width * height * 4 * depth` floats.
 
+- **`Renderer::set_canvas_texture(Option<wgpu::Texture>)`.** Lets a host
+  supply the `Rgba8Unorm` canvas colour texture directly so finished frames
+  land in it without `present()` blitting. Swapping between same-size textures
+  keeps MSAA, depth buffers and pipelines, and drops the previous texture
+  immediately; `None` restores the renderer's own canvas.
+
 - **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
   `Start`, `Change` and `End` in three.js dispatch order across
   `pointer_down()`, `pointer_move()`, `pointer_up()`, `wheel()`, `key()`,

@@ -266,7 +266,9 @@ struct CanvasTarget {
     width: u32,
     height: u32,
     sample_count: u32,
-    color: wgpu::Texture,
+    /// `None` between `set_canvas_texture` and the next `prepare_canvas`, so
+    /// swapping drops the previous texture immediately while keeping MSAA/depth.
+    color: Option<wgpu::Texture>,
     msaa: Option<wgpu::Texture>,
     /// `Renderer.depth` is `true` by default, so a canvas pass gets a depth
     /// buffer, in [`depth_buffer_format`].
@@ -1219,6 +1221,8 @@ pub struct Renderer {
     pub sort_objects: bool,
 
     canvas: Option<CanvasTarget>,
+    /// Host-supplied canvas colour texture from [`Renderer::set_canvas_texture`].
+    canvas_texture: Option<wgpu::Texture>,
     render_target: Option<RenderTarget>,
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
@@ -1762,6 +1766,7 @@ impl Renderer {
             camera_layers: None,
             sort_objects: true,
             canvas: None,
+            canvas_texture: None,
             render_target: None,
             active_mipmap_level: 0,
             mrt: None,
@@ -1872,6 +1877,27 @@ impl Renderer {
         self.viewport = Vector4::new(0.0, 0.0, width, height);
         self.scissor = Vector4::new(0.0, 0.0, width, height);
         self.canvas = None;
+    }
+
+    /// Makes the canvas draw into `texture` instead of one the renderer
+    /// allocates. `None` goes back.
+    ///
+    /// Nearest three.js equivalent: `CanvasTarget` (whose colour texture is
+    /// the host canvas). The texture must be `Rgba8Unorm`, 2D, single-sample,
+    /// single-mip, single-layer, match the drawing buffer's size, and include
+    /// `RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`. Checked on render.
+    ///
+    /// Swapping to a same-size texture keeps MSAA, depth buffers and
+    /// pipelines, and drops the previous texture immediately. `set_size` and
+    /// `set_pixel_ratio` keep the host texture set so either order works.
+    ///
+    /// The host orders access to `texture`: the frame is finished once
+    /// everything `render()` submitted to the queue has completed.
+    pub fn set_canvas_texture(&mut self, texture: Option<wgpu::Texture>) {
+        self.canvas_texture = texture;
+        if let Some(canvas) = &mut self.canvas {
+            canvas.color = None;
+        }
     }
 
     /// `renderer.getSize( target )`: the canvas size in logical pixels, as
@@ -5584,14 +5610,24 @@ impl Renderer {
         // would *discard* the frame a multisampled pass had just drawn — which
         // is every frame of a page whose last pass is the scene itself rather
         // than the single-sampled output quad (`webgpu_tsl_interoperability`).
-        if self.canvas.is_none() {
-            self.prepare_canvas(false, 1);
+        if self
+            .canvas
+            .as_ref()
+            .and_then(|c| c.color.as_ref())
+            .is_none()
+        {
+            let sample_count = self.canvas.as_ref().map_or(1, |c| c.sample_count);
+            self.prepare_canvas(false, sample_count);
         }
         let canvas = self
             .canvas
             .as_ref()
             .expect("three-rs: prepare_canvas() has just created the canvas");
-        (canvas.color.clone(), canvas.width, canvas.height)
+        let color = canvas
+            .color
+            .as_ref()
+            .expect("three-rs: prepare_canvas() has just set the canvas colour texture");
+        (color.clone(), canvas.width, canvas.height)
     }
 
     /// The same readback off a [`RenderTarget`] rather than the canvas
@@ -9504,12 +9540,16 @@ impl Renderer {
             .canvas
             .as_ref()
             .expect("three-rs: prepare_canvas() has just created the canvas");
+        let canvas_color = canvas
+            .color
+            .as_ref()
+            .expect("three-rs: prepare_canvas() has just set the canvas colour texture");
         let (color, resolve) = match &canvas.msaa {
             Some(msaa) => (
                 msaa.create_view(&Default::default()),
-                Some(canvas.color.create_view(&Default::default())),
+                Some(canvas_color.create_view(&Default::default())),
             ),
-            None => (canvas.color.create_view(&Default::default()), None),
+            None => (canvas_color.create_view(&Default::default()), None),
         };
         let depth = canvas
             .depth
@@ -9523,7 +9563,7 @@ impl Renderer {
             color_blend: None,
             clear_colors: Vec::new(),
             resolve,
-            color_texture: Some(canvas.color.clone()),
+            color_texture: Some(canvas_color.clone()),
             depth: depth.clone(),
             depth_texture: canvas.depth.clone(),
             color_format: CANVAS_FORMAT,
@@ -9542,41 +9582,39 @@ impl Renderer {
     /// buffer and the canvas MSAA texture are created on demand and then kept.
     fn prepare_canvas(&mut self, needs_depth: bool, sample_count: u32) {
         let (width, height) = self.drawing_buffer_size();
+        if let Some(texture) = &self.canvas_texture {
+            validate_canvas_texture(texture, width, height);
+        }
 
         if let Some(canvas) = &self.canvas {
             if canvas.width == width
                 && canvas.height == height
                 && canvas.sample_count == sample_count
             {
-                if needs_depth && canvas.depth.is_none() {
-                    let depth = self.create_depth_buffer(width, height, sample_count, self.stencil);
-                    self.canvas
-                        .as_mut()
-                        .expect("three-rs: the canvas is Some in this branch")
-                        .depth = Some(depth);
+                let color = canvas.color.is_none().then(|| match &self.canvas_texture {
+                    Some(texture) => texture.clone(),
+                    None => create_canvas_color(&self.device, width, height),
+                });
+                let depth = (needs_depth && canvas.depth.is_none())
+                    .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+                let canvas = self
+                    .canvas
+                    .as_mut()
+                    .expect("three-rs: the canvas is Some in this branch");
+                if let Some(color) = color {
+                    canvas.color = Some(color);
+                }
+                if let Some(depth) = depth {
+                    canvas.depth = Some(depth);
                 }
                 return;
             }
         }
 
-        let color = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("three-rs canvas"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: CANVAS_FORMAT,
-            // `TEXTURE_BINDING` is the viewer's: `Renderer::present()` samples
-            // the canvas to blit it into a surface texture.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let color = match &self.canvas_texture {
+            Some(texture) => texture.clone(),
+            None => create_canvas_color(&self.device, width, height),
+        };
 
         let msaa = (sample_count > 1).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
@@ -9602,7 +9640,7 @@ impl Renderer {
             width,
             height,
             sample_count,
-            color,
+            color: Some(color),
             msaa,
             depth,
         });
@@ -9875,6 +9913,73 @@ impl std::future::Future for MapFuture {
 /// platform is `bgra8unorm`; `rgba8unorm` is the same 8-bit-per-channel unorm
 /// target with the channels already in readback order.
 const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// Usages required on the canvas colour texture (renderer-owned or host-supplied).
+const CANVAS_USAGES: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::TEXTURE_BINDING);
+
+fn create_canvas_color(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("three-rs canvas"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: CANVAS_FORMAT,
+        usage: CANVAS_USAGES,
+        view_formats: &[],
+    })
+}
+
+fn validate_canvas_texture(texture: &wgpu::Texture, width: u32, height: u32) {
+    assert_eq!(
+        texture.format(),
+        CANVAS_FORMAT,
+        "three-rs: canvas texture format must be {CANVAS_FORMAT:?}, got {:?}",
+        texture.format(),
+    );
+    assert_eq!(
+        texture.dimension(),
+        wgpu::TextureDimension::D2,
+        "three-rs: canvas texture dimension must be D2, got {:?}",
+        texture.dimension(),
+    );
+    assert_eq!(
+        texture.sample_count(),
+        1,
+        "three-rs: canvas texture must not be multisampled (sample_count must be 1, got {})",
+        texture.sample_count(),
+    );
+    assert_eq!(
+        texture.mip_level_count(),
+        1,
+        "three-rs: canvas texture must have 1 mip level, got {}",
+        texture.mip_level_count(),
+    );
+    assert_eq!(
+        texture.depth_or_array_layers(),
+        1,
+        "three-rs: canvas texture must have 1 layer, got {}",
+        texture.depth_or_array_layers(),
+    );
+    assert_eq!(
+        (texture.width(), texture.height()),
+        (width, height),
+        "three-rs: canvas texture size ({}x{}) does not match drawing buffer ({width}x{height})",
+        texture.width(),
+        texture.height(),
+    );
+    assert!(
+        texture.usage().contains(CANVAS_USAGES),
+        "three-rs: canvas texture usage ({:?}) must include {CANVAS_USAGES:?}",
+        texture.usage(),
+    );
+}
 
 /// `WebGPUUtils.getCurrentDepthStencilFormat()` for an auto-allocated depth
 /// buffer with `reversedDepthBuffer` off: `depth24plus`, or

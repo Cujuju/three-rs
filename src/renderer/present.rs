@@ -74,7 +74,12 @@ impl Renderer {
     ///
     /// Returns false when there is nothing to present yet (no frame rendered).
     pub fn present(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
-        if self.canvas.is_none() {
+        if self
+            .canvas
+            .as_ref()
+            .and_then(|c| c.color.as_ref())
+            .is_none()
+        {
             return false;
         }
 
@@ -170,11 +175,12 @@ impl Renderer {
             .present
             .as_ref()
             .expect("three-rs: the present pipeline was just built for this format");
-        let canvas = self
+        let canvas_color = self
             .canvas
             .as_ref()
-            .expect("three-rs: present() returns early when there is no canvas");
-        let canvas_view = canvas.color.create_view(&wgpu::TextureViewDescriptor {
+            .and_then(|c| c.color.as_ref())
+            .expect("three-rs: present() returns early when there is no canvas colour texture");
+        let canvas_view = canvas_color.create_view(&wgpu::TextureViewDescriptor {
             format: Some(CANVAS_FORMAT),
             ..Default::default()
         });
