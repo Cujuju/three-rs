@@ -7,11 +7,8 @@
 //! focus 500 units in front of the camera, a 200-unit focal length and a
 //! bokeh scale of 10.
 //!
-//! **There is no rung.** three lists `webgpu_postprocessing_dof` in
-//! `test/e2e/puppeteer.js`'s exception list, so it has no reference
-//! screenshot to grade against. What the port checks instead is every quad
-//! `DepthOfFieldNode` draws, against three's dump, in
-//! `tests/nodes_display_wgsl.rs` (`dof_*`).
+//! Besides the page's rung, every quad `DepthOfFieldNode` draws is checked
+//! against three's dump in `tests/nodes_display_wgsl.rs` (`dof_*`).
 //!
 //! `new CubeTextureLoader().load( urls )` is asynchronous on the page; here
 //! the six faces are decoded synchronously. The inspector GUI (focus
