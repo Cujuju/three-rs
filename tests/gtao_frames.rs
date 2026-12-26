@@ -182,9 +182,11 @@ fn gtao_darkens_the_contact() {
         "still occluded with 8 samples"
     );
 
-    // `builtinAOContext`: the beauty, with and without.
+    // `builtinAOContext`: the beauty, with and without. The surface is grey:
+    // since r188 `multiBounceOcclusion( ao, albedo )` gives a white one most
+    // of the occluded light back (0.94 of it at an AO of 0.6).
     let (scene, camera) = box_on_floor(MeshStandardNodeMaterial::standard(
-        Color::from_hex(0xffffff),
+        Color::from_hex(0x808080),
         1.0,
         0.0,
     ));
