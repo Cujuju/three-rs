@@ -222,6 +222,10 @@ mod webgpu_tsl_earth;
 #[path = "../../examples/webgpu_display_stereo.rs"]
 #[allow(dead_code)]
 mod webgpu_display_stereo;
+#[path = "../../examples/webgpu_water.rs"]
+#[allow(dead_code)]
+mod webgpu_water;
+
 #[path = "../../examples/webgpu_ocean.rs"]
 #[allow(dead_code)]
 mod webgpu_ocean;
@@ -5169,6 +5173,59 @@ fn webgpu_ocean() {
     );
 }
 
+/// `Water2Mesh`: "The Night Pool" under two scrolling normal maps, whose
+/// Fresnel term mixes a planar mirror of the scene with the framebuffer behind
+/// the water, read at a distorted uv and tinted. The refraction only sees the
+/// pool because `renderOrder = Infinity` draws the water last. The scene pass
+/// is an MRT whose emissive half is bloomed, then ACES Filmic at exposure 0.5
+/// and FXAA. Time is pinned, so the flow is at the start of its cycle. three's
+/// e2e skipped the page until r188.
+#[test]
+fn webgpu_water() {
+    let name = "webgpu_water";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_water::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_water::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_water::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #139's rung: `gears.glb` is three Draco-compressed meshes, and the
 /// outer hull's `maskNode` cuts an angular wedge out of it — in the shadow
 /// pass too — while its `outputNode` paints the exposed back faces a flat
@@ -7081,6 +7138,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);
     rung!(webgpu_ocean);
+    // The mirror's and the framebuffer copy's targets are sized on the first
+    // frame; the flow's advance is a uniform.
+    rung!(webgpu_water);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
     rung!(webgpu_refraction);
