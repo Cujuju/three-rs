@@ -215,21 +215,16 @@ function serializeLight( light ) {
 
 }
 
-function snapshot() {
+function snapshotScene( root ) {
 
-	gltf.scene.updateMatrixWorld( true );
-	for ( const cam of gltf.cameras ) {
-
-		if ( cam ) cam.updateMatrixWorld();
-
-	}
+	root.updateMatrixWorld( true );
 
 	const sceneCameras = [];
 	const sceneLights = [];
 	const morphInfluences = [];
 	const nodes = [];
 
-	gltf.scene.traverse( ( obj ) => {
+	root.traverse( ( obj ) => {
 
 		if ( obj.isCamera ) {
 
@@ -257,19 +252,41 @@ function snapshot() {
 			is_light: Boolean( obj.isLight ),
 			children_count: obj.children.length,
 			position: vec3( obj.position ),
+			matrix_world: mat( obj.matrixWorld ),
 			user_data: obj.userData,
 		} );
 
 	} );
 
 	return {
-		cameras: gltf.cameras.filter( Boolean ).map( serializeCamera ),
 		scene_cameras: sceneCameras,
 		scene_lights: sceneLights,
 		morph_influences: morphInfluences,
 		nodes,
-		scene_user_data: gltf.scene.userData,
+		scene_user_data: root.userData,
+	};
+
+}
+
+function snapshot() {
+
+	const scenes = gltf.scenes.map( snapshotScene );
+	const primary = snapshotScene( gltf.scene );
+	for ( const cam of gltf.cameras ) {
+
+		if ( cam ) cam.updateMatrixWorld();
+
+	}
+
+	return {
+		cameras: gltf.cameras.filter( Boolean ).map( serializeCamera ),
+		scene_cameras: primary.scene_cameras,
+		scene_lights: primary.scene_lights,
+		morph_influences: primary.morph_influences,
+		nodes: primary.nodes,
+		scene_user_data: primary.scene_user_data,
 		root_user_data: gltf.userData,
+		scenes,
 	};
 
 }
