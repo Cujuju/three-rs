@@ -139,6 +139,12 @@ pub enum Error {
         /// What wgpu said.
         reason: String,
     },
+    /// The texture given to `Renderer::set_canvas_texture` cannot be the canvas,
+    /// for example because its size is not the drawing buffer's.
+    CanvasTexture {
+        /// Which requirement it fails.
+        reason: String,
+    },
     /// A material field that is set but that no part of the port reads for
     /// this kind of material — see
     /// [`MeshBasicNodeMaterial::check_supported`](crate::materials::MeshBasicNodeMaterial::check_supported)
@@ -292,6 +298,7 @@ impl fmt::Display for Error {
             ),
             Self::Device(source) => write!(f, "cannot create the device: {source}"),
             Self::Readback { reason } => write!(f, "cannot read pixels back: {reason}"),
+            Self::CanvasTexture { reason } => write!(f, "canvas texture {reason}"),
             Self::ComputeDispatch { count, workgroup_size } => write!(f,
                 "cannot dispatch {count} invocations with workgroup size {workgroup_size:?} within the device and u32 index limits"),
             Self::Unsupported { field, kind } => {

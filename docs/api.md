@@ -316,6 +316,15 @@ textures.
   elements and are cleared after the upload; omitting ranges uploads the whole
   array.
 
+- **`Renderer::set_canvas_texture( texture )`** — the output side of
+  `Texture::external`. A host that owns the final texture gets the finished
+  frame drawn into it, without `present()`'s extra texture and pass. The
+  renderer keeps its own MSAA and depth buffers, so swapping same-size textures
+  every frame rebuilds nothing. A texture that cannot be the canvas is
+  `Error::CanvasTexture` from `read_canvas_pixels()`; `render()` returns
+  nothing, so there it is an assert at the point of use, as for
+  `FLOAT32_FILTERABLE`.
+
 ## 7. A material field the port does not read says so
 
 `MeshBasicNodeMaterial` is one struct for every kind (decision 3), so a field
