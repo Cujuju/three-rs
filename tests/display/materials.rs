@@ -391,7 +391,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: toon_outline_pass().outline_material().clone(),
     });
 
-    // webgpu_postprocessing_sss `m08`: `sss( prePassDepth, camera, dirLight
+    // webgpu_postprocessing_sss `m05`: `sss( prePassDepth, camera, dirLight
     // )`'s quad, `SSS`. The page turns temporal filtering on before its first
     // frame, and three bakes the frame id the material is built on into the
     // shader: 2 in the dump.
@@ -406,7 +406,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     sss_quad.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "sss",
-        fixture: "webgpu_postprocessing_sss_m08_sss.wgsl",
+        fixture: "webgpu_postprocessing_sss_m05_sss.wgsl",
         material: sss_quad,
     });
 

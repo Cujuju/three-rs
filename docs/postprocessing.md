@@ -717,8 +717,12 @@ multiplies the result into that light's colour:
 
 ```rust
 let mut pre_pass = pass(scene.clone(), camera.clone());
+// `pass( scene, camera, { format: THREE.RGFormat } )`.
+pre_pass.texture().set_format(wgpu::TextureFormat::Rg16Float);
 pre_pass.set_transparent(false);
-pre_pass.set_mrt(mrt(vec![("output", velocity())]));
+let mut pre_pass_mrt = mrt(vec![("output", velocity())]);
+pre_pass_mrt.set_clear_color("output", Color::from_hex(0x000000), 1.0);
+pre_pass.set_mrt(pre_pass_mrt);
 let _ = pre_pass.texture_node("depth");
 
 let scene_pass = pass(scene.clone(), camera.clone());
@@ -737,14 +741,11 @@ quad. The context reaches only the draws where `dir_light`'s shadow map
 applies: the light casts shadows, the object receives them, and
 `renderer.shadow_map_enabled` is on. Anywhere else the SSS has nothing to
 multiply into, as in three. `clear_context_shadow()` is the page's "Scene
-with Shadow Maps" mode. The target is `rgba8unorm`, not three's
-`RedFormat`, so the sample is read with `.x()`. `docs/nodes.md` §71 has the
-rest.
+with Shadow Maps" mode. `docs/nodes.md` §71 has the rest.
 
-**There is no rung.** three lists `webgpu_postprocessing_sss` in its e2e
-exception list ("Black screen"). The port is gated on the SSS quad and the
-ground's shadow context against three's dump, and on
-`tests/sss_frames.rs`, which renders a box on a floor with the light
+The page is graded (`webgpu_postprocessing_sss` in `tests/e2e/main.rs`). The
+SSS quad and the ground's shadow context are also gated against three's dump,
+and `tests/sss_frames.rs` renders a box on a floor with the light
 behind it. The example is in the native viewer (`viewer postprocessing_sss`).
 ## Screen space global illumination (`webgpu_postprocessing_ssgi`)
 

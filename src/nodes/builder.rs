@@ -2473,10 +2473,12 @@ impl NodeBuilder {
                 // indirect table: Three splits the `uvec4` and caches
                 // the scalar, so the swizzle rides along with the
                 // fetch rather than becoming a second property.
-                if node.ty().components() == 1 {
-                    format!("{snippet}.x")
-                } else {
-                    snippet
+                // An RG map's `vec2` takes `.xy` the same way:
+                // `TRAANode`'s read of an `RGFormat` velocity target.
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
                 }
             }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
@@ -4232,11 +4234,13 @@ impl NodeBuilder {
         self.geometry_attributes
             .clone_from(&flow.geometry_attributes);
         self.clip_distances = flow.clip_distances;
-        // A red target's `Output` is the `f32` the program writes.
+        // A red target's `Output` is the `f32` the program writes. With MRT
+        // the target's format types the MRT's members, not this: the basic
+        // output goes to `Output`, a `vec4`, and no further.
         let output_property = super::tsl::property(
             "Output",
             match self.output_type {
-                Type::F32 => Type::F32,
+                Type::F32 if flow.mrt.is_none() => Type::F32,
                 _ => Type::Vec4,
             },
         );

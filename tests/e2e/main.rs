@@ -265,6 +265,9 @@ mod webgpu_portal;
 #[path = "../../examples/webgpu_postprocessing_motion_blur.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_motion_blur;
+#[path = "../../examples/webgpu_postprocessing_sss.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_sss;
 
 #[path = "../../examples/webgpu_postprocessing_dof_basic.rs"]
 #[allow(dead_code)]
@@ -2500,6 +2503,60 @@ fn webgpu_portal() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_portal::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// three.js r188 took the page off its e2e exception list. three's own frame
+/// is 44 of 100000 pixels (0.044%) off its reference on this machine.
+///
+/// With the TRAA resolve left out, the port's canvas and three's are the same
+/// bytes at 800x500, for the SSS texture alone and for the scene pass with it.
+/// With it the rung fails at 287 pixels (0.287%) for as long as `TraaNode`
+/// jitters its first frame: three's registers its jitter callback too late
+/// for that frame. An unjittered first frame measures 44.
+#[test]
+fn webgpu_postprocessing_sss() {
+    let name = "webgpu_postprocessing_sss";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_sss::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_sss::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_postprocessing_sss::animate, |app| {
         app.renderer.device()
     });
 }
@@ -6807,6 +6864,7 @@ fn steady_frame_builds_nothing() {
     // The velocity history is per object and per camera, filled on the first
     // frame; the steady frames roll it over and build nothing.
     rung!(webgpu_postprocessing_motion_blur);
+    rung!(webgpu_postprocessing_sss);
     rung!(webgpu_portal);
     // The PMREM is built in `init()`; the steady frames are the scene pass,
     // the box-blurred mix and the FXAA quad.
