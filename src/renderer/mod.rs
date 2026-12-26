@@ -1265,9 +1265,10 @@ pub struct RendererParameters {
 /// the one place its callers — [`Renderer::new`], `pick_adapter`, the viewer
 /// binary and the browser shell — can share it.
 ///
-/// three.js has no equivalent: `WebGPURenderer` gets whatever `navigator.gpu`
-/// hands it. Here the choice is the target's, and there is exactly one sensible
-/// answer per target, so it is a constant rather than a parameter:
+/// three.js has no equivalent: `WebGPURenderer` uses `navigator.gpu` and falls
+/// back to its WebGL2 backend when WebGPU is unavailable. Here the choice is
+/// the target's, and there is exactly one sensible answer per target, so it is
+/// a constant rather than a parameter:
 ///
 /// * on other native targets, `VULKAN` alone. The grading ladder uses
 ///   one Mesa/Vulkan rasterizer; letting wgpu fall back to GL or to a software
@@ -1275,9 +1276,14 @@ pub struct RendererParameters {
 /// * on Apple targets, `METAL` alone: there is no Vulkan driver to select
 ///   there, and the same reasoning rules out GL. The ladder has been run on
 ///   Metal (Apple M4) as well; the README says how it compares.
-/// * on wasm32, `BROWSER_WEBGPU` — `navigator.gpu`, which is the only backend
-///   wgpu has in a browser that this port's compute passes and storage
-///   textures can run on (WebGL2 cannot).
+/// * on wasm32, `BROWSER_WEBGPU` alone — WebGPU is a hard requirement in the
+///   browser, with no WebGL2 fallback (`Cargo.toml` enables only wgpu's
+///   `webgpu` feature on `wasm32`). The renderer needs compute passes, storage
+///   buffers, storage textures, indirect draws and dispatches, workgroup
+///   memory, atomics, and `textureGather`, which WebGL2 lacks. Browser callers
+///   should check `navigator.gpu` and handle an `Err` from
+///   `wgpu::Instance::request_adapter` (a `null` adapter) before creating a
+///   [`Renderer`], and show their own fallback.
 #[cfg(all(not(target_arch = "wasm32"), not(target_vendor = "apple")))]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 
@@ -1285,7 +1291,15 @@ pub const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 #[cfg(target_vendor = "apple")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
 
-/// Use the browser’s WebGPU adapter on wasm32.
+/// Use the browser's WebGPU adapter on wasm32 (`BROWSER_WEBGPU` alone).
+///
+/// WebGPU is a hard requirement in the browser, with no WebGL2 fallback
+/// (`Cargo.toml` enables only wgpu's `webgpu` feature on `wasm32`). The
+/// renderer needs compute passes, storage buffers, storage textures, indirect
+/// draws and dispatches, workgroup memory, atomics, and `textureGather`, which
+/// WebGL2 lacks. Browser callers should check `navigator.gpu` and handle an
+/// `Err` from `wgpu::Instance::request_adapter` (a `null` adapter) before
+/// creating a [`Renderer`], and show their own fallback.
 #[cfg(target_arch = "wasm32")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::BROWSER_WEBGPU;
 
