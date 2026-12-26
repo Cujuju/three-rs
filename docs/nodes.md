@@ -543,10 +543,8 @@ differences, each verified to be pixel-neutral.
   the masking rung's dump *did* show, where the outer node is read twice.
   The copy is a `var<private>` assignment of a value already in a register; the
   colour is the same.
-* **Named lighting temps.** Three names `singleScatteringDielectric`,
-  `multiScatteringDielectric`, `singleScatteringMetallic`,
-  `multiScatteringMetallic`, `dfg` and `multiScatteringCompensation`; this port
-  leaves them as numbered vars or inlines them where they are read once.
+* **Named lighting temps.** Three names `totalScatteringDielectric`, `dfg` and
+  `multiScatteringCompensation`; this port leaves them as numbered vars or inlines them where they are read once.
 * **MRT member values are not promoted to a var.** Three's G-buffer fragment
   for `webgpu_deferred` writes `nodeVar1 = vec4<f32>( v_positionView,
   Metalness ); output.m1 = nodeVar1;` — the joined `vec4` is a `TempNode` that
@@ -663,20 +661,9 @@ differences, each verified to be pixel-neutral.
   from the same descriptors.
   `tests/nodes_clipping_wgsl.rs` compares with the group-0 binding numbers
   canonicalised.
-* **The indirect-diffuse block is emitted before the environment's (§25).**
-  `PhysicalLightingModel.indirectDiffuse()` reads `irradiance`, and three runs
-  it after `EnvironmentNode` has written `radiance` / `iblIrradiance`; this port
-  pushes it while building `indirectDiffuse`, which is before. Nothing between
-  the two points writes `irradiance` — on a lit page the light loop has already
-  run, and on `webgpu_loader_gltf_sheen` there are no lights at all — so the
-  statements are the same statements in a different order, with the same
-  values. It is visible in the dump as the whole `singleScattering` /
-  `multiScattering` pair (and, with sheen, the first `IBLSheenBRDF` term)
-  sitting above `radiance = vec3<f32>( 0.0, 0.0, 0.0 )` instead of below it.
-* **`IBLSheenBRDF` is inlined three times (§25).** Three gives it no
-  `setLayout`, so it is not a `fn`; each of its three readers — the `irradiance`
-  sheen term, the `iblIrradiance` one and the energy compensation — rebuilds
-  the whole fit. The port does the same, because the three calls are three
+* **`IBLSheenBRDF` is inlined at every call (§25).** Three gives it no
+  `setLayout`, so it is not a `fn`; each of its readers — `direct()`,
+  `indirectDiffuse()` and `indirectSpecular()` — rebuilds the whole fit. The port does the same, because the calls are
   separate `NodeRef`s and the builder promotes by `Rc` identity. Identical
   arithmetic, identical text apart from the temp numbers.
 * **`uv().flipY()` as a texture coordinate is not re-declared (§29).** In
@@ -1475,10 +1462,8 @@ camera looks at.
 * **Upstream changes past 2f80402 that are not ported here.** 92b71a5 drops
   `materialEnvRotation` from `CubeTextureNode` (the port's cube background
   still multiplies by it, the identity, so only the WGSL differs), 43feb74
-  emits `let` for cached temporaries where the port emits `var`, and 2d3ca24
-  (shared dielectric scattering) and 18e109a (the EON diffuse option) reshape
-  the lit sphere's `m10` without changing its arithmetic at the defaults.
-  None of them moves a pixel on the ladder.
+  emits `let` for cached temporaries where the port emits `var`.
+  Neither moves a pixel on the ladder.
 * **Three's `PI` literal, not `f64::consts::PI`.** `PMREMUtils.js` writes
   `3.14159265359`, one digit short of the constant, and the difference is
   visible in the WGSL. Reproduced literally, with an `#[allow]` for clippy.
@@ -2413,12 +2398,11 @@ is inlined is three's, and it is decided by `setLayout`:
 | `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn D_Charlie( roughness : f32, dotNH : f32 ) -> f32` |
 | `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn V_Neubelt( dotNV : f32, dotNL : f32 ) -> f32` |
 | `BRDF_Sheen` (plain `Fn`) | `brdf_sheen()` | inlined — `sheen * D * V` |
-| `IBLSheenBRDF` (plain `Fn`) | `ibl_sheen_brdf()` | inlined, three times |
+| `IBLSheenBRDF` (plain `Fn`) | `ibl_sheen_brdf()` | inlined, once per call |
 
 `IBLSheenBRDF` is the analytic fit of the Charlie BRDF integrated over the
-hemisphere, and its three readers — the `irradiance` sheen term, the
-`iblIrradiance` one and the energy compensation — each rebuild it in full. The
-port produces the same three copies for a different reason (three separate
+hemisphere, and `indirectDiffuse()` and `indirectSpecular()` each rebuild it in
+full. The port produces the same copies for a different reason (separate
 `NodeRef`s, and the builder caches by `Rc` identity); §8 records it.
 
 `brdf_sheen` — the *direct* lobe — is unreachable on this page, because there
@@ -2437,24 +2421,11 @@ green physical-material examples stayed at their exact pixel counts.
 | --- | --- |
 | `start()` | `sheenSpecularDirect = vec3( 0 ); sheenSpecularIndirect = vec3( 0 );` |
 | `direct()` | `sheenSpecularDirect += irradiance * BRDF_Sheen(…)`, then `irradiance *= sheenEnergyComp( max( albedoV, albedoL ) )` |
-| `indirectDiffuse()` | `sheenSpecularIndirect += irradiance * Sheen * albedo / π`, then `diffuse *= sheenEnergyComp( albedo )` |
-| `indirectSpecular()` | `sheenSpecularIndirect += iblIrradiance * Sheen * albedo / π` **first**, then one shared `sheenEnergyComp` multiplying *both* accumulators |
-| `ambientOcclusion()` | `sheenSpecularIndirect *= ambientOcclusion`, before `indirectDiffuse` |
+| `indirectDiffuse()` | `sheenSpecularIndirect += irradiance * AmbientOcclusion * Sheen * albedo / π`, then `diffuse *= sheenEnergyComp( albedo )`; `irradiance` holds the environment's too since r188 |
+| `indirectSpecular()` | `indirectSpecular *= sheenEnergyComp( albedo )`, on the `toVar` of `radiance * totalScattering` |
 | `finish()` | `outgoingLight = ( outgoingLight + sheenSpecularDirect ) + sheenSpecularIndirect` |
 
-Two orderings in that table are load-bearing and were taken from the dump, not
-from reading the JS:
-
-* **`indirectSpecular()` pushes the `iblIrradiance` sheen term before the
-  multiscattering block**, because three's `indirectSpecular()` starts with it.
-  Push it after and `sheenSpecularIndirect` is still right, but every
-  `nodeVarN` moves and the reader loses the correspondence.
-* **The energy compensation there is one value, not two.** Three builds
-  `sheenAlbedo` and `sheenEnergyComp` once and calls `mulAssign` on
-  `indirectSpecular` and then `indirectDiffuse`; both must be `toVar`s for that
-  to be expressible, so the port wraps both in `to_var()` in this branch only.
-
-`direct()` has the mirror of that last point: `irradiance` is a `.toVar()` in
+In `direct()`, `irradiance` is a `.toVar()` in
 three unconditionally, and the port promotes it **only when sheen is on**, so
 that the lit examples already on the ladder keep their inlined form.
 
@@ -2519,13 +2490,13 @@ constant, `SpecularColor = vec3<f32>( 0.04, 0.04, 0.04 )`, with `SpecularF90 =
 
 ### 25.7 Divergences
 
-Nothing new beyond the two bullets §8 gained for this rung (the indirect-diffuse
-block emitted above the environment's, and `IBLSheenBRDF` inlined three times).
+Nothing new beyond the bullet §8 gained for this rung (`IBLSheenBRDF` inlined
+at every call).
 Everything else between the port's fabric fragment and three's
 `m10_fragment_fragment_fabric_Mystere_Mango_Velvet.wgsl` is in classes §8
 already lists: generated `nodeVarN` numbering, the hoisted accumulator zeros,
 "Named lighting temps" (three's `dfg`, `multiScatteringCompensation`,
-`singleScatteringDielectric` and friends are `let`s there and inlined or
+`totalScatteringDielectric` are `let`s there and inlined or
 numbered here), and property-assignment temps. The arithmetic of every sheen
 statement — the `-1.9362 / 1.0678 / 0.4573 / 0.8469 / -0.6014 / 0.5538 / 0.467
 / 0.1255` fit, the `1 / π`, the `max( max( Sheen.x, Sheen.y ), Sheen.z )` — is
@@ -2765,8 +2736,8 @@ memo key for `normal_view()` was widened so the same material built with and
 without an override cannot share a cached node.
 
 The resolve fragment matches three's `m14` statement for statement modulo the
-§8 classes — including the `nodeVar4.w` roughness read and the two
-`mix( singleScatteringDielectric, … , Metalness )` blends.
+§8 classes — including the `nodeVar4.w` roughness read and the
+`mix( totalScatteringDielectric, … , Metalness )` blend.
 
 ### 27.3 `depthNode` — `@builtin( frag_depth )`, written first
 
@@ -5173,7 +5144,7 @@ identity, as `Background::Node` is.
 
 Each call of the closure builds the graph again, which matches the dump:
 three's `m10` repeats the `mix` and the `oscSine` for `radiance` and for
-`iblIrradiance`, and so does the port's `cubemap_mix_material`.
+the environment's irradiance, and so does the port's `cubemap_mix_material`.
 
 ### 54.6 `webgpu_cubemap_mix`: checked against
 
@@ -5320,11 +5291,9 @@ the port's body closes over `output_property()`. It is the same node.
 `dump_wgsl`'s `dump_tsl_halftone()` was compared with three's dump:
 
 * **`tsl_halftone_default` against `m00` / `m01`.** The halftone tail is
-  three's, statement for statement. The lighting has the same terms in a
-  different order. Three emits the DFG lookup and the dielectric scattering
-  first and zero-initialises each accumulator where it is first used. The
-  port zero-initialises them all up front (twice, until issue #281) and emits the directional
-  light before the DFG. Three also writes `normalView` through
+  three's, statement for statement. The lighting has the same terms.
+  Three zero-initialises each accumulator where it is first used. The
+  port zero-initialises them all up front (twice, until issue #281). Three also writes `normalView` through
   `NORMAL_normalView = normalViewGeometry` where the port assigns it directly.
   The rest is spelling: `fragCoord` is the first fragment parameter rather
   than the last, and a `nodeVarN` stands where three writes
@@ -6946,7 +6915,7 @@ is part of the program key, and a draw without a shadow map never sees it,
 which is the same condition three's `setupShadow()` applies.
 `sss_shadow_context_matches_three` gates the page's ground material (Phong,
 hemisphere and directional light, PCF shadow map, linear fog, context)
-against fixture `webgpu_postprocessing_sss_m12_ground.wgsl`.
+against fixture `webgpu_postprocessing_sss_m10_ground.wgsl`.
 
 **Divergences.**
 
@@ -8930,17 +8899,18 @@ Three fixes the chain needed:
 The gates (`tests/nodes_display_wgsl.rs`, fixtures
 `webgpu_postprocessing_ssr_denoise_m*.wgsl`):
 
-- `ssr_denoise_page_floor_matches_three` (`m14`, `Floor_Stone`): the
+- `ssr_denoise_page_floor_matches_three` (`m10`, `Floor_Stone`): the
   `Roughness` statement, the metallic/dielectric mix and the MRT tail, plus
   the exact `Metalness` and `DiffuseContribution` lines. The rest of the
-  body carries two §8 differences of every physical material with an
-  environment, so it is not compared: the doubled accumulator zeros (issue
-  #281), and a separate single/multi-scattering block for the irradiance's
-  indirect diffuse.
+  body carries a §8 difference of every physical material with an
+  environment, so it is not compared: the accumulators' zeros are hoisted
+  above the light loop. r188 removed the page, so this fixture and the grading one come
+  from `tools/dump-pages/ssr_denoise_floor.html` and
+  `ssr_denoise_grading.html`, which repeat its material and its grade.
 - `ssr_denoise_page_ssr_matches_three` (`m20`),
   `ssr_denoise_page_denoise_matches_three` (`m22`),
-  `ssr_denoise_page_grading_matches_three` (`m24`) and
-  `ssr_denoise_page_sharpen_matches_three` (`m29`, sharpness 0): the
+  `ssr_denoise_page_grading_matches_three` (the stand-in page's
+  `m01`) and `ssr_denoise_page_sharpen_matches_three` (`m29`, sharpness 0): the
   fragment bodies.
 
 The TRAA resolve and the RTT copy are the shaders of
@@ -9506,31 +9476,12 @@ Gates:
 * `gltf_loader::iridescence_lamp_materials` checks all three of the lamp's
   materials: the factors, IORs, thickness ranges, and the `NoColorSpace`
   thickness maps.
-* The e2e rung scores 0 of 100000 pixels.
+* The e2e rung scores 8 of 100000 pixels at r188.
 
 What differs:
 
-* **The dielectric F0's temp.** Three calls `computeMultiscattering` with the
-  dielectric F0 once, in `start()`. Its whole `Fr` is one shared temp:
-
-  ```
-  let nodeConst3 = mix( SpecularColor, Schlick_to_F0( evalIridescence( 1.0, IridescenceIOR, nodeConst2, IridescenceThickness, SpecularColor ), 1.0, nodeConst2 ), Iridescence );
-  ```
-
-  The port also builds a separate dielectric `singleScattering` /
-  `multiScattering` pair for indirect diffuse (the §8 "indirect-diffuse
-  block" item). So the dielectric F0 has two readers. `Schlick_to_F0` lands in
-  its own temp, and the `mix` is rebuilt for each reader:
-
-  ```
-  nodeVar8 = Schlick_to_F0( evalIridescence( 1.0, IridescenceIOR, nodeVar7, IridescenceThickness, SpecularColor ), 1.0, nodeVar7 );
-  nodeVar9 = mix( SpecularColor, nodeVar8, Iridescence );
-  …
-  nodeVar20 = mix( SpecularColor, nodeVar8, Iridescence );
-  ```
-
-  The values are the same. The metallic F0 has one reader in both, and its
-  statement is gated.
+* The whole body, only by §8's classes: temps' names and numbering, and the
+  accumulators' hoisted zeros.
 
 The page itself (`examples/webgpu_loader_gltf_iridescence.rs`) has no lights,
 only the PMREM of `venice_sunset_1k.hdr` as environment and its cube as

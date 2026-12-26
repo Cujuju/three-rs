@@ -983,9 +983,7 @@ impl NodeBuilder {
         // `outputNode.build( builder, output )` and nothing else: an inlined
         // `Fn()` call neither counts itself nor stops the walk, so two call
         // sites that share one memoised body count *the body* twice and it
-        // becomes a var. `saturation()` read as a vec3 and again for its `.w`
-        // by `renderOutput()` is that case
-        // (`webgpu_postprocessing_difference`).
+        // becomes a var.
         match node.node() {
             Node::Call { def, args } if !def.layout => {
                 let (def, args) = (def.clone(), args.clone());
@@ -2264,7 +2262,10 @@ impl NodeBuilder {
             {
                 self.generate_texture_lod(&texture, &name, kind, &suv, &level)
             }
-            SampleMode::Level(level) if node.ty().components() == 1 => {
+            SampleMode::Level(level)
+                if node.ty().components() == 1
+                    && !matches!(*texture, TextureSource::Texture2D(_)) =>
+            {
                 let slevel = self.generate(&level);
                 format!("textureSampleLevel( {name}, {name}_sampler, {suv}, {slevel} ).x")
             }
@@ -2718,6 +2719,19 @@ impl NodeBuilder {
         // *before* the condition, so the result takes the lower
         // `nodeVarN` number when the condition itself needs vars.
         let result = self.declare_var(None, ty);
+        // A vector condition selects per component: `getVectorSelect()`,
+        // WGSL's `select( else, if, cond )`, the branches built after it.
+        if cond.ty().components() > 1 {
+            let bool_ty = Type::vector_of(Type::Bool, ty.components());
+            let sb = self.format(&b, ty);
+            let scond = self.format(&cond, bool_ty);
+            let sa = self.format(&a, ty);
+            self.emit(String::new());
+            self.emit(format!("{result} = select( {sb}, {sa}, {scond} );"));
+            self.emit(String::new());
+            self.cache_put(CacheKey::node(node), result.clone());
+            return result;
+        }
         let scond = self.generate(&cond);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
@@ -2775,8 +2789,7 @@ impl NodeBuilder {
         } else {
             self.generate(&inner)
         };
-        // "unnecessary swizzle": only `saturation()`'s cached `.rgb` of a
-        // `vec3` survives construction with the whole vector's components.
+        // "unnecessary swizzle" (`SplitNode.generate()`): the whole vector.
         if components.len() == from.components() && "xyzw".starts_with(components) {
             return snippet;
         }

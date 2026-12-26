@@ -1117,45 +1117,26 @@ pub fn get_parallax_correct_normal(
     cube_size: NodeRef,
     cube_pos: NodeRef,
 ) -> NodeRef {
-    let n_dir = to_var(None, normal.normalize());
-    let toward = |half: f64| {
-        to_var(
-            None,
-            cube_size
-                .clone()
-                .mul(half)
-                .add(cube_pos.clone())
-                .sub(position_world())
-                .div(n_dir.clone()),
-        )
-    };
-    let rbmax = toward(0.5);
-    let rbmin = toward(-0.5);
-    let rbminmax = to_var(None, vec3(0.0, 0.0, 0.0));
-    let axis = |c: &'static str| {
-        rbminmax.swizzle(c).assign(
-            n_dir
-                .swizzle(c)
-                .greater_than(float(0.0))
-                .select(rbmax.swizzle(c), rbmin.swizzle(c)),
-        )
-    };
-    let correction = to_var(None, rbminmax.x().min(rbminmax.y()).min(rbminmax.z()));
-    let box_intersection = to_var(
+    // `EPSILON`.
+    const EPSILON: f64 = 1e-6;
+    let n_dir = to_const(None, normal.normalize());
+    let positive = n_dir.greater_than_equal(float(0.0));
+
+    // Axis-aligned directions are kept away from zero so the distances stay
+    // finite.
+    let safe_dir = positive.select(n_dir.max(EPSILON), n_dir.min(float(EPSILON).negate()));
+    let extent = to_const(None, cube_size.mul(0.5));
+    let distances = to_const(
         None,
-        position_world().add(n_dir.clone().mul(correction.clone())),
+        positive
+            .select(extent.clone(), extent.negate())
+            .add(cube_pos.clone())
+            .sub(position_world())
+            .div(safe_dir),
     );
-    // The `toVar()`s are declared in the JS order, not at first read.
-    let axes = vec![axis("x"), axis("y"), axis("z")];
-    let mut statements = vec![
-        n_dir.clone(),
-        rbmax.clone(),
-        rbmin.clone(),
-        rbminmax.clone(),
-    ];
-    statements.extend(axes);
-    statements.extend([correction, box_intersection.clone()]);
-    block(statements, box_intersection.sub(cube_pos))
+    let correction = to_const(None, distances.x().min(distances.y()).min(distances.z()));
+
+    position_world().add(n_dir.mul(correction)).sub(cube_pos)
 }
 
 /// `viewZToOrthographicDepth( viewZ, near, far )` — `ViewportDepthNode.js`:
@@ -2068,24 +2049,6 @@ fn swizzle(node: NodeRef, components: &'static str) -> NodeRef {
     NodeRef::new(Node::Swizzle {
         node,
         components,
-        ty,
-    })
-}
-
-/// `node.rgb` as three's swizzle getter builds it: a `SplitNode` cached on
-/// its node, kept even when it names the whole vector. [`swizzle`] collapses
-/// that case into the node itself, which is the same WGSL at one read but not
-/// at two: the shared `SplitNode` is what is counted twice, and as it is no
-/// `TempNode` neither it nor its node becomes a var. The builder drops the
-/// unnecessary suffix when it generates it (`SplitNode.generate()`).
-fn cached_rgb(node: NodeRef) -> NodeRef {
-    if node.ty().components() != 3 {
-        return swizzle(node, "xyz");
-    }
-    let ty = Type::vector_of(node.ty().component_type(), 3);
-    NodeRef::new(Node::Swizzle {
-        node,
-        components: "xyz",
         ty,
     })
 }
@@ -4042,18 +4005,12 @@ lighting_var!(
     "ambientOcclusion",
     float(1.0)
 );
-// `radiance` / `iblIrradiance` are `vec3().toVar()` on the lighting context
-// too; nothing adds to them without an environment node.
+// `radiance` is `vec3().toVar()` on the lighting context too: an ambient or
+// hemisphere light adds to it, and an environment node.
 lighting_var!(
     /// `LightingContextNode.getContext()`'s `radiance` accumulator.
     radiance,
     "radiance",
-    vec3(0.0, 0.0, 0.0)
-);
-lighting_var!(
-    /// `LightingContextNode.getContext()`'s `iblIrradiance` accumulator.
-    ibl_irradiance,
-    "iblIrradiance",
     vec3(0.0, 0.0, 0.0)
 );
 
@@ -4064,8 +4021,6 @@ prop!(
     "Metalness",
     Type::F32
 );
-prop!(pub(crate) single_scattering, "singleScattering", Type::Vec3);
-prop!(pub(crate) multi_scattering, "multiScattering", Type::Vec3);
 prop!(
     /// `roughness` — the `Roughness` property.
     roughness,
@@ -4142,26 +4097,6 @@ prop!(
     iridescence_thickness,
     "IridescenceThickness",
     Type::F32
-);
-prop!(
-    pub(crate) single_scattering_dielectric,
-    "singleScatteringDielectric",
-    Type::Vec3
-);
-prop!(
-    pub(crate) multi_scattering_dielectric,
-    "multiScatteringDielectric",
-    Type::Vec3
-);
-prop!(
-    pub(crate) single_scattering_metallic,
-    "singleScatteringMetallic",
-    Type::Vec3
-);
-prop!(
-    pub(crate) multi_scattering_metallic,
-    "multiScatteringMetallic",
-    Type::Vec3
 );
 
 // `MeshPhysicalNodeMaterial.setupVariants()`' anisotropy and clearcoat
@@ -4402,6 +4337,18 @@ pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     )
 }
 
+/// [`texture_with_uv`] with `.level( level )`: an explicit mip level, for a
+/// tap that may sit in non-uniform control flow. An unfilterable map stays a
+/// `textureLoad`, which reads level 0.
+pub fn texture_with_uv_level(map: &Texture, coord: NodeRef, level: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::Texture2D(map.clone()),
+        transformed_uv(coord, (0, map.id()), map.matrix()),
+        sample_mode_at_level(map, level),
+        texture_type_for(map),
+    )
+}
+
 /// `texture3D( texture, null, level )` — `Texture3DNode` with a level, which
 /// is how both volume pages read their volume: `textureSampleLevel` at a
 /// fixed level, never the implicit-derivative `textureSample` a raymarch loop
@@ -4638,6 +4585,15 @@ fn sample_mode_for(map: &Texture) -> SampleMode {
     }
 }
 
+/// [`sample_mode_for`] with an explicit mip level for a sampled map.
+fn sample_mode_at_level(map: &Texture, level: NodeRef) -> SampleMode {
+    if map.is_unfilterable() {
+        SampleMode::Load
+    } else {
+        SampleMode::Level(level)
+    }
+}
+
 /// `triplanarTexture( textureX, textureY, textureZ, scale )` —
 /// `TriplanarTextures.js`. Three axis-aligned taps of the map, blended by the
 /// normal: `bf = normalize( abs( normalLocal ) )`, renormalised so its
@@ -4815,7 +4771,7 @@ pub fn texture_level(map: &Texture, coord: NodeRef, level: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::Level(level),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 
@@ -6546,26 +6502,58 @@ pub fn luminance(color: NodeRef) -> NodeRef {
     dot(color, vec3(0.2126, 0.7152, 0.0722))
 }
 
-/// `saturation( color, adjustment )` — ported verbatim from
-/// `ColorAdjustment.js`: `adjustment.mix( luminance( color.rgb ), color.rgb ).max( 0.0 )`.
-///
-/// Both reads of `color.rgb` are one node: three's swizzle getter caches the
-/// `SplitNode` on its node (`this._cache[ property ]`), and a `SplitNode` is
-/// no `TempNode`, so the shared swizzle is counted twice but `color` only
-/// once and stays inline, even when `color` is already a `vec3` — `webgpu_postprocessing_ssr_denoise`'s grading
-/// spells its contrast expression out at both reads.
+lighting_var!(
+    /// `workingLuminanceCoefficients` — `ColorAdjustment.js`: the working
+    /// (linear-sRGB) luminance coefficients in a var of that name, written
+    /// once per build at the first read. It is the default coefficients
+    /// argument of [`grayscale`] and [`saturation`], whose layouts need a node
+    /// the caller's flow owns.
+    working_luminance_coefficients,
+    "workingLuminanceCoefficients",
+    vec3(0.2126, 0.7152, 0.0722)
+);
+
+/// `luminance( color, luminanceCoefficients )`.
+pub fn luminance_with(color: NodeRef, luminance_coefficients: NodeRef) -> NodeRef {
+    dot(color, luminance_coefficients)
+}
+
+/// `saturation( color, adjustment )` — `ColorAdjustment.js`, with the working
+/// colour space's luminance coefficients.
 pub fn saturation(color: NodeRef, adjustment: NodeRef) -> NodeRef {
+    saturation_with(color, adjustment, working_luminance_coefficients())
+}
+
+/// `saturation( color, adjustment, luminanceCoefficients )` — ported verbatim
+/// from `ColorAdjustment.js`: `adjustment.mix( luminance( color.rgb,
+/// luminanceCoefficients ), color.rgb ).max( 0.0 )`, a real `fn` since three
+/// gives it a layout. A `vec4` colour is narrowed to its `rgb` at the call.
+pub fn saturation_with(
+    color: NodeRef,
+    adjustment: NodeRef,
+    luminance_coefficients: NodeRef,
+) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            inline_fn(2, Type::Vec3, |args| {
-                let (color, adjustment) = (args[0].clone(), args[1].clone());
-                let rgb = cached_rgb(color);
-                adjustment.mix(luminance(rgb.clone()), rgb).max(float(0.0))
-            })
+            shader_fn(
+                None,
+                vec![
+                    ("color", Type::Vec3),
+                    ("adjustment", Type::F32),
+                    ("luminanceCoefficients", Type::Vec3),
+                ],
+                Type::Vec3,
+                |args| {
+                    let (color, adjustment) = (args[0].clone(), args[1].clone());
+                    adjustment
+                        .mix(luminance_with(color.clone(), args[2].clone()), color)
+                        .max(float(0.0))
+                },
+            )
         })
     });
-    call(&def, vec![color, adjustment])
+    call(&def, vec![color, adjustment, luminance_coefficients])
 }
 
 /// `hue( color, adjustment )` — ported verbatim from `ColorAdjustment.js`.
@@ -6592,10 +6580,27 @@ pub fn hue(color: NodeRef, adjustment: NodeRef) -> NodeRef {
     call(&def, vec![color, adjustment])
 }
 
-/// `grayscale( color )` — `ColorAdjustment.js`: `luminance( color.rgb )`.
-/// A `Fn()` with no layout, so inlined.
+/// `grayscale( color )` — `ColorAdjustment.js`, with the working colour
+/// space's luminance coefficients.
 pub fn grayscale(color: NodeRef) -> NodeRef {
-    luminance(color.rgb())
+    grayscale_with(color, working_luminance_coefficients())
+}
+
+/// `grayscale( color, luminanceCoefficients )` — `ColorAdjustment.js`:
+/// `luminance( color.rgb, luminanceCoefficients )`, a real `fn`.
+pub fn grayscale_with(color: NodeRef, luminance_coefficients: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("color", Type::Vec3), ("luminanceCoefficients", Type::Vec3)],
+                Type::F32,
+                |args| luminance_with(args[0].clone(), args[1].clone()),
+            )
+        })
+    });
+    call(&def, vec![color, luminance_coefficients])
 }
 
 /// `posterize( source, steps )` — `ColorAdjustment.js`:
@@ -7289,7 +7294,7 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                         .sub(float(0.000090537));
                     let b = c
                         .clone()
-                        .mul(c.add(float(0.432951)).mul(float(0.983729)))
+                        .mul(c.mul(float(0.983729)).add(float(0.432951)))
                         .add(float(0.238081));
                     output.mul(a.div(b)).saturate()
                 },

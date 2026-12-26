@@ -1,11 +1,11 @@
 //! The WGSL gate for `webgpu_materials_transmission`: what the node system
 //! generates for the page's `transmission: 1` sphere against three.js' own
-//! dumps at 5f610f5, verbatim output of `tools/dump-webgpu.mjs`:
+//! dumps at r188, verbatim output of `tools/dump-webgpu.mjs`:
 //!
 //! - `tests/fixtures/webgpu_materials_transmission/sphere_back.fragment.wgsl`
 //!   — `m12`, the `BackSide` half of the transparent `DoubleSide` split;
 //! - `tests/fixtures/webgpu_materials_transmission/sphere_front.fragment.wgsl`
-//!   — `m14`, the `FrontSide` half.
+//!   — `m13`, the `FrontSide` half.
 //!
 //! The two are one material: they differ only in the back half's flipped
 //! normal and in the order of two `render` uniform members. Which viewport
@@ -52,7 +52,9 @@ const THREE_FRONT: &str =
     include_str!("fixtures/webgpu_materials_transmission/sphere_front.fragment.wgsl");
 
 /// Blank lines and the empty `// directives` block dropped; the numbered node
-/// names renumbered by order of first appearance.
+/// names, and the module's own functions, renumbered by order of first
+/// appearance. Since r188 a `Fn()` layout carries no name, so three's helpers
+/// are all `fnN` where the port says `getVolumeTransmissionRay`.
 fn canonical(wgsl: &str) -> String {
     let mut out: String = wgsl
         .lines()
@@ -60,6 +62,18 @@ fn canonical(wgsl: &str) -> String {
         .filter(|line| *line != "// directives")
         .collect::<Vec<_>>()
         .join("\n");
+
+    let declared: Vec<String> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .filter_map(|rest| rest.split(' ').next())
+        .filter(|name| *name != "main")
+        .map(str::to_string)
+        .collect();
+    for (n, name) in declared.iter().enumerate() {
+        out = out.replace(&format!("fn {name} ("), &format!("fn helper{n} ("));
+        out = out.replace(&format!(" {name}( "), &format!(" helper{n}( "));
+    }
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
     for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst"] {
@@ -138,6 +152,21 @@ fn rhs(line: &str) -> String {
     canonical(&value.replace("nodeConst", "nodeVar0"))
 }
 
+/// `codes` with a repeated read's temp spelled one way: three's
+/// `let nodeConstN = …` and the port's `nodeVarN = …` under a hoisted
+/// declaration (§8, "Usage-promoted temps").
+fn without_temps(codes: &str) -> String {
+    codes
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("var nodeVar"))
+        .map(|line| {
+            line.replace("let nodeConst", "nodeConst")
+                .replace("nodeConst", "nodeVar0")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The left-hand name of an assignment, without `let `.
 fn lhs(line: &str) -> &str {
     let (name, _) = line.trim_start().split_once(" = ").expect("an assignment");
@@ -147,15 +176,42 @@ fn lhs(line: &str) -> &str {
 #[test]
 fn helper_functions_match_three() {
     for (side, port, three) in halves() {
-        assert!(codes(three).contains("fn applyIorToRoughness"), "{side}");
+        assert!(
+            codes(three).contains("( roughness : f32, ior : f32 )"),
+            "{side}"
+        );
         assert_eq!(
-            canonical(codes(&port)),
-            canonical(codes(three)),
+            canonical(&without_temps(codes(&port))),
+            canonical(&without_temps(codes(three))),
             "{side}: port:\n{}\nthree:\n{}",
             codes(&port),
             codes(three)
         );
     }
+}
+
+/// `wgsl` with its calls of `getVolumeTransmissionRay` and
+/// `applyIorToRoughness` under those names: their layouts have none since
+/// r188, so each is found by its parameters.
+fn with_named_calls(wgsl: &str) -> String {
+    let mut named = wgsl.to_string();
+    for (parameters, name) in [
+        (
+            "( n : vec3<f32>, v : vec3<f32>, thickness : f32",
+            "getVolumeTransmissionRay",
+        ),
+        ("( roughness : f32, ior : f32 )", "applyIorToRoughness"),
+    ] {
+        let declared = wgsl
+            .lines()
+            .filter_map(|line| line.strip_prefix("fn "))
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, rest)| rest.starts_with(parameters))
+            .map(|(declared, _)| declared)
+            .unwrap_or_else(|| panic!("no {name}"));
+        named = named.replace(&format!(" {declared}( "), &format!(" {name}( "));
+    }
+    named
 }
 
 #[test]
@@ -180,7 +236,10 @@ fn feature_lines_match_three() {
                 .map(rhs)
                 .collect()
         };
-        let (port_lines, three_lines) = (pick(&port), pick(three));
+        let (port_lines, three_lines) = (
+            pick(&with_named_calls(&port)),
+            pick(&with_named_calls(three)),
+        );
         assert_eq!(three_lines.len(), 10, "{side}: {three_lines:#?}");
         assert_eq!(port_lines, three_lines, "{side}");
 

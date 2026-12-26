@@ -223,6 +223,54 @@ pub(crate) fn shadow_node(
     }
 }
 
+/// `radianceAt( direction, roughness )`, a light's prefiltered radiance along
+/// a world-space direction.
+pub(crate) type RadianceAt = Box<dyn Fn(NodeRef, NodeRef) -> NodeRef>;
+
+/// What `AmbientLightNode.setup()` and `HemisphereLightNode.setup()` hand
+/// `lightingModel.indirectRadiance()`; `None` for every other light.
+pub(crate) fn radiance_at(light: &LightDesc) -> Option<RadianceAt> {
+    let index = light.index;
+    match light.kind {
+        // "A uniform environment reflects its irradiance / PI at any
+        // roughness."
+        LightKind::Ambient => {
+            let radiance = light_color_intensity(index).div(std::f64::consts::PI);
+            Some(Box::new(move |_, _| radiance.clone()))
+        }
+        LightKind::Hemisphere => Some(Box::new(move |direction, roughness_value| {
+            let light_direction = light_world_position(index).normalize();
+
+            // GGX prefiltering of a sharp sky/ground horizon: a Student-t
+            // marginal at low roughness, cosine irradiance at roughness 1.
+            let alpha = roughness_value.clone().mul(roughness_value);
+            let t = alpha.clone().mul(2.0).div(alpha.add(1.0));
+            let dot_rl = direction.dot(light_direction);
+
+            // Box filtered over the pixel footprint, so the horizon does not
+            // alias on smooth surfaces.
+            let pixel_half_width =
+                length(vec2_join(vec![dpdx(dot_rl.clone()), dpdy(dot_rl.clone())])).mul(0.5);
+            let lobe_width2 = t
+                .clone()
+                .mul(t)
+                .mul(dot_rl.clone().mul(dot_rl.clone()).one_minus());
+            let bound = |edge: NodeRef| edge.clone().mul(edge).add(lobe_width2.clone()).sqrt();
+            let upper = bound(dot_rl.clone().add(pixel_half_width.clone()));
+            let lower = bound(dot_rl.clone().sub(pixel_half_width));
+            let weight = dot_rl.div(upper.add(lower).max(2e-4)).add(0.5).saturate();
+
+            mix(
+                light_ground_color(index),
+                light_color_intensity(index),
+                weight,
+            )
+            .div(std::f64::consts::PI)
+        })),
+        _ => None,
+    }
+}
+
 /// `LightsNode.setupLightsNode()`'s per-light half that every lighting model
 /// shares: an ambient or hemisphere light adds straight to `irradiance` and
 /// yields nothing; a light probe yields nothing at all; an analytic light yields `LightNode.setup()`'s

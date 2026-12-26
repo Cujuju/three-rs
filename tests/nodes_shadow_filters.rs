@@ -122,12 +122,12 @@ fn vsm_reads_the_moments_as_a_vec2() {
     assert!(wgsl.contains(" - 0.3 ) / 0.65 ), 0.0, 1.0 )"), "{wgsl}");
     let sample = wgsl
         .lines()
-        .find(|line| line.contains("textureSample("))
+        .find(|line| line.contains("textureSampleLevel("))
         .expect("VSMShadowFilter samples the moments");
-    assert!(sample.trim_end().ends_with(").xy ).xy;"), "{sample}");
+    assert!(sample.trim_end().ends_with(".xy, 0.0 ).xy;"), "{sample}");
 }
 
-/// Three's `m04_fragment_fragment_VSMHorizontal.wgsl`, line 78.
+/// Three's `m04_fragment_fragment_VSMHorizontal.wgsl` at r188.
 #[test]
 fn the_horizontal_blur_matches_three() {
     let vertical = Texture::new(256, 256, None);
@@ -143,7 +143,7 @@ fn the_horizontal_blur_matches_three() {
     );
     assert!(
         wgsl.contains(
-            "nodeVar2 = textureSample( nodeUniform1, nodeUniform1_sampler, ( object.nodeUniform2 * vec3<f32>( ( ( fragCoord.xy + ( vec2<f32>( ( nodeVar0 + ( f32( i ) * nodeVar1 ) ), 0.0 ) * vec2<f32>( render.nodeUniform3 ) ) ) / render.nodeUniform4 ), 1.0 ) ).xy ).xy;"
+            "nodeVar2 = textureSampleLevel( nodeUniform1, nodeUniform1_sampler, ( ( fragCoord.xy + ( vec2<f32>( ( nodeVar0 + ( f32( i ) * nodeVar1 ) ), 0.0 ) * vec2<f32>( render.nodeUniform2 ) ) ) / render.nodeUniform3 ), 0.0 ).xy;"
         ),
         "{wgsl}"
     );

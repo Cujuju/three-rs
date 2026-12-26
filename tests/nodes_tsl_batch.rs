@@ -595,7 +595,12 @@ fn deprecated_aliases() {
 /// `var`s and numbers them together, so the names differ while the
 /// statements, their order and every expression match.
 fn canonical(wgsl: &str) -> String {
-    rename_locals(&body(wgsl).replace("let nodeConst", "nodeConst"), "v")
+    // Three's `const` is a `let` whose value is deterministic
+    // (`NodeBuilder.isDeterministic()`).
+    let text = body(wgsl)
+        .replace("let nodeConst", "nodeConst")
+        .replace("const nodeConst", "nodeConst");
+    rename_locals(&text, "v")
 }
 
 /// Every `nodeConstN` / `nodeVarN` in `text` renamed `{prefix}K` in order of

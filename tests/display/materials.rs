@@ -1124,7 +1124,7 @@ fn ssr_denoise_page_quads(quads: &mut Vec<DisplayQuad>) {
     material.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "ssr_denoise_page_grading",
-        fixture: "webgpu_postprocessing_ssr_denoise_m24_grading.wgsl",
+        fixture: "ssr_denoise_grading_m01.wgsl",
         material,
     });
 
