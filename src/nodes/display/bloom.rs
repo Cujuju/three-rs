@@ -31,9 +31,9 @@ use std::rc::Rc;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    array_var, call, float, int, loop_n, luminance, mix, shader_fn, smoothstep, texture,
-    texture_sample, texture_uv, to_var, uniform_array_vec3, uniform_settable, uniform_value, uv,
-    vec4, vec4_join,
+    array_var, block, call, float, int, loop_n, luminance, mix, safe_half_float, shader_fn,
+    smoothstep, texture, texture_sample, texture_uv, to_const, to_var, uniform_array_vec3,
+    uniform_settable, uniform_value, uv, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -59,7 +59,9 @@ pub struct HighPassInput {
 }
 
 /// `luminosityHighPass` — `BloomNode`'s default high pass, and the only one
-/// `webgpu_postprocessing_bloom_selective` uses.
+/// `webgpu_postprocessing_bloom_selective` uses. The input goes through
+/// `safeHalfFloat()` first: one infinite or negative pixel would otherwise
+/// spread over every mip of the blur.
 ///
 /// `luminance( input.rgb )` is the **vec3** branch: the dot is against
 /// `vec3( 0.2126, 0.7152, 0.0722 )` with no alpha coefficient, which is what
@@ -71,9 +73,15 @@ pub fn luminosity_high_pass(args: HighPassInput) -> NodeRef {
         threshold,
         smooth_width,
     } = args;
-    let v = luminance(input.rgb());
-    let alpha = smoothstep(threshold.clone(), threshold.add(smooth_width), v);
-    mix(vec4(0.0, 0.0, 0.0, 0.0), input, alpha)
+    // Prevent infinity and negative values.
+    let color = to_const(None, safe_half_float(input));
+    let v = to_const(None, luminance(color.rgb()));
+    let alpha = to_const(
+        None,
+        smoothstep(threshold.clone(), threshold.add(smooth_width), v.clone()),
+    );
+    let bloomed = mix(vec4(0.0, 0.0, 0.0, 0.0), color.clone(), alpha.clone());
+    block(vec![color, v, alpha], bloomed)
 }
 
 /// `lerpBloomFactor( factor, radius )` — `mix( factor, 1.2 - factor, radius )`,

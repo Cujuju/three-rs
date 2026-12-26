@@ -728,6 +728,16 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
+    // webgpu_postprocessing_bloom `m04`: `BloomNode`'s high pass over the
+    // scene pass, its threshold and smooth width as object uniforms.
+    let mut material = bloom(texture_uv(&input(), uv())).quad_materials()[0].clone();
+    material.vertex_node = Some(quad_vertex_node());
+    quads.push(DisplayQuad {
+        label: "bloom_high_pass",
+        fixture: "webgpu_postprocessing_bloom_m04_high_pass.wgsl",
+        material,
+    });
+
     // webgpu_postprocessing_smaa `m06`, `m08`, `m10`: `smaa( … )`'s edges,
     // weights and blend passes over the page's scene pass.
     let smaa_node = smaa(&input());

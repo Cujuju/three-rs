@@ -960,6 +960,11 @@ fn ssr_reflect_non_metals_matches_three() {
 }
 
 #[test]
+fn bloom_high_pass_matches_three() {
+    check("bloom_high_pass", Region::Body);
+}
+
+#[test]
 fn smaa_edges_matches_three() {
     check("smaa_edges", Region::Body);
 }
