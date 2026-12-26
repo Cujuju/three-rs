@@ -8,7 +8,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 |---|---|---|---|---|---|---|
 | math | 29 | 27 | 2 | 0 | 0 | 93% |
 | core | 29 | 14 | 7 | 5 | 3 | 54% |
-| geometries | 21 | 19 | 0 | 2 | 0 | 90% |
+| geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 17 | 0 | 2 | 2 | 89% |
 | animation | 14 | 13 | 1 | 0 | 0 | 93% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **859** | **143** | **197** | **120** | **72%** |
+| addons/other | 104 | 20 | 5 | 56 | 23 | 25% |
+| **total** | **1319** | **865** | **142** | **192** | **120** | **72%** |
 
 TSL by family:
 
@@ -166,7 +166,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## geometries
 
-21 rows: 19 Present, 0 Partial, 2 Absent, 0 N.A.
+21 rows: 21 Present, 0 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -176,7 +176,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ConeGeometry` | Present | cone_geometry (src/geometries/cone.rs:8) | tests/geometry/batch1.rs |  |
 | `CylinderGeometry` | Present | cylinder_geometry (src/geometries/cylinder.rs:8) | tests/geometry/batch1.rs |  |
 | `DodecahedronGeometry` | Present | dodecahedron_geometry (src/geometries/polyhedron.rs:335) | tests/geometry/batch1.rs |  |
-| `EdgesGeometry` | Absent | — | — | not ported |
+| `EdgesGeometry` | Present | edges_geometry, edges_geometry_default (src/geometries/edges.rs:75) | tests/geometries_edges.rs (bit-exact) |  |
 | `ExtrudeGeometry` | Present | extrude_geometry (src/geometries/extrude.rs:176) | tests/geometries_shape_oracle.rs | raw rs_symbol pointed at addons TextGeometry |
 | `IcosahedronGeometry` | Present | icosahedron_geometry (src/geometries/polyhedron.rs:288) | tests/geometry/batch1.rs |  |
 | `LatheGeometry` | Present | lathe_geometry (src/geometries/lathe.rs:16) | tests/geometry/batch1.rs |  |
@@ -190,7 +190,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TorusGeometry` | Present | torus_geometry (src/geometries/torus.rs:8) | tests/geometry/batch1.rs |  |
 | `TorusKnotGeometry` | Present | torus_knot_geometry (src/geometries/torus_knot.rs:7) | tests/geometry/batch0.rs |  |
 | `TubeGeometry` | Present | tube_geometry (src/geometries/tube.rs:22) | tests/geometries_shape_oracle.rs |  |
-| `WireframeGeometry` | Absent | — | — | not ported (material wireframe index exists, not the geometry class) |
+| `WireframeGeometry` | Present | wireframe_geometry (src/geometries/edges.rs:114) | tests/geometries_edges.rs (bit-exact) |  |
 
 ## extras
 
@@ -759,11 +759,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 16 Present, 6 Partial, 59 Absent, 23 N.A.
+104 rows: 20 Present, 5 Partial, 56 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `BoxLineGeometry` | Absent | — | — |  |
+| `BoxLineGeometry` | Present | box_line_geometry (src/geometries/box_line.rs) | tests/geometries_edges.rs (bit-exact) |  |
 | `ConvexGeometry` | Absent | — | — |  |
 | `DecalGeometry` | Absent | — | — |  |
 | `LoftGeometry` | Absent | — | — |  |
@@ -773,15 +773,15 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TeapotGeometry` | Present | teapot_geometry (src/geometries/teapot.rs:105) | tests/geometry/teapot.rs; webgpu_materials |  |
 | `TextGeometry` | Present | text_geometry, TextGeometryOptions (src/addons/text_geometry.rs:51) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `Line2` | N.A. | — | — | WebGL-only; LineMaterial GLSL pairing, webgpu/Line2 is the port; counterpart addons::lines::Line2 (src/addons/lines.rs:250) |
-| `LineGeometry` | Partial | addons::lines::LineGeometry (src/addons/lines.rs:173) | tests/nodes_line2_layout.rs; webgpu_lines_fat | no setFromPoints, fromLine |
+| `LineGeometry` | Present | addons::lines::LineGeometry (src/addons/lines.rs:236) | tests/nodes_line2_layout.rs, tests/geometries_edges.rs; webgpu_lines_fat |  |
 | `LineMaterial` | N.A. | — | — | GLSL-only; Line2NodeMaterial is the WebGPU counterpart; counterpart Line2NodeMaterial (src/materials/mod.rs) |
 | `LineSegments2` | N.A. | — | — | WebGL-only; webgpu/LineSegments2 is the port; counterpart addons::lines::LineSegments2 (src/addons/lines.rs:214) |
-| `LineSegmentsGeometry` | Partial | addons::lines::LineSegmentsGeometry (src/addons/lines.rs:36) | tests/addons_lines_raycast.rs; webgpu_lines_fat_raycasting | no fromWireframeGeometry/fromEdgesGeometry/fromMesh/fromLineSegments, applyMatrix4, toJSON |
-| `Wireframe` | N.A. | — | — | WebGL-only; no WebGPU Wireframe either |
-| `WireframeGeometry2` | Absent | — | — | needs LineSegmentsGeometry.fromWireframeGeometry and core WireframeGeometry, both absent |
+| `LineSegmentsGeometry` | Partial | addons::lines::LineSegmentsGeometry (src/addons/lines.rs:36) | tests/addons_lines_raycast.rs, tests/geometries_edges.rs; webgpu_lines_fat_raycasting | no toJSON |
+| `Wireframe` | N.A. | — | — | WebGL-only; webgpu/Wireframe is the port; counterpart addons::lines::Wireframe (src/addons/lines.rs:324) |
+| `WireframeGeometry2` | Present | addons::lines::WireframeGeometry2 (src/addons/lines.rs:311) | tests/geometries_edges.rs (bit-exact) |  |
 | `Line2` | Present | addons::lines::Line2 (src/addons/lines.rs:250) | webgpu_lines_fat, webgpu_lines_fat_raycasting |  |
 | `LineSegments2` | Present | addons::lines::LineSegments2 (src/addons/lines.rs) | tests/addons_lines_raycast.rs, tests/geometries_edges.rs, tests/renderer_dashed_lines.rs; webgpu_lines_fat_raycasting |  |
-| `Wireframe` | Absent | — | — |  |
+| `Wireframe` | Present | addons::lines::Wireframe (src/addons/lines.rs:324) | tests/geometries_edges.rs (bit-exact); webgpu_lines_fat_wireframe |  |
 | `GaussianSplat` | Absent | — | — |  |
 | `GroundedSkybox` | Absent | — | — |  |
 | `Lensflare` | N.A. | — | — | WebGL-only; LensflareMesh counterpart Absent |

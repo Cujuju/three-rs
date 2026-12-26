@@ -54,15 +54,14 @@ and `FogExp2`. The objects: `Mesh`, `Sprite`, `Points`, `Line`,
 helpers (axes, arrow, grid, polar grid, box, `Box3`, plane, camera,
 skeleton, and the directional, hemisphere, point and spot light helpers).
 
-**Geometries.** Every core geometry except `EdgesGeometry` and
-`WireframeGeometry`: box, plane, sphere, circle, ring, cylinder, cone,
-torus, torus knot, capsule, lathe, the polyhedra, shape, extrude and tube,
-plus the `TeapotGeometry` and `RoundedBoxGeometry` addons, bit-exact
-against samples generated from three. The curve family (`Curve`,
-`CurvePath`, lines, Béziers, ellipses and arcs, splines,
-`CatmullRomCurve3`), `Path` / `Shape` / `ShapePath` and `ShapeUtils` with
-Earcut, with their QUnit ports and a 1e-6 oracle against three's own
-output.
+**Geometries.** Every core geometry: box, plane, sphere, circle, ring,
+cylinder, cone, torus, torus knot, capsule, lathe, the polyhedra, shape,
+extrude, tube, edges and wireframe, plus the `TeapotGeometry` and
+`RoundedBoxGeometry` addons, bit-exact against samples generated from three.
+The curve family (`Curve`, `CurvePath`, lines, Béziers, ellipses and arcs,
+splines, `CatmullRomCurve3`), `Path` / `Shape` / `ShapePath` and
+`ShapeUtils` with Earcut, with their QUnit ports and a 1e-6 oracle against
+three's own output.
 
 **Node system (TSL).** A `NodeBuilder` that generates both WGSL stages and
 the bind group layouts from a node graph, following three's `nodes/` and
@@ -80,15 +79,15 @@ field, outline, OIT, the stereo passes, the denoisers and the rest) live in
 custom tone mapping, and JSON node loading.
 
 **Materials.** Basic, Lambert, Phong, Standard, Physical (clearcoat, sheen,
-anisotropy, transmission and volume, iridescence, specular and ior,
-diffuse roughness), Toon, Normal, Points, Sprite, `LineBasic`, `LineDashed`
-and the fat `Line2NodeMaterial` (including dashes), as node materials with
-their node slots. Bump and normal maps, environment maps, blending modes and
-`BlendMode`, alpha test and alpha hash, wireframe, stencil state, backdrop
-nodes, fog and tone mapping. Absent: `ShadowMaterial` (the shadow pass uses an
-internal override material, not it), depth, distance, matcap and SSS materials,
-dispersion, and the light, displacement and specular maps. A field the port
-does not read is reported, not silently dropped (`docs/api.md` §7).
+anisotropy, transmission and volume, iridescence, specular and ior, diffuse
+roughness), Toon, Normal, Points, Sprite, Shadow, Depth (`BasicDepthPacking`
+only), `LineBasic`, `LineDashed` and the fat `Line2NodeMaterial` (including
+dashes), as node materials with their node slots. Bump and normal maps,
+environment maps, blending modes and `BlendMode`, alpha test and alpha hash,
+wireframe, stencil state, backdrop nodes, fog and tone mapping. Absent:
+distance, matcap and SSS materials, dispersion, and the light, displacement
+and specular maps. A field the port does not read is reported, not silently
+dropped (`docs/api.md` §7).
 
 **Lights and shadows.** Ambient, hemisphere, point, spot (no projected
 `map`), directional, `RectAreaLight` (on Standard and Physical materials,
@@ -100,40 +99,45 @@ opacity, skinned casters and custom `shadowNode` / `filterNode`.
 `IESSpotLight` and `ProjectorLight` are absent.
 
 **Renderer.** One `Renderer` on wgpu: Vulkan natively (Metal on Apple
-targets), the browser's WebGPU in the web shell. Render lists, instancing, morph targets, skinning
-and batching, render targets (MSAA, MRT, mip levels, red formats),
-`RenderPipeline`, `DirectRenderPipeline`, `PassNode` post-processing and
-`QuadMesh`, `PmremGenerator`, `CubeCamera` / `CubeRenderTarget`, mipmaps,
-line topology, viewport / scissor / `clearDepth` / `autoClear`, occlusion
-queries, `copyTextureToTexture` and pixel and storage-buffer readback.
-Compute with indirect dispatch and indirect draws, storage textures
-(2D and 3D) and storage buffers. The texture family: `Texture` (including live CPU updates via `set_data`,
+targets), the browser's WebGPU in the web shell. Render lists, instancing,
+morph targets, skinning and batching, render targets (MSAA, MRT, mip levels,
+red formats), `RenderPipeline`, `DirectRenderPipeline`, `PassNode`
+post-processing and `QuadMesh`, `PmremGenerator`, `CubeCamera` /
+`CubeRenderTarget`, mipmaps, line topology, viewport / scissor /
+`clearDepth` / `autoClear`, occlusion queries, `copyTextureToTexture` and
+pixel and storage-buffer readback. Compute with indirect dispatch and
+indirect draws, storage textures (2D and 3D) and storage buffers. The
+texture family: `Texture` (including live CPU updates via `set_data`,
 caller-owned GPU handles via `Texture::external`, and `wasm32` browser
-canvas/video/frame sources via `Texture::from_external_image`), `DataTexture`,
-`Data3DTexture`, `CubeTexture`, `DepthTexture` and compressed 2D and array
-textures uploaded from KTX2 (compressed cube and 3D textures parse but do not
-upload). Velocity as an MRT output, with three's
+canvas/video/frame sources via `Texture::from_external_image`),
+`DataTexture`, `Data3DTexture`, `CubeTexture`, `DepthTexture` and compressed
+2D and array textures uploaded from KTX2 (compressed cube and 3D textures
+parse but do not upload). Velocity as an MRT output, with three's
 previous-frame matrices, under temporal anti-aliasing and motion blur;
 weighted blended order-independent transparency on per-attachment blend
 modes; a `PassNode` that draws at a fraction of the canvas and swaps each
 draw's material (`retroPass`); clipping planes through `ClippingGroup`
 (union and intersection, hardware `clip_distances` where the device has
-them, alpha-to-coverage edges) and per-material stencil state. Not ported:
-`BundleGroup`, `compileAsync`, `copyFramebufferToTexture`, storage array
-textures, and cache eviction.
+them, alpha-to-coverage edges) and per-material stencil state. `compile`
+(synchronous) builds a scene's shaders and pipelines before its first draw.
+Not ported: `BundleGroup`, `copyFramebufferToTexture` and storage array
+textures.
 
 **Addons.** `src/addons/` holds the `three/addons/…` tier that the graded
 examples import: `controls` (`OrbitControls`, `FirstPersonControls`,
 `FlyControls`, `TransformControls`, each graded against the JS class
-itself), `lines` (fat lines: `LineSegmentsGeometry`, `LineGeometry`,
-`LineSegments2`, `Line2`), `text_geometry`, `curve_modifier_gpu` (`Flow`),
-`lights` (`LightProbeGenerator`), `helpers` (`LightProbeHelper`), `objects`
+itself), `renderers` (`Css2DRenderer`, which returns label positions and
+leaves drawing them to the application), `lines` (fat lines:
+`LineSegmentsGeometry`, `LineGeometry`, `LineSegments2`, `Line2`),
+`text_geometry`, `curve_modifier_gpu` (`Flow`), `lights`
+(`LightProbeGenerator`), `helpers` (`LightProbeHelper`), `objects`
 (`SkyMesh`, `WaterMesh`, `Water2Mesh`), `camera_utils`, `improved_noise`,
 `simplex_noise`, `raymarching` (`RaymarchingBox`), `textures`
-(`FlakesTexture`) and `geometry_utils` (`hilbert3D` only). `RoomEnvironment`
-is in `environments`, `SortUtils`' radix sort in `utils`, and the
-`tsl/display` effect nodes in `nodes::display` (above). They live in the
-root crate for the harness reason given under [Addons](#addons).
+(`FlakesTexture`), `geometry_utils` (`hilbert3D` only) and
+`buffer_geometry_utils` (merging geometries, attributes and vertices).
+`RoomEnvironment` is in `environments`, `SortUtils`' radix sort in `utils`,
+and the `tsl/display` effect nodes in `nodes::display` (above). They live in
+the root crate for the harness reason given under [Addons](#addons).
 
 **Loaders.** glTF/GLB: every accessor type, skins, animations, cameras
 (perspective and orthographic), `KHR_lights_punctual` (point, spot and
@@ -153,8 +157,7 @@ loader is synchronous; there is no `LoadingManager`, `Cache` or
 `PropertyBinding` (position, quaternion, scale and morph influences),
 `AnimationAction`, `AnimationMixer` (its `loop` / `finished` events are a
 `MixerEvent` queue drained with `take_events()`), `AnimationObjectGroup` and
-`AnimationUtils`. Bézier tracks have no
-interpolant.
+`AnimationUtils`.
 
 **Workspace crate.** `sdf-text`: signed-distance-field text rendering with
 a `BatchedText` object (ttf-parser outlines, analytic rasteriser), and the
