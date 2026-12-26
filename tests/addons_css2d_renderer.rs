@@ -3,7 +3,7 @@
 //! `examples/jsm/renderers/CSS2DRenderer.js` run under node with a stubbed
 //! `document`.
 //!
-//! `tools/css2d_renderer_reference.mjs` runs the JS classes through seven
+//! `tools/css2d_renderer_reference.mjs` runs the JS classes through eight
 //! scenarios (nested/rotated parents, hidden ancestors, layers, frustum
 //! near/behind/far bounds, equal distances & `renderOrder`, `sortObjects =
 //! false`, `OrthographicCamera`, and `matrixWorldAutoUpdate` + parented
@@ -734,4 +734,81 @@ fn clone_raycast_hidden_scene_and_subtree() {
     assert_eq!(hidden.len(), 1);
     assert!(!hidden[0].visible);
     assert_eq!(hidden[0].z_index, None);
+}
+
+/// A camera on a rig sees the rig's current pose however its matrices were
+/// updated. three.js, with the rig at (1, 0, 6), puts the label at (292.77, 300).
+#[test]
+fn parented_camera_uses_its_current_world_matrix() {
+    const THREE_JS_X: f64 = 292.77;
+    const X_TOLERANCE: f64 = 0.005;
+    let renderer = make_renderer(WIDTH, HEIGHT);
+    let rig_with_camera = || {
+        let rig = Group::new();
+        rig.borrow_mut().position.set(1.0, 0.0, 6.0);
+        let camera = PerspectiveCamera::new(50.0, WIDTH / HEIGHT, 0.1, 100.0);
+        rig.add(&camera.node);
+        (rig, camera)
+    };
+    let check = |labels: Vec<Css2DLabel>, case: &str| {
+        assert!(labels[0].visible, "{case}: hidden");
+        let position = labels[0].position;
+        assert!(
+            (position.x - THREE_JS_X).abs() <= X_TOLERANCE
+                && (position.y - HEIGHT / 2.0).abs() <= TOLERANCE,
+            "{case}: {position:?}"
+        );
+    };
+
+    let scene = Scene::new();
+    let holder = Group::new();
+    holder.add(&make_label("label", 0.0, 0.0, 0.0));
+    scene.add(&holder);
+
+    let (rig, mut camera) = rig_with_camera();
+    rig.update_matrix_world(false);
+    check(
+        renderer.render(&scene, &mut camera),
+        "rig outside the scene",
+    );
+
+    let (rig, mut camera) = rig_with_camera();
+    scene.add(&rig);
+    scene.update_matrix_world();
+    check(
+        renderer.render_object(&holder, &mut camera),
+        "subtree without the camera",
+    );
+
+    let (rig, mut camera) = rig_with_camera();
+    scene.add(&rig);
+    scene.node.borrow_mut().matrix_world_auto_update = false;
+    scene.update_matrix_world();
+    check(
+        renderer.render(&scene, &mut camera),
+        "scene updated by the app",
+    );
+}
+
+/// `sort_by` panics on an inconsistent order once a slice is long enough.
+#[test]
+fn labels_at_nan_positions_are_hidden_and_do_not_panic() {
+    const LABELS: usize = 200;
+    const NAN_EVERY: usize = 7;
+    let scene = Scene::new();
+    for i in 0..LABELS {
+        let x = if i % NAN_EVERY == 0 {
+            f64::NAN
+        } else {
+            (i * 37 % LABELS) as f64 * 1e-3
+        };
+        scene.add(&make_label(&i.to_string(), x, 0.0, 0.0));
+    }
+    let mut camera = PerspectiveCamera::new(50.0, WIDTH / HEIGHT, 0.1, 100.0);
+    camera.node.borrow_mut().position.z = 5.0;
+
+    let labels = make_renderer(WIDTH, HEIGHT).render(&scene, &mut camera);
+    assert_eq!(labels.len(), LABELS);
+    let hidden = labels.iter().filter(|label| !label.visible).count();
+    assert_eq!(hidden, LABELS.div_ceil(NAN_EVERY));
 }

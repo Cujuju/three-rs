@@ -150,9 +150,7 @@ pub trait RenderCamera: sealed::Sealed {
         None
     }
     /// `object.matrixWorldAutoUpdate` on the camera's own `Object3D`.
-    fn matrix_world_auto_update(&self) -> bool {
-        true
-    }
+    fn matrix_world_auto_update(&self) -> bool;
 }
 
 impl RenderCamera for PerspectiveCamera {

@@ -57,6 +57,9 @@ impl RenderCamera for ArrayCamera {
     fn near(&self) -> f64 {
         self.camera.near
     }
+    fn node(&self) -> Option<&crate::core::ObjectRef> {
+        Some(&self.camera.node)
+    }
     fn is_perspective_camera(&self) -> bool {
         true
     }

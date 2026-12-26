@@ -61,8 +61,6 @@
 //! assert_eq!(labels[0].z_index, Some(1));
 //! ```
 
-use std::cmp::Ordering;
-
 use crate::cameras::RenderCamera;
 use crate::core::{Layers, Object3D, ObjectRef};
 use crate::math::{CoordinateSystem, Matrix4, Vector2, Vector3};
@@ -152,6 +150,8 @@ impl Css2DLabel {
     /// Top-left corner in viewport pixels for a label whose rendered size is
     /// `(width, height)`, applying [`center`](Self::center) as three.js's
     /// `translate(-100 * center.x%, -100 * center.y%) translate(tx, ty)` does.
+    /// This is the unrotated box: rotate it about [`position`](Self::position)
+    /// by [`rotation_2d`](Self::rotation_2d).
     pub fn top_left(&self, width: f64, height: f64) -> Vector2 {
         Vector2::new(
             self.position.x - self.center.x * width,
@@ -244,29 +244,19 @@ impl Css2DRenderer {
         root: &ObjectRef,
         camera: &mut (impl RenderCamera + ?Sized),
     ) -> Vec<Css2DLabel> {
-        let root_auto_update = root.borrow().matrix_world_auto_update;
-        if root_auto_update {
+        if root.borrow().matrix_world_auto_update {
             root.update_matrix_world(false);
         }
-
-        let camera_parent = camera.node().and_then(ObjectRef::parent);
-        if camera_parent.is_none() {
-            if camera.matrix_world_auto_update() {
-                camera.update_matrix_world();
-            }
-        } else if root_auto_update
-            && camera
-                .node()
-                .is_some_and(|node| is_descendant_of(node, root))
-        {
-            // In three.js, `scene.updateMatrixWorld()` walks into a parented
-            // camera and runs `Camera.updateMatrixWorld()`, which refreshes
-            // `matrixWorldInverse`. `ObjectRef::update_matrix_world()` only
-            // updates `matrix_world`, so sync the camera's inverse here.
+        let parented = camera.node().and_then(ObjectRef::parent).is_some();
+        if !parented && camera.matrix_world_auto_update() {
             camera.update_matrix_world();
         }
 
-        let view_matrix = camera.matrix_world_inverse();
+        // In three.js whatever updates a camera's `matrixWorld` also refreshes
+        // `matrixWorldInverse`. `ObjectRef::update_matrix_world()` does not
+        // reach the camera's copy, so invert the current matrix.
+        let mut view_matrix = camera.matrix_world();
+        view_matrix.invert();
         let mut view_projection_matrix = Matrix4::identity();
         view_projection_matrix.multiply_matrices(&camera.projection_matrix(), &view_matrix);
 
@@ -309,14 +299,9 @@ impl Css2DRenderer {
         // Stable sort matching three.js: higher `renderOrder` first, then
         // smaller `distanceToCameraSquared` first.
         active.sort_by(|a, b| {
-            b.render_order
-                .partial_cmp(&a.render_order)
-                .unwrap_or(Ordering::Equal)
-                .then_with(|| {
-                    a.distance_squared
-                        .partial_cmp(&b.distance_squared)
-                        .unwrap_or(Ordering::Equal)
-                })
+            sort_key(b.render_order)
+                .total_cmp(&sort_key(a.render_order))
+                .then_with(|| sort_key(a.distance_squared).total_cmp(&sort_key(b.distance_squared)))
         });
 
         let z_max = active.len();
@@ -352,15 +337,14 @@ struct Record {
     distance_squared: f64,
 }
 
-fn is_descendant_of(node: &ObjectRef, root: &ObjectRef) -> bool {
-    let mut current = node.parent();
-    while let Some(parent) = current {
-        if ObjectRef::ptr_eq(&parent, root) {
-            return true;
-        }
-        current = parent.parent();
+/// A sort key `f64::total_cmp` orders as JS orders numbers: NaN, which would
+/// make `sort_by` panic, goes last, and `-0.0` ties with `0.0`.
+fn sort_key(value: f64) -> f64 {
+    if value.is_nan() {
+        f64::INFINITY
+    } else {
+        value + 0.0
     }
-    false
 }
 
 /// Mirrors `hideObject`: marks every descendant `Css2DObject` hidden without
