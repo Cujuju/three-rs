@@ -278,6 +278,10 @@ mod webgpu_postprocessing_smaa;
 #[allow(dead_code)]
 mod webgpu_postprocessing_pixel;
 
+#[path = "../../examples/webgpu_postprocessing_ssr_mirror.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_mirror;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -1792,6 +1796,64 @@ fn webgpu_postprocessing_retro() {
         name,
         &mut app,
         webgpu_postprocessing_retro::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The steampunk camera on a mirror disc, reflecting the previous frame.
+///
+/// Ignored: three.js itself scores 5388 of 100000 pixels (5.4%) against its
+/// own `webgpu_postprocessing_ssr_mirror.jpg` on this machine, over the 0.1%
+/// limit, and lists the page in its e2e suite's exceptions. The port scores
+/// 5368. The screenshot predates the page: it was last taken before SSR moved
+/// into the materials, so letting the reflection converge does not reach it
+/// either (three 10060, the port 10047, after 12 frames). Against three's own
+/// frames here the port differs in 0 pixels on the first frame and 2 on the
+/// twelfth. `tests/ssr_mirror_frames.rs` gates the reflection itself. See
+/// `docs/webgpu_postprocessing_ssr_mirror-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssr_mirror() {
+    let name = "webgpu_postprocessing_ssr_mirror";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_mirror::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_mirror::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_mirror::animate,
         |app| app.renderer.device(),
     );
 }
@@ -6903,6 +6965,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_mirror);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
+    // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
+    // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
+    rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `updateBefore()` does. Frame two is the first to bind the resized
