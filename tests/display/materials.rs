@@ -176,9 +176,12 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // webgpu_postprocessing_motion_blur `m14`: the page's whole output node,
     // `motionBlur( beauty, velocity.mul( blurAmount ) )` under a vignette, as
     // the `RenderPipeline`'s output with the sRGB output transform. The two
-    // inputs are the scene pass's `output` and `velocity` attachments.
+    // inputs are the scene pass's `output` and `velocity` attachments, the
+    // latter `RGFormat`, so the node is a `vec2`.
     let beauty = input();
-    let velocity = texture_uv(&input(), uv()).mul(uniform_value(Type::F32, vec![1.0]));
+    let velocity_texture = input();
+    velocity_texture.set_format(wgpu::TextureFormat::Rg16Float);
+    let velocity = texture_uv(&velocity_texture, uv()).mul(uniform_value(Type::F32, vec![1.0]));
     let m_blur = motion_blur(&beauty, velocity, 16);
     let vignette = distance(screen_uv(), float(0.5))
         .remap(0.6, 1.0, 0.0, 1.0)
