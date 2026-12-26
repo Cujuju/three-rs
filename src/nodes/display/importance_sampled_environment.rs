@@ -106,6 +106,7 @@ fn preprocess_env_map(env_map: &Texture) -> Texture {
         inner.format = wgpu::TextureFormat::Rgba16Float;
         inner.flip_y = false;
         inner.data = Some(bytemuck::cast_slice(&halves).to_vec());
+        inner.bump_content_id();
         inner.version += 1;
     }
     map
@@ -207,6 +208,7 @@ fn install(slot: &mut Option<Texture>, fresh: Texture) {
             target.mag_filter = source.mag_filter;
             target.min_filter = source.min_filter;
             target.anisotropy = source.anisotropy;
+            target.bump_content_id();
             target.version += 1;
             return;
         }

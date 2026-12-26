@@ -657,20 +657,64 @@ struct MaterialStates {
     by_dynamic_key: HashMap<u64, Rc<NodeProgram>>,
 }
 
-/// One uploaded 2D texture, with the `Texture.version` its pixels came from.
+/// Upload-compatibility key for [`Renderer::texture_2d_uploads`].
 ///
-/// The version is the texture's half of what `MaterialKey` is for a program:
-/// `set_data` / `set_needs_update` bump it, and a bumped version makes the next
-/// frame write the new bytes into this same `wgpu::Texture` rather than return
-/// stale pixels. Without it a changed image would either never reach the GPU or
-/// force a fresh allocation every frame.
-///
-/// `owner` is the liveness signal the cache sweep reads, as
-/// [`GeometryEntry::owner`] is for a geometry: once the consumer has dropped
-/// every handle to the texture, the entry and its `wgpu::Texture` go at the
-/// start of the next `render()` (issue #158).
-struct Texture2DEntry {
+/// Only fields that change the `wgpu::TextureDescriptor` or uploaded bytes
+/// belong here (`format` already carries sRGB; `flip_y` is ignored on block
+/// formats and array mipmaps; `generate_mipmaps` is reflected in
+/// `mip_level_count` when `!has_mipmaps`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Texture2DKey {
+    content_id: usize,
+    width: u32,
+    height: u32,
+    depth: u32,
+    format: wgpu::TextureFormat,
+    flip_y: bool,
+    has_mipmaps: bool,
+    mip_level_count: u32,
+}
+
+impl Texture2DKey {
+    fn of(texture: &Texture) -> Self {
+        let mip_level_count = texture.mip_level_count();
+        let inner = texture.borrow();
+        let has_mipmaps = !inner.mipmaps.is_empty();
+        let flip_y = inner.flip_y
+            && inner.format.block_dimensions() == (1, 1)
+            && !(has_mipmaps && inner.depth > 0);
+        Self {
+            content_id: inner.content_id,
+            width: inner.width,
+            height: inner.height,
+            depth: inner.depth,
+            format: inner.format,
+            flip_y,
+            has_mipmaps,
+            mip_level_count,
+        }
+    }
+
+    fn same_descriptor(self, other: Self) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.depth == other.depth
+            && self.format == other.format
+            && self.has_mipmaps == other.has_mipmaps
+            && self.mip_level_count == other.mip_level_count
+    }
+}
+
+/// One uploaded 2D `wgpu::Texture`, potentially shared by compatible clones.
+struct Texture2DUpload {
     gpu: wgpu::Texture,
+    key: Texture2DKey,
+}
+
+/// One bound 2D texture handle in [`Renderer::textures_2d`], keyed by
+/// `Texture::id`. Swept by `owner` liveness at the start of `render()`.
+struct Texture2DEntry {
+    upload: Rc<Texture2DUpload>,
     version: u32,
     /// `textureData.needsMipmap` (`Bindings._update()`): a compute kernel
     /// bound this `StorageTexture` for `textureStore` since its mip chain was
@@ -1125,10 +1169,13 @@ pub struct Renderer {
     /// is dropped. Swept by liveness at the start of every `render()`; see
     /// [`GeometryEntry`].
     geometries: HashMap<usize, GeometryEntry>,
-    /// `Textures`' GPU side, keyed by texture identity. The entry carries the
-    /// `Texture.version` it was uploaded at; see [`Texture2DEntry`]. Swept by
-    /// liveness at the start of every `render()`, like `geometries`.
+    /// `Textures`' GPU side, keyed by `Texture::id`. Compatible clones share an
+    /// `Rc<Texture2DUpload>` via [`texture_2d_uploads`](Self::texture_2d_uploads).
     textures_2d: HashMap<usize, Texture2DEntry>,
+    /// Live shareable 2D uploads keyed by `(content_id, upload settings)`.
+    texture_2d_uploads: HashMap<Texture2DKey, Weak<Texture2DUpload>>,
+    /// Distinct live `Texture2DUpload` allocations held by `textures_2d`.
+    live_textures_2d: usize,
     cube_textures: HashMap<usize, CubeTextureEntry>,
     /// `WebGPUTexturePassUtils.transferPipelines`, keyed by texture format.
     mipmap_pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
@@ -1600,6 +1647,8 @@ impl Renderer {
             pipelines: HashMap::new(),
             geometries: HashMap::new(),
             textures_2d: HashMap::new(),
+            texture_2d_uploads: HashMap::new(),
+            live_textures_2d: 0,
             cube_textures: HashMap::new(),
             mipmap_pipelines: HashMap::new(),
             buffers: HashMap::new(),
@@ -6229,7 +6278,7 @@ impl Renderer {
             return;
         }
         entry.needs_mipmap = false;
-        let gpu = entry.gpu.clone();
+        let gpu = entry.upload.gpu.clone();
         self.generate_mipmaps(&gpu, texture.format(), mips, 1);
     }
 
@@ -6494,6 +6543,50 @@ impl Renderer {
         texture.with_gpu(|gpu| gpu.clone())
     }
 
+    fn unpublish_upload(&mut self, upload: &Rc<Texture2DUpload>) {
+        if let Some(weak) = self.texture_2d_uploads.get(&upload.key) {
+            if std::ptr::eq(weak.as_ptr(), Rc::as_ptr(upload)) {
+                self.texture_2d_uploads.remove(&upload.key);
+            }
+        }
+    }
+
+    fn bind_texture_2d(
+        &mut self,
+        texture: &Texture,
+        upload: Rc<Texture2DUpload>,
+        version: u32,
+    ) -> wgpu::Texture {
+        let gpu = upload.gpu.clone();
+        texture.set_gpu(gpu.clone());
+        if let Some(prev) = self.textures_2d.insert(
+            texture.id(),
+            Texture2DEntry {
+                upload,
+                version,
+                needs_mipmap: false,
+                owner: texture.owner(),
+            },
+        ) {
+            if Rc::strong_count(&prev.upload) == 1 {
+                self.live_textures_2d -= 1;
+                self.unpublish_upload(&prev.upload);
+            }
+        }
+        self.info.memory.textures = self.live_textures_2d + self.cube_textures.len();
+        gpu
+    }
+
+    fn write_texture_2d(&mut self, gpu: &wgpu::Texture, texture: &Texture, key: Texture2DKey) {
+        self.upload_texture_2d(gpu, texture);
+        // `Textures.updateTexture()` generates only when `texture.mipmaps` is
+        // empty: page-supplied levels are uploaded as they are.
+        if key.mip_level_count > 1 && !key.has_mipmaps {
+            self.generate_mipmaps(gpu, key.format, key.mip_level_count, 1);
+        }
+        self.info.build.textures_uploaded += 1;
+    }
+
     fn ensure_texture_2d(&mut self, texture: &Texture) -> wgpu::Texture {
         // A render target's colour texture is owned by the renderer and was
         // created by `prepare_render_target()`.
@@ -6503,41 +6596,92 @@ impl Renderer {
 
         let id = texture.id();
         let version = texture.version();
-        let format = texture.format();
-        let mip_level_count = texture.mip_level_count();
-
-        // `Textures.updateTexture()`'s `needsUpdate` branch: the texture is
-        // already on the GPU and only its pixels changed (`set_data`, or
-        // `set_needs_update` on bytes written another way), so write them into
-        // the texture that is there rather than allocate a new one. The
-        // allocation, its view and every bind group built from it survive,
-        // which is what makes a per-frame texture — a screencast frame, an shm
-        // client buffer — cost one upload instead of a rebuild.
-        if let Some(cached) = self.textures_2d.get(&id) {
-            if cached.version == version {
-                return cached.gpu.clone();
+        if let Some(entry) = self.textures_2d.get(&id) {
+            if entry.version == version {
+                return entry.upload.gpu.clone();
             }
-            let gpu = cached.gpu.clone();
-            self.upload_texture_2d(&gpu, texture);
-            if mip_level_count > 1 && !texture.has_mipmaps() {
-                self.generate_mipmaps(&gpu, format, mip_level_count, 1);
-            }
-            self.textures_2d.insert(
-                id,
-                Texture2DEntry {
-                    gpu: gpu.clone(),
-                    version,
-                    needs_mipmap: false,
-                    owner: texture.owner(),
-                },
-            );
-            // One upload, the way a rewritten attribute is one buffer write;
-            // the resident count is unchanged because nothing was allocated.
-            self.info.build.textures_uploaded += 1;
-            return gpu;
         }
 
-        let (width, height) = texture.size();
+        let key = Texture2DKey::of(texture);
+        let storage = texture.is_storage();
+        let has_cpu_data = {
+            let inner = texture.borrow();
+            inner.data.is_some() || !inner.mipmaps.is_empty()
+        };
+        let should_upload = !storage || has_cpu_data;
+
+        // (0) Entry's own upload already has `key`: rewrite it in place (shared
+        // or not) so `set_needs_update()` always uploads, and publish if the
+        // map holds no live upload for `key`.
+        if let Some(entry) = self.textures_2d.get_mut(&id) {
+            if entry.upload.key == key {
+                let upload = entry.upload.clone();
+                entry.version = version;
+                if should_upload {
+                    entry.needs_mipmap = false;
+                    self.write_texture_2d(&upload.gpu, texture, key);
+                }
+                if !storage
+                    && !self
+                        .texture_2d_uploads
+                        .get(&key)
+                        .is_some_and(|w| w.strong_count() > 0)
+                {
+                    self.texture_2d_uploads.insert(key, Rc::downgrade(&upload));
+                }
+                return upload.gpu.clone();
+            }
+        }
+
+        // (1) Live upload under `key`: reuse it.
+        if !storage {
+            if let Some(upload) = self.texture_2d_uploads.get(&key).and_then(Weak::upgrade) {
+                return self.bind_texture_2d(texture, upload, version);
+            }
+        }
+
+        // (2) Entry's own upload if unshared and its descriptor fits: rewrite
+        // in place and move it to `key`.
+        if let Some(entry) = self.textures_2d.get_mut(&id) {
+            if Rc::strong_count(&entry.upload) == 1 && entry.upload.key.same_descriptor(key) {
+                let upload = entry.upload.clone();
+                entry.version = version;
+                if should_upload {
+                    entry.needs_mipmap = false;
+                    self.write_texture_2d(&upload.gpu, texture, key);
+                }
+                self.unpublish_upload(&upload);
+                drop(upload);
+                let entry = self
+                    .textures_2d
+                    .get_mut(&id)
+                    .expect("three-rs: entry was just found");
+                Rc::get_mut(&mut entry.upload)
+                    .expect("three-rs: upload is unshared")
+                    .key = key;
+                if !storage {
+                    self.texture_2d_uploads
+                        .insert(key, Rc::downgrade(&entry.upload));
+                }
+                return entry.upload.gpu.clone();
+            }
+        }
+
+        // (3) Create a new upload.
+        let upload = self.create_texture_2d_upload(texture, key, !storage, should_upload);
+        self.bind_texture_2d(texture, upload, version)
+    }
+
+    fn create_texture_2d_upload(
+        &mut self,
+        texture: &Texture,
+        key: Texture2DKey,
+        publish: bool,
+        should_upload: bool,
+    ) -> Rc<Texture2DUpload> {
+        let (width, height) = (key.width, key.height);
+        let format = key.format;
+        let mip_level_count = key.mip_level_count;
 
         // A 32-bit float texture is sampled through a `Filtering` sampler like
         // every other colour texture (`programs::layout_entry`), which wgpu
@@ -6569,7 +6713,7 @@ impl Renderer {
         // A texture that brings its own levels (`texture.mipmaps`) never has
         // them generated, so it is never a render attachment — which a
         // compressed or `rgb9e5ufloat` format could not be.
-        let has_mipmaps = texture.has_mipmaps();
+        let has_mipmaps = key.has_mipmaps;
         // `TEXTURE_BINDING | COPY_DST | COPY_SRC`, as `WebGPUTextureUtils.createTexture()`
         // gives every texture: `COPY_SRC` is what lets it be the source of a
         // `copyTextureToTexture`.
@@ -6581,8 +6725,8 @@ impl Renderer {
         }
 
         // `StorageTexture`: created empty with `STORAGE_BINDING` added
-        // (`WebGPUTextureUtils.createTexture()`'s `isStorageTexture`), and
-        // never uploaded — a kernel's `textureStore` is what fills it.
+        // (`WebGPUTextureUtils.createTexture()`'s `isStorageTexture`), unless
+        // CPU bytes were explicitly set via `set_data`.
         let storage = texture.is_storage();
         if storage {
             self.assert_storage_format(format);
@@ -6594,7 +6738,7 @@ impl Renderer {
             size: wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: texture.borrow().depth.max(1),
+                depth_or_array_layers: key.depth.max(1),
             },
             mip_level_count,
             sample_count: 1,
@@ -6604,28 +6748,91 @@ impl Renderer {
             view_formats: &[],
         });
 
-        if !storage {
-            self.upload_texture_2d(&gpu, texture);
-
-            // `Textures.updateTexture()` generates only when `texture.mipmaps` is
-            // empty: page-supplied levels are uploaded as they are.
-            if mip_level_count > 1 && !has_mipmaps {
-                self.generate_mipmaps(&gpu, format, mip_level_count, 1);
-            }
+        if should_upload {
+            self.write_texture_2d(&gpu, texture, key);
+        } else {
+            self.info.build.textures_uploaded += 1;
         }
 
-        texture.set_gpu(gpu.clone());
-        self.textures_2d.insert(
-            id,
-            Texture2DEntry {
-                gpu: gpu.clone(),
-                version,
-                needs_mipmap: false,
-                owner: texture.owner(),
-            },
-        );
-        self.info.build.textures_uploaded += 1;
-        self.info.memory.textures = self.textures_2d.len() + self.cube_textures.len();
+        let upload = Rc::new(Texture2DUpload { gpu, key });
+        if publish {
+            self.texture_2d_uploads.insert(key, Rc::downgrade(&upload));
+        }
+        self.live_textures_2d += 1;
+        upload
+    }
+
+    fn copy_gpu_texture(&self, src: &wgpu::Texture) -> wgpu::Texture {
+        let size = src.size();
+        let format = src.format();
+        let mip_level_count = src.mip_level_count();
+        let dst = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs texture"),
+            size,
+            mip_level_count,
+            sample_count: src.sample_count(),
+            dimension: src.dimension(),
+            format,
+            usage: src.usage(),
+            view_formats: &[],
+        });
+
+        let (block_w, block_h) = format.block_dimensions();
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("three-rs detach texture"),
+            });
+        for mip_level in 0..mip_level_count {
+            let mip_w = (size.width >> mip_level).max(1);
+            let mip_h = (size.height >> mip_level).max(1);
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: src,
+                    mip_level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &dst,
+                    mip_level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: mip_w.div_ceil(block_w) * block_w,
+                    height: mip_h.div_ceil(block_h) * block_h,
+                    depth_or_array_layers: size.depth_or_array_layers,
+                },
+            );
+        }
+        self.queue.submit([encoder.finish()]);
+        dst
+    }
+
+    fn ensure_copy_destination(&mut self, dst_texture: &Texture) -> wgpu::Texture {
+        let gpu = self.ensure_texture_2d(dst_texture);
+        if !dst_texture.borrow().own_gpu {
+            return gpu;
+        }
+        let id = dst_texture.id();
+        let shared = self.textures_2d.get(&id).and_then(|entry| {
+            (Rc::strong_count(&entry.upload) > 1).then(|| (entry.upload.clone(), entry.version))
+        });
+        if let Some((old_upload, old_version)) = shared {
+            let detached_gpu = self.copy_gpu_texture(&old_upload.gpu);
+            let old_key = old_upload.key;
+            drop(old_upload);
+            let upload = Rc::new(Texture2DUpload {
+                gpu: detached_gpu,
+                key: old_key,
+            });
+            self.live_textures_2d += 1;
+            return self.bind_texture_2d(dst_texture, upload, old_version);
+        }
+        if let Some(upload) = self.textures_2d.get(&id).map(|e| e.upload.clone()) {
+            self.unpublish_upload(&upload);
+        }
         gpu
     }
 
@@ -6805,7 +7012,7 @@ impl Renderer {
         dst_position: Option<&Vector2>,
     ) {
         let source = self.ensure_texture_2d(src_texture);
-        let destination = self.ensure_texture_2d(dst_texture);
+        let destination = self.ensure_copy_destination(dst_texture);
 
         let (mut src_x, mut src_y) = (0, 0);
         let (mut src_width, mut src_height) = src_texture.size();
@@ -7066,7 +7273,7 @@ impl Renderer {
             },
         );
         self.info.build.textures_uploaded += 1;
-        self.info.memory.textures = self.textures_2d.len() + self.cube_textures.len();
+        self.info.memory.textures = self.live_textures_2d + self.cube_textures.len();
         gpu
     }
 
@@ -7849,11 +8056,21 @@ impl Renderer {
         // groups made from it are swept below, so nothing of the renderer's
         // keeps it; a handle the consumer took with `Texture::with_gpu` is
         // theirs, and wgpu frees the memory when the last one goes.
+        let before_2d = self.textures_2d.len();
         self.textures_2d
             .retain(|_, entry| entry.owner.strong_count() > 0);
+        if self.textures_2d.len() != before_2d {
+            self.texture_2d_uploads
+                .retain(|_, upload| upload.strong_count() > 0);
+            let mut unique_2d = HashSet::with_capacity(self.textures_2d.len());
+            for entry in self.textures_2d.values() {
+                unique_2d.insert(Rc::as_ptr(&entry.upload));
+            }
+            self.live_textures_2d = unique_2d.len();
+        }
         self.cube_textures
             .retain(|_, entry| entry.owner.strong_count() > 0);
-        self.info.memory.textures = self.textures_2d.len() + self.cube_textures.len();
+        self.info.memory.textures = self.live_textures_2d + self.cube_textures.len();
 
         // Views, by age and by liveness: a view of any texture class — a
         // render target's attachments and depth texture included, which live
@@ -7941,6 +8158,13 @@ impl Renderer {
     #[doc(hidden)]
     pub fn geometry_cache_len(&self) -> usize {
         self.geometries.len()
+    }
+
+    /// 2D textures held, and entries in the map their clones share uploads
+    /// through (issue #22).
+    #[doc(hidden)]
+    pub fn texture_cache_lens(&self) -> (usize, usize) {
+        (self.textures_2d.len(), self.texture_2d_uploads.len())
     }
 
     /// Entries in `NodeManager.nodeBuilderCache` — one per live `material.id`.

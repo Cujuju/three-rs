@@ -272,7 +272,7 @@ correct form for each kind of key. It happens once, at the top of `render()`:
 | `geometries` | `BufferGeometry.id` | a `Weak` beside the entry: strong count zero means the consumer dropped it |
 | `interleaved_buffers` | `InterleavedBuffer.id` | a `Weak` beside the entry: strong count zero means every geometry and caller dropped it |
 | morph textures | `BufferGeometry.id` | the same `Weak`, swept on the next `get_entry()` |
-| `textures_2d`, `cube_textures` | `TextureId` | a `Weak` on the texture handle beside the entry, as for geometries (issue #158) |
+| `textures_2d`, `cube_textures` | `TextureId` (with a secondary `texture_2d_uploads` map from `(content_id, upload settings)` to `Weak<Texture2DUpload>` for sharing compatible 2D clones) | a `Weak` on the texture handle beside each entry; dead `Weak`s in `texture_2d_uploads` sweep when `textures_2d` drops an entry, and a shared GPU texture frees once the last live sibling drops (issues #158, #22) |
 | `node_builder_states` | `material.id` | unused for `CACHE_GRACE_FRAMES` (4) frames; see `docs/api.md` decision 13 |
 | `buffers` (`range()`) | `BufferId` | unused for `CACHE_GRACE_FRAMES` frames |
 | `attribute_buffers` (`instanceMatrix`, `instanceColor`) | attribute id + buffer usage; rewritten when the attribute's version moves | unused for `CACHE_GRACE_FRAMES` frames |

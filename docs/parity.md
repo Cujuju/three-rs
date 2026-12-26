@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 10 | 18 | 6 | 2 | 29% |
-| textures | 18 | 8 | 4 | 1 | 5 | 62% |
+| textures | 18 | 8 | 5 | 0 | 5 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
 | nodes | 141 | 102 | 27 | 7 | 5 | 75% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **855** | **140** | **201** | **123** | **71%** |
+| **total** | **1319** | **855** | **141** | **200** | **123** | **71%** |
 
 TSL by family:
 
@@ -400,7 +400,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:33) | webgpu_shadowmap_pointlight | internal point-shadow use |
 | `ExternalTexture` | Partial | Texture::external (src/textures/texture.rs:262) | tests/renderer_external_device.rs | constructor on Texture; no graded/oracle check |
 | `Texture` | Present | Texture (src/textures/texture.rs:151) | tests/renderer_textures.rs; webgpu_textures_2d, webgpu_materials_texture_manualmipmap | no QUnit port |
-| `TextureSource` | Absent | — | — | no shared source; clone_texture re-uploads; comment only: src/textures/texture.rs:466 (nodes::TextureSource is unrelated) |
+| `TextureSource` | Partial | crate-private `content_id` (src/textures/texture.rs) | tests/renderer_shared_texture.rs | `clone_texture` shares one GPU upload for compatible upload settings; no public `TextureSource` type and each clone keeps its own CPU image (nodes::TextureSource is unrelated) |
 | `Source` | N.A. | — | — | deprecated alias; no definition (raw error.rs `source` is unrelated) |
 
 ## loaders

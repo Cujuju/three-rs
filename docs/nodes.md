@@ -757,6 +757,13 @@ differences, each verified to be pixel-neutral.
   before comparing (`inline_screen_uv`). Issue #287 tracks making it
   non-cacheable, as three's is.
 
+### `Texture::clone_texture()` keeps its own CPU image
+
+Unlike three.js' shared `TextureSource`, replacing a clone's CPU image
+(`set_data`) does not alter its siblings; see
+[`Texture::clone_texture`](../src/textures/texture.rs) for the comparison
+against three.js `5f610f5` and the GPU upload-sharing rules.
+
 ### `LineBasicNodeMaterial` adds no divergence class
 
 Three's own `LineBasicNodeMaterial` program, dumped off
@@ -3131,8 +3138,9 @@ view. This is the whole of `webgpu_compute_texture`'s frame: the plane is
 minified, `LinearFilter` picks the nearest mip, and without the rebuild it
 reads a zero-filled level 1 (15876 of 100000 pixels, most of the plane black).
 
-A storage texture is created with `STORAGE_BINDING` added to its usages and is
-never uploaded, and it is checked against
+A storage texture is created with `STORAGE_BINDING` added to its usages. It
+starts empty, unless `Texture::set_data()` gave it bytes, which are uploaded
+like any other texture's (three.js ignores them). It is checked against
 `format.guaranteed_format_features( device.features() )` before it is created
 (`assert_storage_format`), with a panic that names the format. That is the
 wasm32 concern the issue raises: Vulkan adapters report storage support for
