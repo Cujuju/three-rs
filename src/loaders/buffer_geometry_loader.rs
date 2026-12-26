@@ -168,6 +168,7 @@ fn interleaved_buffer(
 fn array_kind(value: &serde_json::Value) -> Result<ArrayKind, Error> {
     Ok(match value.as_str() {
         Some("Float32Array") => ArrayKind::F32,
+        Some("Float16Array") => ArrayKind::F16,
         Some("Int8Array") => ArrayKind::I8,
         Some("Uint8Array") => ArrayKind::U8,
         Some("Uint8ClampedArray") => ArrayKind::U8Clamped,

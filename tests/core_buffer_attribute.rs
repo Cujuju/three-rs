@@ -8,7 +8,7 @@
 //! `toJSON`.
 
 use three_rs::core::{ArrayKind, BufferAttribute, TypedArray};
-use three_rs::extras::{from_half_float, to_half_float};
+use three_rs::extras::from_half_float;
 
 #[test]
 fn copy_at() {
@@ -236,7 +236,7 @@ fn typed_constructors() {
             ArrayKind::U32,
         ),
         (
-            BufferAttribute::float16(vec![to_half_float(1.0), to_half_float(2.0)], 1, false),
+            BufferAttribute::float16(vec![1.0, 2.0], 1, false),
             ArrayKind::F16,
         ),
         (BufferAttribute::new(vec![1.0, 2.0], 1), ArrayKind::F32),
@@ -264,17 +264,9 @@ fn from_half_float_array(attr: &BufferAttribute) -> Vec<f32> {
     }
 }
 
-fn to_half_float_array(values: &[f64]) -> Vec<u16> {
-    values.iter().map(|&v| to_half_float(v)).collect()
-}
-
 #[test]
 fn float16_set_get_xyzw() {
-    let mut a = BufferAttribute::float16(
-        to_half_float_array(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
-        4,
-        false,
-    );
+    let mut a = BufferAttribute::float16(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 4, false);
     let expected = [1.0, 2.0, -3.0, -4.0, -5.0, -6.0, 7.0, 8.0];
 
     let v = -a.get_x(1);
@@ -295,37 +287,86 @@ fn float16_set_get_xyzw() {
 
 #[test]
 fn float16_set_xy() {
-    let mut a = BufferAttribute::float16(to_half_float_array(&[1.0, 2.0, 3.0, 4.0]), 2, false);
+    let mut a = BufferAttribute::float16(vec![1.0, 2.0, 3.0, 4.0], 2, false);
     a.set_xy(0, -1.0, -2.0);
     assert_eq!(from_half_float_array(&a), [-1.0, -2.0, 3.0, 4.0]);
 }
 
 #[test]
 fn float16_set_xyz() {
-    let mut a = BufferAttribute::float16(
-        to_half_float_array(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
-        3,
-        false,
-    );
+    let mut a = BufferAttribute::float16(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3, false);
     a.set_xyz(1, -4.0, -5.0, -6.0);
     assert_eq!(from_half_float_array(&a), [1.0, 2.0, 3.0, -4.0, -5.0, -6.0]);
 }
 
 #[test]
 fn float16_set_xyzw() {
-    let mut a = BufferAttribute::float16(to_half_float_array(&[1.0, 2.0, 3.0, 4.0]), 4, false);
+    let mut a = BufferAttribute::float16(vec![1.0, 2.0, 3.0, 4.0], 4, false);
     a.set_xyzw(0, -1.0, -2.0, -3.0, -4.0);
     assert_eq!(from_half_float_array(&a), [-1.0, -2.0, -3.0, -4.0]);
 }
 
-/// `BufferAttribute.set()` on a `Float16BufferAttribute` writes raw bits, as
-/// three's `this.array.set( value, offset )` does.
+/// `BufferAttribute.set()` on a `Float16BufferAttribute` takes numbers, as
+/// three's `this.array.set( value, offset )` on a `Float16Array` does.
 #[test]
-fn float16_set_writes_bits() {
-    let mut a = BufferAttribute::float16(vec![0, 0], 1, false);
-    a.set(&[f32::from(to_half_float(0.5))], 1);
-    assert_eq!(*a.data(), TypedArray::F16(vec![0, to_half_float(0.5)]));
+fn float16_set_takes_numbers() {
+    let mut a = BufferAttribute::float16(vec![0.0, 0.0], 1, false);
+    a.set(&[0.5], 1);
+    assert_eq!(*a.data(), TypedArray::F16(vec![0, 0x3800]));
     assert_eq!(a.get_x(1), 0.5);
+}
+
+/// `MathUtils.normalize()` / `denormalize()` leave a `Float16Array`'s values
+/// alone, as they do a `Float32Array`'s.
+#[test]
+fn float16_normalized_is_unscaled() {
+    let mut a = BufferAttribute::float16(vec![0.5, -2.0], 1, true);
+    assert_eq!(a.get_x(1), -2.0);
+    a.set_x(0, 0.25);
+    assert_eq!(a.get_x(0), 0.25);
+}
+
+/// The ECMAScript number to binary16 conversion of a `Float16Array` store:
+/// nearest, ties to even, overflow to infinity.
+#[test]
+fn float16_store_rounds_to_nearest_even() {
+    let step = 2f64.powi(-10);
+    let tiny = 2f64.powi(-24);
+    let cases = [
+        (0.0, 0x0000),
+        (-0.0, 0x8000),
+        (1.0, 0x3c00),
+        (1.0 + step * 0.5, 0x3c00),
+        (1.0 + step * 0.75, 0x3c01),
+        (1.0 + step * 1.5, 0x3c02),
+        (2.0 - step * 0.5, 0x4000),
+        (0.1, 0x2e66),
+        (65504.0, 0x7bff),
+        (65519.99, 0x7bff),
+        (65520.0, 0x7c00),
+        (-1e9, 0xfc00),
+        (f64::INFINITY, 0x7c00),
+        (2f64.powi(-14), 0x0400),
+        (2f64.powi(-14) - tiny * 0.25, 0x0400),
+        (2f64.powi(-14) - tiny, 0x03ff),
+        (tiny, 0x0001),
+        (tiny * 0.5, 0x0000),
+        (tiny * 1.5, 0x0002),
+        (-tiny, 0x8001),
+    ];
+    let mut a = BufferAttribute::float16(vec![0.0], 1, false);
+    for (value, bits) in cases {
+        a.set_x(0, value);
+        assert_eq!(*a.data(), TypedArray::F16(vec![bits]), "{value}");
+    }
+    a.set_x(0, f64::NAN);
+    assert!(a.get_x(0).is_nan());
+
+    // every half but the NaNs survives a read and a store
+    for bits in (0..=u16::MAX).filter(|bits| bits & 0x7fff <= 0x7c00) {
+        a.set_x(0, f64::from(from_half_float(bits)));
+        assert_eq!(*a.data(), TypedArray::F16(vec![bits]));
+    }
 }
 
 /// `normalized` reads through `MathUtils.denormalize` and writes through

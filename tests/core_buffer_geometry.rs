@@ -2,8 +2,7 @@
 //!
 //! Skipped: `Extending`, `Instancing`, `type` and `isBufferGeometry` (no class
 //! hierarchy or `type` string), `toJSON`, `clone`, `copy`, `dispose` (no
-//! serialisation, and `Clone` is derived), and the Float16 variants of
-//! computeBounding{Box,Sphere} (the port stores f32 arrays only).
+//! serialisation, and `Clone` is derived).
 //!
 //! three.js has no test covering the morph-target branches of
 //! computeBounding{Box,Sphere}; the two below (`compute_bounding_box_morph` and
@@ -166,6 +165,30 @@ fn compute_bounding_sphere() {
         bs.center.x == 0.0 && bs.center.y == 0.0 && bs.center.z == 0.0,
         "bounding sphere is at ( 0, 0, 0 )"
     );
+}
+
+/// `computeBoundingBox - Float16`.
+#[test]
+fn compute_bounding_box_float16() {
+    let vertices = vec![
+        -1.0, -2.0, -3.0, 13.0, -2.0, -3.5, -1.0, -20.0, 0.0, -4.0, 5.0, 6.0,
+    ];
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute("position", BufferAttribute::float16(vertices, 3, false));
+    let bb = geometry.compute_bounding_box().unwrap();
+    assert_eq!(bb.min, Vector3::new(-4.0, -20.0, -3.5));
+    assert_eq!(bb.max, Vector3::new(13.0, 5.0, 6.0));
+}
+
+/// `computeBoundingSphere - Float16`.
+#[test]
+fn compute_bounding_sphere_float16() {
+    let vertices = vec![-10.0, 0.0, 0.0, 10.0, 0.0, 0.0];
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute("position", BufferAttribute::float16(vertices, 3, false));
+    let bs = geometry.compute_bounding_sphere().unwrap();
+    assert_eq!(bs.radius, 10.0);
+    assert_eq!(bs.center, Vector3::new(0.0, 0.0, 0.0));
 }
 
 #[test]

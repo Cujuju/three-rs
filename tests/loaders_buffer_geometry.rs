@@ -25,6 +25,7 @@ const FIXTURE: &str = r#"{
       "uv": { "isInterleavedBufferAttribute": true, "itemSize": 2, "data": "ib-float", "offset": 3, "normalized": false },
       "color": { "isInterleavedBufferAttribute": true, "itemSize": 4, "data": "ib-bytes", "offset": 0, "normalized": true },
       "skinIndex": { "itemSize": 4, "type": "Uint16Array", "array": [1, 2, 3, 70000, 0, 0, 0, 0], "normalized": false },
+      "half": { "itemSize": 1, "type": "Float16Array", "array": [0.5, -2, 65520], "normalized": false },
       "signed": { "itemSize": 1, "type": "Int8Array", "array": [-1, 127, 128], "normalized": true },
       "clamped": { "itemSize": 4, "type": "Uint8ClampedArray", "array": [300, -5, 1.5, 2.5], "normalized": true },
       "offset": { "itemSize": 3, "type": "Float32Array", "array": [1, 2, 3], "normalized": false, "isInstancedBufferAttribute": true, "meshPerAttribute": 1 }
@@ -108,6 +109,10 @@ fn typed_arrays_store_as_their_javascript_constructors_do() {
 
     let clamped = geometry.get_attribute("clamped").unwrap();
     assert_eq!(*clamped.data(), TypedArray::U8Clamped(vec![255, 0, 2, 2]));
+
+    let half = geometry.get_attribute("half").unwrap();
+    assert_eq!(*half.data(), TypedArray::F16(vec![0x3800, 0xc000, 0x7c00]));
+    assert_eq!(half.get_x(1), -2.0);
 
     let offset = geometry.get_attribute("offset").unwrap();
     assert!(offset.is_instanced());
