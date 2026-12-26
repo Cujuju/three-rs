@@ -2334,10 +2334,12 @@ impl NodeBuilder {
                 // indirect table: Three splits the `uvec4` and caches
                 // the scalar, so the swizzle rides along with the
                 // fetch rather than becoming a second property.
-                if node.ty().components() == 1 {
-                    format!("{snippet}.x")
-                } else {
-                    snippet
+                // An RG map's `vec2` takes `.xy` the same way:
+                // `TRAANode`'s read of an `RGFormat` velocity target.
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
                 }
             }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
@@ -4114,8 +4116,15 @@ impl NodeBuilder {
         // `NodeMaterial.setup()` registers the `Output` property *before* the
         // output node's own flow runs, so `Output` is declared above the temps
         // that flow needs — the order three's own dumps show.
+        // With MRT the target's format types the MRT's members, not this:
+        // the basic output goes to `Output`, a `vec4`, and no further.
+        let output_type = if flow.mrt.is_some() {
+            Type::Vec4
+        } else {
+            self.output_type
+        };
         // A red target's `Output` is the `f32` the program writes.
-        let output_prop_ty = match self.output_type {
+        let output_prop_ty = match output_type {
             Type::F32 => Type::F32,
             _ => Type::Vec4,
         };
@@ -4126,7 +4135,6 @@ impl NodeBuilder {
         // `vec4` as its output type, so a `fragmentNode` that returns a
         // `vec3` — `webgpu_tsl_interoperability`'s `crtFragment` — is widened
         // here rather than assigned as it is.
-        let output_type = self.output_type;
         let mut color = if struct_output {
             String::new()
         } else {
