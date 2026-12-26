@@ -2286,8 +2286,12 @@ the port reproduces all of it; the four pieces it needed are below.
 ### 24.1 `pass.getViewZNode()` — the depth attachment as a bound texture
 
 `PassNode.getViewZNode( name = 'depth' )` is
-`perspectiveDepthToViewZ( getTextureNode( name ), cameraNear, cameraFar )`, and
-with `reversedDepthBuffer` off that is
+`depthToViewZ( getTextureNode( name ), cameraNear, cameraFar, camera )`
+([`tsl::depth_to_view_z`]), which picks the conversion by the camera's kind: an
+orthographic pass goes through [`tsl::orthographic_depth_to_view_z`]. The port
+decides when the first material using the node is built, because `set_scene()`
+may come later than `view_z_node()`. For a perspective camera, with
+`reversedDepthBuffer` off, it is
 
 ```
 near * far / ( ( far - near ) * depth - far )

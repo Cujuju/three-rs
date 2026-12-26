@@ -1139,6 +1139,55 @@ fn depth_conversions_match() {
     );
 }
 
+/// `depthToViewZ( depth, near, far, camera )` takes the conversion of the
+/// camera it is given, and `linearDepth( value )` that of the camera the
+/// material is built for (`ViewportDepthNode.js`).
+#[test]
+fn depth_to_view_z_follows_the_camera() {
+    let perspective = three_rs::cameras::PerspectiveCamera::new(50.0, 1.0, 0.1, 10.0);
+    let orthographic = three_rs::cameras::OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    let shader = |node: NodeRef, orthographic: bool| {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.fragment_node = Some(vec4_join(vec![node, float(0.0), float(0.0), float(1.0)]));
+        let ctx = SetupContext {
+            orthographic,
+            ..SetupContext::default()
+        };
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        body(&program.fragment_wgsl)
+    };
+    let by_perspective = || perspective_depth_to_view_z(x(), camera_near(), camera_far());
+    let by_orthographic = || orthographic_depth_to_view_z(x(), camera_near(), camera_far());
+
+    assert_eq!(
+        shader(
+            depth_to_view_z(x(), camera_near(), camera_far(), &perspective),
+            false
+        ),
+        shader(by_perspective(), false)
+    );
+    assert_eq!(
+        shader(
+            depth_to_view_z(x(), camera_near(), camera_far(), &orthographic),
+            false
+        ),
+        shader(by_orthographic(), false)
+    );
+
+    let linear = |view_z| view_z_to_orthographic_depth(view_z, camera_near(), camera_far());
+    assert_eq!(
+        shader(linear_depth_of(x()), false),
+        shader(linear(by_perspective()), false)
+    );
+    assert_eq!(
+        shader(linear_depth_of(x()), true),
+        shader(linear(by_orthographic()), true)
+    );
+    // The same node serves both cameras.
+    let shared = linear_depth_of(x());
+    assert_ne!(shader(shared.clone(), false), shader(shared, true));
+}
+
 #[test]
 fn logarithmic_depth_matches() {
     assert_canonical(

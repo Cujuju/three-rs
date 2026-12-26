@@ -25,7 +25,7 @@ use crate::cameras::RenderCamera;
 use crate::core::{Layers, ObjectRef};
 use crate::nodes::node::SettableValue;
 use crate::nodes::tsl::{
-    pass_depth_texture, perspective_depth_to_view_z, texture_uv, to_var, uniform_settable, uv,
+    depth_to_view_z_deferred, pass_depth_texture, texture_uv, to_var, uniform_settable, uv,
     view_z_to_orthographic_depth,
 };
 use crate::nodes::{MrtNode, NodeRef, NodeUpdate, NodeUpdateType, Type};
@@ -448,10 +448,11 @@ impl PassNode {
     /// `passNode.getViewZNode( name )` — the depth attachment read back as a
     /// view-space z.
     ///
-    /// `perspectiveDepthToViewZ( getTextureNode( name ), cameraNear,
-    /// cameraFar )`. Only `'depth'` exists as a name here: a custom depth
-    /// output would be an extra colour attachment, which no ported page asks
-    /// for.
+    /// `depthToViewZ( getTextureNode( name ), cameraNear, cameraFar, camera )`,
+    /// by the kind of the pass's own camera, read when the first material that
+    /// uses the node is built: [`set_scene`](Self::set_scene) may come after
+    /// this. Only `'depth'` exists as a name here: a custom depth output would
+    /// be an extra colour attachment, which no ported page asks for.
     pub fn view_z_node(&self, name: &str) -> NodeRef {
         if let Some(node) = self.view_z_nodes.borrow().get(name) {
             return node.clone();
@@ -460,10 +461,19 @@ impl PassNode {
             name, DEPTH_ATTACHMENT,
             "three-rs: PassNode::view_z_node only knows the 'depth' output"
         );
-        let node = perspective_depth_to_view_z(
+        let pass = Rc::downgrade(&self.0);
+        let node = depth_to_view_z_deferred(
             pass_depth_texture(&self.depth_texture()),
             self.camera_near.0.clone(),
             self.camera_far.0.clone(),
+            move || {
+                pass.upgrade().is_some_and(|pass| {
+                    pass.scene
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|(_, camera)| camera.borrow().is_orthographic_camera())
+                })
+            },
         );
         self.view_z_nodes
             .borrow_mut()

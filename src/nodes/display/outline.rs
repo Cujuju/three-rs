@@ -62,10 +62,9 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::math::Color;
 use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
-    block, exp, float, int, length, loop_options, min_of, orthographic_depth_to_view_z,
-    pass_depth_texture_uv, perspective_depth_to_view_z, position_view, screen_uv, texture,
-    texture_size, texture_uv, to_var, uniform_settable, uniform_value, uv, vec2, vec2_join, vec3,
-    vec3_join, vec4, vec4_join,
+    block, depth_to_view_z, exp, float, int, length, loop_options, min_of, pass_depth_texture_uv,
+    position_view, screen_uv, texture, texture_size, texture_uv, to_var, uniform_settable,
+    uniform_value, uv, vec2, vec2_join, vec3, vec3_join, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -314,9 +313,9 @@ impl OutlineNode {
         let composite_buffer = colour_target(false);
 
         // uniforms
-        let (is_perspective, near, far) = {
+        let (near, far) = {
             let camera = camera.borrow();
-            (camera.is_perspective_camera(), camera.near(), camera.far())
+            (camera.near(), camera.far())
         };
         let (camera_near_node, camera_near) = uniform_settable(Type::F32, vec![near]);
         let (camera_far_node, camera_far) = uniform_settable(Type::F32, vec![far]);
@@ -335,21 +334,12 @@ impl OutlineNode {
         // prepare mask material
         let prepare_mask = || {
             let depth = pass_depth_texture_uv(&depth_texture, screen_uv());
-            // `depthToViewZ( depth, near, far, camera )`, whose third arm,
-            // `renderer.logarithmicDepthBuffer`, the port's renderer lacks.
-            let view_z = if is_perspective {
-                perspective_depth_to_view_z(
-                    depth,
-                    camera_near_node.clone(),
-                    camera_far_node.clone(),
-                )
-            } else {
-                orthographic_depth_to_view_z(
-                    depth,
-                    camera_near_node.clone(),
-                    camera_far_node.clone(),
-                )
-            };
+            let view_z = depth_to_view_z(
+                depth,
+                camera_near_node.clone(),
+                camera_far_node.clone(),
+                &*camera.borrow(),
+            );
             let depth_test = position_view()
                 .z()
                 .less_than_equal(view_z)
