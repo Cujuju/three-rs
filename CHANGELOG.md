@@ -8,6 +8,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **`OrbitControls` orthographic cameras** (#7): sealed `OrbitCamera` and
+  `OrbitCameraRef` traits implemented for `PerspectiveCamera`,
+  `OrthographicCamera`, `ArrayCamera`, `&`, `&mut`, `Ref`, `RefMut`, `Box` and
+  `CameraMut`. (Breaking for a camera held behind any other smart pointer, such
+  as a `MutexGuard` or `Rc`: pass `&mut *guard` or `&*rc`.) Ports three.js'
+  `isOrthographicCamera` branches in `update()`, `_pan()`,
+  `min_zoom`/`max_zoom` clamping, `zoom_to_cursor`, and
+  `save_state()`/`reset()` zoom restoration, verified against three.js for
+  pose, zoom and `Start`/`Change`/`End` event order.
 - **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
   (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,
   `None`), `PointerEvent::pointer_type` (`PointerType`, defaulting to `Mouse`),

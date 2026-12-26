@@ -95,6 +95,15 @@ function camera() {
 
 }
 
+function orthoCamera( left = - 8, right = 8, top = 5, bottom = - 5 ) {
+
+	const camera = new THREE.OrthographicCamera( left, right, top, bottom, 0.1, 200 );
+	camera.position.set( 3, 4, 5 );
+	camera.updateMatrixWorld();
+	return camera;
+
+}
+
 function controlsOn( camera ) {
 
 	const controls = new OrbitControls( camera, null );
@@ -116,6 +125,7 @@ function record( controls, camera, changed ) {
 		position: camera.position.toArray(),
 		quaternion: camera.quaternion.toArray(),
 		target: controls.target.toArray(),
+		zoom: camera.zoom,
 		distance: controls.getDistance(),
 		polar: controls.getPolarAngle(),
 		azimuth: controls.getAzimuthalAngle(),
@@ -884,6 +894,445 @@ const scenarios = {};
 	}
 
 	scenarios.touch_edge_cases = steps;
+
+}
+
+// 19. Orthographic rotate: plain left drag, polar and azimuth clamps.
+{
+
+	const c = orthoCamera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 460, 220 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	controls._onPointerMove( pointer( 0, 500, 300 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	controls._onPointerUp( pointer( 0, 500, 300 ) );
+	steps.push( record( controls, c, controls.update() ) );
+
+	controls.minPolarAngle = Math.PI / 4;
+	controls.maxPolarAngle = Math.PI / 1.5;
+	controls.minAzimuthAngle = - 0.3;
+	controls.maxAzimuthAngle = 0.9;
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 750, 20 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 0, 50, 490 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 50, 490 ) );
+	steps.push( record( controls, c ) );
+
+	scenarios.ortho_rotate = steps;
+
+}
+
+// 20. Orthographic damping and auto-rotate: damped rotate, damped pan, and coasting.
+{
+
+	const c = orthoCamera();
+	const controls = controlsOn( c );
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.1;
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 470, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 470, 210 ) );
+	steps.push( record( controls, c ) );
+
+	for ( let i = 0; i < 4; i ++ ) {
+
+		const changed = controls.update();
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 480, 190 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 2, 480, 190 ) );
+	steps.push( record( controls, c ) );
+
+	for ( let i = 0; i < 4; i ++ ) {
+
+		const changed = controls.update();
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	controls.autoRotate = true;
+	controls.autoRotateSpeed = 1.5;
+	for ( let i = 0; i < 3; i ++ ) {
+
+		const changed = controls.update( 1 / 60 );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	scenarios.ortho_damped = steps;
+
+}
+
+// 21. Orthographic pan (screen-space, world-space, zoomed) and arrow keys.
+{
+
+	const c = orthoCamera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	// Screen-space right drag.
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 480, 190 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 2, 420, 300 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 2, 420, 300 ) );
+	steps.push( record( controls, c ) );
+
+	// World-space right drag.
+	controls.screenSpacePanning = false;
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 470, 200 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 2, 470, 200 ) );
+	steps.push( record( controls, c ) );
+	controls.screenSpacePanning = true;
+
+	// Pan at zoom != 1 scales inversely with camera.zoom.
+	c.zoom = 2.5;
+	c.updateProjectionMatrix();
+	controls._onPointerDown( pointer( 0, 400, 250, { shiftKey: true } ) );
+	controls._onPointerMove( pointer( 0, 500, 180, { shiftKey: true } ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 500, 180, { shiftKey: true } ) );
+	steps.push( record( controls, c ) );
+
+	// Arrow keys: pan and shifted rotate.
+	for ( const shiftKey of [ false, true ] ) {
+
+		for ( const code of [ 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown' ] ) {
+
+			controls._onKeyDown( { code, ctrlKey: false, metaKey: false, shiftKey, preventDefault: () => {} } );
+			c.updateMatrixWorld();
+			steps.push( record( controls, c ) );
+
+		}
+
+	}
+
+	scenarios.ortho_pan_and_keys = steps;
+
+}
+
+// 22. Orthographic wheel zoom, middle-drag dolly, zoom limits and distance clamp.
+{
+
+	const c = orthoCamera();
+	const controls = controlsOn( c );
+	controls.minZoom = 0.5;
+	controls.maxZoom = 2.0;
+	const steps = [ record( controls, c ) ];
+
+	// Zoom in past maxZoom.
+	for ( let i = 0; i < 16; i ++ ) {
+
+		controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	// Zoom out past minZoom.
+	for ( let i = 0; i < 30; i ++ ) {
+
+		controls._onMouseWheel( wheel( 400, 250, 120 ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	// Line, Page deltaModes and ctrlKey pinch.
+	controls._onMouseWheel( wheel( 400, 250, - 3, 1 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onMouseWheel( wheel( 400, 250, - 1, 2 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onMouseWheel( wheel( 400, 250, - 10, 0, true ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Middle-button drag dolly (down zooms out, up zooms in).
+	controls._onPointerDown( pointer( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 1, 400, 340 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 1, 400, 180 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 1, 400, 180 ) );
+	steps.push( record( controls, c ) );
+
+	// Distance limits still clamp spherical.radius on orthographic update().
+	controls.minDistance = 8;
+	controls.maxDistance = 12;
+	steps.push( record( controls, c, controls.update() ) );
+	controls.minDistance = 1;
+	controls.maxDistance = 4;
+	steps.push( record( controls, c, controls.update() ) );
+
+	scenarios.ortho_zoom_and_limits = steps;
+
+}
+
+// 23. Orthographic zoomToCursor: asymmetric frustum, screen-space, world-space
+// (above and below tilt limit), and clamped at maxZoom.
+{
+
+	const c = orthoCamera( - 6, 10, 6, - 4 );
+	const controls = controlsOn( c );
+	controls.zoomToCursor = true;
+	controls.maxZoom = 2.0;
+	const steps = [ record( controls, c ) ];
+
+	// Immediately after construction (no intervening updateMatrixWorld).
+	for ( const [ x, y, dy ] of [
+		[ 200, 120, - 120 ],
+		[ 650, 400, - 120 ],
+		[ 150, 350, 120 ],
+		[ 600, 100, - 600 ],
+		[ 600, 100, - 600 ]
+	] ) {
+
+		controls._onMouseWheel( wheel( x, y, dy ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	// World-space panning above tilt limit (ray intersects ground plane).
+	controls.screenSpacePanning = false;
+	controls.maxZoom = Infinity;
+	controls._onMouseWheel( wheel( 240, 160, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onMouseWheel( wheel( 560, 320, 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Below tilt limit (near horizon): target is left in place and camera looks at it.
+	c.position.set( 3, 0.2, 5 );
+	controls.target.set( 0, 0, 0 );
+	controls.update();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onMouseWheel( wheel( 240, 160, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	scenarios.ortho_zoom_to_cursor = steps;
+
+}
+
+// 24. Orthographic touch: one-finger rotate/pan, two-finger dolly-pan/dolly-rotate,
+// finger lift, zoomToCursor midpoint, and damped coasting.
+{
+
+	const c = orthoCamera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	// One-finger rotate.
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 460, 220 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 460, 220 ) );
+	steps.push( record( controls, c ) );
+
+	// One-finger pan (screen-space then world-space).
+	controls.touches.ONE = THREE.TOUCH.PAN;
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 480, 190 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 480, 190 ) );
+	steps.push( record( controls, c ) );
+	controls.screenSpacePanning = false;
+	controls._onPointerDown( touch( 1, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 450, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 450, 210 ) );
+	steps.push( record( controls, c ) );
+	controls.screenSpacePanning = true;
+	controls.touches.ONE = THREE.TOUCH.ROTATE;
+
+	// Two-finger dolly-pan, finger lift back to one-finger rotate.
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 310, 230 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 510, 230 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 510, 230 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 360, 200 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 360, 200 ) );
+	steps.push( record( controls, c ) );
+
+	// Two-finger dolly-rotate.
+	controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+	controls._onPointerDown( touch( 1, 350, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 450, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 1, 330, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 510, 240 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 330, 210 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 510, 240 ) );
+	steps.push( record( controls, c ) );
+
+	// Two-finger dolly-pan with zoomToCursor and damping.
+	controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+	controls.zoomToCursor = true;
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.2;
+	controls._onPointerDown( touch( 1, 200, 140 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerDown( touch( 2, 320, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( touch( 2, 380, 260 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 1, 200, 140 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( touch( 2, 380, 260 ) );
+	steps.push( record( controls, c ) );
+	for ( let i = 0; i < 3; i ++ ) {
+
+		const changed = controls.update();
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	scenarios.ortho_touch = steps;
+
+}
+
+// 25. Orthographic saveState / reset with zoom, and event order.
+{
+
+	const c = orthoCamera();
+	c.zoom = 1.5;
+	c.updateProjectionMatrix();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	// Zoom-only wheel change, then reset (single change event).
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Move + zoom, saveState, move + zoom again, then reset to saved state.
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 480, 210 ) );
+	controls._onPointerUp( pointer( 0, 480, 210 ) );
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	c.updateMatrixWorld();
+	controls.saveState();
+	steps.push( record( controls, c ) );
+
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 470, 300 ) );
+	controls._onPointerUp( pointer( 2, 470, 300 ) );
+	controls._onMouseWheel( wheel( 400, 250, 240 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Reset after movement + zoom dispatches two change events; second reset dispatches one.
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Clamped zoom wheel emits start and end without change.
+	controls.maxZoom = c.zoom;
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Clamping zoom via minZoom on plain update() returns true and emits change.
+	controls.minZoom = c.zoom + 0.5;
+	controls.maxZoom = Infinity;
+	steps.push( record( controls, c, controls.update() ) );
+
+	scenarios.ortho_save_reset_and_events = steps;
+
+}
+
+// 26. Perspective rotate followed by pan with no updateMatrixWorld() in between:
+// verifies update() refreshes matrixWorld before lookAt() as three.js does.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 520, 190 ) );
+	controls._onPointerMove( pointer( 0, 600, 260 ) );
+	controls._onPointerUp( pointer( 0, 600, 260 ) );
+	// Intentionally skip c.updateMatrixWorld() before panning.
+	steps.push( record( controls, c ) );
+
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 490, 180 ) );
+	controls._onPointerMove( pointer( 2, 430, 290 ) );
+	controls._onPointerUp( pointer( 2, 430, 290 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	scenarios.rotate_then_pan_without_matrix_update = steps;
 
 }
 

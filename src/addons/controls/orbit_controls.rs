@@ -1,10 +1,255 @@
 //! Port of `three.js/examples/jsm/controls/OrbitControls.js`.
 
+use std::cell::{Ref, RefMut};
 use std::collections::HashMap;
 
 use super::PointerType;
-use crate::cameras::PerspectiveCamera;
+use crate::cameras::{ArrayCamera, CameraMut, OrthographicCamera, PerspectiveCamera};
 use crate::math::{Quaternion, Spherical, Vector2, Vector3};
+
+mod sealed {
+    use crate::cameras::{OrthographicCamera, PerspectiveCamera};
+    use crate::math::{Matrix4, Quaternion, Vector3};
+
+    #[derive(Clone, Copy)]
+    pub enum View<'a> {
+        Perspective(&'a PerspectiveCamera),
+        Orthographic(&'a OrthographicCamera),
+    }
+
+    pub enum ViewMut<'a> {
+        Perspective(&'a mut PerspectiveCamera),
+        Orthographic(&'a mut OrthographicCamera),
+    }
+
+    impl View<'_> {
+        pub fn position(self) -> Vector3 {
+            match self {
+                Self::Perspective(c) => c.node.borrow().position,
+                Self::Orthographic(c) => c.object.position,
+            }
+        }
+
+        pub fn up(self) -> Vector3 {
+            match self {
+                Self::Perspective(c) => c.node.borrow().up,
+                Self::Orthographic(c) => c.object.up,
+            }
+        }
+
+        pub fn quaternion(self) -> Quaternion {
+            match self {
+                Self::Perspective(c) => c.node.borrow().quaternion,
+                Self::Orthographic(c) => c.object.quaternion,
+            }
+        }
+
+        pub fn local_matrix(self) -> Matrix4 {
+            match self {
+                Self::Perspective(c) => c.node.borrow().matrix,
+                Self::Orthographic(c) => c.object.matrix,
+            }
+        }
+
+        pub fn zoom(self) -> f64 {
+            match self {
+                Self::Perspective(c) => c.zoom,
+                Self::Orthographic(c) => c.zoom,
+            }
+        }
+
+        pub fn unproject(self, v: &mut Vector3) {
+            match self {
+                Self::Perspective(c) => {
+                    v.unproject(c);
+                }
+                Self::Orthographic(c) => {
+                    v.unproject(c);
+                }
+            }
+        }
+
+        pub fn is_orthographic(self) -> bool {
+            matches!(self, Self::Orthographic(_))
+        }
+    }
+
+    impl ViewMut<'_> {
+        pub fn as_view(&self) -> View<'_> {
+            match self {
+                Self::Perspective(c) => View::Perspective(c),
+                Self::Orthographic(c) => View::Orthographic(c),
+            }
+        }
+
+        pub fn set_position(&mut self, position: Vector3) {
+            match self {
+                Self::Perspective(c) => c.node.borrow_mut().position = position,
+                Self::Orthographic(c) => c.object.position = position,
+            }
+        }
+
+        pub fn set_zoom(&mut self, zoom: f64) {
+            match self {
+                Self::Perspective(c) => c.zoom = zoom,
+                Self::Orthographic(c) => c.zoom = zoom,
+            }
+        }
+
+        pub fn look_at(&mut self, target: &Vector3) {
+            match self {
+                Self::Perspective(c) => c.look_at(target),
+                Self::Orthographic(c) => c.look_at(target),
+            }
+        }
+
+        pub fn update_matrix_world(&mut self) {
+            match self {
+                Self::Perspective(c) => c.update_matrix_world(),
+                Self::Orthographic(c) => c.update_matrix_world(),
+            }
+        }
+
+        pub fn update_projection_matrix(&mut self) {
+            match self {
+                Self::Perspective(c) => c.update_projection_matrix(),
+                Self::Orthographic(c) => c.update_projection_matrix(),
+            }
+        }
+    }
+
+    pub trait ReadSealed {
+        fn view(&self) -> View<'_>;
+    }
+
+    pub trait WriteSealed: ReadSealed {
+        fn view_mut(&mut self) -> ViewMut<'_>;
+    }
+}
+
+use sealed::{View, ViewMut};
+
+/// A camera [`OrbitControls`] can read from ([`OrbitControls::get_distance`],
+/// [`OrbitControls::save_state`]): [`PerspectiveCamera`],
+/// [`OrthographicCamera`] or [`ArrayCamera`], plus `&`, `&mut`, `Ref`,
+/// `RefMut`, `Box` and `CameraMut` wrappers.
+///
+/// Sealed so the camera hooks `OrbitControls` calls can evolve without a
+/// breaking change (`docs/api.md` decision 11).
+pub trait OrbitCameraRef: sealed::ReadSealed {}
+
+/// A camera [`OrbitControls`] can drive: [`PerspectiveCamera`],
+/// [`OrthographicCamera`] or [`ArrayCamera`], plus `&mut`, `RefMut`, `Box` and
+/// `CameraMut` wrappers. For any other smart pointer, reborrow: `&mut *guard`.
+///
+/// Sealed so the camera hooks `OrbitControls` calls can evolve without a
+/// breaking change (`docs/api.md` decision 11).
+pub trait OrbitCamera: OrbitCameraRef + sealed::WriteSealed {}
+
+impl sealed::ReadSealed for PerspectiveCamera {
+    fn view(&self) -> View<'_> {
+        View::Perspective(self)
+    }
+}
+impl sealed::WriteSealed for PerspectiveCamera {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        ViewMut::Perspective(self)
+    }
+}
+impl OrbitCameraRef for PerspectiveCamera {}
+impl OrbitCamera for PerspectiveCamera {}
+
+impl sealed::ReadSealed for OrthographicCamera {
+    fn view(&self) -> View<'_> {
+        View::Orthographic(self)
+    }
+}
+impl sealed::WriteSealed for OrthographicCamera {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        ViewMut::Orthographic(self)
+    }
+}
+impl OrbitCameraRef for OrthographicCamera {}
+impl OrbitCamera for OrthographicCamera {}
+
+impl sealed::ReadSealed for ArrayCamera {
+    fn view(&self) -> View<'_> {
+        View::Perspective(&self.camera)
+    }
+}
+impl sealed::WriteSealed for ArrayCamera {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        ViewMut::Perspective(&mut self.camera)
+    }
+}
+impl OrbitCameraRef for ArrayCamera {}
+impl OrbitCamera for ArrayCamera {}
+
+impl sealed::ReadSealed for CameraMut<'_> {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl sealed::WriteSealed for CameraMut<'_> {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        (**self).view_mut()
+    }
+}
+impl OrbitCameraRef for CameraMut<'_> {}
+impl OrbitCamera for CameraMut<'_> {}
+
+impl<C: OrbitCameraRef + ?Sized> sealed::ReadSealed for &C {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl<C: OrbitCameraRef + ?Sized> OrbitCameraRef for &C {}
+
+impl<C: OrbitCameraRef + ?Sized> sealed::ReadSealed for &mut C {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl<C: OrbitCamera + ?Sized> sealed::WriteSealed for &mut C {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        (**self).view_mut()
+    }
+}
+impl<C: OrbitCameraRef + ?Sized> OrbitCameraRef for &mut C {}
+impl<C: OrbitCamera + ?Sized> OrbitCamera for &mut C {}
+
+impl<C: OrbitCameraRef + ?Sized> sealed::ReadSealed for Ref<'_, C> {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl<C: OrbitCameraRef + ?Sized> OrbitCameraRef for Ref<'_, C> {}
+
+impl<C: OrbitCameraRef + ?Sized> sealed::ReadSealed for RefMut<'_, C> {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl<C: OrbitCamera + ?Sized> sealed::WriteSealed for RefMut<'_, C> {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        (**self).view_mut()
+    }
+}
+impl<C: OrbitCameraRef + ?Sized> OrbitCameraRef for RefMut<'_, C> {}
+impl<C: OrbitCamera + ?Sized> OrbitCamera for RefMut<'_, C> {}
+
+impl<C: OrbitCameraRef + ?Sized> sealed::ReadSealed for Box<C> {
+    fn view(&self) -> View<'_> {
+        (**self).view()
+    }
+}
+impl<C: OrbitCamera + ?Sized> sealed::WriteSealed for Box<C> {
+    fn view_mut(&mut self) -> ViewMut<'_> {
+        (**self).view_mut()
+    }
+}
+impl<C: OrbitCameraRef + ?Sized> OrbitCameraRef for Box<C> {}
+impl<C: OrbitCamera + ?Sized> OrbitCamera for Box<C> {}
 
 /// `_EPS` — the squared displacement below which `update()` reports "nothing
 /// moved" and skips the `change` event.
@@ -253,11 +498,14 @@ impl OrbitControlsEvent {
 /// # The camera is an argument
 ///
 /// The JS holds `this.object`. Rust cannot: the camera belongs to the example
-/// and the controls are a field beside it. So every method that reads or
-/// writes the camera takes it. That includes the pointer handlers, not only
-/// `update()` — `_pan()` reads the camera's `fov`, its `matrix` and its
-/// distance to the target, and `_handleMouseMove*` end by calling
-/// `this.update()`, so the JS's handlers touch `this.object` too.
+/// and the controls are a field beside it. So every method that mutates the
+/// camera takes any [`OrbitCamera`] (and read-only methods
+/// [`get_distance`](Self::get_distance) / [`save_state`](Self::save_state) take
+/// [`OrbitCameraRef`]): [`PerspectiveCamera`], [`OrthographicCamera`] or
+/// [`ArrayCamera`], plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/`CameraMut` wrappers.
+/// That includes the pointer handlers, not only `update()` — `_pan()` reads the camera's projection (`fov` or frustum bounds and `zoom`),
+/// its `matrix` and its distance to the target, and `_handleMouseMove*` end by
+/// calling `this.update()`, so the JS's handlers touch `this.object` too.
 ///
 /// # Events
 ///
@@ -272,14 +520,6 @@ impl OrbitControlsEvent {
 ///
 /// # What is left out
 ///
-/// - **Orthographic cameras.** `update()`'s `isOrthographicCamera` branches
-///   (`zoom` in place of `radius`, `minZoom`/`maxZoom`, the ortho `_pan`).
-///   None of the 39 graded pages puts `OrbitControls` on an
-///   `OrthographicCamera` — the two that use one, `webgpu_compute_points` and
-///   `webgpu_tsl_interoperability`, have no controls at all — so there is no
-///   ported example to grade such a branch against. [`min_zoom`](Self::min_zoom)
-///   and [`max_zoom`](Self::max_zoom) are kept as fields so that adding the
-///   branch later is not an API change.
 /// - `cursorStyle`, which is a CSS property of an element this crate does not
 ///   have.
 pub struct OrbitControls {
@@ -295,9 +535,9 @@ pub struct OrbitControls {
     pub min_distance: f64,
     /// How far you can dolly out. Default infinity.
     pub max_distance: f64,
-    /// Orthographic only; see the struct docs. Default 0.
+    /// How far you can zoom in (orthographic camera only). Default 0.
     pub min_zoom: f64,
-    /// Orthographic only; see the struct docs. Default infinity.
+    /// How far you can zoom out (orthographic camera only). Default infinity.
     pub max_zoom: f64,
 
     /// How close the target may come to [`cursor`](Self::cursor). Default 0.
@@ -425,11 +665,10 @@ impl OrbitControls {
     /// that never calls [`set_element_size`](Self::set_element_size) gets the
     /// 800x500 the grader uses. Rotation and panning scale by it, so it only
     /// affects how far a drag goes, never where the camera starts.
-    pub fn new(camera: &mut PerspectiveCamera) -> Self {
-        let (position, up, zoom) = {
-            let object = camera.node.borrow();
-            (object.position, object.up, camera.zoom)
-        };
+    pub fn new(camera: &mut (impl OrbitCamera + ?Sized)) -> Self {
+        let mut camera = camera.view_mut();
+        let view = camera.as_view();
+        let (position, up, zoom) = (view.position(), view.up(), view.zoom());
 
         // `_quat = new Quaternion().setFromUnitVectors( object.up, ( 0, 1, 0 ) )`.
         let mut quat = Quaternion::default();
@@ -521,7 +760,7 @@ impl OrbitControls {
             element_height: 500.0,
         };
 
-        controls.update_inner(camera, None);
+        controls.update_inner(&mut camera, None);
         // Constructor's initial `update()` runs before any listener can attach in JS.
         controls.events.clear();
         controls
@@ -549,7 +788,8 @@ impl OrbitControls {
     ///
     /// Rotation and perspective panning divide by the **height** only ("yes,
     /// height" in the JS), so the aspect ratio does not distort the speed; the
-    /// width is used by zoom-to-cursor's normalised-device coordinates.
+    /// width is used by orthographic horizontal panning and by zoom-to-cursor's
+    /// normalised-device coordinates.
     pub fn set_element_size(&mut self, width: f64, height: f64) {
         self.element_width = width.max(1.0);
         self.element_height = height.max(1.0);
@@ -566,27 +806,29 @@ impl OrbitControls {
     }
 
     /// `getDistance()`.
-    pub fn get_distance(&self, camera: &PerspectiveCamera) -> f64 {
-        camera.node.borrow().position.distance_to(&self.target)
+    pub fn get_distance(&self, camera: &(impl OrbitCameraRef + ?Sized)) -> f64 {
+        camera.view().position().distance_to(&self.target)
     }
 
     /// `saveState()`.
-    pub fn save_state(&mut self, camera: &PerspectiveCamera) {
+    pub fn save_state(&mut self, camera: &(impl OrbitCameraRef + ?Sized)) {
+        let view = camera.view();
         self.target0 = self.target;
-        self.position0 = camera.node.borrow().position;
-        self.zoom0 = camera.zoom;
+        self.position0 = view.position();
+        self.zoom0 = view.zoom();
     }
 
     /// `reset()` — back to the last [`save_state`](Self::save_state), or to
     /// the state the controls were constructed in.
-    pub fn reset(&mut self, camera: &mut PerspectiveCamera) {
+    pub fn reset(&mut self, camera: &mut (impl OrbitCamera + ?Sized)) {
+        let mut camera = camera.view_mut();
         self.target = self.target0;
-        camera.node.borrow_mut().position = self.position0;
-        camera.zoom = self.zoom0;
+        camera.set_position(self.position0);
+        camera.set_zoom(self.zoom0);
         camera.update_projection_matrix();
         self.events.push(OrbitControlsEvent::Change);
 
-        self.update_inner(camera, None);
+        self.update_inner(&mut camera, None);
 
         self.state = State::None;
     }
@@ -601,19 +843,21 @@ impl OrbitControls {
     /// [`OrbitControlsEvent::Change`] when it did. On entry, discards any
     /// events that were already queued when the previous public `update()`
     /// returned and still went undrained (see [`take_events`](Self::take_events)).
-    pub fn update(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
+    pub fn update(&mut self, camera: &mut (impl OrbitCamera + ?Sized), delta: Option<f64>) -> bool {
         if self.stale_events > 0 {
             self.events.drain(..self.stale_events);
         }
-        let changed = self.update_inner(camera, delta);
+        let changed = self.update_inner(&mut camera.view_mut(), delta);
         self.stale_events = self.events.len();
         changed
     }
 
-    fn update_inner(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
+    fn update_inner(&mut self, camera: &mut ViewMut<'_>, delta: Option<f64>) -> bool {
+        let is_orthographic = camera.as_view().is_orthographic();
+
         // `this.object.up` is not const across a program's life, and the two
         // quaternions are derived from it.
-        let up = camera.node.borrow().up;
+        let up = camera.as_view().up();
         if up != self.up {
             self.up = up;
             self.quat
@@ -622,7 +866,7 @@ impl OrbitControls {
             self.quat_inverse.invert();
         }
 
-        let mut v = camera.node.borrow().position;
+        let mut v = camera.as_view().position();
         v.sub(&self.target);
 
         // rotate offset to "y-axis-is-up" space
@@ -689,9 +933,10 @@ impl OrbitControls {
         self.target.add(&self.cursor);
 
         // Adjust the camera position from the zoom only when we are not
-        // zooming to the cursor; in that case the zoom is applied below.
+        // zooming to the cursor and not on an orthographic camera; zoom is
+        // applied below in those cases.
         let mut zoom_changed = false;
-        if self.zoom_to_cursor && self.perform_cursor_zoom {
+        if (self.zoom_to_cursor && self.perform_cursor_zoom) || is_orthographic {
             self.spherical.radius = self.clamp_distance(self.spherical.radius);
         } else {
             let previous_radius = self.spherical.radius;
@@ -708,12 +953,14 @@ impl OrbitControls {
         // rotate offset back to "camera-up-vector-is-up" space
         v.apply_quaternion(&self.quat_inverse);
 
-        {
-            let mut position = self.target;
-            position.add(&v);
-            camera.node.borrow_mut().position = position;
-        }
+        let mut position = self.target;
+        position.add(&v);
+        camera.set_position(position);
 
+        // Three's `Object3D.lookAt()` refreshes `matrixWorld` before updating
+        // `quaternion`; match that here so orthographic `zoom_to_cursor`
+        // unprojects with the same matrix as three.js.
+        camera.update_matrix_world();
         camera.look_at(&self.target);
 
         if self.enable_damping {
@@ -727,37 +974,58 @@ impl OrbitControls {
 
         // adjust camera position
         if self.zoom_to_cursor && self.perform_cursor_zoom {
-            // Move the camera down the pointer ray; this avoids the floating
-            // point error of recomputing the radius from the new position.
-            let previous_radius = v.length();
-            let new_radius = self.clamp_distance(previous_radius * self.scale);
-            let radius_delta = previous_radius - new_radius;
+            let new_radius = if is_orthographic {
+                // Adjust the ortho camera position based on zoom changes.
+                let mut mouse_before = Vector3::new(self.mouse.x, self.mouse.y, 0.0);
+                camera.as_view().unproject(&mut mouse_before);
 
-            {
-                let dolly_direction = self.dolly_direction;
-                camera
-                    .node
-                    .borrow_mut()
-                    .position
-                    .add_scaled_vector(&dolly_direction, radius_delta);
-            }
-            camera.update_matrix_world();
+                let previous_zoom = camera.as_view().zoom();
+                let new_zoom = self
+                    .min_zoom
+                    .max(self.max_zoom.min(previous_zoom / self.scale));
+                camera.set_zoom(new_zoom);
+                camera.update_projection_matrix();
 
-            zoom_changed = radius_delta != 0.0;
+                zoom_changed = previous_zoom != new_zoom;
+
+                let mut mouse_after = Vector3::new(self.mouse.x, self.mouse.y, 0.0);
+                camera.as_view().unproject(&mut mouse_after);
+
+                let mut pos = camera.as_view().position();
+                pos.sub(&mouse_after).add(&mouse_before);
+                camera.set_position(pos);
+                camera.update_matrix_world();
+
+                v.length()
+            } else {
+                // Move the camera down the pointer ray; this avoids the floating
+                // point error of recomputing the radius from the new position.
+                let previous_radius = v.length();
+                let new_radius = self.clamp_distance(previous_radius * self.scale);
+                let radius_delta = previous_radius - new_radius;
+
+                let mut pos = camera.as_view().position();
+                pos.add_scaled_vector(&self.dolly_direction, radius_delta);
+                camera.set_position(pos);
+                camera.update_matrix_world();
+
+                zoom_changed = radius_delta != 0.0;
+
+                new_radius
+            };
 
             if self.screen_space_panning {
                 // Put the orbit target in front of the new camera position.
-                let matrix = camera.node.borrow().matrix;
+                let view = camera.as_view();
+                let matrix = view.local_matrix();
                 let mut target = Vector3::new(0.0, 0.0, -1.0);
                 target.transform_direction(&matrix);
                 target.multiply_scalar(new_radius);
-                target.add(&camera.node.borrow().position);
+                target.add(&view.position());
                 self.target = target;
             } else {
-                let (origin, matrix, up) = {
-                    let object = camera.node.borrow();
-                    (object.position, object.matrix, object.up)
-                };
+                let view = camera.as_view();
+                let (origin, matrix, up) = (view.position(), view.local_matrix(), view.up());
                 let mut direction = Vector3::new(0.0, 0.0, -1.0);
                 direction.transform_direction(&matrix);
 
@@ -774,6 +1042,17 @@ impl OrbitControls {
                     }
                 }
             }
+        } else if is_orthographic {
+            let previous_zoom = camera.as_view().zoom();
+            let new_zoom = self
+                .min_zoom
+                .max(self.max_zoom.min(previous_zoom / self.scale));
+            camera.set_zoom(new_zoom);
+
+            if previous_zoom != new_zoom {
+                camera.update_projection_matrix();
+                zoom_changed = true;
+            }
         }
 
         self.scale = 1.0;
@@ -782,10 +1061,8 @@ impl OrbitControls {
         // update condition is:
         // min(camera displacement, camera rotation in radians)^2 > EPS
         // using small-angle approximation cos(x/2) = 1 - x^2 / 8
-        let (position, quaternion) = {
-            let object = camera.node.borrow();
-            (object.position, object.quaternion)
-        };
+        let view = camera.as_view();
+        let (position, quaternion) = (view.position(), view.quaternion());
 
         if zoom_changed
             || self.last_position.distance_to_squared(&position) > EPS
@@ -851,23 +1128,35 @@ impl OrbitControls {
     }
 
     /// `_pan( deltaX, deltaY )` — pixels, right and down positive.
-    fn pan(&mut self, delta_x: f64, delta_y: f64, camera: &PerspectiveCamera) {
-        let (position, matrix, up) = {
-            let object = camera.node.borrow();
-            (object.position, object.matrix, object.up)
-        };
+    fn pan(&mut self, delta_x: f64, delta_y: f64, camera: View<'_>) {
+        let (matrix, up) = (camera.local_matrix(), camera.up());
 
-        let mut v = position;
-        v.sub(&self.target);
-        let mut target_distance = v.length();
+        match camera {
+            View::Perspective(c) => {
+                let mut v = camera.position();
+                v.sub(&self.target);
+                let mut target_distance = v.length();
 
-        // half of the fov is centre to top of screen
-        target_distance *= ((camera.fov / 2.0) * std::f64::consts::PI / 180.0).tan();
+                // half of the fov is centre to top of screen
+                target_distance *= ((c.fov / 2.0) * std::f64::consts::PI / 180.0).tan();
 
-        // only clientHeight, so the aspect ratio does not distort the speed
-        let height = self.element_height;
-        self.pan_left(2.0 * delta_x * target_distance / height, &matrix);
-        self.pan_up(2.0 * delta_y * target_distance / height, &matrix, &up);
+                // only clientHeight, so the aspect ratio does not distort the speed
+                let height = self.element_height;
+                self.pan_left(2.0 * delta_x * target_distance / height, &matrix);
+                self.pan_up(2.0 * delta_y * target_distance / height, &matrix, &up);
+            }
+            View::Orthographic(c) => {
+                self.pan_left(
+                    delta_x * (c.right - c.left) / c.zoom / self.element_width,
+                    &matrix,
+                );
+                self.pan_up(
+                    delta_y * (c.top - c.bottom) / c.zoom / self.element_height,
+                    &matrix,
+                    &up,
+                );
+            }
+        }
     }
 
     fn dolly_out(&mut self, dolly_scale: f64) {
@@ -881,7 +1170,7 @@ impl OrbitControls {
     /// `_updateZoomParameters( x, y )`. `x` / `y` are element-relative, so the
     /// JS's `rect.left` / `rect.top` are 0 and `rect.width` / `rect.height`
     /// are the element size.
-    fn update_zoom_parameters(&mut self, x: f64, y: f64, camera: &PerspectiveCamera) {
+    fn update_zoom_parameters(&mut self, x: f64, y: f64, camera: View<'_>) {
         if !self.zoom_to_cursor {
             return;
         }
@@ -892,8 +1181,8 @@ impl OrbitControls {
         self.mouse.y = -(y / self.element_height) * 2.0 + 1.0;
 
         let mut direction = Vector3::new(self.mouse.x, self.mouse.y, 1.0);
-        direction.unproject(camera);
-        direction.sub(&camera.node.borrow().position);
+        camera.unproject(&mut direction);
+        direction.sub(&camera.position());
         direction.normalize();
         self.dolly_direction = direction;
     }
@@ -999,7 +1288,7 @@ impl OrbitControls {
         self.rotate_start = self.rotate_end;
     }
 
-    fn handle_touch_move_pan(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+    fn handle_touch_move_pan(&mut self, camera: View<'_>, event: &PointerEvent) {
         if self.pointers.len() == 1 {
             self.pan_end.set(event.client_x, event.client_y);
         } else {
@@ -1021,7 +1310,7 @@ impl OrbitControls {
         self.pan_start = self.pan_end;
     }
 
-    fn handle_touch_move_dolly(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+    fn handle_touch_move_dolly(&mut self, camera: View<'_>, event: &PointerEvent) {
         let Some(position) = self.second_pointer_position(event.pointer_id) else {
             return;
         };
@@ -1043,7 +1332,7 @@ impl OrbitControls {
         self.update_zoom_parameters(center_x, center_y, camera);
     }
 
-    fn handle_touch_move_dolly_pan(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+    fn handle_touch_move_dolly_pan(&mut self, camera: View<'_>, event: &PointerEvent) {
         if self.enable_zoom {
             self.handle_touch_move_dolly(camera, event);
         }
@@ -1052,7 +1341,7 @@ impl OrbitControls {
         }
     }
 
-    fn handle_touch_move_dolly_rotate(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+    fn handle_touch_move_dolly_rotate(&mut self, camera: View<'_>, event: &PointerEvent) {
         if self.enable_zoom {
             self.handle_touch_move_dolly(camera, event);
         }
@@ -1115,7 +1404,7 @@ impl OrbitControls {
         }
     }
 
-    fn on_touch_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+    fn on_touch_move(&mut self, camera: &mut ViewMut<'_>, event: &PointerEvent) {
         self.track_pointer(event.pointer_id, event.client_x, event.client_y);
 
         match self.state {
@@ -1130,21 +1419,21 @@ impl OrbitControls {
                 if !self.enable_pan {
                     return;
                 }
-                self.handle_touch_move_pan(camera, event);
+                self.handle_touch_move_pan(camera.as_view(), event);
                 self.update_inner(camera, None);
             }
             State::TouchDollyPan => {
                 if !self.enable_zoom && !self.enable_pan {
                     return;
                 }
-                self.handle_touch_move_dolly_pan(camera, event);
+                self.handle_touch_move_dolly_pan(camera.as_view(), event);
                 self.update_inner(camera, None);
             }
             State::TouchDollyRotate => {
                 if !self.enable_zoom && !self.enable_rotate {
                     return;
                 }
-                self.handle_touch_move_dolly_rotate(camera, event);
+                self.handle_touch_move_dolly_rotate(camera.as_view(), event);
                 self.update_inner(camera, None);
             }
             _ => {
@@ -1153,7 +1442,7 @@ impl OrbitControls {
         }
     }
 
-    fn on_mouse_down(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+    fn on_mouse_down(&mut self, camera: View<'_>, event: &PointerEvent) {
         let action = match event.button {
             MouseButton::Left => self.mouse_buttons.left,
             MouseButton::Middle => self.mouse_buttons.middle,
@@ -1213,7 +1502,7 @@ impl OrbitControls {
         }
     }
 
-    fn on_mouse_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+    fn on_mouse_move(&mut self, camera: &mut ViewMut<'_>, event: &PointerEvent) {
         match self.state {
             State::Rotate => {
                 if !self.enable_rotate {
@@ -1258,7 +1547,7 @@ impl OrbitControls {
                 self.pan_delta.sub_vectors(&end, &start);
                 self.pan_delta.multiply_scalar(self.pan_speed);
 
-                self.pan(self.pan_delta.x, self.pan_delta.y, camera);
+                self.pan(self.pan_delta.x, self.pan_delta.y, camera.as_view());
 
                 self.pan_start = self.pan_end;
                 self.update_inner(camera, None);
@@ -1269,7 +1558,7 @@ impl OrbitControls {
 
     /// `onPointerDown` — dispatches to touch or mouse handling based on
     /// [`PointerEvent::pointer_type`].
-    pub fn pointer_down(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+    pub fn pointer_down(&mut self, camera: &mut (impl OrbitCamera + ?Sized), event: &PointerEvent) {
         if !self.enabled {
             return;
         }
@@ -1282,13 +1571,13 @@ impl OrbitControls {
         if event.pointer_type == PointerType::Touch {
             self.on_touch_start(event.pointer_id, event.client_x, event.client_y);
         } else {
-            self.on_mouse_down(camera, event);
+            self.on_mouse_down(camera.view(), event);
         }
     }
 
     /// `onPointerMove` — dispatches to touch or mouse handling based on
     /// [`PointerEvent::pointer_type`].
-    pub fn pointer_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+    pub fn pointer_move(&mut self, camera: &mut (impl OrbitCamera + ?Sized), event: &PointerEvent) {
         if !self.enabled {
             return;
         }
@@ -1298,10 +1587,11 @@ impl OrbitControls {
             return;
         }
 
+        let mut camera = camera.view_mut();
         if event.pointer_type == PointerType::Touch {
-            self.on_touch_move(camera, event);
+            self.on_touch_move(&mut camera, event);
         } else {
-            self.on_mouse_move(camera, event);
+            self.on_mouse_move(&mut camera, event);
         }
     }
 
@@ -1336,7 +1626,7 @@ impl OrbitControls {
     /// Returns whether the host should call `preventDefault()` on the event:
     /// the JS does so unconditionally once it has decided to act, which is how
     /// a page stops the wheel scrolling the document under the canvas.
-    pub fn wheel(&mut self, camera: &mut PerspectiveCamera, event: &WheelEvent) -> bool {
+    pub fn wheel(&mut self, camera: &mut (impl OrbitCamera + ?Sized), event: &WheelEvent) -> bool {
         if !self.enabled || !self.enable_zoom || self.state != State::None {
             return false;
         }
@@ -1358,7 +1648,8 @@ impl OrbitControls {
             delta_y *= 10.0;
         }
 
-        self.update_zoom_parameters(event.client_x, event.client_y, camera);
+        let mut camera = camera.view_mut();
+        self.update_zoom_parameters(event.client_x, event.client_y, camera.as_view());
 
         if delta_y < 0.0 {
             self.dolly_in(self.zoom_scale(delta_y));
@@ -1366,7 +1657,7 @@ impl OrbitControls {
             self.dolly_out(self.zoom_scale(delta_y));
         }
 
-        self.update_inner(camera, None);
+        self.update_inner(&mut camera, None);
 
         self.events.push(OrbitControlsEvent::End);
         true
@@ -1377,11 +1668,12 @@ impl OrbitControls {
     /// Returns the JS's `needsUpdate`, which is also its `preventDefault()`
     /// guard: `true` means the controls consumed the key and the host should
     /// stop the browser scrolling the page with it.
-    pub fn key(&mut self, camera: &mut PerspectiveCamera, event: &KeyEvent) -> bool {
+    pub fn key(&mut self, camera: &mut (impl OrbitCamera + ?Sized), event: &KeyEvent) -> bool {
         if !self.enabled {
             return false;
         }
 
+        let mut camera = camera.view_mut();
         let modified = event.ctrl_key || event.meta_key || event.shift_key;
         let height = self.element_height;
         let key_rotate = TWO_PI * self.key_rotate_speed / height;
@@ -1393,7 +1685,7 @@ impl OrbitControls {
                         self.rotate_up(key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(0.0, self.key_pan_speed, camera);
+                    self.pan(0.0, self.key_pan_speed, camera.as_view());
                 }
             }
             Key::ArrowDown => {
@@ -1402,7 +1694,7 @@ impl OrbitControls {
                         self.rotate_up(-key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(0.0, -self.key_pan_speed, camera);
+                    self.pan(0.0, -self.key_pan_speed, camera.as_view());
                 }
             }
             Key::ArrowLeft => {
@@ -1411,7 +1703,7 @@ impl OrbitControls {
                         self.rotate_left(key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(self.key_pan_speed, 0.0, camera);
+                    self.pan(self.key_pan_speed, 0.0, camera.as_view());
                 }
             }
             Key::ArrowRight => {
@@ -1420,12 +1712,12 @@ impl OrbitControls {
                         self.rotate_left(-key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(-self.key_pan_speed, 0.0, camera);
+                    self.pan(-self.key_pan_speed, 0.0, camera.as_view());
                 }
             }
         }
 
-        self.update_inner(camera, None);
+        self.update_inner(&mut camera, None);
         true
     }
 }

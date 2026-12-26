@@ -25,10 +25,14 @@ a map camera over a ground that is not a port; see the README's "Addons".
   off the DOM.
 - **The camera is an argument.** The camera belongs to the application and
   the controls sit beside it, so the methods that touch it take it. Orbit
-  takes `&mut PerspectiveCamera` because it reads `fov`; FirstPerson and Fly
-  only need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform
-  takes any `TransformCamera` (perspective or orthographic), since it
-  raycasts through it.
+  takes any `OrbitCamera` (and read-only `get_distance` / `save_state` take
+  `OrbitCameraRef`, its read supertrait): `PerspectiveCamera`,
+  `OrthographicCamera`, or `ArrayCamera`, plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/
+  `CameraMut` wrappers (reborrow any other smart pointer: `&mut *guard`),
+  because it branches on perspective vs orthographic projection; FirstPerson and Fly only
+  need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform takes
+  any `TransformCamera` (perspective or orthographic), since it raycasts
+  through it.
 - **Events are typed values, not listeners.** There is no `EventDispatcher`.
   `FlyControls::update` returns the `change` condition; `OrbitControls` queues
   `OrbitControlsEvent` (`Start`, `Change`, `End`) in three.js dispatch order
@@ -187,8 +191,8 @@ A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,
 stubs the few element properties the handlers read, calls the bound handlers
 (`_onPointerDown`, `_onKeyDown`, …) with plain event objects through scripted
-scenarios, and records the camera's position and quaternion (and, for Orbit, the
-`start`/`change`/`end` events dispatched; for Fly, whether `change` fired)
+scenarios, and records the camera's position and quaternion (and, for Orbit, `zoom` and
+the `start`/`change`/`end` events dispatched; for Fly, whether `change` fired)
 after every step. The test hard-codes the same
 scenarios, replays them through the port, and compares every number.
 
