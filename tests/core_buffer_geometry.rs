@@ -675,3 +675,25 @@ fn compute_bounding_sphere_morph() {
     );
     assert_eq!(bs.radius, 20.0, "the morph target sets the radius");
 }
+
+/// Not a three.js test: relative morph targets that move the whole geometry
+/// past its own size. Both corners of the morphed box are offsets of the box
+/// as it was, so the minimum's sum, which lies beyond the old maximum here,
+/// is not counted twice.
+#[test]
+fn compute_bounds_relative_morph_beyond_the_box() {
+    let mut geometry = position_geometry(vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    geometry.set_morph_attribute(
+        "position",
+        vec![BufferAttribute::new(vec![5.0, 0.0, 0.0, 5.0, 0.0, 0.0], 3)],
+    );
+    geometry.morph_targets_relative = true;
+
+    let bb = geometry.compute_bounding_box().unwrap();
+    assert_eq!(bb.min, Vector3::new(0.0, 0.0, 0.0), "min");
+    assert_eq!(bb.max, Vector3::new(6.0, 1.0, 1.0), "max");
+
+    let bs = geometry.compute_bounding_sphere().unwrap();
+    assert_eq!(bs.center, Vector3::new(3.0, 0.5, 0.5), "centre");
+    assert_eq!(bs.radius, 9.5f64.sqrt(), "radius");
+}

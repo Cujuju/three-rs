@@ -634,12 +634,13 @@ impl BufferGeometry {
                 let box3 = BoundingBox::from_buffer_attribute(morph_attribute);
 
                 if self.morph_targets_relative {
-                    let mut vector = Vector3::ZERO;
-                    vector.add_vectors(&bounding_box.min, &box3.min);
-                    bounding_box.expand_by_point(&vector);
-
-                    vector.add_vectors(&bounding_box.max, &box3.max);
-                    bounding_box.expand_by_point(&vector);
+                    // both corners come from the box before either expands it
+                    let mut min = Vector3::ZERO;
+                    let mut max = Vector3::ZERO;
+                    min.add_vectors(&bounding_box.min, &box3.min);
+                    max.add_vectors(&bounding_box.max, &box3.max);
+                    bounding_box.expand_by_point(&min);
+                    bounding_box.expand_by_point(&max);
                 } else {
                     bounding_box.expand_by_point(&box3.min);
                     bounding_box.expand_by_point(&box3.max);
