@@ -554,7 +554,7 @@ impl BufferGeometry {
     }
 
     /// `BufferGeometry.setIndex( array )` — picks `Uint16` when every index is
-    /// below [`U16_PRIMITIVE_RESTART_INDEX`] (`65535`), matching three.js'
+    /// below the primitive restart index (`65535`), matching three.js'
     /// `arrayNeedsUint32()`.
     pub fn set_index(&mut self, indices: &[u32]) {
         let max = indices.iter().copied().max().unwrap_or(0);
