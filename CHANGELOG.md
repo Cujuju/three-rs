@@ -6,6 +6,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
+  `Start`, `Change` and `End` in three.js dispatch order across
+  `pointer_down()`, `pointer_move()`, `pointer_up()`, `wheel()`, `key()`,
+  `reset()` and `update()`, drained with `take_events()`, while keeping
+  `update()`'s change `bool` and `wheel()`/`key()`'s `preventDefault` return
+  values unchanged.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections

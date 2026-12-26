@@ -29,10 +29,13 @@ a map camera over a ground that is not a port; see the README's "Addons".
   only need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform
   takes any `TransformCamera` (perspective or orthographic), since it
   raycasts through it.
-- **Events are return values.** There is no `EventDispatcher`. Where the JS
-  dispatches `change`, `update` returns the condition it dispatches on.
-  TransformControls dispatches from many methods, so each of them returns the
-  `Vec<TransformControlsEvent>` it would have dispatched, in order.
+- **Events are typed values, not listeners.** There is no `EventDispatcher`.
+  `FlyControls::update` returns the `change` condition; `OrbitControls` queues
+  `OrbitControlsEvent` (`Start`, `Change`, `End`) in three.js dispatch order
+  for `take_events()` while keeping `update()`'s change `bool` and
+  `wheel()`/`key()`'s `preventDefault` return values; `TransformControls`
+  returns the `Vec<TransformControlsEvent>` each method would have dispatched,
+  in order.
 - **Keys.** FirstPerson and Fly share `KeyCode`; OrbitControls keeps its own
   four-arrow `Key` (inside a `KeyEvent` with modifiers). The split is
   deliberate, and Orbit's API is left as it is.
@@ -184,8 +187,9 @@ A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,
 stubs the few element properties the handlers read, calls the bound handlers
 (`_onPointerDown`, `_onKeyDown`, …) with plain event objects through scripted
-scenarios, and records the camera's position and quaternion (and, for Fly,
-whether `change` fired) after every step. The test hard-codes the same
+scenarios, and records the camera's position and quaternion (and, for Orbit, the
+`start`/`change`/`end` events dispatched; for Fly, whether `change` fired)
+after every step. The test hard-codes the same
 scenarios, replays them through the port, and compares every number.
 
 TransformControls records more per step: the events dispatched, the object's

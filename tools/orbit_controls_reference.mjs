@@ -6,7 +6,8 @@
 //
 // It prints one JSON object: `{ "<scenario>": [ step, step, … ] }`, where each
 // step is the camera's position and quaternion, the controls' target, distance,
-// polar and azimuthal angles, and what `update()` returned.
+// polar and azimuthal angles, what `update()` returned, and the `start` /
+// `change` / `end` events dispatched since the previous step.
 //
 // # No DOM
 //
@@ -17,11 +18,11 @@
 //     ever registered. `domElement` is then set to the stub below, because the
 //     handlers read `clientWidth` / `clientHeight` / `getBoundingClientRect()`
 //     off it — nothing else.
-//   * the handlers are invoked through the bound `_onMouseDown`,
-//     `_onMouseMove`, `_onMouseWheel` and `_onKeyDown` the constructor puts on
-//     the instance, with plain objects carrying the fields they read. That is
-//     the same seam the Rust port exposes as `pointer_down`, `pointer_move`,
-//     `wheel` and `key`.
+//   * the handlers are invoked through the bound `_onPointerDown`,
+//     `_onPointerMove`, `_onPointerUp`, `_onMouseWheel` and `_onKeyDown` the
+//     constructor puts on the instance, with plain objects carrying the fields
+//     they read. That is the same seam the Rust port exposes as `pointer_down`,
+//     `pointer_move`, `pointer_up`, `wheel` and `key`.
 //
 // `OrbitControls.js` imports from the bare specifier `'three'`, which node
 // cannot resolve out of a checkout, so the file is copied to a temporary one
@@ -98,6 +99,13 @@ function controlsOn( camera ) {
 
 	const controls = new OrbitControls( camera, null );
 	controls.domElement = element();
+	controls._recordedEvents = [];
+	for ( const type of [ 'start', 'change', 'end' ] ) {
+
+		controls.addEventListener( type, () => controls._recordedEvents.push( type ) );
+
+	}
+
 	return controls;
 
 }
@@ -111,7 +119,8 @@ function record( controls, camera, changed ) {
 		distance: controls.getDistance(),
 		polar: controls.getPolarAngle(),
 		azimuth: controls.getAzimuthalAngle(),
-		changed: changed === undefined ? null : changed
+		changed: changed === undefined ? null : changed,
+		events: controls._recordedEvents.splice( 0 )
 	};
 
 }
@@ -155,12 +164,12 @@ const scenarios = {};
 	const controls = controlsOn( c );
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 0, 400, 250 ) );
-	controls._onMouseMove( pointer( 0, 460, 220 ) );
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 460, 220 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
-	controls._onMouseMove( pointer( 0, 500, 300 ) );
+	controls._onPointerMove( pointer( 0, 500, 300 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -181,8 +190,8 @@ const scenarios = {};
 	controls.dampingFactor = 0.1;
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 0, 400, 250 ) );
-	controls._onMouseMove( pointer( 0, 470, 210 ) );
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 470, 210 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -247,12 +256,12 @@ const scenarios = {};
 	const controls = controlsOn( c );
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 2, 400, 250 ) );
-	controls._onMouseMove( pointer( 2, 480, 190 ) );
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 480, 190 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
-	controls._onMouseMove( pointer( 2, 420, 300 ) );
+	controls._onPointerMove( pointer( 2, 420, 300 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -269,12 +278,12 @@ const scenarios = {};
 	controls.screenSpacePanning = false;
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 2, 400, 250 ) );
-	controls._onMouseMove( pointer( 2, 480, 190 ) );
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 480, 190 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
-	controls._onMouseMove( pointer( 2, 420, 300 ) );
+	controls._onPointerMove( pointer( 2, 420, 300 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -332,10 +341,10 @@ const scenarios = {};
 	controls.maxPolarAngle = Math.PI / 1.5;
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 0, 400, 250 ) );
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
 	for ( let i = 0; i < 5; i ++ ) {
 
-		controls._onMouseMove( pointer( 0, 400, 250 - ( i + 1 ) * 120 ) );
+		controls._onPointerMove( pointer( 0, 400, 250 - ( i + 1 ) * 120 ) );
 		c.updateMatrixWorld();
 		steps.push( record( controls, c ) );
 
@@ -343,7 +352,7 @@ const scenarios = {};
 
 	for ( let i = 0; i < 10; i ++ ) {
 
-		controls._onMouseMove( pointer( 0, 400, - 600 + ( i + 1 ) * 120 ) );
+		controls._onPointerMove( pointer( 0, 400, - 600 + ( i + 1 ) * 120 ) );
 		c.updateMatrixWorld();
 		steps.push( record( controls, c ) );
 
@@ -363,10 +372,10 @@ const scenarios = {};
 	controls.maxAzimuthAngle = 0.9;
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 0, 400, 250 ) );
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
 	for ( let i = 0; i < 8; i ++ ) {
 
-		controls._onMouseMove( pointer( 0, 400 + ( i + 1 ) * 140, 250 ) );
+		controls._onPointerMove( pointer( 0, 400 + ( i + 1 ) * 140, 250 ) );
 		c.updateMatrixWorld();
 		steps.push( record( controls, c ) );
 
@@ -411,17 +420,17 @@ const scenarios = {};
 	const controls = controlsOn( c );
 	const steps = [ record( controls, c ) ];
 
-	controls._onMouseDown( pointer( 0, 400, 250, { shiftKey: true } ) );
-	controls._onMouseMove( pointer( 0, 470, 300, { shiftKey: true } ) );
+	controls._onPointerDown( pointer( 0, 400, 250, { shiftKey: true } ) );
+	controls._onPointerMove( pointer( 0, 470, 300, { shiftKey: true } ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
-	controls.state = - 1;
-	controls._onMouseDown( pointer( 1, 400, 250 ) );
-	controls._onMouseMove( pointer( 1, 400, 340 ) );
+	controls._onPointerUp( pointer( 0, 470, 300, { shiftKey: true } ) );
+	controls._onPointerDown( pointer( 1, 400, 250 ) );
+	controls._onPointerMove( pointer( 1, 400, 340 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
-	controls._onMouseMove( pointer( 1, 400, 180 ) );
+	controls._onPointerMove( pointer( 1, 400, 180 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -459,8 +468,8 @@ const scenarios = {};
 
 	controls.saveState();
 
-	controls._onMouseDown( pointer( 0, 400, 250 ) );
-	controls._onMouseMove( pointer( 0, 520, 160 ) );
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 520, 160 ) );
 	c.updateMatrixWorld();
 	steps.push( record( controls, c ) );
 
@@ -469,6 +478,117 @@ const scenarios = {};
 	steps.push( record( controls, c ) );
 
 	scenarios.save_and_reset = steps;
+
+}
+
+// 13. `start`, `change` and `end` dispatch order across drags, wheel, keys,
+// reset, disabled actions and damping.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	// Idle move before any press.
+	controls._onPointerMove( pointer( 0, 450, 220 ) );
+	steps.push( record( controls, c ) );
+
+	// Drag: start, change, zero-delta move (no change), wheel mid-drag (ignored), end.
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 0, 460, 220 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 0, 460, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 460, 220 ) );
+	steps.push( record( controls, c ) );
+
+	// Wheel: normal (start, change, end), clamped (start, end), disabled zoom (none).
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	controls.minDistance = controls.getDistance();
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls.minDistance = 0;
+
+	controls.enableZoom = false;
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	steps.push( record( controls, c ) );
+	controls.enableZoom = true;
+
+	// Keys: pan enabled (change), pan disabled (none).
+	controls._onKeyDown( { code: 'ArrowLeft', ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: () => {} } );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls.enablePan = false;
+	controls._onKeyDown( { code: 'ArrowLeft', ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: () => {} } );
+	steps.push( record( controls, c ) );
+	controls.enablePan = true;
+
+	// Disabled rotate action: no start on down, end on up.
+	controls.enableRotate = false;
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 0, 440, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 440, 250 ) );
+	steps.push( record( controls, c ) );
+	controls.enableRotate = true;
+
+	// Unbound button (Other): no start on down, end on up.
+	controls._onPointerDown( pointer( 3, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 3, 400, 250 ) );
+	steps.push( record( controls, c ) );
+
+	// reset() after movement dispatches change directly and via update(); a
+	// second reset() at the saved state dispatches change once.
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	// Disabled controls ignore down, wheel and key.
+	controls.enabled = false;
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onMouseWheel( wheel( 400, 250, - 120 ) );
+	controls._onKeyDown( { code: 'ArrowLeft', ctrlKey: false, metaKey: false, shiftKey: false, preventDefault: () => {} } );
+	steps.push( record( controls, c ) );
+	controls.enabled = true;
+
+	// Disabling mid-drag suppresses move, while pointer up still dispatches end.
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls.enabled = false;
+	controls._onPointerMove( pointer( 0, 460, 220 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 460, 220 ) );
+	steps.push( record( controls, c ) );
+	controls.enabled = true;
+
+	// Damped drag: change continues on update() after end.
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.2;
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	steps.push( record( controls, c ) );
+	controls._onPointerMove( pointer( 0, 470, 210 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+	controls._onPointerUp( pointer( 0, 470, 210 ) );
+	steps.push( record( controls, c ) );
+	const coastChanged = controls.update();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c, coastChanged ) );
+
+	scenarios.events = steps;
 
 }
 

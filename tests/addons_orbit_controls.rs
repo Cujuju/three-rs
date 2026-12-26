@@ -15,7 +15,8 @@ use std::path::Path;
 use std::process::Command;
 
 use three_rs::addons::controls::{
-    Key, KeyEvent, MouseButton, OrbitControls, PointerEvent, WheelDelta, WheelEvent,
+    Key, KeyEvent, MouseButton, OrbitControls, OrbitControlsEvent, PointerEvent, WheelDelta,
+    WheelEvent,
 };
 use three_rs::cameras::PerspectiveCamera;
 
@@ -38,11 +39,17 @@ struct Step {
     polar: f64,
     azimuth: f64,
     changed: Option<bool>,
+    events: Vec<String>,
 }
 
 impl Step {
     /// What the port's state reads as, in the reference's shape.
-    fn of(controls: &OrbitControls, camera: &PerspectiveCamera, changed: Option<bool>) -> Self {
+    fn of(controls: &mut OrbitControls, camera: &PerspectiveCamera, changed: Option<bool>) -> Self {
+        let events = controls
+            .take_events()
+            .into_iter()
+            .map(|e| e.type_name().to_string())
+            .collect();
         let object = camera.node.borrow();
         Self {
             position: [object.position.x, object.position.y, object.position.z],
@@ -57,6 +64,7 @@ impl Step {
             polar: controls.get_polar_angle(),
             azimuth: controls.get_azimuthal_angle(),
             changed,
+            events,
         }
     }
 
@@ -78,6 +86,16 @@ impl Step {
         let position = array("position");
         let quaternion = array("quaternion");
         let target = array("target");
+        let events = value["events"]
+            .as_array()
+            .unwrap_or_else(|| panic!("reference step has no array `events`"))
+            .iter()
+            .map(|e| {
+                e.as_str()
+                    .expect("reference event is not a string")
+                    .to_string()
+            })
+            .collect();
         Self {
             position: [position[0], position[1], position[2]],
             quaternion: [quaternion[0], quaternion[1], quaternion[2], quaternion[3]],
@@ -86,6 +104,7 @@ impl Step {
             polar: number("polar"),
             azimuth: number("azimuth"),
             changed: value["changed"].as_bool(),
+            events,
         }
     }
 }
@@ -223,6 +242,11 @@ fn assert_matches(name: &str, expected: &serde_json::Value, actual: &[Step]) {
             "{name} step {index}: update() returned {:?}, three.js returns {:?}",
             got.changed, want.changed
         );
+        assert_eq!(
+            want.events, got.events,
+            "{name} step {index}: events were {:?}, three.js dispatched {:?}",
+            got.events, want.events
+        );
     }
 
     println!("{name}: {} steps match three.js", actual.len());
@@ -232,19 +256,19 @@ fn assert_matches(name: &str, expected: &serde_json::Value, actual: &[Step]) {
 fn rotate() -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 500.0, 300.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     let changed = controls.update(&mut camera, None);
-    steps.push(Step::of(&controls, &camera, Some(changed)));
+    steps.push(Step::of(&mut controls, &camera, Some(changed)));
 
     steps
 }
@@ -255,17 +279,17 @@ fn rotate_damped() -> Vec<Step> {
     let mut controls = controls_on(&mut camera);
     controls.enable_damping = true;
     controls.damping_factor = 0.1;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 470.0, 210.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     for _ in 0..6 {
         let changed = controls.update(&mut camera, None);
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, Some(changed)));
+        steps.push(Step::of(&mut controls, &camera, Some(changed)));
     }
 
     steps
@@ -277,7 +301,7 @@ fn wheel_dolly() -> Vec<Step> {
     let mut controls = controls_on(&mut camera);
     controls.min_distance = 4.0;
     controls.max_distance = 9.0;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     for _ in 0..8 {
         controls.wheel(
@@ -285,7 +309,7 @@ fn wheel_dolly() -> Vec<Step> {
             &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false),
         );
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     for _ in 0..12 {
@@ -294,7 +318,7 @@ fn wheel_dolly() -> Vec<Step> {
             &wheel(400.0, 250.0, 120.0, WheelDelta::Pixel, false),
         );
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     for event in [
@@ -304,7 +328,7 @@ fn wheel_dolly() -> Vec<Step> {
     ] {
         controls.wheel(&mut camera, &event);
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     steps
@@ -315,16 +339,16 @@ fn pan(screen_space_panning: bool) -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
     controls.screen_space_panning = screen_space_panning;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Right, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Right, 480.0, 190.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     controls.pointer_move(&mut camera, &pointer(MouseButton::Right, 420.0, 300.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     steps
 }
@@ -335,25 +359,25 @@ fn auto_rotate() -> Vec<Step> {
     let mut controls = controls_on(&mut camera);
     controls.auto_rotate = true;
     controls.auto_rotate_speed = 1.0;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     for _ in 0..4 {
         let changed = controls.update(&mut camera, None);
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, Some(changed)));
+        steps.push(Step::of(&mut controls, &camera, Some(changed)));
     }
 
     for _ in 0..4 {
         let changed = controls.update(&mut camera, Some(1.0 / 60.0));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, Some(changed)));
+        steps.push(Step::of(&mut controls, &camera, Some(changed)));
     }
 
     controls.auto_rotate_speed = -0.1;
     for _ in 0..2 {
         let changed = controls.update(&mut camera, Some(1.0 / 60.0));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, Some(changed)));
+        steps.push(Step::of(&mut controls, &camera, Some(changed)));
     }
 
     steps
@@ -365,21 +389,21 @@ fn polar_clamp() -> Vec<Step> {
     let mut controls = controls_on(&mut camera);
     controls.min_polar_angle = std::f64::consts::PI / 4.0;
     controls.max_polar_angle = std::f64::consts::PI / 1.5;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     for i in 0..5 {
         let y = 250.0 - f64::from(i + 1) * 120.0;
         controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 400.0, y));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     for i in 0..10 {
         let y = -600.0 + f64::from(i + 1) * 120.0;
         controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 400.0, y));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     steps
@@ -391,14 +415,14 @@ fn azimuth_clamp() -> Vec<Step> {
     let mut controls = controls_on(&mut camera);
     controls.min_azimuth_angle = -0.3;
     controls.max_azimuth_angle = 0.9;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     for i in 0..8 {
         let x = 400.0 + f64::from(i + 1) * 140.0;
         controls.pointer_move(&mut camera, &pointer(MouseButton::Left, x, 250.0));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     steps
@@ -408,7 +432,7 @@ fn azimuth_clamp() -> Vec<Step> {
 fn keys() -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     let arrows = [
         Key::ArrowLeft,
@@ -420,7 +444,7 @@ fn keys() -> Vec<Step> {
         for key in arrows {
             controls.key(&mut camera, &arrow(key, shift_key));
             camera.update_matrix_world();
-            steps.push(Step::of(&controls, &camera, None));
+            steps.push(Step::of(&mut controls, &camera, None));
         }
     }
 
@@ -431,7 +455,7 @@ fn keys() -> Vec<Step> {
 fn modified_buttons() -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     let shifted = |x: f64, y: f64| PointerEvent {
         shift_key: true,
@@ -440,16 +464,16 @@ fn modified_buttons() -> Vec<Step> {
     controls.pointer_down(&mut camera, &shifted(400.0, 250.0));
     controls.pointer_move(&mut camera, &shifted(470.0, 300.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     controls.pointer_up(&pointer(MouseButton::Left, 470.0, 300.0));
     controls.pointer_down(&mut camera, &pointer(MouseButton::Middle, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Middle, 400.0, 340.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Middle, 400.0, 180.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     steps
 }
@@ -459,12 +483,12 @@ fn zoom_to_cursor() -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
     controls.zoom_to_cursor = true;
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     for (x, y) in [(200.0, 120.0), (650.0, 400.0), (400.0, 250.0)] {
         controls.wheel(&mut camera, &wheel(x, y, -120.0, WheelDelta::Pixel, false));
         camera.update_matrix_world();
-        steps.push(Step::of(&controls, &camera, None));
+        steps.push(Step::of(&mut controls, &camera, None));
     }
 
     steps
@@ -474,20 +498,290 @@ fn zoom_to_cursor() -> Vec<Step> {
 fn save_and_reset() -> Vec<Step> {
     let mut camera = camera();
     let mut controls = controls_on(&mut camera);
-    let mut steps = vec![Step::of(&controls, &camera, None)];
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
 
     controls.save_state(&camera);
 
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 520.0, 160.0));
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     controls.reset(&mut camera);
     camera.update_matrix_world();
-    steps.push(Step::of(&controls, &camera, None));
+    steps.push(Step::of(&mut controls, &camera, None));
 
     steps
+}
+
+/// 13. `start`, `change` and `end` dispatch order across drags, wheel, keys,
+///     reset, disabled actions and damping.
+fn events() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    // Idle move before any press.
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 450.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    // Drag: start, change, zero-delta move (no change), wheel mid-drag (ignored), end.
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    assert!(!controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    // Wheel: normal (start, change, end), clamped (start, end), disabled zoom (none).
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.min_distance = controls.get_distance(&camera);
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.min_distance = 0.0;
+
+    controls.enable_zoom = false;
+    assert!(!controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enable_zoom = true;
+
+    // Keys: pan enabled (change), pan disabled (none).
+    assert!(controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enable_pan = false;
+    assert!(controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enable_pan = true;
+
+    // Disabled rotate action: no start on down, end on up.
+    controls.enable_rotate = false;
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 440.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&pointer(MouseButton::Left, 440.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enable_rotate = true;
+
+    // Unbound button (Other): no start on down, end on up.
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Other, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&pointer(MouseButton::Other, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    // reset() after movement dispatches change directly and via update(); a
+    // second reset() at the saved state dispatches change once.
+    controls.reset(&mut camera);
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.reset(&mut camera);
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    // Disabled controls ignore down, wheel and key.
+    controls.enabled = false;
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    assert!(!controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    assert!(!controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enabled = true;
+
+    // Disabling mid-drag suppresses move, while pointer up still dispatches end.
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enabled = false;
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enabled = true;
+
+    // Damped drag: change continues on update() after end.
+    controls.enable_damping = true;
+    controls.damping_factor = 0.2;
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 470.0, 210.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&pointer(MouseButton::Left, 470.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    let coast_changed = controls.update(&mut camera, None);
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, Some(coast_changed)));
+
+    steps
+}
+
+#[test]
+fn events_follow_three_js_order_without_node() {
+    use OrbitControlsEvent::{Change, End, Start};
+
+    assert_eq!(Start.type_name(), "start");
+    assert_eq!(Change.type_name(), "change");
+    assert_eq!(End.type_name(), "end");
+
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    assert!(
+        controls.take_events().is_empty(),
+        "fresh controls should not queue the constructor's initial update"
+    );
+
+    // Unmatched pointer_up and idle pointer_move emit nothing.
+    controls.pointer_up(&pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 450.0, 220.0));
+    assert_eq!(controls.take_events(), vec![]);
+
+    // Events accumulate across a full drag when drained once per frame.
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    // Zero-delta move during a drag leaves the camera still (no Change).
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    // Wheel during an active drag is ignored and emits nothing.
+    assert!(!controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+    assert_eq!(controls.take_events(), vec![Start, Change, End]);
+    assert_eq!(controls.take_events(), vec![]);
+
+    // Wheel zoom emits Start, Change, End and returns true for preventDefault.
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+    // Clamped at min_distance: wheel still consumes the event (true) and emits
+    // Start then End without Change.
+    controls.min_distance = controls.get_distance(&camera);
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    assert_eq!(controls.take_events(), vec![Start, End]);
+    controls.min_distance = 0.0;
+
+    // Key pan emits Change only (no Start/End) and returns true for preventDefault.
+    assert!(controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    assert_eq!(controls.take_events(), vec![Change]);
+    controls.enable_pan = false;
+    assert!(controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    assert_eq!(controls.take_events(), vec![]);
+    controls.enable_pan = true;
+
+    // reset() dispatches Change directly and again via update() when moved,
+    // and once when already at the saved state.
+    controls.reset(&mut camera);
+    assert_eq!(controls.take_events(), vec![Change, Change]);
+    controls.reset(&mut camera);
+    assert_eq!(controls.take_events(), vec![Change]);
+
+    // Port-specific until touch lands (#5): three.js does not take this path
+    // for mouse pointers, which share one pointerId. End fires only when the
+    // last tracked pointer releases.
+    let second = PointerEvent {
+        pointer_id: 2,
+        ..pointer(MouseButton::Left, 420.0, 250.0)
+    };
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_down(&mut camera, &second);
+    assert_eq!(controls.take_events(), vec![Start]);
+    controls.pointer_up(&second);
+    assert_eq!(controls.take_events(), vec![]);
+    controls.pointer_up(&pointer(MouseButton::Left, 400.0, 250.0));
+    assert_eq!(controls.take_events(), vec![End]);
+}
+
+#[test]
+fn undrained_queue_stays_bounded_and_per_frame_drain_works_before_or_after_update() {
+    use OrbitControlsEvent::{Change, End, Start};
+
+    // (a) Many undrained auto-rotate updates keep the queue bounded.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+        controls.auto_rotate = true;
+        controls.auto_rotate_speed = 2.0;
+
+        for _ in 0..100 {
+            assert!(controls.update(&mut camera, Some(1.0 / 60.0)));
+        }
+        assert_eq!(controls.take_events(), vec![Change]);
+    }
+
+    // (b) Draining once per frame after update() keeps input events in order.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        assert!(!controls.update(&mut camera, None));
+        assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+        // An undrained drag survives the first update() and is dropped on entry
+        // to the second update().
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        controls.update(&mut camera, None);
+        controls.update(&mut camera, None);
+        assert_eq!(controls.take_events(), vec![]);
+    }
+
+    // (c) Draining once per frame before update() keeps both the previous
+    // frame's update() event and the new frame's input events in order.
+    {
+        let mut camera = camera();
+        let mut controls = controls_on(&mut camera);
+        controls.enable_damping = true;
+        controls.damping_factor = 0.2;
+
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+        assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+        // Frame 1 update() coasts and queues Change.
+        assert!(controls.update(&mut camera, None));
+
+        // Frame 2 input arrives before frame 2's drain-then-update.
+        controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 440.0, 210.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 440.0, 210.0));
+        assert_eq!(controls.take_events(), vec![Change, Start, Change, End]);
+        assert!(controls.update(&mut camera, None));
+        assert_eq!(controls.take_events(), vec![Change]);
+    }
 }
 
 #[test]
@@ -509,6 +803,7 @@ fn the_port_does_what_three_js_does() {
         ("modified_buttons", modified_buttons()),
         ("zoom_to_cursor", zoom_to_cursor()),
         ("save_and_reset", save_and_reset()),
+        ("events", events()),
     ];
 
     // Neither side may quietly stop testing something: every scenario the
