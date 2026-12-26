@@ -27,7 +27,7 @@ use crate::nodes::tsl::{
 };
 use crate::nodes::NodeRef;
 use crate::objects::{Mesh, Scene};
-use crate::textures::{CubeTexture, Texture, TextureFilter, TextureType};
+use crate::textures::{CubeTexture, Texture, TextureFilter, TextureOwner, TextureType};
 
 use super::cube_render_target::{FACES, FOV};
 use super::render_target::{RenderTarget, RenderTargetOptions};
@@ -53,6 +53,35 @@ impl CubeMapSource {
         match self {
             CubeMapSource::Cube(cube) => cube.id(),
             CubeMapSource::Equirectangular(texture) => texture.id(),
+        }
+    }
+
+    /// The texture's liveness, without a handle on it.
+    pub fn owner(&self) -> TextureOwner {
+        match self {
+            CubeMapSource::Cube(cube) => cube.owner(),
+            CubeMapSource::Equirectangular(texture) => texture.owner(),
+        }
+    }
+
+    /// `texture.version`. A [`CubeTexture`] has none in the port: its images
+    /// are fixed when it is built.
+    pub fn version(&self) -> u32 {
+        match self {
+            CubeMapSource::Cube(_) => 0,
+            CubeMapSource::Equirectangular(texture) => texture.version(),
+        }
+    }
+
+    /// Whether the image has arrived: `image.length === 6` for a cube,
+    /// `image.height > 0` for an equirectangular map.
+    pub fn is_ready(&self) -> bool {
+        match self {
+            CubeMapSource::Cube(cube) => {
+                let cube = cube.borrow();
+                cube.images.len() == 6 && cube.images.iter().all(|image| image.height > 0)
+            }
+            CubeMapSource::Equirectangular(texture) => texture.size().1 > 0,
         }
     }
 }
@@ -89,6 +118,7 @@ impl CubeMapGenerator {
     /// `fromTexture( texture, renderTarget )` — the source into level 0 of
     /// `target`, and that target's mip chain if it has one
     /// (`generateMipmaps`).
+    #[allow(clippy::wrong_self_convention)] // three's `fromTexture`, kept by name
     pub fn from_texture(
         &mut self,
         renderer: &mut super::Renderer,
@@ -113,6 +143,14 @@ impl CubeMapGenerator {
             renderer.generate_cube_mipmaps(target);
         }
         Ok(())
+    }
+
+    /// Drop the copy material and with it the generator's handle on the last
+    /// source. Three's holds the texture in a uniform until the next copy,
+    /// which costs nothing when `dispose()` is what frees a texture; here the
+    /// last handle is.
+    pub fn release_source(&mut self) {
+        self.copy_material = None;
     }
 
     /// `render( target, lod, material )` — the box, from inside.

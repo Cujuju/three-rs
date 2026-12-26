@@ -5239,6 +5239,97 @@ pub fn cube_texture_level(map: &CubeTexture, dir: NodeRef, level: NodeRef) -> No
     )
 }
 
+/// `cubeTextureBicubic( textureNode, directionNode )`
+/// (`src/nodes/utils/CubeTextureBicubic.js`) — level 0 of a cube texture with a
+/// cubic B-spline filter, folded into four bilinear samples. Taps past the edge
+/// of a face continue in its plane, so they land on the neighbouring face.
+///
+/// The background blur reads its small bakes with it. A `vec4` direction is
+/// taken as it is, as in three: `Background` hands over `backgroundRotation *
+/// vec4( normalWorldGeometry, 1 )` and only its `xyz` count.
+pub fn cube_texture_bicubic(map: &CubeTexture, direction: NodeRef) -> NodeRef {
+    let direction = to_var(None, direction);
+    let a = to_var(None, abs(direction.clone()));
+    let axis = to_var(
+        None,
+        a.x()
+            .greater_than(a.z())
+            .and(a.x().greater_than(a.y()))
+            .select(
+                float(0.0),
+                a.z().greater_than(a.y()).select(float(2.0), float(1.0)),
+            ),
+    );
+    let d = to_var(None, direction.div(a.x().max(a.y()).max(a.z())));
+    let by_axis = |x: NodeRef, y: NodeRef, z: NodeRef| {
+        axis.equal(float(0.0))
+            .select(x, axis.equal(float(1.0)).select(y, z))
+    };
+    let side = to_var(None, by_axis(d.x(), d.y(), d.z()));
+    let uv = to_var(
+        None,
+        by_axis(d.yz(), d.zx(), d.xy())
+            .mul(float(0.5))
+            .add(float(0.5)),
+    );
+    let size = to_var(
+        None,
+        texture_size(TextureSource::Cube(map.clone()), int(0))
+            .x()
+            .to(Type::F32),
+    );
+    let p = to_var(None, uv.mul(size.clone()).sub(float(0.5)));
+    let i = to_var(None, floor(p.clone()));
+    let f = to_var(None, p.sub(i.clone()));
+
+    // Fold the cubic weights into two bilinear samples per axis.
+    let s1 = to_var(
+        None,
+        f.mul(f.mul(f.mul(float(-2.0)).add(float(3.0))).add(float(3.0)))
+            .add(float(1.0))
+            .div(float(6.0)),
+    );
+    let s0 = to_var(None, s1.one_minus());
+    let q = to_var(None, f.one_minus());
+    let t0 = to_var(
+        None,
+        i.add(float(0.5))
+            .sub(q.mul(q.clone()).mul(q.clone()).div(s0.mul(float(6.0))))
+            .div(size.clone()),
+    );
+    let t1 = to_var(
+        None,
+        i.add(float(1.5))
+            .add(f.mul(f.clone()).mul(f.clone()).div(s1.mul(float(6.0))))
+            .div(size.clone()),
+    );
+    // `cubeDirection( axis, side, uv )`.
+    let tap = |t: NodeRef| {
+        let d = vec3_join(vec![t.mul(float(2.0)).sub(float(1.0)), side.clone()]);
+        let direction = by_axis(d.swizzle("zxy"), d.swizzle("yzx"), d);
+        cube_texture_level(map, direction, float(0.0)).xyz()
+    };
+    let color = mix(
+        mix(
+            tap(t0.clone()),
+            tap(vec2_join(vec![t1.x(), t0.y()])),
+            s1.x(),
+        ),
+        mix(
+            tap(vec2_join(vec![t0.x(), t1.y()])),
+            tap(t1.clone()),
+            s1.x(),
+        ),
+        s1.y(),
+    );
+    block(
+        vec![
+            direction, a, axis, d, side, uv, size, p, i, f, s1, s0, q, t0, t1,
+        ],
+        color,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // buffers
 // ---------------------------------------------------------------------------

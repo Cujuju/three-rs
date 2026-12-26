@@ -3,6 +3,9 @@
 //! bindings it declared, draw into a render target or into the "canvas"
 //! texture, read back.
 
+mod background_blur;
+#[doc(hidden)]
+pub use background_blur::dump_materials as background_blur_dump_materials;
 mod bindings;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
@@ -26,10 +29,12 @@ mod ssaa_pass;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
+use background_blur::{BackgroundBlur, BackgroundBlurGenerator, BackgroundCache};
 use bindings::{
     BindGroupKey, DrawKey, LayoutKey, Occurrences, Resource, SamplerKey, Serial, Serials, SlotKey,
     SlotOwner,
 };
+use cube_map_generator::CubeMapSource;
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
@@ -1085,6 +1090,9 @@ pub struct Renderer {
     /// `Background.mesh.material`, minus the `colorNode` the scene's background
     /// supplies per frame; `Background` keeps one material too.
     background_material: MeshBasicNodeMaterial,
+    /// `NodeManager`'s caches for a background that is a raw texture; see
+    /// [`BackgroundCache`].
+    background_cache: BackgroundCache,
     /// `renderer.contextNode`'s `getOutput` — see
     /// [`Renderer::set_output_hook`] and
     /// [`DirectRenderPipeline`](super::DirectRenderPipeline).
@@ -1559,6 +1567,7 @@ impl Renderer {
                 material.depth_write = false;
                 material
             },
+            background_cache: BackgroundCache::default(),
             output_material: {
                 let mut material = MeshBasicNodeMaterial::new();
                 material.name = "outputColorTransform";
@@ -1963,6 +1972,88 @@ impl Renderer {
         self.end_frame(render);
     }
 
+    /// `NodeManager.updateBackground()`'s `backgroundBlur()` for `scene`: its
+    /// skybox colour node and that node's program variant, baking the blur
+    /// first if the texture or `backgroundBlurriness` changed.
+    fn blurred_background(
+        &mut self,
+        scene: &Scene,
+        source: &CubeMapSource,
+    ) -> Option<(crate::nodes::NodeRef, u64)> {
+        // Three bakes from the skybox's own `updateBefore()`, so not in a pass
+        // that does not draw it.
+        if !self.opaque {
+            return None;
+        }
+        let id = scene.node.borrow().id;
+        let current = self.background_cache.blurs.remove(&id);
+        let mut generator = self
+            .background_cache
+            .generator
+            .take()
+            .unwrap_or_else(BackgroundBlurGenerator::new);
+        let blur = BackgroundBlur::update(
+            current.map(|(_, blur)| blur),
+            &mut generator,
+            &mut self.background_bake_state(),
+            source,
+            scene.background_blurriness,
+        );
+        self.background_cache.generator = Some(generator);
+        let Some(blur) = blur else {
+            // Nothing baked yet: three samples an empty `CubeTexture`, black.
+            let cube = self.background_cache.placeholder();
+            return Some((
+                materials::background_blur_color_node(&cube),
+                hash_of(&("background blur", cube.id())),
+            ));
+        };
+        let node = (
+            blur.color_node().clone(),
+            hash_of(&("background blur", blur.target().id())),
+        );
+        self.background_cache
+            .blurs
+            .insert(id, (scene.node.downgrade(), blur));
+        Some(node)
+    }
+
+    /// `cubeMapNode( texture( background ) )` for an equirectangular
+    /// background: the cube it was converted to, on its first use. Three never
+    /// converts a texture again either, whatever its `version`.
+    fn background_cube_map(&mut self, texture: &Texture) -> Option<CubeTexture> {
+        if !self.opaque {
+            return None;
+        }
+        if let Some((_, cube)) = self.background_cache.cube_maps.get(&texture.id()) {
+            return Some(cube.clone());
+        }
+        if texture.size().1 == 0 {
+            return Some(self.background_cache.placeholder());
+        }
+        let cube = cube_render_target::from_equirectangular_texture(
+            &mut self.background_bake_state(),
+            texture,
+        )
+        .expect("three-rs: a byte or half-float cube is always renderable");
+        self.background_cache
+            .cube_maps
+            .insert(texture.id(), (texture.owner(), cube.clone()));
+        Some(cube)
+    }
+
+    /// The renderer as a background bake finds it: whatever the render it is
+    /// nested in set — an MRT, a layer mask, a render-object function, a
+    /// context node — would change or lose the bake's own draws. Three clears
+    /// the MRT; the rest it either keeps on the camera or does not guard.
+    fn background_bake_state(&mut self) -> renderer_state::RendererStateScope<'_> {
+        let mut renderer = self.reset_state();
+        renderer.camera_layers = None;
+        renderer.context_shadow = None;
+        renderer.context_ao = None;
+        renderer
+    }
+
     /// `resolveOccludedAsync()`'s `await mapAsync()` resolving: in a browser
     /// the map's callback runs from the event loop between frames; natively
     /// it runs from a poll, so poll (without blocking) whenever a map is
@@ -2025,6 +2116,23 @@ impl Renderer {
             .clone()
             .filter(|_| self.outline_selection.is_none());
         let background = match scene_background.clone() {
+            // `NodeManager.updateBackground()`: an environment map that is not
+            // a PMREM is blurred when `backgroundBlurriness > 0`, and sampled
+            // as a cube otherwise.
+            Some(Background::CubeTexture(cube)) if scene.background_blurriness > 0.0 => {
+                self.blurred_background(scene, &CubeMapSource::Cube(cube))
+            }
+            Some(Background::Equirectangular(texture)) if scene.background_blurriness > 0.0 => {
+                self.blurred_background(scene, &CubeMapSource::Equirectangular(texture))
+            }
+            Some(Background::Equirectangular(texture)) => {
+                self.background_cube_map(&texture).map(|cube| {
+                    (
+                        materials::background_color_node(&cube),
+                        hash_of(&("cube", cube.id())),
+                    )
+                })
+            }
             Some(Background::CubeTexture(background)) => Some((
                 materials::background_color_node(&background),
                 hash_of(&("cube", background.id())),
@@ -7503,6 +7611,7 @@ impl Renderer {
         // groups made from it are swept below, so nothing of the renderer's
         // keeps it; a handle the consumer took with `Texture::with_gpu` is
         // theirs, and wgpu frees the memory when the last one goes.
+        self.background_cache.sweep();
         self.textures_2d
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.cube_textures

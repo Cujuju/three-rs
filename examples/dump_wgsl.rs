@@ -1633,6 +1633,25 @@ fn main() {
         SetupContext::default(),
     );
 
+    // `BackgroundBlurGenerator`'s materials, three's `m02` (equirect) and
+    // `m04` (Gaussian) in `target/dumps/webgpu_tonemapping/`, and the skybox
+    // that reads the bake with `cubeTextureBicubic()`, its `m06`.
+    for (label, material) in
+        three_rs::renderer::background_blur_dump_materials(&hdr_cube, &equirect)
+    {
+        show(label, &material, SetupContext::default());
+    }
+    let mut blurred_background = MeshBasicNodeMaterial::new();
+    blurred_background.side = Side::Back;
+    blurred_background.vertex_node = Some(three_rs::materials::background_vertex_node());
+    blurred_background.color_node =
+        Some(three_rs::materials::background_blur_color_node(&hdr_cube));
+    show(
+        "background_blur_skybox",
+        &blurred_background,
+        SetupContext::default(),
+    );
+
     // `webgpu_pmrem_equirectangular`'s `scene.backgroundNode = pmremTexture(
     // map, normalWorldGeometry, uniform( 0.5 ) )` — three's `m05`/`m06` in
     // `dump-pmrem_equirectangular/`, which this matches line for line once the

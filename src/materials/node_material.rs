@@ -993,6 +993,16 @@ pub fn background_color_node(map: &crate::textures::CubeTexture) -> NodeRef {
     sample.mul(background_intensity())
 }
 
+/// A raw `scene.background` under `backgroundBlurriness > 0`:
+/// `NodeManager.updateBackground()`'s `backgroundBlur()`, the blurred `bake` read
+/// with a cubic filter along the same direction as
+/// [`background_pmrem_color_node`], and without its `materialEnvRotation`.
+#[doc(hidden)]
+pub fn background_blur_color_node(bake: &crate::textures::CubeTexture) -> NodeRef {
+    let uv = background_rotation().mul(vec4_join(vec![normal_world_geometry(), float(1.0)]));
+    background_node_color_node(cube_texture_bicubic(bake, uv))
+}
+
 /// `scene.background = <a generated PMREM>`: the skybox sphere sampling the
 /// PMREM cube, which is the `isNode` branch with
 /// `NodeManager.getBackgroundNode()`'s `pmremTexture( background )` inside it
