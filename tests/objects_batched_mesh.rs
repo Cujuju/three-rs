@@ -1,10 +1,14 @@
-//! CPU-side gates for `BatchedMesh` and `webgpu_mesh_batch`, from the scout's
-//! `dump.json` for three.js r186 (`handoff/scouts/rung11/`). None of this
-//! touches the GPU: it is the data the node system and the backend read.
+//! CPU-side gates for `BatchedMesh` and `webgpu_mesh_batch`. The expected
+//! values are three.js r188's own `BatchedMesh` for the page's scene, run under
+//! node with the grader's seeded `Math.random()`; the draw counts are also the
+//! ones `tools/dump-webgpu.mjs webgpu_mesh_batch` records in the browser. None
+//! of this touches the GPU: it is the data the node system and the backend read.
 
-use three_rs::math::Matrix4;
-use three_rs::objects::BatchCamera;
-use three_rs::RenderCamera;
+use three_rs::geometries::box_geometry;
+use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::math::{Color, Matrix4};
+use three_rs::objects::{BatchCamera, BatchedMesh, SubDraw};
+use three_rs::{OrthographicCamera, RenderCamera};
 
 #[path = "../examples/webgpu_mesh_batch.rs"]
 #[allow(dead_code)] // the example's own `main()` is unused here
@@ -30,7 +34,7 @@ fn batched_mesh_matches_threes_state() {
 
     // `_initMatricesTexture` / `_initIndirectTexture` / `_initColorsTexture`
     // for `maxInstanceCount = 512`.
-    let entry = batched.batch_entry();
+    let entry = batched.batch_entry(0);
     assert_eq!(entry.matrices.size(), (48, 48), "matrices texture");
     assert_eq!(entry.indirect.size(), (23, 23), "indirect texture");
     assert_eq!(
@@ -48,10 +52,10 @@ fn batched_mesh_matches_threes_state() {
     // Instance 0's matrix after one `animateMeshes()` step.
     #[rustfmt::skip]
     let expected: [f64; 16] = [
-        -0.579944, 0.209340, -0.199118, 0.0,
-        0.225518, 0.607128, -0.018541, 0.0,
-        0.180590, -0.085901, -0.616291, 0.0,
-        -12.960941, 6.530896, -0.369800, 1.0,
+        -0.234797, -0.567249, -0.560997, 0.0,
+        0.468118, -0.571494, 0.381940, 0.0,
+        -0.646030, -0.207945, 0.480649, 0.0,
+        -17.287525, 4.505560, -15.949388, 1.0,
     ];
     let matrix = batched.matrix_at(ids[0]);
     for (i, want) in expected.iter().enumerate() {
@@ -72,8 +76,8 @@ fn batched_mesh_matches_threes_state() {
         })
     };
     for (i, want) in [
-        (0usize, [0.617207f32, 0.009721, 0.194618, 1.0]),
-        (1, [0.341914, 0.376262, 0.806952, 1.0]),
+        (0usize, [0.205079f32, 0.361307, 0.012983, 1.0]),
+        (1, [0.715693, 0.597202, 0.004777, 1.0]),
     ] {
         let got = texel(i);
         for c in 0..4 {
@@ -81,8 +85,8 @@ fn batched_mesh_matches_threes_state() {
         }
     }
 
-    // `onBeforeRender()`: the per-instance frustum cull keeps 453 of the 512
-    // instances, and the custom radix sort puts them in this order.
+    // `_updateDrawParameters()`: the per-instance frustum cull keeps 425 of the
+    // 512 instances, and the custom radix sort puts them in this order.
     camera.update_matrix_world();
     let batch_camera = BatchCamera {
         projection_matrix: camera.projection_matrix(),
@@ -91,15 +95,158 @@ fn batched_mesh_matches_threes_state() {
         coordinate_system: camera.coordinate_system(),
         far: camera.far,
     };
-    batched.on_before_render(&Matrix4::identity(), &batch_camera);
+    let update = |batched: &mut BatchedMesh| {
+        batched.update_draw_parameters(&Matrix4::identity(), &batch_camera, false, false, 0);
+        (batched.multi_draw_count(), batched.sub_draws())
+    };
+    let triangles = |draws: &[SubDraw]| -> u32 {
+        draws
+            .iter()
+            .map(|d| d.index_count * d.instance_count / 3)
+            .sum()
+    };
+    let sorted = [2, 6, 378, 251, 45, 435, 443, 476, 371, 260, 19, 248];
 
-    assert_eq!(batched.multi_draw_count(), 453, "visible instances");
+    let (visible, draws) = update(batched);
+    assert_eq!(visible, 425, "visible instances");
+    assert_eq!(batched.indirect_prefix(12), sorted, "sorted instance ids");
+    assert_eq!(draws.len(), 274, "drawIndexed() calls");
+    assert_eq!(triangles(&draws), 41476);
+    assert_eq!(
+        runs(&draws[..6]),
+        [
+            (228, 672, 1, 0),
+            (0, 192, 2, 1),
+            (228, 672, 1, 3),
+            (0, 192, 2, 4),
+            (228, 672, 4, 6),
+            (192, 36, 1, 10),
+        ]
+    );
+
+    // The default sort agrees with the page's.
+    batched.set_custom_sort(None);
+    let (visible, default_draws) = update(batched);
+    assert_eq!((visible, default_draws), (425, draws));
+    assert_eq!(batched.indirect_prefix(12), sorted);
+
+    // Unsorted, the three geometries take turns and little merges.
+    batched.sort_objects = false;
+    let (visible, draws) = update(batched);
+    assert_eq!((visible, draws.len(), triangles(&draws)), (425, 418, 41476));
     assert_eq!(
         batched.indirect_prefix(12),
-        vec![270, 8, 497, 508, 383, 0, 254, 251, 416, 509, 64, 211],
-        "the sorted draw list's first twelve instance ids"
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13]
     );
-    assert_eq!(batched.sub_draws().len(), 453, "drawIndexed() calls");
+}
+
+/// `( start, count, instanceCount, firstInstance )` per draw.
+fn runs(draws: &[SubDraw]) -> Vec<(u32, u32, u32, u32)> {
+    draws
+        .iter()
+        .map(|d| {
+            (
+                d.first_index,
+                d.index_count,
+                d.instance_count,
+                d.first_instance,
+            )
+        })
+        .collect()
+}
+
+/// Three unit cubes at `x = -2, 0, 2`.
+fn three_cubes() -> three_rs::ObjectRef {
+    let mesh = BatchedMesh::new(3, 100, 100, MeshBasicNodeMaterial::default());
+    {
+        let mut object = mesh.borrow_mut();
+        let batched = object.payload.batched_mesh_mut().unwrap();
+        let cube = batched.add_geometry(&box_geometry(1.0, 1.0, 1.0, 1, 1, 1));
+        for i in 0..3 {
+            let id = batched.add_instance(cube);
+            let mut matrix = Matrix4::identity();
+            matrix.make_translation(2.0 * i as f64 - 2.0, 0.0, 0.0);
+            batched.set_matrix_at(id, &matrix);
+        }
+    }
+    mesh
+}
+
+fn ortho(left: f64, right: f64) -> BatchCamera {
+    let mut camera = OrthographicCamera::new(left, right, 1.0, -1.0, 0.1, 10.0);
+    camera.object.position.set(0.0, 0.0, 5.0);
+    camera.update_matrix_world();
+    BatchCamera {
+        projection_matrix: camera.projection_matrix(),
+        matrix_world_inverse: camera.matrix_world_inverse(),
+        matrix_world: camera.matrix_world(),
+        coordinate_system: camera.coordinate_system(),
+        far: 10.0,
+    }
+}
+
+fn first_id(texture: &three_rs::textures::DataTexture) -> u32 {
+    texture.with_u32(|data| data[0])
+}
+
+// `getIndirectTexture( batchMesh, callDepth )`: a nested render's order does
+// not overwrite the outer one's, unless there is only one order.
+#[test]
+fn each_call_depth_has_its_own_indirect_table() {
+    let mesh = three_cubes();
+    let mut object = mesh.borrow_mut();
+    let batched = object.payload.batched_mesh_mut().unwrap();
+    let world = Matrix4::identity();
+
+    batched.update_draw_parameters(&world, &ortho(1.0, 3.0), false, false, 0);
+    batched.update_draw_parameters(&world, &ortho(-3.0, -1.0), false, false, 1);
+    let (outer, nested) = (batched.batch_entry(0), batched.batch_entry(1));
+    assert_ne!(outer.indirect.id(), nested.indirect.id());
+    assert_eq!(outer.matrices.id(), nested.matrices.id());
+    assert_eq!(
+        (first_id(&outer.indirect), first_id(&nested.indirect)),
+        (2, 0)
+    );
+
+    batched.sort_objects = false;
+    batched.per_object_frustum_culled = false;
+    assert_eq!(
+        batched.batch_entry(1).indirect.id(),
+        batched.batch_entry(0).indirect.id()
+    );
+}
+
+// The wireframe index is two indices per triangle edge.
+#[test]
+fn wireframe_doubles_the_draws() {
+    let mesh = three_cubes();
+    let mut object = mesh.borrow_mut();
+    let batched = object.payload.batched_mesh_mut().unwrap();
+    let world = Matrix4::identity();
+    batched.update_draw_parameters(&world, &ortho(-3.0, 3.0), false, false, 0);
+    assert_eq!(runs(&batched.sub_draws()), [(0, 36, 3, 0)]);
+    batched.update_draw_parameters(&world, &ortho(-3.0, 3.0), false, true, 0);
+    assert_eq!(runs(&batched.sub_draws()), [(0, 72, 3, 0)]);
+    // Nothing in view, nothing drawn.
+    batched.update_draw_parameters(&world, &ortho(10.0, 12.0), false, false, 0);
+    assert_eq!(batched.sub_draws(), []);
+}
+
+// `BatchedMesh.copy()`: no texture or geometry is shared with the source.
+#[test]
+fn a_clone_is_independent() {
+    let mesh = three_cubes();
+    let mut object = mesh.borrow_mut();
+    let batched = object.payload.batched_mesh_mut().unwrap();
+    batched.set_color_at(0, &Color::new(1.0, 0.0, 0.0));
+    let mut copy = batched.clone();
+    assert!(!std::rc::Rc::ptr_eq(batched.geometry(), copy.geometry()));
+
+    copy.set_matrix_at(0, &Matrix4::identity());
+    copy.set_color_at(0, &Color::new(0.0, 1.0, 0.0));
+    assert_eq!(batched.matrix_at(0).elements[12], -2.0);
+    let red = |b: &mut BatchedMesh| b.batch_entry(0).colors.unwrap().with_f32(|data| data[0]);
+    assert_eq!((red(batched), red(&mut copy)), (1.0, 0.0));
 }
 
 // `BatchedMesh.raycast()`: one `Mesh.raycast()` per instance over its
@@ -108,10 +255,8 @@ fn batched_mesh_matches_threes_state() {
 #[test]
 fn raycast() {
     use three_rs::core::Raycaster;
-    use three_rs::geometries::{box_geometry, plane_geometry};
-    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::geometries::plane_geometry;
     use three_rs::math::Vector3;
-    use three_rs::objects::BatchedMesh;
 
     let mesh = BatchedMesh::new(3, 100, 100, MeshBasicNodeMaterial::default());
     {

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>instance and batch tangent probe</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { tangentWorld, vec4 } from 'three/tsl';
+
+			const geometry = new THREE.PlaneGeometry();
+			geometry.computeTangents();
+
+			const material = ( name ) => {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.name = name;
+				material.fragmentNode = vec4( tangentWorld, 1 );
+				return material;
+
+			};
+
+			const scene = new THREE.Scene();
+
+			const instanced = new THREE.InstancedMesh( geometry, material( 'instanced_tangent' ), 2 );
+			instanced.setMatrixAt( 0, new THREE.Matrix4() );
+			instanced.setMatrixAt( 1, new THREE.Matrix4().makeRotationZ( 1 ) );
+			scene.add( instanced );
+
+			const batched = new THREE.BatchedMesh( 2, 16, 16, material( 'batched_tangent' ) );
+			const id = batched.addGeometry( geometry );
+			batched.addInstance( id );
+			batched.addInstance( id );
+			scene.add( batched );
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.z = 5;
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+		</script>
+	</body>
+</html>

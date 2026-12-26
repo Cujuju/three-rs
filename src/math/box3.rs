@@ -113,10 +113,11 @@ impl Box3 {
     /// `Object3D.getVertexPosition()` yet: the precise path reads the position
     /// attribute directly, so it does not apply morph targets or skinning (the
     /// non-precise path does get morphs, through
-    /// `BufferGeometry::compute_bounding_box()`), and there is no object-level
-    /// `boundingBox` to prefer over the geometry's, since only `SkinnedMesh`
-    /// has one here and it is not a [`Payload`](crate::objects::Payload)
-    /// variant. An `InstancedMesh` takes the conservative path in three.js too.
+    /// `BufferGeometry::compute_bounding_box()`), and the only object-level
+    /// `boundingBox` preferred over the geometry's is a `BatchedMesh`'s —
+    /// three.js' `InstancedMesh` and `SkinnedMesh` have one as well. An
+    /// `InstancedMesh` and a `BatchedMesh` always take the conservative path,
+    /// as in three.js.
     pub fn expand_by_object(&mut self, object: &ObjectRef, precise: bool) -> &mut Self {
         // Computes the world-axis-aligned bounding box of an object (including
         // its children), accounting for both the object's, and children's,
@@ -131,18 +132,22 @@ impl Box3 {
         };
 
         if let Some(geometry) = geometry {
-            let (matrix_world, is_instanced_mesh) = {
+            let (matrix_world, is_instanced_mesh, is_batched_mesh) = {
                 let object = object.borrow();
-                (object.matrix_world, object.payload.is_instanced_mesh())
+                (
+                    object.matrix_world,
+                    object.payload.is_instanced_mesh(),
+                    object.payload.is_batched_mesh(),
+                )
             };
 
             // precise AABB computation based on vertex data requires at least a
-            // position attribute. instancing isn't supported so far and uses the
-            // normal (conservative) code path.
+            // position attribute. instancing and batching aren't supported so
+            // far and use the normal (conservative) code path.
             let position = geometry.get_attribute("position");
 
             match position {
-                Some(position) if precise && !is_instanced_mesh => {
+                Some(position) if precise && !is_instanced_mesh && !is_batched_mesh => {
                     for i in 0..position.count() {
                         let mut vector = position.get_vector3(i);
                         vector.apply_matrix4(&matrix_world);
@@ -150,10 +155,21 @@ impl Box3 {
                     }
                 }
                 _ => {
-                    // geometry-level bounding box, computed on demand: the port's
-                    // geometries do not cache one.
-                    if let Some(bounding_box) = geometry.compute_bounding_box() {
-                        let mut box_ = Self::new(bounding_box.min, bounding_box.max);
+                    // object-level bounding box, computed the first time it is
+                    // asked for; else the geometry-level one, computed on
+                    // demand: the port's geometries do not cache one.
+                    let bounding_box = match object.borrow_mut().payload.batched_mesh_mut() {
+                        Some(batched) => {
+                            if batched.bounding_box.is_none() {
+                                batched.compute_bounding_box();
+                            }
+                            batched.bounding_box
+                        }
+                        None => geometry
+                            .compute_bounding_box()
+                            .map(|b| Self::new(b.min, b.max)),
+                    };
+                    if let Some(mut box_) = bounding_box {
                         box_.apply_matrix4(&matrix_world);
 
                         self.union(&box_);

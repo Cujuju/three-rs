@@ -313,6 +313,40 @@ impl Primitive {
     }
 }
 
+/// `batch()`'s `OnObjectUpdate` for one render item: the draw parameters for
+/// this camera and material (`( transparent, wireframe )`), then the textures
+/// and draws they left. `( None, None )` for an object that is not a
+/// `BatchedMesh`; a batch with nothing visible has an empty list of draws.
+fn batch_draws(
+    item: &RenderItem,
+    camera: &crate::objects::BatchCamera,
+    (transparent, wireframe): (bool, bool),
+    call_depth: u32,
+) -> (
+    Option<crate::nodes::batch::BatchEntry>,
+    Option<Vec<SubDraw>>,
+) {
+    if !item.node.borrow().payload.is_batched_mesh() {
+        return (None, None);
+    }
+    let mut object = item.node.borrow_mut();
+    let batched = object
+        .payload
+        .batched_mesh_mut()
+        .expect("three-rs: the payload was just checked");
+    batched.update_draw_parameters(
+        &item.matrix_world,
+        camera,
+        transparent,
+        wireframe,
+        call_depth,
+    );
+    (
+        Some(batched.batch_entry(call_depth)),
+        Some(batched.sub_draws()),
+    )
+}
+
 /// A render-object function that swaps the material a draw is made with —
 /// the part of `renderer.setRenderObjectFunction( ( object, scene, camera,
 /// geometry, material, … ) => renderer.renderObject( …, otherMaterial, … ) )`
@@ -377,10 +411,10 @@ struct Renderable {
     /// `_getPrimitiveState()`'s object half — the topology this draw's pipeline
     /// is built with.
     primitive: Primitive,
-    /// `BatchedMesh`' sub-ranges. Empty for every other object, which draws the
-    /// whole index buffer once; non-empty replaces that single `drawIndexed`
-    /// with one call per range, exactly as `WebGPUBackend.draw()` does.
-    sub_draws: Vec<SubDraw>,
+    /// A `BatchedMesh`'s merged draws, which replace the object's single draw,
+    /// as in `WebGPUBackend.draw()`; empty when none of its instances is in
+    /// view. `None` for every other object.
+    sub_draws: Option<Vec<SubDraw>>,
     /// `textureNode.value` for each reflector this item's material samples,
     /// as the reflector left it when the item came up in the render list:
     /// (the reflector's default texture id, the texture to bind instead). See
@@ -693,7 +727,7 @@ struct Draw {
     pipeline: PipelineKey,
     bind_groups: Vec<wgpu::BindGroup>,
     instance_count: u32,
-    sub_draws: Vec<SubDraw>,
+    sub_draws: Option<Vec<SubDraw>>,
     /// `drawRange.start` and the clamped element count.
     first: u32,
     elements: u32,
@@ -2193,7 +2227,7 @@ impl Renderer {
                 bone_matrices: Vec::new(),
                 previous_bone_matrices: Vec::new(),
                 primitive: Primitive::TRIANGLES,
-                sub_draws: Vec::new(),
+                sub_draws: None,
                 texture_overrides: Vec::new(),
                 group: None,
             });
@@ -2261,12 +2295,7 @@ impl Renderer {
             None => (Color::new(1.0, 1.0, 1.0), 1.0, 1000.0, 0.00025),
         };
 
-        // `Renderer._renderObjects()` calls `object.onBeforeRender()` per
-        // render item, immediately before that item's draw. The port builds
-        // every `Renderable` first and records the pass afterwards, so the hook
-        // runs here instead: still after `updateMatrixWorld()` and the
-        // scene-level cull, and still before anything reads `_multiDrawCount`,
-        // the indirect texture or the bind group built from it.
+        // What `batch()`'s `OnObjectUpdate` reads off this render's camera.
         let batch_camera = crate::objects::BatchCamera {
             projection_matrix: camera.projection_matrix(),
             matrix_world_inverse: camera.matrix_world_inverse(),
@@ -2279,11 +2308,7 @@ impl Renderer {
         // _viewport.w )` — the size its screen-space `raycast()` projects into.
         let viewport = self.viewport();
         for item in render_list.items() {
-            let matrix_world = item.matrix_world;
             let mut object = item.node.borrow_mut();
-            if let Some(batched) = object.payload.batched_mesh_mut() {
-                batched.on_before_render(&matrix_world, &batch_camera);
-            }
             if let Some(segments) = object
                 .payload
                 .mesh_mut()
@@ -2385,7 +2410,32 @@ impl Renderer {
         let hooked = self.hooked_items(&draws);
         self.call_object_hooks(&hooked, scene, camera, false);
 
+        // `renderer._callDepth`, which starts at -1 and counts this render.
+        let call_depth = self.call_depth.saturating_sub(1);
+
         for (item, side) in draws {
+            // `batch()`'s `OnObjectUpdate`, with the material this item is
+            // drawn with (chosen as below). It takes the object mutably, so it
+            // goes ahead of the borrow the rest of the item is built under.
+            let (batch, sub_draws) = {
+                let flags = {
+                    let object = item.node.borrow();
+                    match &self.outline_selection {
+                        Some(selection) => selection.material_for(&object),
+                        None => scene
+                            .override_material
+                            .as_ref()
+                            .or(item.material(&object))
+                            .or(Some(&self.default_material)),
+                    }
+                    .map(|material| (material.transparent, material.wireframe))
+                };
+                match flags {
+                    Some(flags) => batch_draws(item, &batch_camera, flags, call_depth),
+                    None => (None, None),
+                }
+            };
+
             let object = item.node.borrow();
             // `renderItem.geometry` / `renderItem.material` — a `Mesh`, an
             // `InstancedMesh` or a `Line`, all of which `_projectObject()`
@@ -2470,14 +2520,6 @@ impl Renderer {
                     previous_bones.unwrap_or_default(),
                 ))
             });
-
-            // `object.isBatchedMesh`: the three data textures the node system
-            // binds, and the sub-ranges `onBeforeRender()` (run just above)
-            // left in `_multiDrawStarts` / `_multiDrawCounts`.
-            let (batch, sub_draws) = match object.payload.batched_mesh() {
-                Some(batched) => (Some(batched.batch_entry()), batched.sub_draws()),
-                None => (None, Vec::new()),
-            };
 
             // `NodeMaterial.setupEnvironment()`: the material's own `envNode`
             // wins, and `scene.environmentNode` is the fallback.
@@ -3052,6 +3094,15 @@ impl Renderer {
             shadow_list.sort();
 
             let mut items = Vec::with_capacity(shadow_list.len());
+            // A shadow render is nested in the one it is for: one call deeper.
+            let call_depth = self.call_depth;
+            let batch_camera = crate::objects::BatchCamera {
+                projection_matrix: projection,
+                matrix_world_inverse: view,
+                matrix_world: world,
+                coordinate_system: camera.coordinate_system(),
+                far: shadow.camera.far(),
+            };
             for item in shadow_list.items() {
                 let object = item.node.borrow();
                 // `getShadowRenderObjectFunction`: VSM also draws the objects
@@ -3060,6 +3111,16 @@ impl Renderer {
                 if !(object.cast_shadow || (vsm && object.receive_shadow)) {
                     continue;
                 }
+                // `batch()`'s `OnObjectUpdate` with the shadow camera: the
+                // casters are the instances *it* sees, in its own table. It
+                // takes the object mutably, so the borrow starts over.
+                let transparent = item
+                    .material(&object)
+                    .is_some_and(|material| material.transparent);
+                drop(object);
+                let (batch, sub_draws) =
+                    batch_draws(item, &batch_camera, (transparent, false), call_depth);
+                let object = item.node.borrow();
                 // A `Line` casts a shadow in three.js too — the shadow pass is
                 // an ordinary `renderer.render()` with `overrideMaterial` — so
                 // it goes through the same plumbing, topology and all.
@@ -3136,7 +3197,7 @@ impl Renderer {
                         // nothing in the ladder both morphs and casts a shadow.
                         morph: None,
                         skin: skin.as_ref().map(|s| s.0),
-                        batch: None,
+                        batch,
                         // A fat line does not cast a shadow: three's shadow
                         // material takes the plain MVP path, which the quad
                         // geometry is not in.
@@ -3170,7 +3231,7 @@ impl Renderer {
                     bone_matrices: skin.map(|s| s.3).unwrap_or_default(),
                     previous_bone_matrices: Vec::new(),
                     primitive,
-                    sub_draws: Vec::new(),
+                    sub_draws,
                     texture_overrides: Vec::new(),
                     group: item.group,
                 });
@@ -3338,7 +3399,7 @@ impl Renderer {
                     bone_matrices: Vec::new(),
                     previous_bone_matrices: Vec::new(),
                     primitive: Primitive::TRIANGLES,
-                    sub_draws: Vec::new(),
+                    sub_draws: None,
                     texture_overrides: Vec::new(),
                     group: None,
                     object_center: Vector2::new(0.5, 0.5),
@@ -3493,6 +3554,15 @@ impl Renderer {
             face_list.sort();
 
             let mut items = Vec::with_capacity(face_list.len());
+            // A shadow render is nested in the one it is for: one call deeper.
+            let call_depth = self.call_depth;
+            let batch_camera = crate::objects::BatchCamera {
+                projection_matrix: face_camera.projection_matrix,
+                matrix_world_inverse: face_camera.matrix_world_inverse,
+                matrix_world: face_camera.matrix_world(),
+                coordinate_system: camera.coordinate_system(),
+                far,
+            };
             for item in face_list.items() {
                 let object = item.node.borrow();
                 // As in the planar pass, VSM draws the receivers too — the
@@ -3503,6 +3573,16 @@ impl Renderer {
                 if !(object.cast_shadow || (vsm && object.receive_shadow)) {
                     continue;
                 }
+                // `batch()`'s `OnObjectUpdate` with the shadow camera: the
+                // casters are the instances *it* sees, in its own table. It
+                // takes the object mutably, so the borrow starts over.
+                let transparent = item
+                    .material(&object)
+                    .is_some_and(|material| material.transparent);
+                drop(object);
+                let (batch, sub_draws) =
+                    batch_draws(item, &batch_camera, (transparent, false), call_depth);
+                let object = item.node.borrow();
                 // As in the planar pass: a `Line` casts a shadow the same way,
                 // through the same shadow material and its own topology.
                 let geometry = object
@@ -3549,7 +3629,7 @@ impl Renderer {
                         lights: Vec::new(),
                         morph: None,
                         skin: None,
-                        batch: None,
+                        batch,
                         // A fat line does not cast a shadow: three's shadow
                         // material takes the plain MVP path, which the quad
                         // geometry is not in.
@@ -3583,7 +3663,7 @@ impl Renderer {
                     bone_matrices: Vec::new(),
                     previous_bone_matrices: Vec::new(),
                     primitive,
-                    sub_draws: Vec::new(),
+                    sub_draws,
                     texture_overrides: Vec::new(),
                     group: item.group,
                 });
@@ -3747,7 +3827,7 @@ impl Renderer {
             bone_matrices: Vec::new(),
             previous_bone_matrices: Vec::new(),
             primitive: Primitive::TRIANGLES,
-            sub_draws: Vec::new(),
+            sub_draws: None,
             texture_overrides: Vec::new(),
             group: None,
         }];
@@ -4157,18 +4237,21 @@ impl Renderer {
             let last = last.min(available as u64);
             let first = first.min(last) as u32;
             let elements = last as u32 - first;
-            if item.sub_draws.is_empty() {
-                self.info
-                    .record_draw(item.primitive.topology, elements, item.instance_count);
-            } else {
-                // One `drawIndexed()` per batched sub-range, which is what
-                // `renderer.info.render.drawCalls` counts under three.js too.
-                for sub in &item.sub_draws {
-                    self.info.record_draw(
-                        item.primitive.topology,
-                        sub.index_count,
-                        item.instance_count,
-                    );
+            match &item.sub_draws {
+                None => {
+                    self.info
+                        .record_draw(item.primitive.topology, elements, item.instance_count);
+                }
+                // `info.update( object, counts[ i ], instanceCount )` per
+                // merged draw.
+                Some(sub_draws) => {
+                    for sub in sub_draws {
+                        self.info.record_draw(
+                            item.primitive.topology,
+                            sub.index_count,
+                            sub.instance_count,
+                        );
+                    }
                 }
             }
 
@@ -4469,23 +4552,23 @@ impl Renderer {
     /// buffers already set: `WebGPUBackend._draw()`.
     fn issue_draw(&self, pass: &mut wgpu::RenderPass, draw: &Draw) {
         let geometry = &self.geometries[&draw.geometry_id].gpu;
-        if !draw.sub_draws.is_empty() {
-            let (buffer, format, _) = geometry
-                .index
-                .as_ref()
-                .expect("three-rs: a batched mesh is always indexed");
-            pass.set_index_buffer(buffer.slice(..), *format);
-            // `WebGPUBackend.draw()`'s `isBatchedMesh` arm:
-            // `drawIndexed( counts[ i ], 1, starts[ i ] / bytesPerElement, 0, i )`.
-            // `firstInstance` is the draw ordinal `i`, not the instance
-            // id — `@builtin(instance_index)` reads it and
+        if let Some(sub_draws) = &draw.sub_draws {
+            // `WebGPUBackend.draw()`'s `isBatchedMesh` arm: one draw per run
+            // of merged instances, and none for a batch culled to nothing.
+            // `firstInstance` is the draw ordinal of the run's first instance,
+            // not its instance id — `@builtin(instance_index)` reads it and
             // `_indirectTexture` maps it back.
-            for sub in &draw.sub_draws {
-                pass.draw_indexed(
-                    sub.first_index..sub.first_index + sub.index_count,
-                    0,
-                    sub.first_instance..sub.first_instance + 1,
-                );
+            let index = geometry.draw_index(draw.wireframe);
+            if let Some((buffer, format, _)) = index {
+                pass.set_index_buffer(buffer.slice(..), *format);
+            }
+            for sub in sub_draws {
+                let range = sub.first_index..sub.first_index + sub.index_count;
+                let instances = sub.first_instance..sub.first_instance + sub.instance_count;
+                match index {
+                    Some(_) => pass.draw_indexed(range, 0, instances),
+                    None => pass.draw(range, instances),
+                }
             }
             return;
         }
@@ -4556,7 +4639,7 @@ impl Renderer {
             bone_matrices: Vec::new(),
             previous_bone_matrices: Vec::new(),
             primitive: Primitive::TRIANGLES,
-            sub_draws: Vec::new(),
+            sub_draws: None,
             texture_overrides: Vec::new(),
             group: None,
         }];

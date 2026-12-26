@@ -16,7 +16,8 @@ use crate::textures::DataTexture;
 /// so it is part of the render object's cache key the same way `MorphEntry` is.
 #[derive(Clone, Debug)]
 pub struct BatchEntry {
-    /// `_indirectTexture` — `r32uint`, draw ordinal → instance id.
+    /// `_indirectTexture`, or a nested render's own table — `r32uint`, draw
+    /// ordinal → instance id.
     pub indirect: DataTexture,
     /// `_matricesTexture` — `rgba32float`, four texels per instance matrix.
     pub matrices: DataTexture,
@@ -60,13 +61,16 @@ fn texture_width(map: &DataTexture) -> NodeRef {
 /// `toConst()`s before `getBatchingColor()` does, and the port's `to_var()` is
 /// lazy, so the vars are pushed as statements to keep the emitted order the
 /// same as the dump's.
-pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
+///
+/// `has_tangent` is `builder.hasGeometryAttribute( 'tangent' )`.
+pub fn batch(entry: &BatchEntry, has_tangent: bool) -> Vec<NodeRef> {
     let mut statements = Vec::new();
 
     // --- getIndirectIndex( _indirectTexture, int( instanceIndex ) )
     // `builder.getDrawIndex()` is null under WebGPU — `WebGPUBackend` issues one
-    // ordinary `drawIndexed()` per sub-range with `firstInstance = i`, so the
-    // batching id is `instanceIndex`, the draw ordinal.
+    // ordinary `drawIndexed()` per run of merged instances, `firstInstance`
+    // carrying on from the run before, so the batching id is `instanceIndex`,
+    // the draw ordinal.
     let indirect_size = texture_width(&entry.indirect);
     let ix = to_var(
         None,
@@ -161,6 +165,10 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         ],
     ));
     statements.push(normal_local().assign(bm.mul(transformed).xyz()));
+
+    if has_tangent {
+        statements.push(tangent_local().assign(bm.mul(tangent_local())));
+    }
 
     statements
 }

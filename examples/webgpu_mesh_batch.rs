@@ -2,10 +2,11 @@
 //! in the same order the page's `init()` / `animate()` do.
 //!
 //! Under `WebGPURenderer` this page uses no multi-draw, no indirect draws and
-//! no storage buffers: Three issues 453 ordinary `drawIndexed()` calls in one
-//! pass against one pipeline and one bind group, varying only
-//! `(indexCount, firstIndex, firstInstance)`. Everything per-instance lives in
-//! three `DataTexture`s read with `textureLoad`. See `docs/rung11-progress.md`.
+//! no storage buffers: Three merges its 425 visible instances into 274 ordinary
+//! `drawIndexed()` calls in one pass against one pipeline and one bind group,
+//! varying only `(indexCount, instanceCount, firstIndex, firstInstance)`.
+//! Everything per-instance lives in three `DataTexture`s read with
+//! `textureLoad`. See `docs/rung11-progress.md`.
 
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -31,11 +32,6 @@ pub const DPR: f64 = 1.0;
 pub const COUNT: usize = 512;
 /// `api.dynamic` — how many instances `animateMeshes()` rotates each frame.
 pub const DYNAMIC: usize = 16;
-
-/// `Math.random()` draws `new Inspector()` makes before the instance loop; the
-/// same five `webgpu_tsl_galaxy` documents, from the `List` constructors of the
-/// inspector's tabs.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 pub struct App {
     pub renderer: Renderer,
@@ -100,9 +96,10 @@ pub fn build() -> (
     let mut scene = Scene::new();
     scene.set_background(Color::from_hex(0xc1c1ff));
 
-    // `Math.random()` is one shared sequence: the inspector's draws come first.
+    // `Math.random()` is one shared sequence. Up to r187 `new Inspector()` drew
+    // from it first; its `List`s no longer name themselves at random
+    // (b5420afe57), so the instances take it from the start.
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     // `initGeometries()`
     let geometries = [
@@ -144,7 +141,7 @@ pub fn build() -> (
         }
     }
     // `mesh.frustumCulled = false` — every instance can move, so the whole-object
-    // cull is off and the per-instance one in `onBeforeRender()` does the work.
+    // cull is off and the per-instance one in `_updateDrawParameters()` does the work.
     mesh.borrow_mut().frustum_culled = false;
     scene.add(&mesh);
 
