@@ -7402,7 +7402,7 @@ The bloom's own passes were already gated by
   - `backgroundIntensity` is a render-group uniform.
   - `materialEnvIntensity` takes the scene's value on a draw whose
     environment is the scene's, as in `EnvironmentNode.setup()`. A material
-    with its own `pmrem_env` keeps 1.
+    with its own `pmrem_env` uses its `env_map_intensity`.
 
 Faithful quirks:
 

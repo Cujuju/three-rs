@@ -4011,18 +4011,13 @@ impl Renderer {
                 // `MaterialProperties.js` (`materialEnvRotation`):
                 // `( hasSceneEnvironment && material.envMap === null ) ?
                 // scene.environmentRotation : material.envMapRotation`,
-                // transposed. `Background.material` (`object.is_none()`) is a
-                // bare `NodeMaterial` whose `envMap` and `envMapRotation` are
-                // `undefined`, so three gives it identity.
-                env_rotation: if item.object.is_none() {
-                    Matrix4::identity()
-                } else if has_material_env {
-                    env_rotation_matrix(&item.material.env_map_rotation)
-                } else if let Some(scene_rot) = camera_uniforms.scene_env_rotation {
-                    scene_rot
-                } else {
-                    env_rotation_matrix(&item.material.env_map_rotation)
-                },
+                // transposed. A draw without an object never takes the scene's:
+                // a `QuadMesh` has no scene environment, and
+                // `Background.material` has no `envMap` property to be `null`.
+                env_rotation: camera_uniforms
+                    .scene_env_rotation
+                    .filter(|_| item.object.is_some() && !has_material_env)
+                    .unwrap_or_else(|| env_rotation_matrix(&item.material.env_map_rotation)),
                 material_light_map_intensity: item.material.light_map_intensity,
                 material_point_size: item.material.size,
                 // `MaterialProperties.js` (`materialEnvIntensity`):
@@ -9168,13 +9163,15 @@ fn scene_env_rotation(scene: &Scene) -> Option<Matrix4> {
 }
 
 /// Whether `material` carries its own environment map (`material.envMap` in
-/// three.js): `pmrem_env` on PBR kinds, `env_map` on `Basic`.
+/// three.js): `pmrem_env` on PBR kinds, `env_map` on the kinds that take a cube.
 fn has_material_env_map(material: &MeshBasicNodeMaterial) -> bool {
     match material.kind {
         materials::MaterialKind::Standard | materials::MaterialKind::Physical => {
             material.pmrem_env.is_some()
         }
-        materials::MaterialKind::Basic => material.env_map.is_some(),
+        materials::MaterialKind::Basic
+        | materials::MaterialKind::Lambert
+        | materials::MaterialKind::Phong => material.env_map.is_some(),
         _ => false,
     }
 }

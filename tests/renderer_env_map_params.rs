@@ -12,6 +12,7 @@
 //!   selects `scene.environment_intensity` and `scene.environment_rotation`, ignoring
 //!   the material's own `env_map_intensity` and `env_map_rotation`.
 //! - `Background.material` is unaffected by `scene.environment_rotation`.
+//! - A `QuadMesh` material uses its own `env_map_rotation`.
 
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
@@ -20,10 +21,11 @@ use std::sync::Mutex;
 use three_rs::geometries::plane_geometry;
 use three_rs::math::{Color, Euler};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
+use three_rs::nodes::tsl::vec3;
 use three_rs::textures::{CubeTexture, Image};
 use three_rs::{
     Background, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, OrthographicCamera,
-    Renderer, RendererParameters, Scene, ToneMapping,
+    QuadMesh, Renderer, RendererParameters, Scene, ToneMapping,
 };
 
 const W: u32 = 32;
@@ -389,4 +391,70 @@ fn basic_material_env_map_rotation_uses_shared_uniform_without_rebuild() {
         TOL,
         "basic env_map -pi/2 Y samples world +X (green)",
     );
+}
+
+#[test]
+fn env_map_intensity_scales_the_irradiance_of_a_matte_surface() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let mut camera = camera();
+
+    let mut env = PmremEnvironment::new(&solid_cube([64, 64, 64, 255]));
+    env.update(&mut renderer).unwrap();
+
+    // Rough dielectric: almost all of the light is `irradiance * diffuse`.
+    let mut mat = MeshStandardNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 0.0);
+    mat.pmrem_env = Some(env.handle());
+    let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), mat);
+
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x000000));
+    scene.add(&mesh);
+
+    // A white surface under a uniform environment reflects all of it.
+    for intensity in [0.0, 1.0, 2.0] {
+        mesh.borrow_mut()
+            .payload
+            .material_mut()
+            .unwrap()
+            .env_map_intensity = intensity;
+        renderer.render(&scene, &mut camera);
+        let want = linear_to_srgb_u8(64.0 / 255.0 * intensity);
+        const TOL: u8 = 4;
+        assert_rgb_near(
+            center_rgb(&mut renderer),
+            [want; 3],
+            TOL,
+            &format!("matte surface at intensity {intensity}"),
+        );
+    }
+}
+
+#[test]
+fn quad_mesh_material_uses_its_own_env_map_rotation() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+
+    let mut mat = MeshBasicNodeMaterial::new();
+    mat.color = Color::new(1.0, 1.0, 1.0);
+    mat.env_map = Some(directional_cube());
+    mat.reflectivity = 1.0;
+    // The quad's geometry has no normals, so the reflection needs one.
+    mat.normal_node = Some(vec3(0.0, 0.0, 1.0));
+    let mut quad = QuadMesh::new(mat);
+
+    let mut face = |rotation: Euler| {
+        quad.material.env_map_rotation = rotation;
+        renderer.render_quad(&quad);
+        center_rgb(&mut renderer)
+    };
+    let identity = face(Euler::default());
+    let quarter_turn = face(Euler::new(0.0, FRAC_PI_2, 0.0));
+    let opposite_turn = face(Euler::new(0.0, -FRAC_PI_2, 0.0));
+
+    let s1 = linear_to_srgb_u8(64.0 / 255.0);
+    const TOL: u8 = 4;
+    assert_rgb_near(identity, [0, 0, s1], TOL, "quad, no rotation (blue)");
+    assert_rgb_near(quarter_turn, [s1, 0, 0], TOL, "quad, +pi/2 Y (red)");
+    assert_rgb_near(opposite_turn, [0, s1, 0], TOL, "quad, -pi/2 Y (green)");
 }

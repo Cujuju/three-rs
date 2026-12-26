@@ -49,6 +49,9 @@ have their own sections after the release they ship with. The format follows [Ke
   material's own environment map (`pmrem_env` / `env_map`) and
   `Scene::environment_intensity` / `Scene::environment_rotation`. (Breaking for
   struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
+  As in three.js, `Scene::environment_rotation` no longer turns the background
+  or a material with its own `pmrem_env`, and a custom node that reads
+  `material_env_intensity()` gets the scene's value even without an environment.
 - **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
   (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,
   `None`), `PointerEvent::pointer_type` (`PointerType`, defaulting to `Mouse`),
