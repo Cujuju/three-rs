@@ -7024,6 +7024,14 @@ impl Renderer {
         self.prepare_render_target(render_target);
     }
 
+    /// The same for a `DepthTexture` that no target carries: a
+    /// single-sample texture that is only copied into and read, as
+    /// `Reprojection.js` keeps its previous depth. Does nothing when it is
+    /// already allocated.
+    pub(crate) fn init_depth_texture(&mut self, texture: &DepthTexture, width: u32, height: u32) {
+        self.prepare_depth_texture(texture, width, height, 1);
+    }
+
     /// `renderer.copyTextureToTexture( source, destination )` between two
     /// render-target colour textures of the same size and format — what
     /// `TRAANode` keeps its history with. Both must have their GPU textures
@@ -8575,7 +8583,12 @@ impl Renderer {
                     format: texture.format(),
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
+                        | wgpu::TextureUsages::COPY_SRC
+                        | if inner.copy_destination {
+                            wgpu::TextureUsages::COPY_DST
+                        } else {
+                            wgpu::TextureUsages::empty()
+                        },
                     view_formats: &[],
                 }));
                 let _ = name;
@@ -8642,34 +8655,46 @@ impl Renderer {
             .iter()
             .chain(&inner.previous_depth_texture)
         {
-            let format = depth_texture.gpu_format();
-            let mut depth = depth_texture.inner().borrow_mut();
-            if depth.gpu.is_none() {
-                depth.width = width;
-                depth.height = height;
-                depth.gpu = Some(self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("three-rs depth texture"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | if depth.copyable {
-                            wgpu::TextureUsages::COPY_DST
-                        } else {
-                            wgpu::TextureUsages::empty()
-                        },
-                    view_formats: &[],
-                }));
-            }
+            self.prepare_depth_texture(depth_texture, width, height, sample_count);
         }
+    }
+
+    /// Create a `DepthTexture`'s GPU texture, unless it has one.
+    fn prepare_depth_texture(
+        &self,
+        depth_texture: &DepthTexture,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+    ) {
+        let format = depth_texture.gpu_format();
+        let mut depth = depth_texture.inner().borrow_mut();
+        if depth.gpu.is_some() {
+            return;
+        }
+        depth.width = width;
+        depth.height = height;
+        depth.gpu = Some(self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs depth texture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | if depth.copyable {
+                    wgpu::TextureUsages::COPY_DST
+                } else {
+                    wgpu::TextureUsages::empty()
+                },
+            view_formats: &[],
+        }));
     }
 }
 

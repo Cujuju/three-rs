@@ -9,18 +9,20 @@
 //! camera and the scene does not move, so every texel of the box reprojects
 //! onto itself and every history tap whose previous depth and normal agree is
 //! trusted. The pipeline shows the resolve's red channel in red and its
-//! alpha — `1 / frameCount`, the weight a downstream accumulating pass gives
-//! the current frame — in green, without the output colour transform, so:
+//! frame weight — `1 / frameCount`, the weight a downstream accumulating pass
+//! gives the current frame, which r188 keeps in a second attachment — in
+//! green, without the output colour transform, so:
 //!
 //! * the first frame has no usable previous depth, so every tap is rejected
 //!   and the history falls back to the beauty: the box or the background,
-//!   with `1 / 2` in the box's alpha. Not every pixel: as in `traa_frames`,
+//!   with a frame weight of `1 / 2` in the box. Not every pixel: as in `traa_frames`,
 //!   variance clipping pulls a one-pixel tip of the silhouette into its
 //!   neighbourhood's box;
 //! * with `accumulate`, each frame after it trusts the history it copied, so
-//!   the box's alpha falls as `1 / (frames + 1)` while its colour, the inside
+//!   the box's frame weight falls as `1 / (frames + 1)` while its colour, the inside
 //!   and the outside stay as they were and nothing goes NaN;
-//! * a resize restarts the history: the alpha is back to `1 / 2`;
+//! * a resize restarts the history: the frame weight is back to
+//!   `1 / 2`;
 //! * without `accumulate`, given an all-black history texture, the first
 //!   frame (and the one after a resize) reads the freshly seeded internal
 //!   history instead, so it is the beauty; from the second frame on, where
@@ -48,7 +50,7 @@ use three_rs::{
 
 const SIZE: u32 = 48;
 
-/// Each canvas pixel's red (the resolved colour) and green (its alpha).
+/// Each canvas pixel's red (the resolved colour) and green (its frame weight).
 fn frame(pipeline: &mut RenderPipeline, renderer: &mut Renderer) -> (u32, u32, Vec<[u8; 2]>) {
     pipeline.render(renderer);
     let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
@@ -102,14 +104,14 @@ fn assert_near(actual: u8, expected: u8, what: &str) {
     );
 }
 
-/// The pipeline that shows `node`'s red and alpha.
+/// The pipeline that shows `node`'s red and frame weight.
 fn view(node: &TemporalReprojectNode) -> RenderPipeline {
     let mut pipeline = RenderPipeline::new();
     node.attach(&mut pipeline);
     let resolved = node.node();
     pipeline.output_node = Some(vec4_join(vec![
         resolved.x(),
-        resolved.w(),
+        node.frame_weight_node().x(),
         float(0.0),
         float(1.0),
     ]));
@@ -187,7 +189,7 @@ fn temporal_reproject_reprojects_over_frames() {
     assert_near(
         first[centre][1],
         unorm(0.5),
-        "the first frame's alpha in the box",
+        "the first frame's weight in the box",
     );
     assert!(
         camera
@@ -204,7 +206,7 @@ fn temporal_reproject_reprojects_over_frames() {
         assert_near(
             last[centre][1],
             unorm(1.0 / (frames as f64 + 1.0)),
-            "the box's alpha as the history ages",
+            "the box's frame weight as the history ages",
         );
     }
     let last_red = red(&last);
@@ -247,16 +249,19 @@ fn temporal_reproject_reprojects_over_frames() {
     assert_near(
         restarted[small_centre][1],
         unorm(0.5),
-        "the alpha after a resize, the history restarted",
+        "the frame weight after a resize, the history restarted",
     );
     accumulating.dispose();
 
     // `accumulate: false` with an all-black history of the full size.
     renderer.set_size(SIZE as f64, SIZE as f64);
+    // A colour and a frame weight, as a denoiser's target carries them.
     let black = RenderTarget::new(SIZE, SIZE);
+    black.set_count(2);
+    black.textures()[1].set_format(wgpu::TextureFormat::R16Float);
     renderer.init_render_target(&black);
     let external = reproject(&scene_pass, &camera, false);
-    external.set_history_texture(Some(&black.texture()));
+    external.set_history_texture(Some(&black));
     let mut pipeline = view(&external);
 
     let seeded = frame(&mut pipeline, &mut renderer).2;
@@ -278,14 +283,18 @@ fn temporal_reproject_reprojects_over_frames() {
     // + 1` = 11. The black history clips onto it and is decompressed with the
     // history's own scale, 1, giving 1 / 11; `clampIntensity × max( motion ×
     // 10, 0.25 ) × ( 1 + ( 1 − stretch ) + ( 1 − trust ) )` = 0.5 of the way
-    // there is taken. The alpha is `1 / maxFrames`: the black history's alpha
-    // of 0 is an infinitely old one.
+    // there is taken. The frame weight is `1 / maxFrames`: the black
+    // history's weight of 0 is an infinitely old one.
     assert_near(
         blended[centre][0],
         unorm(0.5 / 11.0),
         "the box: the black history, half clipped towards the beauty",
     );
-    assert_near(blended[centre][1], unorm(1.0 / 32.0), "the box's alpha");
+    assert_near(
+        blended[centre][1],
+        unorm(1.0 / 32.0),
+        "the box's frame weight",
+    );
     let box_pixels = beauty.iter().filter(|&&b| b > 247).count();
     let accepted = blended
         .iter()

@@ -12,8 +12,8 @@ than it shows.
 
 ## What is checked instead
 
-- **The shader.** The resolve material, compared with three's dump of this
-  page: `traa_resolve_matches_three` checks the fragment body and its
+- **The shader.** The resolve material, compared with three's r188 dump of
+  this page: `traa_resolve_matches_three` checks the fragment body and its
   bindings, and three more tests check `subpixelCorrection`, `clipAABB` and
   `flickerReduction` (`tests/nodes_display_wgsl.rs`, fixture
   `webgpu_postprocessing_traa_m05_traa_resolve.wgsl`). The fingerprint is

@@ -8,12 +8,12 @@
 		<!--
 			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
 			so the WGSL of TemporalReprojectNode.js can be dumped and gated in
-			tests/nodes_display_wgsl.rs. Its only example,
-			webgpu_postprocessing_ssr_denoise, needs SSRNode and
-			RecurrentDenoiseNode around it, so this page isolates it.
+			tests/nodes_display_wgsl.rs. Its examples (webgpu_postprocessing_ssr_
+			stochastic and _ssr_animation) need SSRNode and RecurrentDenoiseNode
+			around it, so this page isolates it.
 
-			The scene pass writes the MRT that page writes (output, a packed view
-			normal with the roughness in alpha as UnsignedByteType, and velocity).
+			The scene pass writes output, a packed view normal with the roughness
+			in alpha as UnsignedByteType, and velocity.
 			Two TemporalReprojectNodes read it, each drawing a seed quad on the
 			first frame and a resolve quad every frame:
 
@@ -21,12 +21,16 @@
 			    (defaults: diffuse, accumulate), wrapped in
 			    convertToTexture()                                 -> RTT quad
 			  temporalReproject( rtt, ..., { mode: 'specular',
-			    accumulate: false } ).setHistoryTexture( rtt )     -> seed 2, resolve 2
+			    accumulate: false, hitDistance } )
+			    .setHistoryTexture( first node )                   -> seed 2, resolve 2
 			                                                        -> RenderPipeline quad
 
-			The second is the ssr_denoise page's configuration; there its beauty
-			is the SSR node and its history the denoise node, here both are the
-			first node's RTT.
+			The second is the SSR examples' configuration; there its beauty and
+			hit distance come from the SSR node and its history is the denoise
+			node's render target. Here the beauty is the first node's RTT, the hit
+			distance is the velocity's red channel, and the history is the first
+			node's resolve target, which has the denoise node's two attachments
+			(colour, frame weight).
 		-->
 		<script type="importmap">
 			{
@@ -75,13 +79,15 @@
 
 			scenePass.getTexture( 'normal' ).type = THREE.UnsignedByteType;
 
-			const diffuse = convertToTexture( temporalReproject( scenePassColor, scenePassDepth, scenePassNormal, scenePassVelocity, camera ) );
+			const diffuseNode = temporalReproject( scenePassColor, scenePassDepth, scenePassNormal, scenePassVelocity, camera );
+			const diffuse = convertToTexture( diffuseNode );
 
 			const specular = temporalReproject( diffuse, scenePassDepth, scenePassNormal, scenePassVelocity, camera, {
 				mode: 'specular',
-				accumulate: false
+				accumulate: false,
+				hitDistance: scenePassVelocity
 			} );
-			specular.setHistoryTexture( diffuse.value );
+			specular.setHistoryTexture( { getRenderTarget: () => diffuseNode._resolveRenderTarget } );
 
 			const renderPipeline = new THREE.RenderPipeline( renderer );
 			renderPipeline.outputNode = specular;

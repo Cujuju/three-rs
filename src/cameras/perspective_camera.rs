@@ -319,11 +319,16 @@ impl PerspectiveCamera {
 
     /// `Object3D.lookAt()` for a camera: the matrix looks *from* the camera
     /// position *at* the target.
+    ///
+    /// Three brings the world matrix up to date first, and
+    /// `Camera.updateWorldMatrix()` the view matrix with it, so both hold the
+    /// camera's position (and its old rotation) before anything has rendered.
+    /// `Reprojection` clones them at construction, and the first frame of a
+    /// temporal effect reads what it cloned.
     pub fn look_at(&mut self, target: &Vector3) {
-        let mut object = self.node.borrow_mut();
-        let mut m = Matrix4::identity();
-        m.look_at(&object.position, target, &object.up);
-        object.quaternion.set_from_rotation_matrix(&m);
+        self.node.look_at(target);
+        self.matrix_world_inverse = self.node.borrow().matrix_world;
+        self.matrix_world_inverse.invert();
     }
 
     /// `Camera.updateMatrixWorld()`.

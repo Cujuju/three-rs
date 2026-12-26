@@ -6025,23 +6025,24 @@ store does.
 ### 63.1 What three does
 
 `traa( beauty, depth, velocity, camera )` is a `TempNode` with
-`updateBeforeType = FRAME`. It owns two half-float targets: the history,
-which also carries a `DepthTexture`, and the resolve target. Its texture node
+`updateBeforeType = FRAME`. It owns two half-float targets, the history and
+the resolve, and a `Reprojection` (`examples/jsm/utils/Reprojection.js`),
+which keeps the previous frame's depth and camera matrices. Its texture node
 is `passTexture( this, resolve.texture )`.
 
 - **Jitter.** `setup()` adds an `OnBeforeRenderPipeline` callback and an
   `OnAfterRenderPipeline` callback. They are guarded by
   `renderPipelineState.viewOffsetOwner`, so a pipeline with two TRAA nodes
   jitters only once. The before callback saves the unjittered projection into
-  `velocity.setProjectionMatrix()`, then calls `camera.setViewOffset()` with
-  the next of 32 Halton (2, 3) offsets, minus 0.5. The after callback clears
-  both and advances the index.
-- **`updateBefore()`.** It rolls `_previousCameraWorldMatrix` and
-  `_previousCameraProjectionMatrixInverse` from last frame's values, then
-  writes this frame's near/far, world, inverse world and inverse projection.
-  On a size change it seeds the history by copying the beauty. It renders the
-  resolve quad, copies the resolve into the history, and copies the scene's
-  depth into the history's depth when the sizes match.
+  `velocity.setProjectionMatrix()`, then premultiplies the projection by a
+  translation of the next of 32 Halton (2, 3) offsets, minus 0.5. The after
+  callback restores both and advances the index. The callbacks are registered
+  while the first frame is built, so that frame is not jittered.
+- **`updateBefore()`.** It swaps the history and the resolve. When the size
+  changed or `reprojection.needsHistoryReset()` says so, it seeds the history
+  by copying the beauty. It renders the resolve quad, and
+  `reprojection.update()` then stores the depth and the camera matrices for
+  the next frame.
 - **The resolve.** It finds the closest and farthest depth in the 3×3
   neighbourhood, and reads the velocity at the closest texel. It reprojects
   the history along that velocity. Disocclusion is a depth test of the
@@ -6081,11 +6082,16 @@ hooks, behind `RenderPipeline::claim_view_offset()`, which is
   object history in the renderer's `NodeFrameState` (§59). TRAA only holds
   the projection still, through `Renderer::set_velocity_projection_matrix`,
   for the length of the pipeline's render.
-- **TRAA's own camera matrices.** These are `SettableValue` uniforms on
-  `TraaState`. They roll at the top of `update_before()`, once per frame and
-  before the new values are written, which is where three rolls them. The
-  history colour and depth are GPU copies at the bottom of the same call,
-  after the resolve has read them.
+- **TRAA's own.** The depth and the camera matrices belong to `Reprojection`
+  (`src/nodes/display/reprojection.rs`), which TAAU (§90) and
+  `TemporalReprojectNode` (§87) share. It stores them at the bottom of
+  `update_before()`, after the resolve has read the previous ones. The
+  previous matrices start as clones of the camera's at construction, so they
+  hold whatever `lookAt()` had updated by then; `PerspectiveCamera::look_at()`
+  updates the world and view matrices first, as three's does. The history
+  colour is the last resolve: three swaps its two targets, and the port swaps
+  the GPU textures behind the two handles, since a texture node here binds
+  its texture when the graph is built.
 
 **Order within a frame.** In three, the scene pass is earlier in the frame's
 update-before list than TRAA, because `setup()` builds the inputs first.
@@ -6096,7 +6102,8 @@ call into a no-op.
 **Copies need usages.** WebGPU fixes a texture's usage at creation. Three's
 backend gives every render target `COPY_DST`. Here, to keep every other
 rung's textures exactly as they were, a render target opts in with
-`set_copy_destination()` (the history only), and a depth texture with
+`set_copy_destination()` (the history and the resolve, which swap), and a
+depth texture with
 `set_copyable()`, which adds `COPY_SRC | COPY_DST` (the pass's depth and the
 history's). Both are `pub(crate)`. `Renderer::copy_render_texture` and
 `copy_depth_texture` are whole-texture `copy_texture_to_texture` calls.
@@ -8716,45 +8723,43 @@ buffer.
 ### 87.1 What three does
 
 `temporalReproject( beauty, depth, normal, velocity, camera, options )` is the
-temporal stage of `webgpu_postprocessing_ssr_denoise`'s denoiser. It is a
-`Node` with `updateBeforeType = FRAME`, and its texture node is
+temporal stage of the SSR examples' denoiser. It is a `Node` with
+`updateBeforeType = FRAME`, and its texture node is
 `passTexture( this, resolve.texture )`. The options are `mode` (`'diffuse'`
-or `'specular'`), `accumulate` (default `false`) and `hitPointReprojection`
-(default `mode === 'specular'`). The uniforms are `maxFrames` (32),
+or `'specular'`), `accumulate` (default `false`), `hitPointReprojection`
+(default `mode === 'specular'`), `normalDecode` (default
+`unpackRGBToNormal( value.rgb )`) and `hitDistance`, a texture with the
+reflection's ray length. The uniforms are `maxFrames` (32),
 `hitPointReprojection`, `clampIntensity` (1) and `flickerSuppression` (1).
 
-- **Targets.** There are two half-float targets. The history also carries a
-  `DepthTexture`, which becomes the previous frame's depth after a copy. The
-  resolve is what the node outputs. A clone of the normal texture holds the
-  previous frame's normals.
-- **`updateBefore()`.** It rolls the current camera matrices into the
-  previous ones and reads the camera. On a size change it resizes the
-  targets, re-clones the normal and draws the seed quad (the beauty, clamped
-  at zero) into the history. It renders the resolve quad and, with
-  `accumulate`, copies the resolve into the history. Last, it copies the
-  scene's depth and normal into the previous ones.
-- **The history binding.** One `texture()` node reads the history. Its value
-  is the internal history or, with `accumulate: false`, the texture given to
-  `setHistoryTexture()` (on the page, the denoiser's output). On the frame
-  after a resize, the external history is stale, so the freshly seeded
+- **Targets.** The history and the resolve are half-float targets with two
+  attachments: the colour, premultiplied by the coverage in its alpha, and a
+  `RedFormat` *frame weight*, `1 / frameCount`. `getFrameWeightNode()` is the
+  resolve's second attachment, the weight the downstream accumulating pass
+  gives the current frame. A `Reprojection` (§63) keeps the previous depth and
+  camera, and a clone of the normal texture the previous normals.
+- **`updateBefore()`.** On a size change it resizes the targets, re-clones the
+  normal and draws the seed quad into the history. It renders the resolve quad
+  and, with `accumulate`, copies the resolve into the history. Last, it
+  stores the scene's depth, camera and normal as the previous ones.
+- **The history binding.** Two `texture()` nodes read the history. Their
+  values are the internal history or, with `accumulate: false`, the render
+  target given to `setHistoryTexture()` (the denoiser's output). On the frame
+  after a resize the external history is stale, so the freshly seeded
   internal one is bound for that frame (`_syncHistoryTextureBinding`).
 - **The resolve.**
-  - It discards the background (depth ≥ 1).
+  - It discards the background.
   - It reprojects along the velocity attachment with a 4-tap bilinear fetch.
     Each tap is weighted by how close the previous frame's reconstructed
     position lies to the current surface's plane, and how well the previous
     normal agrees.
-  - It clips the history to the YCoCg mean ± γσ of the 3×3 neighbourhood.
-    γ widens with stillness, and the samples are compressed by luminance
-    first.
+  - It clips the history, coverage included, to the YCoCg mean ± γσ of the
+    3×3 neighbourhood, with the samples compressed by luminance first.
   - It lowers the confidence for reprojection stretch, clip distance and
     motion.
-  - It writes the history colour with `1 / frameCount` in alpha. That alpha
-    is the weight the downstream accumulating pass gives the current frame.
-  - In `'specular'` mode, a Welford pass over the beauty's alpha (the SSR ray
-    length) adds a second history at the reflection's parallax hit point,
-    blended over the surface one by edge, curvature and environment
-    probability.
+  - In `'specular'` mode, a Welford pass over `hitDistance` adds a second
+    history at the reflection's parallax hit point, blended over the surface
+    one by edge, curvature and environment probability.
 - **The view offset.** `setup()` claims `renderPipelineState.viewOffsetOwner`
   without jittering: before the pipeline it hands the camera's projection to
   `velocity.setProjectionMatrix()`, and after it clears it.
@@ -8768,18 +8773,20 @@ two nodes over one scene pass with an `output`, packed `normal` and
 `velocity` MRT:
 
 - `convertToTexture( temporalReproject( … ) )` with the defaults;
-- the page's configuration, `{ mode: 'specular', accumulate: false }`, with
-  `setHistoryTexture()` given the first node.
+- the SSR examples' configuration, `{ mode: 'specular', accumulate: false,
+  hitDistance }`, with `setHistoryTexture()` given the first node's target.
 
 `tests/nodes_display_wgsl.rs` gates three of the modules:
 
 - `temporal_reproject_seed`: the seed quad (`m03`);
 - `temporal_reproject_resolve`: the diffuse resolve (`m05`);
-- `temporal_reproject_resolve_specular`: the specular resolve (`m09`). It is
+- `temporal_reproject_resolve_specular`: the specular resolve (`m07`). It is
   structurally different from the diffuse one, so it is gated too;
-- `temporal_reproject_layout_fns`: the four `Fn`s with layouts,
-  `beautyTexelFromScreen`, `velocityToUVOffset`, `clipToAABB` and
-  `projectWorldToUV`.
+- `temporal_reproject_layout_fns`: the five `Fn`s with layouts,
+  `beautyTexelFromScreen`, `clipToAABB`, `projectWorldToUV`,
+  `reprojectionStretchConfidence` and `reprojectHitPoint`. r188 prints a
+  layout without a name (`fn1`, `fn2`, …), so the gate finds each in the dump
+  by its parameters.
 
 The other module-level `Fn`s inline in three, and each is an
 `#[inline(never)]` helper here. In the diffuse resolve, the neighbourhood is
@@ -8795,8 +8802,8 @@ after it is pulled towards the clipped one, and so does the port.
 GPU and checks the following:
 
 - **The first frame is the beauty.** It has no usable previous depth, so
-  every tap is rejected. The alpha is `1 / 2`.
-- **The history ages with `accumulate`.** The box's alpha falls as
+  every tap is rejected. The frame weight is `1 / 2`.
+- **The history ages with `accumulate`.** The box's frame weight falls as
   `1 / (n + 1)` over eight frames, while its colour, the inside and the
   outside stay as they were.
 - **A resize restarts the history.**
@@ -8810,32 +8817,16 @@ GPU and checks the following:
 
 - **The history binding.** A texture node here binds its texture when the
   graph is built. So `set_history_texture()` builds a second resolve quad
-  over the external texture, and `update_before()` picks between the two
-  quads where three swaps the node's value.
-- **The previous depth.** It is the history target's `DepthTexture` from the
-  start, as in `traa.rs`. Three starts from a 1×1 placeholder and repoints
-  the uniform after the first copy. Either way, the first frame reads an
-  unusable depth and falls back to the beauty.
-- **The seed draw.** The seed quad is drawn into the history with its
-  depth attached, so it clears that depth. The copy at the end of the same
-  `update_before()` overwrites it.
+  over the external target's two textures, and `update_before()` picks
+  between the two quads where three swaps the nodes' values.
 - **The previous normal.** It is a render target of the normal's format, so
   it can be allocated and copied into, and it is resized on every restart.
-- **The copies' guard.** The copies run when the normal attachment matches
-  the drawing buffer. Three's guard is that the depth has an image; on its
-  pages, the two coincide.
 - **The view-offset hooks.** As with TRAA, `TemporalReprojectNode::attach(
   &mut RenderPipeline )` installs them behind `claim_view_offset()`.
   `_needsPostProcessingSync` has no counterpart, because the hooks exist
   before the first frame.
 - **`dispose()`.** It drops the three targets' GPU textures and returns them
   to 1×1, so a node rendered again starts a fresh history.
-- **`ENV_RAY_LENGTH` and `ENV_RAY_LENGTH_THRESHOLD`.** `SpecularHelpers.js`'s
-  constants are private `const`s in the module until the `specular-helpers`
-  branch lands them in `nodes::tsl`.
-- **Texel fetches.** The taps read the history, previous depth and previous
-  normal with `textureLoad( texture( map ), coord )`. Before r188 that
-  coordinate went through the map's uv transform; it is now taken as given.
 
 **Not ported:**
 
@@ -8843,7 +8834,7 @@ GPU and checks the following:
 - a logarithmic or reversed depth buffer;
 - a beauty that is an arbitrary node (three's `convertToTexture()`): pass a
   texture;
-- a `RecurrentDenoiseNode` as the history: pass its texture.
+- a `RecurrentDenoiseNode` as the history: pass its render target.
 
 ## 88. `RecurrentDenoiseNode` (`webgpu_postprocessing_ssr_denoise`)
 
@@ -9122,44 +9113,41 @@ a `TempNode` with `updateBeforeType = FRAME`, and its inputs come from a
 scene pass drawn at a fraction of the canvas (the page uses
 `setResolutionScale( 0.5 )`). Its output is always the drawing buffer's size.
 
-- **Targets.** The history is a half-float target with two attachments,
-  `TAAUNode.history.color` and `TAAUNode.history.lock`. The resolve target
-  has one. A third, input-sized target exists only for its `DepthTexture`,
-  the previous frame's depth.
-- **Jitter.** The same 32 Halton (2, 3) offsets as TRAA, minus 0.5, through
-  `camera.setViewOffset()` at the *input* size, behind the pipeline's
-  `viewOffsetOwner`. The callbacks are registered from `setup()`, which runs
-  inside the first `renderPipeline.render()`, after that frame's before
-  callbacks. So the first frame is unjittered, but its after callback runs
-  and advances the index to 1.
-- **`updateBefore()`.** It rolls the previous camera matrices, writes this
-  frame's, and on a size change seeds the history with `TAAU.seed`: the
-  beauty sampled bilinearly at output UVs into colour, and 0 into lock. It
-  renders `TAAU.resolve` into the resolve target, copies that into the
-  history's colour, and copies the scene depth into the previous-depth
-  target.
+- **Targets.** The history and the resolve are half-float targets with one
+  attachment each. A `Reprojection` (§63) keeps the previous depth and camera.
+- **Jitter.** The same 32 Halton (2, 3) offsets as TRAA, minus 0.5, as a
+  translation of the projection by up to half an *input* pixel, behind the
+  pipeline's `viewOffsetOwner`. The callbacks are registered from `setup()`,
+  which runs inside the first `renderPipeline.render()`, after that frame's
+  before callbacks. So the first frame is unjittered, but its after callback
+  runs and advances the index to 1.
+- **`updateBefore()`.** It swaps the history and the resolve, and on a size
+  change seeds the history with `TAAU.seed`, the beauty sampled bilinearly at
+  output UVs. It renders `TAAU.resolve` into the resolve target, and
+  `reprojection.update()` stores the depth and the camera.
 - **The resolve.** Each output pixel finds its closest input texel,
-  `round( pIn - ( 0.5 + jitter ) )`. It reconstructs the current frame from
-  the 3×3 texels around it with `exp( d² · -2.29 )` weights (a Gaussian fit
-  to Blackman-Harris) and gathers their mean and variance on the way. It
-  reads the velocity at the closest-depth texel of the 3×3 depth
-  neighbourhood and reprojects the history along it. The history is
-  disoccluded when the reprojected previous depth is more than
-  `depthThreshold` behind, except on an edge. It is clipped to the mean ±
-  γσ, with γ narrowing from 1 to 0.5 as motion grows. A *lock* keeps
-  thin, high-contrast features unclipped. It is the larger of a
-  `smoothstep` thin-feature term, zeroed off-screen or where the depth
-  changed, and the history lock times 0.5 (0 on a disocclusion). The blend
-  weight is 2.5% plus a motion term, or 1 with no valid history, through
+  `round( pIn - ( 0.5 + jitter ) )`. It reads the velocity at the
+  closest-depth texel of the 3×3 depth neighbourhood and reprojects the
+  history along it. The history is disoccluded when the reprojected previous
+  depth is more than `depthThreshold` behind, except on an edge. The current
+  frame is reconstructed from the 3×3 texels around the closest one with FSR
+  2's Lanczos2 approximation, `( 1 - d² ) ( 1 - d² / 4 )³`. The kernel is
+  sized in output pixels while the history is valid and in input pixels when
+  it is not, and the result is clamped to the taps' range. The history is
+  clipped to the taps' mean ± γσ, with γ narrowing from 1 to 0.5 as motion
+  grows. A *lock* keeps thin, high-contrast features unclipped: a
+  `smoothstep` of the luminance contrast, zeroed off-screen or where the depth
+  changed. The blend weight is 2.5% of the kernel's summed weights, scaled to
+  output pixels, plus a motion term, or 1 with no valid history, through
   TRAA's `flickerReduction`.
 
-Both materials write `outputStruct( color, lock )`. Into the
-one-attachment resolve target the lock output goes nowhere, so the history
-lock is only ever the seed's 0, and `lockNode.r` reads 0. On the first frame
-the previous depth is unwritten (0) and the previous matrices are the
-identity, so the background is disoccluded and takes the reconstruction,
-and the model mostly keeps the bilinear seed. That is the frame the e2e
-harness grades.
+On the first frame the previous depth is a 1×1 texture that reads zero, and
+the previous camera is the one at construction. On the page `OrbitControls`
+has called `lookAt()` by then, which updates the world matrix, so a zero depth
+is on the camera's near plane and every pixel off an edge is disoccluded and
+takes the full reconstruction. That is the frame the e2e harness grades. With
+a camera nothing has updated, the previous world matrix is the identity, and
+the seed passes for valid history instead.
 
 ### 90.2 The port
 
@@ -9167,32 +9155,22 @@ harness grades.
 `NodeUpdate` as the updater of the resolve texture, as `TraaState` does
 (§63). `TaauNode::attach( &mut RenderPipeline )` installs the jitter hooks
 behind `RenderPipeline::claim_view_offset()`. The before hook skips its
-first call, so the first frame is three's unjittered one. The materials
-write the same two outputs into the same targets: wgpu accepts a fragment
-stage with an output that has no attachment, and the dropped lock is what
-three renders. `update_before()` follows three's order, after asking for the
+first call, so the first frame is three's unjittered one. `update_before()`
+follows three's order, after asking for the
 scene pass first as TRAA does.
 
 **`TAAUtils.js`.** The helpers TRAA and TAAU share, `sampleCurrentDepth`,
-`samplePreviousDepth`, `clipAABB`, `flickerReduction` and the Halton
-offsets, now live in `src/nodes/display/taa_utils.rs`, a crate-private
-module both nodes import. TRAA's gates passed unchanged after the move.
+`clipAABB` and `flickerReduction`, with the Halton offsets, live in
+`src/nodes/display/taa_utils.rs`, a crate-private module both nodes import.
 
 **The gates** (`tests/nodes_display_wgsl.rs`) are against three's dump of the
-page: `taau_seed_matches_three` (`m36`), `taau_resolve_matches_three`
-(`m38`, the whole body), and `taau_clip_aabb_matches_three` and
+page: `taau_seed_matches_three` (`m35`), `taau_resolve_matches_three`
+(`m36`, the whole body), and `taau_clip_aabb_matches_three` and
 `taau_flicker_reduction_matches_three`, which hold the resolve's two layout
-functions to three's. The page's RCAS quad (`m40`) is byte-identical to the
-existing `sharpen_rcas` fixture (§86), so it is not gated twice. The
-remaining differences are cosmetic:
-
-- Three's `toConst()`s print as `let nodeConstN`. The port prints the same
-  values as `nodeVarN` assignments, the usual single-assignment difference
-  (§8).
-- Three casts the closest tap to `vec2<i32>` once, as `nodeConst3`. The port
-  writes `vec2<i32>( nodeVar5 )` at each of the nine taps. The input size is
-  a `to_const` placed after the four accumulators, so `textureDimensions`
-  appears twice, as in three, and not at every use.
+functions to three's. The page's RCAS quad (`m37`) is the shader of the
+`sharpen_m03_rcas` fixture (§86), so it is not gated twice. Three's
+`toConst()`s print as `let nodeConstN` where the port prints the same values
+as `nodeVarN` assignments, the usual single-assignment difference (§8).
 
 **The page.** `examples/webgpu_upscaling_taau.rs` passes
 `sharpen( taauNode.getTextureNode(), 0.2 )` as a
@@ -9207,9 +9185,12 @@ load callback adds it to the new scene. The port builds only that scene.
 
 - The output is canvas-sized while the pass is half-size.
 - The first frame matches a plain bilinear resolve of the same pass, except
-  for at most 16 pixels within 3 px of the silhouette.
+  within 3 px of the silhouette, and by no more than 25 there.
 - A static scene converges, and its blended pixels stay on the silhouette.
 - A box that moves leaves no ghost in the region it vacated.
+
+`tools/dump-pages/taau_frames.html` draws the same frames with three's own
+node, for the numbers the test's bounds come from.
 
 Not ported: orthographic cameras, logarithmic and reversed depth, an
 `RTTNode` beauty and a velocity other than the global one.
