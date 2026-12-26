@@ -334,7 +334,12 @@ fn rgb_shift_matches_three() {
 
 #[test]
 fn fxaa_matches_three() {
-    check("fxaa", Region::Function("FxaaPixelShader"));
+    check("fxaa", Region::Body);
+}
+
+#[test]
+fn chromatic_aberration_matches_three() {
+    check("chromatic_aberration", Region::Body);
 }
 
 #[test]

@@ -2094,16 +2094,13 @@ effect.
   three helper functions are emitted in differs (`fn0` / `sRGBTransferOETF` /
   `fn1` here, `fn1` / `sRGBTransferOETF` / `fn0` in the dump) — the `// codes`
   ordering entry of §8.
-* **`ChromaticAberrationShader` hoists two subexpressions three inlines.**
-  `( scale * 0.02 ) * strength` and `offset * aberration` each become a
-  `nodeVar` here and are repeated three times in the dump, and each
-  `textureSample` gets a second `nodeVar` for the `.toVar()` the addon puts on
-  its result where three folds the two together. Twelve vars against six; the
-  returned `vec4` is the same four swizzles of the same four samples.
-* **The body arrives as function parameters, not uniforms.** Three declares it
-  with `setLayout( { name: 'ChromaticAberrationShader', … } )`, so `strength`,
-  `center` and `scale` are WGSL parameters and the texture is the only thing
-  the body closes over. The port does the same.
+* **The aberration has no `fn` of its own.** r188 (#34843) dropped the layout
+  of `ApplyChromaticAberration`, so the body is inlined in `main()` and reads
+  `strength`, `center` and `scale` as uniforms. The port's `main()` is three's
+  `m21` statement for statement; the only difference is the shared one,
+  `nodeVarN` where three writes `let nodeConstN` (`offset` and
+  `strength * distance`). `chromatic_aberration_matches_three` in
+  `tests/nodes_display_wgsl.rs` gates it.
 
 ## 23. `webgpu_loader_gltf` and `webgpu_mrt` — the scene environment, and MRT as a pass property
 
@@ -4547,8 +4544,8 @@ line into `src/nodes/display/fxaa.rs`. Like `sobel()`, it takes the texture
 that `convertToTexture()` would have made. The page hands it the `RTTNode`
 of `renderOutput( scenePass )`, because FXAA works on sRGB values.
 
-**One real `fn`.** `ApplyFXAA` is the only `Fn` with a layout
-(`FxaaPixelShader( uv, texSize )`), so three's `main()` is a single call. The
+**No `fn` at all.** `ApplyFXAA` lost its layout in r188 (#34843; before that it
+was `FxaaPixelShader( uv, texSize )`), so it is inlined in `main()`. Its
 helpers are either plain arrow functions (`SampleLuminanceNeighborhood`,
 `DetermineEdge`, …) or `Fn`s without a layout (`Sample`, `SampleLuminance`,
 `SampleLuminanceOffset`), and both kinds inline at the call site. The port
@@ -4560,11 +4557,10 @@ come out in first-use order, not declaration order: `max( s, e, n, w, m )`
 builds the south tap first. That order falls out of the builder and needs no
 code of its own.
 
-**Checked against.** `tests/nodes_display_wgsl.rs` gains a
-`Region::Function( name )`, which takes the fingerprint over the body of a
-named WGSL `fn`, because `main()` here is only the call. With names
-normalised, the port's `FxaaPixelShader` matches three's `m05` statement for
-statement except for the divergence below.
+**Checked against.** `fxaa_matches_three` in `tests/nodes_display_wgsl.rs`
+takes the fingerprint over the whole `main()` body. With names and the
+`var`/`let` spelling normalised, it is three's r188 `m04` statement for
+statement.
 
 **`textureSampleBias`.** `textureNode.bias( -100 )` pins every tap to the top
 mip. This is `SampleMode::Bias` and `tsl::texture_bias( map, uv, bias )`. As
@@ -4598,13 +4594,9 @@ the frame.
 
 ### 42.2 Divergences
 
-* **`max( pixelBlend, edgeBlend )` gets a var in each arm.** In the final
-  `If( edge.isHorizontal )` / `Else`, three inlines `finalBlend` into both
-  `addAssign`s. The port declares it as a var at the top of each arm first.
-  The port counts the one node's two uses, one per sibling arm, as two;
-  three does not. The value, the calls and the literals are the same, and
-  the frame is byte-identical to three's. The port's usage analysis is
-  shared by every rung, so this is recorded rather than changed.
+* **None left of its own.** At 5f610f5 three inlined `max( pixelBlend,
+  edgeBlend )` in both arms of the final `If( edge.isHorizontal )`, where the
+  port declared a var in each. r188 declares a `nodeConst` in each arm too.
 
 ## 46. Sampler anisotropy, a transparent canvas, and `float()` on standard nodes (`webgpu_textures_anisotropy`, `webgpu_lights_selective`)
 
