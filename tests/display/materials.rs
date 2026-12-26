@@ -14,12 +14,12 @@ use three_rs::nodes::display::{
     box_blur, circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa,
     gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline,
     parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
-    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject, traa,
-    viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource, DenoiseMode,
-    DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions, HashBlurOptions,
-    ImportanceSampledEnvironment, LensflareParams, OutlineParams, RecurrentDenoiseOptions,
-    RetroPassOptions, SampleFn, SharpenNode, SsrOptions, TemporalReprojectMode,
-    TemporalReprojectOptions,
+    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject,
+    toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource,
+    DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions,
+    HashBlurOptions, ImportanceSampledEnvironment, LensflareParams, OutlineParams,
+    RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
+    TemporalReprojectMode, TemporalReprojectOptions,
 };
 use three_rs::nodes::tsl::{
     d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float, geometry_term,
@@ -364,6 +364,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
             material,
         });
     }
+
+    // webgpu_materials_toon `m03`: `toonOutlinePass( scene, camera )`'s
+    // outline material, with no alpha.
+    quads.push(DisplayQuad {
+        label: "toon_outline",
+        fixture: "webgpu_materials_toon_m03_toon_outline.wgsl",
+        material: toon_outline_pass().outline_material().clone(),
+    });
 
     // webgpu_postprocessing_sss `m08`: `sss( prePassDepth, camera, dirLight
     // )`'s quad, `SSS`. The page turns temporal filtering on before its first

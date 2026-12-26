@@ -2611,19 +2611,26 @@ impl Renderer {
             // `ToonOutlinePassNode`'s render-object function: a toon material
             // is drawn twice, its outline first — the same object and
             // geometry under the pass's back-side outline material — then
-            // itself. `material.wireframe === false` is the other half of
-            // three's test; the port has no wireframe, so it always holds.
-            if let Some(outline) = self
-                .toon_outline
-                .as_ref()
-                .filter(|_| renderable.material.kind == materials::MaterialKind::Toon)
-            {
+            // itself, unless `material.wireframe` is set.
+            if let Some(outline) = self.toon_outline.as_ref().filter(|_| {
+                renderable.material.kind == materials::MaterialKind::Toon
+                    && !renderable.material.wireframe
+            }) {
+                // `_getOutlineMaterial( originalMaterial )`: the pass's one
+                // outline material, or for a source with a `positionNode` a
+                // copy that carries it, whose key is the source's tagged with
+                // which pass's outline it is.
+                let mut material = (**outline).clone();
+                let key = match &renderable.material.position_node {
+                    None => MaterialKey::of(outline),
+                    Some(node) => {
+                        material.position_node = Some(node.clone());
+                        key.variant(hash_of(&(VARIANT_TOON_OUTLINE, outline.id.get())))
+                    }
+                };
                 items.push(Renderable {
-                    material: (**outline).clone(),
-                    // `_materialCache.get( originalMaterial )`: one outline
-                    // material per source material, so the key is the
-                    // source's, tagged with which pass's template it is.
-                    key: key.variant(hash_of(&(VARIANT_TOON_OUTLINE, outline.id.get()))),
+                    material,
+                    key,
                     ..renderable.clone()
                 });
             }

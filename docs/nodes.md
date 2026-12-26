@@ -3972,21 +3972,21 @@ material is `MaterialKind::Toon`, it pushes a copy of the draw with the
 outline material immediately before it. The outline material is three's
 `_createMaterial()`: a back-side node material whose `vertexNode` pushes each
 clip-space vertex along `normalize( pos - mvp * ( positionLocal -
-normalLocal ) )` by `thickness * pos.w`, with `colorNode = vec4( color, alpha
-)`.
+normalLocal ) )` by `thickness * pos.w`, with `colorNode = vec4( color, 1 )`,
+or `vec4( color, alpha )` and `transparent = true` when the pass is given an
+alpha (r188; before that `alpha` defaulted to 1 and never blended).
 
-The divergences:
+Every toon material shares that one outline material, except one with a
+`positionNode`: its outline is a copy carrying the node, so the rim follows a
+displaced mesh. Three caches the copies in `_materialCache`; the port makes
+the copy per draw and keys its program on the source material, with a
+`VARIANT_TOON_OUTLINE` variant hashed with the outline's id, which is the way
+shadow materials are keyed. This keeps the steady frame building nothing. A
+`material.wireframe` toon material gets no outline.
+`tests/toon_outline_frames.rs` draws each of these.
 
-* **One outline material, not one per toon material.** Three caches one
-  outline material per source material (`_materialCache`). Every one of them
-  is built from the same three nodes, so they differ only in identity. The
-  port keeps the one template. Each outline draw's program key is the source
-  material's key with a `VARIANT_TOON_OUTLINE` variant hashed with the
-  template's id, which is the way shadow materials are keyed. This keeps the
-  steady frame building nothing.
-* **No wireframe case.** Three skips the outline for a
-  `material.wireframe` toon material. The port's materials have no wireframe
-  mode, so there is nothing to skip.
+One divergence:
+
 * **The outline is a `Basic` material.** Three's is a bare `NodeMaterial`
   with `lights = false`. The port's `Basic` kind with its default `lights =
   false` emits the same fragment flow (`m03`).

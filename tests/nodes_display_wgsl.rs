@@ -489,6 +489,11 @@ fn lut_3d_matches_three() {
 }
 
 #[test]
+fn toon_outline_matches_three() {
+    check("toon_outline", Region::Body);
+}
+
+#[test]
 fn outline_depth_matches_three() {
     check("outline_depth", Region::Body);
 }
