@@ -35,6 +35,7 @@ three-rs/renderer_pipeline_hooks
 three-rs/renderer_points
 three-rs/renderer_polygon_offset
 three-rs/renderer_program_cache
+three-rs/renderer_rect_area_light
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_shadow_material

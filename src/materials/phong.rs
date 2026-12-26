@@ -262,6 +262,9 @@ pub(crate) fn setup_light(
             out.push(irradiance().assign(irradiance().add(value)));
             return None;
         }
+        // `RectAreaLightNode.setupDirect()` returns `undefined`; PBR and
+        // custom lighting models handle rect area lights via `directRectArea`.
+        LightKind::RectArea => return None,
         _ => {}
     }
 
@@ -282,8 +285,8 @@ pub(crate) fn setup_light(
     }
 
     Some(match light.kind {
-        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
-            unreachable!("three-rs: the irradiance-only lights are summed above")
+        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe | LightKind::RectArea => {
+            unreachable!("three-rs: non-punctual lights return early above")
         }
         LightKind::Point => {
             let l_vector = light_view_position(index).sub(position_view());

@@ -14,6 +14,7 @@ pub(crate) mod mrt;
 pub mod node;
 pub mod pmrem_node;
 pub mod pmrem_utils;
+mod rect_area_light;
 pub mod reflector_node;
 pub mod skinning;
 pub mod tsl;
@@ -31,3 +32,4 @@ pub use node::{
     BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, Node, NodeFrame, NodeRef,
     Object3DScope, StorageAccess, TextureSource, Type, UniformGroup, UniformSource, UpdateType,
 };
+pub use rect_area_light::RectAreaLightNode;

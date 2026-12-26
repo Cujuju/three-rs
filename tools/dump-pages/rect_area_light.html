@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - RectAreaLight / RectAreaLightNode</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL of MeshStandardNodeMaterial and MeshPhysicalNodeMaterial
+			(with clearcoat) lit by a RectAreaLight can be dumped and gated in
+			tests/nodes_rect_area_light_wgsl.rs (issue #17).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs rect_area_light \
+			    --html tools/dump-pages/rect_area_light.html \
+			    --out target/dumps/rect_area_light
+
+			Scenes rendered (one material per scene, lit by one RectAreaLight):
+			  - RectAreaStandard: MeshStandardNodeMaterial( color 0xffffff,
+			    roughness 0.5, metalness 0.0 )
+			  - RectAreaPhysicalClearcoat: MeshPhysicalNodeMaterial( color 0xffffff,
+			    roughness 0.5, metalness 0.0, clearcoat 1.0, clearcoatRoughness 0.1 )
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { RectAreaLightTexturesLib } from 'three/addons/lights/RectAreaLightTexturesLib.js';
+
+			THREE.RectAreaLightNode.setLTC( RectAreaLightTexturesLib.init() );
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 2, 4 );
+			camera.lookAt( 0, 0, 0 );
+
+			const planeGeo = new THREE.PlaneGeometry( 4, 4 );
+
+			// 1. MeshStandardNodeMaterial lit by one RectAreaLight.
+			const sStandard = new THREE.Scene();
+			const lStandard = new THREE.RectAreaLight( 0xffffff, 5, 4, 4 );
+			lStandard.position.set( 0, 2, 2 );
+			lStandard.lookAt( 0, 0, 0 );
+			sStandard.add( lStandard );
+			const mStandard = new THREE.MeshStandardNodeMaterial( {
+				color: 0xffffff,
+				roughness: 0.5,
+				metalness: 0.0,
+			} );
+			mStandard.name = 'RectAreaStandard';
+			sStandard.add( new THREE.Mesh( planeGeo, mStandard ) );
+
+			// 2. MeshPhysicalNodeMaterial with clearcoat lit by one RectAreaLight.
+			const sClearcoat = new THREE.Scene();
+			const lClearcoat = new THREE.RectAreaLight( 0xffffff, 5, 4, 4 );
+			lClearcoat.position.set( 0, 2, 2 );
+			lClearcoat.lookAt( 0, 0, 0 );
+			sClearcoat.add( lClearcoat );
+			const mClearcoat = new THREE.MeshPhysicalNodeMaterial( {
+				color: 0xffffff,
+				roughness: 0.5,
+				metalness: 0.0,
+				clearcoat: 1.0,
+				clearcoatRoughness: 0.1,
+			} );
+			mClearcoat.name = 'RectAreaPhysicalClearcoat';
+			sClearcoat.add( new THREE.Mesh( planeGeo, mClearcoat ) );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+				renderer.render( sStandard, camera );
+				renderer.render( sClearcoat, camera );
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

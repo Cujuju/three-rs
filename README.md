@@ -91,12 +91,13 @@ dispersion, and the light, displacement and specular maps. A field the port
 does not read is reported, not silently dropped (`docs/api.md` §7).
 
 **Lights and shadows.** Ambient, hemisphere, point, spot (no projected
-`map`), directional and `LightProbe` (nine spherical-harmonic
+`map`), directional, `RectAreaLight` (on Standard and Physical materials,
+including clearcoat) and `LightProbe` (nine spherical-harmonic
 coefficients, irradiance only), and a user `LightingModel`. Planar and cube
 shadow maps with three's filters: basic, PCF on the Vogel disk (PCFSoft
 resolves to it, as in three's WebGPU renderer) and VSM, plus shadow
 opacity, skinned casters and custom `shadowNode` / `filterNode`.
-`RectAreaLight`, `IESSpotLight` and `ProjectorLight` are absent.
+`IESSpotLight` and `ProjectorLight` are absent.
 
 **Renderer.** One `Renderer` on wgpu: Vulkan natively (Metal on Apple
 targets), the browser's WebGPU in the web shell. Render lists, instancing, morph targets, skinning

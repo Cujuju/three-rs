@@ -27,6 +27,7 @@ pub mod lights;
 pub mod lines;
 pub mod objects;
 pub mod raymarching;
+mod rect_area_light_textures_lib;
 pub mod renderers;
 pub mod simplex_noise;
 pub mod text_geometry;

@@ -13,6 +13,12 @@ have their own sections after the release they ship with. The format follows [Ke
   dash scalar and node override fields (`scale`, `dash_size`, `gap_size`,
   `dash_offset`, `dashed`, and `*Node` forms), and the `Line2NodeMaterial`
   dashed path. (Breaking for `MeshBasicNodeMaterial` literals without `..`.)
+- **`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib`** (#17):
+  rectangular area lights evaluated with LTC on Standard and Physical materials
+  (including clearcoat), plus `LightingModel::direct_rect_area`.
+  `RectAreaLightNode::set_ltc( RectAreaLightTexturesLib::init() )` works as in
+  three.js but is optional (built-in tables load lazily on first use).
+  (Breaking for exhaustive matches on `LightKind`, which adds `RectArea`.)
 - **Closed line loops** (#15): the docs of `Line` show how to draw one.
 - **`ShadowNodeMaterial`** (#18): `MeshBasicNodeMaterial::shadow()` is a
   transparent surface that draws only the shadows it receives, with `color`,

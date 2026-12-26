@@ -1,8 +1,8 @@
 //! The `Payload::Light` half of every light: what `AmbientLight`,
-//! `PointLight`, `SpotLight`, `DirectionalLight`, `HemisphereLight` and
-//! `LightProbe` add to `Object3D`.
+//! `PointLight`, `SpotLight`, `DirectionalLight`, `HemisphereLight`,
+//! `LightProbe` and `RectAreaLight` add to `Object3D`.
 //!
-//! One struct covers all six because the renderer's light list is uniform —
+//! One struct covers all seven because the renderer's light list is uniform —
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
 
@@ -29,6 +29,9 @@ pub enum LightKind {
     /// `LightProbe` — irradiance from nine spherical-harmonic coefficients,
     /// added to `irradiance` like an ambient light and never a direct term.
     Probe,
+    /// `RectAreaLight` — uniform rectangular area light evaluated with
+    /// Linearly Transformed Cosines (LTC) on PBR materials.
+    RectArea,
 }
 
 /// `class <X>Light extends Light extends Object3D`, minus the `Object3D` half
@@ -52,6 +55,10 @@ pub struct LightObject {
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
     /// harmonics. All zero, and unread, on every other kind.
     pub sh: SphericalHarmonics3,
+    /// `RectAreaLight.width`, default 10.
+    pub width: f64,
+    /// `RectAreaLight.height`, default 10.
+    pub height: f64,
     /// `SpotLight.target` / `DirectionalLight.target` — an `Object3D` at the
     /// origin by default, never added to the scene, so its `matrixWorld` is
     /// just its local matrix.
@@ -78,6 +85,8 @@ impl Clone for LightObject {
             penumbra: self.penumbra,
             ground_color: self.ground_color,
             sh: self.sh,
+            width: self.width,
+            height: self.height,
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
             cast_shadow: self.cast_shadow,
             shadow: self.shadow.clone(),
@@ -96,6 +105,8 @@ impl LightObject {
             penumbra: 0.0,
             ground_color: Color::new(0.0, 0.0, 0.0),
             sh: SphericalHarmonics3::default(),
+            width: 10.0,
+            height: 10.0,
             target: None,
             cast_shadow: false,
             shadow: None,
@@ -146,14 +157,49 @@ impl LightObject {
         Color::new(c.r * i, c.g * i, c.b * i)
     }
 
-    /// `set power( power )` — `PointLight` only.
+    /// `set power( power )` — luminous power in lumens. `RectAreaLight` uses
+    /// `intensity * width * height * π`; `PointLight` uses `intensity * 4π`.
     pub fn set_power(&mut self, power: f64) {
-        self.light.intensity = power / (4.0 * std::f64::consts::PI);
+        match self.kind {
+            LightKind::RectArea => {
+                self.light.intensity = power / (self.width * self.height * std::f64::consts::PI);
+            }
+            _ => {
+                self.light.intensity = power / (4.0 * std::f64::consts::PI);
+            }
+        }
     }
 
-    /// `get power()` — luminous power in lumens, `intensity * 4π`.
+    /// `get power()` — luminous power in lumens (`intensity * width * height
+    /// * π` for `RectAreaLight`, `intensity * 4π` for `PointLight`).
     pub fn power(&self) -> f64 {
-        self.light.intensity * 4.0 * std::f64::consts::PI
+        match self.kind {
+            LightKind::RectArea => {
+                self.light.intensity * self.width * self.height * std::f64::consts::PI
+            }
+            _ => self.light.intensity * 4.0 * std::f64::consts::PI,
+        }
+    }
+
+    /// `RectAreaLightNode.update()`: the half-width and half-height axes of
+    /// the rectangle in view space (`extractRotation( viewMatrix *
+    /// light.matrixWorld )` applied to `( width / 2, 0, 0 )` and
+    /// `( 0, height / 2, 0 )`).
+    pub(crate) fn rect_area_half_extents(
+        &self,
+        matrix_world: &Matrix4,
+        camera_view: &Matrix4,
+    ) -> (Vector3, Vector3) {
+        let mut m1 = *matrix_world;
+        m1.premultiply(camera_view);
+        let mut m2 = Matrix4::identity();
+        m2.extract_rotation(&m1);
+
+        let mut half_width = Vector3::new(self.width * 0.5, 0.0, 0.0);
+        let mut half_height = Vector3::new(0.0, self.height * 0.5, 0.0);
+        half_width.apply_matrix4(&m2);
+        half_height.apply_matrix4(&m2);
+        (half_width, half_height)
     }
 
     /// `light.target.matrixWorld`'s translation, or the origin when the light
@@ -322,5 +368,93 @@ impl LightProbe {
             .expect("three-rs: LightProbe::copy writes a light");
         target.light = light;
         target.sh = sh;
+    }
+}
+
+/// `class RectAreaLight extends Light`.
+///
+/// Emits light uniformly across a rectangular plane of size `width × height`,
+/// shining along local `-Z`. Supported on PBR materials (`Standard`,
+/// `Physical`) with no shadow support.
+pub struct RectAreaLight;
+
+impl RectAreaLight {
+    /// `new RectAreaLight( color, intensity, width = 10, height = 10 )`, as a
+    /// scene-graph [`ObjectRef`].
+    #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`.
+    pub fn new(color: Color, intensity: f64, width: f64, height: f64) -> ObjectRef {
+        let mut light = LightObject::base(LightKind::RectArea, color, intensity);
+        light.width = width;
+        light.height = height;
+        into_node("RectAreaLight", light)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::PI;
+
+    #[test]
+    fn rect_area_light_properties_and_power() {
+        let node = RectAreaLight::new(Color::from_hex(0xaaaaaa), 1.0, 10.0, 10.0);
+        {
+            let obj = node.borrow();
+            assert!(obj.is_light);
+            assert_eq!(obj.object_type, "RectAreaLight");
+            assert_eq!(obj.position, Vector3::new(0.0, 0.0, 0.0));
+            let light = obj.light().expect("RectAreaLight payload");
+            assert_eq!(light.kind, LightKind::RectArea);
+            assert_eq!(light.width, 10.0);
+            assert_eq!(light.height, 10.0);
+            assert!(light.shadow.is_none());
+            assert!(light.target.is_none());
+        }
+
+        // Mirrors three.js `test/unit/src/lights/RectAreaLight.tests.js` ("power").
+        let mut obj = node.borrow_mut();
+        let light = obj.light_mut().unwrap();
+        light.light.intensity = 100.0;
+        assert!((light.power() - 100.0 * 10.0 * 10.0 * PI).abs() < 1e-9);
+
+        light.light.intensity = 40.0;
+        assert!((light.power() - 40.0 * 10.0 * 10.0 * PI).abs() < 1e-9);
+
+        light.set_power(100.0);
+        assert!((light.light.intensity - 100.0 / (10.0 * 10.0 * PI)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rect_area_light_clone_preserves_dimensions() {
+        let node = RectAreaLight::new(Color::from_hex(0xff0088), 3.5, 4.0, 8.0);
+        let cloned = node.borrow().clone().into_node();
+        let obj = cloned.borrow();
+        let light = obj.light().unwrap();
+        assert_eq!(light.kind, LightKind::RectArea);
+        assert_eq!(light.width, 4.0);
+        assert_eq!(light.height, 8.0);
+        assert_eq!(light.light.intensity, 3.5);
+    }
+
+    #[test]
+    fn rect_area_half_extents_extracts_rotation_and_ignores_scale() {
+        let node = RectAreaLight::new(Color::from_hex(0xffffff), 1.0, 4.0, 10.0);
+        {
+            let mut obj = node.borrow_mut();
+            obj.set_rotation(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+            obj.scale.set(3.0, 5.0, 2.0);
+            obj.update_matrix_world(None);
+        }
+        let obj = node.borrow();
+        let light = obj.light().unwrap();
+        let (hw, hh) = light.rect_area_half_extents(&obj.matrix_world, &Matrix4::identity());
+        // +X rotated +90 deg about Y is -Z, scaled by width/2 = 2 (object scale ignored).
+        assert!((hw.x).abs() < 1e-12);
+        assert!((hw.y).abs() < 1e-12);
+        assert!((hw.z - (-2.0)).abs() < 1e-12);
+        // +Y unchanged, scaled by height/2 = 5.
+        assert!((hh.x).abs() < 1e-12);
+        assert!((hh.y - 5.0).abs() < 1e-12);
+        assert!((hh.z).abs() < 1e-12);
     }
 }

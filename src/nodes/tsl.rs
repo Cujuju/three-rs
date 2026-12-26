@@ -1519,6 +1519,28 @@ pub(crate) fn light_penumbra_cos(index: usize) -> NodeRef {
     )
 }
 
+/// `RectAreaLightNode.halfWidth` — view-space half-width vector of the rect
+/// area light at `index`, in the render uniform group.
+pub(crate) fn light_half_width(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfWidth(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `RectAreaLightNode.halfHeight` — view-space half-height vector of the rect
+/// area light at `index`, in the render uniform group.
+pub(crate) fn light_half_height(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfHeight(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `lightShadowMatrix( light )`.
 ///
 /// One node per light, as three caches it in `light.userData.shadowMatrix`:

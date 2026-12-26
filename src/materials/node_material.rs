@@ -145,6 +145,15 @@ pub struct SetupContext {
     /// [`ClippingContext`]: crate::nodes::clipping::ClippingContext
     #[doc(hidden)]
     pub clipping: Option<std::rc::Rc<crate::nodes::clipping::ClippingContext>>,
+    /// `builder.isAvailable( 'float32Filterable' )` — whether the device
+    /// enables `wgpu::Features::FLOAT32_FILTERABLE`. `RectAreaLightNode`
+    /// selects `LTC_FLOAT_1`/`2` (`rgba32float`) when true and falls back to
+    /// `LTC_HALF_1`/`2` (`rgba16float`) otherwise.
+    pub float32_filterable: bool,
+    /// Generation of the active [`RectAreaLightNode`](crate::nodes::RectAreaLightNode)
+    /// LTC library when the draw has a rect area light (0 otherwise), so
+    /// calling `set_ltc` invalidates cached programs.
+    pub rect_area_ltc_version: u64,
 }
 
 impl SetupContext {
@@ -1249,6 +1258,7 @@ fn setup_unlit_flow(
             model.as_ref(),
             &lights,
             material.received_shadow_position_node.as_ref(),
+            ctx.float32_filterable,
             &|base| backdrop_blend(material, base),
             fragment,
         )
@@ -2016,6 +2026,7 @@ fn setup_standard(
                 &model,
                 light,
                 material.received_shadow_position_node.as_ref(),
+                ctx.float32_filterable,
                 fragment,
             );
         }
