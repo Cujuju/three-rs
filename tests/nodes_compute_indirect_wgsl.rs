@@ -339,7 +339,7 @@ fn smoke_sprite_matches_three_spelling() {
     // sprite's position view and the fragment stage's varying both read. Three
     // has one property for the two (`varyings.positionLocal`).
     let moved = vertex
-        .find("\tpositionLocal = ( NodeBuffer_0.value[ nodeVar0 ].xyz * vec3<f32>( ")
+        .find("\tpositionLocal = ( mix( vec4<f32>( -2.0, 3.0, -2.0, 0.0 ), ")
         .unwrap_or_else(|| panic!("positionNode is assigned to positionLocal\n{vertex}"));
     let written = vertex
         .find("\tvaryings.positionLocal = positionLocal;\n")
