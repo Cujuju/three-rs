@@ -171,6 +171,23 @@ fn with_function_named(wgsl: &str, parameters: &str, name: &str) -> String {
         .replace(&format!("{generated}("), &format!("{name}("))
 }
 
+/// [`with_function_named`] for a function whose parameter list another one
+/// shares: the one whose body holds `text`.
+fn with_function_holding_named(wgsl: &str, text: &str, name: &str) -> String {
+    let at = wgsl
+        .find(text)
+        .unwrap_or_else(|| panic!("no function holds {text}"));
+    let generated = wgsl[..at]
+        .lines()
+        .rev()
+        .find_map(|line| line.trim_start().strip_prefix("fn "))
+        .and_then(|rest| rest.split_once(' '))
+        .map(|(generated, _)| generated)
+        .unwrap_or_else(|| panic!("no function holds {text}"));
+    wgsl.replace(&format!("{generated} ("), &format!("{name} ("))
+        .replace(&format!("{generated}("), &format!("{name}("))
+}
+
 #[derive(Debug, PartialEq, Default)]
 struct Fingerprint {
     calls: BTreeMap<String, usize>,
@@ -1242,9 +1259,15 @@ fn ssgi_shapes_match_three() {
     let quad = quads.iter().find(|quad| quad.label == "ssgi").unwrap();
     let flow = setup(&quad.material, &SetupContext::default(), None);
     let ours = NodeBuilder::new().build(&flow).fragment_wgsl;
-    let three = fixture(quad.fixture);
+    // `anonymise` keeps function names, and `shapes` compares the `.yx`
+    // operand whole.
+    let three = with_function_named(
+        &fixture(quad.fixture),
+        "( value : vec2<f32> ",
+        "GTAOFastAcos",
+    );
 
-    // `outputStruct( aoField, giField )`: an `f32` and a `vec3`, not two
+    // `outputStruct( result.w, result.xyz )`: an `f32` and a `vec3`, not two
     // `vec4`s as an `mrt()` would make them.
     let members = struct_members(&ours, "OutputType");
     assert_eq!(
@@ -1268,19 +1291,24 @@ fn ssgi_shapes_match_three() {
     assert!(three_shapes.yx[1].0.ends_with("if ( false ) {"));
     assert!(three_shapes.yx[0].1.starts_with("clamp( "));
     // Not vacuous: the dump's lowered selects and its integer literals.
-    assert_eq!(three_shapes.selects.len(), 16);
+    assert_eq!(three_shapes.selects.len(), 17);
     assert_eq!(three_shapes.integers.get("4294967295u"), Some(&2));
     assert_eq!(ours_shapes, three_shapes, "\n{ours}");
 }
 
 #[test]
 fn ssgi_spatial_offsets_matches_three() {
-    check("ssgi", Region::Function("spatialOffsets"));
+    // `interleavedGradientNoise` takes a `position : vec2<f32>` too.
+    check_named("ssgi", Region::Function("spatialOffsets"), |three| {
+        with_function_holding_named(three, "return ( 0.25 *", "spatialOffsets")
+    });
 }
 
 #[test]
 fn ssgi_gtao_fast_acos_matches_three() {
-    check("ssgi", Region::Function("GTAOFastAcos"));
+    check_named("ssgi", Region::Function("GTAOFastAcos"), |three| {
+        with_function_named(three, "( value : vec2<f32> ", "GTAOFastAcos")
+    });
 }
 
 #[test]

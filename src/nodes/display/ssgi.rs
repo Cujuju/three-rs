@@ -2,7 +2,7 @@
 //! global illumination with a visibility bitmask, after SSRT3.
 //!
 //! Every frame the node draws one full-screen quad into a two-attachment
-//! target: `SSGI.AO` (one channel) and `SSGI.GI` (RGB). For each pixel it
+//! target: `SSGI / AO` (one channel) and `SSGI / GI` (RGB). For each pixel it
 //! unprojects the scene depth to a view position and, for `sliceCount`
 //! directions around it, marches `stepCount` steps along the screen to either
 //! side. Each sample's front and back horizon angles mark a run of bits in a
@@ -14,8 +14,8 @@
 //! Three's node is a `Node` with `updateBeforeType = FRAME`; so is this one
 //! ([`SsgiState`] implements [`NodeUpdate`] and is registered as the updater
 //! of both textures, the way `passTexture( this, … )` makes it theirs in
-//! three). The two textures are written through `outputStruct( aoField,
-//! giField )`, which this port carries as
+//! three). The two textures are written through `outputStruct( result.w,
+//! result.xyz )` as the material's `fragmentNode`, which this port carries as
 //! [`output_struct`](crate::nodes::tsl::output_struct): the fragment stage
 //! returns a struct with an `f32` and a `vec3<f32>` member.
 //!
@@ -35,8 +35,6 @@
 //! - `normalNode = null`, which rebuilds the normal from depth through
 //!   `getNormalFromDepth`;
 //! - a logarithmic depth buffer;
-//! - the AO texture's name `SSGI.AO`: the render target names attachment 0
-//!   `output`, whatever it is given;
 //! - `setup()` returning the AO node as the node's own value. [`SsgiNode`]
 //!   is not a node; [`SsgiNode::ao_node`] and [`SsgiNode::gi_node`] are the
 //!   outputs;
@@ -44,23 +42,27 @@
 //! - `contextNode = context( builder.getSharedContext() )` on the quad's
 //!   material.
 //!
-//! r187's node has no `resolutionScale`; the target is always the drawing
-//! buffer's size, here as in three.
+//! The GI's brightness depends on the sampling parameters. A higher
+//! `stepCount` gives brighter GI, so lower `giIntensity` to compensate. This
+//! matters even more in a multi-bounce setup that traces the previous frame:
+//! the GI is fed back every frame and builds up when the intensity is too
+//! high.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use super::gtao::gathered_texel_uv;
 use crate::cameras::PerspectiveCamera;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    abs, block, boolean, break_loop, call, ceil, cross, discard, dot, float, fract,
-    get_view_position, half_pi, if_else, if_then, interleaved_gradient_noise, loop_options, max,
-    output_struct, pass_depth_texture_uv, pi, property, rand, screen_coordinate, shader_fn, sign,
-    sqrt, texture_uv, to_const, to_var, uint, uniform_settable, uv, vec2, vec2_join, vec3,
-    vec3_join, vec4, vec4_join,
+    abs, block, boolean, break_loop, call, ceil, cross, depth_texture_gather, discard, dot, float,
+    fract, get_view_position, half_pi, if_else, if_then, interleaved_gradient_noise,
+    is_background_depth, loop_options, luminance, max, output_struct, pass_depth_texture_uv,
+    perspective_depth_to_view_z, pi, rand, screen_coordinate, shader_fn, sign, sqrt, texture_uv,
+    to_const, to_var, uint, uniform_settable, uv, vec2, vec2_join, vec3, vec3_join, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -135,10 +137,12 @@ pub(crate) struct SsgiState {
     beauty: Texture,
     /// `this._camera`.
     camera: Rc<RefCell<PerspectiveCamera>>,
-    /// `this._ssgiRenderTarget`: `SSGI.AO` and `SSGI.GI`.
+    /// `this._ssgiRenderTarget`: `SSGI / AO` and `SSGI / GI`.
     target: RenderTarget,
     /// `_quadMesh` with `this._material`.
     quad: QuadMesh,
+    /// `this.resolutionScale`.
+    resolution_scale: Cell<f64>,
     /// `this.useTemporalFiltering`.
     use_temporal_filtering: Cell<bool>,
     /// Whether the GI attachment's format has been settled against the
@@ -149,7 +153,9 @@ pub(crate) struct SsgiState {
     half_proj_scale: SettableValue,
     temporal_direction: SettableValue,
     temporal_offset: SettableValue,
+    resolution_scale_uniform: SettableValue,
     projection_inverse: SettableValue,
+    camera_near: SettableValue,
     camera_far: SettableValue,
 }
 
@@ -169,7 +175,9 @@ struct Uniforms {
     half_proj_scale: NodeRef,
     temporal_direction: NodeRef,
     temporal_offset: NodeRef,
+    resolution_scale: NodeRef,
     projection_inverse: NodeRef,
+    camera_near: NodeRef,
     camera_far: NodeRef,
 }
 
@@ -202,7 +210,8 @@ impl SsgiNode {
         )
         .expect("three-rs: the SSGI target is a colour type");
         target.set_count(2);
-        target.set_texture_name(1, "SSGI.GI");
+        target.set_texture_name(0, "SSGI / AO");
+        target.set_texture_name(1, "SSGI / GI");
         let textures = target.textures();
         textures[0].set_format(wgpu::TextureFormat::R8Unorm);
         textures[1].set_format(wgpu::TextureFormat::Rg11b10Ufloat);
@@ -223,12 +232,16 @@ impl SsgiNode {
         let (half_proj_scale, half_proj_scale_value) = uniform_settable(Type::F32, vec![1.0]);
         let (temporal_direction, temporal_direction_value) = uniform_settable(Type::F32, vec![0.0]);
         let (temporal_offset, temporal_offset_value) = uniform_settable(Type::F32, vec![0.0]);
+        let (resolution_scale, resolution_scale_value) = uniform_settable(Type::F32, vec![0.0]);
         let (projection_inverse, projection_inverse_value) = uniform_settable(
             Type::Mat4,
             mat4_values(&camera.borrow().projection_matrix_inverse),
         );
-        // `reference( 'far', 'float', camera )` — an object-group uniform in
-        // three's dump, so a settable one here rather than `cameraFar`.
+        // `reference( 'near' / 'far', 'float', camera )` — object-group
+        // uniforms in three's dump, so settable ones here rather than
+        // `cameraNear` and `cameraFar`.
+        let (camera_near, camera_near_value) =
+            uniform_settable(Type::F32, vec![camera.borrow().near]);
         let (camera_far, camera_far_value) = uniform_settable(Type::F32, vec![camera.borrow().far]);
         let uniforms = Uniforms {
             slice_count,
@@ -245,28 +258,32 @@ impl SsgiNode {
             half_proj_scale,
             temporal_direction,
             temporal_offset,
+            resolution_scale,
             projection_inverse,
+            camera_near,
             camera_far,
         };
 
         let mut material = MeshBasicNodeMaterial::new();
         material.name = "SSGI";
-        let (gi, output) = gi_node(beauty, depth, normal, &uniforms);
-        material.color_node = Some(gi);
-        material.output_node = Some(output);
+        let result = to_const(None, gi_node(beauty, depth, normal, &uniforms));
+        material.fragment_node = Some(output_struct(vec![result.w(), result.xyz()]));
 
         let state = Rc::new(SsgiState {
             beauty: beauty.clone(),
             camera,
             target,
             quad: QuadMesh::new(material),
+            resolution_scale: Cell::new(1.0),
             use_temporal_filtering: Cell::new(true),
             format_checked: Cell::new(false),
             resolution: resolution_value,
             half_proj_scale: half_proj_scale_value,
             temporal_direction: temporal_direction_value,
             temporal_offset: temporal_offset_value,
+            resolution_scale_uniform: resolution_scale_value,
             projection_inverse: projection_inverse_value,
+            camera_near: camera_near_value,
             camera_far: camera_far_value,
         });
         for texture in state.target.textures() {
@@ -287,13 +304,13 @@ impl SsgiNode {
         }
     }
 
-    /// `ssgiNode.getAONode()`'s texture, `SSGI.AO`: the visibility in `.x`,
+    /// `ssgiNode.getAONode()`'s texture, `SSGI / AO`: the visibility in `.x`,
     /// `1` where nothing occludes (and where the quad discards, the sky).
     pub fn ao_texture(&self) -> Texture {
         self.state.target.textures()[0].clone()
     }
 
-    /// `ssgiNode.getGINode()`'s texture, `SSGI.GI`: the bounced light in
+    /// `ssgiNode.getGINode()`'s texture, `SSGI / GI`: the bounced light in
     /// `.rgb`.
     pub fn gi_texture(&self) -> Texture {
         self.state.target.textures()[1].clone()
@@ -308,6 +325,19 @@ impl SsgiNode {
     /// `ssgiNode.getGINode().rgb`, read at `uv()`.
     pub fn gi_node(&self) -> NodeRef {
         texture_uv(&self.gi_texture(), uv()).xyz()
+    }
+
+    /// `ssgiNode.resolutionScale = value` — the target's size as a fraction
+    /// of the drawing buffer's, `1` by default. Values towards `0.5`
+    /// noticeably increase noise, so lower the renderer's pixel ratio first
+    /// and use this only to fine-tune performance.
+    pub fn set_resolution_scale(&self, scale: f64) {
+        self.state.resolution_scale.set(scale);
+    }
+
+    /// `ssgiNode.resolutionScale`.
+    pub fn resolution_scale(&self) -> f64 {
+        self.state.resolution_scale.get()
     }
 
     /// `ssgiNode.useTemporalFiltering = value` — rotate the slices and
@@ -666,33 +696,21 @@ fn gather_light(
         .greater_than(0.0)
         .and(dot(light_normal_vs.clone(), s.view_dir.clone()).greater_than(0.0))
         .select(block(vec![raw_const], d), raw.clamp(0.0, 1.0));
-    // `color.rgb.addAssign( … )` with a `vec4` light colour: three widens
-    // `color` and narrows the sum back.
-    let add = color.assign(
-        vec4_join(vec![color.clone(), float(1.0)])
-            .add(
-                num_occluded_zones
-                    .to(Type::F32)
-                    .div(float(f64::from(MAX_RAY)))
-                    .mul(light_color.clone())
-                    .mul(normal_dot_light_direction.clone())
-                    .mul(light_normal_dot_light_direction),
-            )
-            .xyz(),
-    );
-    // `luminance( lightColor )` of a `vec4`: the coefficients are widened
-    // with a `1`, so alpha counts.
-    let luminance = dot(
-        light_color.clone(),
-        vec4_join(vec![vec3(0.2126, 0.7152, 0.0722), float(1.0)]),
+    let add = color.add_assign(
+        num_occluded_zones
+            .to(Type::F32)
+            .div(float(f64::from(MAX_RAY)))
+            .mul(light_color.xyz())
+            .mul(normal_dot_light_direction.clone())
+            .mul(light_normal_dot_light_direction),
     );
     if_then(
-        num_occluded_zones.to(Type::F32).greater_than(0.0),
+        num_occluded_zones.greater_than(uint(0)),
         vec![
-            light_color,
+            light_color.clone(),
             // Continue if there is light at that location (intensity > 0).
             if_then(
-                luminance.greater_than(0.001),
+                luminance(light_color.xyz()).greater_than(0.001),
                 vec![
                     light_direction_vs,
                     normal_dot_light_direction.clone(),
@@ -707,27 +725,58 @@ fn gather_light(
     )
 }
 
-/// `setup()`'s `gi` `Fn()` and `outputStruct( aoField, giField )`: the
-/// material's `colorNode` and `outputNode`.
+/// `setup()`'s `gi` `Fn()`: the GI in `.xyz` and the AO in `.w`.
 #[inline(never)]
-fn gi_node(
-    beauty: &Texture,
-    depth: &DepthTexture,
-    normal: &Texture,
-    u: &Uniforms,
-) -> (NodeRef, NodeRef) {
+fn gi_node(beauty: &Texture, depth: &DepthTexture, normal: &Texture, u: &Uniforms) -> NodeRef {
     let inputs = Inputs {
         beauty,
         depth,
         normal,
     };
     let uv_node = uv();
-    let ao_field = property("ssgiAO", Type::F32);
-    let gi_field = property("ssgiGI", Type::Vec3);
-    let output = output_struct(vec![ao_field.clone(), gi_field.clone()]);
 
-    let depth_value = to_var(None, inputs.depth(uv_node.clone()));
-    let discard_far = if_then(depth_value.greater_than_equal(1.0), vec![discard()]);
+    let depth_value = to_var(None, float(0.0));
+    let normal_uv = to_var(None, uv_node.clone());
+
+    // Below full resolution, use the nearest depth texel to avoid banding. At
+    // silhouettes (view-space depth difference above 1%), take the normal from
+    // that texel to avoid dark rims. At creases, keep the blended normal to
+    // avoid jumpy noise.
+    let pick_depth = if_else(
+        u.resolution_scale.less_than(1.0),
+        {
+            let g = to_const(None, depth_texture_gather(depth, uv_node.clone()));
+            let min_d = to_const(None, g.x().min(g.y()).min(g.z().min(g.w())));
+            let max_d = to_const(None, g.x().max(g.y()).max(g.z().max(g.w())));
+            let view_z = |d: &NodeRef| {
+                to_const(
+                    None,
+                    perspective_depth_to_view_z(
+                        d.clone(),
+                        u.camera_near.clone(),
+                        u.camera_far.clone(),
+                    ),
+                )
+            };
+            let (min_view_z, max_view_z) = (view_z(&min_d), view_z(&max_d));
+            let (mut texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &min_d);
+            texel.push(normal_uv.assign(texel_uv));
+            vec![
+                g,
+                min_d.clone(),
+                max_d,
+                depth_value.assign(min_d),
+                min_view_z.clone(),
+                max_view_z.clone(),
+                if_then(
+                    abs(min_view_z.div(max_view_z).sub(1.0)).greater_than(0.01),
+                    texel,
+                ),
+            ]
+        },
+        vec![depth_value.assign(inputs.depth(uv_node.clone()))],
+    );
+    let discard_far = if_then(is_background_depth(depth_value.clone()), vec![discard()]);
     let view_position = to_var(
         None,
         get_view_position(
@@ -736,7 +785,7 @@ fn gi_node(
             u.projection_inverse.clone(),
         ),
     );
-    let view_normal = to_var(None, inputs.normal(uv_node.clone()));
+    let view_normal = to_var(None, inputs.normal(normal_uv.clone()));
     let view_dir = to_var(None, view_position.xyz().negate().normalize());
 
     let noise_offset = spatial_offsets(screen_coordinate());
@@ -744,8 +793,9 @@ fn gi_node(
     // Three's port note: `noiseJitterIdx` for slightly better noise
     // convergence with TRAA (#31890).
     let noise_jitter_idx = u.temporal_direction.mul(0.02);
+    // SSRT3 jitter: `rand * 2 - 1` in `[ -1, 1 )`.
     let initial_ray_step = fract(noise_offset.add(u.temporal_offset.clone()))
-        .add(rand(uv_node.add(noise_jitter_idx).mul(2.0).sub(1.0)));
+        .add(rand(uv_node.add(noise_jitter_idx)).mul(2.0).sub(1.0));
 
     let ao = to_var(None, float(0.0));
     let color = to_var(None, vec3(0.0, 0.0, 0.0));
@@ -865,6 +915,8 @@ fn gi_node(
 
     let statements = vec![
         depth_value,
+        normal_uv,
+        pick_depth,
         discard_far,
         view_position,
         view_normal,
@@ -893,10 +945,8 @@ fn gi_node(
         max_luminance,
         current_luminance,
         color.mul_assign(scale),
-        ao_field.assign(ao),
-        gi_field.assign(color),
     ];
-    (block(statements, vec4(0.0, 0.0, 0.0, 0.0)), output)
+    block(statements, vec4_join(vec![color, ao]))
 }
 
 impl NodeUpdate for SsgiState {
@@ -931,7 +981,11 @@ impl NodeUpdate for SsgiState {
 
         // `this.setSize( renderer.getDrawingBufferSize() )`.
         let (width, height) = renderer.drawing_buffer_size();
+        let scale = self.resolution_scale.get();
+        let width = (scale * f64::from(width)).round() as u32;
+        let height = (scale * f64::from(height)).round() as u32;
         let (width, height) = (width.max(1), height.max(1));
+        self.resolution_scale_uniform.set(vec![scale]);
         self.resolution
             .set(vec![f64::from(width), f64::from(height)]);
         if self.target.size() != (width, height) {
@@ -944,6 +998,7 @@ impl NodeUpdate for SsgiState {
             ]);
             self.projection_inverse
                 .set(mat4_values(&camera.projection_matrix_inverse));
+            self.camera_near.set(vec![camera.near]);
             self.camera_far.set(vec![camera.far]);
         }
 

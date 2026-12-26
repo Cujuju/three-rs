@@ -780,11 +780,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // webgpu_postprocessing_ssgi `m07`: `ssgi( scenePassColor,
-    // scenePassDepth, sceneNormal, camera )` with `sliceCount = 2` and
-    // `stepCount = 8` (uniforms, so the shader is the default's), whose
-    // `colorNode` is the `gi` `Fn()` and whose `outputNode` is
-    // `outputStruct( aoField, giField )`.
+    // webgpu_postprocessing_ssgi `m07`: `ssgi( rtt( … ), prePassDepth,
+    // prePassNormal, camera )` with `stepCount = 8` (a uniform, so the shader
+    // is the default's), whose `fragmentNode` is `outputStruct( result.w,
+    // result.xyz )` of the `gi` `Fn()`.
     let camera = std::rc::Rc::new(std::cell::RefCell::new(three_rs::PerspectiveCamera::new(
         40.0, 1.0, 0.1, 100.0,
     )));

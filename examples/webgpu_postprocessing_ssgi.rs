@@ -8,6 +8,10 @@
 //! an AO and a one-bounce GI texture, the page composites them as `color · ao
 //! + diffuse · gi`, and [`traa`] resolves the per-frame noise.
 //!
+//! This is the page as it was before r188. r188's feeds last frame's beauty
+//! back through `reprojectedBeauty()` and applies the GI in the beauty pass
+//! with `builtinIndirectDiffuseContext()`, neither of which is ported.
+//!
 //! **There is no rung.** three lists `webgpu_postprocessing_ssgi` in
 //! `test/e2e/puppeteer.js`'s exception list, so it has no reference
 //! screenshot to grade against. What the port checks instead is the SSGI and
