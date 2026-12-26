@@ -14,6 +14,7 @@ use std::fmt;
 
 use std::rc::Rc;
 
+use crate::addons::renderers::Css2DObject;
 use crate::core::BufferGeometry;
 use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
@@ -64,6 +65,10 @@ pub enum Payload {
     /// `ClippingGroup extends Group` — the planes `_projectObject()` folds
     /// into the clipping context of everything below it.
     ClippingGroup(ClippingGroup),
+    /// `CSS2DObject extends Object3D` — a host-drawn 2D label projected by
+    /// [`crate::addons::renderers::Css2DRenderer`]. Ignored by the WebGPU
+    /// renderer and raycaster.
+    Css2DObject(Css2DObject),
 }
 
 impl fmt::Debug for Payload {
@@ -87,6 +92,7 @@ impl fmt::Debug for Payload {
             Payload::Sprite(_) => "Sprite",
             Payload::Light(_) => "Light",
             Payload::ClippingGroup(_) => "ClippingGroup",
+            Payload::Css2DObject(_) => "Css2DObject",
         };
         f.write_str(name)
     }
@@ -169,6 +175,27 @@ impl Payload {
     pub fn clipping_group_mut(&mut self) -> Option<&mut ClippingGroup> {
         match self {
             Payload::ClippingGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// `object.isCSS2DObject`.
+    pub fn is_css2d_object(&self) -> bool {
+        matches!(self, Payload::Css2DObject(_))
+    }
+
+    /// The [`Css2DObject`] this node is, if it is one.
+    pub fn css2d_object(&self) -> Option<&Css2DObject> {
+        match self {
+            Payload::Css2DObject(label) => Some(label),
+            _ => None,
+        }
+    }
+
+    /// The [`Css2DObject`] this node is, mutably, if it is one.
+    pub fn css2d_object_mut(&mut self) -> Option<&mut Css2DObject> {
+        match self {
+            Payload::Css2DObject(label) => Some(label),
             _ => None,
         }
     }

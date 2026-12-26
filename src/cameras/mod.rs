@@ -149,6 +149,8 @@ pub trait RenderCamera: sealed::Sealed {
     fn node(&self) -> Option<&crate::core::ObjectRef> {
         None
     }
+    /// `object.matrixWorldAutoUpdate` on the camera's own `Object3D`.
+    fn matrix_world_auto_update(&self) -> bool;
 }
 
 impl RenderCamera for PerspectiveCamera {
@@ -202,6 +204,9 @@ impl RenderCamera for PerspectiveCamera {
     fn id(&self) -> u32 {
         self.node.borrow().id
     }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.node.borrow().matrix_world_auto_update
+    }
 }
 
 impl RenderCamera for OrthographicCamera {
@@ -251,6 +256,9 @@ impl RenderCamera for OrthographicCamera {
     }
     fn id(&self) -> u32 {
         self.object.id
+    }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.object.matrix_world_auto_update
     }
 }
 

@@ -1,6 +1,6 @@
 # three.js → three-rs parity
 
-This matrix judges every exported name in three.js revision 5f610f5 (r187) — `src/`, the TSL exports and `examples/jsm` addons, 1317 rows — against three-rs `main` at 22d8630. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
+This matrix judges every exported name in three.js revision 5f610f5 (r187) — `src/`, the TSL exports and `examples/jsm` addons, 1319 rows — against three-rs `main` at 22d8630. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
 
 ## Summary
 
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 102 | 15 | 4 | 60 | 23 | 19% |
-| **total** | **1317** | **840** | **139** | **215** | **123** | **70%** |
+| addons/other | 104 | 15 | 6 | 60 | 23 | 19% |
+| **total** | **1319** | **840** | **141** | **215** | **123** | **70%** |
 
 TSL by family:
 
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-102 rows: 15 Present, 4 Partial, 60 Absent, 23 N.A.
+104 rows: 15 Present, 6 Partial, 60 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -865,6 +865,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorEnvironment` | Absent | — | — |  |
 | `DebugEnvironment` | Absent | — | — |  |
 | `RoomEnvironment` | Present | RoomEnvironment (src/environments/room_environment.rs:38) | tests/room_environment.rs; webgpu_postprocessing_sobel |  |
+| `CSS2DObject` | Partial | addons::renderers::Css2DObject (src/addons/renderers/css2d_renderer.rs:82), Payload::Css2DObject | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port (`center`, `rotation_2d`); DOM `element` and its `removed` detach listener are left to the host; row added after the first extraction missed `examples/jsm/renderers/` |
+| `CSS2DRenderer` | Partial | addons::renderers::Css2DRenderer (src/addons/renderers/css2d_renderer.rs:171), Css2DLabel | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port: returns `Vec<Css2DLabel>` (position, center, rotation_2d, visible, z_index) in back-to-front draw order; DOM drawing, `onBeforeRender` and `onAfterRender` are left to the host; clips depth to `[0, 1]` under `CoordinateSystem::WebGpu` and `[-1, 1]` under `WebGl`; row added after the first extraction missed `examples/jsm/renderers/` |
 
 ### Supplementary: `examples/jsm/tsl/display/*.js`
 

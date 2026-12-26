@@ -57,6 +57,9 @@ impl RenderCamera for ArrayCamera {
     fn near(&self) -> f64 {
         self.camera.near
     }
+    fn node(&self) -> Option<&crate::core::ObjectRef> {
+        Some(&self.camera.node)
+    }
     fn is_perspective_camera(&self) -> bool {
         true
     }
@@ -104,5 +107,8 @@ impl RenderCamera for ArrayCamera {
     }
     fn sub_cameras(&self) -> &[PerspectiveCamera] {
         &self.cameras
+    }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.camera.node.borrow().matrix_world_auto_update
     }
 }
