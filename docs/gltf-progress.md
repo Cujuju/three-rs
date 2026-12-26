@@ -105,8 +105,8 @@ too because it exercises two skins and a split mesh.
    byte for byte, every accessor, and every built primitive. It also sweeps
    the filters and the `INDICES` mode, which the assets do not reach, against
    the same decoder. Both assets also need `KHR_texture_basisu`, which
-   `Ktx2Loader` (issue #172) now reads; neither graded example that uses them
-   (`webgpu_loader_gltf_compressed`, `webgpu_morphtargets_face`) is ported yet.
+   `Ktx2Loader` (issue #172) reads; `webgpu_loader_gltf_compressed` and
+   `webgpu_morphtargets_face` grade the two.
 7. **Draco** (`KHR_draco_mesh_compression`, issue #139): decoded with the
    `draco-core` crate, then turned into the typed arrays `DRACOLoader` hands
    `GLTFLoader` by `src/loaders/draco.rs`. `tests/gltf_draco.rs` compares
