@@ -41,6 +41,17 @@ have their own sections after the release they ship with. The format follows [Ke
   `make_clip_additive` also handles these tracks; for a reference time between
   two keys it subtracts the interpolated value where three.js produces `NaN`.
 
+- **Per-material `env_map_intensity` and `env_map_rotation`** (#23): added
+  `env_map_intensity` (default `1.0`) and `env_map_rotation` (default zero
+  `Euler`) on `MeshBasicNodeMaterial`, driving `materialEnvIntensity` and
+  `materialEnvRotation` as per-object uniforms without shader or pipeline
+  rebuilds, matching three.js `MaterialProperties.js` precedence between a
+  material's own environment map (`pmrem_env` / `env_map`) and
+  `Scene::environment_intensity` / `Scene::environment_rotation`. (Breaking for
+  struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
+  As in three.js, `Scene::environment_rotation` no longer turns the background
+  or a material with its own `pmrem_env`, and a custom node that reads
+  `material_env_intensity()` gets the scene's value even without an environment.
 - **`OrbitControls` touch gestures** (#5): configurable `OrbitControls::touches`
   (`Touches` and `TouchAction`: `Rotate`, `Pan`, `DollyPan`, `DollyRotate`,
   `None`), `PointerEvent::pointer_type` (`PointerType`, defaulting to `Mouse`),

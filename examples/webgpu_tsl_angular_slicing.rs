@@ -29,7 +29,7 @@
 //! `materialEnvIntensity` reads `material.envMap ? material.envMapIntensity :
 //! scene.environmentIntensity` (`MaterialProperties.js`), and neither material
 //! has an `envMap` of its own — the environment is `scene.environment`, at
-//! `environmentIntensity` 1. The port therefore has no field to set.
+//! `environmentIntensity` 1.
 
 use std::rc::Rc;
 
@@ -86,9 +86,11 @@ fn in_angle(position: NodeRef, angle_start: NodeRef, angle_arc: NodeRef) -> Node
 
 /// `new MeshPhysicalNodeMaterial( { metalness: 0.5, roughness: 0.25,
 /// envMapIntensity: 0.5, color: '#858080' } )` — see the module docs for why
-/// `envMapIntensity` has no counterpart.
+/// `envMapIntensity` has no effect here.
 fn gear_material() -> MeshPhysicalNodeMaterial {
-    MeshPhysicalNodeMaterial::physical(Color::from_hex(0x858080), 0.25, 0.5)
+    let mut material = MeshPhysicalNodeMaterial::physical(Color::from_hex(0x858080), 0.25, 0.5);
+    material.env_map_intensity = 0.5;
+    material
 }
 
 pub fn init() -> App {

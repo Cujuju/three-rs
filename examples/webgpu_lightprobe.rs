@@ -141,9 +141,7 @@ pub fn init() -> App {
 
     let mut material = MeshStandardNodeMaterial::standard(Color::from_hex(0xffffff), 0.0, 0.0);
     material.pmrem_env = Some(environment.handle());
-    // `envMapIntensity: API.envMapIntensity` is 1, which is the only value
-    // the port's `materialEnvIntensity` uniform takes.
-    let _ = ENV_MAP_INTENSITY;
+    material.env_map_intensity = ENV_MAP_INTENSITY;
 
     // mesh
     let mesh = Mesh::new(geometry, material);

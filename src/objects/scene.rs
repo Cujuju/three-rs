@@ -81,8 +81,7 @@ pub struct Scene {
     /// radiance and irradiance of [`Scene::environment`] (or
     /// [`Scene::environment_node`]) by, on every material that takes the
     /// scene's environment instead of carrying its own. A material with its
-    /// own `pmrem_env` reads `envMapIntensity` instead, which the port keeps
-    /// at 1.
+    /// own `pmrem_env` reads `env_map_intensity` instead.
     pub environment_intensity: f64,
     /// `scene.environment` — the default environment map for every material in
     /// the scene that does not carry one of its own.
@@ -104,7 +103,8 @@ pub struct Scene {
     pub environment: Option<crate::materials::environment::PmremHandle>,
     /// `scene.environmentRotation` — the rotation `materialEnvRotation` applies
     /// to [`Scene::environment`] (or [`Scene::environment_node`]) on every
-    /// material that has no `envMap` of its own. Three's uniform is
+    /// material that has no own env map (`pmrem_env` / `env_map`; a material
+    /// with its own reads `env_map_rotation` instead). Three's uniform is
     /// `makeRotationFromEuler( rotation ).transpose()`, an object-group `mat4`,
     /// so changing it is a uniform write, not a new program.
     pub environment_rotation: crate::math::Euler,
