@@ -501,14 +501,9 @@ differences, each verified to be pixel-neutral.
   `density`) as `renderStruct` members, as three does. Only a hand-built
   `scene.fog_node` with literal arguments — `webgpu_lights_phong`'s, which
   is literal in the page too — still has constants.
-* **`toConst` on the shadow filter.** `to_const()` exists since
-  `webgpu_postprocessing_radial_blur` (`Node::Let`, a WGSL `let nodeConstN`),
-  but `pointShadowFilter`'s `shadowPosition` and `shadowPositionAbs` are still
-  `to_var()`s, where Three uses `toConst()`. Same single evaluation, same
-  value. Two of them are not optional: `Node::Swizzle` and `Node::Neg` are not
-  kinds the builder promotes on usage count, so `shadowCoord.xyz` and
-  `viewZ.negate()` are wrapped by hand or the expression would be emitted
-  twice.
+* ~~**`toConst` on the shadow filter.**~~ Gone: `pointShadowFilter`'s
+  `shadowPosition` and `shadowPositionAbs`, and every `toConst()` of r188's
+  `PointShadowFilter`, are `to_const()`s.
 * **`sphericalGaussianBlur` hoists its direction into a var.** Three inlines
   `normalize( outputDirection )` into both the `getFace` and the `getUV` call
   of the `mipInt == 0` arm, and inlines the whole spiral-sample direction
@@ -3281,6 +3276,13 @@ where `PcfSoft` resolves to `Pcf` as `Renderer.render()` rewrites it) and
 * **Point lights** use `BasicPointShadowFilter` when the type is Basic and
   `PointShadowFilter` otherwise, **VSM included**: `PointShadowNode` has no
   VSM path, so a VSM renderer gets PCF on its point lights. Reproduced.
+  Since r188 the cube's faces are oriented as `CubeCamera`'s are, so the
+  compare negates the direction's `x` like any other cube fetch
+  (`cube_depth_texture_compare`; godrays reads the same map through it), and
+  `PointShadowFilter` is a five-turn `Loop` that compares each tap with the
+  depth of the point in the tap's own direction. That is what
+  `ShadowFilterInputs::distance` is for: `dp`, the fragment's own depth, is
+  only read by the Basic filter.
 
 ### 32.2 An `RGFormat` texture is a `vec2` node
 

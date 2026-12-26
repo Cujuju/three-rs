@@ -5275,9 +5275,10 @@ pub fn cube_texture(map: &CubeTexture, dir: NodeRef) -> NodeRef {
 /// `cubeTexture( shadowMap, dir ).compare( dp )` for a `CubeDepthTexture`.
 ///
 /// `CubeTextureNode.setupUV()` takes the depth-texture branch: no environment
-/// rotation, and the WebGPU Y flip — `vec3( uv.x, uv.y.negate(), uv.z )`.
+/// rotation, and since r188 the same `x` flip as a colour cube, a point
+/// shadow's faces being oriented as `CubeCamera`'s are — `vec3( - uv.x, uv.yz )`.
 pub fn cube_depth_texture_compare(map: &CubeDepthTexture, dir: NodeRef, dp: NodeRef) -> NodeRef {
-    let dir = vec3_join(vec![dir.x(), dir.y().negate(), dir.z()]);
+    let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
     texture_node(
         TextureSource::CubeDepth(map.clone()),
         dir,

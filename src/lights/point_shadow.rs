@@ -5,37 +5,39 @@
 use crate::math::Vector3;
 use crate::nodes::node::NodeRef;
 use crate::nodes::tsl::{
-    abs, cross, cube_depth_texture_compare, float, frag_coord, if_node, int,
-    interleaved_gradient_noise, max, mix, normal_world, shadow_bias, shadow_camera_far,
-    shadow_camera_near, shadow_intensity, shadow_map_size, shadow_matrix, shadow_normal_bias,
-    shadow_position_world, shadow_radius, to_var, vec3, vec4_join, vogel_disk_sample,
+    abs, block, cross, cube_depth_texture_compare, float, frag_coord, if_node, int,
+    interleaved_gradient_noise, length, loop_n, max, mix, normal_world, shadow_bias,
+    shadow_camera_far, shadow_camera_near, shadow_intensity, shadow_map_size, shadow_matrix,
+    shadow_normal_bias, shadow_position_world, shadow_radius, to_const, to_var, vec3, vec4_join,
+    vogel_disk_sample,
 };
 use crate::textures::CubeDepthTexture;
 
 use super::shadow_filter::{ShadowFilter, ShadowFilterInputs, ShadowFilterMap};
 
 /// The six cube faces as `renderShadow()` walks them, in the WebGPU
-/// coordinate system (the ±Y directions are swapped to match the sampling
-/// convention). Face order: +X, −X, +Y, −Y, +Z, −Z.
+/// coordinate system: the face orientations of `CubeCamera`, so the cube is
+/// sampled as any other render target cube is, with `x` negated. Face order:
+/// +X, −X, +Y, −Y, +Z, −Z.
 pub(crate) const CUBE_DIRECTIONS: [Vector3; 6] = [
-    Vector3 {
-        x: 1.0,
-        y: 0.0,
-        z: 0.0,
-    },
     Vector3 {
         x: -1.0,
         y: 0.0,
         z: 0.0,
     },
     Vector3 {
-        x: 0.0,
-        y: -1.0,
+        x: 1.0,
+        y: 0.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
         y: 1.0,
+        z: 0.0,
+    },
+    Vector3 {
+        x: 0.0,
+        y: -1.0,
         z: 0.0,
     },
     Vector3 {
@@ -53,12 +55,12 @@ pub(crate) const CUBE_DIRECTIONS: [Vector3; 6] = [
 pub(crate) const CUBE_UPS: [Vector3; 6] = [
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
@@ -73,77 +75,141 @@ pub(crate) const CUBE_UPS: [Vector3; 6] = [
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
 ];
 
+/// `getPointShadowDepthFn( distance, near, far, bias )` — the depth the cube
+/// shadow map stores for the point at `direction * distance`, as a function of
+/// the largest absolute component of the direction. Each face stores the depth
+/// along its own axis, and perspective depth is `depthA + depthB / max( |x|,
+/// |y|, |z| )`, so everything but the division is computed once.
+///
+/// The port has neither a reversed nor a logarithmic depth buffer, so only the
+/// default branch is here.
+struct PointShadowDepth {
+    depth_a: NodeRef,
+    depth_b: NodeRef,
+}
+
+impl PointShadowDepth {
+    fn new(distance: NodeRef, near: NodeRef, far: NodeRef, bias: NodeRef) -> Self {
+        let depth_range = far.sub(near.clone());
+        let near_far = near.mul(far.clone()).div(depth_range.mul(distance));
+        Self {
+            depth_a: to_const(None, far.div(depth_range).add(bias)),
+            depth_b: to_const(None, near_far.negate()),
+        }
+    }
+
+    fn at(&self, max_abs: NodeRef) -> NodeRef {
+        self.depth_a.add(self.depth_b.div(max_abs))
+    }
+}
+
 /// `BasicPointShadowFilter` — one hardware comparison along `bd3D`:
 /// `cubeTexture( depthTexture, bd3D ).compare( dp )`.
 pub fn basic_point_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
-    let (depth_texture, bd3d, dp) = point_inputs(inputs, "BasicPointShadowFilter");
-    cube_depth_texture_compare(&depth_texture, bd3d, dp)
-}
-
-fn point_inputs(inputs: &ShadowFilterInputs, filter: &str) -> (CubeDepthTexture, NodeRef, NodeRef) {
     match (&inputs.map, &inputs.dp) {
         (ShadowFilterMap::Cube(map), Some(dp)) => {
-            (map.clone(), inputs.shadow_coord.clone(), dp.clone())
+            cube_depth_texture_compare(map, inputs.shadow_coord.clone(), dp.clone())
         }
-        (other, _) => {
-            panic!("three-rs: {filter} reads a cube depth texture and a dp, got {other:?}")
-        }
+        (other, _) => panic!(
+            "three-rs: BasicPointShadowFilter reads a cube depth texture and a dp, got {other:?}"
+        ),
     }
 }
 
 /// `PointShadowFilter` — percentage-closer filtering with five Vogel-disk taps
 /// in the tangent frame of `bd3D`, rotated per pixel by interleaved gradient
-/// noise.
+/// noise. Each tap is compared against the depth of the point next to the
+/// fragment in its own direction, on whichever cube face it falls, so the
+/// comparison is the same on every face.
 pub fn point_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
     let index = inputs.index;
-    let (depth_texture, bd3d, dp) = point_inputs(inputs, "PointShadowFilter");
-    let depth_texture = &depth_texture;
-    let texel_size = shadow_radius(index).div(shadow_map_size(index).x());
+    let (depth_texture, distance) = match (&inputs.map, &inputs.distance) {
+        (ShadowFilterMap::Cube(map), Some(distance)) => (map, distance.clone()),
+        (other, _) => {
+            panic!("three-rs: PointShadowFilter reads a cube depth texture and a distance, got {other:?}")
+        }
+    };
+    let bd3d = inputs.shadow_coord.clone();
+
+    let texel_size = to_const(None, shadow_radius(index).div(shadow_map_size(index).x()));
 
     let abs_dir = abs(bd3d.clone());
-    let tangent = cross(
-        bd3d.clone(),
-        abs_dir
-            .clone()
-            .x()
-            .greater_than(abs_dir.z())
-            .select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0)),
-    )
-    .normalize();
-    let bitangent = cross(bd3d.clone(), tangent.clone());
+    let tangent = to_const(
+        None,
+        cross(
+            bd3d.clone(),
+            abs_dir
+                .x()
+                .greater_than(abs_dir.z())
+                .select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0)),
+        )
+        .normalize(),
+    );
+    let bitangent = to_const(None, cross(bd3d.clone(), tangent.clone()));
 
     // `6.283_185_307_18` mirrors three.js's `PCFShadowFilter` literal (an approximation
     // of `TAU`, not the exact constant); keeping the same literal keeps this
     // pixel-identical to three.js's output.
     #[allow(clippy::approx_constant)]
-    let phi = interleaved_gradient_noise(frag_coord().xy()).mul(6.283_185_307_18);
+    let phi = to_const(
+        None,
+        interleaved_gradient_noise(frag_coord().xy()).mul(6.283_185_307_18),
+    );
 
-    let mut sum: Option<NodeRef> = None;
-    for i in 0..5 {
-        let s = vogel_disk_sample(int(i), int(5), phi.clone());
-        let offset = tangent
-            .clone()
-            .mul(s.clone().x())
-            .add(bitangent.clone().mul(s.y()))
-            .mul(texel_size.clone());
-        let tap = cube_depth_texture_compare(depth_texture, bd3d.clone().add(offset), dp.clone());
-        sum = Some(match sum {
-            None => tap,
-            Some(acc) => acc.add(tap),
-        });
-    }
-    sum.expect("three-rs: the five-tap loop always sets sum")
-        .mul(1.0 / 5.0)
+    let depth = PointShadowDepth::new(
+        distance,
+        shadow_camera_near(index),
+        shadow_camera_far(index),
+        shadow_bias(index),
+    );
+
+    let result = to_var(None, float(0.0));
+    let taps = loop_n("i", int(5), |i| {
+        let sample = vogel_disk_sample(i.clone(), int(5), phi.clone());
+        let direction = to_const(
+            None,
+            bd3d.add(
+                tangent
+                    .mul(sample.x())
+                    .add(bitangent.mul(sample.y()))
+                    .mul(texel_size.clone()),
+            ),
+        );
+        let abs_direction = to_const(None, abs(direction.clone()));
+        let max_abs = to_const(
+            None,
+            max(max(abs_direction.x(), abs_direction.y()), abs_direction.z()),
+        );
+        vec![result.add_assign(cube_depth_texture_compare(
+            depth_texture,
+            direction,
+            depth.at(max_abs),
+        ))]
+    });
+
+    block(
+        vec![
+            texel_size,
+            tangent,
+            bitangent,
+            phi,
+            depth.depth_a.clone(),
+            depth.depth_b.clone(),
+            result.clone(),
+            taps,
+        ],
+        result.mul(1.0 / 5.0),
+    )
 }
 
 /// `pointShadowFilter` — the whole `PointShadowNode` shader side: the shadow
@@ -169,11 +235,7 @@ pub(crate) fn point_shadow_filtered(
     // `setupShadow()`: `shadowMatrix * ( shadowPositionWorld + normalWorld *
     // normalBias )`, and `PointShadowNode.setupShadowCoord()` leaves it
     // unprojected.
-    // `shadowCoord.xyz.toConst()`: the port has no `toConst`, so the same
-    // single-evaluation guarantee comes from a var. It is needed rather than
-    // optional — `Node::Swizzle` is not one of the kinds the builder promotes
-    // on usage count, so the matrix multiply would otherwise be emitted twice.
-    let shadow_position = to_var(
+    let shadow_position = to_const(
         None,
         shadow_matrix(index)
             .mul(vec4_join(vec![
@@ -182,14 +244,10 @@ pub(crate) fn point_shadow_filtered(
             ]))
             .xyz(),
     );
-    let shadow_position_abs = to_var(None, abs(shadow_position.clone()));
-
+    let shadow_position_abs = to_const(None, abs(shadow_position.clone()));
     let view_z = max(
-        max(
-            shadow_position_abs.clone().x(),
-            shadow_position_abs.clone().y(),
-        ),
-        shadow_position_abs.clone().z(),
+        max(shadow_position_abs.x(), shadow_position_abs.y()),
+        shadow_position_abs.z(),
     );
 
     let near = shadow_camera_near(index);
@@ -197,38 +255,29 @@ pub(crate) fn point_shadow_filtered(
 
     let result = to_var(None, float(1.0));
 
-    // `viewZToPerspectiveDepth( viewZ.negate(), near, far )`. The negation is
-    // read three times, so it becomes a var — the var three.js' `toVar()`-free
-    // flow produces. The builder now promotes a `Node::Neg` read more than once
-    // on its own, so this `to_var` is redundant, but harmless: it names the
-    // same var.
-    let neg_view_z = to_var(None, view_z.clone().negate());
-    let dp = to_var(
-        None,
-        near.clone()
-            .add(neg_view_z.clone())
-            .mul(far.clone())
-            .div(far.clone().sub(near.clone()).mul(neg_view_z)),
+    let distance = length(shadow_position.clone());
+    let depth = PointShadowDepth::new(
+        distance.clone(),
+        near.clone(),
+        far.clone(),
+        shadow_bias(index),
     );
-    let dp_bias = dp.clone().assign(dp.clone().add(shadow_bias(index)));
-
-    let bd3d = shadow_position.normalize();
     let filtered = filter.apply(&ShadowFilterInputs {
         index,
         map: ShadowFilterMap::Cube(depth_texture.clone()),
-        shadow_coord: bd3d,
-        dp: Some(dp.clone()),
+        shadow_coord: shadow_position.normalize(),
+        dp: Some(depth.at(view_z.div(distance.clone()))),
+        distance: Some(distance),
     });
 
     let node = if_node(
-        vec![shadow_position_abs],
+        vec![shadow_position, shadow_position_abs],
         result.clone(),
         view_z
-            .clone()
             .sub(far)
             .less_than_equal(float(0.0))
             .and(view_z.sub(near).greater_than_equal(float(0.0))),
-        vec![dp_bias, result.assign(filtered)],
+        vec![result.assign(filtered)],
     );
 
     mix(float(1.0), node, shadow_intensity(index))
