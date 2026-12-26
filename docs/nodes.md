@@ -3964,12 +3964,6 @@ uniforms (§28).
   `userData` object in place of the render object's. The ladder uses neither.
   A number or numeric array is read as the uniform's components. Anything
   else, or a missing key, reads as zero, where three would write `undefined`.
-* **One uv-matrix uniform per texture, not per `texture()` node.**
-  `webgpu_instance_sprites` samples the snowflake twice, as `map` and as
-  `alphaMap`. Three's dump has two `mat3` members, `nodeUniform3` and
-  `nodeUniform5`, one per `TextureNode`. The port's `transformed_uv` keys the
-  member on the texture, so both samples read one member. The values are the
-  same matrix, so no pixel can differ.
 * The rest of the two pages' WGSL differs from the dumps only in §8's
   classes: `let nodeConstN` against `var nodeVarN`, uniform numbering and
   member order, and `@location` order. `dump_wgsl`'s `sprites` and
@@ -6707,9 +6701,6 @@ comment naming the section it relies on:
 
 - **Uniform numbering** (§67.5): three numbers unnamed uniforms across both
   stages; the gates renumber them in first-use order.
-- **One uv-matrix uniform per texture** (§41): three gives each
-  `texture( map )` its own `map.matrix` uniform, and the port shares one per
-  map. The material-map gates rename three's extra uniforms to the first.
 - **The `bitangentViewFrame` splat**: three writes the shared `scale` var
   bare in `bitangentViewFrame` and splats it in `tangentViewFrame`. The port
   splats both. `vec3 * f32` and `vec3 * vec3( f32 )` are the same value, and
