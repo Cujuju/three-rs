@@ -192,6 +192,26 @@ fn view_space_divide_matches_three() {
     assert_lines(line(&program.vertex_wgsl), three, "positionLocal");
 }
 
+/// The depth shift that makes the segments overlap neatly runs only for a
+/// corner in front of the camera (`clip.w > 0`).
+#[test]
+fn depth_shift_is_guarded_like_three() {
+    let program = program();
+    let guard = |wgsl: &str| -> Vec<String> {
+        let lines: Vec<&str> = wgsl
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let at = lines
+            .iter()
+            .position(|line| line.contains(".w > 0.0 )"))
+            .expect("the depth-shift guard");
+        canonical(&lines[at..at + 3])
+    };
+    assert_lines(guard(&program.vertex_wgsl), guard(VERTEX), "depth shift");
+}
+
 /// The vertex entry point's inputs: `position` plus the two interleaved
 /// pairs `LineSegmentsGeometry` sets — `instanceStart` / `instanceEnd` and
 /// `instanceColorStart` / `instanceColorEnd` — at the same locations and in

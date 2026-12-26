@@ -259,7 +259,11 @@ fn mvp_line(world_units: bool) -> (Vec<NodeRef>, NodeRef) {
         let clip_pose = to_var(None, vec3(0.0, 0.0, 0.0));
         statements.push(clip_pose.clone());
         statements.push(clip_pose.assign(below_half().select(ndc_start, ndc_end)));
-        statements.push(clip.z().assign(clip_pose.z().mul(clip.w())));
+        // A corner behind the camera has no meaningful ndc depth to borrow.
+        statements.push(if_then(
+            clip.w().greater_than(float(0.0)),
+            vec![clip.z().assign(clip_pose.z().mul(clip.w()))],
+        ));
 
         return (statements, clip);
     }
