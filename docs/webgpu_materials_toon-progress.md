@@ -28,7 +28,7 @@ Both match statement for statement. The one difference is the port's usual
 | `src/materials/toon.rs` | `ToonLightingModel`: `getGradientIrradiance()` (gradient-map lookup, or the built-in `fwidth`-antialiased two-step ramp), `direct()` |
 | `src/materials/mod.rs`, `node_material.rs` | `MaterialKind::Toon`, `gradient_map`, `MeshBasicNodeMaterial::toon()`, the `MeshToonNodeMaterial` alias; Toon takes Lambert's flow with its own per-light term |
 | `src/nodes/display/toon_outline_pass.rs` | `ToonOutlinePassNode` / `toon_outline_pass()` and its `Toon_Outline` material |
-| `src/renderer/mod.rs` | the renderer's `toon_outline` hook, which puts an outline draw before every toon draw |
+| `src/renderer/mod.rs` | the renderer's `toon_outline` hook, which puts an outline draw before every toon draw, carrying the source's `positionNode` if it has one |
 | `src/textures/texture.rs` | `Texture::data_r8()`, a `RedFormat` `DataTexture` |
 | `src/nodes/tsl.rs` | `texture_with_uv()`, which is `texture( map ).context( { getUV } )` |
 | `tools/dump-webgpu.mjs` | dropped a stale `pageFile` line that threw `ReferenceError` on every page |

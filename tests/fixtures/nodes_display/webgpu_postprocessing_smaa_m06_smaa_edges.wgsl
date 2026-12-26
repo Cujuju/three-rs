@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -52,14 +52,14 @@ fn main( @location( 0 ) nodeVarying0 : vec4<f32>,
 	nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
 	nodeVar1 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying3 );
 	nodeVar2 = nodeVar1.xyz;
-	nodeVar3 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.xy );
+	nodeVar3 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying2.xy );
 	nodeVar4 = nodeVar3.xyz;
-	let nodeConst1 = abs( ( nodeVar2 - nodeVar4 ) );
-	nodeVar0.x = max( max( nodeConst1.x, nodeConst1.y ), nodeConst1.z );
-	nodeVar5 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.zw );
+	let nodeConst0 = abs( ( nodeVar2 - nodeVar4 ) );
+	nodeVar0.x = max( max( nodeConst0.x, nodeConst0.y ), nodeConst0.z );
+	nodeVar5 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying2.zw );
 	nodeVar6 = nodeVar5.xyz;
-	let nodeConst2 = abs( ( nodeVar2 - nodeVar6 ) );
-	nodeVar0.y = max( max( nodeConst2.x, nodeConst2.y ), nodeConst2.z );
+	let nodeConst1 = abs( ( nodeVar2 - nodeVar6 ) );
+	nodeVar0.y = max( max( nodeConst1.x, nodeConst1.y ), nodeConst1.z );
 	nodeVar7 = step( vec2<f32>( 0.1, 0.1 ), nodeVar0.xy );
 
 	if ( ( dot( nodeVar7, vec2<f32>( 1.0, 1.0 ) ) == 0.0 ) ) {
@@ -71,21 +71,21 @@ fn main( @location( 0 ) nodeVarying0 : vec4<f32>,
 
 	nodeVar8 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying1.xy );
 	nodeVar9 = nodeVar8.xyz;
-	let nodeConst4 = abs( ( nodeVar2 - nodeVar9 ) );
-	nodeVar0.z = max( max( nodeConst4.x, nodeConst4.y ), nodeConst4.z );
+	let nodeConst2 = abs( ( nodeVar2 - nodeVar9 ) );
+	nodeVar0.z = max( max( nodeConst2.x, nodeConst2.y ), nodeConst2.z );
 	nodeVar10 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying1.zw );
 	nodeVar11 = nodeVar10.xyz;
-	let nodeConst5 = abs( ( nodeVar2 - nodeVar11 ) );
-	nodeVar0.w = max( max( nodeConst5.x, nodeConst5.y ), nodeConst5.z );
+	let nodeConst3 = abs( ( nodeVar2 - nodeVar11 ) );
+	nodeVar0.w = max( max( nodeConst3.x, nodeConst3.y ), nodeConst3.z );
 	nodeVar12 = max( max( max( nodeVar0.x, nodeVar0.y ), nodeVar0.z ), nodeVar0.w );
-	nodeVar13 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying2.xy );
+	nodeVar13 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.xy );
 	nodeVar14 = nodeVar13.xyz;
-	let nodeConst7 = abs( ( nodeVar2 - nodeVar14 ) );
-	nodeVar0.z = max( max( nodeConst7.x, nodeConst7.y ), nodeConst7.z );
-	nodeVar15 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying2.zw );
+	let nodeConst4 = abs( ( nodeVar2 - nodeVar14 ) );
+	nodeVar0.z = max( max( nodeConst4.x, nodeConst4.y ), nodeConst4.z );
+	nodeVar15 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.zw );
 	nodeVar16 = nodeVar15.xyz;
-	let nodeConst8 = abs( ( nodeVar2 - nodeVar16 ) );
-	nodeVar0.w = max( max( nodeConst8.x, nodeConst8.y ), nodeConst8.z );
+	let nodeConst5 = abs( ( nodeVar2 - nodeVar16 ) );
+	nodeVar0.w = max( max( nodeConst5.x, nodeConst5.y ), nodeConst5.z );
 	nodeVar7 = ( nodeVar7 * step( vec2<f32>( ( 0.5 * max( max( nodeVar12, nodeVar0.z ), nodeVar0.w ) ) ), nodeVar0.xy ) );
 
 	// result

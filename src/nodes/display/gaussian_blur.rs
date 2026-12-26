@@ -15,7 +15,7 @@
 use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
-    block, float, premultiply_alpha, texture_uv, texture_with_uv, to_var, uniform_settable,
+    block, float, premultiply_alpha, texture_uv, to_const, to_var, uniform_settable,
     unpremultiply_alpha, uv, vec2,
 };
 use crate::nodes::NodeRef;
@@ -68,13 +68,6 @@ pub struct GaussianBlurNode {
     resolution_scale: f64,
 }
 
-/// The texture one blur pass reads, and whether its taps go through the
-/// map's uv matrix (`texture( map )`) or not (a pass texture).
-struct Tap<'a> {
-    map: &'a Texture,
-    matrix: bool,
-}
-
 /// `gaussianBlur( node, directionNode, sigma, options )`.
 ///
 /// Three.js takes a node and runs it through `convertToTexture()`; the port
@@ -83,7 +76,11 @@ struct Tap<'a> {
 /// `RttNode` needs its own `render` call, so the caller has to hold it anyway.
 ///
 /// `direction` is `directionNode`: `None` is three's `null`, which becomes
-/// `vec2( 1 )`. `sigma` is a whole number of texels, as in every three.js
+/// `vec2( 1 )`. `None` is also the literal `1`, which three treats alike: both
+/// step one texel at a time, so the pass may merge its taps
+/// ([`can_merge_taps`]), where a node — even `vec2( 1 )` — may not.
+///
+/// `sigma` is a whole number of texels, as in every three.js
 /// call site: it sets the kernel size `3 + 2σ`, a JS loop bound.
 pub fn gaussian_blur(
     map: &Texture,
@@ -108,6 +105,45 @@ fn coefficients(kernel_radius: u32) -> Vec<f64> {
         sum += 2.0 * w;
     }
     coefficients.into_iter().map(|c| c / sum).collect()
+}
+
+/// `GaussianBlurNode._canMergeTaps( texture )`: whether two adjacent taps can
+/// be one bilinear fetch of `map`. Only for taps one texel apart, of a map the
+/// sampler filters linearly, and not with premultiplied alpha, because the
+/// lerp runs before the multiply.
+fn can_merge_taps(map: &Texture, texel_step: bool, options: GaussianBlurOptions) -> bool {
+    let is_float = matches!(
+        map.format(),
+        wgpu::TextureFormat::R32Float
+            | wgpu::TextureFormat::Rg32Float
+            | wgpu::TextureFormat::Rgba32Float
+    );
+    texel_step
+        && options.resolution_scale == 1.0
+        && !options.premultiplied_alpha
+        && map.borrow().mag_filter == TextureFilter::Linear
+        && !is_float
+}
+
+/// `GaussianBlurNode._getTaps( coefficients, merge )`: the `( offset, weight )`
+/// of each tap on one side of the kernel. A merged tap sits between its two
+/// texels, at the offset whose bilinear lerp weighs them as the kernel does.
+fn taps(coefficients: &[f64], merge: bool) -> Vec<(f64, f64)> {
+    let mut taps = Vec::new();
+    let mut i = 1;
+    while i < coefficients.len() {
+        let mut offset = i as f64;
+        let mut weight = coefficients[i];
+        if merge && i + 1 < coefficients.len() {
+            i += 1;
+            let next = coefficients[i];
+            weight += next;
+            offset += next / weight;
+        }
+        taps.push((offset, weight));
+        i += 1;
+    }
+    taps
 }
 
 /// `GaussianBlurNode.setSize()`: `Math.max( Math.round( size * scale ), 1 )`.
@@ -137,29 +173,6 @@ impl GaussianBlurNode {
         sigma: u32,
         options: GaussianBlurOptions,
     ) -> Self {
-        Self::build(map, direction, sigma, options, false)
-    }
-
-    /// The same over a `texture( map )` node rather than a pass texture: the
-    /// horizontal pass's taps go through the map's `mat3` uv matrix, as
-    /// `TextureNode.sample()` keeps it. `DepthOfFieldNode`'s near-field blur
-    /// over its `_CoCTextureNode` is the caller.
-    pub(crate) fn with_uv_matrix(
-        map: &Texture,
-        direction: Option<NodeRef>,
-        sigma: u32,
-        options: GaussianBlurOptions,
-    ) -> Self {
-        Self::build(map, direction, sigma, options, true)
-    }
-
-    fn build(
-        map: &Texture,
-        direction: Option<NodeRef>,
-        sigma: u32,
-        options: GaussianBlurOptions,
-        uv_matrix: bool,
-    ) -> Self {
         // `new RenderTarget( 1, 1, { depthBuffer: false } )`, whose texture
         // type `updateBefore()` then sets to the input's every frame. The
         // port's target fixes its colour format at construction, so the type
@@ -183,31 +196,34 @@ impl GaussianBlurNode {
         let vertical = target();
 
         let (inv_size_node, inv_size) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
+        // `this.directionNode === null || this.directionNode === 1`.
+        let texel_step = direction.is_none();
         // `vec2( this.directionNode || 1 )`.
         let direction = match direction {
             Some(direction) => direction.to(Type::Vec2),
             None => vec2(1.0, 1.0),
         };
 
-        let blur = |map: &Texture, pass_direction: NodeRef, name: &'static str, matrix: bool| {
+        let coefficients = coefficients(3 + 2 * sigma);
+        let blur = |map: &Texture, pass_direction: NodeRef, name: &'static str| {
             let mut material = MeshBasicNodeMaterial::new();
             material.name = name;
             material.fragment_node = Some(Self::blur(
-                Tap { map, matrix },
+                map,
                 direction.clone(),
                 pass_direction,
                 inv_size_node.clone(),
-                sigma,
+                &taps(&coefficients, can_merge_taps(map, texel_step, options)),
+                coefficients[0],
                 options.premultiplied_alpha,
             ));
             QuadMesh::new(material)
         };
-        let horizontal_quad = blur(map, vec2(1.0, 0.0), "Gaussian_blur_horizontal", uv_matrix);
+        let horizontal_quad = blur(map, vec2(1.0, 0.0), "Gaussian_blur_horizontal");
         let vertical_quad = blur(
             &horizontal.texture(),
             vec2(0.0, 1.0),
             "Gaussian_blur_vertical",
-            false,
         );
 
         // `passTexture( this, this._verticalRT.texture )`, with the input's
@@ -230,23 +246,20 @@ impl GaussianBlurNode {
     }
 
     /// The `blur` `Fn` of `GaussianBlurNode.setup()`, inlined: the kernel is
-    /// unrolled by a JS `for` loop, so every tap is its own statement with
+    /// unrolled by a JS `for` loop over `_getTaps()`, so every tap is its own statement with
     /// its own literal weight.
     fn blur(
-        tap: Tap,
+        map: &Texture,
         direction: NodeRef,
         pass_direction: NodeRef,
         inv_size: NodeRef,
-        sigma: u32,
+        taps: &[(f64, f64)],
+        centre: f64,
         premultiplied_alpha: bool,
     ) -> NodeRef {
         let uv_node = uv();
         let sample = |coord: NodeRef| {
-            let texel = if tap.matrix {
-                texture_with_uv(tap.map, coord)
-            } else {
-                texture_uv(tap.map, coord)
-            };
+            let texel = texture_uv(map, coord);
             if premultiplied_alpha {
                 premultiply_alpha(texel)
             } else {
@@ -254,31 +267,24 @@ impl GaussianBlurNode {
             }
         };
 
-        let kernel_size = 3 + 2 * sigma;
-        let coefficients = coefficients(kernel_size);
-
-        // `const direction = directionNode.mul( passDirection )`, read by
-        // every tap.
-        let direction = direction.mul(pass_direction);
+        // `const uvStep = directionNode.mul( passDirection ).mul( this._invSize )`,
+        // read by every tap.
+        let uv_step = to_const(None, direction.mul(pass_direction).mul(inv_size));
 
         // `vec4( sampleTexture( uvNode ).mul( … ) ).toVar()`: a no-op for an
         // RGBA input, a splat for a red one (`DepthOfFieldNode`'s CoC), whose
         // taps are `float`s.
         let diffuse_sum = to_var(
             None,
-            sample(uv_node.clone())
-                .mul(float(coefficients[0]))
-                .to(Type::Vec4),
+            sample(uv_node.clone()).mul(float(centre)).to(Type::Vec4),
         );
         let mut statements = vec![diffuse_sum.clone()];
-        for (i, &w) in coefficients.iter().enumerate().skip(1) {
-            let x = float(i as f64);
-            // `vec2( direction.mul( invSize.mul( x ) ) ).toVar()` — the
-            // `vec2()` is a no-op conversion of what already is one.
-            let uv_offset = to_var(None, direction.clone().mul(inv_size.clone().mul(x)));
+        for &(offset, weight) in taps {
+            // `uvStep.mul( offset ).toVar()`.
+            let uv_offset = to_var(None, uv_step.clone().mul(float(offset)));
             let sample1 = sample(uv_node.clone().add(uv_offset.clone()));
             let sample2 = sample(uv_node.clone().sub(uv_offset));
-            statements.push(diffuse_sum.add_assign(sample1.add(sample2).mul(float(w))));
+            statements.push(diffuse_sum.add_assign(sample1.add(sample2).mul(float(weight))));
         }
 
         let result = if premultiplied_alpha {
@@ -361,6 +367,48 @@ mod tests {
         assert_eq!(c[1], 0.027849625383014897);
         assert_eq!(c[2], 0.027647028978021935);
         assert_eq!(c[42], 0.0003814108419989991);
+    }
+
+    /// `webgpu_postprocessing_dof`'s `gaussianBlur( _CoCTextureNode, 1, 2 )`:
+    /// the three merged taps three's dump (`m05`) bakes as literals.
+    #[test]
+    fn a_texel_step_merges_adjacent_taps() {
+        let c = coefficients(3 + 2 * 2);
+        assert_eq!(
+            taps(&c, true),
+            [
+                (1.4315548513058078, 0.2757635697934845),
+                (3.3446009642287344, 0.1147218552926702),
+                (5.266939913556408, 0.023597467269523827),
+            ]
+        );
+        assert_eq!(taps(&c, false).len(), 6);
+        assert_eq!(taps(&c, false)[0], (1.0, c[1]));
+        // An odd number of taps leaves the last one on its own texel.
+        assert_eq!(taps(&c[..4], true)[1], (3.0, c[3]));
+    }
+
+    #[test]
+    fn taps_merge_only_over_a_filtered_unscaled_texel_step() {
+        let map = Texture::render_target(4, 4, wgpu::TextureFormat::Rgba16Float);
+        let options = GaussianBlurOptions::default();
+        assert!(can_merge_taps(&map, true, options));
+        assert!(!can_merge_taps(&map, false, options));
+        let half = GaussianBlurOptions {
+            resolution_scale: 0.5,
+            ..options
+        };
+        assert!(!can_merge_taps(&map, true, half));
+        let premultiplied = GaussianBlurOptions {
+            premultiplied_alpha: true,
+            ..options
+        };
+        assert!(!can_merge_taps(&map, true, premultiplied));
+        map.set_mag_filter(TextureFilter::Nearest);
+        assert!(!can_merge_taps(&map, true, options));
+        let float = Texture::render_target(4, 4, wgpu::TextureFormat::Rgba32Float);
+        float.set_mag_filter(TextureFilter::Linear);
+        assert!(!can_merge_taps(&float, true, options));
     }
 
     #[test]

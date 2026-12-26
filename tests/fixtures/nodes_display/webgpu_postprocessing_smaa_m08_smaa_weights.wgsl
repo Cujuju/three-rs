@@ -1,0 +1,269 @@
+// Three.js r188 - Node System
+
+// global
+diagnostic( off, derivative_uniformity );
+
+
+// directives
+
+
+// structs
+
+struct OutputStruct {
+	@location( 0 ) color: vec4<f32>
+};
+var<private> output : OutputStruct;
+
+// uniforms
+@binding( 0 ) @group( 0 ) var nodeUniform0_sampler : sampler;
+@binding( 1 ) @group( 0 ) var nodeUniform0 : texture_2d<f32>;
+@binding( 3 ) @group( 0 ) var nodeUniform3 : texture_2d<f32>;
+@binding( 4 ) @group( 0 ) var nodeUniform4_sampler : sampler;
+@binding( 5 ) @group( 0 ) var nodeUniform4 : texture_2d<f32>;
+
+struct objectStruct {
+	nodeUniform1 : vec2<f32>,
+	nodeUniform2 : vec2<f32>
+};
+@binding( 2 ) @group( 0 )
+var<uniform> object : objectStruct;
+
+// vars
+var<private> nodeVar0 : vec4<f32>;
+var<private> nodeVar1 : vec4<f32>;
+var<private> nodeVar2 : vec4<f32>;
+var<private> nodeVar3 : vec2<f32>;
+var<private> nodeVar4 : vec2<f32>;
+var<private> nodeVar5 : vec2<f32>;
+var<private> nodeVar6 : vec2<f32>;
+var<private> nodeVar7 : vec2<f32>;
+var<private> nodeVar8 : vec4<f32>;
+var<private> nodeVar9 : vec2<f32>;
+var<private> nodeVar10 : vec4<f32>;
+var<private> nodeVar11 : vec2<u32>;
+var<private> nodeVar12 : vec4<f32>;
+var<private> nodeVar13 : f32;
+var<private> nodeVar14 : vec2<f32>;
+var<private> nodeVar15 : vec2<f32>;
+var<private> nodeVar16 : vec2<f32>;
+var<private> nodeVar17 : vec4<f32>;
+var<private> nodeVar18 : vec2<f32>;
+var<private> nodeVar19 : vec4<f32>;
+var<private> nodeVar20 : vec4<f32>;
+var<private> nodeVar21 : f32;
+var<private> nodeVar23 : vec4<f32>;
+var<private> nodeVar24 : vec2<f32>;
+var<private> nodeVar25 : vec2<f32>;
+var<private> nodeVar26 : vec2<f32>;
+var<private> nodeVar27 : vec2<f32>;
+var<private> nodeVar28 : vec2<f32>;
+var<private> nodeVar29 : vec4<f32>;
+var<private> nodeVar30 : vec2<f32>;
+var<private> nodeVar31 : vec4<f32>;
+var<private> nodeVar32 : vec4<f32>;
+var<private> nodeVar33 : f32;
+var<private> nodeVar34 : vec2<f32>;
+var<private> nodeVar35 : vec2<f32>;
+var<private> nodeVar36 : vec2<f32>;
+var<private> nodeVar37 : vec4<f32>;
+var<private> nodeVar38 : vec2<f32>;
+var<private> nodeVar39 : vec4<f32>;
+var<private> nodeVar40 : vec4<f32>;
+var<private> nodeVar41 : f32;
+var<private> nodeVar43 : vec4<f32>;
+var<private> nodeVar44 : vec2<f32>;
+
+// codes
+fn tsl_clampWrapping_float( coord: f32 ) -> f32 { return clamp( coord, 0.0, 1.0 ); }
+fn tsl_coord_clampS_clampT_2d( coord : vec2f ) -> vec2f {
+
+	return vec2f(
+		tsl_clampWrapping_float( coord.x ),
+		tsl_clampWrapping_float( coord.y )
+	);
+
+}
+
+
+
+@fragment
+fn main( @location( 0 ) nodeVarying0 : vec2<f32>,
+	@location( 1 ) nodeVarying1 : vec4<f32>,
+	@location( 2 ) nodeVarying2 : vec4<f32>,
+	@location( 3 ) nodeVarying3 : vec4<f32>,
+	@location( 4 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+
+	// flow
+	// code
+
+	nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );
+	nodeVar1 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );
+	nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying4 );
+	nodeVar3 = nodeVar2.xy;
+
+	if ( ( nodeVar3.y > 0.0 ) ) {
+
+		nodeVar4 = vec2<f32>( 0.0, 0.0 );
+		nodeVar5 = vec2<f32>( 0.0, 0.0 );
+		nodeVar6 = vec2<f32>( 0.0, 1.0 );
+		nodeVar7 = nodeVarying1.xy;
+
+		for ( var i : i32 = 0; i < 8; i ++ ) {
+
+			nodeVar8 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar7, 0.0 );
+			nodeVar6 = nodeVar8.xy;
+			nodeVar7 = ( nodeVar7 - ( vec2<f32>( 2.0, 0.0 ) * object.nodeUniform2 ) );
+
+			if ( ( ( nodeVar7.x <= nodeVarying3.x ) || ( ( nodeVar6.y <= 0.8281 ) || ( nodeVar6.x != 0.0 ) ) ) ) {
+
+				break;
+				
+
+			}
+
+
+		}
+
+		nodeVar7.x = ( nodeVar7.x + ( 0.25 * object.nodeUniform2.x ) );
+		nodeVar7.x = ( nodeVar7.x + object.nodeUniform2.x );
+		nodeVar7.x = ( nodeVar7.x + ( 2.0 * object.nodeUniform2.x ) );
+		nodeVar9 = nodeVar6;
+		nodeVar9.x = ( 0.0 + ( nodeVar9.x * 0.5 ) );
+		nodeVar11 = textureDimensions( nodeUniform3, u32( 0.0 ) );
+		nodeVar10 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar9 ) * vec2<f32>( nodeVar11 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar11 - vec2<u32>( 1, 1 ) ) ) ), u32( 0.0 ) );
+		nodeVar7.x = ( nodeVar7.x - ( object.nodeUniform2.x * ( vec4<f32>( 255.0 ) * nodeVar10 ).x ) );
+		nodeVar5.x = nodeVar7.x;
+		nodeVar5.y = nodeVarying2.y;
+		nodeVar4.x = nodeVar5.x;
+		nodeVar12 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar5, 0.0 );
+		nodeVar13 = nodeVar12.x;
+		nodeVar14 = vec2<f32>( 0.0, 0.0 );
+		nodeVar15 = vec2<f32>( 0.0, 1.0 );
+		nodeVar16 = nodeVarying1.zw;
+
+		for ( var i : i32 = 0; i < 8; i ++ ) {
+
+			nodeVar17 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar16, 0.0 );
+			nodeVar15 = nodeVar17.xy;
+			nodeVar16 = ( nodeVar16 + ( vec2<f32>( 2.0, 0.0 ) * object.nodeUniform2 ) );
+
+			if ( ( ( nodeVar16.x >= nodeVarying3.y ) || ( ( nodeVar15.y <= 0.8281 ) || ( nodeVar15.x != 0.0 ) ) ) ) {
+
+				break;
+				
+
+			}
+
+
+		}
+
+		nodeVar16.x = ( nodeVar16.x - ( 0.25 * object.nodeUniform2.x ) );
+		nodeVar16.x = ( nodeVar16.x - object.nodeUniform2.x );
+		nodeVar16.x = ( nodeVar16.x - ( 2.0 * object.nodeUniform2.x ) );
+		nodeVar18 = nodeVar15;
+		nodeVar18.x = ( 0.5 + ( nodeVar18.x * 0.5 ) );
+		nodeVar19 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar18 ) * vec2<f32>( nodeVar11 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar11 - vec2<u32>( 1, 1 ) ) ) ), u32( 0.0 ) );
+		nodeVar16.x = ( nodeVar16.x + ( object.nodeUniform2.x * ( vec4<f32>( 255.0 ) * nodeVar19 ).x ) );
+		nodeVar14.x = nodeVar16.x;
+		nodeVar14.y = nodeVarying2.y;
+		nodeVar4.y = nodeVar14.x;
+		nodeVar20 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, ( nodeVar14 + ( vec2<f32>( 1.0, 0.0 ) * object.nodeUniform2 ) ), 0.0 );
+		nodeVar21 = nodeVar20.x;
+		nodeVar0.x = nodeVar21;
+		var nodeVar22 : vec2<f32> = ( ( vec2<f32>( 0.00625, 0.0017857142857142857 ) * ( ( vec2<f32>( 16.0 ) * round( ( vec2<f32>( 4.0 ) * vec2<f32>( nodeVar13, nodeVar21 ) ) ) ) + sqrt( abs( ( ( nodeVar4 / vec2<f32>( object.nodeUniform2.x ) ) - vec2<f32>( nodeVarying0.x ) ) ) ) ) ) + ( vec2<f32>( 0.5 ) * vec2<f32>( 0.00625, 0.0017857142857142857 ) ) );
+		nodeVar22.y = ( nodeVar22.y + ( 0.14285714285714285 * nodeVar1.y ) );
+		nodeVar23 = textureSampleLevel( nodeUniform4, nodeUniform4_sampler, nodeVar22, 0.0 );
+		nodeVar24 = nodeVar23.xy;
+		nodeVar0.x = nodeVar24[ 0 ];
+		nodeVar0.y = nodeVar24[ 1 ];
+		
+
+	}
+
+
+	if ( ( nodeVar3.x > 0.0 ) ) {
+
+		nodeVar25 = vec2<f32>( 0.0, 0.0 );
+		nodeVar26 = vec2<f32>( 0.0, 0.0 );
+		nodeVar27 = vec2<f32>( 1.0, 0.0 );
+		nodeVar28 = nodeVarying2.xy;
+
+		for ( var i : i32 = 0; i < 8; i ++ ) {
+
+			nodeVar29 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar28, 0.0 );
+			nodeVar27 = nodeVar29.xy;
+			nodeVar28 = ( nodeVar28 + ( vec2<f32>( 0.0, -2.0 ) * object.nodeUniform2 ) );
+
+			if ( ( ( nodeVar28.y <= nodeVarying3.z ) || ( ( nodeVar27.x <= 0.8281 ) || ( nodeVar27.y != 0.0 ) ) ) ) {
+
+				break;
+				
+
+			}
+
+
+		}
+
+		nodeVar28.y = ( nodeVar28.y + ( 0.25 * object.nodeUniform2.y ) );
+		nodeVar28.y = ( nodeVar28.y + object.nodeUniform2.y );
+		nodeVar28.y = ( nodeVar28.y + ( 2.0 * object.nodeUniform2.y ) );
+		nodeVar30 = nodeVar27.yx;
+		nodeVar30.x = ( 0.0 + ( nodeVar30.x * 0.5 ) );
+		nodeVar11 = textureDimensions( nodeUniform3, u32( 0.0 ) );
+		nodeVar31 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar30 ) * vec2<f32>( nodeVar11 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar11 - vec2<u32>( 1, 1 ) ) ) ), u32( 0.0 ) );
+		nodeVar28.y = ( nodeVar28.y - ( object.nodeUniform2.y * ( vec4<f32>( 255.0 ) * nodeVar31 ).x ) );
+		nodeVar26.y = nodeVar28.y;
+		nodeVar26.x = nodeVarying1.x;
+		nodeVar25.x = nodeVar26.y;
+		nodeVar32 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar26, 0.0 );
+		nodeVar33 = nodeVar32.y;
+		nodeVar34 = vec2<f32>( 0.0, 0.0 );
+		nodeVar35 = vec2<f32>( 1.0, 0.0 );
+		nodeVar36 = nodeVarying2.zw;
+
+		for ( var i : i32 = 0; i < 8; i ++ ) {
+
+			nodeVar37 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeVar36, 0.0 );
+			nodeVar35 = nodeVar37.xy;
+			nodeVar36 = ( nodeVar36 - ( vec2<f32>( 0.0, -2.0 ) * object.nodeUniform2 ) );
+
+			if ( ( ( nodeVar36.y >= nodeVarying3.w ) || ( ( nodeVar35.x <= 0.8281 ) || ( nodeVar35.y != 0.0 ) ) ) ) {
+
+				break;
+				
+
+			}
+
+
+		}
+
+		nodeVar36.y = ( nodeVar36.y - ( 0.25 * object.nodeUniform2.y ) );
+		nodeVar36.y = ( nodeVar36.y - object.nodeUniform2.y );
+		nodeVar36.y = ( nodeVar36.y - ( 2.0 * object.nodeUniform2.y ) );
+		nodeVar38 = nodeVar35.yx;
+		nodeVar38.x = ( 0.5 + ( nodeVar38.x * 0.5 ) );
+		nodeVar39 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar38 ) * vec2<f32>( nodeVar11 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar11 - vec2<u32>( 1, 1 ) ) ) ), u32( 0.0 ) );
+		nodeVar36.y = ( nodeVar36.y + ( object.nodeUniform2.y * ( vec4<f32>( 255.0 ) * nodeVar39 ).x ) );
+		nodeVar34.y = nodeVar36.y;
+		nodeVar34.x = nodeVarying1.x;
+		nodeVar25.y = nodeVar34.y;
+		nodeVar40 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, ( nodeVar34 + ( vec2<f32>( 0.0, 1.0 ) * object.nodeUniform2 ) ), 0.0 );
+		nodeVar41 = nodeVar40.y;
+		var nodeVar42 : vec2<f32> = ( ( vec2<f32>( 0.00625, 0.0017857142857142857 ) * ( ( vec2<f32>( 16.0 ) * round( ( vec2<f32>( 4.0 ) * vec2<f32>( nodeVar33, nodeVar41 ) ) ) ) + sqrt( abs( ( ( nodeVar25 / vec2<f32>( object.nodeUniform2.y ) ) - vec2<f32>( nodeVarying0.y ) ) ) ) ) ) + ( vec2<f32>( 0.5 ) * vec2<f32>( 0.00625, 0.0017857142857142857 ) ) );
+		nodeVar42.y = ( nodeVar42.y + ( 0.14285714285714285 * nodeVar1.x ) );
+		nodeVar43 = textureSampleLevel( nodeUniform4, nodeUniform4_sampler, nodeVar42, 0.0 );
+		nodeVar44 = nodeVar43.xy;
+		nodeVar0.z = nodeVar44[ 0 ];
+		nodeVar0.w = nodeVar44[ 1 ];
+		
+
+	}
+
+
+	// result
+
+	output.color = nodeVar0;
+
+	return output;
+
+}

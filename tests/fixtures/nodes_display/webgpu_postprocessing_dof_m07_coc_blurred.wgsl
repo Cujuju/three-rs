@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -10,7 +10,7 @@ diagnostic( off, derivative_uniformity );
 // structs
 
 struct OutputStruct {
-	@location( 0 ) color: vec4<f32>
+	@location( 0 ) color: f32
 };
 var<private> output : OutputStruct;
 
@@ -35,7 +35,7 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = nodeConst0;
+	output.color = nodeConst0.x;
 
 	return output;
 

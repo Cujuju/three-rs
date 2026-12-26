@@ -24,6 +24,12 @@
 //! `sharpness` is in stops, as in `SharpenNode`: `con = exp2( -sharpness )`
 //! scales the RCAS lobe, so 0 is the strongest sharpening.
 //!
+//! The taps read the input's texture as it is when the quad draws: three
+//! passes `textureLoad()` the texture node, not the value it held at
+//! `setup()`, so an input that swaps its targets between frames is followed.
+//! A port [`Texture`] is such a live handle already, since
+//! `Texture::swap_gpu` exchanges what is behind it.
+//!
 //! Not ported: `material.contextNode = context( builder.getSharedContext()
 //! )`. The port builds both quad materials in the constructor, in a
 //! `NodeBuilder` pass of their own, as [`RttNode`](super::RttNode) does.

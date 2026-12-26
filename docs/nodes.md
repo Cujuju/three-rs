@@ -4004,21 +4004,21 @@ material is `MaterialKind::Toon`, it pushes a copy of the draw with the
 outline material immediately before it. The outline material is three's
 `_createMaterial()`: a back-side node material whose `vertexNode` pushes each
 clip-space vertex along `normalize( pos - mvp * ( positionLocal -
-normalLocal ) )` by `thickness * pos.w`, with `colorNode = vec4( color, alpha
-)`.
+normalLocal ) )` by `thickness * pos.w`, with `colorNode = vec4( color, 1 )`,
+or `vec4( color, alpha )` and `transparent = true` when the pass is given an
+alpha (r188; before that `alpha` defaulted to 1 and never blended).
 
-The divergences:
+Every toon material shares that one outline material, except one with a
+`positionNode`: its outline is a copy carrying the node, so the rim follows a
+displaced mesh. Three caches the copies in `_materialCache`; the port makes
+the copy per draw and keys its program on the source material, with a
+`VARIANT_TOON_OUTLINE` variant hashed with the outline's id, which is the way
+shadow materials are keyed. This keeps the steady frame building nothing. A
+`material.wireframe` toon material gets no outline.
+`tests/toon_outline_frames.rs` draws each of these.
 
-* **One outline material, not one per toon material.** Three caches one
-  outline material per source material (`_materialCache`). Every one of them
-  is built from the same three nodes, so they differ only in identity. The
-  port keeps the one template. Each outline draw's program key is the source
-  material's key with a `VARIANT_TOON_OUTLINE` variant hashed with the
-  template's id, which is the way shadow materials are keyed. This keeps the
-  steady frame building nothing.
-* **No wireframe case.** Three skips the outline for a
-  `material.wireframe` toon material. The port's materials have no wireframe
-  mode, so there is nothing to skip.
+One divergence:
+
 * **The outline is a `Basic` material.** Three's is a bare `NodeMaterial`
   with `lights = false`. The port's `Basic` kind with its default `lights =
   false` emits the same fragment flow (`m03`).
@@ -6185,7 +6185,8 @@ size of the drawing buffer.
 `nodes::display::{ssr, smaa}` build the same graphs. The six fragment
 shaders, and the page's `RTT` composite that reads the blur chain, are gated
 against three's dumps (`tests/nodes_display_wgsl.rs`, fixtures
-`webgpu_postprocessing_ssr_m21` … `m32`). Each long `Fn` in three
+`webgpu_postprocessing_ssr_m21` … `m26` and
+`webgpu_postprocessing_smaa_m06` … `m10`). Each long `Fn` in three
 (the march, `SMAASearchXLeft` … `SMAAArea`) is a `#[inline(never)]` Rust
 helper returning a `block`, not one large closure.
 
@@ -6359,7 +6360,7 @@ Its texture node is `texture( this._compositeRT.texture )`, a plain texture
 node rather than a `passTexture()`.
 `updateBefore()` clears to transparent black and draws nine quads:
 
-1. the CoC, whose `outputNode` is `outputStruct( near, far )`;
+1. the CoC, whose `fragmentNode` is `outputStruct( near, far )`;
 2. `gaussianBlur( near, 1, 2 )`, horizontal then vertical;
 3. that blur, copied into `_CoCBlurredRT`;
 4. `blur64` (64 Vogel-disc taps scaled by the CoC) then `blur16` (a 16-tap
@@ -6383,7 +6384,7 @@ registered as the updater of the composite texture, as TRAA's state is
 Four pieces were new:
 
 - **`outputStruct()`.** `Node::OutputStruct` is `OutputStructNode` standing
-  as a material's `outputNode`. `materials::setup()` unpacks it into the
+  as a material's `outputNode` or `fragmentNode`. `materials::setup()` unpacks it into the
   flow's MRT members, each paired with its own type. An `MRTNode`'s
   members take their attachment's type (`MRTNode.setup()`'s
   `getOutputType( index )`, §82.1); a bare `outputStruct()`'s keep their
@@ -6400,11 +6401,9 @@ Four pieces were new:
 - **`uniformArray( Vector2[] )`.** `tsl::uniform_array_vec2` pads each
   element to a `vec4`, as three's backend does, and
   `UniformArray::element_xy` reads `.xy` back.
-- **The CoC Gaussian.** three's taps of `_CoCTextureNode` go through that
-  `texture()` node's shared uv matrix, and `directionNode = 1` folds to
-  `vec2( 1.0, 1.0 )`. `GaussianBlurNode::with_uv_matrix` builds the
-  horizontal pass that way; the vertical pass samples the port's own
-  target, with no matrix, as before. The weighted sum is now built as a
+- **The CoC Gaussian.** `directionNode = 1` is `GaussianBlurNode`'s `None`:
+  one texel a step, so both passes merge adjacent taps into bilinear
+  fetches (`can_merge_taps()`, three's `_canMergeTaps()`). The weighted sum is now built as a
   `vec4` var, whatever the map's channel count, because three's
   `sampleTexture( uv ).mul( c )` is splatted into `vec4` before the loop
   adds to it.
@@ -7104,7 +7103,11 @@ so it has a hook that does the same: `Renderer.outline_selection`, an
 (`src/renderer/mod.rs`). While it is set, the opaque and transparent loops
 skip every object whose membership in `selected` differs from
 `draw_selected`, and draw the rest with the pass's material in place of
-their own. It is `pub(crate)` and set only for the length of
+their own. An object whose own material has a `positionNode` gets a clone of
+the pass's material carrying that node (r188's `_getPassMaterial()`), so its
+outline goes round where it is displaced to. Three caches one clone per
+source material and pass; the port clones per draw and caches the program,
+under the source material's key hashed with the pass material's id. It is `pub(crate)` and set only for the length of
 `render_selection()`, the same scoping as `toon_outline` for
 `ToonOutlinePassNode`.
 
@@ -7151,7 +7154,8 @@ lazy creation at bind time, so `update_before()` calls
   selected box gets a red ring outside its silhouette and no green, that a
   blocker in front turns the ring green, that `edgeGlow = 1` adds outline
   without reaching inside the selection, that a plain render after the
-  outline frame is unchanged (the selection hook is put back), that
+  outline frame is unchanged (the selection hook is put back), that a
+  `positionNode` moves an object in both scene passes, that
   deselecting clears the composite and it stays clear, and that an
   orthographic camera also gets a ring.
 
@@ -7171,9 +7175,9 @@ the pointer to `OrbitControls` only, as it does for
   builds its materials once.
 - `getTextureNode()` as a separate object. `OutlineNode::node()` *is* the
   composite tap.
-- Renaming the scene (`Outline [ Depth ]`, `Outline [ Mask ]`) and the quad
-  for the two renders. In three these names only label the passes in the
-  inspector.
+- Renaming the scene (`Outline / Non-Selected Objects Pass`, `Outline /
+  Selected Objects Pass`) and the quad for the two renders. In three these
+  names only label the passes in the inspector.
 
 ## 73. `Lut3DNode` and the LUT loaders (`webgpu_postprocessing_3dlut`)
 
@@ -7380,10 +7384,10 @@ Every distinct quad the page builds is gated against three's dump:
 
 | quad | fixture |
 |---|---|
-| the bloom's `rtt` | `m24` |
-| the flare | `m25` |
-| the horizontal and vertical Gaussian blur | `m26`, `m27` |
-| the composite under `renderOutput()` | `m29` |
+| the bloom's `rtt` | `m23` |
+| the flare | `m24` |
+| the horizontal and vertical Gaussian blur | `m25`, `m26` |
+| the composite under `renderOutput()` | `m27` |
 
 The bloom's own passes were already gated by
 `webgpu_postprocessing_bloom_emissive`.
@@ -7985,8 +7989,8 @@ exactly what `PassNode.updateBefore()` does. Inside it come two renders:
    `( 1, 1, 1, 1 )`. The default weight is equation (9): `alpha * clamp(
    0.03 / ( ( -z / 200 )^4 + 1e-5 ), 1e-2, 3e3 )`.
 
-The node's value is the composite `vec4( mix( accum.rgb / max( accum.a, 1e-5
-), beauty.rgb, revealage.r ), beauty.a )`.
+The node's value is the composite `mix( vec4( accum.rgb / max( accum.a, 1e-5
+), 1 ), beauty, revealage.r )`, alpha included.
 
 ### 82.1 What the renderer gained
 
@@ -8006,7 +8010,7 @@ The node's value is the composite `vec4( mix( accum.rgb / max( accum.a, 1e-5
 - **Attachment 0 under an MRT.** It goes through `getBlendMode(
   textures[ 0 ].name )`, as in three. A target's first attachment answers to
   `output` unless `RenderTarget::set_texture_name( 0, … )` names it
-  otherwise; the OIT target names it `accum`. An unset `output` keeps the
+  otherwise; the OIT target names it `OIT / Accumulation`. An unset `output` keeps the
   material's blending (three's `MaterialBlending` seed), and any other unset
   name gets none (`_noBlending`).
 - **Per-attachment clear colours.** `MrtNode::set_clear_color` is
@@ -8458,7 +8462,11 @@ screen.
   `ggx_reflection_struct()` for reading the sample's members. Each keeps
   three's layout or no-layout shape.
 - RNoise is `bind_analytic_noise( resolution, seed )`, which returns an
-  `impl Fn( uv, sample_index ) -> NodeRef`.
+  `impl Fn( uv, sample_index ) -> NodeRef`. Its tile offset is
+  `r_sequence( index, 2 )`, three's `rSequence()`: the R1 to R4 steps are
+  `u32` fixed point (`R1_STEPS` to `R4_STEPS`), so the product wraps instead
+  of losing mantissa as the index grows. SSR and RecurrentDenoise still use
+  `bind_analytic_noise_r187`, the `fract()` form their dumps have.
 - `crate::nodes::display` holds `EnvMapCdfGenerator`,
   `ImportanceSampledEnvironment` and `EnvironmentLobe`, the struct three
   passes the BRDF and MIS lookups. `intensity()` is a `SettableValue`.
@@ -8471,7 +8479,8 @@ quads over an 8×4 float equirect. All the tests are in
 - `m01`: `specular_ggx_reflection_sample` and `specular_sample_ggx_vndf`.
 - `m03`: `specular_helpers`, plus function gates for `equirectUvToDir`,
   `equirectDirPdf`, `misPowerHeuristic` and `getSpecularDominantFactor`.
-- `m04`: `analytic_noise`.
+- `m04`, the noise, is gated from a smaller page instead: `r_sequence` and
+  `analytic_noise` in `tests/nodes_tsl_batch.rs`.
 - `m05`, `m06` and `m08`: `env_sample_reflect`, `env_sample_brdf` and
   `env_sample_mis`, plus that module's `equirectDirPdf` and
   `misPowerHeuristic` functions.
@@ -8986,7 +8995,7 @@ The gates (`tests/nodes_display_wgsl.rs`, fixtures
   fragment bodies.
 
 The TRAA resolve and the RTT copy are the shaders of
-`webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m24`;
+`webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m23`;
 the reprojection's resolve is gated by
 `temporal_reproject_resolve_specular_matches_three`.
 
@@ -9175,8 +9184,8 @@ EASU is three's `Fn` statement for statement:
 - The `select`s assign into `dir.x` and `dir`, as three's `.assign()` and
   `.mulAssign()` do.
 
-The page's dump gives the two fixtures. Module `m36` is
-`fsr1_easu_matches_three` and `m38` is `fsr1_rcas_matches_three`. Since
+The page's dump gives the two fixtures. Module `m35` is
+`fsr1_easu_matches_three` and `m36` is `fsr1_rcas_matches_three`. Since
 `denoise` does not change the graph, there is no denoise dump. Against the
 dump the WGSL differs only cosmetically:
 

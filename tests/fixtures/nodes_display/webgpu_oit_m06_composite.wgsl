@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -35,7 +35,7 @@ var<private> nodeVar1 : vec4<f32>;
 var<private> nodeVar2 : f32;
 
 // codes
-fn fn1 ( color : vec4<f32> ) -> vec4<f32> {
+fn fn4 ( color : vec4<f32> ) -> vec4<f32> {
 
 	var nodeVar0 : vec4<f32>;
 
@@ -56,7 +56,7 @@ fn fn1 ( color : vec4<f32> ) -> vec4<f32> {
 }
 
 
-fn sRGBTransferOETF ( color : vec3<f32> ) -> vec3<f32> {
+fn fn2 ( color : vec3<f32> ) -> vec3<f32> {
 
 	
 
@@ -66,7 +66,7 @@ fn sRGBTransferOETF ( color : vec3<f32> ) -> vec3<f32> {
 }
 
 
-fn fn0 ( color : vec4<f32> ) -> vec4<f32> {
+fn fn3 ( color : vec4<f32> ) -> vec4<f32> {
 
 	
 
@@ -86,13 +86,12 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 	nodeVar0 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
 	nodeVar1 = textureSample( nodeUniform2, nodeUniform2_sampler, nodeVarying0 );
-	let nodeVar1 = nodeVar1;
 	nodeVar2 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying0, 1.0 ) ).xy ).x;
-	let nodeConst0 = fn1( vec4<f32>( vec4<f32>( mix( ( nodeVar0.xyz / vec3<f32>( max( nodeVar0.w, 0.00001 ) ) ), nodeVar1.xyz, nodeVar2 ), nodeVar1.w ).xyz, clamp( vec4<f32>( mix( ( nodeVar0.xyz / vec3<f32>( max( nodeVar0.w, 0.00001 ) ) ), nodeVar1.xyz, nodeVar2 ), nodeVar1.w ).w, 0.0, 1.0 ) ) );
+	let nodeConst0 = fn4( vec4<f32>( mix( vec4<f32>( ( nodeVar0.xyz / vec3<f32>( max( nodeVar0.w, 0.00001 ) ) ), 1.0 ), nodeVar1, nodeVar2 ).xyz, clamp( mix( vec4<f32>( ( nodeVar0.xyz / vec3<f32>( max( nodeVar0.w, 0.00001 ) ) ), 1.0 ), nodeVar1, nodeVar2 ).w, 0.0, 1.0 ) ) );
 
 	// result
 
-	output.color = fn0( vec4<f32>( sRGBTransferOETF( nodeConst0.xyz ), nodeConst0.w ) );
+	output.color = fn3( vec4<f32>( fn2( nodeConst0.xyz ), nodeConst0.w ) );
 
 	return output;
 

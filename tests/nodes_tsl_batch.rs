@@ -1302,6 +1302,111 @@ fn screen_position_matches() {
     );
 }
 
+/// Every WGSL function `wgsl` declares renamed `functionK`, in declaration
+/// order: r188 no longer names a `Fn` it gives a layout, so its dumps number
+/// them where the port may still carry the name.
+fn renumber_functions(wgsl: &str) -> String {
+    let codes = wgsl.split("// codes").nth(1).unwrap().to_string();
+    let names: Vec<String> = codes
+        .split("\nfn ")
+        .skip(1)
+        .map(|f| f[..f.find([' ', '(']).unwrap()].to_string())
+        .filter(|name| name != "main")
+        .collect();
+    let mut out = wgsl.to_string();
+    for (k, name) in names.iter().enumerate() {
+        for call in ["(", " ("] {
+            out = out.replace(&format!(" {name}{call}"), &format!(" function{k}{call}"));
+        }
+    }
+    out
+}
+
+/// The port's `main` and every function it calls equal three's up to
+/// [`canonical_codes`] and [`renumber_functions`].
+fn assert_function(name: &str, node: NodeRef) {
+    let ours = fragment(node);
+    let (a, b) = (
+        renumber_functions(&ours),
+        renumber_functions(&fixture(name)),
+    );
+    assert_eq!(canonical(&a), canonical(&b), "{name}\n--- port ---\n{ours}");
+    assert_eq!(
+        canonical_codes(&a),
+        canonical_codes(&b),
+        "{name}\n--- port ---\n{ours}"
+    );
+}
+
+#[test]
+fn safe_half_float_matches() {
+    assert_function(
+        "safe_half_float",
+        safe_half_float(vec4_join(vec![uv().mul(1e5), uv().sub(0.5)])),
+    );
+}
+
+#[test]
+fn screen_position_and_depth_matches() {
+    assert_function(
+        "screen_position_and_depth",
+        vec4_join(vec![
+            get_screen_position_and_depth(position_view(), camera_projection_matrix()),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn depth_tests_match() {
+    assert_function(
+        "depth_tests",
+        vec4_join(vec![
+            is_background_depth(x()).to(Type::F32),
+            is_depth_in_front(x(), y()).to(Type::F32),
+            float(0.0),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn orthonormal_basis_matches() {
+    let normal = vec3_join(vec![uv(), float(1.0)]).normalize();
+    assert_function(
+        "orthonormal_basis",
+        vec4_join(vec![
+            orthonormal_basis(normal).mul(vec3_join(vec![uv(), float(0.5)])),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn r_sequence_matches() {
+    let index = to_const(None, uv().x().mul(1000.0).to(Type::I32));
+    assert_function(
+        "r_sequence",
+        r_sequence(index.clone(), 4)
+            .add(vec4_join(vec![
+                r_sequence(index.clone(), 3),
+                r_sequence(index.clone(), 1),
+            ]))
+            .add(r_sequence(index, 2).swizzle("xyxy")),
+    );
+}
+
+#[test]
+fn analytic_noise_matches() {
+    let resolution = uniform_value(Type::Vec2, vec![800.0, 500.0]);
+    let noise = bind_analytic_noise(resolution, 47);
+    assert_renumbered(
+        "analytic_noise",
+        noise(uv(), int(3)),
+        &fixture("analytic_noise"),
+    );
+}
+
 #[test]
 fn normal_from_depth_matches() {
     let depth = three_rs::DepthTexture::new();

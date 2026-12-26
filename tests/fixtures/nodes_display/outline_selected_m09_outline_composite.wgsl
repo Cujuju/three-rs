@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -17,17 +17,16 @@ var<private> output : OutputStruct;
 // uniforms
 @binding( 0 ) @group( 0 ) var nodeUniform0_sampler : sampler;
 @binding( 1 ) @group( 0 ) var nodeUniform0 : texture_2d<f32>;
-
-struct NodeBuffer_983Struct {
-	value : array< vec4<f32>, 16 >
-};
-@binding( 3 ) @group( 0 )
-var<uniform> NodeBuffer_983 : NodeBuffer_983Struct;
+@binding( 3 ) @group( 0 ) var nodeUniform2_sampler : sampler;
+@binding( 4 ) @group( 0 ) var nodeUniform2 : texture_2d<f32>;
+@binding( 5 ) @group( 0 ) var nodeUniform4_sampler : sampler;
+@binding( 6 ) @group( 0 ) var nodeUniform4 : texture_2d<f32>;
 
 struct objectStruct {
 	nodeUniform1 : mat3x3<f32>,
-	nodeUniform2 : vec2<f32>,
-	nodeUniform3 : f32
+	nodeUniform3 : mat3x3<f32>,
+	nodeUniform5 : mat3x3<f32>,
+	nodeUniform6 : f32
 };
 @binding( 2 ) @group( 0 )
 var<uniform> object : objectStruct;
@@ -36,7 +35,6 @@ var<uniform> object : objectStruct;
 var<private> nodeVar0 : vec4<f32>;
 var<private> nodeVar1 : vec4<f32>;
 var<private> nodeVar2 : vec4<f32>;
-var<private> nodeVar3 : vec3<f32>;
 
 // codes
 
@@ -48,22 +46,12 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 	// code
 
 	nodeVar0 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
-	nodeVar1 = nodeVar0;
-
-	for ( var i : i32 = 0; i < 16; i ++ ) {
-
-		nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( ( nodeVarying0 + ( ( ( object.nodeUniform2 * vec2<f32>( object.nodeUniform3 ) ) * vec2<f32>( nodeVar1.w ) ) * NodeBuffer_983.value[ i ].xy ) ), 1.0 ) ).xy );
-		nodeVar3 = max( nodeVar2.xyz, nodeVar1.xyz );
-		nodeVar1.x = nodeVar3[ 0 ];
-		nodeVar1.y = nodeVar3[ 1 ];
-		nodeVar1.z = nodeVar3[ 2 ];
-
-	}
-
+	nodeVar1 = textureSample( nodeUniform2, nodeUniform2_sampler, ( object.nodeUniform3 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
+	nodeVar2 = textureSample( nodeUniform4, nodeUniform4_sampler, ( object.nodeUniform5 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
 
 	// result
 
-	output.color = vec4<f32>( nodeVar1.xyz, nodeVar1.w );
+	output.color = ( vec4<f32>( nodeVar0.x ) * ( nodeVar1 + ( nodeVar2 * vec4<f32>( object.nodeUniform6 ) ) ) );
 
 	return output;
 

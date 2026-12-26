@@ -7,7 +7,7 @@
 //! Every pixel takes eight taps on a golden-angle Vogel disk, laid out in
 //! view space on the surface's tangent plane (`'diffuse'`) or across the
 //! specular lobe's dominant direction (`'specular'`), rotated per pixel by
-//! the analytic R² noise of [`bind_analytic_noise`] and projected back to
+//! the analytic R² noise of `bindAnalyticNoise()` and projected back to
 //! screen space. Each tap is weighted by luma, plane-distance, lobe-normal,
 //! albedo (when a diffuse G-buffer is bound), roughness (`'specular'`) and
 //! alpha edge-stopping terms, where the raw input's alpha is either an SSR
@@ -54,7 +54,7 @@ use crate::math::Matrix4;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    abs, bind_analytic_noise, block, boolean, call, cross, discard, dot, exp, float,
+    abs, bind_analytic_noise_r187, block, boolean, call, cross, discard, dot, exp, float,
     get_screen_position, get_view_position, if_else, if_then, int, log, loop_range, luminance,
     mat2_join, max, mix, pass_depth_texture_uv, pi, property, reflect, shader_fn, smoothstep, sqrt,
     texture_uv, to_const, to_var, transform_normal_by_inverse_view_matrix, uniform_settable,
@@ -1415,7 +1415,8 @@ fn tangent_frame(
 #[inline(never)]
 fn kernel_loop(inputs: &DenoiseInputs, uv_coord: &NodeRef, c: &Center) -> NodeRef {
     let u = inputs.u;
-    let sample_analytic_noise = bind_analytic_noise(u.resolution.0.clone(), NOISE_ROTATION_SEED);
+    let sample_analytic_noise =
+        bind_analytic_noise_r187(u.resolution.0.clone(), NOISE_ROTATION_SEED);
     let noise_texel = sample_analytic_noise(uv_coord.clone(), u.noise_index.0.clone());
     let rotation_matrix = noise_rotation_matrix(noise_texel.x());
     let depth_weight_scale = u

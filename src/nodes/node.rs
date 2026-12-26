@@ -2012,7 +2012,7 @@ pub enum Node {
     },
     /// `outputStruct( ...members )` — `OutputStructNode`, a fragment stage's
     /// whole result as one `@location( i )` member per value, each of its own
-    /// type. It is only ever a material's `outputNode`
+    /// type. It is only ever a material's `outputNode` or `fragmentNode`
     /// (`DepthOfFieldNode`'s CoC pass writes its near and far fields this
     /// way); the builder turns it into the `OutputType` struct and its
     /// `output.mN = …` lines, as it does an [`MrtNode`]'s members, and it

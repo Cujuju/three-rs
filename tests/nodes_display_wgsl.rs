@@ -508,6 +508,11 @@ fn lut_3d_matches_three() {
 }
 
 #[test]
+fn toon_outline_matches_three() {
+    check("toon_outline", Region::Body);
+}
+
+#[test]
 fn outline_depth_matches_three() {
     check("outline_depth", Region::Body);
 }
@@ -868,7 +873,8 @@ fn quad_wgsl(label: &str) -> String {
 
 /// What the `dof_*` fingerprints cannot see: member types, swizzles and
 /// constructors. The CoC pass's `outputStruct( near, far )` declares two
-/// `f32` members, as three's `m04` does, and assigns each from a scalar.
+/// `f32` members, as three's `m04` does, and assigns each from
+/// a component of the one `vec2` the `CoC` `Fn` returns.
 /// No `dof_*` quad swizzles an already-scalar CoC read a second time.
 #[test]
 fn dof_coc_writes_two_f32_members() {
@@ -878,15 +884,20 @@ fn dof_coc_writes_two_f32_members() {
     }
     assert!(!wgsl.contains("vec4<f32>,\n\t@location"), "{wgsl}");
     let body = region(&wgsl, Region::Body);
-    for line in body
+    let members: Vec<_> = body
         .lines()
-        .filter(|l| l.trim_start().starts_with("output.m"))
-    {
-        assert!(
-            !line.contains("vec4<f32>(") && !line.trim_end().ends_with(".x;"),
-            "a CoC member is not assigned a bare scalar: `{line}`\n{wgsl}"
-        );
-    }
+        .filter_map(|l| l.trim().strip_prefix("output.m"))
+        .collect();
+    assert_eq!(members.len(), 2, "{wgsl}");
+    let fields = members[0]
+        .strip_prefix("0 = ")
+        .and_then(|l| l.strip_suffix(".x;"))
+        .unwrap_or_else(|| panic!("m0 is not the near field: `{}`\n{wgsl}", members[0]));
+    assert_eq!(members[1], format!("1 = {fields}.y;"), "{wgsl}");
+    assert!(
+        body.contains(&format!("let {fields} = vec2<f32>( ")),
+        "{wgsl}"
+    );
     for label in [
         "dof_coc",
         "dof_coc_gaussian_horizontal",
@@ -909,7 +920,7 @@ fn dof_coc_writes_two_f32_members() {
 }
 
 /// The composite starts from three's `vec4( 0, 0, 0, 1 )` and mixes the far
-/// and then the near field into its `.xyz` (`m12`).
+/// and then the near field into its `.xyz` (`m10`).
 #[test]
 fn dof_composite_builds_its_vec4() {
     let wgsl = quad_wgsl("dof_composite");
@@ -975,6 +986,11 @@ fn ssr_stochastic_refine_matches_three() {
 #[test]
 fn ssr_reflect_non_metals_matches_three() {
     check("ssr_reflect_non_metals", Region::Body);
+}
+
+#[test]
+fn bloom_high_pass_matches_three() {
+    check("bloom_high_pass", Region::Body);
 }
 
 #[test]
@@ -1241,8 +1257,8 @@ fn ssgi_traa_resolve_matches_three() {
     check("ssgi_traa", Region::Body);
 }
 
-/// webgpu_oit `m06`: `vec4( mix( accum.rgb / max( accum.a, 1e-5 ),
-/// beauty.rgb, revealage.r ), beauty.a )` under the pipeline's output
+/// webgpu_oit `m06`: `mix( vec4( accum.rgb / max( accum.a, 1e-5 ), 1 ),
+/// beauty, revealage.r )` under the pipeline's output
 /// transform — three taps, two of them through a `mat3x3` uv matrix.
 #[test]
 fn oit_composite_matches_three() {
@@ -1326,7 +1342,7 @@ fn oit_mrt() -> three_rs::materials::MrtContext {
         ))),
     );
     let mrt = oit.mrt_context();
-    assert_eq!(mrt.attachments, ["accum", "revealage"]);
+    assert_eq!(mrt.attachments, ["OIT / Accumulation", "OIT / Revealage"]);
     assert_eq!(
         mrt.output_types,
         [three_rs::nodes::Type::Vec4, three_rs::nodes::Type::F32]
@@ -1615,11 +1631,6 @@ fn specular_dominant_factor_matches_three() {
         "specular_helpers",
         Region::Function("getSpecularDominantFactor"),
     );
-}
-
-#[test]
-fn analytic_noise_matches_three() {
-    check("analytic_noise", Region::Body);
 }
 
 #[test]

@@ -17,7 +17,7 @@ composite then mixes the weighted average over the beauty by the revealage.
 | `src/nodes/display/oit_pass.rs` | `oit_pass()`, `OitPassNode` | `OITPassNode` / `oitPass`, line by line |
 | `src/materials/blending.rs` | public `BlendMode`, `BlendMode::new()`, `From<Blending>` | `new BlendMode( CustomBlending )` with its factors |
 | `src/nodes/mrt.rs` | `set_blend_mode` taking a `BlendMode`, `set_clear_color` / `clear_color`, typed members | `MRTNode.setBlendMode()`, `setClearColor()`, `getOutputType()` |
-| `src/renderer/render_target.rs` | `RenderTarget::set_texture_name( 0, … )` | `texture.name = 'accum'`, which `getBlendMode( textures[ 0 ].name )` reads |
+| `src/renderer/render_target.rs` | `RenderTarget::set_texture_name( 0, … )` | `texture.name = 'OIT / Accumulation'`, which `getBlendMode( textures[ 0 ].name )` reads |
 | `src/renderer/mod.rs` | `Renderer.oit`, per-attachment MRT clears and blends | `setRenderObjectFunction()` for the two passes, and `RenderContext`'s per-attachment clear values |
 | `examples/webgpu_oit.rs` | the page, its viewer entry and web shell entry | `webgpu_oit.html` |
 

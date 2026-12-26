@@ -823,7 +823,13 @@ fn setup_inner(
     let material_output = material
         .output_node
         .as_ref()
-        .map(crate::nodes::tsl::resolve_fn_call);
+        .map(crate::nodes::tsl::resolve_fn_call)
+        // `fragmentNode.isOutputStructNode`: the struct is not converted to
+        // the output type, and is the result as an `outputNode`'s is.
+        .or_else(|| {
+            let is_struct = matches!(output.node(), crate::nodes::Node::OutputStruct { .. });
+            is_struct.then(|| output.clone())
+        });
     // `material.outputNode = outputStruct( … )`: the struct *is* the fragment
     // stage's result, written member by member as an MRT's is, but with each
     // member's own type: each member carries it (see `MaterialFlow::mrt`).

@@ -26,25 +26,27 @@ use crate::renderer::{PassNode, Renderer};
 /// `toonOutlinePass( scene, camera, color, thickness, alpha )`.
 pub struct ToonOutlinePassNode {
     pass: PassNode,
-    /// `_createMaterial()`'s result. Three builds one per source material
-    /// (`_materialCache`), every one from the same three nodes, so they differ
-    /// only in identity; the port keeps the one template and lets the render
-    /// loop key each draw's copy on the source material instead.
+    /// `this._outlineMaterial`, which every toon material without a
+    /// `positionNode` shares. For one that has it three keeps a second outline
+    /// material in `_materialCache`, the same but for carrying that node; the
+    /// render loop derives it from this one per draw and keys it on the source
+    /// material.
     material: Rc<MeshBasicNodeMaterial>,
 }
 
 /// `toonOutlinePass( scene, camera, color = new Color( 0, 0, 0 ), thickness =
-/// 0.003, alpha = 1 )` — the page's call, with every default. The scene and
+/// 0.003, alpha = null )` — the page's call, with every default. The scene and
 /// camera are handed to [`ToonOutlinePassNode::render`] instead, as they are
 /// for [`PassNode`].
 pub fn toon_outline_pass() -> ToonOutlinePassNode {
-    ToonOutlinePassNode::new(Color::new(0.0, 0.0, 0.0), float(0.003), float(1.0))
+    ToonOutlinePassNode::new(Color::new(0.0, 0.0, 0.0), float(0.003), None)
 }
 
 impl ToonOutlinePassNode {
     /// `new ToonOutlinePassNode( scene, camera, nodeObject( color ),
-    /// nodeObject( thickness ), nodeObject( alpha ) )`.
-    pub fn new(color: Color, thickness_node: NodeRef, alpha_node: NodeRef) -> Self {
+    /// nodeObject( thickness ), nodeObject( alpha ) )`. An `alpha_node`
+    /// makes the outline blend; without one it is opaque.
+    pub fn new(color: Color, thickness_node: NodeRef, alpha_node: Option<NodeRef>) -> Self {
         let color_node = vec3(color.r, color.g, color.b);
         Self {
             pass: PassNode::new(),
@@ -65,7 +67,7 @@ impl ToonOutlinePassNode {
     fn create_material(
         color_node: NodeRef,
         thickness_node: NodeRef,
-        alpha_node: NodeRef,
+        alpha_node: Option<NodeRef>,
     ) -> MeshBasicNodeMaterial {
         let mut material = MeshBasicNodeMaterial::new();
         material.name = "Toon_Outline";
@@ -95,7 +97,9 @@ impl ToonOutlinePassNode {
 
         // color node
 
-        material.color_node = Some(vec4_join(vec![color_node, alpha_node]));
+        material.transparent = alpha_node.is_some();
+        let alpha = alpha_node.unwrap_or_else(|| float(1.0));
+        material.color_node = Some(vec4_join(vec![color_node, alpha]));
 
         material
     }
@@ -105,8 +109,9 @@ impl ToonOutlinePassNode {
         self.pass.node()
     }
 
-    /// The outline material every toon draw is preceded by — what
-    /// `_getOutlineMaterial()` returns, for inspecting its program
+    /// The outline material a toon draw is preceded by — what
+    /// `_getOutlineMaterial()` returns for a source with no `positionNode`,
+    /// for inspecting its program
     /// (`examples/dump_wgsl.rs`).
     #[doc(hidden)]
     pub fn outline_material(&self) -> &MeshBasicNodeMaterial {

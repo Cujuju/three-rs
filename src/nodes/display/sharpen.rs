@@ -19,6 +19,12 @@
 //! is the strongest sharpening and every further unit halves it. Three's doc
 //! comment calls 2 "no sharpening"; it is a quarter of the strength of 0.
 //!
+//! The taps read the input's texture as it is when the quad draws: three
+//! passes `textureLoad()` the texture node, not the value it held at
+//! `setup()`, so an input that swaps its targets between frames is followed.
+//! A port [`Texture`] is such a live handle already, since
+//! `Texture::swap_gpu` exchanges what is behind it.
+//!
 //! Not ported: `material.contextNode = context( builder.getSharedContext()
 //! )`. The port builds the quad material in the constructor, in a
 //! `NodeBuilder` pass of its own, as [`RttNode`](super::RttNode) does.
@@ -177,7 +183,7 @@ fn luma(s: &NodeRef) -> NodeRef {
 #[inline(never)]
 pub(super) fn rcas(map: &Texture, sharpness: NodeRef, denoise: bool, vec2_size: bool) -> NodeRef {
     let target_uv = uv();
-    // `textureSize( textureLoad( inputTex ) )`, at three's default level.
+    // `textureSize( textureLoad( textureNode ) )`, at three's default level.
     let tex_size = || texture_size(TextureSource::Texture2D(map.clone()), int(0));
     // Three caches the converted size, read twice, in a `let`; the port's
     // conversion is not a cached node, so it is a `toConst()` here, which

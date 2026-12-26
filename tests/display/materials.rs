@@ -12,19 +12,20 @@ use three_rs::loaders::LutCubeLoader;
 use three_rs::materials::{quad_vertex_node, render_output, MeshBasicNodeMaterial};
 use three_rs::nodes::display::convert_to_texture;
 use three_rs::nodes::display::{
-    after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, box_blur,
-    circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa, gaussian_blur,
-    godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline, parallax_barrier_pass,
-    pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt, scanlines, sepia, smaa, sobel,
-    ssao, ssgi, ssr, sss, taau, temporal_reproject, traa, viewport_shared_texture_at,
-    BoxBlurOptions, DenoiseAlphaSource, DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe,
-    Fsr1Node, GaussianBlurOptions, HashBlurOptions, ImportanceSampledEnvironment, LensflareParams,
-    OutlineParams, RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
+    after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, bloom,
+    box_blur, circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa,
+    gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline,
+    parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
+    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject,
+    toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource,
+    DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions,
+    HashBlurOptions, ImportanceSampledEnvironment, LensflareParams, OutlineParams,
+    RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
     TemporalReprojectMode, TemporalReprojectOptions,
 };
 use three_rs::nodes::tsl::{
-    bind_analytic_noise, d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float,
-    geometry_term, get_specular_dominant_factor, ggx_reflection_sample, ggx_reflection_struct, int,
+    d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float, geometry_term,
+    get_specular_dominant_factor, ggx_reflection_sample, ggx_reflection_struct,
     mis_power_heuristic, osc_sine, pass_depth_texture, perspective_depth_to_view_z, posterize,
     replace_default_uv, saturation, screen_size, screen_uv, smith_g, struct_get,
     texture_3d_sampled, texture_uv, time, to_var, uniform_value, unpack_rgb_to_normal, uv, vec2,
@@ -297,10 +298,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     ));
 
     // tools/dump-pages/outline_selected.html — webgpu_postprocessing_outline
-    // with the torus selected before the first frame — `m01` to `m11`:
+    // with the torus selected before the first frame — `m01` to `m09`:
     // `OutlineNode`'s depth and prepare-mask scene materials and its quads,
     // with the page's `edgeGlow` and `edgeThickness` uniforms. The sprite
-    // variants (`m02`, `m04`) are not in the dump: the page has no sprites.
+    // variants are not in the dump: the page has no sprites.
     // The X and Y draws of each blur are one module in three; the port's Y
     // materials differ only in the texture and the baked direction.
     let outline_pass = outline(
@@ -335,25 +336,25 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
         (
             "outline_edge_detection",
-            "outline_selected_m07_outline_edge_detection.wgsl",
+            "outline_selected_m06_outline_edge_detection.wgsl",
             materials[5],
             true,
         ),
         (
             "outline_separable_blur",
-            "outline_selected_m09_outline_separable_blur.wgsl",
+            "outline_selected_m07_outline_separable_blur.wgsl",
             materials[6],
             true,
         ),
         (
             "outline_separable_blur2",
-            "outline_selected_m10_outline_separable_blur2.wgsl",
+            "outline_selected_m08_outline_separable_blur2.wgsl",
             materials[8],
             true,
         ),
         (
             "outline_composite",
-            "outline_selected_m11_outline_composite.wgsl",
+            "outline_selected_m09_outline_composite.wgsl",
             materials[10],
             true,
         ),
@@ -368,6 +369,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
             material,
         });
     }
+
+    // webgpu_materials_toon `m03`: `toonOutlinePass( scene, camera )`'s
+    // outline material, with no alpha.
+    quads.push(DisplayQuad {
+        label: "toon_outline",
+        fixture: "webgpu_materials_toon_m03_toon_outline.wgsl",
+        material: toon_outline_pass().outline_material().clone(),
+    });
 
     // webgpu_postprocessing_sss `m08`: `sss( prePassDepth, camera, dirLight
     // )`'s quad, `SSS`. The page turns temporal filtering on before its first
@@ -464,18 +473,18 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
     ));
 
-    // webgpu_postprocessing_lensflare `m24`: `convertToTexture( bloomPass )`,
+    // webgpu_postprocessing_lensflare `m23`: `convertToTexture( bloomPass )`,
     // the `RTTNode` quad — the input sampled and written out as it is.
     let bloom_texture = rtt(texture_uv(&input(), uv()));
     let mut copy = bloom_texture.quad_material().clone();
     copy.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "rtt",
-        fixture: "webgpu_postprocessing_lensflare_m24_rtt.wgsl",
+        fixture: "webgpu_postprocessing_lensflare_m23_rtt.wgsl",
         material: copy,
     });
 
-    // …`m25`: `lensflare( bloomPass, { threshold, ghostAttenuationFactor,
+    // …`m24`: `lensflare( bloomPass, { threshold, ghostAttenuationFactor,
     // ghostSpacing } )`, the three overridden params uniforms.
     let mut params = LensflareParams::default();
     params.threshold = uniform_value(Type::F32, vec![0.5]);
@@ -486,11 +495,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     ghosts.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "lensflare",
-        fixture: "webgpu_postprocessing_lensflare_m25_lensflare.wgsl",
+        fixture: "webgpu_postprocessing_lensflare_m24_lensflare.wgsl",
         material: ghosts,
     });
 
-    // …`m26`/`m27`: `gaussianBlur( flarePass, 8 )` — the plain number `8`,
+    // …`m25`/`m26`: `gaussianBlur( flarePass, 8 )` — the plain number `8`,
     // which `vec2( directionNode )` makes the constant `vec2( 8, 8 )`, and the
     // default sigma of 4, so not the procedural_texture modules.
     let flare_blur = gaussian_blur(
@@ -502,11 +511,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     for ((label, fixture), material) in [
         (
             "lensflare_gaussian_blur_horizontal",
-            "webgpu_postprocessing_lensflare_m26_gaussian_blur_horizontal.wgsl",
+            "webgpu_postprocessing_lensflare_m25_gaussian_blur_horizontal.wgsl",
         ),
         (
             "lensflare_gaussian_blur_vertical",
-            "webgpu_postprocessing_lensflare_m27_gaussian_blur_vertical.wgsl",
+            "webgpu_postprocessing_lensflare_m26_gaussian_blur_vertical.wgsl",
         ),
     ]
     .into_iter()
@@ -521,11 +530,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // …`m29`: the `RenderPipeline`'s output, `outputPass.add( bloomPass
+    // …`m27`: the `RenderPipeline`'s output, `outputPass.add( bloomPass
     // ).add( blurPass )` under `renderOutput()` with ACES filmic.
     quads.push(quad(
         "lensflare_composite",
-        "webgpu_postprocessing_lensflare_m29_composite.wgsl",
+        "webgpu_postprocessing_lensflare_m27_composite.wgsl",
         render_output(
             texture_uv(&input(), uv())
                 .add(texture_uv(&input(), uv()))
@@ -537,11 +546,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // webgpu_postprocessing_dof: `dof( scenePassColor, scenePassViewZ,
     // uniform( 500 ), uniform( 200 ), uniform( 10 ) )`'s quads, in draw order
     // (`m04`, the near field's `gaussianBlur( _CoCTextureNode, 1, 2 )`
-    // horizontal pass `m06` — `float` taps through the CoC texture's uv
-    // matrix, summed into a `vec4` splat — and its vertical pass `m07`, which
-    // reads the horizontal pass's RGBA target: `vec4` taps, no uv matrix, a
-    // `( 0, 1 )` direction; then `m08`, `m10`, `m11`, `m12`;
-    // `m10` is the blur64 module both fields share). The viewZ is the scene pass's
+    // horizontal pass `m05` — `float` taps of the red CoC texture, summed into
+    // a `vec4` splat — and its vertical pass `m06`, which reads the horizontal
+    // pass's RGBA target: `vec4` taps, a `( 0, 1 )` direction; both merge
+    // their taps in pairs; then `m07`, `m08`, `m09`, `m10`;
+    // `m08` is the blur64 module both fields share). The viewZ is the scene pass's
     // `perspectiveDepthToViewZ( depth, near, far )`.
     let view_z = perspective_depth_to_view_z(
         pass_depth_texture(&DepthTexture::new()),
@@ -559,24 +568,24 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ("dof_coc", "webgpu_postprocessing_dof_m04_coc.wgsl", 0),
         (
             "dof_coc_gaussian_horizontal",
-            "webgpu_postprocessing_dof_m06_coc_gaussian_horizontal.wgsl",
+            "webgpu_postprocessing_dof_m05_coc_gaussian_horizontal.wgsl",
             1,
         ),
         (
             "dof_coc_gaussian_vertical",
-            "webgpu_postprocessing_dof_m07_coc_gaussian_vertical.wgsl",
+            "webgpu_postprocessing_dof_m06_coc_gaussian_vertical.wgsl",
             2,
         ),
         (
             "dof_coc_blurred",
-            "webgpu_postprocessing_dof_m08_coc_blurred.wgsl",
+            "webgpu_postprocessing_dof_m07_coc_blurred.wgsl",
             3,
         ),
-        ("dof_blur64", "webgpu_postprocessing_dof_m10_blur64.wgsl", 4),
-        ("dof_blur16", "webgpu_postprocessing_dof_m11_blur16.wgsl", 6),
+        ("dof_blur64", "webgpu_postprocessing_dof_m08_blur64.wgsl", 4),
+        ("dof_blur16", "webgpu_postprocessing_dof_m09_blur16.wgsl", 6),
         (
             "dof_composite",
-            "webgpu_postprocessing_dof_m12_composite.wgsl",
+            "webgpu_postprocessing_dof_m10_composite.wgsl",
             7,
         ),
     ];
@@ -732,23 +741,33 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // webgpu_postprocessing_ssr `m28`, `m30`, `m32`: `smaa( … )`'s edges,
-    // weights and blend passes over the page's `RTT`.
+    // webgpu_postprocessing_bloom `m04`: `BloomNode`'s high pass over the
+    // scene pass, its threshold and smooth width as object uniforms.
+    let mut material = bloom(texture_uv(&input(), uv())).quad_materials()[0].clone();
+    material.vertex_node = Some(quad_vertex_node());
+    quads.push(DisplayQuad {
+        label: "bloom_high_pass",
+        fixture: "webgpu_postprocessing_bloom_m04_high_pass.wgsl",
+        material,
+    });
+
+    // webgpu_postprocessing_smaa `m06`, `m08`, `m10`: `smaa( … )`'s edges,
+    // weights and blend passes over the page's scene pass.
     let smaa_node = smaa(&input());
     for (label, fixture, material) in [
         (
             "smaa_edges",
-            "webgpu_postprocessing_ssr_m28_smaa_edges.wgsl",
+            "webgpu_postprocessing_smaa_m06_smaa_edges.wgsl",
             smaa_node.edges_material(),
         ),
         (
             "smaa_weights",
-            "webgpu_postprocessing_ssr_m30_smaa_weights.wgsl",
+            "webgpu_postprocessing_smaa_m08_smaa_weights.wgsl",
             smaa_node.weights_material(),
         ),
         (
             "smaa_blend",
-            "webgpu_postprocessing_ssr_m32_smaa_blend.wgsl",
+            "webgpu_postprocessing_smaa_m10_smaa_blend.wgsl",
             smaa_node.blend_material(),
         ),
     ] {
@@ -813,7 +832,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: resolve,
     });
 
-    // webgpu_postprocessing_outline `m09`: the page's `renderPipeline.outputNode
+    // webgpu_postprocessing_outline `m08`: the page's `renderPipeline.outputNode
     // = outlinePulse.add( scenePass )`, through the default output transform.
     let color_uniform = |hex| {
         let c = Color::from_hex(hex);
@@ -832,7 +851,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         .select(outline_color.clone().mul(osc), outline_color);
     quads.push(quad(
         "outline_output",
-        "webgpu_postprocessing_outline_m09_output.wgsl",
+        "webgpu_postprocessing_outline_m08_output.wgsl",
         render_output(
             outline_pulse.add(texture_uv(&input(), uv())),
             ToneMapping::None,
@@ -980,14 +999,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         fixture: "temporal_reproject_m09_resolve_specular.wgsl",
         material: resolve,
     });
-    // `tools/dump-pages/sharpen.html` `m03` and `m06`: `sharpen( scenePass,
+    // `tools/dump-pages/sharpen.html` `m03` and `m05`: `sharpen( scenePass,
     // 0.2 )`'s RCAS quad, then `sharpen( a, 0.5, true )`'s over the `RTT`
     // three's `convertToTexture()` makes of the first.
     for (label, fixture, sharpness, denoise) in [
         ("sharpen_rcas", "sharpen_m03_rcas.wgsl", 0.2, false),
         (
             "sharpen_rcas_denoise",
-            "sharpen_m06_rcas_denoise.wgsl",
+            "sharpen_m05_rcas_denoise.wgsl",
             0.5,
             true,
         ),
@@ -1264,15 +1283,6 @@ fn specular_helpers_quads(quads: &mut Vec<DisplayQuad>) {
         vec4_join(vec![dir.mul(w).add(f), d.add(g1).add(g).add(sdf)]),
     ));
 
-    // `m04`: `bindAnalyticNoise( uniform( vec2( 800, 500 ) ), 47 )( uv(),
-    // int( 3 ) )`.
-    let noise = bind_analytic_noise(uniform_value(Type::Vec2, vec![800.0, 500.0]), 47);
-    quads.push(quad(
-        "analytic_noise",
-        "specular_helpers_m04_analytic_noise.wgsl",
-        noise(uv(), int(3)),
-    ));
-
     environment_quads(quads);
 }
 
@@ -1350,7 +1360,7 @@ fn environment_quads(quads: &mut Vec<DisplayQuad>) {
     ));
 }
 
-/// `webgpu_upscaling_fsr1` `m36` and `m38`: `fsr1( scenePass )`'s EASU quad
+/// `webgpu_upscaling_fsr1` `m35` and `m36`: `fsr1( scenePass )`'s EASU quad
 /// over the half-resolution pass, then its RCAS quad over the EASU target,
 /// at the default sharpness 0.2 without `denoise`.
 fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
@@ -1358,12 +1368,12 @@ fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
     for (label, fixture, material) in [
         (
             "fsr1_easu",
-            "webgpu_upscaling_fsr1_m36_easu.wgsl",
+            "webgpu_upscaling_fsr1_m35_easu.wgsl",
             fsr1.easu_material(),
         ),
         (
             "fsr1_rcas",
-            "webgpu_upscaling_fsr1_m38_rcas.wgsl",
+            "webgpu_upscaling_fsr1_m36_rcas.wgsl",
             fsr1.rcas_material(),
         ),
     ] {
