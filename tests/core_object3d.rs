@@ -1121,6 +1121,65 @@ fn update_world_matrix() {
     );
 }
 
+#[test]
+fn update_world_matrix_ancestor_changes() {
+    let parent = node();
+    let object = node();
+    let child = node();
+
+    parent.add(&object);
+    object.add(&child);
+
+    object.borrow_mut().position.set(1.0, 0.0, 0.0);
+    object.borrow_mut().update_matrix();
+    object.borrow_mut().matrix_auto_update = false;
+
+    child.borrow_mut().position.set(0.0, 0.0, 1.0);
+
+    parent.update_matrix_world(false);
+
+    // moving the parent must be reflected in the world matrices of
+    // descendants, even if their local matrices did not change
+
+    parent.borrow_mut().position.set(0.0, 2.0, 0.0);
+
+    object.update_world_matrix(true, false);
+
+    assert_eq!(
+        object.borrow().matrix_world.elements,
+        translation(1.0, 2.0, 0.0).elements,
+        "Object's world matrix is updated when an ancestor changes even if matrixAutoUpdate is false"
+    );
+
+    parent.borrow_mut().position.set(0.0, 3.0, 0.0);
+
+    child.update_world_matrix(true, false);
+
+    assert_eq!(
+        object.borrow().matrix_world.elements,
+        translation(1.0, 3.0, 0.0).elements,
+        "Intermediate ancestors are updated when a higher ancestor changes"
+    );
+    assert_eq!(
+        child.borrow().matrix_world.elements,
+        translation(1.0, 3.0, 1.0).elements,
+        "Child's world matrix includes all ancestor changes"
+    );
+
+    // no ancestor changed, so nothing must be recomputed
+
+    parent.borrow_mut().matrix_auto_update = false;
+    object.borrow_mut().matrix_world = Matrix4::identity();
+
+    object.update_world_matrix(true, false);
+
+    assert_eq!(
+        object.borrow().matrix_world.elements,
+        Matrix4::identity().elements,
+        "Object's world matrix is not recomputed if neither the object nor its ancestors need an update"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Events: `Object3D.add()`, `remove()` and `attach()` dispatch `added` /
 // `childadded` and `removed` / `childremoved`. No QUnit counterpart.
