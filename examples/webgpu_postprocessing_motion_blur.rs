@@ -13,8 +13,8 @@
 //! and on the first frame `VelocityNode` seeds every previous matrix (model,
 //! view, projection, and the skeleton's bones) with the current one: the
 //! velocity attachment is zero everywhere. The graded image is therefore the
-//! beauty pass, brightened by the blur's `17 / 16` (see
-//! [`motion_blur`]) and darkened by the vignette. That the velocity MRT builds,
+//! beauty pass, unchanged by the blur's sixteen equal taps and darkened by the
+//! vignette. That the velocity MRT builds,
 //! binds and composes is what the rung checks; that it carries motion is what
 //! `tests/velocity_frames.rs` checks, over two frames.
 //!
@@ -33,7 +33,7 @@ use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
 use three_rs::animation::AnimationMixer;
-use three_rs::core::ObjectRef;
+use three_rs::core::{BufferAttribute, ObjectRef};
 use three_rs::geometries::{box_geometry, torus_geometry};
 use three_rs::loaders::GltfLoader;
 use three_rs::materials::Side;
@@ -74,6 +74,8 @@ pub struct App {
     pub controls: OrbitControls,
     pub box_left: ObjectRef,
     pub box_right: ObjectRef,
+    pub morph_left: ObjectRef,
+    pub morph_right: ObjectRef,
     /// The page's module-level `mixer`.
     pub mixer: AnimationMixer,
     /// The page's module-level `timer`.
@@ -191,9 +193,34 @@ pub fn init() -> App {
     box_right.borrow_mut().position.set(3.5, 1.5, -4.0);
     scene.add(&box_right);
 
-    let box_left = Mesh::new(geometry, material);
-    box_left.borrow_mut().position.set(-3.5, 1.5, -4.0);
+    let box_left = Mesh::new(geometry, material.clone());
+    box_left.borrow_mut().position.set(-3.5, 1.5, 4.0);
     scene.add(&box_left);
+
+    // morph targets
+
+    let mut morph_geometry = box_geometry(1.4, 1.4, 1.4, 16, 16, 16);
+    let positions = morph_geometry.get_attribute("position").unwrap();
+    let mut sphere_positions = Vec::with_capacity(positions.count() * 3);
+    for i in 0..positions.count() {
+        let mut vertex = positions.get_vector3(i);
+        vertex.set_length(0.9);
+        sphere_positions.extend([vertex.x as f32, vertex.y as f32, vertex.z as f32]);
+    }
+    morph_geometry.set_morph_attribute("position", vec![BufferAttribute::new(sphere_positions, 3)]);
+    let morph_geometry = Rc::new(morph_geometry);
+
+    let morph_right = Mesh::new(morph_geometry.clone(), material.clone());
+    {
+        let mut object = morph_right.borrow_mut();
+        object.payload.mesh_mut().unwrap().morph_target_influences[0] = 0.5;
+        object.position.set(3.5, 1.5, 4.0);
+    }
+    scene.add(&morph_right);
+
+    let morph_left = Mesh::new(morph_geometry, material);
+    morph_left.borrow_mut().position.set(-3.5, 1.5, -4.0);
+    scene.add(&morph_left);
 
     scene.add(&model);
 
@@ -235,6 +262,13 @@ pub fn init() -> App {
     // `toInspector( … )` names a node for the inspector panel and returns it
     // unchanged.
     let beauty = scene_pass.texture();
+    // `velocityTexture.format = THREE.RGFormat` on a half-float attachment. The
+    // page sets it after making the node; here a texture node takes its type
+    // from the format when it is made.
+    scene_pass
+        .texture_named("velocity")
+        .set_format(wgpu::TextureFormat::Rg16Float);
+
     let vel = scene_pass.texture_node("velocity").mul(blur_amount.clone());
 
     let m_blur = motion_blur(&beauty, vel, 16);
@@ -256,6 +290,8 @@ pub fn init() -> App {
         controls,
         box_left,
         box_right,
+        morph_left,
+        morph_right,
         mixer,
         timer,
         blur_amount,
@@ -265,7 +301,7 @@ pub fn init() -> App {
 }
 
 /// The page's `animate()`. On the graded frame `timer.getDelta()` is 0, so
-/// the tori and the mixer stand still; the controls still take their
+/// the tori, the morphing boxes and the mixer stand still; the controls still take their
 /// null-delta auto-rotation step.
 pub fn animate(app: &mut App) {
     app.timer.update();
@@ -282,6 +318,19 @@ pub fn animate(app: &mut App) {
     }
     let scale = 1.0 + (app.timer.get_elapsed() * 10.0 * speed).sin() * 0.2;
     app.box_left.borrow_mut().scale.set(scale, scale, scale);
+
+    {
+        let mut morph_right = app.morph_right.borrow_mut();
+        let rotation = morph_right.rotation;
+        morph_right.set_rotation(rotation.x, rotation.y + delta * 4.0 * speed, rotation.z);
+    }
+    let influence = 0.5 + (app.timer.get_elapsed() * 10.0 * speed).sin() * 0.5;
+    app.morph_left
+        .borrow_mut()
+        .payload
+        .mesh_mut()
+        .unwrap()
+        .morph_target_influences[0] = influence;
 
     app.mixer.update(delta * speed);
 
