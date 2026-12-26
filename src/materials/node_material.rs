@@ -561,7 +561,7 @@ fn setup_overridden(
     // either stage is flowed, exactly as `NodeMaterial.setup()` installs it.
     let position_view = match material.kind {
         MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx.sprite)),
-        MaterialKind::Points => Some(setup_position_view_points(material)),
+        MaterialKind::Points => Some(setup_position_view_points()),
         _ => None,
     };
     // `MeshPhysicalNodeMaterial.setup()`'s
@@ -860,7 +860,7 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 /// shader, in view space:
 ///
 /// ```ignore
-/// const mvPosition = modelViewMatrix.mul( vec3( positionNode || 0 ) );
+/// const mvPosition = modelViewMatrix.mul( positionNode !== null ? positionLocal : vec3( 0 ) );
 /// let scale = vec2( modelWorldMatrix[ 0 ].xyz.length(),
 ///                   modelWorldMatrix[ 1 ].xyz.length() );
 /// if ( scaleNode !== null ) scale = scale.mul( vec2( scaleNode ) );
@@ -875,11 +875,15 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 ///              mvPosition.zw );
 /// ```
 ///
+/// `positionLocal` is the var `setupPosition()` assigned `positionNode` to, so
+/// what the instancing, skinning and batching steps did to it reaches the
+/// sprite too.
+///
 /// `object.center` exists only on a [`Sprite`](crate::objects::Sprite), so
 /// `has_center` is [`SetupContext::sprite`].
 fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool) -> NodeRef {
     let position = match &material.position_node {
-        Some(node) => to_vec3(node.clone()),
+        Some(_) => position_local(),
         None => vec3(0.0, 0.0, 0.0),
     };
     let mv_position = model_view_matrix().mul(position);
@@ -970,23 +974,15 @@ fn setup_vertex_sprite(material: &MeshBasicNodeMaterial, mvp: NodeRef) -> NodeRe
 /// (`src/materials/nodes/PointsNodeMaterial.js:81-87`):
 ///
 /// ```ignore
-/// return modelViewMatrix.mul( vec3( this.positionNode || positionLocal ) ).xyz;
+/// return modelViewMatrix.mul( positionLocal ).xyz;
 /// ```
 ///
-/// It is `NodeMaterial`'s own formula with one difference that shows in the
-/// generated WGSL: the position node is read *again* here rather than through
-/// the `positionLocal` var `setupPosition()` just assigned it to, so the
-/// vertex shader indexes the storage buffer twice. `mul` on a `mat4` and a
-/// `vec3` is `NodeBuilder.format( snippet, 'vec3', 'vec4' )`, i.e.
-/// `vec4<f32>( v, 1.0 )` — spelt out here, as
+/// `mul` on a `mat4` and a `vec3` is `NodeBuilder.format( snippet, 'vec3',
+/// 'vec4' )`, i.e. `vec4<f32>( v, 1.0 )` — spelt out here, as
 /// [`transform_direction`](crate::nodes::tsl::transform_direction) does.
-fn setup_position_view_points(material: &MeshBasicNodeMaterial) -> NodeRef {
-    let position = match &material.position_node {
-        Some(node) => to_vec3(node.clone()),
-        None => position_local(),
-    };
+fn setup_position_view_points() -> NodeRef {
     model_view_matrix()
-        .mul(vec4_join(vec![position, float(1.0)]))
+        .mul(vec4_join(vec![position_local(), float(1.0)]))
         .xyz()
 }
 
