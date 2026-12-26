@@ -1310,4 +1310,30 @@ const scenarios = {};
 
 }
 
+// 26. Perspective rotate followed by pan with no updateMatrixWorld() in between:
+// verifies update() refreshes matrixWorld before lookAt() as three.js does.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	const steps = [ record( controls, c ) ];
+
+	controls._onPointerDown( pointer( 0, 400, 250 ) );
+	controls._onPointerMove( pointer( 0, 520, 190 ) );
+	controls._onPointerMove( pointer( 0, 600, 260 ) );
+	controls._onPointerUp( pointer( 0, 600, 260 ) );
+	// Intentionally skip c.updateMatrixWorld() before panning.
+	steps.push( record( controls, c ) );
+
+	controls._onPointerDown( pointer( 2, 400, 250 ) );
+	controls._onPointerMove( pointer( 2, 490, 180 ) );
+	controls._onPointerMove( pointer( 2, 430, 290 ) );
+	controls._onPointerUp( pointer( 2, 430, 290 ) );
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	scenarios.rotate_then_pan_without_matrix_update = steps;
+
+}
+
 process.stdout.write( JSON.stringify( scenarios ) );

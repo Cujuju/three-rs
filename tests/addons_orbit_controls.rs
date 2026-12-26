@@ -16,10 +16,10 @@ use std::path::Path;
 use std::process::Command;
 
 use three_rs::addons::controls::{
-    Key, KeyEvent, MouseButton, OrbitCamera, OrbitControls, OrbitControlsEvent, PointerEvent,
-    PointerType, TouchAction, WheelDelta, WheelEvent,
+    Key, KeyEvent, MouseButton, OrbitCamera, OrbitCameraRef, OrbitControls, OrbitControlsEvent,
+    PointerEvent, PointerType, TouchAction, WheelDelta, WheelEvent,
 };
-use three_rs::cameras::{OrthographicCamera, PerspectiveCamera};
+use three_rs::cameras::{ArrayCamera, OrthographicCamera, PerspectiveCamera};
 
 /// The element the reference script stubs, and the frame the ladder grades.
 const ELEMENT_WIDTH: f64 = 800.0;
@@ -1345,6 +1345,121 @@ fn ortho_save_reset_and_events() -> Vec<Step> {
     steps
 }
 
+/// 26. Perspective rotate followed by pan with no `update_matrix_world()` in
+///     between: verifies `update()` refreshes `matrix_world` before `look_at()`
+///     as three.js does.
+fn rotate_then_pan_without_matrix_update() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 520.0, 190.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 600.0, 260.0));
+    controls.pointer_up(&pointer(MouseButton::Left, 600.0, 260.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Right, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Right, 490.0, 180.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Right, 430.0, 290.0));
+    controls.pointer_up(&pointer(MouseButton::Right, 430.0, 290.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    steps
+}
+
+#[test]
+fn all_camera_argument_shapes_compile() {
+    fn exercise_read(controls: &mut OrbitControls, cam: &(impl OrbitCameraRef + ?Sized)) {
+        let _ = controls.get_distance(cam);
+        controls.save_state(cam);
+    }
+
+    fn exercise_mut(cam: &mut (impl OrbitCamera + ?Sized)) {
+        let mut controls = OrbitControls::new(cam);
+        controls.set_element_size(ELEMENT_WIDTH, ELEMENT_HEIGHT);
+        exercise_read(&mut controls, cam);
+        let _ = controls.update(cam, None);
+        controls.pointer_down(cam, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(cam, &pointer(MouseButton::Left, 420.0, 240.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 420.0, 240.0));
+        let _ = controls.wheel(cam, &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false));
+        let _ = controls.key(cam, &arrow(Key::ArrowLeft, false));
+        controls.reset(cam);
+    }
+
+    fn check_all_shapes<C: OrbitCamera + 'static>(mut owned: C, make: impl Fn() -> C) {
+        // Direct &mut C and &C.
+        let mut controls = OrbitControls::new(&mut owned);
+        let _ = controls.get_distance(&owned);
+        controls.save_state(&owned);
+        exercise_mut(&mut owned);
+
+        // &mut r and &r where r: &mut C, plus &r_ref where r_ref: &C.
+        let mut r: &mut C = &mut owned;
+        let _ = controls.get_distance(&r);
+        controls.save_state(&r);
+        let _ = controls.update(&mut r, None);
+        controls.pointer_down(&mut r, &pointer(MouseButton::Left, 400.0, 250.0));
+        controls.pointer_move(&mut r, &pointer(MouseButton::Left, 410.0, 250.0));
+        controls.pointer_up(&pointer(MouseButton::Left, 410.0, 250.0));
+        let _ = controls.wheel(
+            &mut r,
+            &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false),
+        );
+        let _ = controls.key(&mut r, &arrow(Key::ArrowLeft, false));
+        controls.reset(&mut r);
+        let r_ref: &C = &owned;
+        let _ = controls.get_distance(&r_ref);
+        controls.save_state(&r_ref);
+
+        // RefCell: &cell.borrow() (Ref), &cell.borrow_mut() and &mut cell.borrow_mut() (RefMut).
+        let cell = RefCell::new(make());
+        let mut cell_controls = OrbitControls::new(&mut cell.borrow_mut());
+        let _ = cell_controls.get_distance(&cell.borrow());
+        cell_controls.save_state(&cell.borrow());
+        let _ = cell_controls.get_distance(&cell.borrow_mut());
+        cell_controls.save_state(&cell.borrow_mut());
+        let _ = cell_controls.update(&mut cell.borrow_mut(), None);
+        cell_controls.pointer_down(
+            &mut cell.borrow_mut(),
+            &pointer(MouseButton::Left, 400.0, 250.0),
+        );
+        cell_controls.pointer_move(
+            &mut cell.borrow_mut(),
+            &pointer(MouseButton::Left, 410.0, 250.0),
+        );
+        cell_controls.pointer_up(&pointer(MouseButton::Left, 410.0, 250.0));
+        let _ = cell_controls.wheel(
+            &mut cell.borrow_mut(),
+            &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false),
+        );
+        let _ = cell_controls.key(&mut cell.borrow_mut(), &arrow(Key::ArrowLeft, false));
+        cell_controls.reset(&mut cell.borrow_mut());
+
+        // Box<C> and Box<dyn OrbitCamera> / &mut dyn OrbitCamera / &dyn OrbitCameraRef.
+        let mut boxed = Box::new(make());
+        exercise_mut(&mut boxed);
+        let _ = controls.get_distance(&boxed);
+        controls.save_state(&boxed);
+
+        let mut dyn_box: Box<dyn OrbitCamera> = Box::new(make());
+        exercise_mut(&mut dyn_box);
+        exercise_mut(&mut *dyn_box);
+        let dyn_ref: &dyn OrbitCameraRef = &*dyn_box;
+        exercise_read(&mut controls, dyn_ref);
+    }
+
+    check_all_shapes(camera(), camera);
+    check_all_shapes(ortho_camera(-8.0, 8.0, 5.0, -5.0), || {
+        ortho_camera(-8.0, 8.0, 5.0, -5.0)
+    });
+
+    let mut array = ArrayCamera::new(vec![camera()]);
+    exercise_mut(&mut array);
+}
+
 #[test]
 fn orthographic_camera_works_without_node() {
     use OrbitControlsEvent::{Change, End, Start};
@@ -1719,6 +1834,10 @@ fn the_port_does_what_three_js_does() {
         ("ortho_zoom_to_cursor", ortho_zoom_to_cursor()),
         ("ortho_touch", ortho_touch()),
         ("ortho_save_reset_and_events", ortho_save_reset_and_events()),
+        (
+            "rotate_then_pan_without_matrix_update",
+            rotate_then_pan_without_matrix_update(),
+        ),
     ];
 
     // Neither side may quietly stop testing something: every scenario the

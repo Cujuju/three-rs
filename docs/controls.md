@@ -25,12 +25,14 @@ a map camera over a ground that is not a port; see the README's "Addons".
   off the DOM.
 - **The camera is an argument.** The camera belongs to the application and
   the controls sit beside it, so the methods that touch it take it. Orbit
-  takes any `OrbitCamera` (`PerspectiveCamera`, `OrthographicCamera`, or
-  `ArrayCamera`, plus `RefMut`/`Box`/`CameraMut` wrappers so callers sharing a
-  camera with passes compile unchanged) because it branches on perspective vs
-  orthographic projection; FirstPerson and Fly only need an `Object3D` and take
-  a `&ObjectRef` (`&camera.node`). Transform takes any `TransformCamera`
-  (perspective or orthographic), since it raycasts through it.
+  takes any `OrbitCamera` (and read-only `get_distance` / `save_state` take
+  `OrbitCameraRef`, its read supertrait): `PerspectiveCamera`,
+  `OrthographicCamera`, or `ArrayCamera`, plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/
+  `CameraMut` wrappers so existing callers compile unchanged, because it
+  branches on perspective vs orthographic projection; FirstPerson and Fly only
+  need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform takes
+  any `TransformCamera` (perspective or orthographic), since it raycasts
+  through it.
 - **Events are typed values, not listeners.** There is no `EventDispatcher`.
   `FlyControls::update` returns the `change` condition; `OrbitControls` queues
   `OrbitControlsEvent` (`Start`, `Change`, `End`) in three.js dispatch order

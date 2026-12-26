@@ -15,8 +15,8 @@ pub use fly_controls::{FlyControls, MoveState};
 pub use key_code::KeyCode;
 
 pub use orbit_controls::{
-    Key, KeyEvent, MouseAction, MouseButton, MouseButtons, OrbitCamera, OrbitControls,
-    OrbitControlsEvent, PointerEvent, TouchAction, Touches, WheelDelta, WheelEvent,
+    Key, KeyEvent, MouseAction, MouseButton, MouseButtons, OrbitCamera, OrbitCameraRef,
+    OrbitControls, OrbitControlsEvent, PointerEvent, TouchAction, Touches, WheelDelta, WheelEvent,
 };
 pub use transform_controls::{
     Axis, Mode, Pointer, PointerType, Space, TransformCamera, TransformControls,
