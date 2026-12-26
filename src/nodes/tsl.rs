@@ -1176,6 +1176,27 @@ pub fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -
     call(&def, vec![view_position, projection_matrix])
 }
 
+/// [`get_screen_position`] as three.js had it before it gave the `Fn()` a
+/// layout, inlined into the caller.
+///
+/// `SSRNode` is still at that revision, as are the dumps that gate it.
+/// Porting it to r188 moves it to [`get_screen_position`] and removes this.
+pub(crate) fn get_screen_position_r187(
+    view_position: NodeRef,
+    projection_matrix: NodeRef,
+) -> NodeRef {
+    let sample_clip_pos = projection_matrix.mul(vec4_join(vec![view_position, float(1.0)]));
+    let sample_uv = to_var(
+        None,
+        sample_clip_pos
+            .xy()
+            .div(sample_clip_pos.w())
+            .mul(0.5)
+            .add(0.5),
+    );
+    vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()])
+}
+
 /// `getScreenPositionAndDepth( viewPosition, projectionMatrix )` —
 /// `PostProcessingUtils.js`: the screen uv a view-space position projects to,
 /// y down, and its depth there. A `Fn()` with a layout, so it is a WGSL

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -9,43 +9,54 @@ diagnostic( off, derivative_uniformity );
 
 // structs
 
-struct OutputStruct {
-	@location( 0 ) color: vec4<f32>
+struct StructType0 {
+	color : vec4<f32>,
+	frameWeight : f32
 };
-var<private> output : OutputStruct;
+
+struct OutputType {
+	@location( 0 ) m0 : vec4<f32>,
+	@location( 1 ) m1 : f32,
+	
+};
+var<private> output : OutputType;
 
 // uniforms
+@binding( 0 ) @group( 0 ) var nodeUniform0 : texture_depth_2d;
 @binding( 1 ) @group( 0 ) var nodeUniform1_sampler : sampler;
 @binding( 2 ) @group( 0 ) var nodeUniform1 : texture_2d<f32>;
-@binding( 3 ) @group( 0 ) var nodeUniform3 : texture_depth_2d;
-@binding( 4 ) @group( 0 ) var nodeUniform4_sampler : sampler;
-@binding( 5 ) @group( 0 ) var nodeUniform4 : texture_2d<f32>;
-@binding( 6 ) @group( 0 ) var nodeUniform6_sampler : sampler;
-@binding( 7 ) @group( 0 ) var nodeUniform6 : texture_2d<f32>;
+@binding( 4 ) @group( 0 ) var nodeUniform3_sampler : sampler;
+@binding( 5 ) @group( 0 ) var nodeUniform3 : texture_2d<f32>;
+@binding( 6 ) @group( 0 ) var nodeUniform5_sampler : sampler;
+@binding( 7 ) @group( 0 ) var nodeUniform5 : texture_2d<f32>;
 @binding( 8 ) @group( 0 ) var nodeUniform8_sampler : sampler;
 @binding( 9 ) @group( 0 ) var nodeUniform8 : texture_2d<f32>;
+@binding( 10 ) @group( 0 ) var nodeUniform10_sampler : sampler;
+@binding( 11 ) @group( 0 ) var nodeUniform10 : texture_2d<f32>;
+@binding( 12 ) @group( 0 ) var nodeUniform11_sampler : sampler;
+@binding( 13 ) @group( 0 ) var nodeUniform11 : texture_2d<f32>;
 
 struct objectStruct {
-	nodeUniform0 : f32,
-	nodeUniform2 : vec2<f32>,
-	nodeUniform5 : mat4x4<f32>,
-	nodeUniform7 : mat4x4<f32>,
+	nodeUniform2 : mat4x4<f32>,
+	nodeUniform4 : mat4x4<f32>,
+	nodeUniform6 : vec2<f32>,
+	nodeUniform7 : f32,
 	nodeUniform9 : f32,
-	nodeUniform10 : f32,
-	nodeUniform11 : f32,
 	nodeUniform12 : f32,
 	nodeUniform13 : f32,
 	nodeUniform14 : f32,
-	nodeUniform15 : mat4x4<f32>,
+	nodeUniform15 : f32,
 	nodeUniform16 : f32,
-	nodeUniform17 : f32,
+	nodeUniform17 : mat4x4<f32>,
 	nodeUniform18 : f32,
 	nodeUniform19 : f32,
 	nodeUniform20 : f32,
-	nodeUniform21 : u32,
-	nodeUniform22 : f32
+	nodeUniform21 : f32,
+	nodeUniform22 : f32,
+	nodeUniform23 : u32,
+	nodeUniform24 : f32
 };
-@binding( 0 ) @group( 0 )
+@binding( 3 ) @group( 0 )
 var<uniform> object : objectStruct;
 
 // vars
@@ -53,77 +64,71 @@ var<private> nodeVar0 : f32;
 var<private> nodeVar1 : vec2<u32>;
 var<private> nodeVar2 : vec4<f32>;
 var<private> nodeVar3 : vec4<f32>;
-var<private> nodeVar4 : vec4<f32>;
 var<private> nodeVar5 : vec4<f32>;
 var<private> nodeVar6 : vec4<f32>;
-var<private> nodeVar7 : f32;
-var<private> nodeVar8 : f32;
+var<private> nodeVar7 : vec4<f32>;
 var<private> nodeVar9 : f32;
-var<private> nodeVar10 : bool;
-var<private> nodeVar11 : vec3<f32>;
+var<private> nodeVar11 : vec4<f32>;
 var<private> nodeVar12 : f32;
 var<private> nodeVar13 : f32;
 var<private> nodeVar14 : f32;
-var<private> nodeVar15 : vec3<f32>;
+var<private> nodeVar15 : bool;
 var<private> nodeVar16 : f32;
 var<private> nodeVar17 : f32;
-var<private> nodeVar18 : vec3<f32>;
-var<private> nodeVar19 : vec3<f32>;
-var<private> nodeVar20 : vec4<f32>;
-var<private> nodeVar21 : f32;
-var<private> nodeVar22 : vec2<f32>;
-var<private> nodeVar23 : vec2<f32>;
+var<private> nodeVar18 : f32;
+var<private> nodeVar19 : f32;
+var<private> nodeVar20 : f32;
+var<private> nodeVar21 : bool;
+var<private> nodeVar22 : vec4<f32>;
+var<private> nodeVar23 : f32;
 var<private> nodeVar24 : vec4<f32>;
-var<private> nodeVar25 : f32;
-var<private> nodeVar26 : vec2<f32>;
-var<private> nodeVar27 : vec2<f32>;
-var<private> nodeVar28 : vec2<f32>;
-var<private> nodeVar29 : vec4<f32>;
+var<private> nodeVar25 : vec4<f32>;
+var<private> nodeVar26 : f32;
+var<private> nodeVar27 : vec4<f32>;
+var<private> nodeVar28 : vec4<f32>;
+var<private> nodeVar29 : f32;
 var<private> nodeVar30 : vec4<f32>;
 var<private> nodeVar31 : vec4<f32>;
 var<private> nodeVar32 : f32;
-var<private> nodeVar33 : f32;
+var<private> nodeVar33 : vec4<f32>;
 var<private> nodeVar34 : vec4<f32>;
 var<private> nodeVar35 : f32;
 var<private> nodeVar36 : vec4<f32>;
-var<private> nodeVar37 : vec4<f32>;
-var<private> nodeVar38 : vec4<f32>;
+var<private> nodeVar37 : f32;
+var<private> nodeVar38 : f32;
 var<private> nodeVar39 : f32;
-var<private> nodeVar40 : bool;
+var<private> nodeVar40 : vec4<f32>;
 var<private> nodeVar41 : f32;
-var<private> nodeVar42 : vec4<f32>;
+var<private> nodeVar42 : f32;
+var<private> nodeVar43 : vec3<f32>;
+var<private> nodeVar44 : vec3<f32>;
+var<private> nodeVar45 : vec4<f32>;
+var<private> nodeVar46 : f32;
+var<private> nodeVar47 : vec2<f32>;
+var<private> nodeVar49 : vec2<f32>;
+var<private> nodeVar50 : f32;
+var<private> nodeVar51 : vec2<f32>;
+var<private> nodeVar52 : vec2<f32>;
+var<private> nodeVar53 : vec4<f32>;
+var<private> nodeVar54 : vec4<f32>;
+var<private> nodeVar55 : vec4<f32>;
+var<private> nodeVar56 : f32;
+var<private> nodeVar57 : f32;
+var<private> nodeVar58 : vec4<f32>;
+var<private> nodeVar59 : vec4<f32>;
+var<private> nodeVar60 : f32;
+var<private> nodeVar61 : vec4<f32>;
+var<private> nodeVar62 : vec4<f32>;
+var<private> nodeVar63 : vec4<f32>;
+var<private> nodeVar64 : f32;
+var<private> nodeVar65 : bool;
+var<private> nodeVar66 : f32;
+var<private> nodeVar67 : f32;
+var<private> nodeVar68 : vec4<f32>;
+var<private> nodeVar69 : f32;
+var<private> nodeVar70 : StructType0;
 
 // codes
-fn computeFrustumSize ( viewZ : f32, tanHalfFovY : f32 ) -> f32 {
-
-	
-
-
-	return ( ( 2.0 * viewZ ) * tanHalfFovY );
-
-}
-
-
-fn temporalWeight ( x : f32, strength : f32 ) -> f32 {
-
-	
-
-
-	return ( 1.0 / pow( x, strength ) );
-
-}
-
-
-fn specularLobeTanHalfAngle ( roughness : f32, percent : f32 ) -> f32 {
-
-	
-
-
-	return ( ( roughness * roughness ) * sqrt( ( percent / max( ( 1.0 - percent ), 0.000001 ) ) ) );
-
-}
-
-
 fn tsl_clampWrapping_float( coord: f32 ) -> f32 { return clamp( coord, 0.0, 1.0 ); }
 fn tsl_coord_clampS_clampT_2d( coord : vec2f ) -> vec2f {
 
@@ -134,190 +139,48 @@ fn tsl_coord_clampS_clampT_2d( coord : vec2f ) -> vec2f {
 
 }
 
-fn getNeighborhoodStats ( uvCoord : vec2<f32>, centerSample : vec4<f32> ) -> vec4<f32> {
-
-	var nodeVar0 : f32;
-	var nodeVar1 : f32;
-	var nodeVar2 : f32;
-	var nodeVar3 : f32;
-	var nodeVar4 : f32;
-	var nodeVar5 : bool;
-	var nodeVar6 : f32;
-	var nodeVar7 : vec4<f32>;
-	var nodeVar8 : f32;
-	var nodeVar9 : vec4<f32>;
-	var nodeVar10 : f32;
-	var nodeVar11 : vec4<f32>;
-	var nodeVar12 : f32;
-	var nodeVar13 : vec4<f32>;
-	var nodeVar14 : f32;
-
-	nodeVar0 = 0.0;
-	nodeVar1 = 0.0;
-	nodeVar2 = 0.0;
-	nodeVar3 = 0.0;
-	nodeVar4 = 0.0;
-	nodeVar5 = false;
-	nodeVar6 = centerSample.w;
-
-	if ( ( nodeVar6 > 1000.0 ) ) {
-
-		nodeVar6 = 0.25;
-		nodeVar5 = true;
-		
-
-	}
-
-	let nodeConst0 = ( 1.0 / ( nodeVar6 + 0.001 ) );
-	nodeVar0 = ( nodeVar0 + ( nodeVar6 * nodeConst0 ) );
-	nodeVar1 = ( nodeVar1 + nodeConst0 );
-
-	if ( ( object.nodeUniform0 > 0.0 ) ) {
-
-		nodeVar4 = ( nodeVar4 + 1.0 );
-		let nodeConst1 = dot( centerSample.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
-		let nodeConst2 = ( nodeConst1 - nodeVar2 );
-		nodeVar2 = ( nodeVar2 + ( nodeConst2 / nodeVar4 ) );
-		nodeVar3 = ( nodeVar3 + ( nodeConst2 * ( nodeConst1 - nodeVar2 ) ) );
-		
-
-	}
-
-	nodeVar7 = textureSample( nodeUniform1, nodeUniform1_sampler, ( uvCoord + ( vec2<f32>( -1.0, 0.0 ) / object.nodeUniform2 ) ) );
-	let nodeConst3 = max( nodeVar7, vec4<f32>( 0.0 ) );
-	nodeVar8 = nodeConst3.w;
-
-	if ( ( nodeVar8 > 1000.0 ) ) {
-
-		nodeVar8 = 0.25;
-		nodeVar5 = true;
-		
-
-	}
-
-	let nodeConst4 = ( 1.0 / ( nodeVar8 + 0.001 ) );
-	nodeVar0 = ( nodeVar0 + ( nodeVar8 * nodeConst4 ) );
-	nodeVar1 = ( nodeVar1 + nodeConst4 );
-
-	if ( ( object.nodeUniform0 > 0.0 ) ) {
-
-		nodeVar4 = ( nodeVar4 + 1.0 );
-		let nodeConst5 = dot( nodeConst3.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
-		let nodeConst6 = ( nodeConst5 - nodeVar2 );
-		nodeVar2 = ( nodeVar2 + ( nodeConst6 / nodeVar4 ) );
-		nodeVar3 = ( nodeVar3 + ( nodeConst6 * ( nodeConst5 - nodeVar2 ) ) );
-		
-
-	}
-
-	nodeVar9 = textureSample( nodeUniform1, nodeUniform1_sampler, ( uvCoord + ( vec2<f32>( 1.0, 0.0 ) / object.nodeUniform2 ) ) );
-	let nodeConst7 = max( nodeVar9, vec4<f32>( 0.0 ) );
-	nodeVar10 = nodeConst7.w;
-
-	if ( ( nodeVar10 > 1000.0 ) ) {
-
-		nodeVar10 = 0.25;
-		nodeVar5 = true;
-		
-
-	}
-
-	let nodeConst8 = ( 1.0 / ( nodeVar10 + 0.001 ) );
-	nodeVar0 = ( nodeVar0 + ( nodeVar10 * nodeConst8 ) );
-	nodeVar1 = ( nodeVar1 + nodeConst8 );
-
-	if ( ( object.nodeUniform0 > 0.0 ) ) {
-
-		nodeVar4 = ( nodeVar4 + 1.0 );
-		let nodeConst9 = dot( nodeConst7.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
-		let nodeConst10 = ( nodeConst9 - nodeVar2 );
-		nodeVar2 = ( nodeVar2 + ( nodeConst10 / nodeVar4 ) );
-		nodeVar3 = ( nodeVar3 + ( nodeConst10 * ( nodeConst9 - nodeVar2 ) ) );
-		
-
-	}
-
-	nodeVar11 = textureSample( nodeUniform1, nodeUniform1_sampler, ( uvCoord + ( vec2<f32>( 0.0, -1.0 ) / object.nodeUniform2 ) ) );
-	let nodeConst11 = max( nodeVar11, vec4<f32>( 0.0 ) );
-	nodeVar12 = nodeConst11.w;
-
-	if ( ( nodeVar12 > 1000.0 ) ) {
-
-		nodeVar12 = 0.25;
-		nodeVar5 = true;
-		
-
-	}
-
-	let nodeConst12 = ( 1.0 / ( nodeVar12 + 0.001 ) );
-	nodeVar0 = ( nodeVar0 + ( nodeVar12 * nodeConst12 ) );
-	nodeVar1 = ( nodeVar1 + nodeConst12 );
-
-	if ( ( object.nodeUniform0 > 0.0 ) ) {
-
-		nodeVar4 = ( nodeVar4 + 1.0 );
-		let nodeConst13 = dot( nodeConst11.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
-		let nodeConst14 = ( nodeConst13 - nodeVar2 );
-		nodeVar2 = ( nodeVar2 + ( nodeConst14 / nodeVar4 ) );
-		nodeVar3 = ( nodeVar3 + ( nodeConst14 * ( nodeConst13 - nodeVar2 ) ) );
-		
-
-	}
-
-	nodeVar13 = textureSample( nodeUniform1, nodeUniform1_sampler, ( uvCoord + ( vec2<f32>( 0.0, 1.0 ) / object.nodeUniform2 ) ) );
-	let nodeConst15 = max( nodeVar13, vec4<f32>( 0.0 ) );
-	nodeVar14 = nodeConst15.w;
-
-	if ( ( nodeVar14 > 1000.0 ) ) {
-
-		nodeVar14 = 0.25;
-		nodeVar5 = true;
-		
-
-	}
-
-	let nodeConst16 = ( 1.0 / ( nodeVar14 + 0.001 ) );
-	nodeVar0 = ( nodeVar0 + ( nodeVar14 * nodeConst16 ) );
-	nodeVar1 = ( nodeVar1 + nodeConst16 );
-
-	if ( ( object.nodeUniform0 > 0.0 ) ) {
-
-		nodeVar4 = ( nodeVar4 + 1.0 );
-		let nodeConst17 = dot( nodeConst15.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
-		let nodeConst18 = ( nodeConst17 - nodeVar2 );
-		nodeVar2 = ( nodeVar2 + ( nodeConst18 / nodeVar4 ) );
-		nodeVar3 = ( nodeVar3 + ( nodeConst18 * ( nodeConst17 - nodeVar2 ) ) );
-		
-
-	}
-
-
-	return vec4<f32>( ( nodeVar0 / nodeVar1 ), nodeVar2, sqrt( ( nodeVar3 / max( nodeVar4, 1.0 ) ) ), f32( nodeVar5 ) );
-
-}
-
-
-fn computeHitDistFactor ( worldRayLength : f32, viewZ : f32, tanHalfFovY : f32 ) -> f32 {
+fn tsl_mod_vec2( x : vec2f, y : vec2f ) -> vec2f { return x - y * floor( x / y ); }
+fn fn146 ( x : f32, strength : f32 ) -> f32 {
 
 	
 
 
-	return clamp( ( worldRayLength / max( computeFrustumSize( viewZ, tanHalfFovY ), 0.000001 ) ), 0.0, 1.0 );
+	return ( 1.0 / pow( x, strength ) );
 
 }
 
 
-fn getTemporalVarianceFactor ( frameNum : f32, strength : f32 ) -> f32 {
+fn fn147 ( frameNum : f32, strength : f32 ) -> f32 {
 
 	
 
 
-	return max( temporalWeight( frameNum, strength ), 0.05 );
+	return max( fn146( frameNum, strength ), 0.05 );
 
 }
 
 
-fn getSpecularDominantDirection ( N : vec3<f32>, V : vec3<f32>, roughness : f32 ) -> vec3<f32> {
+fn fn148 ( viewZ : f32, tanHalfFovY : f32 ) -> f32 {
+
+	
+
+
+	return ( ( 2.0 * viewZ ) * tanHalfFovY );
+
+}
+
+
+fn fn149 ( worldRayLength : f32, viewZ : f32, tanHalfFovY : f32 ) -> f32 {
+
+	
+
+
+	return clamp( ( worldRayLength / max( fn148( viewZ, tanHalfFovY ), 0.000001 ) ), 0.0, 1.0 );
+
+}
+
+
+fn fn151 ( N : vec3<f32>, V : vec3<f32>, roughness : f32 ) -> vec3<f32> {
 
 	
 
@@ -327,18 +190,28 @@ fn getSpecularDominantDirection ( N : vec3<f32>, V : vec3<f32>, roughness : f32 
 }
 
 
-fn lobeNormalFalloff ( roughness : f32, aggressivity : f32, invNormalPhi : f32 ) -> f32 {
+fn fn152 ( roughness : f32, percent : f32 ) -> f32 {
 
 	
 
-	let nodeConst0 = ( 1.0 / max( atan( specularLobeTanHalfAngle( roughness, clamp( mix( ( invNormalPhi * invNormalPhi ), 0.0, sqrt( aggressivity ) ), 0.1, 0.99 ) ) ), 0.0058823529411764705 ) );
+
+	return ( ( roughness * roughness ) * sqrt( ( percent / max( ( 1.0 - percent ), 0.000001 ) ) ) );
+
+}
+
+
+fn fn153 ( roughness : f32, aggressivity : f32, invNormalPhi : f32 ) -> f32 {
+
+	
+
+	let nodeConst0 = ( 1.0 / max( atan( fn152( roughness, clamp( mix( ( invNormalPhi * invNormalPhi ), 0.0, sqrt( aggressivity ) ), 0.1, 0.99 ) ) ), 0.0058823529411764705 ) );
 
 	return ( ( nodeConst0 * nodeConst0 ) * 8.0 );
 
 }
 
 
-fn vogelDisk ( i : f32, radius : f32 ) -> vec2<f32> {
+fn fn144 ( i : f32, radius : f32 ) -> vec2<f32> {
 
 	
 
@@ -349,8 +222,30 @@ fn vogelDisk ( i : f32, radius : f32 ) -> vec2<f32> {
 }
 
 
-fn tsl_mod_vec2( x : vec2f, y : vec2f ) -> vec2f { return x - y * floor( x / y ); }
-fn diffuseColorDistance ( a : vec3<f32>, b : vec3<f32>, compressLuma : f32 ) -> f32 {
+fn fn156 ( r : f32 ) -> mat2x2<f32> {
+
+	
+
+	let nodeConst0 = ( ( r * 2.0 ) * 3.141592653589793 );
+
+	return mat2x2<f32>( cos( nodeConst0 ), ( - sin( nodeConst0 ) ), sin( nodeConst0 ), cos( nodeConst0 ) );
+
+}
+
+
+fn fn30 ( viewPosition : vec3<f32>, projectionMatrix : mat4x4<f32> ) -> vec2<f32> {
+
+	var nodeVar0 : vec2<f32>;
+
+	let nodeConst0 = ( projectionMatrix * vec4<f32>( viewPosition, 1.0 ) );
+	nodeVar0 = ( ( ( nodeConst0.xy / vec2<f32>( nodeConst0.w ) ) * vec2<f32>( 0.5 ) ) + vec2<f32>( 0.5 ) );
+
+	return vec2<f32>( nodeVar0.x, ( 1.0 - nodeVar0.y ) );
+
+}
+
+
+fn fn145 ( a : vec3<f32>, b : vec3<f32>, compressLuma : f32 ) -> f32 {
 
 	
 
@@ -362,7 +257,7 @@ fn diffuseColorDistance ( a : vec3<f32>, b : vec3<f32>, compressLuma : f32 ) -> 
 }
 
 
-fn planeDistance ( position : vec3<f32>, nPosition : vec3<f32>, normal : vec3<f32> ) -> f32 {
+fn fn155 ( position : vec3<f32>, nPosition : vec3<f32>, normal : vec3<f32> ) -> f32 {
 
 	
 
@@ -372,7 +267,7 @@ fn planeDistance ( position : vec3<f32>, nPosition : vec3<f32>, normal : vec3<f3
 }
 
 
-fn lobeNormalWeight ( viewNormal : vec3<f32>, nNormalV : vec3<f32>, lobeFalloff : f32 ) -> f32 {
+fn fn154 ( viewNormal : vec3<f32>, nNormalV : vec3<f32>, lobeFalloff : f32 ) -> f32 {
 
 	
 
@@ -382,31 +277,16 @@ fn lobeNormalWeight ( viewNormal : vec3<f32>, nNormalV : vec3<f32>, lobeFalloff 
 }
 
 
-fn karisTemporalBlend ( denoisedRgb : vec3<f32>, denoisedRaw : vec3<f32>, a : f32, flickerSuppression : f32, adaptiveTrust : f32, nbhdMeanLuma : f32, nbhdStddevLuma : f32 ) -> vec3<f32> {
-
-	
-
-	let nodeConst0 = ( nbhdStddevLuma / max( nbhdMeanLuma, 0.0001 ) );
-	let nodeConst1 = ( a * ( 1.0 - clamp( ( ( nodeConst0 * adaptiveTrust ) * ( 1.0 - a ) ), 0.0, 0.9 ) ) );
-	let nodeConst2 = ( flickerSuppression * mix( ( 1.0 - adaptiveTrust ), 1.0, smoothstep( 0.1, 2.0, nodeConst0 ) ) );
-	let nodeConst3 = ( ( 1.0 - nodeConst1 ) / ( ( ( dot( denoisedRgb, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) * nodeConst2 ) * 10.0 ) + 1.0 ) );
-	let nodeConst4 = ( nodeConst1 / ( ( ( dot( denoisedRaw, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) * nodeConst2 ) * 10.0 ) + 1.0 ) );
-
-	return ( ( ( denoisedRgb * vec3<f32>( nodeConst3 ) ) + ( denoisedRaw * vec3<f32>( nodeConst4 ) ) ) / vec3<f32>( max( ( nodeConst3 + nodeConst4 ), 0.000001 ) ) );
-
-}
-
-
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputType {
 
 	// flow
 	// code
 
-	nodeVar1 = textureDimensions( nodeUniform3, u32( 0 ) );
-	nodeVar0 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVarying0 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
+	nodeVar1 = textureDimensions( nodeUniform0, u32( 0 ) );
+	nodeVar0 = textureLoad( nodeUniform0, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVarying0 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
 	let nodeConst0 = nodeVar0;
 
 	if ( ( nodeConst0 >= 1.0 ) ) {
@@ -416,143 +296,288 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 	} else {
 
-		nodeVar2 = textureSample( nodeUniform4, nodeUniform4_sampler, nodeVarying0 );
+		nodeVar2 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVarying0 );
 		let nodeConst1 = ( ( nodeVar2.xyz * vec3<f32>( 2.0 ) ) - vec3<f32>( 1.0 ) );
-		let nodeConst2 = normalize( ( vec4<f32>( nodeConst1, 0.0 ) * object.nodeUniform5 ).xyz );
-		nodeVar3 = textureSample( nodeUniform6, nodeUniform6_sampler, nodeVarying0 );
+		let nodeConst2 = normalize( ( vec4<f32>( nodeConst1, 0.0 ) * object.nodeUniform2 ).xyz );
+		nodeVar3 = textureSample( nodeUniform3, nodeUniform3_sampler, nodeVarying0 );
 		let nodeConst3 = max( max( nodeVar3, vec4<f32>( 0.0 ) ), vec4<f32>( 0.0 ) );
-		let nodeConst4 = ( object.nodeUniform7 * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVarying0.x, ( 1.0 - nodeVarying0.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeConst0 ), 1.0 ) );
-		let nodeConst5 = ( nodeConst4.xyz / vec3<f32>( nodeConst4.w ) );
-		nodeVar4 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVarying0 );
-		nodeVar5 = textureSample( nodeUniform4, nodeUniform4_sampler, nodeVarying0 );
-		let nodeConst6 = vec2<f32>( nodeVar4.w, nodeVar5.w );
+		let nodeConst4 = ( object.nodeUniform4 * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVarying0.x, ( 1.0 - nodeVarying0.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeConst0 ), 1.0 ) );
+		var nodeVar4 : vec3<f32> = ( nodeConst4.xyz / vec3<f32>( nodeConst4.w ) );
+		let nodeConst5 = nodeVar4;
+		nodeVar5 = textureSample( nodeUniform5, nodeUniform5_sampler, nodeVarying0 );
 		nodeVar6 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVarying0 );
-		let nodeConst7 = max( nodeVar6, vec4<f32>( 0.0 ) );
-		nodeVar7 = 1.0;
-		nodeVar8 = 0.0;
-		nodeVar9 = 0.0;
-		nodeVar10 = false;
-		let nodeConst8 = getNeighborhoodStats( nodeVarying0, nodeConst7 );
-		nodeVar7 = nodeConst8.x;
-		nodeVar8 = nodeConst8.y;
-		nodeVar9 = nodeConst8.z;
-		nodeVar10 = ( nodeConst8.w > 0.5 );
-		let nodeConst9 = tan( ( object.nodeUniform9 * 0.5 ) );
-		let nodeConst10 = computeHitDistFactor( nodeVar7, abs( nodeConst5.z ), nodeConst9 );
-		nodeVar11 = nodeConst3.xyz;
+		let nodeConst6 = vec2<f32>( nodeVar5.w, nodeVar6.w );
+		nodeVar7 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
+		let nodeConst7 = tsl_mod_vec2( ( floor( ( nodeVarying0 * object.nodeUniform6 ) ) + floor( ( ( vec2<f32>( ( ( vec2<u32>( 3242174889u, 2447445414u ) * vec2<u32>( u32( ( i32( object.nodeUniform7 ) + 83 ) ) ) ) >> vec2<u32>( 8u, 8u ) ) ) * vec2<f32>( 5.960464477539063e-8 ) ) * vec2<f32>( 32.0 ) ) ) ), vec2<f32>( 32.0 ) );
+		let nodeConst8 = ( ( ( nodeConst7.x * 0.7548776662466927 ) + ( nodeConst7.y * 0.5698402909980532 ) ) + 83.0 );
+		nodeVar7 = vec4<f32>( fract( ( ( nodeConst8 * 1.324717957244746 ) * 0.7548776662466927 ) ), fract( ( ( nodeConst8 * 2.649435914489492 ) * 0.5698402909980532 ) ), fract( ( ( nodeConst8 * 3.974153871734238 ) * 0.419875421 ) ), fract( ( ( nodeConst8 * 5.298871828978984 ) * 0.43015970900194667 ) ) );
+		var nodeVar8 : vec4<f32> = nodeVar7;
+		nodeVar9 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVarying0 ).x;
+		let nodeConst9 = nodeVar9;
+		let nodeConst10 = ( 1.0 / nodeConst9 );
+		var nodeVar10 : f32 = fn147( nodeConst10, ( 1.0 - object.nodeUniform9 ) );
+		nodeVar11 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeVarying0 );
+		let nodeConst11 = max( nodeVar11, vec4<f32>( 0.0 ) );
 		nodeVar12 = 1.0;
-		let nodeConst11 = ( 1.0 / nodeConst3.w );
-		nodeVar13 = nodeConst11;
-		nodeVar14 = 1.0;
-		nodeVar15 = nodeConst7.xyz;
-		nodeVar16 = 1.0;
+		nodeVar13 = 0.0;
+		nodeVar14 = 0.0;
+		nodeVar15 = false;
+		nodeVar16 = 0.0;
+		nodeVar17 = 0.0;
+		nodeVar18 = 0.0;
+		nodeVar19 = 0.0;
+		nodeVar20 = 0.0;
+		nodeVar21 = false;
+		nodeVar22 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeVarying0 );
+		nodeVar23 = max( nodeVar22.x, 0.0 );
 
-		if ( ( length( nodeConst7.xyz ) < 0.0001 ) ) {
+		if ( ( nodeVar23 > 1000.0 ) ) {
 
-			nodeVar15 = vec3<f32>( 0.0, 0.0, 0.0 );
-			nodeVar16 = 0.0;
+			nodeVar23 = 0.25;
+			nodeVar21 = true;
 			
 
 		}
 
-		nodeVar17 = ( object.nodeUniform10 * 0.1 );
-		nodeVar17 = ( nodeVar17 * ( nodeVar7 * abs( nodeConst5.z ) ) );
-		nodeVar17 = ( nodeVar17 * max( sqrt( nodeConst6.y ), 0.01 ) );
-		let nodeConst12 = ( 1.0 - getTemporalVarianceFactor( nodeConst11, ( 1.0 - object.nodeUniform11 ) ) );
-		nodeVar17 = ( nodeVar17 * mix( 1.0, 0.001, nodeConst12 ) );
-		nodeVar18 = vec3<f32>( 0.0, 0.0, 0.0 );
-		nodeVar19 = vec3<f32>( 0.0, 0.0, 0.0 );
-		let nodeConst13 = reflect( ( - getSpecularDominantDirection( nodeConst1, ( - normalize( nodeConst5 ) ), nodeConst6.y ) ), nodeConst1 );
-		let nodeConst14 = normalize( cross( nodeConst1, nodeConst13 ) );
-		nodeVar18 = ( nodeConst14 * vec3<f32>( mix( 1.0, nodeConst6.y, clamp( ( acos( abs( nodeConst1.z ) ) / 1.5707963267948966 ), 0.0, 1.0 ) ) ) );
-		nodeVar19 = cross( nodeConst13, nodeConst14 );
-		nodeVar18 = ( nodeVar18 * vec3<f32>( nodeVar17 ) );
-		nodeVar19 = ( nodeVar19 * vec3<f32>( nodeVar17 ) );
-		nodeVar20 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVarying0 );
-		let nodeConst15 = nodeVar20.xyz;
-		nodeVar21 = 1.0;
-		nodeVar22 = vec2<f32>( 0.0, 0.0 );
-		let nodeConst16 = lobeNormalFalloff( nodeConst6.y, nodeConst12, ( 1.0 - object.nodeUniform12 ) );
+		let nodeConst12 = ( 1.0 / ( nodeVar23 + 0.001 ) );
+		nodeVar16 = ( nodeVar16 + ( nodeVar23 * nodeConst12 ) );
+		nodeVar17 = ( nodeVar17 + nodeConst12 );
+
+		if ( ( object.nodeUniform12 > 0.0 ) ) {
+
+			nodeVar20 = ( nodeVar20 + 1.0 );
+			let nodeConst13 = dot( nodeConst11.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
+			let nodeConst14 = ( nodeConst13 - nodeVar18 );
+			nodeVar18 = ( nodeVar18 + ( nodeConst14 / nodeVar20 ) );
+			nodeVar19 = ( nodeVar19 + ( nodeConst14 * ( nodeConst13 - nodeVar18 ) ) );
+			
+
+		}
+
+		let nodeConst15 = ( nodeVarying0 + ( vec2<f32>( -1.0, 0.0 ) / object.nodeUniform6 ) );
+		nodeVar24 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeConst15 );
+		let nodeConst16 = max( nodeVar24, vec4<f32>( 0.0 ) );
+		nodeVar25 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeConst15 );
+		nodeVar26 = max( nodeVar25.x, 0.0 );
+
+		if ( ( nodeVar26 > 1000.0 ) ) {
+
+			nodeVar26 = 0.25;
+			nodeVar21 = true;
+			
+
+		}
+
+		let nodeConst17 = ( 1.0 / ( nodeVar26 + 0.001 ) );
+		nodeVar16 = ( nodeVar16 + ( nodeVar26 * nodeConst17 ) );
+		nodeVar17 = ( nodeVar17 + nodeConst17 );
+
+		if ( ( object.nodeUniform12 > 0.0 ) ) {
+
+			nodeVar20 = ( nodeVar20 + 1.0 );
+			let nodeConst18 = dot( nodeConst16.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
+			let nodeConst19 = ( nodeConst18 - nodeVar18 );
+			nodeVar18 = ( nodeVar18 + ( nodeConst19 / nodeVar20 ) );
+			nodeVar19 = ( nodeVar19 + ( nodeConst19 * ( nodeConst18 - nodeVar18 ) ) );
+			
+
+		}
+
+		let nodeConst20 = ( nodeVarying0 + ( vec2<f32>( 1.0, 0.0 ) / object.nodeUniform6 ) );
+		nodeVar27 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeConst20 );
+		let nodeConst21 = max( nodeVar27, vec4<f32>( 0.0 ) );
+		nodeVar28 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeConst20 );
+		nodeVar29 = max( nodeVar28.x, 0.0 );
+
+		if ( ( nodeVar29 > 1000.0 ) ) {
+
+			nodeVar29 = 0.25;
+			nodeVar21 = true;
+			
+
+		}
+
+		let nodeConst22 = ( 1.0 / ( nodeVar29 + 0.001 ) );
+		nodeVar16 = ( nodeVar16 + ( nodeVar29 * nodeConst22 ) );
+		nodeVar17 = ( nodeVar17 + nodeConst22 );
+
+		if ( ( object.nodeUniform12 > 0.0 ) ) {
+
+			nodeVar20 = ( nodeVar20 + 1.0 );
+			let nodeConst23 = dot( nodeConst21.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
+			let nodeConst24 = ( nodeConst23 - nodeVar18 );
+			nodeVar18 = ( nodeVar18 + ( nodeConst24 / nodeVar20 ) );
+			nodeVar19 = ( nodeVar19 + ( nodeConst24 * ( nodeConst23 - nodeVar18 ) ) );
+			
+
+		}
+
+		let nodeConst25 = ( nodeVarying0 + ( vec2<f32>( 0.0, -1.0 ) / object.nodeUniform6 ) );
+		nodeVar30 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeConst25 );
+		let nodeConst26 = max( nodeVar30, vec4<f32>( 0.0 ) );
+		nodeVar31 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeConst25 );
+		nodeVar32 = max( nodeVar31.x, 0.0 );
+
+		if ( ( nodeVar32 > 1000.0 ) ) {
+
+			nodeVar32 = 0.25;
+			nodeVar21 = true;
+			
+
+		}
+
+		let nodeConst27 = ( 1.0 / ( nodeVar32 + 0.001 ) );
+		nodeVar16 = ( nodeVar16 + ( nodeVar32 * nodeConst27 ) );
+		nodeVar17 = ( nodeVar17 + nodeConst27 );
+
+		if ( ( object.nodeUniform12 > 0.0 ) ) {
+
+			nodeVar20 = ( nodeVar20 + 1.0 );
+			let nodeConst28 = dot( nodeConst26.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
+			let nodeConst29 = ( nodeConst28 - nodeVar18 );
+			nodeVar18 = ( nodeVar18 + ( nodeConst29 / nodeVar20 ) );
+			nodeVar19 = ( nodeVar19 + ( nodeConst29 * ( nodeConst28 - nodeVar18 ) ) );
+			
+
+		}
+
+		let nodeConst30 = ( nodeVarying0 + ( vec2<f32>( 0.0, 1.0 ) / object.nodeUniform6 ) );
+		nodeVar33 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeConst30 );
+		let nodeConst31 = max( nodeVar33, vec4<f32>( 0.0 ) );
+		nodeVar34 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeConst30 );
+		nodeVar35 = max( nodeVar34.x, 0.0 );
+
+		if ( ( nodeVar35 > 1000.0 ) ) {
+
+			nodeVar35 = 0.25;
+			nodeVar21 = true;
+			
+
+		}
+
+		let nodeConst32 = ( 1.0 / ( nodeVar35 + 0.001 ) );
+		nodeVar16 = ( nodeVar16 + ( nodeVar35 * nodeConst32 ) );
+		nodeVar17 = ( nodeVar17 + nodeConst32 );
+
+		if ( ( object.nodeUniform12 > 0.0 ) ) {
+
+			nodeVar20 = ( nodeVar20 + 1.0 );
+			let nodeConst33 = dot( nodeConst31.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) );
+			let nodeConst34 = ( nodeConst33 - nodeVar18 );
+			nodeVar18 = ( nodeVar18 + ( nodeConst34 / nodeVar20 ) );
+			nodeVar19 = ( nodeVar19 + ( nodeConst34 * ( nodeConst33 - nodeVar18 ) ) );
+			
+
+		}
+
+		let nodeConst35 = vec4<f32>( ( nodeVar16 / nodeVar17 ), nodeVar18, sqrt( ( nodeVar19 / max( nodeVar20, 1.0 ) ) ), f32( nodeVar21 ) );
+		nodeVar12 = nodeConst35.x;
+		nodeVar13 = nodeConst35.y;
+		nodeVar14 = nodeConst35.z;
+		nodeVar15 = ( nodeConst35.w > 0.5 );
+		let nodeConst36 = tan( ( object.nodeUniform13 * 0.5 ) );
+		let nodeConst37 = fn149( nodeVar12, abs( nodeConst5.z ), nodeConst36 );
+		nodeVar36 = nodeConst3;
+		nodeVar37 = 1.0;
+		nodeVar38 = nodeConst10;
+		nodeVar39 = 1.0;
+		nodeVar40 = nodeConst11;
+		nodeVar41 = 1.0;
+		nodeVar42 = ( object.nodeUniform14 * 0.1 );
+		nodeVar42 = ( nodeVar42 * ( nodeVar12 * abs( nodeConst5.z ) ) );
+		nodeVar42 = ( nodeVar42 * max( sqrt( nodeConst6.y ), 0.01 ) );
+		let nodeConst38 = ( 1.0 - nodeVar10 );
+		nodeVar42 = ( nodeVar42 * mix( 1.0, 0.001, nodeConst38 ) );
+		nodeVar43 = vec3<f32>( 0.0, 0.0, 0.0 );
+		nodeVar44 = vec3<f32>( 0.0, 0.0, 0.0 );
+		let nodeConst39 = reflect( ( - fn151( nodeConst1, ( - normalize( nodeConst5 ) ), nodeConst6.y ) ), nodeConst1 );
+		let nodeConst40 = normalize( cross( nodeConst1, nodeConst39 ) );
+		nodeVar43 = ( nodeConst40 * vec3<f32>( mix( 1.0, nodeConst6.y, clamp( ( acos( abs( nodeConst1.z ) ) / 1.5707963267948966 ), 0.0, 1.0 ) ) ) );
+		nodeVar44 = cross( nodeConst39, nodeConst40 );
+		nodeVar43 = ( nodeVar43 * vec3<f32>( nodeVar42 ) );
+		nodeVar44 = ( nodeVar44 * vec3<f32>( nodeVar42 ) );
+		nodeVar45 = textureSample( nodeUniform5, nodeUniform5_sampler, nodeVarying0 );
+		let nodeConst41 = nodeVar45.xyz;
+		nodeVar46 = 1.0;
+		nodeVar47 = vec2<f32>( 0.0, 0.0 );
+		var nodeVar48 : f32 = fn153( nodeConst6.y, nodeConst38, ( 1.0 - object.nodeUniform15 ) );
+		let nodeConst42 = nodeVar48;
 
 		for ( var i : i32 = 0; i < 8; i ++ ) {
 
-			nodeVar23 = vogelDisk( f32( i ), 1.0 );
-			let nodeConst17 = normalize( nodeVar23 );
-			nodeVar24 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
-			let nodeConst18 = ( i32( object.nodeUniform13 ) + 83 );
-			let nodeConst19 = tsl_mod_vec2( ( floor( ( nodeVarying0 * object.nodeUniform2 ) ) + floor( ( fract( vec2<f32>( ( f32( nodeConst18 ) * 0.7548776662 ), ( f32( nodeConst18 ) * 0.569840291 ) ) ) * vec2<f32>( 32.0 ) ) ) ), vec2<f32>( 32.0 ) );
-			let nodeConst20 = ( ( ( nodeConst19.x * 0.7548776662466927 ) + ( nodeConst19.y * 0.5698402909980532 ) ) + 83.0 );
-			nodeVar24 = vec4<f32>( fract( ( ( nodeConst20 * 1.324717957244746 ) * 0.7548776662466927 ) ), fract( ( ( nodeConst20 * 2.649435914489492 ) * 0.5698402909980532 ) ), fract( ( ( nodeConst20 * 3.974153871734238 ) * 0.419875421 ) ), fract( ( ( nodeConst20 * 5.298871828978984 ) * 0.43015970900194667 ) ) );
-			let nodeConst21 = ( ( nodeVar24.x * 2.0 ) * 3.141592653589793 );
+			nodeVar49 = fn144( f32( i ), 1.0 );
+			let nodeConst43 = normalize( nodeVar49 );
 
-			if ( ( dot( nodeVar22, nodeVar22 ) > 0.001 ) ) {
+			if ( ( dot( nodeVar47, nodeVar47 ) > 0.001 ) ) {
 
-				nodeVar25 = 1.0;
+				nodeVar50 = 1.0;
 
 			} else {
 
-				nodeVar25 = 0.0;
+				nodeVar50 = 0.0;
 
 			}
 
-			nodeVar26 = ( mat2x2<f32>( cos( nodeConst21 ), ( - sin( nodeConst21 ) ), sin( nodeConst21 ), cos( nodeConst21 ) ) * ( mix( nodeConst17, normalize( max( nodeVar22, vec2<f32>( 0.000001 ) ) ), ( ( object.nodeUniform14 * nodeConst12 ) * nodeVar25 ) ) * vec2<f32>( ( length( nodeVar23 ) * nodeVar21 ) ) ) );
-			let nodeConst22 = ( object.nodeUniform15 * vec4<f32>( ( nodeConst5 + ( ( nodeVar19 * vec3<f32>( nodeVar26.x ) ) + ( nodeVar18 * vec3<f32>( nodeVar26.y ) ) ) ), 1.0 ) );
-			nodeVar27 = ( ( ( nodeConst22.xy / vec2<f32>( nodeConst22.w ) ) * vec2<f32>( 0.5 ) ) + vec2<f32>( 0.5 ) );
-			nodeVar28 = vec2<f32>( nodeVar27.x, ( 1.0 - nodeVar27.y ) );
-			nodeVar28 = clamp( ( vec2<f32>( 1.0 ) - abs( ( vec2<f32>( 1.0 ) - abs( nodeVar28 ) ) ) ), vec2<f32>( 0.0 ), vec2<f32>( 1.0 ) );
-			nodeVar29 = textureSample( nodeUniform6, nodeUniform6_sampler, nodeVar28 );
-			let nodeConst23 = max( max( nodeVar29, vec4<f32>( 0.0 ) ), vec4<f32>( 0.0 ) );
-			nodeVar30 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVar28 );
-			nodeVar31 = max( max( nodeVar30, vec4<f32>( 0.0 ) ), vec4<f32>( 0.0 ) );
-			nodeVar32 = textureLoad( nodeUniform3, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar28 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
-			let nodeConst24 = ( object.nodeUniform7 * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVar28.x, ( 1.0 - nodeVar28.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar32 ), 1.0 ) );
-			let nodeConst25 = ( nodeConst24.xyz / vec3<f32>( nodeConst24.w ) );
-			let nodeConst26 = abs( nodeConst25.z );
-			nodeVar33 = 0.0;
-			nodeVar33 = ( nodeVar33 + ( ( abs( ( dot( nodeVar31.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) - dot( nodeConst7.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) ) ) * object.nodeUniform16 ) * 10.0 ) );
-			nodeVar34 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVar28 );
-			nodeVar33 = ( nodeVar33 + ( ( diffuseColorDistance( nodeConst15, nodeVar34.xyz, 0.0 ) * object.nodeUniform17 ) * nodeConst6.x ) );
+			nodeVar51 = ( fn156( nodeVar8.x ) * ( mix( nodeConst43, normalize( max( nodeVar47, vec2<f32>( 0.000001 ) ) ), ( ( object.nodeUniform16 * nodeConst38 ) * nodeVar50 ) ) * vec2<f32>( ( length( nodeVar49 ) * nodeVar46 ) ) ) );
+			nodeVar52 = fn30( ( nodeConst5 + ( ( nodeVar44 * vec3<f32>( nodeVar51.x ) ) + ( nodeVar43 * vec3<f32>( nodeVar51.y ) ) ) ), object.nodeUniform17 );
+			nodeVar52 = clamp( ( vec2<f32>( 1.0 ) - abs( ( vec2<f32>( 1.0 ) - abs( nodeVar52 ) ) ) ), vec2<f32>( 0.0 ), vec2<f32>( 1.0 ) );
+			nodeVar53 = textureSample( nodeUniform3, nodeUniform3_sampler, nodeVar52 );
+			let nodeConst44 = max( max( nodeVar53, vec4<f32>( 0.0 ) ), vec4<f32>( 0.0 ) );
+			nodeVar54 = textureSample( nodeUniform10, nodeUniform10_sampler, nodeVar52 );
+			nodeVar55 = max( max( nodeVar54, vec4<f32>( 0.0 ) ), vec4<f32>( 0.0 ) );
+			nodeVar56 = textureLoad( nodeUniform0, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVar52 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
+			let nodeConst45 = ( object.nodeUniform4 * vec4<f32>( vec3<f32>( ( ( vec2<f32>( nodeVar52.x, ( 1.0 - nodeVar52.y ) ) * vec2<f32>( 2.0 ) ) - vec2<f32>( 1.0 ) ), nodeVar56 ), 1.0 ) );
+			let nodeConst46 = ( nodeConst45.xyz / vec3<f32>( nodeConst45.w ) );
+			let nodeConst47 = abs( nodeConst46.z );
+			nodeVar57 = 0.0;
+			nodeVar57 = ( nodeVar57 + ( ( abs( ( dot( nodeVar55.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) - dot( nodeConst11.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) ) ) * object.nodeUniform18 ) * 10.0 ) );
+			nodeVar58 = textureSample( nodeUniform5, nodeUniform5_sampler, nodeVar52 );
+			nodeVar57 = ( nodeVar57 + ( ( fn145( nodeConst41, nodeVar58.xyz, 0.0 ) * object.nodeUniform19 ) * nodeConst6.x ) );
+			nodeVar59 = textureSample( nodeUniform11, nodeUniform11_sampler, nodeVar52 );
+			let nodeConst48 = max( nodeVar59.x, 0.0 );
 
-			if ( ( ( nodeVar31.w > 1000.0 ) && nodeVar10 ) ) {
+			if ( ( ( nodeConst48 > 1000.0 ) && nodeVar15 ) ) {
 
-				nodeVar35 = 1.0;
+				nodeVar60 = 1.0;
 
 			} else {
 
-				nodeVar35 = ( ( abs( ( nodeConst10 - computeHitDistFactor( nodeVar31.w, nodeConst26, nodeConst9 ) ) ) * object.nodeUniform18 ) / abs( nodeConst5.z ) );
+				nodeVar60 = ( ( abs( ( nodeConst37 - fn149( nodeConst48, nodeConst47, nodeConst36 ) ) ) * object.nodeUniform20 ) / abs( nodeConst5.z ) );
 
 			}
 
-			nodeVar33 = ( nodeVar33 + nodeVar35 );
-			nodeVar36 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVar28 );
-			nodeVar37 = textureSample( nodeUniform4, nodeUniform4_sampler, nodeVar28 );
-			nodeVar33 = ( nodeVar33 + ( abs( ( nodeConst6.y - vec2<f32>( nodeVar36.w, nodeVar37.w ).y ) ) * object.nodeUniform19 ) );
-			nodeVar38 = textureSample( nodeUniform4, nodeUniform4_sampler, nodeVar28 );
-			nodeVar39 = ( exp( ( - ( ( nodeVar33 * nodeConst12 ) + ( planeDistance( nodeConst5, nodeConst25, nodeConst1 ) * ( ( ( object.nodeUniform20 * 500.0 ) * abs( nodeConst1.z ) ) / abs( nodeConst5.z ) ) ) ) ) ) * lobeNormalWeight( nodeConst2, normalize( ( vec4<f32>( ( ( nodeVar38.xyz * vec3<f32>( 2.0 ) ) - vec3<f32>( 1.0 ) ), 0.0 ) * object.nodeUniform5 ).xyz ), nodeConst16 ) );
-			nodeVar21 = mix( nodeVar21, nodeVar39, object.nodeUniform14 );
-			nodeVar22 = mix( nodeVar22, ( nodeConst17 * vec2<f32>( ( nodeVar39 - 0.5 ) ) ), 0.5 );
-			nodeVar39 = ( nodeVar39 * mix( ( 1.0 / ( pow( dot( nodeVar31.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ), 2.0 ) + 0.01 ) ), 1.0, min( ( nodeConst11 / 5.0 ), 1.0 ) ) );
-			nodeVar15 = ( nodeVar15 + ( nodeVar31.xyz * vec3<f32>( nodeVar39 ) ) );
-			nodeVar16 = ( nodeVar16 + nodeVar39 );
-			nodeVar11 = ( nodeVar11 + ( nodeConst23.xyz * vec3<f32>( nodeVar39 ) ) );
-			nodeVar12 = ( nodeVar12 + nodeVar39 );
-			nodeVar40 = bool( object.nodeUniform21 );
+			nodeVar57 = ( nodeVar57 + nodeVar60 );
+			nodeVar61 = textureSample( nodeUniform5, nodeUniform5_sampler, nodeVar52 );
+			nodeVar62 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVar52 );
+			nodeVar57 = ( nodeVar57 + ( abs( ( nodeConst6.y - vec2<f32>( nodeVar61.w, nodeVar62.w ).y ) ) * object.nodeUniform21 ) );
+			nodeVar63 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVar52 );
+			nodeVar64 = ( exp( ( - ( ( nodeVar57 * nodeConst38 ) + ( fn155( nodeConst5, nodeConst46, nodeConst1 ) * ( ( ( object.nodeUniform22 * 500.0 ) * abs( nodeConst1.z ) ) / abs( nodeConst5.z ) ) ) ) ) ) * fn154( nodeConst2, normalize( ( vec4<f32>( ( ( nodeVar63.xyz * vec3<f32>( 2.0 ) ) - vec3<f32>( 1.0 ) ), 0.0 ) * object.nodeUniform2 ).xyz ), nodeConst42 ) );
+			nodeVar46 = mix( nodeVar46, nodeVar64, object.nodeUniform16 );
+			nodeVar47 = mix( nodeVar47, ( nodeConst43 * vec2<f32>( ( nodeVar64 - 0.5 ) ) ), 0.5 );
+			nodeVar64 = ( nodeVar64 * mix( ( 1.0 / ( pow( dot( nodeVar55.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ), 2.0 ) + 0.01 ) ), 1.0, min( ( nodeConst10 / 5.0 ), 1.0 ) ) );
+			nodeVar40 = ( nodeVar40 + ( nodeVar55 * vec4<f32>( nodeVar64 ) ) );
+			nodeVar41 = ( nodeVar41 + nodeVar64 );
+			nodeVar36 = ( nodeVar36 + ( nodeConst44 * vec4<f32>( nodeVar64 ) ) );
+			nodeVar37 = ( nodeVar37 + nodeVar64 );
+			nodeVar65 = bool( object.nodeUniform23 );
 
-			if ( nodeVar40 ) {
+			if ( nodeVar65 ) {
 
+				nodeVar66 = textureSample( nodeUniform8, nodeUniform8_sampler, nodeVar52 ).x;
+				let nodeConst49 = max( nodeVar66, 0.000001 );
 
-				if ( ( nodeConst23.w > nodeConst3.w ) ) {
+				if ( ( nodeConst49 > nodeConst9 ) ) {
 
-					nodeVar41 = ( nodeVar39 * 0.33 );
+					nodeVar67 = ( nodeVar64 * 0.33 );
 
 				} else {
 
-					nodeVar41 = 0.0;
+					nodeVar67 = 0.0;
 
 				}
 
-				nodeVar13 = ( nodeVar13 + ( ( 1.0 / nodeConst23.w ) * nodeVar41 ) );
-				nodeVar14 = ( nodeVar14 + nodeVar41 );
+				nodeVar38 = ( nodeVar38 + ( ( 1.0 / nodeConst49 ) * nodeVar67 ) );
+				nodeVar39 = ( nodeVar39 + nodeVar67 );
 				
 
 			}
@@ -560,19 +585,25 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 		}
 
-		nodeVar11 = ( nodeVar11 / vec3<f32>( max( nodeVar12, 0.000001 ) ) );
-		nodeVar11 = max( nodeVar11, vec3<f32>( 0.000001 ) );
-		nodeVar15 = ( nodeVar15 / vec3<f32>( max( nodeVar16, 0.000001 ) ) );
-		let nodeConst27 = ( 1.0 / max( ( nodeVar13 / max( nodeVar14, 0.000001 ) ), 0.000001 ) );
-		nodeVar42 = vec4<f32>( karisTemporalBlend( nodeVar11, nodeVar15, nodeConst27, object.nodeUniform22, object.nodeUniform0, nodeVar8, nodeVar9 ), nodeConst27 );
+		nodeVar36 = ( nodeVar36 / vec4<f32>( max( nodeVar37, 0.000001 ) ) );
+		nodeVar36 = max( nodeVar36, vec4<f32>( 0.000001 ) );
+		nodeVar40 = ( nodeVar40 / vec4<f32>( max( nodeVar41, 0.000001 ) ) );
+		let nodeConst50 = ( 1.0 / max( ( nodeVar38 / max( nodeVar39, 0.000001 ) ), 0.000001 ) );
+		let nodeConst51 = ( nodeVar14 / max( nodeVar13, 0.0001 ) );
+		let nodeConst52 = ( nodeConst50 * ( 1.0 - clamp( ( ( nodeConst51 * object.nodeUniform12 ) * ( 1.0 - nodeConst50 ) ), 0.0, 0.9 ) ) );
+		let nodeConst53 = ( object.nodeUniform24 * mix( ( 1.0 - object.nodeUniform12 ), 1.0, smoothstep( 0.1, 2.0, nodeConst51 ) ) );
+		let nodeConst54 = ( nodeConst52 / ( ( ( dot( nodeVar40.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) * nodeConst53 ) * 10.0 ) + 1.0 ) );
+		nodeVar68 = mix( nodeVar36, nodeVar40, ( nodeConst54 / max( ( ( ( 1.0 - nodeConst52 ) / ( ( ( dot( nodeVar36.xyz, vec3<f32>( 0.2126, 0.7152, 0.0722 ) ) * nodeConst53 ) * 10.0 ) + 1.0 ) ) + nodeConst54 ), 0.000001 ) ) );
+		nodeVar69 = nodeConst50;
 		
 
 	}
 
+	nodeVar70 = StructType0( nodeVar68, nodeVar69 );
+	output.m0 = nodeVar70.color;
+	output.m1 = nodeVar70.frameWeight;
 
 	// result
-
-	output.color = nodeVar42;
 
 	return output;
 

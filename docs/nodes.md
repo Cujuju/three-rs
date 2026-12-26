@@ -8578,8 +8578,8 @@ screen.
   `impl Fn( uv, sample_index ) -> NodeRef`. Its tile offset is
   `r_sequence( index, 2 )`, three's `rSequence()`: the R1 to R4 steps are
   `u32` fixed point (`R1_STEPS` to `R4_STEPS`), so the product wraps instead
-  of losing mantissa as the index grows. SSR and RecurrentDenoise still use
-  `bind_analytic_noise_r187`, the `fract()` form their dumps have.
+  of losing mantissa as the index grows. SSR still uses
+  `bind_analytic_noise_r187`, the `fract()` form its dumps have.
 - `crate::nodes::display` holds `EnvMapCdfGenerator`,
   `ImportanceSampledEnvironment` and `EnvironmentLobe`, the struct three
   passes the BRDF and MIS lookups. `intensity()` is a `SettableValue`.
@@ -8836,13 +8836,16 @@ GPU and checks the following:
   texture;
 - a `RecurrentDenoiseNode` as the history: pass its render target.
 
-## 88. `RecurrentDenoiseNode` (`webgpu_postprocessing_ssr_denoise`)
+## 88. `RecurrentDenoiseNode`
 
 ### 88.1 What three does
 
 `recurrentDenoise( inputTexture, camera, options )` is a plain `Node` with
 `updateBeforeType = FRAME`. It owns one half-float target with no depth
-buffer, and its texture node is `passTexture( this, target.texture )`.
+buffer and two attachments: the colour, premultiplied by its coverage with
+the coverage in alpha, and the frame weight in a single-channel one. Its
+texture node is `passTexture( this, target.texture )`, and
+`getFrameWeightNode()` reads the second attachment.
 `updateBefore()` sizes the target to the drawing buffer and remembers
 whether that changed it. It copies the camera's projection, its inverse,
 `matrixWorldInverse` and `fov`, and sets `_noiseIndex` to the frame id.
@@ -8852,26 +8855,29 @@ drawn here and not through the pipeline's output graph. A restart inits
 and clears the target. Then one quad, `RecurrentDenoise`, is drawn with the
 renderer's state reset around it.
 
-The options are `depth`, `normal` (packed, unpacked by the node),
-`metalRoughness` (x metalness, y roughness), `diffuse`, `raw`, `mode`
-(`'diffuse'` or `'specular'`) and `accumulate`. `alphaSource`
-(`'raylength'`, `'ao'` or `'none'`) is a plain property that `setup()`
-reads, so it is compiled into the shader.
+The options are `depth`, `normal` (the unit view normal, already unpacked),
+`metalRoughness` (x metalness, y roughness), `diffuse`, `raw`,
+`hitDistance`, `mode` (`'diffuse'` or `'specular'`) and `accumulate`.
+`alphaSource` (`'ao'` or `'none'`, the default) is a plain property that
+`setup()` reads, so it is compiled into the shader. The input's frame weight
+is found on the input itself: `inputTexture.passNode.getFrameWeightNode()`
+when it has one, 1 otherwise.
 
 The fragment is `denoiseFn( uv() )`, an inline `Fn` that discards the
-background (`depth >= 1`) and runs `runDenoise` otherwise:
+background (`isBackgroundDepth`) and runs `runDenoise` otherwise:
 
 - **The centre.** It reads the view and world normals, the input texel,
   the view position, the roughness and metalness, and the raw texel.
-  `frameNum = 1 / texel.a` gives
+  `frameNum = 1 / frameWeight` gives
   `aggressivity = 1 - getTemporalVarianceFactor( frameNum, 1 - strength )`.
-- **Neighbourhood stats.** `getNeighborhoodStats` is a layouted `Fn` local
-  to `setup()`. Over the raw texel and its four axis neighbours it takes
-  an inverse-length-weighted mean ray length, where an environment miss
-  counts as 0.25 and sets a flag. When `adaptiveTrust > 0` it also keeps a
-  running luma mean and deviation. `'raylength'` calls it unconditionally.
-  The other sources call it only when `adaptiveTrust > 0`, for the luma
-  terms.
+  The analytic R² noise (`bindAnalyticNoise( resolution, 83 )` at
+  `_noiseIndex`) is read once here.
+- **Neighbourhood stats.** `getNeighborhoodStats` runs over the raw texel and
+  its four axis neighbours. With a `hitDistance` it takes an
+  inverse-length-weighted mean ray length, where an environment miss counts
+  as 0.25 and sets a flag. When `adaptiveTrust > 0` it also keeps a running
+  luma mean and deviation, which is all it is called for without a
+  `hitDistance`.
 - **The radius.** `radius · 0.1` is scaled by ray length, view depth and
   `sqrt( roughness )` (`'specular'`), or by AO² and view depth
   (`'diffuse'`). It then closes toward 0.001 of itself as `aggressivity`
@@ -8879,40 +8885,44 @@ background (`depth >= 1`) and runs `runDenoise` otherwise:
 - **The kernel frame.** `'specular'` spans the plane across the reflection
   of the specular dominant direction, with the tangent skewed by roughness
   at grazing angles. `'diffuse'` spans the tangent plane, from
-  `normalize( cross( up, n ) )`.
+  `orthonormalBasis( n )`.
 - **The loop.** There are eight taps on a golden-angle Vogel disk, rotated
-  per pixel by the analytic R² noise (`bindAnalyticNoise( resolution, 83 )`
-  at `_noiseIndex`). Each tap is placed in view space and projected back to
+  per pixel by the noise. Each tap is placed in view space and projected back to
   screen space, then mirrored into the frame. Its weight is
   `exp( -( kernelDiff · aggressivity + planeDistance · depthScale ) )`
   times `lobeNormalWeight`. `kernelDiff` sums four terms:
   - luma, always;
   - albedo, `diffuseColorDistance` scaled by metalness, only when
     `diffuse` is bound;
-  - alpha, which is the AO ratio, or the hit-distance-factor difference
-    with environment misses accepted when the neighbourhood has one;
+  - the AO ratio with `alphaSource = 'ao'`, or else, with a `hitDistance`,
+    the hit-distance-factor difference, with environment misses accepted
+    when the neighbourhood has one;
   - roughness, in `'specular'` mode.
 
   After each tap, `radiusShrink` and `polarBias` feed back into the next.
   In the first five frames the weight leans toward dark taps, against
   fireflies. With `smoothDisocclusions`, a neighbour that is further along
   than the centre also pulls its frame count.
-- **The resolve.** The colours are normalised. With `accumulate`, the frame
-  weight `a` goes to alpha, and the colour is
-  `karisTemporalBlend( denoised, denoisedRaw, a, … )`, an inverse-luminance
-  blend whose flicker weighting is backed off where the neighbourhood is
-  calm. A missing `raw` uses `mix()` instead. Without `accumulate`, the
-  input's alpha passes through.
+- **The resolve.** The colours are normalised, coverage included. With
+  `accumulate`, the denoised frame weight `a` goes to the second attachment,
+  and the colour is `mix( denoised, denoisedRaw, w )`, where `w` is
+  `karisTemporalBlend( … )`, an inverse-luminance blend whose flicker
+  weighting is backed off where the neighbourhood is calm. A missing `raw`
+  uses `a` itself. Without `accumulate`, the input's frame weight passes
+  through.
 
-Thirteen module-level `Fn`s carry the maths. Twelve have layouts. `mapAo`,
-which is `pow( x, 0.1 )`, has none and inlines.
+The module-level `Fn`s with a layout become WGSL functions. `mapAo`,
+`karisTemporalBlend` and `getNeighborhoodStats` are inlined.
 
 ### 88.2 The port
 
 `nodes::display::recurrent_denoise( &Texture, camera, RecurrentDenoiseOptions )`
 takes the input as a texture, which is what three's `toTextureNode()` reads
-it through. The G-buffer options are `SampleFn`s (§65), which is three's
-`node.sample( uv )`. `depth` is a `DepthTexture`, and `raw` is a `Texture`.
+it through. The G-buffer options and `hit_distance` are `SampleFn`s (§65),
+which is three's `node.sample( uv )`. `depth` is a `DepthTexture`, and `raw`
+is a `Texture`. A bare input texture cannot be asked for its frame weight,
+so the caller passes it as `frame_weight`: another denoiser's
+`frame_weight_texture()`, or the reprojection's.
 `set_alpha_source` rebuilds the quad material, as `SsrNode`'s
 `set_blur_quality` does. The thirteen public uniforms are `SettableValue`s
 with three's defaults. `smooth_disocclusions` is a bool uniform.
@@ -8920,42 +8930,33 @@ with three's defaults. `smooth_disocclusions` is a bool uniform.
 updater of its target's texture. The input's pass is found in the frame's
 texture-update registry (§57) and run through `update_before_node`, as
 `SsrNode` does. Each layouted `Fn` is an `#[inline(never)]` helper cached in
-a `thread_local`. The exception is `getNeighborhoodStats`, which closes over
-the raw texture, the resolution and `alphaSource`, so each material builds
-its own.
+a `thread_local`.
 
-`tools/dump-pages/recurrent_denoise.html` builds a scene pass with the
-page's MRT: `diffuseColor` carries metalness in alpha, and the packed normal
-carries roughness. Over it runs a diffuse denoiser with `alphaSource = 'ao'`,
-and then, as the output node, the page's specular configuration with
-`alphaSource = 'raylength'` and `accumulate`, reading the first. The dump's
-`m09` (diffuse) and `m05` (specular) are the fixtures of the gates:
+`tools/dump-pages/recurrent_denoise.html` builds a scene pass whose MRT
+carries metalness in `diffuseColor`'s alpha, roughness beside the packed
+normal, and a hit distance. Over it runs a diffuse denoiser with
+`alphaSource = 'ao'`, and then, as the output node, a specular one with
+`hitDistance` and `accumulate`, reading the first and its frame weight. The
+dump's `m07` (diffuse) and `m05` (specular) are the fixtures of the gates:
 
 - `recurrent_denoise_diffuse_matches_three` and
-  `recurrent_denoise_specular_matches_three` gate the two bodies.
-- Function gates cover `getNeighborhoodStats` in both of its variants,
-  `karisTemporalBlend`, `lobeNormalFalloff`, `vogelDisk`,
-  `diffuseColorDistance`, `computeHitDistFactor` and
-  `getSpecularDominantDirection`.
+  `recurrent_denoise_specular_matches_three` gate the two bodies, inlined
+  helpers included.
+- `recurrent_denoise_functions_match_three` gates every WGSL function the
+  module defines, matched by parameter list because r188 numbers its
+  functions.
 
-Two details of the dump page differ from the brief:
-
-- **`raw` is bound on the diffuse node.** In r187 a missing `raw` always
-  throws, because `getNeighborhoodStats` is built for every `alphaSource`
-  and calls `texture( null )`. So the page passes the scene colour as
-  `raw`.
-- **The specular node reads the diffuse node directly**, as the real page
-  reads its temporal reprojection, so there is no `convertToTexture()`
-  between them.
-
-Like three, the port declares the ray-length sums of `getNeighborhoodStats`
-only when they are read.
+The specular node reads the diffuse node directly, as a page's denoiser
+reads its temporal reprojection, so there is no `convertToTexture()` between
+them.
 
 What differs from three:
 
-- **A missing `raw`.** Three throws, as above. The port reads the input
-  texture in its place, which is the fallback the source's own comment
-  describes, and keeps three's `mix()` branch for the temporal blend.
+- **A missing `raw`.** Three throws, because `getNeighborhoodStats` is always
+  built and calls `texture( null )`. The port reads `vec4( 0 )` there, as
+  three's own `sampleRaw()` does, and keeps three's `mix()` branch for the
+  temporal blend.
+- **The frame weight** is an option, as above.
 - **`contextNode`.** `material.contextNode = context(
   builder.getSharedContext() )` is not ported. The quad material is built in
   the constructor, as `SharpenNode`'s is (§86).
@@ -8964,31 +8965,28 @@ What differs from three:
 - **The camera** is a `PerspectiveCamera`, the only kind three copies a
   `fov` from.
 
-One behaviour of three's is kept and worth knowing. In `'diffuse'` mode, a
-view normal exactly along the view axis makes `normalize( cross( up, n ) )`
-the normalisation of a zero vector. The `length < 1e-6` fallback does not
-catch that result, so every tap lands off the surface and weighs nothing,
-and the pixel passes through unfiltered.
+`tests/recurrent_denoise_frames.rs` renders a rotated box. Its unlit grey is
+modulated by ±10 % of a hash of the pixel and a per-frame seed. The denoiser
+reads the beauty as `raw`. Its input is a history texture that the test
+refills from the node's output after every frame, and a frame weight that
+it advances from `1 / n` to `1 / ( n + 1 )`, which is what
+`TemporalReprojectNode` does with a still camera. The test checks the
+following:
 
-`tests/recurrent_denoise_frames.rs` renders a box turned off the view axis.
-Its unlit grey is modulated by ±10 % of a hash of the pixel and a
-per-frame seed. The denoiser reads the beauty as `raw`, and its input is a
-history texture that the test refills from the node's output after every
-frame. The test advances the alpha from `1 / n` to `1 / ( n + 1 )`, which
-is what `TemporalReprojectNode` does with a still camera. The test checks
-the following:
-
+- The output's frame weight counts the frames.
 - One frame cuts the face's variance to under a quarter of the input's
   (24.2 to 4.1) and keeps its mean within three levels.
 - The silhouette stays within two pixels.
 - Over thirteen frames of fresh noise the variance keeps dropping
-  (4.1, 1.1, 0.6, 0.35), and no texel is NaN.
+  (4.1, 1.1, 0.6, 0.4), and no texel is NaN.
 - A resize restarts the target at the new size.
 
 ## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain
 
 three.js r188 deleted this page and the port's example went with it. The node
-changes it needed stay, and so do the WGSL gates below.
+changes it needed stay, and so do the WGSL gates below, except the
+denoiser's: §88 has moved to r188, whose `RecurrentDenoiseNode` takes a
+`hitDistance` where this page set `alphaSource = 'raylength'`.
 
 ### 89.1 What three does
 
@@ -9085,7 +9083,6 @@ The gates (`tests/nodes_display_wgsl.rs`, fixtures
   from `tools/dump-pages/ssr_denoise_floor.html` and
   `ssr_denoise_grading.html`, which repeat its material and its grade.
 - `ssr_denoise_page_ssr_matches_three` (`m20`),
-  `ssr_denoise_page_denoise_matches_three` (`m22`),
   `ssr_denoise_page_grading_matches_three` (the stand-in page's
   `m01`) and `ssr_denoise_page_sharpen_matches_three` (`m29`, sharpness 0): the
   fragment bodies.
@@ -9303,92 +9300,70 @@ Both quad materials are built in the constructor, as `RttNode`'s is.
 
 ### 92.1 What three does
 
-`denoise( node, depthNode, normalNode, camera )` is a `DenoiseNode` over
-`convertToTexture( node )`. It is a plain `Node` with
-`updateBeforeType = FRAME`, and `updateBefore()` only copies the input
-texture's size into the `_resolution` uniform. Its output is inline: the
-node is the denoised colour, built in `setup()` from three plain `Fn`s
-(`denoiseSample`, `denoise` and `output`), so nothing becomes a WGSL
-function.
+r188 replaced the Poisson-disk denoiser with SVGF's edge-aware à-trous
+filter (#35318, #35450, #36006). `denoise( node, options )` filters one
+frame or one texture. `temporalDenoise( node, options )` also accumulates
+the input in time and needs a velocity. The options decide the space:
+`depth` and `camera` for screen space, `position` and `normal` for texture
+space.
 
-- **The centre.** `output` reads the depth, the view normal and the texel.
-  The sky (`depth >= 1`) and pixels without a normal (`dot( n, n ) == 0`)
-  pass the texel through. The rest go to the `Else` branch, which writes an
-  unnamed `property( 'vec4' )`.
-- **The rotation.** A 64×64 RGBA `DataTexture` of simplex noise
-  (`generateDefaultNoise()`, built with `math/SimplexNoise.js` seeded by
-  `Math.random`, nearest filtering, repeat wrapping) is tiled over the
-  screen. One channel of it gives the angle of a `mat2` rotation:
-  `noiseTexel.element( index.mod( 4 ).mul( 2 ).mul( PI ) )`. The index is a
-  float, so `ArrayElementNode` builds it as `u32( … )`. That puts the
-  channel at 0, 6, 12 or 18, so any `index` other than a multiple of 4 reads
-  past the end of a `vec4`. The default `index` is 0, which reads `.x`.
-- **The taps.** Sixteen sample vectors come from
-  `generateDenoiseSamples( 16, 2, 1 )`, a two-ring spiral, in a
-  `uniformArray`. Each tap is rotated, scaled by `radius` and divided by
-  the resolution. Its weight is the product of three similarities: luma,
-  `max( 1 - |Δluma| / lumaPhi, 0 )`; depth plane,
-  `max( 1 - |dot( Δview, n )| / depthPhi, 0 )`; and normal,
-  `pow( max( dot( n, nᵢ ), 0 ), normalPhi )`. The weighted colours and
-  weights are summed, the sum is divided by the total weight when it is
-  positive, and the centre's alpha is kept.
-- **No normal.** With `normalNode = null`, `getNormalFromDepth` rebuilds the
-  normal from four neighbouring depth taps.
+`updateBefore()` draws up to four kinds of full-screen pass, once per frame,
+or once per `textureNeedsUpdate` with `autoUpdate` off:
 
-All four phis and `radius` default to 5. No r187 page calls `denoise()`.
-`webgpu_postprocessing_ssr_denoise` uses `recurrentDenoise` (§88).
+- **temporal** writes four attachments: the color, the fast history with the
+  variance of the luminance, and two guides. The guides are a copy of the
+  G-buffer at the input's size: view depth and `id * 256 + history length`
+  (`rg32float`), and the octahedral normal (`rg16float`), or with a
+  `roughness` the normal, the roughness and the hit distance factor
+  (`rgba16float`). The history lookup rejects texels of other surfaces.
+- **prepare** estimates the noise of each texel. It is left out in time,
+  except for `'quality'` with a second signal in alpha.
+- **filter** runs `iterations` times, at strides `3^i` (`'fast'`) or `2^i`
+  (`'quality'`, which also fits a plane to the taps). The last one,
+  `Denoise.final`, writes the output.
+- **resolve**, in texture space, writes the output and fills the texels
+  without data.
+
+The alpha of the output is the second signal with `alpha`, the coverage with
+`coverage`, else 1, or in time `1 / history length`.
 
 ### 92.2 The port
 
-`nodes::display::denoise( &input, &depth, normal, &camera )` returns a
-`DenoiseNode`. `input` is a texture already in hand: a pass attachment, or
-the texture of the `convert_to_texture` that three's `denoise()` wraps
-around a node. `normal` is an `Option<SampleFn>`, and `None` takes the
-`getNormalFromDepth` path. `lumaPhi`, `depthPhi`, `normalPhi`, `radius` and
-`index` are public `SettableValue`s.
+`nodes::display::denoise( &input, DenoiseOptions )` and `temporal_denoise`
+return a `DenoiseNode`. The options have three's names. The constructor
+panics with three's messages where three throws. `normal` is a
+`DenoiseNormal`, from a `SampleFn` or from a texture. Texture space needs the
+texture.
 
-Two Live uniforms take the place of `updateBefore()`. `_resolution` is read
-from the input texture's size at upload time. The projection inverse
-follows the camera by reference. So the node needs no `NodeUpdate`.
+The shaders follow three's statement for statement. The module docs of
+`src/nodes/display/denoise.rs` list where the passes around them differ: a
+quad per filter source, histories that exchange their GPU textures, an
+output texture that does not depend on `iterations`, and no orthographic
+camera.
 
-The noise texture is `generate_default_noise( 64 )`, built with
-`addons::simplex_noise::SimplexNoise`. The port puts `SimplexNoise` next to
-`ImprovedNoise` in `src/addons/`, where the parity table lists it. It is a
-line-for-line port of three's 2D, 3D and 4D noise. Its unit test checks the
-permutation table and twelve values against three's JS fed the same
-Park–Miller sequence. Three seeds it from `Math.random`, so its noise
-texture changes on every load. The port seeds it from
-`testing::DeterministicRandom`, the sequence the harness pins
-`Math.random` to. The gates compare WGSL only.
+Three drops a variable that is assigned and never read. The port emits each
+statement it is given, so the moments of the 3x3 neighborhood, the hit
+distance sum and the sums of the linear fit are only built in the modes that
+read them.
 
-`tools/dump-pages/denoise.html` draws a scene pass with
-`mrt( { output, normal: normalView } )` and two quads:
-`denoise( output, depth, normal, camera )`, and the same with `null`
-chained after it through `convertToTexture()`. The dump's `m03` and `m05`
-are the fixtures of `denoise_matches_three` and
-`denoise_from_depth_matches_three`.
+`TextureNode.load()` on an `RGFormat` texture is a `vec2`. The builder now
+puts `.xy` after its `textureLoad`, as it put `.x` on a one-channel one. It
+had emitted a `vec4` into a `vec2` variable, which no page had reached.
 
-To match the `u32( … )` around the element index, the builder now formats a
-float `Element` index as `u32`, as `ArrayElementNode.generate()` does. It
-had emitted the float bare. No other gate had a float index.
+`tools/dump-pages/denoise.html` sums eight denoisers that reach every mode
+of the node between them. The 23 modules the dump has for them are the
+fixtures of the `denoise_*_matches_three` gates.
 
-The fingerprints match. The cosmetic differences are:
-
-- three's unnamed `property( 'vec4' )` is a `nodeVar`, and the port's
-  `property` needs a name, so it is `denoiseResult`;
-- the port declares `vec3<f32>( nodeVar.xyz )` where three folds the
-  redundant `vec3( texel.rgb )` to `nodeVar.xyz`;
-- the usual `let nodeConst` versus `nodeVar` single-assignment difference
-  (§8).
-
-`tests/denoise_frames.rs` uses a plane painted with a one-pixel
-checkerboard of two greys, and a nearer white plane over the right half.
-The variance of the checkerboard drops from about 650 to about 6, and its
-mean moves by two levels. The white plane stays white next to the edge, and
-the checkerboard beside it is not pulled towards white. All of this holds
-with and without a normal input. The test sets `depthPhi = 0.1`: at
-three's default of 5, a 0.8-unit step in depth still keeps 84% of a tap's
-weight.
+`tests/denoise_frames.rs` draws noisy grey behind a white plane. One frame
+of the filter takes the variance from 217 to between 6 and 15. In time the
+weight of the current frame is 1, 1/2, … 1/8 and the variance falls below
+0.5. A moving plane keeps its history up to its leading edge, and the grey
+it uncovers starts a new one. In texture space nothing crosses between two
+surfaces, and the empty column is filled. Four r188 pages use the node
+(`webgpu_baking_lightmap`, `webgpu_postprocessing_ssr_animation`,
+`webgpu_postprocessing_ssgi_ballpool` and
+`webgpu_postprocessing_ssr_stochastic`). None is ported yet, so the node has
+no rung.
 
 ## 93. `SSAONode` and `depthAwareBlur` (`webgpu_postprocessing_ao`, SSAO mode)
 

@@ -1586,11 +1586,6 @@ fn ssr_denoise_page_ssr_matches_three() {
 }
 
 #[test]
-fn ssr_denoise_page_denoise_matches_three() {
-    check("ssr_denoise_page_denoise", Region::Body);
-}
-
-#[test]
 fn ssr_denoise_page_grading_matches_three() {
     check("ssr_denoise_page_grading", Region::Body);
 }
@@ -1811,75 +1806,153 @@ fn recurrent_denoise_specular_matches_three() {
     check("recurrent_denoise_specular", Region::Body);
 }
 
+/// The layout functions of the two denoisers, each found in three's module by
+/// its parameter list. `getNeighborhoodStats` and `karisTemporalBlend` have no
+/// layout since r188 and are part of the two bodies above.
 #[test]
-fn recurrent_denoise_diffuse_neighborhood_stats_matches_three() {
-    check(
-        "recurrent_denoise_diffuse",
-        Region::Function("getNeighborhoodStats"),
-    );
+fn recurrent_denoise_functions_match_three() {
+    for (label, name, parameters) in [
+        (
+            "recurrent_denoise_specular",
+            "lobeNormalFalloff",
+            "( roughness : f32, aggressivity",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "vogelDisk",
+            "( i : f32, radius",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "diffuseColorDistance",
+            "( a : vec3<f32>, b : vec3<f32>, compressLuma",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "computeHitDistFactor",
+            "( worldRayLength",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "getSpecularDominantDirection",
+            "( N : vec3<f32>, V : vec3<f32>, roughness",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "getTemporalVarianceFactor",
+            "( frameNum : f32",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "specularLobeTanHalfAngle",
+            "( roughness : f32, percent",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "lobeNormalWeight",
+            "( viewNormal",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "planeDistance",
+            "( position : vec3<f32>, nPosition",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "noiseRotationMatrix",
+            "( r : f32 )",
+        ),
+        ("recurrent_denoise_diffuse", "mapAo", "( aoVal"),
+    ] {
+        check_function(label, parameters, name);
+    }
 }
 
 #[test]
-fn recurrent_denoise_get_neighborhood_stats_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("getNeighborhoodStats"),
-    );
+fn denoise_screen_fast_matches_three() {
+    for label in [
+        "denoise_screen_fast_prepare",
+        "denoise_screen_fast_filter",
+        "denoise_screen_fast_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_karis_temporal_blend_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("karisTemporalBlend"),
-    );
+fn denoise_screen_alpha_matches_three() {
+    for label in [
+        "denoise_screen_alpha_prepare",
+        "denoise_screen_alpha_filter",
+        "denoise_screen_alpha_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_lobe_normal_falloff_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("lobeNormalFalloff"),
-    );
+fn denoise_temporal_fast_matches_three() {
+    for label in [
+        "denoise_temporal_fast_temporal",
+        "denoise_temporal_fast_filter",
+        "denoise_temporal_fast_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_vogel_disk_matches_three() {
-    check("recurrent_denoise_specular", Region::Function("vogelDisk"));
+fn denoise_temporal_cover_matches_three() {
+    for label in [
+        "denoise_temporal_cover_temporal",
+        "denoise_temporal_cover_filter",
+        "denoise_temporal_cover_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_diffuse_color_distance_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("diffuseColorDistance"),
-    );
+fn denoise_temporal_alpha_matches_three() {
+    for label in [
+        "denoise_temporal_alpha_temporal",
+        "denoise_temporal_alpha_prepare",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_compute_hit_dist_factor_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("computeHitDistFactor"),
-    );
+fn denoise_temporal_quality_matches_three() {
+    for label in [
+        "denoise_temporal_quality_temporal",
+        "denoise_temporal_quality_filter",
+        "denoise_temporal_quality_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn recurrent_denoise_specular_dominant_direction_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("getSpecularDominantDirection"),
-    );
+fn denoise_texture_quality_matches_three() {
+    for label in [
+        "denoise_texture_quality_prepare",
+        "denoise_texture_quality_filter",
+        "denoise_texture_quality_resolve",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn denoise_matches_three() {
-    check("denoise", Region::Body);
-}
-
-#[test]
-fn denoise_from_depth_matches_three() {
-    check("denoise_from_depth", Region::Body);
+fn denoise_texture_fast_matches_three() {
+    for label in [
+        "denoise_texture_fast_prepare",
+        "denoise_texture_fast_filter",
+        "denoise_texture_fast_resolve",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]

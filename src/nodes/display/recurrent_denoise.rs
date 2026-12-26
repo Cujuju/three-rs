@@ -1,8 +1,7 @@
 //! Port of `three.js/examples/jsm/tsl/display/RecurrentDenoiseNode.js` — the
 //! edge-aware spatial denoiser, with an optional Karis-style temporal blend,
-//! for stochastic SSR after [`temporal_reproject`](super::temporal_reproject()).
-//! Its gates come from `webgpu_postprocessing_ssr_denoise`, a page three.js r188
-//! deleted; `webgpu_postprocessing_ssr_stochastic` replaced it.
+//! for stochastic SSR and SSGI after
+//! [`temporal_reproject`](super::temporal_reproject()). At three.js r188.
 //!
 //! Every pixel takes eight taps on a golden-angle Vogel disk, laid out in
 //! view space on the surface's tangent plane (`'diffuse'`) or across the
@@ -10,13 +9,15 @@
 //! the analytic R² noise of `bindAnalyticNoise()` and projected back to
 //! screen space. Each tap is weighted by luma, plane-distance, lobe-normal,
 //! albedo (when a diffuse G-buffer is bound), roughness (`'specular'`) and
-//! alpha edge-stopping terms, where the raw input's alpha is either an SSR
-//! ray length or an AO factor ([`DenoiseAlphaSource`]). The radius shrinks
-//! with the input's accumulated frame count (`1 / alpha`), and a running
-//! polar bias skews later taps toward the directions that weighed most. With
-//! `accumulate` the spatially denoised colour is blended with the denoised
-//! raw input by the frame weight, and that weight is written to alpha for
-//! the next temporal pass.
+//! AO ([`DenoiseAlphaSource`]) or hit-distance edge-stopping terms. The
+//! radius shrinks with the input's accumulated frame count (`1 / frame
+//! weight`), and a running polar bias skews later taps toward the directions
+//! that weighed most. With `accumulate` the spatially denoised signal is
+//! blended with the denoised raw input by the frame weight.
+//!
+//! The target has two attachments. The first holds the signal premultiplied
+//! by its coverage, with the coverage in alpha; the second, a single-channel
+//! one, holds the frame weight.
 //!
 //! Three's node is a `Node` with `updateBeforeType = FRAME` that draws its
 //! one quad into a half-float target sized to the drawing buffer, and hands
@@ -32,11 +33,13 @@
 //!
 //! Differences from three:
 //!
-//! - `raw = null`: three's `setup()` always builds `getNeighborhoodStats`,
-//!   which calls `texture( null )` and throws. The port reads the input
-//!   texture in its place, which is what the source's own comment says the
-//!   fallback is ("sampleRaw falls back to the filtered texture"); the
-//!   temporal blend is still three's `mix()` branch for a missing raw.
+//! - `raw = null`: three's `getNeighborhoodStats` calls `texture( null )`.
+//!   The port reads `vec4( 0 )` there, which is what `sampleRaw()` returns
+//!   without a raw input everywhere else.
+//! - `frameWeightNode`: three finds it on the input itself
+//!   (`inputTexture.passNode?.getFrameWeightNode?.()`). The port's input is a
+//!   bare texture, so the caller hands the frame weight over in
+//!   [`RecurrentDenoiseOptions::frame_weight`].
 //! - `material.contextNode = context( builder.getSharedContext() )` is not
 //!   ported: the quad material is built in the constructor, in a
 //!   `NodeBuilder` pass of its own, as [`RttNode`](super::RttNode)'s is.
@@ -54,12 +57,13 @@ use crate::math::Matrix4;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    abs, bind_analytic_noise_r187, block, boolean, call, cross, discard, dot, exp, float,
-    get_screen_position, get_view_position, if_else, if_then, int, log, loop_range, luminance,
-    mat2_join, max, mix, pass_depth_texture_uv, pi, property, reflect, shader_fn, smoothstep, sqrt,
-    texture_uv, to_const, to_var, transform_normal_by_inverse_view_matrix, uniform_settable,
-    unpack_rgb_to_normal, uv, vec2, vec2_join, vec3, vec3_join, vec4_join,
-    ENV_RAY_LENGTH_THRESHOLD,
+    abs, bind_analytic_noise, block, boolean, call, cross, discard, dot, exp, float,
+    get_screen_position, get_view_position, if_else, if_then, int, is_background_depth, log,
+    loop_range, luminance, mat2_join, max, mix, orthonormal_basis, output_struct,
+    pass_depth_texture_uv, pi, property, reflect, shader_fn, smoothstep, sqrt, struct_get,
+    struct_new, struct_type, texture_uv, to_const, to_var, transform_normal_by_inverse_view_matrix,
+    uniform_settable, uv, vec2, vec2_join, vec3, vec3_join, vec4, vec4_join, StructLayout,
+    StructMember, ENV_RAY_LENGTH_THRESHOLD,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -106,18 +110,15 @@ pub enum DenoiseMode {
     Specular,
 }
 
-/// `DenoiseAlphaSource` — what the raw input's alpha holds, which picks the
-/// alpha edge-stopping term.
+/// `DenoiseAlphaSource` — what the raw input's alpha holds for alpha edge
+/// stopping. A ray length no longer lives there: see
+/// [`RecurrentDenoiseOptions::hit_distance`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DenoiseAlphaSource {
-    /// `'raylength'`: an SSR ray length (above
-    /// [`ENV_RAY_LENGTH_THRESHOLD`] an environment miss), compared as a
-    /// hit-distance factor. Three's default.
-    #[default]
-    RayLength,
     /// `'ao'`: an ambient-occlusion factor.
     Ao,
-    /// `'none'`: no alpha edge stopping.
+    /// `'none'`: no alpha edge stopping. Three's default.
+    #[default]
     None,
 }
 
@@ -125,16 +126,16 @@ pub enum DenoiseAlphaSource {
 ///
 /// The G-buffer sources are samplers, `node.sample( uv )` for any uv, the
 /// way three calls `.sample()` on the nodes it is given. Each returns what
-/// three's node would: `normal` the packed view normal (`rgb`, unpacked by
-/// the denoiser), `metal_roughness` a `vec2( metalness, roughness )`, and
-/// `diffuse` the albedo (`rgb`).
+/// three's node would: `normal` the unit view-space normal as a `vec3`,
+/// `metal_roughness` a `vec2( metalness, roughness )`, `diffuse` the albedo
+/// (`rgb`), and `hit_distance` the distance in `r`.
 #[derive(Clone)]
 pub struct RecurrentDenoiseOptions {
     /// `depth` — the scene pass's depth texture, for view-space edge
     /// stopping. `None` is three's `float( 0.5 )` everywhere.
     pub depth: Option<DepthTexture>,
-    /// `normal` — the packed view-space normal. `None` reads `vec3( 0, 0, 1
-    /// )` before unpacking, as three does.
+    /// `normal` — the unit view-space normal, already unpacked. `None` reads
+    /// `vec3( 0, 0, 1 )`.
     pub normal: Option<SampleFn>,
     /// `metalRoughness` — `vec2( metalness, roughness )`. `None` is `vec2(
     /// 0, 1 )`.
@@ -142,15 +143,22 @@ pub struct RecurrentDenoiseOptions {
     /// `diffuse` — the albedo, for chromatic edge stopping (a term only a
     /// bound diffuse adds). `None` is `vec3( 0 )`.
     pub diffuse: Option<SampleFn>,
-    /// `raw` — the unfiltered input (raw SSR or SSGI) whose alpha carries
-    /// the [`DenoiseAlphaSource`], sampled for the luma and alpha terms and
-    /// blended in by the temporal step. See the module docs for `None`.
+    /// `raw` — the unfiltered input (raw SSR or SSGI), sampled for the luma
+    /// and alpha terms and blended in by the temporal step. `None` reads
+    /// `vec4( 0 )`.
     pub raw: Option<Texture>,
+    /// `hitDistance` — the hit distance of the raw input, for ray-length edge
+    /// stopping. Above [`ENV_RAY_LENGTH_THRESHOLD`] it is an environment
+    /// miss. `None` turns the term off.
+    pub hit_distance: Option<SampleFn>,
+    /// `this.frameWeightNode` — the input's frame weight, `1 / frame count`,
+    /// in `r`. `None` reads `1`. See the module docs.
+    pub frame_weight: Option<Texture>,
     /// `mode`. [`DenoiseMode::Diffuse`] by default.
     pub mode: DenoiseMode,
     /// `accumulate` — blend the denoised colour with the denoised raw input
-    /// by the frame weight and write that weight to alpha; `false` filters
-    /// spatially and passes the input's alpha through. `true` by default.
+    /// by the frame weight; `false` filters spatially and passes the input's
+    /// frame weight through. `true` by default.
     pub accumulate: bool,
 }
 
@@ -162,6 +170,8 @@ impl Default for RecurrentDenoiseOptions {
             metal_roughness: None,
             diffuse: None,
             raw: None,
+            hit_distance: None,
+            frame_weight: None,
             mode: DenoiseMode::Diffuse,
             accumulate: true,
         }
@@ -246,13 +256,13 @@ fn mat4_values(m: &Matrix4) -> Vec<f64> {
 impl RecurrentDenoiseNode {
     /// `new RecurrentDenoiseNode( inputTexture, camera, options )`, with the
     /// material `setup()` gives it for the default `alphaSource`
-    /// ([`DenoiseAlphaSource::RayLength`]).
+    /// ([`DenoiseAlphaSource::None`]).
     pub fn new(
         input: &Texture,
         camera: Rc<RefCell<PerspectiveCamera>>,
         options: RecurrentDenoiseOptions,
     ) -> Self {
-        // `new RenderTarget( 1, 1, { depthBuffer: false, type: HalfFloatType } )`.
+        // `new RenderTarget( 1, 1, { depthBuffer: false, type: HalfFloatType, count: 2 } )`.
         let target = RenderTarget::new_with_options(
             1,
             1,
@@ -265,6 +275,11 @@ impl RecurrentDenoiseNode {
             },
         )
         .expect("three-rs: the denoise target is a HalfFloat colour type");
+        target.set_count(2);
+        target.set_texture_name(0, "Recurrent Denoise / Output");
+        target.set_texture_name(1, "Recurrent Denoise / Frame Weight");
+        // `textures[ 1 ].format = RedFormat`.
+        target.textures()[1].set_format(wgpu::TextureFormat::R16Float);
 
         let f32_uniform = |v: f64| uniform_settable(Type::F32, vec![v]);
         let (fov, projection, projection_inverse, view) = {
@@ -322,9 +337,16 @@ impl RecurrentDenoiseNode {
     }
 
     /// `this._renderTarget.texture` — what a following pass (a second
-    /// denoiser, a temporal reprojection) takes as its input.
+    /// denoiser, a temporal reprojection) takes as its input: the signal
+    /// premultiplied by its coverage, with the coverage in alpha.
     pub fn texture(&self) -> Texture {
         self.0.target.texture()
+    }
+
+    /// `this._renderTarget.textures[ 1 ]` — the frame weight, `1 / frame
+    /// count`, in `r`.
+    pub fn frame_weight_texture(&self) -> Texture {
+        self.0.target.textures().swap_remove(1)
     }
 
     /// `denoiseNode.getRenderTarget()` — the output target, for temporal
@@ -356,7 +378,7 @@ impl RecurrentDenoiseNode {
         self.0.options.accumulate
     }
 
-    /// `denoiseNode.alphaSource`. [`DenoiseAlphaSource::RayLength`] by
+    /// `denoiseNode.alphaSource`. [`DenoiseAlphaSource::None`] by
     /// default.
     pub fn alpha_source(&self) -> DenoiseAlphaSource {
         self.0.alpha_source.get()
@@ -397,7 +419,7 @@ impl RecurrentDenoiseNode {
         &self.0.uniforms.radius.1
     }
 
-    /// `denoiseNode.alphaPhi.value` — alpha (ray length or AO) edge
+    /// `denoiseNode.alphaPhi.value` — AO or hit-distance edge
     /// stopping. 1 by default.
     pub fn alpha_phi(&self) -> &SettableValue {
         &self.0.uniforms.alpha_phi.1
@@ -421,8 +443,8 @@ impl RecurrentDenoiseNode {
         &self.0.uniforms.adapt.1
     }
 
-    /// `denoiseNode.smoothDisocclusions.value` — denoise the input's alpha
-    /// (its accumulation speed) too, for smoother disocclusions. A bool,
+    /// `denoiseNode.smoothDisocclusions.value` — denoise the input's frame
+    /// weight (its accumulation speed) too, for smoother disocclusions. A bool,
     /// `true` (1) by default.
     pub fn smooth_disocclusions(&self) -> &SettableValue {
         &self.0.uniforms.smooth_disocclusions.1
@@ -503,8 +525,8 @@ impl NodeUpdate for RecurrentDenoiseState {
             .set(vec![renderer.node_frame().frame_id as f64]);
 
         // The target's texture is allocated before the input's pass runs.
-        // On `webgpu_postprocessing_ssr_denoise` that pass (the reprojection,
-        // and the SSR behind it) reads this target as its history; three's
+        // That pass (a reprojection, and the SSR behind it) can read this
+        // target as its history; three's
         // `Textures.updateTexture()` allocates a render-target texture the
         // first time a binding reads it, zero-filled, where this renderer
         // needs it allocated up front. The clear below is still where three
@@ -523,7 +545,6 @@ impl NodeUpdate for RecurrentDenoiseState {
         let mut renderer = renderer.reset_state();
 
         if needs_restart {
-            renderer.init_render_target(&self.target);
             renderer.set_render_target(Some(self.target.clone()));
             renderer.clear(true, true);
             renderer.set_render_target(None);
@@ -674,16 +695,27 @@ fn compute_hit_dist_factor() -> Rc<FnDef> {
                         &compute_frustum_size(),
                         vec![args[1].clone(), args[2].clone()],
                     );
-                    args[0].div(frustum_size.max(1e-6)).clamp(0.0, 1.0)
+                    args[0].div(frustum_size.max(EPSILON)).clamp(0.0, 1.0)
                 },
             )
         })
     })
 }
 
-/// `mapAo( aoVal )` — `aoVal^0.1`. A plain `Fn`, so it inlines.
-fn map_ao(ao: &NodeRef) -> NodeRef {
-    ao.pow(0.1)
+/// `mapAo( aoVal )` — `aoVal^0.1`. Has a layout.
+#[inline(never)]
+fn map_ao() -> Rc<FnDef> {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                Some("mapAo"),
+                vec![("aoVal", Type::F32)],
+                Type::F32,
+                |args| args[0].pow(0.1),
+            )
+        })
+    })
 }
 
 /// `getSpecularDominantDirection( N, V, roughness )` — smooth surfaces lean
@@ -729,7 +761,9 @@ fn specular_lobe_tan_half_angle() -> Rc<FnDef> {
                 |args| {
                     let (roughness, percent) = (&args[0], &args[1]);
                     let alpha = roughness.mul(roughness.clone());
-                    alpha.mul(sqrt(percent.div(float(1.0).sub(percent.clone()).max(1e-6))))
+                    alpha.mul(sqrt(
+                        percent.div(float(1.0).sub(percent.clone()).max(EPSILON)),
+                    ))
                 },
             )
         })
@@ -818,37 +852,11 @@ fn plane_distance() -> Rc<FnDef> {
 
 /// `karisTemporalBlend( denoisedRgb, denoisedRaw, a, flickerSuppression,
 /// adaptiveTrust, nbhdMeanLuma, nbhdStddevLuma )` — the inverse-luminance
-/// temporal blend with optional adaptive trust. Has a layout.
+/// temporal blend with optional adaptive trust. Returns the weight of the raw
+/// input, so the coverage blends like the colour. A plain `Fn`, so it inlines.
 #[inline(never)]
-fn karis_temporal_blend() -> Rc<FnDef> {
-    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
-    CELL.with(|c| {
-        c.get(|| {
-            shader_fn(
-                Some("karisTemporalBlend"),
-                vec![
-                    ("denoisedRgb", Type::Vec3),
-                    ("denoisedRaw", Type::Vec3),
-                    ("a", Type::F32),
-                    ("flickerSuppression", Type::F32),
-                    ("adaptiveTrust", Type::F32),
-                    ("nbhdMeanLuma", Type::F32),
-                    ("nbhdStddevLuma", Type::F32),
-                ],
-                Type::Vec3,
-                karis_temporal_blend_body,
-            )
-        })
-    })
-}
-
-/// [`karis_temporal_blend`]'s body.
-#[inline(never)]
-fn karis_temporal_blend_body(args: &[NodeRef]) -> NodeRef {
-    let [denoised_rgb, denoised_raw, a, flicker_suppression, adaptive_trust, mean, stddev] = args
-    else {
-        unreachable!("karisTemporalBlend takes seven arguments")
-    };
+fn karis_temporal_blend(args: [NodeRef; 7]) -> NodeRef {
+    let [denoised_rgb, denoised_raw, a, flicker_suppression, adaptive_trust, mean, stddev] = args;
     let local_cov = stddev.div(mean.max(1e-4));
     let trust_suppress = local_cov
         .mul(adaptive_trust.clone())
@@ -862,21 +870,13 @@ fn karis_temporal_blend_body(args: &[NodeRef]) -> NodeRef {
     let eff_flicker = flicker_suppression.mul(mix(adaptive_trust.one_minus(), float(1.0), noisy));
 
     let w_hist = float(1.0).sub(a_trust.clone()).div(
-        luminance(denoised_rgb.clone())
+        luminance(denoised_rgb)
             .mul(eff_flicker.clone())
             .mul(10.0)
             .add(1.0),
     );
-    let w_raw = a_trust.div(
-        luminance(denoised_raw.clone())
-            .mul(eff_flicker)
-            .mul(10.0)
-            .add(1.0),
-    );
-    denoised_rgb
-        .mul(w_hist.clone())
-        .add(denoised_raw.mul(w_raw.clone()))
-        .div(w_hist.add(w_raw).max(EPSILON))
+    let w_raw = a_trust.div(luminance(denoised_raw).mul(eff_flicker).mul(10.0).add(1.0));
+    w_raw.div(w_hist.add(w_raw.clone()).max(EPSILON))
 }
 
 // ---------------------------------------------------------------------------
@@ -892,10 +892,9 @@ struct DenoiseInputs<'a> {
 }
 
 impl DenoiseInputs<'_> {
-    /// `this.rawNode`'s texture — the input when there is none (see the
-    /// module docs).
-    fn raw_texture(&self) -> &Texture {
-        self.options.raw.as_ref().unwrap_or(self.input)
+    /// `useHitDistance`.
+    fn use_hit_distance(&self) -> bool {
+        self.options.hit_distance.is_some()
     }
 
     /// `sampleTexture( uv )` — `texture( this.textureNode, uv ).max( 0 )`.
@@ -903,9 +902,33 @@ impl DenoiseInputs<'_> {
         texture_uv(self.input, coord).max(0.0)
     }
 
-    /// `sampleRaw( uv )` — `this.rawNode.sample( uv ).max( 0 )`.
+    /// `sampleRaw( uv )` — `this.rawNode.sample( uv ).max( 0 )`, or `vec4( 0
+    /// )`.
     fn sample_raw(&self, coord: NodeRef) -> NodeRef {
-        texture_uv(self.raw_texture(), coord).max(0.0)
+        match &self.options.raw {
+            Some(raw) => texture_uv(raw, coord).max(0.0),
+            None => vec4(0.0, 0.0, 0.0, 0.0),
+        }
+    }
+
+    /// `sampleFrameWeight( uv )` — `this.frameWeightNode.sample( uv ).r`, or
+    /// `float( 1 )`.
+    fn sample_frame_weight(&self, coord: NodeRef) -> NodeRef {
+        match &self.options.frame_weight {
+            Some(frame_weight) => texture_uv(frame_weight, coord).x(),
+            None => float(1.0),
+        }
+    }
+
+    /// `sampleHitDistance( uv )` — `this.hitDistanceNode.sample( uv ).r.max(
+    /// 0 )`. Only called with a hit distance bound.
+    fn sample_hit_distance(&self, coord: NodeRef) -> NodeRef {
+        let hit_distance = self
+            .options
+            .hit_distance
+            .as_ref()
+            .expect("three-rs: hit-distance stopping needs a hitDistance node");
+        hit_distance(coord).x().max(0.0)
     }
 
     /// `sampleDepth( uv )` — `this.depthNode.sample( uv ).x`, or `float( 0.5
@@ -917,14 +940,13 @@ impl DenoiseInputs<'_> {
         }
     }
 
-    /// `sampleNormal( uv )` — `unpackRGBToNormal( this.normalNode.sample( uv
-    /// ).rgb )`, or the unpacked `vec3( 0, 0, 1 )`.
+    /// `sampleNormal( uv )` — `this.normalNode.sample( uv )`, or `vec3( 0, 0,
+    /// 1 )`.
     fn sample_normal(&self, coord: NodeRef) -> NodeRef {
-        let packed = match &self.options.normal {
-            Some(normal) => normal(coord).rgb(),
+        match &self.options.normal {
+            Some(normal) => normal(coord),
             None => vec3(0.0, 0.0, 1.0),
-        };
-        unpack_rgb_to_normal(packed)
+        }
     }
 
     /// `sampleRoughnessMetalness( uv )` — `this.roughnessMetalnessNode.sample(
@@ -946,6 +968,17 @@ impl DenoiseInputs<'_> {
     }
 }
 
+/// `struct( { color: 'vec4', frameWeight: 'float' } )` — `denoiseStruct`.
+fn denoise_struct() -> Rc<StructLayout> {
+    struct_type(
+        "StructType0",
+        vec![
+            StructMember::new("color", Type::Vec4),
+            StructMember::new("frameWeight", Type::F32),
+        ],
+    )
+}
+
 /// `this._material` with `setup()`'s `fragmentNode`.
 fn denoise_material(
     input: &Texture,
@@ -961,61 +994,54 @@ fn denoise_material(
     };
     let mut material = MeshBasicNodeMaterial::new();
     material.name = "RecurrentDenoise";
-    material.fragment_node = Some(denoise_fn(&inputs, uv()));
+    let layout = denoise_struct();
+    let denoised = denoise_fn(&inputs, uv(), &layout);
+    material.fragment_node = Some(output_struct(vec![
+        struct_get(&denoised, &layout, "color"),
+        struct_get(&denoised, &layout, "frameWeight"),
+    ]));
     material
 }
 
-/// `setup()`'s `noiseRotationMatrix` `Fn()`, which has no layout: a 2D
-/// rotation by `r · 2π`.
-fn noise_rotation_matrix(r: NodeRef) -> NodeRef {
-    let angle = r.mul(2.0).mul(pi());
-    mat2_join(vec![
-        angle.cos(),
-        angle.sin().negate(),
-        angle.sin(),
-        angle.cos(),
-    ])
-}
-
-/// `setup()`'s `getNeighborhoodStats( uvCoord, centerSample )` `Fn()`, with
-/// its layout: over the centre and its four axis neighbours in the raw
-/// input, the inverse-length-weighted mean ray length (environment misses
-/// count as 0.25 and set the flag) and the running luma mean and deviation
-/// for adaptive trust. It closes over the raw texture, the resolution,
-/// `adaptiveTrust` and `alphaSource`, so each material gets its own.
+/// `setup()`'s `noiseRotationMatrix( r )` — a 2D rotation by `r · 2π`. Has a
+/// layout.
 #[inline(never)]
-fn get_neighborhood_stats(inputs: &DenoiseInputs) -> Rc<FnDef> {
-    let raw = inputs.raw_texture().clone();
-    let resolution = inputs.u.resolution.0.clone();
-    let adaptive_trust = inputs.u.adaptive_trust.0.clone();
-    let ray_length = inputs.alpha_source == DenoiseAlphaSource::RayLength;
-    shader_fn(
-        Some("getNeighborhoodStats"),
-        vec![("uvCoord", Type::Vec2), ("centerSample", Type::Vec4)],
-        Type::Vec4,
-        move |args| {
-            neighborhood_stats_body(
-                &raw,
-                &resolution,
-                &adaptive_trust,
-                ray_length,
-                &args[0],
-                &args[1],
+fn noise_rotation_matrix() -> Rc<FnDef> {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                Some("noiseRotationMatrix"),
+                vec![("r", Type::F32)],
+                Type::Mat2,
+                |args| {
+                    let angle = args[0].mul(2.0).mul(pi());
+                    mat2_join(vec![
+                        angle.cos(),
+                        angle.sin().negate(),
+                        angle.sin(),
+                        angle.cos(),
+                    ])
+                },
             )
-        },
-    )
+        })
+    })
 }
 
-/// [`get_neighborhood_stats`]'s body.
+/// `setup()`'s `getNeighborhoodStats( uvCoord, centerSample )` `Fn()`, which
+/// has no layout and so inlines: over the centre and its four axis
+/// neighbours, the inverse-length-weighted mean ray length (environment
+/// misses count as 0.25 and set the flag) and the running luma mean and
+/// deviation of the raw input, for adaptive trust.
 #[inline(never)]
-fn neighborhood_stats_body(
-    raw: &Texture,
-    resolution: &NodeRef,
-    adaptive_trust: &NodeRef,
-    ray_length: bool,
+fn get_neighborhood_stats(
+    inputs: &DenoiseInputs,
     uv_coord: &NodeRef,
     center_sample: &NodeRef,
 ) -> NodeRef {
+    let resolution = &inputs.u.resolution.0;
+    let adaptive_trust = &inputs.u.adaptive_trust.0;
+    let use_hit_distance = inputs.use_hit_distance();
     let rl_sum = to_var(None, float(0.0));
     let rl_sum_w = to_var(None, float(0.0));
     let mean_luma = to_var(None, float(0.0));
@@ -1025,7 +1051,7 @@ fn neighborhood_stats_body(
     // Three's `toVar()`s are declared where they are first built: the ray
     // length sums only when they are read.
     let mut statements = Vec::new();
-    if ray_length {
+    if use_hit_distance {
         statements.extend([rl_sum.clone(), rl_sum_w.clone()]);
     }
     statements.extend([
@@ -1038,19 +1064,17 @@ fn neighborhood_stats_body(
     // A 4-tap cross (the pre-sampled centre and its four axis neighbours).
     let taps: [(f64, f64); 5] = [(0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
     for (index, (dx, dy)) in taps.into_iter().enumerate() {
-        let neighbor = if index == 0 {
-            center_sample.clone()
+        let (sample_uv, neighbor) = if index == 0 {
+            (uv_coord.clone(), center_sample.clone())
         } else {
-            let tap = to_const(
-                None,
-                texture_uv(raw, uv_coord.add(vec2(dx, dy).div(resolution.clone()))).max(0.0),
-            );
+            let sample_uv = uv_coord.add(vec2(dx, dy).div(resolution.clone()));
+            let tap = to_const(None, inputs.sample_raw(sample_uv.clone()));
             statements.push(tap.clone());
-            tap
+            (sample_uv, tap)
         };
 
-        if ray_length {
-            let sample_rl = to_var(None, neighbor.w());
+        if use_hit_distance {
+            let sample_rl = to_var(None, inputs.sample_hit_distance(sample_uv));
             let w = float(1.0).div(sample_rl.add(0.001));
             statements.extend([
                 sample_rl.clone(),
@@ -1076,7 +1100,7 @@ fn neighborhood_stats_body(
         ));
     }
 
-    let avg_ray_length = if ray_length {
+    let avg_ray_length = if use_hit_distance {
         rl_sum.div(rl_sum_w)
     } else {
         float(1.0)
@@ -1095,18 +1119,20 @@ fn neighborhood_stats_body(
 
 /// `setup()`'s `denoiseFn( uvCoord )` `Fn()`, which has no layout and so
 /// inlines into `main()`: discard the background, denoise the rest into
-/// the `result` property.
+/// the `result` and `resultFrameWeight` properties, and return the two as a
+/// `denoiseStruct`.
 #[inline(never)]
-fn denoise_fn(inputs: &DenoiseInputs, uv_coord: NodeRef) -> NodeRef {
+fn denoise_fn(inputs: &DenoiseInputs, uv_coord: NodeRef, layout: &Rc<StructLayout>) -> NodeRef {
     let result = property("denoiseResult", Type::Vec4);
+    let result_frame_weight = property("denoiseResultFrameWeight", Type::F32);
     let depth = to_const(None, inputs.sample_depth(uv_coord.clone()));
-    let run_denoise = run_denoise(inputs, &uv_coord, &depth, &result);
+    let run_denoise = run_denoise(inputs, &uv_coord, &depth, &result, &result_frame_weight);
     block(
         vec![
             depth.clone(),
-            if_else(depth.greater_than_equal(1.0), vec![discard()], run_denoise),
+            if_else(is_background_depth(depth), vec![discard()], run_denoise),
         ],
-        result,
+        struct_new(layout, vec![result, result_frame_weight]),
     )
 }
 
@@ -1115,7 +1141,8 @@ fn denoise_fn(inputs: &DenoiseInputs, uv_coord: NodeRef) -> NodeRef {
 struct Center {
     view_normal: NodeRef,
     world_normal: NodeRef,
-    texel: NodeRef,
+    noise_texel: NodeRef,
+    texel_frame_weight: NodeRef,
     view_position: NodeRef,
     roughness: NodeRef,
     metalness: NodeRef,
@@ -1150,11 +1177,12 @@ fn run_denoise(
     uv_coord: &NodeRef,
     depth: &NodeRef,
     result: &NodeRef,
+    result_frame_weight: &NodeRef,
 ) -> Vec<NodeRef> {
     let mut statements = Vec::new();
     let center = denoise_center(inputs, uv_coord, depth, &mut statements);
-    statements.push(kernel_loop(inputs, uv_coord, &center));
-    statements.extend(resolve(inputs, &center, result));
+    statements.push(kernel_loop(inputs, &center));
+    statements.extend(resolve(inputs, &center, result, result_frame_weight));
     statements
 }
 
@@ -1168,7 +1196,7 @@ fn denoise_center(
 ) -> Center {
     let u = inputs.u;
     let specular = inputs.options.mode == DenoiseMode::Specular;
-    let ray_length = inputs.alpha_source == DenoiseAlphaSource::RayLength;
+    let use_hit_distance = inputs.use_hit_distance();
     let ao = inputs.alpha_source == DenoiseAlphaSource::Ao;
 
     let view_normal = to_const(None, inputs.sample_normal(uv_coord.clone()));
@@ -1189,10 +1217,19 @@ fn denoise_center(
     let roughness = roughness_metalness.y();
     let metalness = roughness_metalness.x();
 
-    let frame_num = float(1.0).div(texel.w());
-    let variance_factor = call(
-        &get_temporal_variance_factor(),
-        vec![frame_num.clone(), u.strength.0.one_minus()],
+    let sample_analytic_noise = bind_analytic_noise(u.resolution.0.clone(), NOISE_ROTATION_SEED);
+    let noise_texel = to_var(
+        None,
+        sample_analytic_noise(uv_coord.clone(), u.noise_index.0.clone()),
+    );
+    let texel_frame_weight = to_const(None, inputs.sample_frame_weight(uv_coord.clone()));
+    let frame_num = float(1.0).div(texel_frame_weight.clone());
+    let variance_factor = to_var(
+        None,
+        call(
+            &get_temporal_variance_factor(),
+            vec![frame_num.clone(), u.strength.0.one_minus()],
+        ),
     );
     let aggressivity = variance_factor.one_minus();
 
@@ -1209,16 +1246,22 @@ fn denoise_center(
         texel.clone(),
         view_position.clone(),
         roughness_metalness.clone(),
+        noise_texel.clone(),
+        texel_frame_weight.clone(),
+        variance_factor,
         raw.clone(),
-        rl.clone(),
-        nbhd_mean_luma.clone(),
-        nbhd_stddev_luma.clone(),
-        has_env_ray.clone(),
     ]);
+    // Like every `toVar()`, declared only where it is read.
+    if use_hit_distance || specular {
+        statements.push(rl.clone());
+    }
+    statements.extend([nbhd_mean_luma.clone(), nbhd_stddev_luma.clone()]);
+    if use_hit_distance {
+        statements.push(has_env_ray.clone());
+    }
 
-    let stats_fn = get_neighborhood_stats(inputs);
-    let stats = call(&stats_fn, vec![uv_coord.clone(), raw.clone()]);
-    if ray_length {
+    let stats = get_neighborhood_stats(inputs, uv_coord, &raw);
+    if use_hit_distance {
         statements.extend([
             rl.assign(stats.x()),
             nbhd_mean_luma.assign(stats.y()),
@@ -1235,7 +1278,7 @@ fn denoise_center(
         ));
     }
 
-    let tan_half_fov_y = ray_length.then(|| to_const(None, u.fov_y.0.mul(0.5).tan()));
+    let tan_half_fov_y = use_hit_distance.then(|| to_const(None, u.fov_y.0.mul(0.5).tan()));
     let hit_dist_factor = match &tan_half_fov_y {
         Some(tan_half_fov_y) => {
             let factor = to_const(
@@ -1251,11 +1294,12 @@ fn denoise_center(
         None => float(1.0),
     };
 
-    let denoised = to_var(None, texel.rgb());
+    let denoised = to_var(None, texel);
     let total_weight = to_var(None, float(1.0));
     let denoised_frame = to_var(None, frame_num.clone());
     let total_frame_weight = to_var(None, float(1.0));
-    let denoised_raw = to_var(None, raw.rgb());
+    // A miss is a valid sample with zero coverage.
+    let denoised_raw = to_var(None, raw.clone());
     let total_weight_raw = to_var(None, float(1.0));
     statements.extend([
         denoised.clone(),
@@ -1264,13 +1308,6 @@ fn denoise_center(
         total_frame_weight.clone(),
         denoised_raw.clone(),
         total_weight_raw.clone(),
-        if_then(
-            raw.rgb().length().less_than(0.0001),
-            vec![
-                denoised_raw.assign(vec3(0.0, 0.0, 0.0)),
-                total_weight_raw.assign(0.0),
-            ],
-        ),
     ]);
 
     let avg_ao = if ao {
@@ -1280,7 +1317,11 @@ fn denoise_center(
     } else {
         float(1.0)
     };
-    let mapped_avg_ao = if ao { map_ao(&avg_ao) } else { float(0.0) };
+    let mapped_avg_ao = if ao {
+        call(&map_ao(), vec![avg_ao.clone()])
+    } else {
+        float(0.0)
+    };
 
     let world_radius = to_var(None, u.radius.0.mul(WORLD_RADIUS_SCALE));
     statements.push(world_radius.clone());
@@ -1328,8 +1369,10 @@ fn denoise_center(
             ],
         ),
     );
+    if inputs.options.diffuse.is_some() {
+        statements.push(center_diffuse.clone());
+    }
     statements.extend([
-        center_diffuse.clone(),
         radius_shrink.clone(),
         polar_bias.clone(),
         lobe_falloff.clone(),
@@ -1338,7 +1381,8 @@ fn denoise_center(
     Center {
         view_normal,
         world_normal,
-        texel,
+        noise_texel,
+        texel_frame_weight,
         view_position,
         roughness,
         metalness,
@@ -1396,16 +1440,11 @@ fn tangent_frame(
         let skew_factor = mix(float(1.0), roughness.clone(), view_angle);
         statements.extend([t.assign(tv.mul(skew_factor)), b.assign(bv)]);
     } else {
-        let up = vec3(0.0, 0.0, 1.0);
-        let tv = to_var(None, cross(up, view_normal.clone()).normalize());
+        let tbn = to_const(None, orthonormal_basis(view_normal.clone()));
         statements.extend([
-            tv.clone(),
-            if_then(
-                tv.length().less_than(EPSILON),
-                vec![tv.assign(cross(vec3(0.0, 1.0, 0.0), view_normal.clone()).normalize())],
-            ),
-            t.assign(tv.clone()),
-            b.assign(cross(view_normal.clone(), tv).normalize()),
+            tbn.clone(),
+            t.assign(tbn.element(0)),
+            b.assign(tbn.element(1)),
         ]);
     }
     (t, b)
@@ -1413,12 +1452,9 @@ fn tangent_frame(
 
 /// The eight-tap `Loop()`.
 #[inline(never)]
-fn kernel_loop(inputs: &DenoiseInputs, uv_coord: &NodeRef, c: &Center) -> NodeRef {
+fn kernel_loop(inputs: &DenoiseInputs, c: &Center) -> NodeRef {
     let u = inputs.u;
-    let sample_analytic_noise =
-        bind_analytic_noise_r187(u.resolution.0.clone(), NOISE_ROTATION_SEED);
-    let noise_texel = sample_analytic_noise(uv_coord.clone(), u.noise_index.0.clone());
-    let rotation_matrix = noise_rotation_matrix(noise_texel.x());
+    let rotation_matrix = call(&noise_rotation_matrix(), vec![c.noise_texel.x()]);
     let depth_weight_scale = u
         .depth_phi
         .0
@@ -1482,9 +1518,9 @@ fn kernel_loop(inputs: &DenoiseInputs, uv_coord: &NodeRef, c: &Center) -> NodeRe
         );
         let neighbor_color = tap.neighbor_color;
         let raw_neighbor_color = tap.raw_neighbor_color;
-        let neighbor_a_weight = neighbor_color
-            .w()
-            .greater_than(c.texel.w())
+        let neighbor_frame_weight = inputs.sample_frame_weight(sample_uv.clone()).max(EPSILON);
+        let neighbor_a_weight = neighbor_frame_weight
+            .greater_than(c.texel_frame_weight.clone())
             .select(w.mul(0.33), float(0.0));
         body.extend([
             w.clone(),
@@ -1501,19 +1537,18 @@ fn kernel_loop(inputs: &DenoiseInputs, uv_coord: &NodeRef, c: &Center) -> NodeRe
                 float(1.0),
                 c.frame_num.div(5.0).min(1.0),
             )),
-            c.denoised_raw
-                .add_assign(raw_neighbor_color.rgb().mul(w.clone())),
+            c.denoised_raw.add_assign(raw_neighbor_color.mul(w.clone())),
             c.total_weight_raw.add_assign(w.clone()),
-            c.denoised.add_assign(neighbor_color.rgb().mul(w.clone())),
+            c.denoised.add_assign(neighbor_color.mul(w.clone())),
             c.total_weight.add_assign(w),
-            // Denoise the alpha (accumulation speed) too, for smoother
-            // disocclusion transitions.
+            // Denoise the frame weight (accumulation speed) too, for
+            // smoother disocclusion transitions.
             if_then(
                 u.smooth_disocclusions.0.clone(),
                 vec![
                     c.denoised_frame.add_assign(
                         float(1.0)
-                            .div(neighbor_color.w())
+                            .div(neighbor_frame_weight)
                             .mul(neighbor_a_weight.clone()),
                     ),
                     c.total_frame_weight.add_assign(neighbor_a_weight),
@@ -1555,7 +1590,6 @@ fn kernel_tap(
         neighbor_color.clone(),
         raw_neighbor_color.clone(),
         n_view_position.clone(),
-        n_view_z.clone(),
         kernel_diff.clone(),
         // Luma edge stopping.
         kernel_diff.add_assign(
@@ -1587,7 +1621,7 @@ fn kernel_tap(
 
     match inputs.alpha_source {
         DenoiseAlphaSource::Ao => {
-            let neighbor_mapped_ao = map_ao(&raw_neighbor_color.w());
+            let neighbor_mapped_ao = call(&map_ao(), vec![raw_neighbor_color.w()]);
             // Multiplied by aggressivity too, since an early aoW is noise.
             let ao_w = c
                 .mapped_avg_ao
@@ -1600,14 +1634,17 @@ fn kernel_tap(
                 .mul(c.aggressivity.clone());
             body.push(kernel_diff.add_assign(ao_w));
         }
-        DenoiseAlphaSource::RayLength => {
+        DenoiseAlphaSource::None if inputs.use_hit_distance() => {
+            let neighbor_hit_distance =
+                to_const(None, inputs.sample_hit_distance(sample_uv.clone()));
+            body.extend([n_view_z.clone(), neighbor_hit_distance.clone()]);
             let tan_half_fov_y = c
                 .tan_half_fov_y
                 .clone()
-                .expect("three-rs: ray-length stopping hoists tanHalfFovY");
+                .expect("three-rs: hit-distance stopping hoists tanHalfFovY");
             let neighbor_hit_dist_factor = call(
                 &compute_hit_dist_factor(),
-                vec![raw_neighbor_color.w(), n_view_z, tan_half_fov_y],
+                vec![neighbor_hit_distance.clone(), n_view_z, tan_half_fov_y],
             );
             let hdf_diff = c.hit_dist_factor.sub(neighbor_hit_dist_factor).abs();
             let ray_length_factor = hdf_diff
@@ -1616,8 +1653,7 @@ fn kernel_tap(
             // An environment ray is accepted when the neighbourhood has one.
             body.push(
                 kernel_diff.add_assign(
-                    raw_neighbor_color
-                        .w()
+                    neighbor_hit_distance
                         .greater_than(ENV_RAY_LENGTH_THRESHOLD)
                         .and(c.has_env_ray.clone())
                         .select(float(1.0), ray_length_factor),
@@ -1666,9 +1702,15 @@ fn kernel_tap(
     }
 }
 
-/// After the loop: normalise, then the temporal blend into `result`.
+/// After the loop: normalise, then the temporal blend into `result` and
+/// `resultFrameWeight`.
 #[inline(never)]
-fn resolve(inputs: &DenoiseInputs, c: &Center, result: &NodeRef) -> Vec<NodeRef> {
+fn resolve(
+    inputs: &DenoiseInputs,
+    c: &Center,
+    result: &NodeRef,
+    result_frame_weight: &NodeRef,
+) -> Vec<NodeRef> {
     let u = inputs.u;
     let mut statements = vec![
         c.denoised.div_assign(c.total_weight.max(EPSILON)),
@@ -1680,25 +1722,28 @@ fn resolve(inputs: &DenoiseInputs, c: &Center, result: &NodeRef) -> Vec<NodeRef>
         let computed_frame = c.denoised_frame.div(c.total_frame_weight.max(EPSILON));
         let a = to_const(None, float(1.0).div(computed_frame.max(EPSILON)));
         statements.push(a.clone());
-        let rgb = if inputs.options.raw.is_some() {
-            call(
-                &karis_temporal_blend(),
-                vec![
-                    c.denoised.clone(),
-                    c.denoised_raw.clone(),
-                    a.clone(),
-                    u.flicker_suppression.0.clone(),
-                    u.adaptive_trust.0.clone(),
-                    c.nbhd_mean_luma.clone(),
-                    c.nbhd_stddev_luma.clone(),
-                ],
-            )
+        let raw_weight = if inputs.options.raw.is_some() {
+            karis_temporal_blend([
+                c.denoised.rgb(),
+                c.denoised_raw.rgb(),
+                a.clone(),
+                u.flicker_suppression.0.clone(),
+                u.adaptive_trust.0.clone(),
+                c.nbhd_mean_luma.clone(),
+                c.nbhd_stddev_luma.clone(),
+            ])
         } else {
-            mix(c.denoised.clone(), c.denoised_raw.clone(), a.clone())
+            a.clone()
         };
-        statements.push(result.assign(vec4_join(vec![rgb, a])));
+        statements.extend([
+            result.assign(mix(c.denoised.clone(), c.denoised_raw.clone(), raw_weight)),
+            result_frame_weight.assign(a),
+        ]);
     } else {
-        statements.push(result.assign(vec4_join(vec![c.denoised.clone(), c.texel.w()])));
+        statements.extend([
+            result.assign(c.denoised.clone()),
+            result_frame_weight.assign(c.texel_frame_weight.clone()),
+        ]);
     }
     statements
 }

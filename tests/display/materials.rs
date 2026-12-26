@@ -16,12 +16,12 @@ use three_rs::nodes::display::{
     box_blur, chromatic_aberration, circle, color_bleeding, denoise, depth_aware_blend, dof,
     dot_screen, film, fxaa, gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur,
     outline, parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
-    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject,
-    toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource,
-    DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions,
-    HashBlurOptions, ImportanceSampledEnvironment, LensflareParams, OutlineParams,
-    RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
-    TemporalReprojectMode, TemporalReprojectOptions,
+    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_denoise,
+    temporal_reproject, toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions,
+    DenoiseAlphaSource, DenoiseMode, DenoiseOptions, DenoiseQuality, DepthAwareBlendOptions,
+    EnvironmentLobe, Fsr1Node, GaussianBlurOptions, HashBlurOptions, ImportanceSampledEnvironment,
+    LensflareParams, OutlineParams, RecurrentDenoiseOptions, RetroPassOptions, SampleFn,
+    SharpenNode, SsrOptions, TemporalReprojectMode, TemporalReprojectOptions,
 };
 use three_rs::nodes::tsl::{
     d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float, geometry_term,
@@ -1043,15 +1043,16 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     specular_helpers_quads(&mut quads);
     ssr_denoise_page_quads(&mut quads);
     fsr1_quads(&mut quads);
-    denoise_ssao_quads(&mut quads);
+    denoise_quads(&mut quads);
+    ssao_quads(&mut quads);
 
     quads
 }
 
-/// webgpu_postprocessing_ssr_denoise `m20`, `m22`, `m24` and `m29`: the
-/// page's stochastic SSR (a filtered HDR as its environment, `stepExponent =
-/// 3`, the denoiser's output as its history), its specular denoiser (no
-/// `diffuse` input, `alphaSource = 'raylength'`), the `RTT` of
+/// webgpu_postprocessing_ssr_denoise `m20`, `m24` and `m29`, a page three.js
+/// removed before r188: its stochastic SSR (a filtered HDR as its
+/// environment, `stepExponent = 3`, the denoiser's output as its history),
+/// the `RTT` of
 /// `applyGrading( vec4( color.rgb + vec4( denoise.rgb, ssr.a > 0 ).rgb, 1 ) )`
 /// that TRAA reads, and `sharpen( traa, 0 )`'s RCAS quad. The page's TRAA
 /// resolve (`m26`) is `webgpu_postprocessing_traa`'s and its last `RTT`
@@ -1090,58 +1091,22 @@ fn ssr_denoise_page_quads(quads: &mut Vec<DisplayQuad>) {
     );
     ssr_node.set_step_exponent(3.0);
 
-    let packed_normal: SampleFn = {
-        let normal_tex = normal_tex.clone();
-        Rc::new(move |coord| texture_uv(&normal_tex, coord))
-    };
-    let metal_roughness: SampleFn = {
-        let (diffuse_tex, normal_tex) = (diffuse_tex.clone(), normal_tex.clone());
-        Rc::new(move |coord: three_rs::nodes::NodeRef| {
-            vec2_join(vec![
-                texture_uv(&diffuse_tex, coord.clone()).w(),
-                texture_uv(&normal_tex, coord).w(),
-            ])
-        })
-    };
-    let denoise = recurrent_denoise(
-        &input(),
-        camera,
-        RecurrentDenoiseOptions {
-            depth: Some(depth),
-            normal: Some(packed_normal),
-            metal_roughness: Some(metal_roughness),
-            raw: Some(ssr_node.render_target().texture()),
-            mode: DenoiseMode::Specular,
-            accumulate: true,
-            ..Default::default()
-        },
-    );
-    denoise.set_alpha_source(DenoiseAlphaSource::RayLength);
-    ssr_node.set_history(&denoise.texture(), &velocity_tex);
+    // The page's `RecurrentDenoiseNode` output, which the SSR reads as its
+    // history and the grading adds to the beauty.
+    let denoised_tex = input();
+    ssr_node.set_history(&denoised_tex, &velocity_tex);
 
-    for (label, fixture, mut material) in [
-        (
-            "ssr_denoise_page_ssr",
-            "webgpu_postprocessing_ssr_denoise_m20_ssr.wgsl",
-            ssr_node.quad_material(),
-        ),
-        (
-            "ssr_denoise_page_denoise",
-            "webgpu_postprocessing_ssr_denoise_m22_denoise.wgsl",
-            denoise.quad_material(),
-        ),
-    ] {
-        material.vertex_node = Some(quad_vertex_node());
-        quads.push(DisplayQuad {
-            label,
-            fixture,
-            material,
-        });
-    }
+    let mut material = ssr_node.quad_material();
+    material.vertex_node = Some(quad_vertex_node());
+    quads.push(DisplayQuad {
+        label: "ssr_denoise_page_ssr",
+        fixture: "webgpu_postprocessing_ssr_denoise_m20_ssr.wgsl",
+        material,
+    });
 
     // `applyGrading( combinedOutputNode )` behind `convertToTexture()`.
     let color = texture_uv(&scene_color, uv());
-    let denoised = texture_uv(&denoise.texture(), uv());
+    let denoised = texture_uv(&denoised_tex, uv());
     let reflected = texture_uv(&ssr_node.render_target().texture(), uv());
     let blend = vec4_join(vec![
         denoised.rgb(),
@@ -1180,10 +1145,10 @@ fn ssr_denoise_page_quads(quads: &mut Vec<DisplayQuad>) {
     });
 }
 
-/// `tools/dump-pages/recurrent_denoise.html` `m09` and `m05`: the diffuse
+/// `tools/dump-pages/recurrent_denoise.html` `m07` and `m05`: the diffuse
 /// denoiser over the scene pass (`alphaSource = 'ao'`, the beauty as its own
-/// raw input) and the page's specular configuration reading the first's
-/// output (`alphaSource = 'raylength'`, `accumulate`, every G-buffer bound).
+/// raw input, no frame weight) and a specular one reading the first's output
+/// and frame weight, with every G-buffer and a hit distance bound.
 fn recurrent_denoise_quads(quads: &mut Vec<DisplayQuad>) {
     let camera = Rc::new(RefCell::new(PerspectiveCamera::new(35.0, 1.6, 0.1, 50.0)));
     let scene_color = input();
@@ -1192,7 +1157,7 @@ fn recurrent_denoise_quads(quads: &mut Vec<DisplayQuad>) {
     let diffuse_tex = input();
     let normal: SampleFn = {
         let normal_tex = normal_tex.clone();
-        Rc::new(move |coord| texture_uv(&normal_tex, coord))
+        Rc::new(move |coord| unpack_rgb_to_normal(texture_uv(&normal_tex, coord).rgb()))
     };
 
     let diffuse_denoise = recurrent_denoise(
@@ -1220,6 +1185,10 @@ fn recurrent_denoise_quads(quads: &mut Vec<DisplayQuad>) {
         let diffuse_tex = diffuse_tex.clone();
         Rc::new(move |coord| texture_uv(&diffuse_tex, coord))
     };
+    let hit_distance: SampleFn = {
+        let hit_distance_tex = input();
+        Rc::new(move |coord| texture_uv(&hit_distance_tex, coord))
+    };
     let specular_denoise = recurrent_denoise(
         &diffuse_denoise.texture(),
         camera,
@@ -1229,16 +1198,17 @@ fn recurrent_denoise_quads(quads: &mut Vec<DisplayQuad>) {
             metal_roughness: Some(metal_roughness),
             diffuse: Some(diffuse),
             raw: Some(scene_color),
+            hit_distance: Some(hit_distance),
+            frame_weight: Some(diffuse_denoise.frame_weight_texture()),
             mode: DenoiseMode::Specular,
             accumulate: true,
         },
     );
-    specular_denoise.set_alpha_source(DenoiseAlphaSource::RayLength);
 
     for (label, fixture, node) in [
         (
             "recurrent_denoise_diffuse",
-            "recurrent_denoise_m09_diffuse.wgsl",
+            "recurrent_denoise_m07_diffuse.wgsl",
             &diffuse_denoise,
         ),
         (
@@ -1405,34 +1375,225 @@ fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
     }
 }
 
-/// `tools/dump-pages/denoise.html` `m03` and `m05`: `denoise()` over the
-/// scene pass's `output` with its MRT `normal`, then again over that result
-/// with `normalNode = null` (normals from `getNormalFromDepth`); and
+/// `tools/dump-pages/denoise.html`: the passes of `denoise()` and
+/// `temporalDenoise()` in the modes the page builds, in its order. The
+/// `temporalAlpha` node's filter passes are the `screenAlpha` node's modules.
+fn denoise_quads(quads: &mut Vec<DisplayQuad>) {
+    let camera = Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0)));
+    let (color, normal, velocity, surface) = (input(), input(), input(), input());
+    let sample = |map: &Texture, channel: &'static str| -> SampleFn {
+        let map = map.clone();
+        Rc::new(move |coord| texture_uv(&map, coord).swizzle(channel))
+    };
+    let screen = DenoiseOptions {
+        depth: Some(DepthTexture::new()),
+        normal: Some(normal.into()),
+        camera: Some(camera),
+        ..Default::default()
+    };
+    let temporal = DenoiseOptions {
+        velocity: Some(sample(&velocity, "xy")),
+        ..screen.clone()
+    };
+    let quality = DenoiseQuality::Quality;
+
+    let screen_fast = denoise(&color, screen.clone());
+    let screen_alpha = denoise(
+        &color,
+        DenoiseOptions {
+            normal: None,
+            alpha: true,
+            quality,
+            ..screen
+        },
+    );
+    let temporal_fast = temporal_denoise(
+        &color,
+        DenoiseOptions {
+            roughness: Some(sample(&surface, "x")),
+            hit_distance: Some(sample(&surface, "y")),
+            ..temporal.clone()
+        },
+    );
+    let temporal_cover = temporal_denoise(
+        &color,
+        DenoiseOptions {
+            coverage: true,
+            ..temporal.clone()
+        },
+    );
+    let temporal_alpha = temporal_denoise(
+        &color,
+        DenoiseOptions {
+            alpha: true,
+            quality,
+            ..temporal.clone()
+        },
+    );
+    let temporal_quality = temporal_denoise(
+        &color,
+        DenoiseOptions {
+            quality,
+            ..temporal
+        },
+    );
+
+    // `DataTexture`'s own filters.
+    let map = || {
+        let map = Texture::data_rgba32float(8, 8, &[0.0; 8 * 8 * 4]);
+        map.set_min_filter(MinFilter::Nearest);
+        map.set_mag_filter(TextureFilter::Nearest);
+        map
+    };
+    let map_color = map();
+    let texture_space = DenoiseOptions {
+        position: Some(map()),
+        normal: Some(map().into()),
+        ..Default::default()
+    };
+    let texture_fast = denoise(&map_color, texture_space.clone());
+    let texture_quality = denoise(
+        &map_color,
+        DenoiseOptions {
+            variance: Some(map()),
+            coverage: true,
+            quality,
+            ..texture_space
+        },
+    );
+
+    for (label, fixture, mut material) in [
+        (
+            "denoise_screen_fast_prepare",
+            "denoise_m03_screen_fast_prepare.wgsl",
+            screen_fast.prepare_material(),
+        ),
+        (
+            "denoise_screen_fast_filter",
+            "denoise_m04_screen_fast_filter.wgsl",
+            screen_fast.filter_material(0),
+        ),
+        (
+            "denoise_screen_fast_final",
+            "denoise_m05_screen_fast_final.wgsl",
+            screen_fast.filter_material(1),
+        ),
+        (
+            "denoise_screen_alpha_prepare",
+            "denoise_m06_screen_alpha_prepare.wgsl",
+            screen_alpha.prepare_material(),
+        ),
+        (
+            "denoise_screen_alpha_filter",
+            "denoise_m07_screen_alpha_filter.wgsl",
+            screen_alpha.filter_material(0),
+        ),
+        (
+            "denoise_screen_alpha_final",
+            "denoise_m08_screen_alpha_final.wgsl",
+            screen_alpha.filter_material(2),
+        ),
+        (
+            "denoise_temporal_fast_temporal",
+            "denoise_m09_temporal_fast_temporal.wgsl",
+            temporal_fast.temporal_material(),
+        ),
+        (
+            "denoise_temporal_fast_filter",
+            "denoise_m10_temporal_fast_filter.wgsl",
+            temporal_fast.filter_material(0),
+        ),
+        (
+            "denoise_temporal_fast_final",
+            "denoise_m11_temporal_fast_final.wgsl",
+            temporal_fast.filter_material(1),
+        ),
+        (
+            "denoise_temporal_cover_temporal",
+            "denoise_m12_temporal_cover_temporal.wgsl",
+            temporal_cover.temporal_material(),
+        ),
+        (
+            "denoise_temporal_cover_filter",
+            "denoise_m13_temporal_cover_filter.wgsl",
+            temporal_cover.filter_material(0),
+        ),
+        (
+            "denoise_temporal_cover_final",
+            "denoise_m14_temporal_cover_final.wgsl",
+            temporal_cover.filter_material(1),
+        ),
+        (
+            "denoise_temporal_alpha_temporal",
+            "denoise_m15_temporal_alpha_temporal.wgsl",
+            temporal_alpha.temporal_material(),
+        ),
+        (
+            "denoise_temporal_alpha_prepare",
+            "denoise_m16_temporal_alpha_prepare.wgsl",
+            temporal_alpha.prepare_material(),
+        ),
+        (
+            "denoise_temporal_quality_temporal",
+            "denoise_m17_temporal_quality_temporal.wgsl",
+            temporal_quality.temporal_material(),
+        ),
+        (
+            "denoise_temporal_quality_filter",
+            "denoise_m18_temporal_quality_filter.wgsl",
+            temporal_quality.filter_material(0),
+        ),
+        (
+            "denoise_temporal_quality_final",
+            "denoise_m19_temporal_quality_final.wgsl",
+            temporal_quality.filter_material(2),
+        ),
+        (
+            "denoise_texture_quality_prepare",
+            "denoise_m20_texture_quality_prepare.wgsl",
+            texture_quality.prepare_material(),
+        ),
+        (
+            "denoise_texture_quality_filter",
+            "denoise_m21_texture_quality_filter.wgsl",
+            texture_quality.filter_material(0),
+        ),
+        (
+            "denoise_texture_quality_resolve",
+            "denoise_m22_texture_quality_resolve.wgsl",
+            texture_quality.resolve_material(),
+        ),
+        (
+            "denoise_texture_fast_prepare",
+            "denoise_m23_texture_fast_prepare.wgsl",
+            texture_fast.prepare_material(),
+        ),
+        (
+            "denoise_texture_fast_filter",
+            "denoise_m24_texture_fast_filter.wgsl",
+            texture_fast.filter_material(0),
+        ),
+        (
+            "denoise_texture_fast_resolve",
+            "denoise_m25_texture_fast_resolve.wgsl",
+            texture_fast.resolve_material(),
+        ),
+    ] {
+        material.vertex_node = Some(quad_vertex_node());
+        quads.push(DisplayQuad {
+            label,
+            fixture,
+            material,
+        });
+    }
+}
+
 /// `tools/dump-pages/ssao.html` `m03` / `m04`: `ssao( prePassDepth,
 /// prePassNormal, camera )`'s `SSAO.AO` and `SSAO.Blur` quads, the normal
 /// unpacked from the pre-pass's packed `output` as the AO page does.
-fn denoise_ssao_quads(quads: &mut Vec<DisplayQuad>) {
+fn ssao_quads(quads: &mut Vec<DisplayQuad>) {
     let camera = Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0)));
     let depth = DepthTexture::new();
-    let normal_tex = input();
-    let normal: SampleFn = {
-        let normal_tex = normal_tex.clone();
-        Rc::new(move |coord| texture_uv(&normal_tex, coord))
-    };
-
-    let with_normals = denoise(&input(), &depth, Some(normal), &camera);
-    quads.push(quad(
-        "denoise",
-        "denoise_m03_denoise.wgsl",
-        with_normals.node(),
-    ));
-    let from_depth = denoise(&input(), &depth, None, &camera);
-    quads.push(quad(
-        "denoise_from_depth",
-        "denoise_m05_denoise_from_depth.wgsl",
-        from_depth.node(),
-    ));
-
     let packed = input();
     let pre_pass_normal: SampleFn =
         Rc::new(move |coord| unpack_rgb_to_normal(texture_uv(&packed, coord)));
