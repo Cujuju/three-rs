@@ -635,6 +635,9 @@ pub struct UniformContext<'a> {
     pub viewport: Vector4,
     /// `screenDPR` — `renderer.getPixelRatio()`.
     pub screen_dpr: f64,
+    /// `PointsNodeMaterial.js`' `scale` — `0.5 * renderer.getSize().y`, in
+    /// logical pixels.
+    pub point_size_scale: f64,
     /// `cameraNear` / `cameraFar` — the rendering camera's clip planes.
     pub camera_near: f64,
     pub camera_far: f64,
@@ -746,6 +749,7 @@ impl Default for UniformContext<'_> {
             viewport_size: Vector2::new(0.0, 0.0),
             viewport: Vector4::new(0.0, 0.0, 0.0, 0.0),
             screen_dpr: 1.0,
+            point_size_scale: 1.0,
             camera_near: 0.1,
             camera_far: 2000.0,
             camera_view_matrices: &[],
@@ -1031,6 +1035,7 @@ impl UniformContext<'_> {
                     self.viewport.w as f32,
                 ],
                 UniformSource::ScreenDpr => vec![self.screen_dpr as f32],
+                UniformSource::PointSizeScale => vec![self.point_size_scale as f32],
                 UniformSource::CameraNear => vec![self.camera_near as f32],
                 UniformSource::CameraFar => vec![self.camera_far as f32],
                 UniformSource::LightColorIntensity(i) => {

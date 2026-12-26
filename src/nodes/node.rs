@@ -276,6 +276,11 @@ pub enum UniformSource {
     /// `screenDPR` — `uniform( 1 ).onRenderUpdate( ( { renderer } ) =>
     /// renderer.getPixelRatio() )`.
     ScreenDpr,
+    /// `PointsNodeMaterial.js`' `scale` — `uniform( 1 ).setGroup( renderGroup
+    /// ).onRenderUpdate( ( { renderer } ) => 0.5 * renderer.getSize( _size ).y )`:
+    /// half the renderer's logical height for perspective point-size
+    /// attenuation.
+    PointSizeScale,
     /// `cameraNear` — `uniform( 'float' ).setName( 'cameraNear' )
     /// .setGroup( renderGroup ).onRenderUpdate( ( { camera } ) => camera.near )`.
     CameraNear,

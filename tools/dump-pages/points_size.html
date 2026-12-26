@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - PointsNodeMaterial size and sizeAttenuation</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html.
+			Each material is named after the fixture its vertex shader becomes in
+			tests/fixtures/points_size/, for tests/nodes_points_wgsl.rs.
+			sprite_size_ortho gets no module of its own: three.js reuses the identical
+			sprite_size_unattenuated.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { float, vec2 } from 'three/tsl';
+
+			const perspective = new THREE.PerspectiveCamera( 50, 1, 0.1, 100 );
+			perspective.position.z = 4;
+			const orthographic = new THREE.OrthographicCamera( - 1, 1, 1, - 1, 0.1, 100 );
+			orthographic.position.z = 4;
+
+			const perspectiveScene = new THREE.Scene();
+			const orthographicScene = new THREE.Scene();
+
+			function material( name, parameters ) {
+
+				const material = new THREE.PointsNodeMaterial( { size: 10, ...parameters } );
+				material.name = name;
+				return material;
+
+			}
+
+			function sprite( name, parameters, scene = perspectiveScene ) {
+
+				scene.add( new THREE.Sprite( material( name, parameters ) ) );
+
+			}
+
+			sprite( 'sprite_size_attenuated' );
+			sprite( 'sprite_size_unattenuated', { sizeAttenuation: false } );
+			sprite( 'sprite_size_scale_attenuated', { scaleNode: float( 2.5 ) } );
+			sprite( 'sprite_sizenode_attenuated', { sizeNode: float( 4 ), scaleNode: float( 2.5 ) } );
+			sprite( 'sprite_size_rotation_scale', { scaleNode: vec2( 2, 3 ), rotationNode: float( 0.5 ) } );
+			sprite( 'sprite_size_ortho', {}, orthographicScene );
+
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute( 'position', new THREE.BufferAttribute( new Float32Array( 3 ), 3 ) );
+			perspectiveScene.add( new THREE.Points( geometry, material( 'points_primitive' ) ) );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.autoClear = false;
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				renderer.render( perspectiveScene, perspective );
+				renderer.render( orthographicScene, orthographic );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

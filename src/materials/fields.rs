@@ -110,9 +110,6 @@ pub(crate) enum Field {
     ScaleNode,
     RotationNode,
     SizeNode,
-    /// Read by no kind's flow: a Points `size` is the
-    /// [`SpriteSize`](DrawRule::SpriteSize) rule's concern.
-    #[cfg_attr(not(test), allow(dead_code))]
     Size,
     Rotation,
     Linewidth,
@@ -425,10 +422,6 @@ pub(crate) enum DrawRule {
     /// indirect bent normal is ported, which is why `anisotropy` is in
     /// Physical's [`reads`](KindTable::reads) and an unlit page is quiet.
     DirectAnisotropy,
-    /// `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode`
-    /// without size attenuation, which is what the ladder draws; on a
-    /// `Sprite`, `sizeAttenuation` and a `size` without `sizeNode` are not.
-    SpriteSize,
 }
 
 impl DrawRule {
@@ -449,16 +442,6 @@ impl DrawRule {
                 });
                 if material.anisotropy > 0.0 && direct_light && material.lights {
                     fields.push("anisotropy (under a direct light)");
-                }
-            }
-            DrawRule::SpriteSize => {
-                if setup.sprite {
-                    if material.size_attenuation {
-                        fields.push("sizeAttenuation (PointsNodeMaterial on a Sprite)");
-                    }
-                    if material.size_node.is_none() {
-                        fields.push("size without sizeNode (PointsNodeMaterial on a Sprite)");
-                    }
                 }
             }
         }
@@ -667,16 +650,16 @@ impl MaterialKind {
                 flow: Flow::Unlit,
                 // `PointsNodeMaterial.setupVertexSprite()` on a `Sprite`; on
                 // a `Points` object three draws one-pixel points and reads
-                // none of the three.
+                // none of these.
                 reads: &[
                     DIFFUSE,
                     AO,
                     UNLIT_EMISSIVE,
                     BACKDROP,
-                    &[ScaleNode, RotationNode, SizeNode],
+                    &[ScaleNode, RotationNode, SizeNode, Size, SizeAttenuation],
                 ],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[DrawRule::SpriteSize],
+                draw: &[],
             },
             MaterialKind::Line2 => KindTable {
                 flow: Flow::Unlit,
@@ -1222,17 +1205,8 @@ mod tests {
         assert!(unsupported(&standard, &lit).is_empty());
 
         let on_sprite = context(MaterialKind::Points);
-        let mut points = material(MaterialKind::Points);
-        assert_eq!(
-            unsupported(&points, &on_sprite),
-            [
-                "sizeAttenuation (PointsNodeMaterial on a Sprite)",
-                "size without sizeNode (PointsNodeMaterial on a Sprite)"
-            ]
-        );
-        assert!(unsupported(&points, &unlit).is_empty());
-        points.size_attenuation = false;
-        points.size_node = Some(float(2.0));
+        let points = material(MaterialKind::Points);
         assert!(unsupported(&points, &on_sprite).is_empty());
+        assert!(unsupported(&points, &unlit).is_empty());
     }
 }

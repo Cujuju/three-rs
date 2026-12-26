@@ -2561,6 +2561,7 @@ impl Renderer {
                     skin: skin.as_ref().map(|s| s.0),
                     batch: batch.clone(),
                     sprite: object.payload.is_sprite(),
+                    points: object.is_points(),
                     mrt: mrt_context.clone(),
                     output: output_context.clone(),
                     // `VertexColorNode.generate()`'s
@@ -3086,6 +3087,7 @@ impl Renderer {
                         // material takes the plain MVP path, which the quad
                         // geometry is not in.
                         sprite: false,
+                        points: false,
                         // A shadow pass renders into a depth-only target; MRT
                         // is a colour-attachment feature and three.js's
                         // `renderer._mrt` is null for it either way.
@@ -3499,6 +3501,7 @@ impl Renderer {
                         // material takes the plain MVP path, which the quad
                         // geometry is not in.
                         sprite: false,
+                        points: false,
                         // A shadow pass renders into a depth-only target; MRT
                         // is a colour-attachment feature and three.js's
                         // `renderer._mrt` is null for it either way.
@@ -4035,6 +4038,7 @@ impl Renderer {
                 viewport_size: Vector2::new(target.width as f64, target.height as f64),
                 viewport: target.viewport.to_vector4(),
                 screen_dpr: self.pixel_ratio,
+                point_size_scale: 0.5 * self.height,
                 clipping: item.setup.clipping.as_deref(),
                 ..camera_uniforms
             };

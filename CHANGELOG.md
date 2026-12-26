@@ -21,6 +21,11 @@ have their own sections after the release they ship with. The format follows [Ke
   Verified against three.js under node (`tools/css2d_renderer_reference.mjs`,
   `tests/addons_css2d_renderer.rs`).
 
+- **`PointsNodeMaterial` `size` and `size_attenuation`** (#9): both now apply on
+  any object but `Points`, whose points stay one pixel. `size_attenuation`
+  defaults to `true`, so under a perspective camera a sprite that relied on
+  constant-size points must now set it to `false`. A `vertex_node` replaces the
+  sizing, as in three.js.
 - **`OrbitControls` orthographic cameras** (#7): sealed `OrbitCamera` and
   `OrbitCameraRef` traits implemented for `PerspectiveCamera`,
   `OrthographicCamera`, `ArrayCamera`, `&`, `&mut`, `Ref`, `RefMut`, `Box` and
