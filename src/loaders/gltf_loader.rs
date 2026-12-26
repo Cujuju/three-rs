@@ -532,7 +532,9 @@ pub struct Gltf {
     pub scene: ObjectRef,
     /// `gltf.scenes`.
     pub scenes: Vec<ObjectRef>,
-    /// One [`ObjectRef`] per glTF node index, in glTF order.
+    /// One [`ObjectRef`] per glTF node index, in glTF order. When a node is
+    /// reused across multiple scenes, this holds the original node attached to
+    /// the first scene; later scenes hold cloned subtrees.
     pub nodes: Vec<ObjectRef>,
     /// `gltf.animations`.
     pub animations: Vec<AnimationClip>,
@@ -547,11 +549,15 @@ pub struct Gltf {
     pub cameras: Vec<GltfCamera>,
     /// One [`Skeleton`] per glTF skin index.
     pub skins: Vec<Rc<RefCell<Skeleton>>>,
-    /// Every primitive, in node order.
+    /// Every original primitive, in `json.nodes` order. Primitives cloned when
+    /// a node is reused across scenes are reached via [`Gltf::primitive`] and
+    /// registered by [`Gltf::scene_resolver_for`].
     pub primitives: Vec<GltfPrimitive>,
-    /// The skinned primitives' nodes, bound to their skeletons. Each carries a
-    /// [`Payload::SkinnedMesh`](crate::objects::Payload::SkinnedMesh), so
-    /// adding `gltf.scene` to a scene is enough for the renderer to draw them.
+    /// The original skinned primitives' nodes, bound to their skeletons. Each
+    /// carries a [`Payload::SkinnedMesh`](crate::objects::Payload::SkinnedMesh),
+    /// so adding `gltf.scene` to a scene is enough for the renderer to draw
+    /// them. When a skinned node is reused across scenes, later scenes hold
+    /// cloned `SkinnedMesh` nodes bound to cloned skeletons.
     pub skinned_meshes: Vec<ObjectRef>,
     /// `gltf.parser.json.materials`.
     pub materials: Vec<GltfMaterial>,
@@ -1158,7 +1164,7 @@ impl GltfLoader {
             camera_instances: Vec::new(),
             mesh_attachments: Vec::new(),
             nodes: vec![None; node_defs.len()],
-            visited: vec![false; node_defs.len()],
+            visit_state: vec![VisitState::Unvisited; node_defs.len()],
         };
 
         // `GLTFParser.parse` reserves names in this order: each scene with its
@@ -1229,6 +1235,15 @@ impl GltfLoader {
         let mut primitives_by_node: Vec<Vec<GltfPrimitive>> =
             (0..node_defs.len()).map(|_| Vec::new()).collect();
         self.load_attached_meshes(&mut pass, &mut primitives_by_node)?;
+        // Remember which nodes had their tree loaded by scenes or animations,
+        // and which were reached at all (including shallow-loaded skin joints),
+        // so nodes swept only below cannot adopt referenced nodes as children.
+        let loaded_tree: Vec<bool> = pass
+            .visit_state
+            .iter()
+            .map(|&s| s == VisitState::Visited)
+            .collect();
+        let referenced: Vec<bool> = pass.nodes.iter().map(Option::is_some).collect();
         for index in 0..node_defs.len() {
             self.visit_node_tree(&mut pass, index)?;
         }
@@ -1255,6 +1270,11 @@ impl GltfLoader {
                 .unwrap_or(&[])
             {
                 let child_idx = checked_index(child, nodes.len(), "node")?;
+                // Nodes whose trees three.js never loaded must not adopt nodes
+                // that a scene, animation, or skin already loaded.
+                if !loaded_tree[index] && referenced[child_idx] {
+                    continue;
+                }
                 nodes[index].add(&nodes[child_idx]);
             }
         }
@@ -1361,10 +1381,14 @@ impl GltfLoader {
         }
 
         // `GLTFParser.loadScene`: attach roots to each scene, cloning any node
-        // that already has a parent (reused across scenes or already nested)
-        // via `SkeletonUtils.clone` semantics.
+        // that already has a parent (reused across scenes) via
+        // `SkeletonUtils.clone` semantics. One clone lookup is shared across
+        // all roots cloned for the same scene so sibling `[mesh, armature]`
+        // roots rebind to that scene's own cloned bones.
         let mut primitive_instances = Vec::new();
         for (scene, scene_def) in scenes.iter().zip(&scene_defs) {
+            let mut clone_lookup = HashMap::new();
+            let mut cloned_pairs = Vec::new();
             for root in scene_def
                 .get("nodes")
                 .and_then(Value::as_array)
@@ -1374,18 +1398,21 @@ impl GltfLoader {
                 let node_idx = checked_index(root, nodes.len(), "node")?;
                 let node = &nodes[node_idx];
                 if node.parent().is_some() {
-                    let cloned = clone_scene_node(
+                    let cloned = clone_scene_subtree(
                         node,
                         &cameras,
                         &mut camera_instances,
                         &primitives,
                         &mut primitive_instances,
+                        &mut clone_lookup,
+                        &mut cloned_pairs,
                     );
                     scene.add(&cloned);
                 } else {
                     scene.add(node);
                 }
             }
+            rebind_cloned_skins(&cloned_pairs, &clone_lookup);
         }
 
         // `GLTFParser.parse`: update world matrices (and `SkinnedMesh` bind
@@ -1590,7 +1617,8 @@ impl GltfLoader {
     }
 
     /// `GLTFParser.loadNode` DFS order: `_loadNodeShallow`, children, then
-    /// `loadSkin`'s joint `_loadNodeShallow` calls.
+    /// `loadSkin`'s joint `_loadNodeShallow` calls. Rejects cycles in
+    /// `children` with [`GltfError::CyclicNodeHierarchy`].
     fn visit_node_tree(&mut self, pass: &mut NodePass, index: usize) -> Result<(), Error> {
         let node_defs = pass.node_defs;
         if index >= node_defs.len() {
@@ -1600,10 +1628,14 @@ impl GltfLoader {
             }
             .into());
         }
-        if pass.visited[index] {
-            return Ok(());
+        match pass.visit_state[index] {
+            VisitState::Visited => return Ok(()),
+            VisitState::Visiting => {
+                return Err(GltfError::CyclicNodeHierarchy { node: index }.into());
+            }
+            VisitState::Unvisited => {}
         }
-        pass.visited[index] = true;
+        pass.visit_state[index] = VisitState::Visiting;
 
         self.load_node_shallow(pass, index)?;
 
@@ -1616,6 +1648,10 @@ impl GltfLoader {
             let child_idx = checked_index(child, node_defs.len(), "node")?;
             self.visit_node_tree(pass, child_idx)?;
         }
+
+        // Mark visited before skin joints so an ancestor bone referenced by a
+        // descendant's skin is not mistaken for a `children` cycle.
+        pass.visit_state[index] = VisitState::Visited;
 
         if let Some(skin_idx) = optional_index(node_defs[index].get("skin"), "skin")? {
             let skin_def = pass
@@ -3242,6 +3278,14 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
     }
 }
 
+/// Three-color DFS state for `visit_node_tree` cycle detection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VisitState {
+    Unvisited,
+    Visiting,
+    Visited,
+}
+
 /// The state of one pass over `json.nodes`, which `GLTFParser` keeps in its
 /// caches and pending promises.
 struct NodePass<'a> {
@@ -3257,7 +3301,7 @@ struct NodePass<'a> {
     camera_instances: Vec<GltfCamera>,
     mesh_attachments: Vec<MeshAttachment>,
     nodes: Vec<Option<ObjectRef>>,
-    visited: Vec<bool>,
+    visit_state: Vec<VisitState>,
 }
 
 /// A mesh to load onto `target` once names are reserved. `node`, `mesh` and
@@ -3427,113 +3471,104 @@ fn clone_camera_instance(template: &GltfCamera) -> GltfCamera {
     clone_camera_with_node(template, template.node().borrow().clone().into_node())
 }
 
-/// Deep-clones a glTF node subtree for reuse in another scene, matching
-/// `GLTFParser.loadScene`'s `SkeletonUtils.clone( node )` call.
-fn clone_scene_node(
-    root: &ObjectRef,
+/// Recursively clones a glTF node subtree for reuse in another scene,
+/// accumulating `clone_lookup` and `(source, cloned)` `pairs` for
+/// [`rebind_cloned_skins`].
+fn clone_scene_subtree(
+    source: &ObjectRef,
     cameras: &[GltfCamera],
     camera_instances: &mut Vec<GltfCamera>,
     primitives: &[GltfPrimitive],
     primitive_instances: &mut Vec<GltfPrimitive>,
+    clone_lookup: &mut HashMap<u32, ObjectRef>,
+    pairs: &mut Vec<(ObjectRef, ObjectRef)>,
 ) -> ObjectRef {
-    fn clone_recursive(
-        source: &ObjectRef,
-        cameras: &[GltfCamera],
-        camera_instances: &mut Vec<GltfCamera>,
-        primitives: &[GltfPrimitive],
-        primitive_instances: &mut Vec<GltfPrimitive>,
-        clone_lookup: &mut HashMap<u32, ObjectRef>,
-        pairs: &mut Vec<(ObjectRef, ObjectRef)>,
-    ) -> ObjectRef {
-        let source_id = source.borrow().id;
-        let cloned = source.borrow().clone().into_node();
+    let source_id = source.borrow().id;
+    let cloned = source.borrow().clone().into_node();
 
-        // Give a cloned `SkinnedMesh` its own `morph_target_influences` cell so
-        // morph animations on one scene do not mutate the other.
-        let skinned_influences = {
-            let mut obj = cloned.borrow_mut();
-            obj.payload.skinned_mesh_mut().map(|skin| {
-                let fresh = Rc::new(RefCell::new(skin.morph_target_influences.borrow().clone()));
-                skin.morph_target_influences = fresh.clone();
-                fresh
-            })
-        };
+    // Give a cloned `SkinnedMesh` its own `morph_target_influences` cell so
+    // morph animations on one scene do not mutate the other.
+    let skinned_influences = {
+        let mut obj = cloned.borrow_mut();
+        obj.payload.skinned_mesh_mut().map(|skin| {
+            let fresh = Rc::new(RefCell::new(skin.morph_target_influences.borrow().clone()));
+            skin.morph_target_influences = fresh.clone();
+            fresh
+        })
+    };
 
-        if source.borrow().is_camera {
-            let cloned_camera = cameras
-                .iter()
-                .chain(camera_instances.iter())
-                .find(|cam| ObjectRef::ptr_eq(cam.node(), source))
-                .map(|template| clone_camera_with_node(template, cloned.clone()));
-            if let Some(cam) = cloned_camera {
-                camera_instances.push(cam);
-            }
-        }
-
-        if let Some(prim) = primitives
+    if source.borrow().is_camera {
+        let cloned_camera = cameras
             .iter()
-            .find(|prim| ObjectRef::ptr_eq(&prim.node, source))
-        {
-            let morph_target_influences = skinned_influences.unwrap_or_else(|| {
-                Rc::new(RefCell::new(prim.morph_target_influences.borrow().clone()))
-            });
-            primitive_instances.push(GltfPrimitive {
-                node: cloned.clone(),
-                geometry: prim.geometry.clone(),
-                material: prim.material,
-                skin: prim.skin,
-                morph_target_influences,
-                morph_target_dictionary: prim.morph_target_dictionary.clone(),
-            });
+            .chain(camera_instances.iter())
+            .find(|cam| ObjectRef::ptr_eq(cam.node(), source))
+            .map(|template| clone_camera_with_node(template, cloned.clone()));
+        if let Some(cam) = cloned_camera {
+            camera_instances.push(cam);
         }
-
-        clone_lookup.insert(source_id, cloned.clone());
-        pairs.push((source.clone(), cloned.clone()));
-
-        let source_light_target = source
-            .borrow()
-            .light()
-            .and_then(|light| light.target.clone());
-
-        for child in source.children() {
-            let cloned_child = clone_recursive(
-                &child,
-                cameras,
-                camera_instances,
-                primitives,
-                primitive_instances,
-                clone_lookup,
-                pairs,
-            );
-            if source_light_target
-                .as_ref()
-                .is_some_and(|target| ObjectRef::ptr_eq(target, &child))
-            {
-                if let Some(light) = cloned.borrow_mut().light_mut() {
-                    light.target = Some(cloned_child.clone());
-                }
-            }
-            cloned.add(&cloned_child);
-        }
-
-        cloned
     }
 
-    let mut clone_lookup = HashMap::new();
-    let mut pairs = Vec::new();
-    let cloned_root = clone_recursive(
-        root,
-        cameras,
-        camera_instances,
-        primitives,
-        primitive_instances,
-        &mut clone_lookup,
-        &mut pairs,
-    );
+    if let Some(prim) = primitives
+        .iter()
+        .find(|prim| ObjectRef::ptr_eq(&prim.node, source))
+    {
+        let morph_target_influences = skinned_influences.unwrap_or_else(|| {
+            Rc::new(RefCell::new(prim.morph_target_influences.borrow().clone()))
+        });
+        primitive_instances.push(GltfPrimitive {
+            node: cloned.clone(),
+            geometry: prim.geometry.clone(),
+            material: prim.material,
+            skin: prim.skin,
+            morph_target_influences,
+            morph_target_dictionary: prim.morph_target_dictionary.clone(),
+        });
+    }
 
-    // `SkeletonUtils.clone`: rebind each cloned `SkinnedMesh` to a cloned
-    // `Skeleton` pointing at the cloned bones in this subtree.
-    for (source_node, cloned_node) in &pairs {
+    clone_lookup.insert(source_id, cloned.clone());
+    pairs.push((source.clone(), cloned.clone()));
+
+    let source_light_target = source
+        .borrow()
+        .light()
+        .and_then(|light| light.target.clone());
+
+    for child in source.children() {
+        let cloned_child = clone_scene_subtree(
+            &child,
+            cameras,
+            camera_instances,
+            primitives,
+            primitive_instances,
+            clone_lookup,
+            pairs,
+        );
+        if source_light_target
+            .as_ref()
+            .is_some_and(|target| ObjectRef::ptr_eq(target, &child))
+        {
+            if let Some(light) = cloned.borrow_mut().light_mut() {
+                light.target = Some(cloned_child.clone());
+            }
+        }
+        cloned.add(&cloned_child);
+    }
+
+    cloned
+}
+
+/// `SkeletonUtils.clone`'s skin-rebinding pass over all nodes cloned for one
+/// scene.
+///
+/// **Divergence from three.js 5f610f5** (see `docs/nodes.md` §8): three calls
+/// `SkeletonUtils.clone( node )` per root, so a bone outside that root resolves
+/// to `undefined` in `cloneLookup` and `Skeleton.update()` falls back to the
+/// identity matrix. Here one `clone_lookup` is shared across all roots cloned
+/// for the same scene — so sibling `[mesh, armature]` roots bind to that
+/// scene's own cloned bones — and any bone not cloned in that scene falls back
+/// to the original bone (`Skeleton::bones` is non-null `Vec<ObjectRef>`).
+fn rebind_cloned_skins(pairs: &[(ObjectRef, ObjectRef)], clone_lookup: &HashMap<u32, ObjectRef>) {
+    for (source_node, cloned_node) in pairs {
         let skin_info = source_node.borrow().skinned_mesh().and_then(|skin| {
             let skeleton = skin.skeleton.as_ref()?.clone();
             Some((skeleton, skin.bind_matrix))
@@ -3558,8 +3593,6 @@ fn clone_scene_node(
         let new_skeleton = Rc::new(RefCell::new(Skeleton::new(bones, Some(bone_inverses))));
         SkinnedMesh::bind(cloned_node, new_skeleton, Some(bind_matrix));
     }
-
-    cloned_root
 }
 
 /// Clones a cached light node for `_getNodeRef` when multiple nodes share one

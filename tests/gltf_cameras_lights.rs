@@ -1779,12 +1779,37 @@ fn out_of_range_node_tree_indices_return_errors() {
         }) => {}
         other => panic!("expected MissingIndex node 9 for animation target, got {other:?}"),
     }
+
+    // Cycles in `children` (self-cycle, 2-cycle, and unreferenced cycle) must
+    // return `CyclicNodeHierarchy`, never stack-overflow.
+    for cyclic in [
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "children": [0] }],
+            "scenes": [{ "nodes": [0] }]
+        }),
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "children": [1] }, { "children": [0] }],
+            "scenes": [{ "nodes": [0] }]
+        }),
+        json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{}, { "children": [2] }, { "children": [1] }],
+            "scenes": [{ "nodes": [0] }]
+        }),
+    ] {
+        match parse_err(cyclic) {
+            Error::Gltf(GltfError::CyclicNodeHierarchy { .. }) => {}
+            other => panic!("expected CyclicNodeHierarchy, got {other:?}"),
+        }
+    }
 }
 
-/// Issue #60 (case 1): nodes shared by multiple scenes (or already parented)
-/// are cloned into later scenes via `SkeletonUtils.clone` semantics rather than
-/// stolen from the first scene, preserving meshes, morphs, cameras, lights, and
-/// skinned-mesh skeletons independently in every scene.
+/// Issue #60 (case 1): nodes shared by multiple scenes are cloned into later
+/// scenes via `SkeletonUtils.clone` semantics rather than stolen from the
+/// first scene, preserving meshes, morphs, cameras, lights, and skinned-mesh
+/// skeletons independently in every scene.
 #[test]
 fn shared_scene_nodes_are_cloned_like_three_js() {
     let (buffers, buffer_views, mut accessors) = morph_and_name_test_buffers();
@@ -1827,7 +1852,7 @@ fn shared_scene_nodes_are_cloned_like_three_js() {
         "nodes": [
             // 0: shared root holding a morph child (1), camera (2), spot light (3), and rigged subtree (5)
             { "name": "SharedRoot", "translation": [1.0, 2.0, 3.0], "children": [1, 2, 3, 5] },
-            // 1: morph mesh child (also listed directly as a root in SceneC -> already parented)
+            // 1: morph mesh child
             { "name": "MorphChild", "mesh": 0, "translation": [0.0, 1.0, 0.0] },
             // 2: camera child
             { "name": "CamChild", "camera": 0, "translation": [0.0, 0.0, 5.0] },
@@ -1920,6 +1945,115 @@ fn shared_scene_nodes_are_cloned_like_three_js() {
     let mut doc_scene1 = doc;
     doc_scene1["scene"] = json!(1);
     assert_animated_gltf_matches_three_js(&doc_scene1, "0.0,1.0", "shared-scene-1-primary");
+}
+
+/// Unreferenced nodes (never loaded by three.js) must not adopt a scene root
+/// as a child and force it to be cloned; `gltf.scene` keeps the original
+/// `gltf.nodes[i]` / `gltf.primitives[i].node`.
+#[test]
+fn unreferenced_parent_does_not_clone_scene_root() {
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        "nodes": [
+            { "name": "UnusedParent", "children": [1] },
+            { "name": "SceneRoot", "mesh": 0 }
+        ],
+        "scenes": [{ "nodes": [1] }],
+        "scene": 0
+    });
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let gltf = GltfLoader::parse(&bytes, Default::default()).unwrap();
+    assert_eq!(gltf.scene.children().len(), 1);
+    assert!(ObjectRef::ptr_eq(&gltf.scene.children()[0], &gltf.nodes[1]));
+    assert!(ObjectRef::ptr_eq(
+        &gltf.scene.children()[0],
+        &gltf.primitives[0].node
+    ));
+}
+
+/// Sibling `[mesh, armature]` roots shared by two scenes (valid glTF): each
+/// scene binds its `SkinnedMesh` to its own cloned bone (documented divergence
+/// from three.js' per-root `SkeletonUtils.clone`, `docs/nodes.md` §8).
+#[test]
+fn shared_scene_sibling_skinned_mesh_and_armature_rebind_per_scene() {
+    let (buffers, buffer_views, mut accessors) = morph_and_name_test_buffers();
+    let zeros = accessors.as_array().unwrap().len();
+    accessors.as_array_mut().unwrap().extend([
+        json!({ "componentType": 5121, "count": 3, "type": "VEC4" }),
+        json!({ "componentType": 5126, "count": 3, "type": "VEC4" }),
+    ]);
+
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [{
+            "name": "SiblingSkin",
+            "primitives": [{
+                "attributes": { "POSITION": 0, "JOINTS_0": zeros, "WEIGHTS_0": zeros + 1 }
+            }]
+        }],
+        "skins": [{ "joints": [1] }],
+        "nodes": [
+            { "name": "SkinMesh", "mesh": 0, "skin": 0 },
+            { "name": "SiblingBone", "translation": [0.0, 1.0, 0.0] }
+        ],
+        "scenes": [
+            { "name": "S0", "nodes": [0, 1] },
+            { "name": "S1", "nodes": [0, 1] }
+        ],
+        "scene": 0,
+        "animations": [{
+            "name": "MoveBone",
+            "samplers": [{ "input": 2, "output": 5, "interpolation": "LINEAR" }],
+            "channels": [{ "sampler": 0, "target": { "node": 1, "path": "translation" } }]
+        }]
+    });
+
+    let gltf = GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default()).unwrap();
+    let bone0 = gltf.scenes[0].get_object_by_name("SiblingBone").unwrap();
+    let bone1 = gltf.scenes[1].get_object_by_name("SiblingBone").unwrap();
+    let mesh0 = gltf.scenes[0].get_object_by_name("SkinMesh").unwrap();
+    let mesh1 = gltf.scenes[1].get_object_by_name("SkinMesh").unwrap();
+    assert!(!ObjectRef::ptr_eq(&bone0, &bone1));
+    assert!(!ObjectRef::ptr_eq(&mesh0, &mesh1));
+
+    let skel0_bone = mesh0
+        .borrow()
+        .skinned_mesh()
+        .unwrap()
+        .skeleton
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .bones[0]
+        .clone();
+    let skel1_bone = mesh1
+        .borrow()
+        .skinned_mesh()
+        .unwrap()
+        .skeleton
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .bones[0]
+        .clone();
+    assert!(ObjectRef::ptr_eq(&skel0_bone, &bone0));
+    assert!(ObjectRef::ptr_eq(&skel1_bone, &bone1));
+
+    // Animating S1 moves S1's bone and updates S1's skeleton without touching S0.
+    let mut mixer1 = AnimationMixer::new(Box::new(gltf.scene_resolver_for(&gltf.scenes[1])));
+    let action1 = mixer1.clip_action(&gltf.animations[0], None, None);
+    mixer1.play(action1);
+    mixer1.update(1.0);
+    assert_close(bone0.borrow().position.x, 0.0, "S0 bone untouched");
+    assert_close(bone1.borrow().position.x, 5.0, "S1 bone animated");
 }
 
 /// Issue #60 (case 2): `nodes[i].weights` sets or overrides `meshes[i].weights`

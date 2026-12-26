@@ -206,6 +206,11 @@ pub enum GltfError {
     /// A `KHR_lights_punctual` light `type` that is not `"directional"`,
     /// `"point"`, or `"spot"`.
     UnsupportedLightType(String),
+    /// A cycle in `nodes[*].children`.
+    CyclicNodeHierarchy {
+        /// A node index on the cycle.
+        node: usize,
+    },
     /// A `data:` URI that is not `data:<mime>;base64,<payload>`.
     BadDataUri(String),
     /// A character that is not in the base64 alphabet.
@@ -320,6 +325,9 @@ impl fmt::Display for GltfError {
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
             Self::UnsupportedLightType(name) => write!(f, "unexpected light type: {name}"),
+            Self::CyclicNodeHierarchy { node } => {
+                write!(f, "cyclic node hierarchy at node {node}")
+            }
             Self::BadDataUri(uri) => write!(f, "bad data URI {uri}"),
             Self::BadBase64(c) => write!(f, "bad base64 character {c:?}"),
             Self::UnsupportedRequiredExtension(name) => {

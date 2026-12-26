@@ -454,6 +454,15 @@ differences, each verified to be pixel-neutral.
   `KHR_lights_punctual` directional or spot light aimed at the world origin.
   `GltfLoader` here attaches the cloned light's own `target` as `children[0]`
   so shared lights aim along their own `-Z` axis and follow animation.
+* **Shared glTF scene `SkinnedMesh` bones outside a single root.** In three.js
+  at `5f610f5`, `GLTFParser.loadScene` calls `SkeletonUtils.clone( node )` per
+  root, so when a `SkinnedMesh` and its armature are sibling roots shared across
+  two scenes, `cloneLookup.get( bone )` returns `undefined` and
+  `Skeleton.update()` falls back to the identity matrix. `GltfLoader` shares one
+  clone lookup across all roots cloned for the same scene so sibling
+  `[mesh, armature]` roots bind to that scene's own cloned bones, and falls back
+  to the original bone when a bone is absent from that scene (`Skeleton::bones`
+  is non-null `Vec<ObjectRef>`).
 * **Names of reused glTF meshes.** Two unnamed nodes with the same mesh `W` give
   `W` and `W_1` here, `W_instance_0` and `W_instance_1` in three.js. The parts of
   a reused multi-primitive mesh are unique here; three.js repeats their names, so
