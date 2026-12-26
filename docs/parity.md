@@ -17,7 +17,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 7 | 1 | 3 | 0 | 64% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 6 | 17 | 11 | 2 | 18% |
+| materials | 36 | 6 | 18 | 10 | 2 | 18% |
 | textures | 18 | 8 | 4 | 1 | 5 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 15 | 6 | 60 | 23 | 19% |
-| **total** | **1319** | **842** | **139** | **215** | **123** | **70%** |
+| **total** | **1319** | **842** | **140** | **214** | **123** | **70%** |
 
 TSL by family:
 
@@ -337,7 +337,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 6 Present, 17 Partial, 11 Absent, 2 N.A.
+36 rows: 6 Present, 18 Partial, 10 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -352,7 +352,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshToonMaterial` | Partial | MaterialKind::Toon, ::toon (src/materials/mod.rs:914) | webgpu_materials_toon | no lightMap, displacementMap; aoMap ignored |
 | `MeshNormalMaterial` | Partial | MaterialKind::Normal, ::normal (src/materials/mod.rs:874) | webgpu_materials | no displacementMap or normalMapType |
 | `MeshLambertMaterial` | Partial | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:898) | tests/room_environment.rs (kind only) | no graded render; no lightMap/specularMap/displacementMap, envMap/aoMap ignored |
-| `MeshDepthMaterial` | Absent | — | — | not ported |
+| `MeshDepthMaterial` | Partial | MeshBasicNodeMaterial::depth (src/materials/mod.rs) | tests/renderer_depth_material.rs | three.js' WebGPURenderer lacks it too; BasicDepthPacking only, no displacementMap; the default canvas is sRGB-encoded and tone-mapped, unlike WebGL |
 | `MeshDistanceMaterial` | Absent | — | — | not ported |
 | `MeshBasicMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204), MaterialKind::Basic | webgpu_materials_basic, webgpu_materials | no lightMap, specularMap, combine; aoMap ignored (api.md §7) |
 | `MeshMatcapMaterial` | Absent | — | — | not ported |
