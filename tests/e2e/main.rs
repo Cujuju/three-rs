@@ -3106,7 +3106,7 @@ fn webgpu_loader_gltf() {
 ///
 /// SheenChair's fabric is the ladder's first material with `sheen > 0`, so
 /// this is the gate on `BRDF_Sheen`'s indirect half — `IBLSheenBRDF`'s
-/// analytic fit applied to both `irradiance` and `iblIrradiance`, and the
+/// analytic fit applied to the environment's `irradiance`, and the
 /// energy compensation that takes what the sheen lobe reflected away from the
 /// diffuse and specular terms underneath it. The page has no lights (its one
 /// `DirectionalLight` is commented out upstream), so a sheen term that leaked

@@ -1,6 +1,8 @@
 # `webgpu_tsl_halftone`
 
-Status: **green.** 93 of 100000 pixels against three.js 5f610f5's own
+Status: **green.** 42 of 100000 pixels against r188, whose ambient light also
+reaches the Standard material's specular (1709 before that was ported), and 93
+against three.js 5f610f5's own
 `test/e2e/image.js`, threshold 0.1%. Intel Iris Xe, Mesa 25.3.6, wgpu on
 Vulkan. Steady frame 3.1 ms, 4 draw calls, 44363 triangles.
 
