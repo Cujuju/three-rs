@@ -369,9 +369,7 @@ below are in the native viewer, not in the gallery or the browser shell:
 | [`webgpu_upscaling_taau`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_upscaling_taau.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_upscaling_taau-progress.md) | three.js scores 0.5% against its own reference here (540 pixels), over the 0.1% limit, and the port scores 539. It is gated instead on its seed and resolve shaders against three's dump and on `tests/taau_frames.rs` |
 | [`webgpu_upscaling_fsr1`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_upscaling_fsr1.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_upscaling_fsr1-progress.md) | three.js scores 0.7% against its own reference here, over the 0.1% limit, and the port scores 698 pixels to three's 703. It is gated instead on its EASU and RCAS shaders against three's dump and on `tests/fsr1_frames.rs` |
 
-Measured on Intel Iris Xe, Mesa 25.3.6, Fedora 43, against three.js 5f610f5
-(past r186, for the cube PMREM of 2f80402; the pin becomes the r187 tag once
-upstream tags it).
+Measured on Intel Iris Xe, Mesa 25.3.6, Fedora 43, against three.js r188.
 Other GPUs and drivers will land somewhere else on the pass threshold; the
 threshold is Three's own (0.1% of pixels).
 
@@ -519,7 +517,7 @@ comparator under node. So they need a three.js checkout:
 
 ```sh
 git clone https://github.com/mrdoob/three.js ~/src/vendor/three.js
-git -C ~/src/vendor/three.js checkout 5f610f5   # the r187 tag, once upstream tags it
+git -C ~/src/vendor/three.js checkout r188
 (cd ~/src/vendor/three.js && npm ci)
 export THREE_JS_DIR=~/src/vendor/three.js     # this is the default location
 cargo test --test e2e -- --nocapture

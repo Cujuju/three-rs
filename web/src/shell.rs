@@ -345,9 +345,8 @@ MaterialsTransmission, webgpu_materials_transmission, "../../examples/webgpu_mat
 /// Where an example's assets come from: three.js at the commit this port is
 /// graded against, so a browser frame reads the very bytes the native ladder
 /// reads off disk. Pinned, never `main` — an asset changing upstream would
-/// silently move a graded frame. 5f610f5 is past r186 for the cube PMREM
-/// (#146); it becomes the r187 tag once upstream tags it.
-const THREE_JS_REV: &str = "5f610f516730eb11e0166d9fc21dfc34538dcdeb";
+/// silently move a graded frame. This is the r188 tag.
+const THREE_JS_REV: &str = "ef8cc6431ec0caea30aa9326dcf5d55d83f77391";
 const ASSET_BASE: &str = "https://raw.githubusercontent.com/mrdoob/three.js";
 
 /// Our own rendered frame for each example, for the browsers that cannot run

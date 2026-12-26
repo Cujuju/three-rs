@@ -7,7 +7,7 @@ agree with each other while both miss the stored JPEG.
 ## Reproduce the comparison
 
 Use the [build instructions](../README.md#building) with a clean three.js
-checkout at `5f610f5`, its npm dependencies and a WebGPU-capable Chrome.
+checkout at `r188`, its npm dependencies and a WebGPU-capable Chrome.
 From the root of three-rs, run one passing control and the three examples
 that missed on the M4.
 
