@@ -6,6 +6,14 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`OrbitControls::take_changed()`.** Latches whether any `update()` —
+  including those invoked by `pointer_move()`, `wheel()`, `key()` and
+  `reset()` — moved the camera or target since the last check, so on-demand
+  renderers can tell when to redraw without changing `wheel()`/`key()`'s
+  `preventDefault` return value.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections
