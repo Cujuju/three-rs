@@ -51,13 +51,12 @@ a shared emitter path, and it is gated on a flag no other material sets.
 
 ## What the pixels found
 
-* **`Math.random` starts five draws in.** `renderer.inspector = new Inspector()`
-  runs *before* the instance loop on this page, and each of the inspector's five
-  `List`s draws one `Math.random()` for its DOM id
-  (`examples/jsm/inspector/ui/List.js:11`). Without the skip the 120 spheres get
-  the wrong positions, scales and hues — visibly, not subtly. This is the same
-  skip `webgpu_tsl_galaxy` makes, and the constant is named
-  `INSPECTOR_RANDOM_DRAWS` in the example for that reason.
+* **Where `Math.random` starts.** `renderer.inspector = new Inspector()` runs
+  *before* the instance loop on this page. At 5f610f5 each of the inspector's
+  five `List`s drew one `Math.random()` for a DOM id, and the example had to skip
+  five draws to give the 120 spheres the right positions, scales and hues.
+  three.js b5420afe57 removed the id, so at r188 the loop starts at draw 0 and
+  there is no skip.
 * **The accumulator's clear alpha.** The dumped descriptor says
   `clearValue: (0, 0, 0, 1)`; the JS says `setClearColor( 0x000000, 0.0 )`. The
   scout plan says to reproduce the dump. The dump is a serialization artifact of

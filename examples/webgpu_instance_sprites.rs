@@ -10,9 +10,8 @@
 //! `devicePixelRatio` are 800, 500 and 1; `Date.now()` is 0 and no pointer
 //! ever moves, so `mouseX` / `mouseY` stay 0.
 //!
-//! The page builds its 30000 random positions first and only then constructs
-//! the `Inspector`, whose own `Math.random()` draws therefore come after them
-//! and do not shift the sequence the positions read.
+//! The page's 30000 random positions are the only thing that draws from
+//! `Math.random()`, so they read the harness's seeded sequence from its start.
 //!
 //! The page's `gui.add( material, 'sizeAttenuation' )` panel is the
 //! inspector's; the port has none, and the graded frame keeps the default.

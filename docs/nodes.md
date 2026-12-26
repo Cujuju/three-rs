@@ -3539,8 +3539,8 @@ never took this branch.
 `examples/jsm/textures/FlakesTexture.js` paints 4000 random round flakes on a
 2D canvas. The port rasterises the same fills into RGBA8
 (`addons::textures::FlakesTexture`), drawing from the grader's seeded
-`Math.random()` after the inspector's five draws — the flakes are made in the
-HDR loader's callback, after `init()` has built the inspector. The fill colour
+`Math.random()` from its start: nothing else on the page draws from it, the
+inspector included. The fill colour
 is CSS-rounded, as the canvas parses it. The flake rim is antialiased with a
 one-pixel distance ramp, the only approximation: against the canvas Chrome
 paints (read back from the page, not from the screenshot) every flake interior
@@ -4556,13 +4556,13 @@ This page builds nothing new. `dot_screen` and `rgb_shift` were already gated
 against its `m03` and `m05`, and the page wires them as `rgbShift( rtt(
 dotScreen( passTexture ) ) )`. The port's 800×500 frame is byte-identical to
 three's own frame on this machine (`tools/dump-webgpu.mjs`'
-`actual_full.png`). Both score **107** of 100000 pixels against
-`webgpu_postprocessing.jpg`, which is over the 100-pixel limit. The halftone
+`actual_full.png`). Both score **97** of 100000 pixels against r188's
+`webgpu_postprocessing.jpg`, just under the 100-pixel limit (at 5f610f5, 107,
+and the e2e test was `#[ignore]`d for it). The halftone
 multiplies the channel average by 10 before adding the dot pattern, so a
-difference of one LSB between two GPUs moves a dot's rim by a pixel. The 107
-pixels are exactly those single-pixel dot rims, scattered across the frame.
-Following `webgpu_instance_path`, the e2e test is `#[ignore]`d with the
-reason, and the page stays in the steady-frame strip.
+difference of one LSB between two GPUs moves a dot's rim by a pixel. At 5f610f5
+the differing pixels were exactly those single-pixel dot rims, scattered across
+the frame.
 
 ### 42.2 Divergences
 

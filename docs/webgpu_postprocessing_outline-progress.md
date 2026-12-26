@@ -20,7 +20,8 @@ checks:
 - the twenty Lambert spheres, the floor and the torus, the `tree.obj` mesh
   loaded by the new `ObjLoader`, with its normals, centring and scale;
 - the directional light's 2048² shadow map;
-- the page's random draws, in order, after `new Inspector()`'s five;
+- the page's random draws, in order (`new Inspector()` makes none since three.js
+  b5420afe57);
 - an output graph that samples the outline's composite, with an empty
   composite adding nothing.
 

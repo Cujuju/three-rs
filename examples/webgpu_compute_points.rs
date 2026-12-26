@@ -10,8 +10,7 @@
 //!
 //! The `Inspector` UI and its two `scaleVector` sliders are hidden by
 //! `clean-page.js` and touch nothing but the uniform's default, so they are not
-//! ported. Unlike `webgpu_tsl_galaxy`, this page's `Inspector` draws no
-//! `Math.random`, because nothing in the scene is a `range()`.
+//! ported. Nothing on the page draws from `Math.random`.
 
 use std::rc::Rc;
 

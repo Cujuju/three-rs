@@ -19,10 +19,9 @@
 //! adds 0 and the frame is the lit scene.
 //!
 //! `Math.random` is the harness's seeded sequence
-//! ([`three_rs::testing::DeterministicRandom`]). `new Inspector()` runs before
-//! the sphere loop and draws five times (`webgpu_tsl_galaxy`'s
-//! `INSPECTOR_RANDOM_DRAWS`); each sphere then takes five draws — hue, x, y,
-//! z, scale — in that order.
+//! ([`three_rs::testing::DeterministicRandom`]). The sphere loop is the only
+//! thing that reads it (`new Inspector()`, built first, draws none); each
+//! sphere takes five draws — hue, x, y, z, scale — in that order.
 //!
 //! The page loads the tree asynchronously, after `init()` has built the rest
 //! of the scene; the port loads it synchronously at the same point in
@@ -51,10 +50,6 @@ pub const INNER_WIDTH: f64 = 800.0;
 pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
-
-/// `Math.random()` draws `new Inspector()` makes before the sphere loop — see
-/// `webgpu_tsl_galaxy`'s `INSPECTOR_RANDOM_DRAWS`.
-const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 fn examples_dir() -> std::path::PathBuf {
     three_rs::testing::three_js_dir().join("examples")
@@ -154,8 +149,6 @@ pub fn init() -> App {
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(width, height);
-    // `renderer.inspector = new Inspector()`.
-    random.skip(INSPECTOR_RANDOM_DRAWS);
     renderer.shadow_map_enabled = true;
 
     let scene = Scene::new();

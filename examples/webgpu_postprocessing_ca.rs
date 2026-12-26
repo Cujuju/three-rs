@@ -18,12 +18,9 @@
 //! `( 0, 0.5, 0 )`, which nothing else in the page does.
 //!
 //! `Math.random` is the harness's seeded sequence
-//! ([`three_rs::testing::DeterministicRandom`]). `new Inspector()` runs
-//! **before** `createShapes()` here and draws five times (four tab `List`s plus
-//! the built-in `Parameters` group), so the 200 particles take draws 5..604 —
-//! the same five as `webgpu_tsl_galaxy`'s `INSPECTOR_RANDOM_DRAWS`, counted
-//! again from the real page because a different order would move every
-//! particle.
+//! ([`three_rs::testing::DeterministicRandom`]). `createShapes()` is the only
+//! thing on the page that reads it (`new Inspector()`, built first, draws
+//! none), so the 200 particles take draws 0..599.
 //!
 //! `PointsMaterial.size` and `sizeAttenuation` are *not* modelled, and that is
 //! three's own behaviour, not a gap: "WebGPU only supports point primitives
@@ -56,10 +53,6 @@ pub const INNER_WIDTH: f64 = 800.0;
 pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
-
-/// `Math.random()` draws `new Inspector()` makes before `createShapes()` — see
-/// the module docs and `webgpu_tsl_galaxy`'s `INSPECTOR_RANDOM_DRAWS`.
-const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 /// `const particlesCount = 200`.
 const PARTICLES_COUNT: usize = 200;
@@ -237,7 +230,6 @@ pub fn init() -> App {
     scene.add(&main_group);
 
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
     create_shapes(&mut scene, &main_group, &mut random);
 
     let grid_helper = GridHelper::new(

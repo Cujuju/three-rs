@@ -1704,7 +1704,7 @@ fn webgpu_postprocessing_outline() {
 ///
 /// Ignored: the port's frame is identical to three.js' own frame for the page
 /// here, and three itself fails `webgpu_postprocessing_afterimage.jpg` on
-/// this machine by the same 521 pixels. See
+/// this machine by the same 562 pixels. See
 /// `docs/webgpu_postprocessing_afterimage-progress.md`.
 #[test]
 #[ignore = "three.js itself fails its own reference for this page on this machine"]
@@ -2051,13 +2051,12 @@ fn webgpu_refraction() {
     });
 }
 
-/// Not graded: three.js itself scores 0.107% (107 pixels) against its own
-/// `webgpu_postprocessing.jpg` on this machine, over the 0.1% limit, and the
-/// port's frame is pixel-identical to three's (`tools/dump-webgpu.mjs`'
-/// `actual_full.png`, max channel difference 0). See
+/// Three.js itself scores 97 pixels against its own r188
+/// `webgpu_postprocessing.jpg` on this machine, just under the limit of 100,
+/// and the port's frame is pixel-identical to three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, max channel difference 0). See
 /// `docs/webgpu_postprocessing-progress.md`.
 #[test]
-#[ignore = "three.js itself fails its own reference for this page on this machine"]
 fn webgpu_postprocessing() {
     let name = "webgpu_postprocessing";
     let out = out_dir(name);

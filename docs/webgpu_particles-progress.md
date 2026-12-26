@@ -77,5 +77,5 @@ Listed in `docs/nodes.md` §8:
   first, with `count = 2000`, so both buffers hold 2000 values and the fire
   reads the first 1000 of them. The port passes the smoke count to every
   shared range for the same reason.
-* **`new Inspector()`** is ported only as its five `Math.random()` draws, as
-  in `webgpu_tsl_galaxy`.
+* **`new Inspector()`** is not ported. It draws nothing from `Math.random()`
+  since three.js b5420afe57 (five at 5f610f5).
