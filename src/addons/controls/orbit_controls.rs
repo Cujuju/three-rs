@@ -286,13 +286,10 @@ pub struct OrbitControls {
     last_quaternion: Quaternion,
     last_target_position: Vector3,
 
-    /// `_quat` — takes the camera's own up onto +Y, so the spherical maths is
-    /// always done in a y-up frame however the camera is oriented.
+    /// `_quat` — takes the camera's construction-time up onto +Y, so the
+    /// spherical maths is always done in a y-up frame, matching three.js.
     quat: Quaternion,
     quat_inverse: Quaternion,
-    /// The camera's `up` the two quaternions above were built from, so that a
-    /// host that changes it is noticed.
-    up: Vector3,
 
     spherical: Spherical,
     spherical_delta: Spherical,
@@ -398,7 +395,6 @@ impl OrbitControls {
 
             quat,
             quat_inverse,
-            up,
 
             spherical: Spherical::default(),
             spherical_delta: Spherical::default(),
@@ -487,17 +483,6 @@ impl OrbitControls {
     /// guard on dispatching `change`, which is what a page that renders on
     /// demand rather than on a loop keys off.
     pub fn update(&mut self, camera: &mut PerspectiveCamera, delta: Option<f64>) -> bool {
-        // `this.object.up` is not const across a program's life, and the two
-        // quaternions are derived from it.
-        let up = camera.node.borrow().up;
-        if up != self.up {
-            self.up = up;
-            self.quat
-                .set_from_unit_vectors(&up, &Vector3::new(0.0, 1.0, 0.0));
-            self.quat_inverse = self.quat;
-            self.quat_inverse.invert();
-        }
-
         let mut v = camera.node.borrow().position;
         v.sub(&self.target);
 

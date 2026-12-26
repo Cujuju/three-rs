@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- **`OrbitControls` orbit axis.** The orbit-axis quaternion now stays fixed to
+  `camera.up` as it stood at construction, matching three.js's `OrbitControls`,
+  instead of following later changes to `camera.up`.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections
