@@ -4538,6 +4538,17 @@ impl Texture3DNode {
         })
     }
 
+    /// `node.sample( uv ).level( level )` — an explicit mip level, whatever
+    /// the node's own is.
+    pub fn sample_level(&self, uv: impl Into<NodeRef>, level: NodeRef) -> NodeRef {
+        NodeRef::new(Node::Texture {
+            texture: self.source.clone(),
+            uv: uv.into(),
+            mode: SampleMode::Level(level),
+            ty: Type::Vec4,
+        })
+    }
+
     /// `node.sample( uv ).r`. Three builds the texture node itself as a
     /// `float` when only `.r` is read, so its var is an `f32` holding
     /// `textureSampleLevel( … ).x` rather than a `vec4` swizzled afterwards;

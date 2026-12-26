@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -17,15 +17,14 @@ var<private> output : OutputStruct;
 // uniforms
 @binding( 0 ) @group( 0 ) var nodeUniform0_sampler : sampler;
 @binding( 1 ) @group( 0 ) var nodeUniform0 : texture_2d<f32>;
-@binding( 3 ) @group( 0 ) var nodeUniform3_sampler : sampler;
-@binding( 4 ) @group( 0 ) var nodeUniform3 : texture_2d<f32>;
+@binding( 2 ) @group( 0 ) var nodeUniform2_sampler : sampler;
+@binding( 3 ) @group( 0 ) var nodeUniform2 : texture_2d<f32>;
 
 struct objectStruct {
-	nodeUniform1 : mat3x3<f32>,
-	nodeUniform2 : vec2<f32>,
-	nodeUniform4 : vec2<f32>
+	nodeUniform1 : vec2<f32>,
+	nodeUniform3 : vec2<f32>
 };
-@binding( 2 ) @group( 0 )
+@binding( 4 ) @group( 0 )
 var<uniform> object : objectStruct;
 
 // vars
@@ -59,18 +58,18 @@ fn main( @location( 0 ) nodeVarying0 : vec4<f32>,
 
 	nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
 	nodeVar1 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
-	nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying1, 1.0 ) ).xy );
+	nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying1 );
 	nodeVar3 = nodeVar2.xz;
 	nodeVar1.x = nodeVar3[ 0 ];
 	nodeVar1.z = nodeVar3[ 1 ];
-	nodeVar4 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying0.zw, 1.0 ) ).xy );
+	nodeVar4 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.zw );
 	nodeVar1.y = nodeVar4.y;
-	nodeVar5 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying0.xy, 1.0 ) ).xy );
+	nodeVar5 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0.xy );
 	nodeVar1.w = nodeVar5.w;
 
 	if ( ( dot( nodeVar1, vec4<f32>( 1.0, 1.0, 1.0, 1.0 ) ) < 0.00001 ) ) {
 
-		nodeVar6 = textureSample( nodeUniform3, nodeUniform3_sampler, nodeVarying1 );
+		nodeVar6 = textureSampleLevel( nodeUniform2, nodeUniform2_sampler, nodeVarying1, 0.0 );
 		nodeVar0 = nodeVar6;
 		
 
@@ -114,11 +113,11 @@ fn main( @location( 0 ) nodeVarying0 : vec4<f32>,
 
 		}
 
-		nodeVar10 = textureSample( nodeUniform3, nodeUniform3_sampler, nodeVarying1 );
+		nodeVar10 = textureSampleLevel( nodeUniform2, nodeUniform2_sampler, nodeVarying1, 0.0 );
 		nodeVar11 = nodeVar10;
 		nodeVar12 = nodeVarying1;
-		nodeVar12 = ( nodeVar12 + ( sign( nodeVar7 ) * object.nodeUniform4 ) );
-		nodeVar13 = textureSample( nodeUniform3, nodeUniform3_sampler, nodeVar12 );
+		nodeVar12 = ( nodeVar12 + ( sign( nodeVar7 ) * object.nodeUniform3 ) );
+		nodeVar13 = textureSampleLevel( nodeUniform2, nodeUniform2_sampler, nodeVar12, 0.0 );
 		nodeVar14 = nodeVar13;
 
 		if ( ( abs( nodeVar7.x ) > abs( nodeVar7.y ) ) ) {

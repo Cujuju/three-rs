@@ -20,7 +20,8 @@ pub fn lut_3d(input: NodeRef, lut: &Texture3DNode, size: f64, intensity: NodeRef
 
 /// `Lut3DNode`: `mix( base, vec4( lut.sample( uvw ).rgb, base.a ), intensity )`,
 /// where `uvw` pulls `base.rgb` in by half a texel so the edge texels are
-/// sampled at their centres.
+/// sampled at their centres. The table is read at an explicit level 0, so the
+/// tap needs no derivatives.
 #[derive(Clone, Debug)]
 pub struct Lut3DNode {
     output: NodeRef,
@@ -44,7 +45,7 @@ impl Lut3DNode {
             .to(Type::Vec3)
             .add(base.rgb().mul(float(1.0).sub(pixel_width)));
 
-        let lut_value = vec4_join(vec![lut.sample(uvw).rgb(), base.a()]);
+        let lut_value = vec4_join(vec![lut.sample_level(uvw, float(0.0)).rgb(), base.a()]);
 
         let output = mix(base, lut_value, intensity);
         Self { output, size }

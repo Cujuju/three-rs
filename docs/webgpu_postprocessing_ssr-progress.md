@@ -27,9 +27,9 @@ Each fragment shader is also gated against three's dump in
 | `ssr_copy_matches_three` | `m23` | `SSRNode.Copy`, mip 0 of the blur chain |
 | `ssr_blur_matches_three` | `m24` | `SSRNode.Blur`, mips 1–4 (`boxBlur`, `size = 1`) |
 | `ssr_resolve_matches_three` | `m26` | the page's `RTT`, `scenePassColor.add( ssrPass.rgb )`: the blur chain at `clamp( roughness² · 4, 0, 4 )` |
-| `smaa_edges_matches_three` | `m28` | `SMAANode.edges` |
-| `smaa_weights_matches_three` | `m30` | `SMAANode.weights` |
-| `smaa_blend_matches_three` | `m32` | `SMAANode.blend` |
+| `smaa_edges_matches_three` | `webgpu_postprocessing_smaa` `m06` | `SMAANode.edges` |
+| `smaa_weights_matches_three` | `webgpu_postprocessing_smaa` `m08` | `SMAANode.weights` |
+| `smaa_blend_matches_three` | `webgpu_postprocessing_smaa` `m10` | `SMAANode.blend` |
 
 The steady frames build nothing: `steady_frame_builds_nothing` has a rung for
 the page.

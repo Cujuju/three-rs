@@ -29,7 +29,7 @@ mod webgpu_postprocessing_3dlut;
 #[allow(dead_code)]
 mod webgpu_refraction;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::LightDesc;
@@ -140,6 +140,18 @@ fn is_generated_name(name: &str) -> bool {
         })
 }
 
+/// The functions `wgsl` declares itself. Since r188 a `Fn()` layout carries no
+/// name, so three calls every one of them `fnN` where the port (and three's
+/// older dumps) say `agxToneMapping`: which name a module gives its own
+/// function is the builder's choice, not part of the fingerprint.
+fn declared_functions(wgsl: &str) -> HashSet<String> {
+    wgsl.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|rest| rest.split([' ', '(']).next())
+        .map(str::to_string)
+        .collect()
+}
+
 #[derive(Debug, PartialEq, Default)]
 struct Fingerprint {
     calls: BTreeMap<String, usize>,
@@ -151,6 +163,7 @@ struct Fingerprint {
 fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
     let text = region(wgsl, which);
     let mut print = Fingerprint::default();
+    let declared = declared_functions(wgsl);
 
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -168,7 +181,7 @@ fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
             }
             let is_call = j < chars.len() && chars[j] == '(';
             let keyword = matches!(name.as_str(), "if" | "for" | "while");
-            if is_call && !keyword && !is_generated_name(&name) {
+            if is_call && !keyword && !is_generated_name(&name) && !declared.contains(&name) {
                 *print.calls.entry(name).or_default() += 1;
             }
             continue;

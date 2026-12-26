@@ -10,15 +10,16 @@ use three_rs::loaders::LutCubeLoader;
 use three_rs::materials::{quad_vertex_node, render_output, MeshBasicNodeMaterial};
 use three_rs::nodes::display::convert_to_texture;
 use three_rs::nodes::display::{
-    after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, box_blur,
-    circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa, gaussian_blur,
-    godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline, parallax_barrier_pass,
-    pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt, scanlines, sepia, smaa, sobel,
-    ssao, ssgi, ssr, sss, taau, temporal_reproject, traa, viewport_shared_texture_at,
-    BoxBlurOptions, DenoiseAlphaSource, DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe,
-    Fsr1Node, GaussianBlurOptions, HashBlurOptions, ImportanceSampledEnvironment, LensflareParams,
-    OutlineParams, RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
-    TemporalReprojectMode, TemporalReprojectOptions,
+    after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, bloom,
+    box_blur, circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa,
+    gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline,
+    parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
+    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject, traa,
+    viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource, DenoiseMode,
+    DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions, HashBlurOptions,
+    ImportanceSampledEnvironment, LensflareParams, OutlineParams, RecurrentDenoiseOptions,
+    RetroPassOptions, SampleFn, SharpenNode, SsrOptions, TemporalReprojectMode,
+    TemporalReprojectOptions,
 };
 use three_rs::nodes::tsl::{
     bind_analytic_noise, d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float,
@@ -727,23 +728,23 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // webgpu_postprocessing_ssr `m28`, `m30`, `m32`: `smaa( … )`'s edges,
-    // weights and blend passes over the page's `RTT`.
+    // webgpu_postprocessing_smaa `m06`, `m08`, `m10`: `smaa( … )`'s edges,
+    // weights and blend passes over the page's scene pass.
     let smaa_node = smaa(&input());
     for (label, fixture, material) in [
         (
             "smaa_edges",
-            "webgpu_postprocessing_ssr_m28_smaa_edges.wgsl",
+            "webgpu_postprocessing_smaa_m06_smaa_edges.wgsl",
             smaa_node.edges_material(),
         ),
         (
             "smaa_weights",
-            "webgpu_postprocessing_ssr_m30_smaa_weights.wgsl",
+            "webgpu_postprocessing_smaa_m08_smaa_weights.wgsl",
             smaa_node.weights_material(),
         ),
         (
             "smaa_blend",
-            "webgpu_postprocessing_ssr_m32_smaa_blend.wgsl",
+            "webgpu_postprocessing_smaa_m10_smaa_blend.wgsl",
             smaa_node.blend_material(),
         ),
     ] {
