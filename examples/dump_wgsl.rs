@@ -221,6 +221,7 @@ fn main() {
             skin: None,
             batch: None,
             sprite: false,
+            points: false,
             mrt: None,
             output: None,
             vertex_color_size: 0,
@@ -2628,6 +2629,7 @@ fn dump_room_environment() {
                     shadow_map: None,
                 })
                 .collect(),
+            points: true,
             ..SetupContext::default()
         },
     );

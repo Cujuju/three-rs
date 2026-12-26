@@ -33,8 +33,8 @@ use three_rs::core::BufferGeometry;
 use three_rs::nodes::tsl::{float, instance_index, position_local, vec2, vec3, vec3_join};
 use three_rs::nodes::Type;
 use three_rs::{
-    Color, OrthographicCamera, PerspectiveCamera, Points, PointsNodeMaterial, Renderer,
-    RendererParameters, Scene, Sprite, Vector3,
+    plane_geometry, Color, Mesh, OrthographicCamera, PerspectiveCamera, Points, PointsNodeMaterial,
+    Renderer, RendererParameters, Scene, Sprite, Vector3,
 };
 
 const W: usize = 64;
@@ -496,4 +496,24 @@ fn size_node_overrides_size_scale_node_multiplies_and_points_stay_one_pixel() {
         (1, 1, 1),
         "Points primitive ignores size and draws 1 pixel"
     );
+}
+
+/// three.js expands every object but `Points`. The offset is added to each
+/// corner's own position, so a plane one pixel wide grows by `size` pixels.
+#[test]
+fn a_mesh_with_a_points_material_is_sized() {
+    const PLANE: f64 = 1.0;
+    const SIZE: f64 = 16.0;
+    let mut mat = PointsNodeMaterial::points();
+    mat.size = SIZE;
+    let pixels = render(|scene| {
+        let mesh = Mesh::new(Rc::new(plane_geometry(PLANE, PLANE, 1, 1)), mat);
+        mesh.borrow_mut()
+            .position
+            .set(W as f64 / 2.0, H as f64 / 2.0, 0.5);
+        scene.add(&mesh);
+    });
+    let (width, height, _) = lit_extent(&pixels, W, H);
+    let expected = (PLANE + SIZE) as usize;
+    assert_eq!((width, height), (expected, expected));
 }

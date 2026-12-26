@@ -1,13 +1,15 @@
 //! WGSL comparison tests for `PointsNodeMaterial`'s `size` and
 //! `sizeAttenuation` (`setupVertex` and `setupVertexSprite`) against verbatim
 //! `WGSLNodeBuilder` dumps from three.js at 5f610f5 (`tests/fixtures/points_size/`).
+//! To regenerate them, run `node tools/dump-webgpu.mjs points_size --html
+//! tools/dump-pages/points_size.html`; the page names each fixture.
 //!
 //! No GPU: compares generated WGSL and uniform layouts directly.
 //!
 //! Normalisation covers only the pre-existing r187 vs port divergences listed
 //! in `docs/nodes.md` §8:
 //! - `VERTEX_v_modelViewProjection` vs `v_modelViewProjection` and
-//!   three's `let VERTEX_nodeConstN` wrapper before `varyings.builtinClipSpace`;
+//!   three's `let` constants where the port has vars;
 //! - `nodeUniformN` numbering (renumbered by order of first appearance within
 //!   the expression) and `renderStruct` / `objectStruct` member ordering.
 //!
@@ -19,7 +21,7 @@
 use std::collections::HashMap;
 
 use three_rs::materials::{setup, PointsNodeMaterial, SetupContext};
-use three_rs::nodes::tsl::float;
+use three_rs::nodes::tsl::{float, vec2};
 use three_rs::nodes::{BindingDesc, NodeBuilder, NodeProgram, UniformSource};
 
 fn renumber_uniforms(wgsl: &str) -> String {
@@ -73,42 +75,45 @@ fn struct_member_types(wgsl: &str, struct_name: &str) -> Vec<String> {
     members
 }
 
-/// Extracts the final clip-space expression written to `varyings.builtinClipSpace`,
-/// inlining three's single `let VERTEX_nodeConstN = ...;` binding when present.
-fn clip_space_expr(wgsl: &str) -> String {
-    let line = wgsl
-        .lines()
+/// The right-hand side assigned to `name` in the shader, with or without `let`.
+fn definition<'a>(wgsl: &'a str, name: &str) -> &'a str {
+    let assignment = format!("{name} = ");
+    wgsl.lines()
         .map(str::trim)
-        .find(|line| line.starts_with("varyings.builtinClipSpace = "))
-        .unwrap_or_else(|| panic!("missing builtinClipSpace in:\n{wgsl}"));
-    let mut rhs = line
-        .strip_prefix("varyings.builtinClipSpace = ")
-        .unwrap()
+        .map(|line| line.strip_prefix("let ").unwrap_or(line))
+        .find_map(|line| line.strip_prefix(&assignment))
+        .unwrap_or_else(|| panic!("missing definition for `{name}` in:\n{wgsl}"))
         .trim_end_matches(';')
-        .to_string();
-
-    if rhs.starts_with("VERTEX_nodeConst") || rhs.starts_with("nodeVar") {
-        let let_binding = format!("let {rhs} = ");
-        let var_binding = format!("{rhs} = ");
-        let def = wgsl
-            .lines()
-            .map(str::trim)
-            .find(|line| line.starts_with(&let_binding) || line.starts_with(&var_binding))
-            .unwrap_or_else(|| panic!("missing definition for `{rhs}` in:\n{wgsl}"));
-        rhs = def
-            .strip_prefix(&let_binding)
-            .or_else(|| def.strip_prefix(&var_binding))
-            .unwrap()
-            .trim_end_matches(';')
-            .to_string();
-    }
-
-    renumber_uniforms(&rhs.replace("VERTEX_v_modelViewProjection", "v_modelViewProjection"))
 }
 
-fn build_points(material: &PointsNodeMaterial, sprite: bool, orthographic: bool) -> NodeProgram {
+/// The first `nodeVarN` or `nodeConstN` in `expr`, with its `VERTEX_` prefix.
+fn temporary(expr: &str) -> Option<&str> {
+    expr.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .find(|word| {
+            let word = word.strip_prefix("VERTEX_").unwrap_or(word);
+            word.starts_with("nodeVar") || word.starts_with("nodeConst")
+        })
+}
+
+/// The expression written to `varyings.builtinClipSpace`, with temporaries
+/// inlined: three.js writes some as `let` constants where the port has vars.
+fn clip_space_expr(wgsl: &str) -> String {
+    let mut expr = definition(wgsl, "varyings.builtinClipSpace").to_string();
+    while let Some(name) = temporary(&expr).map(str::to_string) {
+        let start = expr.find(&name).expect("the name came from the expression");
+        expr = format!(
+            "{}{}{}",
+            &expr[..start],
+            definition(wgsl, &name),
+            &expr[start + name.len()..]
+        );
+    }
+    renumber_uniforms(&expr.replace("VERTEX_v_modelViewProjection", "v_modelViewProjection"))
+}
+
+fn build_points(material: &PointsNodeMaterial, points: bool, orthographic: bool) -> NodeProgram {
     let ctx = SetupContext {
-        sprite,
+        points,
         orthographic,
         ..SetupContext::default()
     };
@@ -151,7 +156,7 @@ fn sprite_size_attenuated_perspective_matches_three() {
     let mut mat = PointsNodeMaterial::points();
     mat.size = 10.0;
     mat.size_attenuation = true;
-    let program = build_points(&mat, true, false);
+    let program = build_points(&mat, false, false);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/sprite_size_attenuated.vert.wgsl"),
@@ -168,7 +173,7 @@ fn sprite_size_unattenuated_perspective_matches_three() {
     let mut mat = PointsNodeMaterial::points();
     mat.size = 10.0;
     mat.size_attenuation = false;
-    let program = build_points(&mat, true, false);
+    let program = build_points(&mat, false, false);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/sprite_size_unattenuated.vert.wgsl"),
@@ -185,7 +190,7 @@ fn sprite_size_orthographic_omits_attenuation_matching_three() {
     let mut mat = PointsNodeMaterial::points();
     mat.size = 10.0;
     mat.size_attenuation = true;
-    let program = build_points(&mat, true, true);
+    let program = build_points(&mat, false, true);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/sprite_size_ortho.vert.wgsl"),
@@ -201,7 +206,7 @@ fn sprite_size_and_scale_node_attenuated_matches_three() {
     mat.size = 10.0;
     mat.size_attenuation = true;
     mat.scale_node = Some(float(2.5));
-    let program = build_points(&mat, true, false);
+    let program = build_points(&mat, false, false);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/sprite_size_scale_attenuated.vert.wgsl"),
@@ -216,7 +221,7 @@ fn sprite_size_node_overrides_size_and_attenuates_matching_three() {
     mat.size_node = Some(float(4.0));
     mat.scale_node = Some(float(2.5));
     mat.size_attenuation = true;
-    let program = build_points(&mat, true, false);
+    let program = build_points(&mat, false, false);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/sprite_sizenode_attenuated.vert.wgsl"),
@@ -227,11 +232,24 @@ fn sprite_size_node_overrides_size_and_attenuates_matching_three() {
 }
 
 #[test]
+fn sprite_rotation_node_and_uneven_scale_match_three() {
+    let mut mat = PointsNodeMaterial::points();
+    mat.size = 10.0;
+    mat.scale_node = Some(vec2(2.0, 3.0));
+    mat.rotation_node = Some(float(0.5));
+    assert_matches_fixture(
+        &build_points(&mat, false, false),
+        include_str!("fixtures/points_size/sprite_size_rotation_scale.vert.wgsl"),
+        "sprite_size_rotation_scale",
+    );
+}
+
+#[test]
 fn points_primitive_skips_sprite_sizing_matching_three() {
     let mut mat = PointsNodeMaterial::points();
     mat.size = 10.0;
     mat.size_attenuation = true;
-    let program = build_points(&mat, false, false);
+    let program = build_points(&mat, true, false);
     assert_matches_fixture(
         &program,
         include_str!("fixtures/points_size/points_primitive.vert.wgsl"),

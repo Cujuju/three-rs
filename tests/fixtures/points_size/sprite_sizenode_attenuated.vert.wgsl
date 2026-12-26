@@ -63,4 +63,3 @@ fn main( @location( 0 ) position : vec3<f32> ) -> VaryingsStruct {
 	return varyings;
 
 }
-

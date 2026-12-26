@@ -4737,11 +4737,11 @@ in `Payload::count()`.
 ### 44.4 `PointsNodeMaterial.setupVertexSprite()` and `shapeCircle()`
 
 A points material on anything but `Points` offsets the clip position:
-`mvp + vec4( positionGeometry.xy * sizeNode * screenDPR / ( viewport.zw / 2 )
+`mvp + vec4( positionGeometry.xy * pointSize * screenDPR / ( viewport.zw / 2 )
 * mvp.w, 0, 0 )`. `viewportSize` is `viewport.zw` here because that is what
-three's dump reads. Only the `sizeNode` path with `sizeAttenuation = false`
-is ported. The renderer's unsupported-field warning names the other two
-(attenuation, or no `sizeNode`).
+three's dump reads. `pointSize` is `sizeNode`, or `size` without one. Under a
+perspective camera, `sizeAttenuation` multiplies it by
+`0.5 * renderer.size().1 / -positionView.z`.
 
 `shapeCircle()` branches on `material.alphaToCoverage &&
 renderer.currentSamples > 0` at build time: `fwidth` smoothing, or a hard

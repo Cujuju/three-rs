@@ -63,6 +63,9 @@ pub struct SetupContext {
     /// instanced-mesh particles of `webgpu_compute_particles_*`) has no
     /// `center` and skips the step, which changes the WGSL.
     pub sprite: bool,
+    /// `object.isPoints`: `PointsNodeMaterial.setupVertex()` leaves the points
+    /// at one pixel, and expands any other object into sized quads.
+    pub points: bool,
     /// `renderer.getMRT()` and the names of the bound render target's colour
     /// attachments — the pass-level half of `NodeMaterial.setup()`'s MRT
     /// branch, which only runs `if ( renderTarget !== null )`.
@@ -754,17 +757,13 @@ fn setup_inner(
     });
 
     // --- the vertex flow
+    // `this.vertexNode || mvp`, where `mvp` is `setupVertex()`.
     let position = match &material.vertex_node {
         Some(node) => node.clone(),
+        None if material.kind == MaterialKind::Points && !ctx.points => {
+            setup_vertex_sprite(material, !ctx.orthographic, model_view_projection())
+        }
         None => model_view_projection(),
-    };
-    // `PointsNodeMaterial.setupVertex()`: on anything but `Points` — a
-    // `Sprite` with `count` instances — the clip position is offset into a
-    // screen-space quad.
-    let position = if material.kind == MaterialKind::Points && ctx.sprite {
-        setup_vertex_sprite(material, !ctx.orthographic, position)
-    } else {
-        position
     };
 
     // `if ( builder.context.getOutput ) resultNode = builder.context.getOutput(
