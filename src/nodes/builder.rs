@@ -3406,10 +3406,11 @@ impl NodeBuilder {
             // `StructNode.generate()`: the struct's declaration, then its
             // value in a var of the struct's type — three's
             // `nodeVar31 = StructType0( closest, texel, farthest );`.
-            // `materials::setup()` unpacks a material's `outputStruct()` into
+            // `materials::setup()` unpacks a material's `outputStruct()`, its
+            // `outputNode` or its `fragmentNode`, into
             // the flow's MRT members; there is no other place it can stand.
             Node::OutputStruct { .. } => {
-                panic!("three-rs: outputStruct() is only a material's outputNode")
+                panic!("three-rs: outputStruct() is only a material's outputNode or fragmentNode")
             }
 
             Node::StructNew { layout, values } => {
@@ -4023,7 +4024,12 @@ impl NodeBuilder {
         }
         // The output node is reached twice — once by the `Output` property and
         // once by `output.color` — which is what gives it its own var.
-        self.analyze(&flow.output);
+        // An `outputStruct()` fragment node has no value: its members are
+        // `flow.mrt`'s.
+        let struct_output = matches!(flow.output.node(), Node::OutputStruct { .. });
+        if !struct_output {
+            self.analyze(&flow.output);
+        }
         // The basic output is reached twice — once by the `Output` property and
         // once by `output.color` — which is what gives it its own var. With a
         // custom `outputNode` it is reached only by `Output`.
@@ -4083,7 +4089,11 @@ impl NodeBuilder {
         // `vec3` — `webgpu_tsl_interoperability`'s `crtFragment` — is widened
         // here rather than assigned as it is.
         let output_type = self.output_type;
-        let mut color = self.format(&flow.output, output_type);
+        let mut color = if struct_output {
+            String::new()
+        } else {
+            self.format(&flow.output, output_type)
+        };
         if let Some(output_prop) = &output_prop {
             self.emit(format!("{output_prop} = {color};"));
         }

@@ -23,15 +23,15 @@ position as `webgpu_postprocessing_traa`.
   | `m04` | the CoC, written to two red attachments through `outputStruct( near, far )` | `dof_coc_matches_three` |
   | `m05` | the near field's horizontal Gaussian: `float` taps of the near CoC, merged in pairs | `dof_coc_gaussian_horizontal_matches_three` |
   | `m06` | the vertical Gaussian: `vec4` taps of the horizontal pass's RGBA target, direction `( 0, 1 )` | `dof_coc_gaussian_vertical_matches_three` |
-  | `m08` | the blurred near CoC into the half-resolution target | `dof_coc_blurred_matches_three` |
-  | `m10` | `blur64`, the 64-tap Vogel gather | `dof_blur64_matches_three` |
-  | `m11` | `blur16`, the 16-tap max filter | `dof_blur16_matches_three` |
-  | `m12` | the composite | `dof_composite_matches_three` |
+  | `m07` | the blurred near CoC into the half-resolution target | `dof_coc_blurred_matches_three` |
+  | `m08` | `blur64`, the 64-tap Vogel gather | `dof_blur64_matches_three` |
+  | `m09` | `blur16`, the 16-tap max filter | `dof_blur16_matches_three` |
+  | `m10` | the composite | `dof_composite_matches_three` |
 
   The fingerprint does not see member types, swizzles or constructors, so
   two string checks sit beside it: `dof_coc_writes_two_f32_members` (the
-  CoC's `OutputType` has two `f32` members, assigned bare scalars, and no
-  quad swizzles a scalar read twice) and `dof_composite_builds_its_vec4`
+  CoC's `OutputType` has two `f32` members, assigned the `.x` and `.y` of
+  the one `vec2` its `Fn` returns, and no quad swizzles a scalar read twice) and `dof_composite_builds_its_vec4`
   (the composite's `vec4( 0, 0, 0, 1 )` and its two `.xyz` mixes).
 - **The kernels.** A unit test checks that `generate_kernels()` splits the
   80 Vogel points into 16 and 64, every fifth point to the small kernel, as

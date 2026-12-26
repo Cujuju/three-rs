@@ -6357,7 +6357,7 @@ Its texture node is `texture( this._compositeRT.texture )`, a plain texture
 node rather than a `passTexture()`.
 `updateBefore()` clears to transparent black and draws nine quads:
 
-1. the CoC, whose `outputNode` is `outputStruct( near, far )`;
+1. the CoC, whose `fragmentNode` is `outputStruct( near, far )`;
 2. `gaussianBlur( near, 1, 2 )`, horizontal then vertical;
 3. that blur, copied into `_CoCBlurredRT`;
 4. `blur64` (64 Vogel-disc taps scaled by the CoC) then `blur16` (a 16-tap
@@ -6381,7 +6381,7 @@ registered as the updater of the composite texture, as TRAA's state is
 Four pieces were new:
 
 - **`outputStruct()`.** `Node::OutputStruct` is `OutputStructNode` standing
-  as a material's `outputNode`. `materials::setup()` unpacks it into the
+  as a material's `outputNode` or `fragmentNode`. `materials::setup()` unpacks it into the
   flow's MRT members, each paired with its own type. An `MRTNode`'s
   members take their attachment's type (`MRTNode.setup()`'s
   `getOutputType( index )`, §82.1); a bare `outputStruct()`'s keep their

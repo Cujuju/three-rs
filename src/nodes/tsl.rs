@@ -609,7 +609,7 @@ pub fn to_varying_with_interpolation(
 }
 
 /// `outputStruct( ...members )` — `OutputStructNode`, for a material's
-/// `outputNode`: the fragment stage writes `members[ i ]` to `@location( i )`,
+/// `outputNode` or `fragmentNode`: the fragment stage writes `members[ i ]` to `@location( i )`,
 /// each as its own type. See [`Node::OutputStruct`].
 pub fn output_struct(members: Vec<NodeRef>) -> NodeRef {
     NodeRef::new(Node::OutputStruct { members })

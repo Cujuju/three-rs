@@ -39,9 +39,9 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::math::Color;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
-    block, float, int, loop_n, max, mix, output_struct, property, smoothstep, step, texture,
-    texture_uv, texture_with_uv, to_var, to_var_intent, uniform_array_vec2, uniform_settable, uv,
-    vec3, vec4, vec4_join, UniformArray,
+    block, float, int, loop_n, max, mix, output_struct, smoothstep, step, texture, texture_uv,
+    to_const, to_var, to_var_intent, uniform_array_vec2, uniform_settable, uv, vec2_join, vec3,
+    vec4, vec4_join, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -203,14 +203,12 @@ impl DepthOfFieldNode {
 
         let mut coc_material = MeshBasicNodeMaterial::new();
         coc_material.name = "DoF.CoC";
-        let (color, output) = coc_node(view_z, focus_distance, focal_length);
-        coc_material.color_node = Some(color);
-        coc_material.output_node = Some(output);
+        coc_material.fragment_node = Some(coc_node(view_z, focus_distance, focal_length));
 
-        // `this._CoCBlurredMaterial.colorNode = this._CoCBlurNode`.
+        // `this._CoCBlurredMaterial.fragmentNode = this._CoCBlurNode`.
         let mut coc_blurred_material = MeshBasicNodeMaterial::new();
         coc_blurred_material.name = "DoF.CoCBlurred";
-        coc_blurred_material.color_node = Some(coc_blur.node());
+        coc_blurred_material.fragment_node = Some(coc_blur.node());
 
         let blur64_material = |coc_map: &Texture| {
             let mut material = MeshBasicNodeMaterial::new();
@@ -376,25 +374,22 @@ impl NodeUpdate for DofState {
     }
 }
 
-/// The `CoC` `Fn` and the `outputStruct( nearField, farField )` it fills —
-/// `_CoCMaterial`'s `colorNode` and `outputNode`.
-///
-/// `nearField` and `farField` are `property( 'float' )`s the colour node
-/// assigns as a side effect; the colour itself is `float( 0 )`.
-fn coc_node(view_z: NodeRef, focus_distance: NodeRef, focal_length: NodeRef) -> (NodeRef, NodeRef) {
-    let near_field = property("DoFNearField", Type::F32);
-    let far_field = property("DoFFarField", Type::F32);
-
-    let signed_dist = view_z.negate().sub(focus_distance);
-    let coc = smoothstep(float(0.0), focal_length, signed_dist.abs());
-    let color = block(
-        vec![
-            near_field.assign(step(signed_dist.clone(), float(0.0)).mul(coc.clone())),
-            far_field.assign(step(float(0.0), signed_dist).mul(coc)),
-        ],
-        float(0.0),
+/// `outputStruct( fields.x, fields.y )` over the `CoC` `Fn`, which returns the
+/// near and the far field as one `vec2` — `_CoCMaterial`'s `fragmentNode`.
+fn coc_node(view_z: NodeRef, focus_distance: NodeRef, focal_length: NodeRef) -> NodeRef {
+    let signed_dist = to_const(None, view_z.negate().sub(focus_distance));
+    let coc = to_const(
+        None,
+        smoothstep(float(0.0), focal_length, signed_dist.abs()),
     );
-    (color, output_struct(vec![near_field, far_field]))
+    let fields = to_const(
+        None,
+        vec2_join(vec![
+            step(signed_dist.clone(), float(0.0)).mul(coc.clone()),
+            step(float(0.0), signed_dist).mul(coc),
+        ]),
+    );
+    output_struct(vec![fields.x(), fields.y()])
 }
 
 /// The `blur64` `Fn`: 64 Vogel taps of the input, spread by the pixel's CoC,
@@ -410,7 +405,7 @@ fn blur64_node(
     let uv_node = uv();
     // `this._CoCTextureNode.sample( uvNode ).r` — a red map's node already
     // is the `float`.
-    let coc = texture_with_uv(coc_map, uv_node.clone());
+    let coc = texture_uv(coc_map, uv_node.clone());
     let sample_step = inv_size.mul(bokeh_scale).mul(coc.clone());
 
     let gather = loop_n("i", int(64), |i| {
@@ -437,7 +432,7 @@ fn blur16_node(
     bokeh_scale: NodeRef,
 ) -> NodeRef {
     let uv_node = uv();
-    let col = to_var(None, texture_with_uv(blur64, uv_node.clone()));
+    let col = to_var(None, texture_uv(blur64, uv_node.clone()));
     let max_val = col.xyz();
     let coc = col.w();
     let sample_step = inv_size.mul(bokeh_scale).mul(coc.clone());
@@ -446,7 +441,7 @@ fn blur16_node(
         let s_uv = uv_node
             .clone()
             .add(sample_step.mul(bokeh16.element_xy(i.clone())));
-        let tap = texture_with_uv(blur64, s_uv);
+        let tap = texture_uv(blur64, s_uv);
         vec![max_val.assign(max(tap.xyz(), max_val.clone()))]
     });
 
@@ -457,8 +452,8 @@ fn blur16_node(
 /// over that, each blended by its own CoC.
 fn composite_node(map: &Texture, blur16_near: &Texture, blur16_far: &Texture) -> NodeRef {
     let uv_node = uv();
-    let near = texture_with_uv(blur16_near, uv_node.clone());
-    let far = texture_with_uv(blur16_far, uv_node.clone());
+    let near = texture_uv(blur16_near, uv_node.clone());
+    let far = texture_uv(blur16_far, uv_node.clone());
     let beauty = texture_uv(map, uv_node);
 
     // Three's TODO: the bokeh scale is not applied to the blend factors, so a

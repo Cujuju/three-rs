@@ -536,8 +536,8 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // horizontal pass `m05` — `float` taps of the red CoC texture, summed into
     // a `vec4` splat — and its vertical pass `m06`, which reads the horizontal
     // pass's RGBA target: `vec4` taps, a `( 0, 1 )` direction; both merge
-    // their taps in pairs; then `m08`, `m10`, `m11`, `m12`;
-    // `m10` is the blur64 module both fields share). The viewZ is the scene pass's
+    // their taps in pairs; then `m07`, `m08`, `m09`, `m10`;
+    // `m08` is the blur64 module both fields share). The viewZ is the scene pass's
     // `perspectiveDepthToViewZ( depth, near, far )`.
     let view_z = perspective_depth_to_view_z(
         pass_depth_texture(&DepthTexture::new()),
@@ -565,14 +565,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
         (
             "dof_coc_blurred",
-            "webgpu_postprocessing_dof_m08_coc_blurred.wgsl",
+            "webgpu_postprocessing_dof_m07_coc_blurred.wgsl",
             3,
         ),
-        ("dof_blur64", "webgpu_postprocessing_dof_m10_blur64.wgsl", 4),
-        ("dof_blur16", "webgpu_postprocessing_dof_m11_blur16.wgsl", 6),
+        ("dof_blur64", "webgpu_postprocessing_dof_m08_blur64.wgsl", 4),
+        ("dof_blur16", "webgpu_postprocessing_dof_m09_blur16.wgsl", 6),
         (
             "dof_composite",
-            "webgpu_postprocessing_dof_m12_composite.wgsl",
+            "webgpu_postprocessing_dof_m10_composite.wgsl",
             7,
         ),
     ];

@@ -850,7 +850,8 @@ fn quad_wgsl(label: &str) -> String {
 
 /// What the `dof_*` fingerprints cannot see: member types, swizzles and
 /// constructors. The CoC pass's `outputStruct( near, far )` declares two
-/// `f32` members, as three's `m04` does, and assigns each from a scalar.
+/// `f32` members, as three's `m04` does, and assigns each from
+/// a component of the one `vec2` the `CoC` `Fn` returns.
 /// No `dof_*` quad swizzles an already-scalar CoC read a second time.
 #[test]
 fn dof_coc_writes_two_f32_members() {
@@ -860,15 +861,20 @@ fn dof_coc_writes_two_f32_members() {
     }
     assert!(!wgsl.contains("vec4<f32>,\n\t@location"), "{wgsl}");
     let body = region(&wgsl, Region::Body);
-    for line in body
+    let members: Vec<_> = body
         .lines()
-        .filter(|l| l.trim_start().starts_with("output.m"))
-    {
-        assert!(
-            !line.contains("vec4<f32>(") && !line.trim_end().ends_with(".x;"),
-            "a CoC member is not assigned a bare scalar: `{line}`\n{wgsl}"
-        );
-    }
+        .filter_map(|l| l.trim().strip_prefix("output.m"))
+        .collect();
+    assert_eq!(members.len(), 2, "{wgsl}");
+    let fields = members[0]
+        .strip_prefix("0 = ")
+        .and_then(|l| l.strip_suffix(".x;"))
+        .unwrap_or_else(|| panic!("m0 is not the near field: `{}`\n{wgsl}", members[0]));
+    assert_eq!(members[1], format!("1 = {fields}.y;"), "{wgsl}");
+    assert!(
+        body.contains(&format!("let {fields} = vec2<f32>( ")),
+        "{wgsl}"
+    );
     for label in [
         "dof_coc",
         "dof_coc_gaussian_horizontal",
@@ -891,7 +897,7 @@ fn dof_coc_writes_two_f32_members() {
 }
 
 /// The composite starts from three's `vec4( 0, 0, 0, 1 )` and mixes the far
-/// and then the near field into its `.xyz` (`m12`).
+/// and then the near field into its `.xyz` (`m10`).
 #[test]
 fn dof_composite_builds_its_vec4() {
     let wgsl = quad_wgsl("dof_composite");
