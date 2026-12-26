@@ -23,8 +23,8 @@
 //!
 //! - lines that are empty or only whitespace, and the `// directives` header
 //!   (its *contents* are compared);
-//! - the name of a uniform array: `nodeUniformN` in three since r188, the
-//!   port's `NodeBuffer_N`;
+//! - a uniform array's `nodeUniformN` is respelled `NodeBuffer_N` on both
+//!   sides, so it is numbered apart from the plain uniforms;
 //! - `var nodeVarN : T = name;`, three's copy of an accessor `Fn()` (here
 //!   `positionView`) read in a loop, undone: the port's accessor is the
 //!   varying itself;
@@ -80,7 +80,7 @@ fn renumber(wgsl: &str, prefix: &str) -> String {
 }
 
 /// Three's spelling of a uniform array, `struct nodeUniformNStruct { value :
-/// array< … > }`, as the port's `NodeBuffer_N`.
+/// array< … > }`, respelled `NodeBuffer_N`.
 fn name_buffers(wgsl: &str) -> String {
     let lines: Vec<&str> = wgsl.lines().collect();
     let mut out = wgsl.to_string();

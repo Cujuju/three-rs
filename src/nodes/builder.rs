@@ -832,13 +832,13 @@ pub struct NodeBuilder {
     stages: [StageState; 3],
     fn_scopes: Vec<FnScope>,
     groups: HashMap<UniformGroup, GroupState>,
-    /// `nodeUniformN` / `nodeVarN` / `nodeVaryingN` / `NodeBuffer_N` counters.
+    /// `nodeUniformN` / `nodeVarN` / `nodeVaryingN` counters. Buffers without
+    /// a name of their own share `nodeUniformN` with uniforms and textures.
     uniform_counter: usize,
     var_counter: usize,
     /// `nodeConstN` — `toConst()`'s counter, separate from `nodeVarN`'s.
     const_counter: usize,
     varying_counter: usize,
-    buffer_counter: usize,
     /// `WorkgroupArray_N` — one name per `workgroupArray()`, by identity, and
     /// the `var<workgroup>` lines `WGSLNodeBuilder.getScopedArrays()` puts
     /// under `// locals`, in first-use order.
@@ -992,7 +992,6 @@ impl NodeBuilder {
             var_counter: 0,
             const_counter: 0,
             varying_counter: 0,
-            buffer_counter: 0,
             workgroup_names: HashMap::new(),
             workgroup_locals: Vec::new(),
             statement: None,
@@ -1782,8 +1781,8 @@ impl NodeBuilder {
         let name = match fixed_name {
             Some(name) => name.to_string(),
             None => {
-                let name = format!("NodeBuffer_{}", self.buffer_counter);
-                self.buffer_counter += 1;
+                let name = format!("nodeUniform{}", self.uniform_counter);
+                self.uniform_counter += 1;
                 name
             }
         };

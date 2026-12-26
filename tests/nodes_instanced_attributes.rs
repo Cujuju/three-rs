@@ -71,7 +71,7 @@ fn an_instance_matrix_at_the_limit_is_a_uniform_buffer() {
     let program = program(1024);
     assert!(instanced_buffers(&program).is_empty());
     assert!(!program.vertex_wgsl.contains("nodeAttribute"));
-    assert_eq!(buffer_names(&program), vec!["NodeBuffer_0".to_string()]);
+    assert_eq!(buffer_names(&program), vec!["nodeUniform0".to_string()]);
 }
 
 #[test]

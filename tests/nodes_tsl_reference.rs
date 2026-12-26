@@ -11,8 +11,7 @@
 //! What the comparison does not see, because the port writes it another way
 //! throughout (`docs/nodes.md` §8): a stage's vars are `var<private>` in module
 //! scope where three declares them in `main`; `let nodeConstN` is an assigned
-//! `var`; a storage buffer's `NodeBuffer_N` is a `nodeUniformN`; numbering,
-//! which is compared by first appearance.
+//! `var`; numbering, which is compared by first appearance.
 
 use three_rs::nodes::tsl::{
     block, boolean, call, call_wgsl, float, if_else, if_then, inline_fn, int, loop_n, shader_fn,
@@ -44,7 +43,7 @@ fn renumber(text: &str) -> String {
         let stem = word.trim_end_matches(|c: char| c.is_ascii_digit());
         let kind = match stem {
             "nodeVar" | "nodeConst" => "v",
-            "nodeUniform" | "NodeBuffer_" => "u",
+            "nodeUniform" => "u",
             "fn" => "f",
             _ => "",
         };

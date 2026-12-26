@@ -877,14 +877,14 @@ impl BufferSource {
     /// The group the binding joins and the name three gives it: the two
     /// camera arrays are `renderGroup` buffers named by `setName()`, the
     /// clipping planes are unnamed `renderGroup` buffers, and everything else
-    /// is an object-group `NodeBuffer_N` (`None`).
+    /// is an object-group `nodeUniformN` (`None`).
     pub(crate) fn group_and_name(&self) -> (UniformGroup, Option<&'static str>) {
         match self {
             BufferSource::CameraViewMatrices => (UniformGroup::Render, Some("cameraViewMatrices")),
             BufferSource::CameraProjectionMatrices => {
                 (UniformGroup::Render, Some("cameraProjectionMatrices"))
             }
-            // `setGroup( renderGroup )` without a name: `NodeBuffer_N`.
+            // `setGroup( renderGroup )` without a name: `nodeUniformN`.
             BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
                 (UniformGroup::Render, None)
             }
@@ -1730,7 +1730,7 @@ pub enum Node {
     },
     /// `UniformNode`.
     Uniform(Rc<UniformNode>),
-    /// `BufferNode` element access: `NodeBuffer_N.value[ index ]`.
+    /// `BufferNode` element access: `nodeUniformN.value[ index ]`.
     BufferElement {
         /// The buffer being indexed.
         buffer: Rc<BufferNode>,
@@ -2043,7 +2043,7 @@ pub enum Node {
         ty: Type,
     },
     /// `storageStruct.get( 'member' )` — `MemberNode` on a
-    /// [`BufferSource::Struct`] storage buffer: `NodeBuffer_N.member`.
+    /// [`BufferSource::Struct`] storage buffer: `nodeUniformN.member`.
     StructMember {
         /// The struct buffer.
         buffer: Rc<BufferNode>,

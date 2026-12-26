@@ -429,7 +429,7 @@ uniforms: `uniform_array_vec3()` gives a handle whose `element( i )` all
 read the same binding, emitted as
 
 ```wgsl
-struct NodeBuffer_0Struct { value : array< vec4<f32>, 5 > };
+struct nodeUniform0Struct { value : array< vec4<f32>, 5 > };
 ```
 
 with each `Vector3` padded to a `vec4` exactly as

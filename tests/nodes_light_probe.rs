@@ -39,13 +39,13 @@ fn fragment(material: &MeshBasicNodeMaterial, kinds: &[LightKind]) -> String {
         .fragment_wgsl
 }
 
-/// Replaces every `NodeBuffer_<digits>` with `NodeBuffer_N`: the digits are a
-/// node id, which differs between three and the port.
+/// Replaces every `nodeUniform<digits>` with `nodeUniformN`: the digits count
+/// the program's uniforms, which differ between three's page and this one.
 fn normalise(wgsl: &str) -> String {
     let mut out = String::with_capacity(wgsl.len());
     let mut rest = wgsl;
-    while let Some(at) = rest.find("NodeBuffer_") {
-        let (head, tail) = rest.split_at(at + "NodeBuffer_".len());
+    while let Some(at) = rest.find("nodeUniform") {
+        let (head, tail) = rest.split_at(at + "nodeUniform".len());
         out.push_str(head);
         let digits = tail.len() - tail.trim_start_matches(|c: char| c.is_ascii_digit()).len();
         out.push('N');
@@ -64,8 +64,8 @@ fn lines(wgsl: &str) -> Vec<String> {
 
 /// `getShIrradianceAt()` as three emits it, copied from a dump of
 /// `webgpu_lightprobe` (a page r188 deleted; the function has not changed
-/// since) with the buffer's node id taken out.
-const THREE_SH: &str = "( ( ( ( ( ( ( ( ( NodeBuffer_N.value[ 0u ].xyz * vec3<f32>( 0.886227 ) ) + ( ( NodeBuffer_N.value[ 1u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.y ) ) ) + ( ( NodeBuffer_N.value[ 2u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.z ) ) ) + ( ( NodeBuffer_N.value[ 3u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.x ) ) ) + ( ( ( NodeBuffer_N.value[ 4u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.x ) ) * vec3<f32>( normalWorld.y ) ) ) + ( ( ( NodeBuffer_N.value[ 5u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.y ) ) * vec3<f32>( normalWorld.z ) ) ) + ( NodeBuffer_N.value[ 6u ].xyz * vec3<f32>( ( ( ( normalWorld.z * normalWorld.z ) * 0.743125 ) - 0.247708 ) ) ) ) + ( ( ( NodeBuffer_N.value[ 7u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.x ) ) * vec3<f32>( normalWorld.z ) ) ) + ( ( NodeBuffer_N.value[ 8u ].xyz * vec3<f32>( 0.429043 ) ) * vec3<f32>( ( ( normalWorld.x * normalWorld.x ) - ( normalWorld.y * normalWorld.y ) ) ) ) )";
+/// since) with the buffer under its r188 name.
+const THREE_SH: &str = "( ( ( ( ( ( ( ( ( nodeUniformN.value[ 0u ].xyz * vec3<f32>( 0.886227 ) ) + ( ( nodeUniformN.value[ 1u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.y ) ) ) + ( ( nodeUniformN.value[ 2u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.z ) ) ) + ( ( nodeUniformN.value[ 3u ].xyz * vec3<f32>( 1.023328 ) ) * vec3<f32>( normalWorld.x ) ) ) + ( ( ( nodeUniformN.value[ 4u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.x ) ) * vec3<f32>( normalWorld.y ) ) ) + ( ( ( nodeUniformN.value[ 5u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.y ) ) * vec3<f32>( normalWorld.z ) ) ) + ( nodeUniformN.value[ 6u ].xyz * vec3<f32>( ( ( ( normalWorld.z * normalWorld.z ) * 0.743125 ) - 0.247708 ) ) ) ) + ( ( ( nodeUniformN.value[ 7u ].xyz * vec3<f32>( 0.858086 ) ) * vec3<f32>( normalWorld.x ) ) * vec3<f32>( normalWorld.z ) ) ) + ( ( nodeUniformN.value[ 8u ].xyz * vec3<f32>( 0.429043 ) ) * vec3<f32>( ( ( normalWorld.x * normalWorld.x ) - ( normalWorld.y * normalWorld.y ) ) ) ) )";
 
 const ZERO: &str = "irradiance = vec3<f32>( 0.0, 0.0, 0.0 );";
 
