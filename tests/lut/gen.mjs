@@ -145,6 +145,8 @@ const cubeInputs = {
 	// title spans a line break.
 	title: 'TITLE x\nTITLE  "two\nlines"\nLUT_3D_SIZE 1\n1 0 0\n',
 	missingSize: 'TITLE "none"\n0 0 0\n',
+	// Signs and exponents in the domain, as an sRGB or log table has.
+	signedDomain: 'LUT_3D_SIZE 1\nDOMAIN_MIN -1 -0.5 -1e-1\nDOMAIN_MAX 1e0 +2 1.5\n0 0.5 1\n',
 	badDomain: 'LUT_3D_SIZE 1\nDOMAIN_MIN 0 2 0\nDOMAIN_MAX 1 1 1\n0 0 0\n',
 };
 

@@ -589,6 +589,38 @@
 				"error": "THREE.LUTCubeLoader: Missing LUT_3D_SIZE information"
 			}
 		},
+		"signedDomain": {
+			"input": "LUT_3D_SIZE 1\nDOMAIN_MIN -1 -0.5 -1e-1\nDOMAIN_MAX 1e0 +2 1.5\n0 0.5 1\n",
+			"u8": {
+				"title": null,
+				"size": 1,
+				"domainMin": [
+					-1,
+					-0.5,
+					-0.1
+				],
+				"domainMax": [
+					1,
+					2,
+					1.5
+				],
+				"data": [
+					0,
+					127,
+					255,
+					255
+				]
+			},
+			"f32": {
+				"size": 1,
+				"bits": [
+					0,
+					1056964608,
+					1065353216,
+					1065353216
+				]
+			}
+		},
 		"badDomain": {
 			"input": "LUT_3D_SIZE 1\nDOMAIN_MIN 0 2 0\nDOMAIN_MAX 1 1 1\n0 0 0\n",
 			"u8": {

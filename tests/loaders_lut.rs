@@ -237,16 +237,21 @@ fn cube_quirks_match_three() {
             expected["size"].as_u64().unwrap(),
             "{label}: size"
         );
-        assert_eq!(
-            [lut.domain_max.x, lut.domain_max.y, lut.domain_max.z].to_vec(),
-            expected["domainMax"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_f64().unwrap())
-                .collect::<Vec<_>>(),
-            "{label}: domainMax"
-        );
+        for (key, domain) in [
+            ("domainMin", &lut.domain_min),
+            ("domainMax", &lut.domain_max),
+        ] {
+            assert_eq!(
+                [domain.x, domain.y, domain.z].to_vec(),
+                expected[key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect::<Vec<_>>(),
+                "{label}: {key}"
+            );
+        }
         assert_eq!(
             data(&lut.texture_3d),
             bytes(&expected["data"]),
