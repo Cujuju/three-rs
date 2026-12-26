@@ -332,4 +332,20 @@ fn distance_sq_to_line3() {
         NUM_EQ,
         "distanceSqToLine3",
     );
+
+    // Both segments degenerate into points
+    line1.set(&ONE3, &ONE3);
+    line2.set(&TWO3, &TWO3);
+
+    let mut c1 = Vector3::default();
+    let mut c2 = Vector3::default();
+
+    close(
+        line1.distance_sq_to_line3(&line2, Some(&mut c1), Some(&mut c2)),
+        3.0,
+        NUM_EQ,
+        "distanceSqToLine3",
+    );
+    assert!(c1.equals(&ONE3));
+    assert!(c2.equals(&TWO3));
 }
