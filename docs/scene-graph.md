@@ -159,7 +159,8 @@ deliberately asymmetric, as three.js' are:
   object *is* matters one step later, in the pipeline — see "Lines" below.
 - a `LineLoop` is an error. `_projectObject()` calls `error( 'Renderer: Objects
   of type THREE.LineLoop are not supported. Please use THREE.Line or
-  THREE.LineSegments.' )`, so the port has no `LineLoop` type at all.
+  THREE.LineSegments.' )`, so the port has no `LineLoop` type at all (closed
+  loops: see the docs of `Line`).
 
 ### Ordering
 

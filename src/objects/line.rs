@@ -7,7 +7,8 @@
 //!
 //! `LineLoop` is deliberately absent. `Renderer._projectObject()` errors on it
 //! ("Objects of type THREE.LineLoop are not supported. Please use THREE.Line or
-//! THREE.LineSegments."), so there is nothing to port.
+//! THREE.LineSegments."), so there is nothing to port. [`Line`] documents how to
+//! draw a closed loop.
 
 use std::rc::Rc;
 
@@ -21,6 +22,42 @@ use crate::objects::Payload;
 /// The state `Line` adds to `Object3D`: `geometry` and `material`, exactly as
 /// `Mesh` has them. It lives in a node's [`Payload`](crate::objects::Payload) —
 /// see `docs/scene-graph.md`.
+///
+/// # Closed loops
+///
+/// To draw a closed loop, build a [`Line`] from a new geometry whose last point
+/// repeats the first:
+///
+/// ```
+/// use std::rc::Rc;
+/// use three_rs::{BufferGeometry, Color, Line, MeshBasicNodeMaterial, Vector3};
+///
+/// let mut points = vec![
+///     Vector3::new(0.0, 0.0, 0.0),
+///     Vector3::new(1.0, 0.0, 0.0),
+///     Vector3::new(1.0, 1.0, 0.0),
+///     Vector3::new(0.0, 1.0, 0.0),
+/// ];
+/// points.push(points[0]);
+///
+/// let mut geometry = BufferGeometry::new();
+/// geometry.set_from_points(&points);
+/// let closed = Line::new(
+///     Rc::new(geometry),
+///     MeshBasicNodeMaterial::line(Color::from_hex(0xffffff)),
+/// );
+/// # assert!(closed.borrow().is_line());
+/// ```
+///
+/// To close a [`Line`] without copying vertex attributes, keep the `n` unique
+/// vertices and attach an index `[0, 1, ..., n - 1, 0]` with
+/// [`BufferGeometry::set_index`].
+///
+/// For dashed lines, use the repeated-vertex (non-indexed) form:
+/// [`Line::compute_line_distances`] writes one `lineDistance` per vertex (and
+/// skips indexed geometry), so the closing segment needs its own last vertex
+/// carrying the loop's total length rather than reusing vertex `0` at
+/// distance `0`.
 #[derive(Clone)]
 pub struct Line {
     /// `Line.geometry`.

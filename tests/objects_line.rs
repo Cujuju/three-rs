@@ -119,3 +119,47 @@ fn set_positions_writes_any_array_kind() {
     assert_eq!(position.data().kind(), three_rs::core::ArrayKind::I16);
     assert_eq!(position.get_x(2), -1.0);
 }
+
+/// Closed-loop dash prerequisite: repeating the first vertex gives the closing
+/// segment its own final `lineDistance`, while the indexed form is skipped.
+#[test]
+fn compute_line_distances_closed_loop_forms() {
+    let corners = [
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(3.0, 0.0, 0.0),
+        Vector3::new(3.0, 4.0, 0.0),
+        Vector3::new(0.0, 4.0, 0.0),
+    ];
+
+    let mut repeated_geom = BufferGeometry::new();
+    repeated_geom.set_from_points(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
+    let repeated = Line::new(
+        Rc::new(repeated_geom),
+        MeshBasicNodeMaterial::line(Default::default()),
+    );
+    Line::compute_line_distances(&repeated);
+    let node = repeated.borrow();
+    let distances = node
+        .line()
+        .unwrap()
+        .geometry
+        .get_attribute("lineDistance")
+        .expect("repeated-vertex closed Line gets lineDistance");
+    assert_eq!(distances.array().as_slice(), &[0.0, 3.0, 7.0, 10.0, 14.0]);
+
+    let mut indexed_geom = BufferGeometry::new();
+    indexed_geom.set_from_points(&corners);
+    indexed_geom.set_index(&[0, 1, 2, 3, 0]);
+    let indexed = Line::new(
+        Rc::new(indexed_geom),
+        MeshBasicNodeMaterial::line(Default::default()),
+    );
+    Line::compute_line_distances(&indexed);
+    assert!(indexed
+        .borrow()
+        .line()
+        .unwrap()
+        .geometry
+        .get_attribute("lineDistance")
+        .is_none());
+}

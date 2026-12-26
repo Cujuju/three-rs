@@ -278,9 +278,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Mesh` | Present | Mesh (src/objects/mesh.rs:15) | tests/objects_mesh.rs |  |
 | `InstancedMesh` | Present | InstancedMesh (src/objects/instanced_mesh.rs:39) | tests/objects_instanced_mesh.rs; webgpu_instance_mesh |  |
 | `BatchedMesh` | Present | BatchedMesh (src/objects/batched_mesh.rs:110) | tests/objects_batched_mesh.rs; webgpu_mesh_batch |  |
-| `LineSegments` | Present | LineSegments (src/objects/line.rs:186) | tests/objects_line_segments.rs |  |
-| `LineLoop` | N.A. | — | — | WebGPU-unsupported; deliberately absent: docs/scene-graph.md:155, docs/lines-progress.md:21 |
-| `Line` | Present | Line (src/objects/line.rs:26) | tests/objects_line.rs |  |
+| `LineSegments` | Present | LineSegments (src/objects/line.rs:287) | tests/objects_line_segments.rs |  |
+| `LineLoop` | N.A. | — | — | WebGPU-unsupported; deliberately absent (closed loops: docs of `Line`): docs/scene-graph.md:160, docs/lines-progress.md:21 |
+| `Line` | Present | Line (src/objects/line.rs:62) | tests/objects_line.rs |  |
 | `Points` | Present | Points (src/objects/points.rs:21) | tests/objects_points.rs; webgpu_particles |  |
 | `Group` | Present | Group (src/objects/group.rs:9) | tests/objects_group.rs | raw hit core::Group (geometry groups) is a different thing |
 | `ClippingGroup` | Present | ClippingGroup (src/objects/clipping_group.rs:22) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | `clippingPlanes`, `clipIntersection` and `clipShadows`; the planes reach each draw as a `ClippingContext` (src/nodes/clipping.rs:34) |
