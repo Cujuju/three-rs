@@ -7,7 +7,7 @@
 //! the transmissive objects with that texture bound. Each fragment walks a
 //! refracted ray through the volume, projects its exit point back onto the
 //! screen and samples the copy there, at a mip chosen from the roughness and
-//! the IOR. The three `setLayout` helpers below become real WGSL functions; the
+//! the IOR. The three helpers with a layout below become real WGSL functions; the
 //! rest — `getTransmissionSample`, `textureBicubicLevel` and
 //! `getIBLVolumeRefraction` itself — are plain `Fn()`s and inline into `main`,
 //! which is why the generated glass shader is 300 lines of `nodeVarN`.
@@ -57,7 +57,7 @@ fn get_volume_transmission_ray(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("getVolumeTransmissionRay"),
+                None,
                 vec![
                     ("n", Type::Vec3),
                     ("v", Type::Vec3),
@@ -102,7 +102,7 @@ fn volume_attenuation(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("volumeAttenuation"),
+                None,
                 vec![
                     ("transmissionDistance", Type::F32),
                     ("attenuationColor", Type::Vec3),
@@ -144,7 +144,7 @@ fn apply_ior_to_roughness(roughness_value: NodeRef, ior_value: NodeRef) -> NodeR
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("applyIorToRoughness"),
+                None,
                 vec![("roughness", Type::F32), ("ior", Type::F32)],
                 Type::F32,
                 |args| {

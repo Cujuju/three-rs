@@ -55,11 +55,41 @@ enum Region {
     Vertex,
 }
 
+/// The layout functions a [`Region::Function`] names by their name in three's
+/// source. Since r188 they are emitted as `fnN`, so each is found by the start
+/// of its parameter list instead, in the port's module and in three's.
+const LAYOUT_PARAMETERS: [(&str, &str); 7] = [
+    ("getScreenPositionFromClip", "( clipPosition : vec4<f32> )"),
+    ("SampleGGXVNDF", "( V : vec3<f32>, ax : f32"),
+    ("equirectUvToDir", "( uv : vec2<f32> ) -> vec3<f32>"),
+    ("equirectDirPdf", "( direction : vec3<f32> ) -> f32"),
+    ("misPowerHeuristic", "( pdfA : f32, pdfB : f32 )"),
+    (
+        "getSpecularDominantFactor",
+        "( NoV : f32, roughness : f32 )",
+    ),
+    ("evalIridescence", "( outsideIOR : f32, eta2 : f32"),
+];
+
+/// Where `fn name` starts in `wgsl`.
+fn function_start(wgsl: &str, name: &str) -> Option<usize> {
+    if let Some(start) = wgsl.find(&format!("fn {name} (")) {
+        return Some(start);
+    }
+    let (_, parameters) = LAYOUT_PARAMETERS.iter().find(|(n, _)| *n == name)?;
+    wgsl.match_indices("fn fn")
+        .map(|(start, _)| start)
+        .find(|&start| {
+            wgsl[start + "fn fn".len()..]
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .trim_start()
+                .starts_with(parameters)
+        })
+}
+
 fn region(wgsl: &str, which: Region) -> String {
     if let Region::Function(name) = which {
-        let start = wgsl
-            .find(&format!("fn {name} ("))
-            .unwrap_or_else(|| panic!("no fn {name}"));
+        let start = function_start(wgsl, name).unwrap_or_else(|| panic!("no fn {name}"));
         let body = &wgsl[start..];
         let body = &body[body.find('{').expect("a body")..];
         let mut depth = 0i32;
@@ -130,12 +160,8 @@ fn is_ident_char(c: char) -> bool {
 }
 
 /// Names the two builders choose for themselves, which are not calls to
-/// anything that affects the result. `sRGBTransferOETF` is one: r188 gives it
-/// a layout without a name, so its call is `fnN( … )` there.
+/// anything that affects the result.
 fn is_generated_name(name: &str) -> bool {
-    if name == "sRGBTransferOETF" {
-        return true;
-    }
     ["nodeVar", "nodeConst", "nodeUniform", "nodeVarying", "fn"]
         .iter()
         .any(|prefix| {
@@ -1806,12 +1832,13 @@ fn gltf_iridescence_lamp_matches_three() {
         ..SetupContext::default()
     };
     let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
-    let three = with_function_named(
-        &fixture("webgpu_loader_gltf_iridescence_m14_lamp_iridescence.wgsl"),
-        "( outsideIOR : f32",
-        "evalIridescence",
-    );
-    let three = with_function_named(&three, "( f : vec3<f32>, f90 : f32", "Schlick_to_F0");
+    // The statement below is found by its call of `Schlick_to_F0`.
+    let named =
+        |wgsl: &str| with_function_named(wgsl, "( f : vec3<f32>, f90 : f32", "Schlick_to_F0");
+    let ours = named(&program.fragment_wgsl);
+    let three = named(&fixture(
+        "webgpu_loader_gltf_iridescence_m14_lamp_iridescence.wgsl",
+    ));
     for which in [
         Region::Function("evalIridescence"),
         Region::Statement("Iridescence = "),
@@ -1820,7 +1847,7 @@ fn gltf_iridescence_lamp_matches_three() {
         Region::Statement("mix( DiffuseColor.xyz, Schlick_to_F0("),
     ] {
         assert_eq!(
-            fingerprint(&program.fragment_wgsl, which),
+            fingerprint(&ours, which),
             fingerprint(&three, which),
             "\n{}",
             program.fragment_wgsl

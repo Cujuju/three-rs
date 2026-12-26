@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -37,7 +37,7 @@ var<uniform> object : objectStruct;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -45,7 +45,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( normalize( ( render.cameraViewMatrix * vec4<f32>( ( object.nodeUniform1 * vec3<f32>( nodeVarying4, 1.0 ) ), 0.0 ) ).xyz ), 1.0 );
+	output.color = vec4<f32>( normalize( ( render.cameraViewMatrix * vec4<f32>( ( object.nodeUniform1 * vec3<f32>( nodeVarying3, 1.0 ) ), 0.0 ) ).xyz ), 1.0 );
 
 	return output;
 

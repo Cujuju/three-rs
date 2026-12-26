@@ -40,7 +40,7 @@ fn sample_ggx_vndf(v: NodeRef, ax: NodeRef, ay: NodeRef, r1: NodeRef, r2: NodeRe
     let def = CELL.with(|cell| {
         cell.get(|| {
             shader_fn(
-                Some("SampleGGXVNDF"),
+                None,
                 vec![
                     ("V", Type::Vec3),
                     ("ax", Type::F32),
@@ -220,7 +220,7 @@ pub fn get_specular_dominant_factor(no_v: NodeRef, roughness: NodeRef) -> NodeRe
     let def = CELL.with(|cell| {
         cell.get(|| {
             shader_fn(
-                Some("getSpecularDominantFactor"),
+                None,
                 vec![("NoV", Type::F32), ("roughness", Type::F32)],
                 Type::F32,
                 |args| {
@@ -396,23 +396,18 @@ pub fn equirect_uv_to_dir(uv: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|cell| {
         cell.get(|| {
-            shader_fn(
-                Some("equirectUvToDir"),
-                vec![("uv", Type::Vec2)],
-                Type::Vec3,
-                |args| {
-                    let uv = args[0].clone();
-                    let phi = uv.x().mul(PI * 2.0).sub(PI);
-                    let lat = uv.y().sub(0.5).mul(PI);
-                    let cos_lat = lat.cos();
-                    vec3_join(vec![
-                        cos_lat.mul(phi.cos()),
-                        lat.sin(),
-                        cos_lat.mul(phi.sin()),
-                    ])
-                    .normalize()
-                },
-            )
+            shader_fn(None, vec![("uv", Type::Vec2)], Type::Vec3, |args| {
+                let uv = args[0].clone();
+                let phi = uv.x().mul(PI * 2.0).sub(PI);
+                let lat = uv.y().sub(0.5).mul(PI);
+                let cos_lat = lat.cos();
+                vec3_join(vec![
+                    cos_lat.mul(phi.cos()),
+                    lat.sin(),
+                    cos_lat.mul(phi.sin()),
+                ])
+                .normalize()
+            })
         })
     });
     call(&def, vec![uv])
@@ -425,19 +420,14 @@ pub fn equirect_dir_pdf(direction: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|cell| {
         cell.get(|| {
-            shader_fn(
-                Some("equirectDirPdf"),
-                vec![("direction", Type::Vec3)],
-                Type::F32,
-                |args| {
-                    let uv_dir = equirect_uv(args[0].clone());
-                    let sin_theta = uv_dir.y().mul(PI).sin();
-                    sin_theta.abs().less_than(float(1e-6)).select(
-                        float(0.0),
-                        float(1.0).div(float(2.0 * PI * PI).mul(sin_theta)),
-                    )
-                },
-            )
+            shader_fn(None, vec![("direction", Type::Vec3)], Type::F32, |args| {
+                let uv_dir = equirect_uv(args[0].clone());
+                let sin_theta = uv_dir.y().mul(PI).sin();
+                sin_theta.abs().less_than(float(1e-6)).select(
+                    float(0.0),
+                    float(1.0).div(float(2.0 * PI * PI).mul(sin_theta)),
+                )
+            })
         })
     });
     call(&def, vec![direction])
@@ -451,7 +441,7 @@ pub fn mis_power_heuristic(pdf_a: NodeRef, pdf_b: NodeRef) -> NodeRef {
     let def = CELL.with(|cell| {
         cell.get(|| {
             shader_fn(
-                Some("misPowerHeuristic"),
+                None,
                 vec![("pdfA", Type::F32), ("pdfB", Type::F32)],
                 Type::F32,
                 |args| {

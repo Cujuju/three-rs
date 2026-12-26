@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -28,22 +28,42 @@ var<uniform> render : renderStruct;
 
 
 // codes
+fn fn24 ( uv : vec2<f32>, rotation : f32, center : vec2<f32> ) -> vec2<f32> {
+
+	
+
+	let nodeConst0 = cos( rotation );
+	let nodeConst1 = sin( rotation );
+
+	return ( ( mat2x2<f32>( nodeConst0, nodeConst1, ( - nodeConst1 ), nodeConst0 ) * ( uv - center ) ) + center );
+
+}
+
+
+fn fn25 ( uv : vec2<f32>, strength : f32, center : vec2<f32> ) -> vec2<f32> {
+
+	
+
+	let nodeConst0 = ( uv - center );
+	let nodeConst1 = dot( nodeConst0, nodeConst0 );
+
+	return ( uv + ( nodeConst0 * vec2<f32>( ( ( nodeConst1 * nodeConst1 ) * strength ) ) ) );
+
+}
+
+
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	let nodeConst0 = cos( render.nodeUniform0 );
-	let nodeConst1 = sin( render.nodeUniform0 );
-	let nodeConst2 = ( nodeVarying4 - vec2<f32>( 0.5, 0.5 ) );
-	let nodeConst3 = dot( nodeConst2, nodeConst2 );
 
 	// result
 
-	output.color = vec4<f32>( ( ( mat2x2<f32>( nodeConst0, nodeConst1, ( - nodeConst1 ), nodeConst0 ) * ( nodeVarying4 - vec2<f32>( 0.5, 0.5 ) ) ) + vec2<f32>( 0.5, 0.5 ) ), ( nodeVarying4 + ( nodeConst2 * vec2<f32>( ( ( nodeConst3 * nodeConst3 ) * 10.0 ) ) ) ) );
+	output.color = vec4<f32>( fn24( nodeVarying3, render.nodeUniform0, vec2<f32>( 0.5, 0.5 ) ), fn25( nodeVarying3, 10.0, vec2<f32>( 0.5, 0.5 ) ) );
 
 	return output;
 

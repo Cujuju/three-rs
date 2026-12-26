@@ -65,7 +65,7 @@ pub fn material_anisotropy(material: &MeshBasicNodeMaterial) -> NodeRef {
 
 /// `D_GGX_Anisotropic( { alphaT, alphaB, dotNH, dotTH, dotBH } )` — the
 /// anisotropic GGX normal distribution, from Burley's "Physically-Based
-/// Shading at Disney". A layout function, emitted as `fn D_GGX_Anisotropic`.
+/// Shading at Disney". A layout function, so a real `fn`.
 pub fn d_ggx_anisotropic(
     alpha_t: impl Into<NodeRef>,
     alpha_b: impl Into<NodeRef>,
@@ -77,7 +77,7 @@ pub fn d_ggx_anisotropic(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("D_GGX_Anisotropic"),
+                None,
                 vec![
                     ("alphaT", Type::F32),
                     ("alphaB", Type::F32),
@@ -117,8 +117,7 @@ pub fn d_ggx_anisotropic(
 
 /// `V_GGX_SmithCorrelated_Anisotropic( { alphaT, alphaB, dotTV, dotBV, dotTL,
 /// dotBL, dotNV, dotNL } )` — the height-correlated Smith visibility term for
-/// the anisotropic lobe (Heitz 2014). A layout function, emitted as `fn
-/// V_GGX_SmithCorrelated_Anisotropic`.
+/// the anisotropic lobe (Heitz 2014). A layout function, so a real `fn`.
 #[allow(clippy::too_many_arguments)]
 pub fn v_ggx_smith_correlated_anisotropic(
     alpha_t: impl Into<NodeRef>,
@@ -134,7 +133,7 @@ pub fn v_ggx_smith_correlated_anisotropic(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("V_GGX_SmithCorrelated_Anisotropic"),
+                None,
                 vec![
                     ("alphaT", Type::F32),
                     ("alphaB", Type::F32),
@@ -185,7 +184,7 @@ pub fn v_ggx_smith_correlated_anisotropic(
 /// grazing angles stay finite. `PhysicalLightingModel.start()`'s iridescence
 /// branch calls it twice, for the dielectric and metallic thin-film F0s
 /// (`crate::materials::physical`, `docs/nodes.md` §95). A layout function,
-/// emitted as `fn Schlick_to_F0`.
+/// so a real `fn`.
 pub fn schlick_to_f0(
     f: impl Into<NodeRef>,
     f90: impl Into<NodeRef>,
@@ -195,7 +194,7 @@ pub fn schlick_to_f0(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("Schlick_to_F0"),
+                None,
                 vec![("f", Type::Vec3), ("f90", Type::F32), ("dotVH", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -218,7 +217,7 @@ pub fn schlick_to_f0(
 
 /// `LTC_Uv( { N, V, roughness } )` — where to read the 64×64 LTC lookup
 /// tables: `( roughness, sqrt( 1 - saturate( N · V ) ) )` mapped onto texel
-/// centres. A layout function, emitted as `fn LTC_Uv`.
+/// centres. A layout function, so a real `fn`.
 pub fn ltc_uv(
     n: impl Into<NodeRef>,
     v: impl Into<NodeRef>,
@@ -228,7 +227,7 @@ pub fn ltc_uv(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("LTC_Uv"),
+                None,
                 vec![
                     ("N", Type::Vec3),
                     ("V", Type::Vec3),
@@ -260,19 +259,14 @@ fn ltc_clipped_sphere_form_factor(f: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("LTC_ClippedSphereFormFactor"),
-                vec![("f", Type::Vec3)],
-                Type::F32,
-                |args| {
-                    let f = args[0].clone();
-                    let l = length(f.clone());
-                    max(
-                        l.clone().mul(l.clone()).add(f.z()).div(l.add(1.0)),
-                        float(0.0),
-                    )
-                },
-            )
+            shader_fn(None, vec![("f", Type::Vec3)], Type::F32, |args| {
+                let f = args[0].clone();
+                let l = length(f.clone());
+                max(
+                    l.clone().mul(l.clone()).add(f.z()).div(l.add(1.0)),
+                    float(0.0),
+                )
+            })
         })
     });
     call(&def, vec![f])
@@ -286,7 +280,7 @@ fn ltc_edge_vector_form_factor(v1: NodeRef, v2: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("LTC_EdgeVectorFormFactor"),
+                None,
                 vec![("v1", Type::Vec3), ("v2", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -302,15 +296,12 @@ fn ltc_edge_vector_form_factor(v1: NodeRef, v2: NodeRef) -> NodeRef {
                             .add(0.8543985),
                     );
                     let b = to_var(None, y.clone().add(4.1616724).mul(y.clone()).add(3.417594));
-                    // `v = a.div( b )`, built once per branch: three writes it
-                    // out in each, where one shared node would be hoisted
-                    // into a var of its own.
-                    let v = || a.clone().div(b.clone());
+                    let v = a.clone().div(b.clone());
                     let theta_sintheta = x.clone().greater_than(0.0).select(
-                        v(),
+                        v.clone(),
                         inverse_sqrt(max(x.clone().mul(x).one_minus(), float(1e-7)))
                             .mul(0.5)
-                            .sub(v()),
+                            .sub(v),
                     );
                     // Three's `toVar()`s are assigned where they are created;
                     // listing them first keeps both branches of the select
@@ -370,7 +361,7 @@ fn ltc_quad(
 /// the quad `p0..p3` (counter-clockwise) seen from `P` with normal `N` and
 /// view direction `V`, through the inverse LTC matrix `mInv`; zero from
 /// behind the quad. `RectAreaLightNode` feeds it in three. A layout function,
-/// emitted as `fn LTC_Evaluate`.
+/// so a real `fn`.
 #[allow(clippy::too_many_arguments)]
 pub fn ltc_evaluate(
     n: impl Into<NodeRef>,
@@ -386,7 +377,7 @@ pub fn ltc_evaluate(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("LTC_Evaluate"),
+                None,
                 vec![
                     ("N", Type::Vec3),
                     ("V", Type::Vec3),
@@ -434,7 +425,7 @@ pub fn ltc_evaluate(
 /// `LTC_Evaluate_Volume( { P, p0, p1, p2, p3 } )` — [`ltc_evaluate`] without
 /// the LTC transform, for a point inside a participating medium: the corners
 /// are projected as they are and the summed form factor is taken by absolute
-/// value. A layout function, emitted as `fn LTC_Evaluate_Volume`.
+/// value. A layout function, so a real `fn`.
 pub fn ltc_evaluate_volume(
     p: impl Into<NodeRef>,
     p0: impl Into<NodeRef>,
@@ -446,7 +437,7 @@ pub fn ltc_evaluate_volume(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("LTC_Evaluate_Volume"),
+                None,
                 vec![
                     ("P", Type::Vec3),
                     ("p0", Type::Vec3),

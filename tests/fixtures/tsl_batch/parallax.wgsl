@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -32,10 +32,10 @@ var<private> TBNViewMatrix : mat3x3<f32>;
 
 
 @fragment
-fn main( @location( 0 ) v_positionView : vec3<f32>,
-	@location( 1 ) v_positionViewDirection : vec3<f32>,
+fn main( @location( 0 ) v_positionViewDirection : vec3<f32>,
+	@location( 1 ) v_positionView : vec3<f32>,
 	@location( 2 ) v_normalViewGeometry : vec3<f32>,
-	@location( 3 ) nodeVarying6 : vec2<f32> ) -> OutputStruct {
+	@location( 3 ) nodeVarying5 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -44,9 +44,9 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 	normalViewGeometry = normalize( v_normalViewGeometry );
 	normalView = normalViewGeometry;
 	let nodeConst0 = cross( - dpdy( v_positionView ), normalView );
-	let nodeConst1 = dpdx( nodeVarying6 );
+	let nodeConst1 = dpdx( nodeVarying5 );
 	let nodeConst2 = cross( normalView, dpdx( v_positionView ) );
-	let nodeConst3 = - dpdy( nodeVarying6 );
+	let nodeConst3 = - dpdy( nodeVarying5 );
 	let nodeConst4 = ( ( nodeConst0 * vec3<f32>( nodeConst1.x ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.x ) ) );
 	let nodeConst5 = ( ( nodeConst0 * vec3<f32>( nodeConst1.y ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.y ) ) );
 	let nodeConst6 = max( dot( nodeConst4, nodeConst4 ), dot( nodeConst5, nodeConst5 ) );
@@ -63,14 +63,14 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	tangentViewFrame = ( nodeConst4 * vec3<f32>( nodeVar0 ) );
 	tangentView = tangentViewFrame;
-	bitangentViewFrame = ( nodeConst5 * nodeVar0 );
+	bitangentViewFrame = ( nodeConst5 * vec3<f32>( nodeVar0 ) );
 	bitangentView = bitangentViewFrame;
 	TBNViewMatrix = mat3x3<f32>( tangentView, bitangentView, normalView );
 	let nodeConst7 = ( positionViewDirection * TBNViewMatrix );
 
 	// result
 
-	output.color = vec4<f32>( ( vec3<f32>( nodeVarying6, 0.0 ) - ( nodeConst7 * vec3<f32>( 0.1 ) ) ).xy, nodeConst7.z, 1.0 );
+	output.color = vec4<f32>( ( vec3<f32>( nodeVarying5, 0.0 ) - ( nodeConst7 * vec3<f32>( 0.1 ) ) ).xy, nodeConst7.z, 1.0 );
 
 	return output;
 

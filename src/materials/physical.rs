@@ -15,7 +15,7 @@ use super::dfg_lut::dfg_lut;
 use super::environment::reflect_vector_of_roughness;
 use super::phong::{self, LightDesc};
 use super::transmission;
-use crate::nodes::node::{FnDef, Type};
+use crate::nodes::node::{FnDef, Lazy, Type};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
 
@@ -67,7 +67,7 @@ fn v_ggx_smith_correlated() -> Rc<FnDef> {
     CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("V_GGX_SmithCorrelated"),
+                None,
                 vec![
                     ("alpha", Type::F32),
                     ("dotNL", Type::F32),
@@ -106,7 +106,7 @@ fn d_ggx() -> Rc<FnDef> {
     CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("D_GGX"),
+                None,
                 vec![("alpha", Type::F32), ("dotNH", Type::F32)],
                 Type::F32,
                 |args| {
@@ -184,7 +184,7 @@ fn d_charlie() -> Rc<FnDef> {
     CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("D_Charlie"),
+                None,
                 vec![("roughness", Type::F32), ("dotNH", Type::F32)],
                 Type::F32,
                 |args| {
@@ -211,7 +211,7 @@ fn v_neubelt() -> Rc<FnDef> {
     CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("V_Neubelt"),
+                None,
                 vec![("dotNV", Type::F32), ("dotNL", Type::F32)],
                 Type::F32,
                 |args| {
@@ -254,25 +254,40 @@ pub fn brdf_sheen(light_direction: NodeRef) -> NodeRef {
 }
 
 /// `IBLSheenBRDF( { normal, viewDir, roughness } )` — the curve-fit of the
-/// Charlie sheen BRDF integrated over the hemisphere. Three gives it no
-/// layout, so it is inlined at each of its four uses rather than emitted as a
-/// `fn`; `r2` and `rInv` are read twice each and so become temps, which is
-/// what the dump shows.
+/// Charlie sheen BRDF integrated over the hemisphere, a real `fn`.
 fn ibl_sheen_brdf(normal: NodeRef, view_dir: NodeRef, roughness_value: NodeRef) -> NodeRef {
-    let dot_nv = normal.dot(view_dir).saturate();
-    let r2 = roughness_value.clone().mul(roughness_value.clone());
-    let r_inv = roughness_value.clone().add(0.1).reciprocal();
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("normal", Type::Vec3),
+                    ("viewDir", Type::Vec3),
+                    ("roughness", Type::F32),
+                ],
+                Type::F32,
+                |args| {
+                    let roughness = args[2].clone();
+                    let dot_nv = args[0].dot(args[1].clone()).saturate();
+                    let r2 = roughness.mul(roughness.clone());
+                    let r_inv = roughness.add(0.1).reciprocal();
 
-    let a = float(-1.9362)
-        .add(roughness_value.clone().mul(1.0678))
-        .add(r2.clone().mul(0.4573))
-        .sub(r_inv.clone().mul(0.8469));
-    let b = float(-0.6014)
-        .add(roughness_value.mul(0.5538))
-        .sub(r2.mul(0.4670))
-        .sub(r_inv.mul(0.1255));
+                    let a = float(-1.9362)
+                        .add(roughness.mul(1.0678))
+                        .add(r2.mul(0.4573))
+                        .sub(r_inv.mul(0.8469));
+                    let b = float(-0.6014)
+                        .add(roughness.mul(0.5538))
+                        .sub(r2.mul(0.4670))
+                        .sub(r_inv.mul(0.1255));
 
-    exp(a.mul(dot_nv).add(b)).saturate()
+                    exp(a.mul(dot_nv).add(b)).saturate()
+                },
+            )
+        })
+    });
+    call(&def, vec![normal, view_dir, roughness_value])
 }
 
 /// `IBLSheenBRDF( { normalView, positionViewDirection, sheenRoughness } )`,
@@ -304,22 +319,36 @@ const FON_A_COEFFICIENT: f64 = 0.5 - 2.0 / (3.0 * std::f64::consts::PI);
 /// `FON_AVERAGE_ALBEDO_COEFFICIENT` — `2 / 3 - 28 / ( 15 * Math.PI )`.
 const FON_AVERAGE_ALBEDO_COEFFICIENT: f64 = 2.0 / 3.0 - 28.0 / (15.0 * std::f64::consts::PI);
 
-/// `FON_DirectionalAlbedo( { mu, roughness, A } )` — an inline `Fn()`, so
-/// its arithmetic lands in the caller's flow.
+/// `FON_DirectionalAlbedo( { mu, roughness, A } )` — a real `fn`.
 fn fon_directional_albedo(mu: NodeRef, roughness_value: NodeRef, a: NodeRef) -> NodeRef {
-    let mu_comp = mu.one_minus();
-    let g_over_pi = mu_comp.clone().mul(
-        mu_comp
-            .clone()
-            .mul(
-                mu_comp
-                    .clone()
-                    .mul(mu_comp.mul(0.0714429953).sub(0.332181442))
-                    .add(0.491881867),
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("mu", Type::F32),
+                    ("roughness", Type::F32),
+                    ("A", Type::F32),
+                ],
+                Type::F32,
+                |args| {
+                    let mu_comp = args[0].one_minus();
+                    let g_over_pi = mu_comp.mul(
+                        mu_comp
+                            .mul(
+                                mu_comp
+                                    .mul(mu_comp.mul(0.0714429953).sub(0.332181442))
+                                    .add(0.491881867),
+                            )
+                            .add(0.0571085289),
+                    );
+                    args[2].mul(args[1].mul(g_over_pi).add(1.0))
+                },
             )
-            .add(0.0571085289),
-    );
-    a.mul(roughness_value.mul(g_over_pi).add(1.0))
+        })
+    });
+    call(&def, vec![mu, roughness_value, a])
 }
 
 /// `A = roughness.mul( FON_A_COEFFICIENT ).add( 1.0 ).reciprocal()`.
@@ -345,27 +374,48 @@ fn eon_multi_scatter(rho: NodeRef, roughness_value: NodeRef, a: NodeRef) -> (Nod
 
 /// `EON_DirectionalAlbedo( { diffuseColor, roughness, dotNV } )` — the
 /// albedo of the EON lobe seen from `dotNV`, which the indirect diffuse terms
-/// use in place of `DiffuseContribution` when `useDiffuseRoughness` is on.
-/// The `select` becomes an `if` / `else` into a var, as three's
+/// use in place of `DiffuseContribution` when `useDiffuseRoughness` is on. A
+/// `Fn()` with a layout, so it is a WGSL function. The `select` becomes an `if` / `else` into a var, as three's
 /// `ConditionalNode` does.
 pub fn eon_directional_albedo(
     diffuse_color_value: NodeRef,
     roughness_value: NodeRef,
     dot_nv: NodeRef,
 ) -> NodeRef {
-    let rho = diffuse_color_value.clamp(0.0, 1.0);
-    let a = fon_a(roughness_value.clone());
-    let directional_albedo =
-        fon_directional_albedo(dot_nv.clamp(0.0, 1.0), roughness_value.clone(), a.clone());
-    let (_, rho_multi_scatter) = eon_multi_scatter(rho.clone(), roughness_value.clone(), a);
-    let eon_albedo = rho
-        .clone()
-        .mul(directional_albedo.clone())
-        .add(rho_multi_scatter.mul(directional_albedo.one_minus()));
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("diffuseColor", Type::Vec3),
+                    ("roughness", Type::F32),
+                    ("dotNV", Type::F32),
+                ],
+                Type::Vec3,
+                |args| {
+                    let (roughness, dot_nv) = (args[1].clone(), args[2].clone());
+                    let rho = args[0].clamp(0.0, 1.0);
+                    let a = fon_a(roughness.clone());
+                    let directional_albedo = fon_directional_albedo(
+                        dot_nv.clamp(0.0, 1.0),
+                        roughness.clone(),
+                        a.clone(),
+                    );
+                    let (_, rho_multi_scatter) =
+                        eon_multi_scatter(rho.clone(), roughness.clone(), a);
+                    let eon_albedo = rho
+                        .mul(directional_albedo.clone())
+                        .add(rho_multi_scatter.mul(directional_albedo.one_minus()));
 
-    roughness_value
-        .less_than_equal(EON_EPSILON)
-        .select(rho, eon_albedo)
+                    roughness
+                        .less_than_equal(EON_EPSILON)
+                        .select(rho, eon_albedo)
+                },
+            )
+        })
+    });
+    call(&def, vec![diffuse_color_value, roughness_value, dot_nv])
 }
 
 /// `BRDF_EON( { lightDirection, diffuseColor, roughness } )` with the default
@@ -1135,7 +1185,7 @@ fn eval_iridescence() -> Rc<FnDef> {
     CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("evalIridescence"),
+                None,
                 vec![
                     ("outsideIOR", Type::F32),
                     ("eta2", Type::F32),

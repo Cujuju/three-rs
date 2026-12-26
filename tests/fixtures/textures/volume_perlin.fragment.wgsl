@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -55,14 +55,28 @@ var<private> nodeVar20 : f32;
 var<private> nodeVar21 : f32;
 var<private> nodeVar22 : f32;
 var<private> nodeVar23 : vec3<f32>;
-var<private> Output : vec4<f32>;
 
 // codes
+fn fn142 ( orig : vec3<f32>, dir : vec3<f32> ) -> vec2<f32> {
+
+	
+
+	let nodeConst0 = ( vec3<f32>( 1.0 ) / dir );
+	let nodeConst1 = ( ( vec3<f32>( -0.5, -0.5, -0.5 ) - orig ) * nodeConst0 );
+	let nodeConst2 = ( ( vec3<f32>( 0.5, 0.5, 0.5 ) - orig ) * nodeConst0 );
+	let nodeConst3 = min( nodeConst1, nodeConst2 );
+	let nodeConst4 = max( nodeConst1, nodeConst2 );
+
+	return vec2<f32>( max( nodeConst3.x, max( nodeConst3.y, nodeConst3.z ) ), min( nodeConst4.x, min( nodeConst4.y, nodeConst4.z ) ) );
+
+}
+
+
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
-	@location( 1 ) nodeVarying4 : vec3<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying0 : vec3<f32>,
+	@location( 1 ) nodeVarying1 : vec3<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -70,13 +84,8 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 	nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );
 	nodeVar1 = vec3<f32>( 0.0, 0.0, 0.0 );
 	nodeVar2 = false;
-	let nodeConst1 = normalize( nodeVarying4 );
-	let nodeConst2 = ( vec3<f32>( 1.0 ) / nodeConst1 );
-	let nodeConst3 = ( ( vec3<f32>( -0.5, -0.5, -0.5 ) - nodeVarying3 ) * nodeConst2 );
-	let nodeConst4 = ( ( vec3<f32>( 0.5, 0.5, 0.5 ) - nodeVarying3 ) * nodeConst2 );
-	let nodeConst5 = min( nodeConst3, nodeConst4 );
-	let nodeConst6 = max( nodeConst3, nodeConst4 );
-	nodeVar3 = vec2<f32>( max( nodeConst5.x, max( nodeConst5.y, nodeConst5.z ) ), min( nodeConst6.x, min( nodeConst6.y, nodeConst6.z ) ) );
+	let nodeConst0 = normalize( nodeVarying1 );
+	nodeVar3 = fn142( nodeVarying0, nodeConst0 );
 
 	if ( ( nodeVar3.x > nodeVar3.y ) ) {
 
@@ -86,10 +95,10 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 	}
 
 	nodeVar3 = vec2<f32>( max( nodeVar3.x, 0.0 ), nodeVar3.y );
-	nodeVar4 = ( vec3<f32>( 1.0 ) / abs( nodeConst1 ) );
+	nodeVar4 = ( vec3<f32>( 1.0 ) / abs( nodeConst0 ) );
 	nodeVar5 = min( nodeVar4.x, min( nodeVar4.y, nodeVar4.z ) );
 	nodeVar5 = ( nodeVar5 / object.nodeUniform2 );
-	nodeVar6 = ( nodeVarying3 + ( vec3<f32>( nodeVar3.x ) * nodeConst1 ) );
+	nodeVar6 = ( nodeVarying0 + ( vec3<f32>( nodeVar3.x ) * nodeConst0 ) );
 
 	for ( var i : f32 = nodeVar3.x; i < nodeVar3.y; i += nodeVar5 ) {
 
@@ -108,12 +117,12 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 
 				for ( var i : i32 = 0; i < 4; i ++ ) {
 
-					let nodeConst7 = ( ( nodeVar11 + nodeVar12 ) * vec3<f32>( 0.5 ) );
-					nodeVar13 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst7 + vec3<f32>( 0.5 ) ), 0.0 ).x;
-					let nodeConst8 = nodeVar13;
-					let nodeConst9 = ( nodeConst8 > object.nodeUniform4 );
-					nodeVar12 = select( nodeVar12, nodeConst7, nodeConst9 );
-					nodeVar11 = select( nodeConst7, nodeVar11, nodeConst9 );
+					let nodeConst1 = ( ( nodeVar11 + nodeVar12 ) * vec3<f32>( 0.5 ) );
+					nodeVar13 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst1 + vec3<f32>( 0.5 ) ), 0.0 ).x;
+					let nodeConst2 = nodeVar13;
+					let nodeConst3 = ( nodeConst2 > object.nodeUniform4 );
+					nodeVar12 = select( nodeVar12, nodeConst1, nodeConst3 );
+					nodeVar11 = select( nodeConst1, nodeVar11, nodeConst3 );
 
 				}
 
@@ -123,9 +132,9 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 			}
 
 			nodeVar16 = vec3<f32>( 0.0, 0.0, 0.0 );
-			let nodeConst10 = ( nodeVar9 + vec3<f32>( 0.5 ) );
+			let nodeConst4 = ( nodeVar9 + vec3<f32>( 0.5 ) );
 
-			if ( ( nodeConst10.x < 0.0001 ) ) {
+			if ( ( nodeConst4.x < 0.0001 ) ) {
 
 				nodeVar16 = vec3<f32>( 1.0, 0.0, 0.0 );
 				
@@ -133,7 +142,7 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 			} else {
 
 
-				if ( ( nodeConst10.y < 0.0001 ) ) {
+				if ( ( nodeConst4.y < 0.0001 ) ) {
 
 					nodeVar16 = vec3<f32>( 0.0, 1.0, 0.0 );
 					
@@ -141,7 +150,7 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 				} else {
 
 
-					if ( ( nodeConst10.z < 0.0001 ) ) {
+					if ( ( nodeConst4.z < 0.0001 ) ) {
 
 						nodeVar16 = vec3<f32>( 0.0, 0.0, 1.0 );
 						
@@ -149,7 +158,7 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 					} else {
 
 
-						if ( ( nodeConst10.x > 0.9999 ) ) {
+						if ( ( nodeConst4.x > 0.9999 ) ) {
 
 							nodeVar16 = vec3<f32>( -1.0, 0.0, 0.0 );
 							
@@ -157,7 +166,7 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 						} else {
 
 
-							if ( ( nodeConst10.y > 0.9999 ) ) {
+							if ( ( nodeConst4.y > 0.9999 ) ) {
 
 								nodeVar16 = vec3<f32>( 0.0, -1.0, 0.0 );
 								
@@ -165,19 +174,19 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 							} else {
 
 
-								if ( ( nodeConst10.z > 0.9999 ) ) {
+								if ( ( nodeConst4.z > 0.9999 ) ) {
 
 									nodeVar16 = vec3<f32>( 0.0, 0.0, -1.0 );
 									
 
 								} else {
 
-									nodeVar17 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( -0.01, 0.0, 0.0 ) ), 0.0 ).x;
-									nodeVar18 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( 0.01, 0.0, 0.0 ) ), 0.0 ).x;
-									nodeVar19 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( 0.0, -0.01, 0.0 ) ), 0.0 ).x;
-									nodeVar20 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( 0.0, 0.01, 0.0 ) ), 0.0 ).x;
-									nodeVar21 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( 0.0, 0.0, -0.01 ) ), 0.0 ).x;
-									nodeVar22 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst10 + vec3<f32>( 0.0, 0.0, 0.01 ) ), 0.0 ).x;
+									nodeVar17 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( -0.01, 0.0, 0.0 ) ), 0.0 ).x;
+									nodeVar18 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( 0.01, 0.0, 0.0 ) ), 0.0 ).x;
+									nodeVar19 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( 0.0, -0.01, 0.0 ) ), 0.0 ).x;
+									nodeVar20 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( 0.0, 0.01, 0.0 ) ), 0.0 ).x;
+									nodeVar21 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( 0.0, 0.0, -0.01 ) ), 0.0 ).x;
+									nodeVar22 = textureSampleLevel( nodeUniform3, nodeUniform3_sampler, ( nodeConst4 + vec3<f32>( 0.0, 0.0, 0.01 ) ), 0.0 ).x;
 									nodeVar16 = vec3<f32>( ( nodeVar17 - nodeVar18 ), ( nodeVar19 - nodeVar20 ), ( nodeVar21 - nodeVar22 ) );
 									
 
@@ -215,18 +224,16 @@ fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
 
 		nodeVar1 = nodeVar6;
 		nodeVar2 = true;
-		nodeVar6 = ( nodeVar6 + ( nodeConst1 * vec3<f32>( nodeVar5 ) ) );
+		nodeVar6 = ( nodeVar6 + ( nodeConst0 * vec3<f32>( nodeVar5 ) ) );
 
 	}
 
 	DiffuseColor = nodeVar0;
 	DiffuseColor.w = ( DiffuseColor.w * object.nodeUniform6 );
-	let nodeConst11 = max( vec4<f32>( DiffuseColor.xyz, DiffuseColor.w ), vec4<f32>( 0.0 ) );
-	Output = nodeConst11;
 
 	// result
 
-	output.color = nodeConst11;
+	output.color = max( vec4<f32>( DiffuseColor.xyz, DiffuseColor.w ), vec4<f32>( 0.0 ) );
 
 	return output;
 

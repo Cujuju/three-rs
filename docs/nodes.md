@@ -78,12 +78,17 @@ uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
 finished list. `Fn()` is `Node::Call { body: Rc<dyn Fn(&[NodeRef]) -> NodeRef>,
 layout: Option<FnLayout> }`. With `layout: None` the body is *inlined* into the
-current stack, which is what Three does and what the dumps show: `saturation()`
-appears three times expanded inside one expression in `webgpu_rtt`'s FX
-fragment, not as a `fn` call. With a layout it emits a real
-`fn tsl_name(...) -> T` into the `// codes` section — that is how
+current stack, which is what Three does for a `Fn()` without one:
+`saturation()` appears three times expanded inside one expression in
+`webgpu_rtt`'s FX fragment, not as a `fn` call. With a layout it emits a real
+`fn fnN ( … ) -> T` into the `// codes` section — that is how
 `sRGBTransferOETF` and the premultiply helpers appear in the output pass, and
-it is the hook rung 7's custom `Fn()` lands on.
+it is the hook rung 7's custom `Fn()` lands on. Since r188 a layout has a name
+only when its author gives one (`ApplyFXAA`'s `FxaaPixelShader`): the shorthand `setLayout( [ 'float', … ], … )`
+leaves it to `FnNode`, which writes `fnN`. `FnLayout::name` is `None` for
+those. Three numbers `fnN` as the modules load, the port as the builder meets
+them, so tests match functions by text (`tests/wgsl/functions.rs`), never by
+number.
 
 Why an enum rather than `dyn Node`: the node set is closed (this is a port of a
 fixed library, not a plugin surface), and an exhaustive `match` in
@@ -395,19 +400,11 @@ differences, each verified to be pixel-neutral.
   built; the widening half is the part that is load-bearing.
 * **Generated names.** `nodeVarN` / `nodeUniformN` / `nodeVaryingN` counters are
   allocated by this port's own traversal order, so the numbers differ from the
-  dumps even where the structure matches. Two more counters join them at
-  `webgpu_postprocessing_bloom_selective`: a `NodeBuffer_N` block is numbered
-  from the port's own buffer table rather than from three's node id
-  (`NodeBuffer_0` against the dump's `NodeBuffer_1297`), and a uniform *buffer*
-  does not consume a `nodeUniformN` index here where three.js gives it one —
-  so `Bloom_comp`'s object struct runs `0, 2, 4, 6, 8, 10, 11` where three's
-  runs `0, 3, 5, 7, 9, 11, 12`. Numbering the buffer would shift every green
-  dump for nothing. Semantic names (`DiffuseColor`,
+  dumps even where the structure matches. A storage buffer or a uniform array
+  takes its `nodeUniformN` from the same counter as every other uniform, as
+  three's does since r188 (8f82d1ef76). Semantic names (`DiffuseColor`,
   `positionLocal`, `modelViewMatrix`, `v_normalViewGeometry`,
   `cameraProjectionMatrix`) do match.
-* **`nodeUniformN` storage names.** Since #34872 three names a storage buffer
-  or a uniform array `nodeUniformN` like every other uniform; the port still
-  writes `NodeBuffer_N`.
 * **A copy of a varying.** `positionView` is `varying( … ).toVar()` in three,
   so a stage can open with `var nodeVarN : vec3<f32> = v_positionView;` and
   read the copy. The port's accessor is the varying.
@@ -674,11 +671,6 @@ differences, each verified to be pixel-neutral.
   from the same descriptors.
   `tests/nodes_clipping_wgsl.rs` compares with the group-0 binding numbers
   canonicalised.
-* **`IBLSheenBRDF` is inlined at every call (§25).** Three gives it no
-  `setLayout`, so it is not a `fn`; each of its readers — `direct()`,
-  `indirectDiffuse()` and `indirectSpecular()` — rebuilds the whole fit. The port does the same, because the calls are
-  separate `NodeRef`s and the builder promotes by `Rc` identity. Identical
-  arithmetic, identical text apart from the temp numbers.
 * **`uv().flipY()` as a texture coordinate is not re-declared (§29).** In
   `webgpu_textures_2d-array_compressed` three writes the flip as `nodeVar0 =
   nodeVarying4; let nodeVar0 = vec2<f32>( nodeVar0.x, 1.0 - nodeVar0.y );` —
@@ -708,8 +700,7 @@ differences, each verified to be pixel-neutral.
 * **Usage-promoted temps (§31).** Three at 5f610f5 turns a temp that is read
   more than once into `let nodeConstN` without a `toConst()` in the source:
   `webgpu_compute_texture`'s `posX`, `posY`, `x`, `y` and `v`,
-  `RaymarchingBox`'s hit-box temps and `webgpu_volume_perlin`'s
-  `surfacePos + 0.5`. The port's builder still promotes such a temp to a
+  and `webgpu_volume_perlin`'s `surfacePos + 0.5`. The port's builder still promotes such a temp to a
   `nodeVarN`, so both examples and `raymarching_box()` ask for `to_const`
   where the dump has a `let`, with a comment at each. The material tail's
   output value, `let nodeConstN = max( vec4<f32>( DiffuseColor.xyz,
@@ -908,8 +899,9 @@ The vertex stage is where the port and three genuinely disagree:
 `mx_frame`, which reads `frameId`, a node the port does not have. Three's
 unreachable internal overloads (`mx_hash_int_0/3/4`,
 `mx_cell_noise_float_0/3`, `mx_cell_noise_vec3_0/3`) are also not ported:
-no export resolves to them. `tests/nodes_mx_library.rs` compares every
-`mx_*` fn line for line with r186's dump of
+no export resolves to them. Every one of the library's `Fn`s has a layout at
+r188, so each is a function, nameless in the WGSL. `tests/nodes_mx_library.rs`
+compares every one with r188's dump of
 `tests/fixtures/materialx_library/page.html`. It makes two concessions:
 
 * **`mx_hsvtorgb` is compared by skeleton only.** Three's body reads `f`,
@@ -1228,7 +1220,7 @@ The graded frame is 400x250 and black except for a 2x2 block of lit pixels, so
 Three's comparator passes it whether the simulation runs or the compute passes
 never dispatch at all. The rung's gates are `tests/nodes_compute_wgsl.rs`,
 which diffs both generated kernels against `docs/rung12/*.compute.wgsl`
-(three.js r186's own output) whole-file, and
+(three.js r188's own output) whole-file, and
 `tests/renderer_compute_points.rs`, which reads the storage buffers back and
 checks 300 000 particles against the same arithmetic on the CPU. See
 `docs/rung12-progress.md`.
@@ -2464,15 +2456,14 @@ is inlined is three's, and it is decided by `setLayout`:
 
 | three | here | shape |
 | --- | --- | --- |
-| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn D_Charlie( roughness : f32, dotNH : f32 ) -> f32` |
-| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn V_Neubelt( dotNV : f32, dotNL : f32 ) -> f32` |
+| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn fnN ( roughness : f32, dotNH : f32 ) -> f32` |
+| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn fnN ( dotNV : f32, dotNL : f32 ) -> f32` |
 | `BRDF_Sheen` (plain `Fn`) | `brdf_sheen()` | inlined — `sheen * D * V` |
-| `IBLSheenBRDF` (plain `Fn`) | `ibl_sheen_brdf()` | inlined, once per call |
+| `IBLSheenBRDF` (`setLayout` since r188) | `ibl_sheen_brdf()` | a real `fn`, called by each reader |
 
 `IBLSheenBRDF` is the analytic fit of the Charlie BRDF integrated over the
-hemisphere, and `indirectDiffuse()` and `indirectSpecular()` each rebuild it in
-full. The port produces the same copies for a different reason (separate
-`NodeRef`s, and the builder caches by `Rc` identity); §8 records it.
+hemisphere; `direct()`, `indirectDiffuse()` and `indirectSpecular()` each call
+it.
 
 `brdf_sheen` — the *direct* lobe — is unreachable on this page, because there
 are no lights. It is ported anyway, and the fact that no dump pins it is stated
@@ -2559,8 +2550,7 @@ constant, `SpecularColor = vec3<f32>( 0.04, 0.04, 0.04 )`, with `SpecularF90 =
 
 ### 25.7 Divergences
 
-Nothing new beyond the bullet §8 gained for this rung (`IBLSheenBRDF` inlined
-at every call).
+Nothing new.
 Everything else between the port's fabric fragment and three's
 `m10_fragment_fragment_fabric_Mystere_Mango_Velvet.wgsl` is in classes §8
 already lists: generated `nodeVarN` numbering, the hoisted accumulator zeros,
@@ -3420,7 +3410,7 @@ struct DrawBuffer {
 
 
 // uniforms
-@binding( 0 ) @group( 0 ) var<storage, read_write> NodeBuffer_0 : DrawBuffer;
+@binding( 0 ) @group( 0 ) var<storage, read_write> nodeUniform0 : DrawBuffer;
 ```
 
 These are three's spellings, reproduced exactly: the `// structs` section
@@ -3864,7 +3854,7 @@ frustum holds it, and it is then drawn for every sub-camera.
   Group numbers count the groups in use, so pages without an array camera
   keep `Render = 0, Object = 1` byte for byte. The two matrix arrays sit in
   the render group under three's fixed names `cameraViewMatrices` and
-  `cameraProjectionMatrices`, not `NodeBuffer_N`.
+  `cameraProjectionMatrices`, not `nodeUniformN`.
 * **The cache key.** `SetupContext::array_cameras` is the sub-camera count,
   so a material drawn through both kinds of camera builds two programs. The
   shadow passes set it to 0.
@@ -4588,7 +4578,7 @@ off, derivative_uniformity )`.
 
 **`uniformArray( [ floats ] )`.** `tsl::uniform_array_f32` pads each float
 to a `vec4`, and `UniformArray::element_x( index )` reads it back as
-`NodeBuffer_N.value[ i ].x`. The index is a node, either `uint( 0 )` or the
+`nodeUniformN.value[ i ].x`. The index is a node, either `uint( 0 )` or the
 loop's `i`, as in three.
 
 **`Loop( { start: 1, end: float( 6 ) } )`.** Three writes the header as
@@ -4851,11 +4841,11 @@ xy ), z ) )`, and `hash2D` is `fract( 1e4 * sin( 17 x + 0.1 y ) * ( 0.1 + abs(
 sin( 13 y + x ) ) ) )`. The two hashes are mixed by `fract( log2( pixScale ) )`
 and then passed through the uniform-distribution CDF. The CDF's three cases
 are a nested `select`, and the result is clamped to `[ 1e-6, 1 ]`. The outer
-function has a `setLayout`, so it becomes a real WGSL `fn`; the two hashes are
-plain `Fn()`s, inlined at each call.
+function has a `setLayout`, and since r188 so do the two hashes, so all three
+are WGSL `fn`s.
 
-`src/nodes/alpha_hash.rs` builds the same graph: `shader_fn` with the layout,
-and `inline_fn` for the hashes. `Material.alpha_hash` is the flag, and
+`src/nodes/alpha_hash.rs` builds the same graph, each a `shader_fn` with the
+layout. `Material.alpha_hash` is the flag, and
 `node_material.rs` emits the discard at three's point in `setup_diffuse_color`.
 The two pages' materials pay nothing when the flag is off.
 

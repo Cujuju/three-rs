@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 
@@ -30,18 +30,17 @@ var<uniform> render : renderStruct;
 // varyings
 
 struct VaryingsStruct {
-	@location( 0 ) nodeVarying3 : vec3<f32>,
-	@location( 1 ) nodeVarying4 : vec3<f32>,
+	@location( 0 ) nodeVarying0 : vec3<f32>,
+	@location( 1 ) nodeVarying1 : vec3<f32>,
 	@builtin( position ) builtinClipSpace : vec4<f32>
 };
 var<private> varyings : VaryingsStruct;
 
 // vars
 var<private> modelViewMatrix : mat4x4<f32>;
-var<private> v_modelViewProjection : vec4<f32>;
+var<private> VERTEX_v_modelViewProjection : vec4<f32>;
 var<private> v_positionView : vec3<f32>;
 var<private> positionLocal : vec3<f32>;
-var<private> VERTEX_v_modelViewProjection : vec4<f32>;
 
 // codes
 
@@ -52,14 +51,12 @@ fn main( @location( 0 ) position : vec3<f32> ) -> VaryingsStruct {
 	// flow
 	// code
 
-	let nodeConst0 = ( object.nodeUniform0 * vec4<f32>( render.cameraPosition, 1.0 ) ).xyz;
-	varyings.nodeVarying3 = nodeConst0;
-	varyings.nodeVarying4 = ( position - varyings.nodeVarying3 );
+	varyings.nodeVarying0 = ( object.nodeUniform0 * vec4<f32>( render.cameraPosition, 1.0 ) ).xyz;
+	varyings.nodeVarying1 = ( position - varyings.nodeVarying0 );
 	modelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform9 );
 	positionLocal = position;
 	v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	let VERTEX_nodeConst12 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
-	VERTEX_v_modelViewProjection = VERTEX_nodeConst12;
+	VERTEX_v_modelViewProjection = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
 
 	// result
 

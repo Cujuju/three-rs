@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -40,7 +40,7 @@ var<private> nodeVar2 : vec4<f32>;
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
 	@location( 1 ) v_normalViewGeometry : vec3<f32>,
-	@location( 2 ) nodeVarying5 : vec2<f32>,
+	@location( 2 ) nodeVarying4 : vec2<f32>,
 	@builtin( front_facing ) isFront : bool ) -> OutputStruct {
 
 	// flow
@@ -51,10 +51,10 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 	normalView = normalViewGeometry;
 	let nodeConst1 = cross( normalize( - dpdy( v_positionView ) ), normalView );
 	let nodeConst2 = ( dot( nodeConst0, nodeConst1 ) * ( ( f32( isFront ) * 2.0 ) - 1.0 ) );
-	nodeVar0 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( ( nodeVarying5 + dpdx( nodeVarying5 ) ), 1.0 ) ).xy );
-	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying5, 1.0 ) ).xy );
+	nodeVar0 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( ( nodeVarying4 + dpdx( nodeVarying4 ) ), 1.0 ) ).xy );
+	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying4, 1.0 ) ).xy );
 	let nodeConst3 = nodeVar1.x;
-	nodeVar2 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( ( nodeVarying5 + - dpdy( nodeVarying5 ) ), 1.0 ) ).xy );
+	nodeVar2 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( ( nodeVarying4 + - dpdy( nodeVarying4 ) ), 1.0 ) ).xy );
 	let nodeConst4 = ( vec2<f32>( ( nodeVar0.x - nodeConst3 ), ( nodeVar2.x - nodeConst3 ) ) * vec2<f32>( object.nodeUniform5 ) );
 
 	// result

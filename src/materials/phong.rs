@@ -9,10 +9,13 @@
 
 #![allow(dead_code)] // wired into `setup()` by the next step of rung 5
 
+use std::rc::Rc;
+
 use crate::lights::{
     point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
     ShadowFilterMap,
 };
+use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
 use crate::nodes::{NodeRef, Type};
 use crate::textures::{CubeDepthTexture, DepthTexture};
@@ -22,45 +25,52 @@ use crate::utils::warn_once;
 /// `0.3183098861837907` in the dumps.
 pub(crate) const RECIPROCAL_PI: f64 = std::f64::consts::FRAC_1_PI;
 
-/// `getDistanceAttenuation( lightDistance, cutoffDistance, decayExponent )` —
-/// the whole thing, including the `if ( cutoffDistance > 0.0 ) { … } else { … }`
-/// over a shared temp that the dump shows. `cutoffDistance` is a uniform, so the
-/// branch stays in the shader; `Node::Select` already lowers to exactly that
-/// shape (`builder.rs`' `Node::Select` arm), so no new node variant is needed.
+/// `getDistanceAttenuation( { lightDistance, cutoffDistance, decayExponent } )`
+/// — `LightUtils.js`: inverse-power falloff, times the smooth window
+/// `clamp( 1 - ( d / cutoff )^4, 0, 1 )^2` when there is a cutoff. A `Fn()`
+/// with a layout, so it is a WGSL function; `cutoffDistance` is a uniform, so
+/// the branch stays in the shader.
 pub fn distance_attenuation(
     light_distance: NodeRef,
     cutoff_distance: NodeRef,
     decay: NodeRef,
 ) -> NodeRef {
-    cutoff_distance.greater_than(0.0).select(
-        distance_attenuation_with_cutoff(
-            light_distance.clone(),
-            cutoff_distance.clone(),
-            decay.clone(),
-        ),
-        distance_attenuation_no_cutoff(light_distance, decay),
-    )
-}
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("lightDistance", Type::F32),
+                    ("cutoffDistance", Type::F32),
+                    ("decayExponent", Type::F32),
+                ],
+                Type::F32,
+                |args| {
+                    let (light_distance, cutoff_distance) = (args[0].clone(), args[1].clone());
+                    let distance_falloff = light_distance
+                        .pow(args[2].clone())
+                        .max(float(0.01))
+                        .reciprocal();
 
-/// The `cutoffDistance > 0` branch: inverse-square falloff times the smooth
-/// window `clamp( 1 - ( d / cutoff )^4, 0, 1 )^2`.
-pub(crate) fn distance_attenuation_with_cutoff(
-    light_distance: NodeRef,
-    cutoff_distance: NodeRef,
-    decay: NodeRef,
-) -> NodeRef {
-    let t = light_distance.clone().div(cutoff_distance);
-    let f = float(1.0)
-        .sub(t.clone().mul(t.clone()).mul(t.clone()).mul(t))
-        .clamp(0.0, 1.0);
-    float(1.0)
-        .div(max(light_distance.pow(decay), float(0.01)))
-        .mul(f.clone().mul(f))
-}
+                    // `.pow4().oneMinus().clamp().pow2()`: `pow4` and `pow2` are products.
+                    let t = light_distance.div(cutoff_distance.clone());
+                    let window = t
+                        .mul(t.clone())
+                        .mul(t.clone())
+                        .mul(t)
+                        .one_minus()
+                        .clamp(0.0, 1.0);
 
-/// `getDistanceAttenuation` with `cutoffDistance == 0`.
-pub(crate) fn distance_attenuation_no_cutoff(light_distance: NodeRef, decay: NodeRef) -> NodeRef {
-    float(1.0).div(max(light_distance.pow(decay), float(0.01)))
+                    cutoff_distance.greater_than(0.0).select(
+                        distance_falloff.mul(window.mul(window.clone())),
+                        distance_falloff,
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![light_distance, cutoff_distance, decay])
 }
 
 /// `BRDF_Lambert( { diffuseColor } )` — `RECIPROCAL_PI * diffuseColor`.

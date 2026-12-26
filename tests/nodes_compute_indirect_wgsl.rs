@@ -9,7 +9,8 @@
 //! and the port's output, and each rule is a divergence in `docs/nodes.md` §8:
 //! the banner, three's `enable subgroups;` / `subgroup_size` parameter, and the
 //! numbers of names that come from counters three has been running for the
-//! whole page.
+//! whole page. The dumps also predate r188, which names an unnamed buffer
+//! `nodeUniformN` where they say `NodeBuffer_N`.
 //!
 //! `webgpu_compute_reduce` is not a rung (see
 //! `docs/webgpu_struct_drawindirect-progress.md`): every one of its kernels
@@ -38,6 +39,9 @@ fn canonical(wgsl: &str) -> String {
         "// Three.js r187dev - Node System",
         "// three-rs - Node System",
     );
+    // Numbers no `nodeUniformN` of a dump has; the renumbering below evens
+    // them out.
+    out = out.replace("NodeBuffer_", "nodeUniform90000");
     out = out.replace("enable subgroups;\n", "");
     out = out.replace(
         ",\n\t@builtin( subgroup_size ) subgroupSize : u32 ) {",
@@ -46,7 +50,6 @@ fn canonical(wgsl: &str) -> String {
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
     for prefix in [
-        "NodeBuffer_",
         "WorkgroupArray_",
         "nodeUniform",
         "nodeVarying",
@@ -268,11 +271,11 @@ fn workgroup_memory_matches_three_spelling() {
         "{wgsl}"
     );
     assert!(
-        wgsl.contains("\tWorkgroupArray_0[ invocationLocalIndex ] = NodeBuffer_0.value[ instanceIndex ];\n\tworkgroupBarrier();\n"),
+        wgsl.contains("\tWorkgroupArray_0[ invocationLocalIndex ] = nodeUniform0.value[ instanceIndex ];\n\tworkgroupBarrier();\n"),
         "{wgsl}"
     );
     assert!(
-        wgsl.contains("\tNodeBuffer_1.value[ workgroupId.x ] = WorkgroupArray_0[ 0u ];\n"),
+        wgsl.contains("\tnodeUniform1.value[ workgroupId.x ] = WorkgroupArray_0[ 0u ];\n"),
         "{wgsl}"
     );
 }
@@ -296,12 +299,12 @@ fn atomic_array_matches_three_spelling() {
     let wgsl = NodeBuilder::new().build_compute(&flow).wgsl;
     assert!(wgsl.contains("\tvalue : array< atomic<u32> >\n"), "{wgsl}");
     assert!(
-        wgsl.contains("\tatomicAdd( &NodeBuffer_0.value[ 0u ], 1u );\n"),
+        wgsl.contains("\tatomicAdd( &nodeUniform0.value[ 0u ], 1u );\n"),
         "{wgsl}"
     );
     assert!(
         wgsl.contains(
-            "\tlet nodeConst0 = atomicLoad( &NodeBuffer_0.value[ 0u ] );\n\tNodeBuffer_1.value[ instanceIndex ] = ( nodeConst0 + 0u );\n"
+            "\tlet nodeConst0 = atomicLoad( &nodeUniform0.value[ 0u ] );\n\tnodeUniform1.value[ instanceIndex ] = ( nodeConst0 + 0u );\n"
         ),
         "{wgsl}"
     );
@@ -316,8 +319,9 @@ mod particles;
 /// [`render_material_reads_the_instanced_attributes`] gives; what is checked
 /// is what the rung adds: `range()` hashes `instanceIndex` in the vertex stage
 /// and the flat varying in the fragment stage, `lifeTime`'s `mod( 1 )` is the
-/// `tsl_mod_float` helper, and `rotateUV()` is `rotate( uv - center ) +
-/// center` with `RotateNode`'s `mat2x2`.
+/// `tsl_mod_float` helper, and `rotateUV()` is a function returning
+/// `rotate( uv - center ) + center` with `RotateNode`'s `mat2x2`, called with
+/// its default centre.
 #[test]
 fn smoke_sprite_matches_three_spelling() {
     three_rs::testing::reset_page();
@@ -333,13 +337,13 @@ fn smoke_sprite_matches_three_spelling() {
             ),
             "{wgsl}"
         );
-        assert!(!wgsl.contains("NodeBuffer_"), "{wgsl}");
+        assert!(!wgsl.contains("NodeBuffer"), "{wgsl}");
     }
     // `positionNode`'s value goes straight into `positionLocal`, which the
     // sprite's position view and the fragment stage's varying both read. Three
     // has one property for the two (`varyings.positionLocal`).
     let moved = vertex
-        .find("\tpositionLocal = ( NodeBuffer_0.value[ nodeVar0 ].xyz * vec3<f32>( ")
+        .find("\tpositionLocal = ( mix( vec4<f32>( -2.0, 3.0, -2.0, 0.0 ), ")
         .unwrap_or_else(|| panic!("positionNode is assigned to positionLocal\n{vertex}"));
     let written = vertex
         .find("\tvaryings.positionLocal = positionLocal;\n")
@@ -363,13 +367,17 @@ fn smoke_sprite_matches_three_spelling() {
     );
     assert!(
         fragment.contains(
-            " * ( nodeVarying1 - vec2<f32>( 0.5, 0.5 ) ) ) + vec2<f32>( 0.5, 0.5 ) ) );\n"
+            "\treturn ( ( mat2x2<f32>( nodeVar6, nodeVar7, ( - nodeVar7 ), nodeVar6 ) * ( uv - center ) ) + center );\n"
+        ) && fragment.contains(
+            "textureSample( nodeUniform0, nodeUniform0_sampler, fn1( nodeVarying1, ( nodeVar0 * "
+        ) && fragment.contains(
+            " ).x ), vec2<f32>( 0.5, 0.5 ) ) );\n"
         ),
         "{fragment}"
     );
     assert!(
         fragment.contains(
-            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar8.w * ( 1.0 - nodeVar3 ) ) );\n"
+            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar5.w * ( 1.0 - nodeVar3 ) ) );\n"
         ),
         "{fragment}"
     );

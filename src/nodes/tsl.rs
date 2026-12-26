@@ -1049,13 +1049,22 @@ pub fn dpdy(x: impl Into<NodeRef>) -> NodeRef {
     math_node("- dpdy", vec![x.into()])
 }
 
-/// Port of `three.js/src/nodes/procedural/Checker.js`. An `Fn()` with no
-/// layout, so it inlines: `sign( mod( floor( uv.x * 2 ) + floor( uv.y * 2 ), 2 ) )`.
+/// Port of `three.js/src/nodes/procedural/Checker.js`:
+/// `sign( mod( floor( uv.x * 2 ) + floor( uv.y * 2 ), 2 ) )`. A `Fn()` with a
+/// layout, so it is a WGSL function. Three's `coord` defaults to `uv()`.
 pub fn checker(coord: impl Into<NodeRef>) -> NodeRef {
-    let uv = coord.into().mul(2.0);
-    let cx = floor(uv.x());
-    let cy = floor(uv.y());
-    sign(mod_float(cx.add(cy), 2.0))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("coord", Type::Vec2)], Type::F32, |args| {
+                let uv = args[0].mul(2.0);
+                let cx = floor(uv.x());
+                let cy = floor(uv.y());
+                sign(mod_float(cx.add(cy), 2.0))
+            })
+        })
+    });
+    call(&def, vec![coord.into()])
 }
 
 /// Port of `three.js/src/nodes/display/ViewportDepthNode.js`'
@@ -1111,7 +1120,7 @@ pub fn get_screen_position_from_clip(clip_position: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("getScreenPositionFromClip"),
+                None,
                 vec![("clipPosition", Type::Vec4)],
                 Type::Vec2,
                 |args| {
@@ -1131,18 +1140,38 @@ pub fn get_screen_position_from_clip(clip_position: NodeRef) -> NodeRef {
 /// `getScreenPosition( viewPosition, projectionMatrix )` —
 /// `PostProcessingUtils.js`: the screen uv a view-space position projects
 /// to, `y` flipped (three flips it unconditionally, on every backend). The
-/// uv before the flip is a `toVar()`.
+/// uv before the flip is a `toVar()`. A `Fn()` with a layout, so it is a
+/// WGSL function.
 pub fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> NodeRef {
-    let sample_clip_pos = projection_matrix.mul(vec4_join(vec![view_position, float(1.0)]));
-    let sample_uv = to_var(
-        None,
-        sample_clip_pos
-            .xy()
-            .div(sample_clip_pos.w())
-            .mul(0.5)
-            .add(0.5),
-    );
-    vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()])
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("viewPosition", Type::Vec3),
+                    ("projectionMatrix", Type::Mat4),
+                ],
+                Type::Vec2,
+                |args| {
+                    let sample_clip_pos = args[1].mul(vec4_join(vec![args[0].clone(), float(1.0)]));
+                    let sample_uv = to_var(
+                        None,
+                        sample_clip_pos
+                            .xy()
+                            .div(sample_clip_pos.w())
+                            .mul(0.5)
+                            .add(0.5),
+                    );
+                    block(
+                        vec![sample_uv.clone()],
+                        vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()]),
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![view_position, projection_matrix])
 }
 
 /// `getScreenPositionAndDepth( viewPosition, projectionMatrix )` —
@@ -1728,19 +1757,10 @@ pub fn direct_point_light(
     cutoff_distance: NodeRef,
     decay_exponent: NodeRef,
 ) -> (NodeRef, NodeRef) {
-    use crate::materials::phong::{
-        distance_attenuation_no_cutoff, distance_attenuation_with_cutoff,
-    };
-    // `getDistanceAttenuation` is an `If`/`Else`; three re-emits the
-    // `length()` in each branch, so each branch gets its own node here
-    // (one shared node would be hoisted into a var per scope).
-    let attenuation = cutoff_distance.greater_than(0.0).select(
-        distance_attenuation_with_cutoff(
-            length(light_vector.clone()),
-            cutoff_distance,
-            decay_exponent.clone(),
-        ),
-        distance_attenuation_no_cutoff(length(light_vector.clone()), decay_exponent),
+    let attenuation = crate::materials::phong::distance_attenuation(
+        length(light_vector.clone()),
+        cutoff_distance,
+        decay_exponent,
     );
     (light_vector.normalize(), color.mul(attenuation))
 }
@@ -5516,7 +5536,7 @@ pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> Nod
 }
 
 impl StorageArray {
-    /// `.element( index )` — `NodeBuffer_N.value[ index ]`.
+    /// `.element( index )` — `nodeUniformN.value[ index ]`.
     pub fn element(&self, index: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.buffer.clone(),
@@ -5924,7 +5944,7 @@ pub fn storage_struct(
 }
 
 impl StorageStruct {
-    /// `.get( 'member' )` — `MemberNode`: `NodeBuffer_N.member`.
+    /// `.get( 'member' )` — `MemberNode`: `nodeUniformN.member`.
     pub fn get(&self, member: &str) -> NodeRef {
         let BufferSource::Struct { layout, .. } = &self.0.source else {
             unreachable!("three-rs: a StorageStruct is always a struct buffer")
@@ -6048,7 +6068,7 @@ pub fn texture_barrier() -> NodeRef {
 ///
 /// Held by the caller like a [`StorageArray`], because its identity is the
 /// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
-/// the *same* `NodeBuffer_N` binding.
+/// the *same* `nodeUniformN` binding.
 #[derive(Clone)]
 pub struct UniformArray(Rc<BufferNode>);
 
@@ -6103,7 +6123,7 @@ pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
 }
 
 impl UniformArray {
-    /// `.element( i )` — `NodeBuffer_N.value[ i ].xyz`.
+    /// `.element( i )` — `nodeUniformN.value[ i ].xyz`.
     pub fn element(&self, index: usize) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.0.clone(),
@@ -6112,7 +6132,7 @@ impl UniformArray {
         .xyz()
     }
 
-    /// `.element( i )` on a `Vector2` array — `NodeBuffer_N.value[ i ].xy`,
+    /// `.element( i )` on a `Vector2` array — `nodeUniformN.value[ i ].xy`,
     /// the index a node (a loop's `i`).
     pub fn element_xy(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -6123,7 +6143,7 @@ impl UniformArray {
     }
 
     /// `.element( i )` on a `Vector3` array with a node index (a loop's `i`)
-    /// — `NodeBuffer_N.value[ i ].xyz`.
+    /// — `nodeUniformN.value[ i ].xyz`.
     pub fn element_xyz(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
             buffer: self.0.clone(),
@@ -6132,7 +6152,7 @@ impl UniformArray {
         .xyz()
     }
 
-    /// `.element( i )` on a float array — `NodeBuffer_N.value[ i ].x`, the
+    /// `.element( i )` on a float array — `nodeUniformN.value[ i ].x`, the
     /// index a node (a loop's `i`, or a `u32` constant).
     pub fn element_x(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -6826,25 +6846,31 @@ pub fn saturation_with(
     call(&def, vec![color, adjustment, luminance_coefficients])
 }
 
-/// `hue( color, adjustment )` — ported verbatim from `ColorAdjustment.js`.
+/// `hue( color, adjustment )` — `ColorAdjustment.js`, a real `fn` since
+/// three gives it a layout. A `vec4` colour is narrowed to its `rgb` at the
+/// call.
 pub fn hue(color: NodeRef, adjustment: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            inline_fn(2, Type::Vec3, |args| {
-                let (color, adjustment) = (args[0].clone(), args[1].clone());
-                let k = vec3(0.57735, 0.57735, 0.57735);
-                let cos_angle = adjustment.cos();
-                color
-                    .rgb()
-                    .mul(cos_angle.clone())
-                    .add(
-                        k.cross(color.rgb())
-                            .mul(adjustment.sin())
-                            .add(k.mul(dot(k.clone(), color.rgb()).mul(cos_angle.one_minus()))),
-                    )
-                    .max(float(0.0))
-            })
+            shader_fn(
+                None,
+                vec![("color", Type::Vec3), ("adjustment", Type::F32)],
+                Type::Vec3,
+                |args| {
+                    let (color, adjustment) = (args[0].clone(), args[1].clone());
+                    let k = vec3(0.57735, 0.57735, 0.57735);
+                    let cos_angle = adjustment.cos();
+                    color
+                        .mul(cos_angle.clone())
+                        .add(
+                            k.cross(color.clone())
+                                .mul(adjustment.sin())
+                                .add(k.mul(dot(k.clone(), color).mul(cos_angle.one_minus()))),
+                        )
+                        .max(float(0.0))
+                },
+            )
         })
     });
     call(&def, vec![color, adjustment])
@@ -6889,7 +6915,7 @@ pub fn blend_overlay(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendOverlay"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6917,7 +6943,7 @@ pub fn blend_burn(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendBurn"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6942,7 +6968,7 @@ pub fn blend_dodge(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendDodge"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6962,7 +6988,7 @@ pub fn blend_screen(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendScreen"),
+                None,
                 vec![("base", Type::Vec3), ("blend", Type::Vec3)],
                 Type::Vec3,
                 |args| {
@@ -6983,7 +7009,7 @@ pub fn blend_color(base: NodeRef, blend: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("blendColor"),
+                None,
                 vec![("base", Type::Vec4), ("blend", Type::Vec4)],
                 Type::Vec4,
                 |args| {
@@ -7004,25 +7030,35 @@ pub fn blend_color(base: NodeRef, blend: NodeRef) -> NodeRef {
     call(&def, vec![base, blend])
 }
 
-/// `vibrance( color, adjustment )` — `ColorAdjustment.js`, a `Fn()` with no
-/// layout, so inlined: saturation that leaves already-saturated colours
-/// alone. Three's `adjustment` defaults to `float( 0 )`; pass it.
+/// `vibrance( color, adjustment )` — `ColorAdjustment.js`, a real `fn`:
+/// saturation that leaves already-saturated colours alone. Three's
+/// `adjustment` defaults to `float( 0 )`; pass it.
 pub fn vibrance(color: NodeRef, adjustment: impl Into<NodeRef>) -> NodeRef {
-    let average = color.x().add(color.y()).add(color.z()).div(float(3.0));
-    let mx = color.x().max(color.y().max(color.z()));
-    let amt = mx
-        .clone()
-        .sub(average)
-        .mul(adjustment.into())
-        .mul(float(-3.0));
-    mix(color.rgb(), mx, amt).max(float(0.0))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("color", Type::Vec3), ("adjustment", Type::F32)],
+                Type::Vec3,
+                |args| {
+                    let (color, adjustment) = (args[0].clone(), args[1].clone());
+                    let average = color.x().add(color.y()).add(color.z()).div(float(3.0));
+                    let mx = color.x().max(color.y().max(color.z()));
+                    let amt = mx.sub(average).mul(adjustment).mul(float(-3.0));
+                    mix(color, mx, amt).max(float(0.0))
+                },
+            )
+        })
+    });
+    call(&def, vec![color, adjustment.into()])
 }
 
 /// `cdl( color, slope, offset, power, saturation, luminanceCoefficients )` —
-/// `ColorAdjustment.js`, the ASC Color Decision List v1.2 grade, a `Fn()`
-/// with no layout, so inlined. Three's defaults are `slope = vec3( 1 )`,
-/// `offset = vec3( 0 )`, `power = vec3( 1 )`, `saturation = float( 1 )` and
-/// the Rec. 709 coefficients `vec3( 0.2126, 0.7152, 0.0722 )`; pass them.
+/// `ColorAdjustment.js`, the ASC Color Decision List v1.2 grade, a real
+/// `fn`. Three's defaults are `slope = vec3( 1 )`, `offset = vec3( 0 )`,
+/// `power = vec3( 1 )`, `saturation = float( 1 )` and the Rec. 709
+/// coefficients `vec3( 0.2126, 0.7152, 0.0722 )`; pass them.
 pub fn cdl(
     color: NodeRef,
     slope: NodeRef,
@@ -7031,28 +7067,59 @@ pub fn cdl(
     saturation: impl Into<NodeRef>,
     luminance_coefficients: NodeRef,
 ) -> NodeRef {
-    let luma = color.rgb().dot(luminance_coefficients);
-    let v = to_assignable(color.rgb().mul(slope).add(offset).max(float(0.0)));
-    // Three's `pv = v.pow( power )` is one node read in three `If` scopes, and
-    // its builder re-emits it in each; a fresh `pow` per channel does the
-    // same here, where one shared node would be promoted to a var per scope.
-    let channel = |c: &'static str| {
-        if_then(
-            v.swizzle(c).greater_than(0.0),
-            vec![v.swizzle(c).assign(v.clone().pow(power.clone()).swizzle(c))],
-        )
-    };
-    let statements = vec![
-        channel("x"),
-        channel("y"),
-        channel("z"),
-        v.assign(
-            luma.clone()
-                .add(v.clone().sub(luma).mul(saturation.into()))
-                .max(float(0.0)),
-        ),
-    ];
-    block(statements, vec4_join(vec![v.rgb(), color.a()]))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("color", Type::Vec4),
+                    ("slope", Type::Vec3),
+                    ("offset", Type::Vec3),
+                    ("power", Type::Vec3),
+                    ("saturation", Type::F32),
+                    ("luminanceCoefficients", Type::Vec3),
+                ],
+                Type::Vec4,
+                |args| {
+                    let (color, slope, offset) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+                    let (power, saturation) = (args[3].clone(), args[4].clone());
+                    let luma = color.rgb().dot(args[5].clone());
+                    let v = to_assignable(color.rgb().mul(slope).add(offset).max(float(0.0)));
+                    let pv = v.clone().pow(power);
+                    let channel = |c: &'static str| {
+                        if_then(
+                            v.swizzle(c).greater_than(0.0),
+                            vec![v.swizzle(c).assign(pv.swizzle(c))],
+                        )
+                    };
+                    let statements = vec![
+                        channel("x"),
+                        channel("y"),
+                        channel("z"),
+                        v.assign(
+                            luma.clone()
+                                .add(v.clone().sub(luma).mul(saturation))
+                                .max(float(0.0)),
+                        ),
+                    ];
+                    block(statements, vec4_join(vec![v.rgb(), color.a()]))
+                },
+            )
+        })
+    });
+    call(
+        &def,
+        vec![
+            color,
+            slope,
+            offset,
+            power,
+            saturation.into(),
+            luminance_coefficients,
+        ],
+    )
 }
 
 /// `oscSine( t )` — `Oscillators.js`: `t.add( 0.75 ).mul( PI2 ).sin().mul( 0.5 ).add( 0.5 )`.
@@ -7069,22 +7136,17 @@ pub fn srgb_transfer_oetf(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("sRGBTransferOETF"),
-                vec![("color", Type::Vec3)],
-                Type::Vec3,
-                |args| {
-                    let color = args[0].clone();
-                    mix(
-                        color
-                            .pow(float(0.41666))
-                            .mul(float(1.055))
-                            .sub(float(0.055)),
-                        color.mul(float(12.92)),
-                        color.less_than_equal(float(0.0031308)).to(Type::Vec3),
-                    )
-                },
-            )
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                mix(
+                    color
+                        .pow(float(0.41666))
+                        .mul(float(1.055))
+                        .sub(float(0.055)),
+                    color.mul(float(12.92)),
+                    color.less_than_equal(float(0.0031308)).to(Type::Vec3),
+                )
+            })
         })
     });
     call(&def, vec![color])
@@ -7097,7 +7159,7 @@ pub fn linear_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("linearToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7119,7 +7181,7 @@ pub fn cineon_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("cineonToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7149,22 +7211,17 @@ pub fn srgb_transfer_eotf(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("sRGBTransferEOTF"),
-                vec![("color", Type::Vec3)],
-                Type::Vec3,
-                |args| {
-                    let color = args[0].clone();
-                    mix(
-                        color
-                            .mul(float(0.9478672986))
-                            .add(float(0.0521327014))
-                            .pow(float(2.4)),
-                        color.mul(float(0.0773993808)),
-                        color.less_than_equal(float(0.04045)).to(Type::Vec3),
-                    )
-                },
-            )
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                mix(
+                    color
+                        .mul(float(0.9478672986))
+                        .add(float(0.0521327014))
+                        .pow(float(2.4)),
+                    color.mul(float(0.0773993808)),
+                    color.less_than_equal(float(0.04045)).to(Type::Vec3),
+                )
+            })
         })
     });
     call(&def, vec![color])
@@ -7188,7 +7245,7 @@ pub fn reinhard_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("reinhardToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7478,16 +7535,11 @@ pub fn interleaved_gradient_noise(position: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(
-                Some("interleavedGradientNoise"),
-                vec![("position", Type::Vec2)],
-                Type::F32,
-                |args| {
-                    float(52.9829189)
-                        .mul(dot(args[0].clone(), vec2(0.06711056, 0.00583715)).fract())
-                        .fract()
-                },
-            )
+            shader_fn(None, vec![("position", Type::Vec2)], Type::F32, |args| {
+                float(52.9829189)
+                    .mul(dot(args[0].clone(), vec2(0.06711056, 0.00583715)).fract())
+                    .fract()
+            })
         })
     });
     call(&def, vec![position])
@@ -7500,7 +7552,7 @@ pub fn vogel_disk_sample(sample_index: NodeRef, samples_count: NodeRef, phi: Nod
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("vogelDiskSample"),
+                None,
                 vec![
                     ("sampleIndex", Type::I32),
                     ("samplesCount", Type::I32),
@@ -7528,6 +7580,27 @@ pub fn vogel_disk_sample(sample_index: NodeRef, samples_count: NodeRef, phi: Nod
     call(&def, vec![sample_index, samples_count, phi])
 }
 
+/// `RRTAndODTFit( color )` — `ToneMappingFunctions.js`, the fit
+/// [`aces_filmic_tone_mapping`] calls; a real `fn`.
+fn rrt_and_odt_fit(color: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("color", Type::Vec3)], Type::Vec3, |args| {
+                let color = args[0].clone();
+                let a = color
+                    .mul(color.add(float(0.0245786)))
+                    .sub(float(0.000090537));
+                let b = color
+                    .mul(color.mul(float(0.983729)).add(float(0.432951)))
+                    .add(float(0.238081));
+                a.div(b)
+            })
+        })
+    });
+    call(&def, vec![color])
+}
+
 /// `acesFilmicToneMapping( color, exposure )` —
 /// `ToneMappingFunctions.js`, emitted as a real `fn`.
 pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
@@ -7535,7 +7608,7 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("acesFilmicToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7558,16 +7631,7 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                         ],
                     );
                     let c = input.mul(color.mul(exposure).div(float(0.6)));
-                    // `RRTAndODTFit( v )`.
-                    let a = c
-                        .clone()
-                        .mul(c.clone().add(float(0.0245786)))
-                        .sub(float(0.000090537));
-                    let b = c
-                        .clone()
-                        .mul(c.mul(float(0.983729)).add(float(0.432951)))
-                        .add(float(0.238081));
-                    output.mul(a.div(b)).saturate()
+                    output.mul(rrt_and_odt_fit(c)).saturate()
                 },
             )
         })
@@ -7575,9 +7639,38 @@ pub fn aces_filmic_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     call(&def, vec![color, exposure])
 }
 
+/// `agxDefaultContrastApprox( x )` — `ToneMappingFunctions.js`, the
+/// polynomial [`agx_tone_mapping`] calls; a real `fn` with three `toVar()`s.
+fn agx_default_contrast_approx(x: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("x", Type::Vec3)], Type::Vec3, |args| {
+                let x = to_var(None, args[0].clone());
+                let x2 = to_var(None, x.mul(x.clone()));
+                let x4 = to_var(None, x2.mul(x2.clone()));
+                let contrast = float(15.5)
+                    .mul(x4.mul(x2.clone()))
+                    .sub(float(40.14).mul(x4.mul(x.clone())))
+                    .add(
+                        float(31.96)
+                            .mul(x4.clone())
+                            .sub(float(6.868).mul(x2.mul(x.clone())))
+                            .add(
+                                float(0.4298)
+                                    .mul(x2.clone())
+                                    .add(float(0.1191).mul(x.clone()).sub(float(0.00232))),
+                            ),
+                    );
+                block(vec![x, x2, x4], contrast)
+            })
+        })
+    });
+    call(&def, vec![x])
+}
+
 /// `agxToneMapping( color, exposure )` — `ToneMappingFunctions.js`' AgX,
-/// emitted as a real `fn`. `agxDefaultContrastApprox` has no layout upstream,
-/// so it inlines here too, with its three `toVar()`s.
+/// emitted as a real `fn`.
 ///
 /// The matrices are `mat3( vec3, vec3, vec3 )` — columns — and are written
 /// out column by column, as the WGSL prints them. The first and last are
@@ -7587,7 +7680,7 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("agxToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {
@@ -7640,23 +7733,6 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                     let max_ev = float(4.026069);
 
                     let colortone = to_var(None, color);
-                    // `agxDefaultContrastApprox( colortone )`, inlined.
-                    let x = to_var(None, colortone.clone());
-                    let x2 = to_var(None, x.clone().mul(x.clone()));
-                    let x4 = to_var(None, x2.clone().mul(x2.clone()));
-                    let contrast = float(15.5)
-                        .mul(x4.clone().mul(x2.clone()))
-                        .sub(float(40.14).mul(x4.clone().mul(x.clone())))
-                        .add(
-                            float(31.96)
-                                .mul(x4)
-                                .sub(float(6.868).mul(x2.clone().mul(x.clone())))
-                                .add(
-                                    float(0.4298)
-                                        .mul(x2)
-                                        .add(float(0.1191).mul(x).sub(float(0.00232))),
-                                ),
-                        );
                     block(
                         vec![
                             colortone.assign(colortone.mul(exposure)),
@@ -7666,7 +7742,7 @@ pub fn agx_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
                             colortone.assign(log2(colortone.clone())),
                             colortone.assign(colortone.sub(min_ev()).div(max_ev.sub(min_ev()))),
                             colortone.assign(colortone.clamp(0.0, 1.0)),
-                            colortone.assign(contrast),
+                            colortone.assign(agx_default_contrast_approx(colortone.clone())),
                             colortone.assign(outset.mul(colortone.clone())),
                             colortone.assign(
                                 max(vec3(0.0, 0.0, 0.0), colortone.clone())
@@ -7694,7 +7770,7 @@ pub fn neutral_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("neutralToneMapping"),
+                None,
                 vec![("color", Type::Vec3), ("exposure", Type::F32)],
                 Type::Vec3,
                 |args| {

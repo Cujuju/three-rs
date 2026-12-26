@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -24,7 +24,7 @@ var<private> output : OutputStruct;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -32,7 +32,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( ( ( ( atan( nodeVarying4.x ) + acos( nodeVarying4.x ) ) + asin( nodeVarying4.x ) ) + tan( nodeVarying4.x ) ), ( ( sinh( nodeVarying4.x ) + cosh( nodeVarying4.x ) ) + tanh( nodeVarying4.x ) ), ( ( asinh( nodeVarying4.x ) + acosh( ( nodeVarying4.x + 1.0 ) ) ) + atanh( ( nodeVarying4.x * 0.5 ) ) ), ( ( ( round( nodeVarying4.x ) + trunc( nodeVarying4.y ) ) + degrees( nodeVarying4.x ) ) + radians( nodeVarying4.y ) ) );
+	output.color = vec4<f32>( ( ( ( atan( nodeVarying3.x ) + acos( nodeVarying3.x ) ) + asin( nodeVarying3.x ) ) + tan( nodeVarying3.x ) ), ( ( sinh( nodeVarying3.x ) + cosh( nodeVarying3.x ) ) + tanh( nodeVarying3.x ) ), ( ( asinh( nodeVarying3.x ) + acosh( ( nodeVarying3.x + 1.0 ) ) ) + atanh( ( nodeVarying3.x * 0.5 ) ) ), ( ( ( round( nodeVarying3.x ) + trunc( nodeVarying3.y ) ) + degrees( nodeVarying3.x ) ) + radians( nodeVarying3.y ) ) );
 
 	return output;
 

@@ -2,8 +2,9 @@
 //! for `webgpu_compute_texture`'s kernel and material and for
 //! `webgpu_volume_perlin`'s raymarch — and since, for `webgpu_texturegrad`'s
 //! gradient taps — against three.js' own dumps of the same
-//! pages at 5f610f5 (`tests/fixtures/textures/`, verbatim output of
-//! `tools/dump-webgpu.mjs`).
+//! pages (`tests/fixtures/textures/`, verbatim output of
+//! `tools/dump-webgpu.mjs`: `volume_perlin` at r188, where `hitBox` is a
+//! function, the others at 5f610f5).
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
 //! is a divergence listed in `docs/nodes.md` §8:
@@ -11,7 +12,7 @@
 //! - the banner line, and the compute template's `enable subgroups;` and
 //!   `@builtin( subgroup_size )` parameter;
 //! - the numbers in `nodeUniformN` / `nodeVarN` / `nodeVaryingN` /
-//!   `nodeConstN`, renumbered on both sides by order of first appearance;
+//!   `nodeConstN` / `fnN`, renumbered on both sides by order of first appearance;
 //! - lines that are empty or only whitespace. Three leaves an indented blank
 //!   line after the last statement of every `If` body and an empty
 //!   `// directives` block in a render stage; the port leaves neither.
@@ -23,6 +24,10 @@
 //! var) is §8's "Usage-promoted temps".
 
 use std::collections::HashMap;
+
+#[path = "wgsl/functions.rs"]
+mod functions;
+use functions::{functions, missing};
 
 use three_rs::materials::{setup, SetupContext};
 use three_rs::nodes::wgsl::TextureKind;
@@ -63,7 +68,7 @@ fn canonical(wgsl: &str) -> String {
     );
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
-    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst"] {
+    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst", "fn"] {
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut result = String::with_capacity(out.len());
         let mut rest = out.as_str();
@@ -125,7 +130,7 @@ fn assert_same(generated: &str, three: &str, what: &str) {
             b.lines().count()
         ));
     }
-    panic!("{what}: generated WGSL differs from three.js 5f610f5\n{report}");
+    panic!("{what}: generated WGSL differs from three.js\n{report}");
 }
 
 /// `computeTexture( { storageTexture } ).compute( width * height )` — the
@@ -211,6 +216,12 @@ fn volume_perlin_fragment_matches_three() {
         &section(three, "// flow", "DiffuseColor = "),
         "volume_perlin fragment flow",
     );
+    // `hitBox`, the one layout function of the program.
+    let ours = functions(&program.fragment_wgsl, str::to_string);
+    let theirs = functions(three, str::to_string);
+    let failures = missing(&ours, &theirs);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!((ours.len(), theirs.len()), (1, 1));
 }
 
 /// `RaymarchingBox`'s two varyings: the camera in the box's local space and
@@ -230,7 +241,7 @@ fn volume_perlin_vertex_writes_the_ray_varyings() {
     assert!(program
         .vertex_wgsl
         .contains(&format!("\tvaryings.nodeVarying0 = {origin}")));
-    assert!(three.contains("( position - varyings.nodeVarying3 );"));
+    assert!(three.contains("( position - varyings.nodeVarying0 );"),);
     assert!(program
         .vertex_wgsl
         .contains("\tvaryings.nodeVarying1 = ( position - varyings.nodeVarying0 );"));
