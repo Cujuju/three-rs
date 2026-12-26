@@ -314,7 +314,9 @@ impl Triangle {
         }
 
         let vc = d1 * d4 - d3 * d2;
-        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        // modification of the algorithm: d1 - d3 is the squared length of AB, so
+        // skip this region if a and b coincide
+        if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 && d1 - d3 > 0.0 {
             let v = d1 / (d1 - d3);
             // edge region of AB; barycentric coords (1-v, v, 0)
             target.copy(&a).add_scaled_vector(&vab, v);
