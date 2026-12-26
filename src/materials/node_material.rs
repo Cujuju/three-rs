@@ -378,35 +378,46 @@ fn setup_diffuse_color(
         }
     };
 
+    // The per-vertex, per-instance and per-batch colours multiply each other
+    // first, in that order; the product then scales the material's colour.
+    //
     // `if ( this.vertexColors === true && geometry.hasAttribute( 'color' ) )
-    // colorNode = colorNode.mul( vertexColor() )` — the same step for every
-    // lighting model, which is what lets one `LineSegments` carry a hue per
-    // vertex. See `vertex_color()` for the `hasAttribute` half.
-    // `Line2NodeMaterial` is the exception: a `LineSegmentsGeometry` has no
-    // `color` attribute (it carries `instanceColorStart` / `instanceColorEnd`),
-    // so three's `geometry.hasAttribute( 'color' )` is false and the base
-    // multiply is skipped. Its own `setupDiffuseColor()` selects the colour per
-    // end instead — see [`crate::materials::line2::setup_diffuse_color`].
-    let color = match material.vertex_colors && material.kind != MaterialKind::Line2 {
-        true => color.mul(vertex_color(ctx.vertex_color_size)),
-        false => color,
-    };
+    // vertexColorNode = vertexColor()` — the same step for every lighting
+    // model, which is what lets one `LineSegments` carry a hue per vertex.
+    // `Line2NodeMaterial`'s `LineSegmentsGeometry` has no `color` attribute (it
+    // carries `instanceColorStart` / `instanceColorEnd`), so it skips this and
+    // selects the colour per end in its own `setupDiffuseColor()` — see
+    // [`crate::materials::line2::setup_diffuse_color`].
+    let vertex_colors = material.vertex_colors && material.kind != MaterialKind::Line2;
+    let mut vertex_color_node =
+        (vertex_colors && ctx.vertex_color_size > 0).then(|| vertex_color(ctx.vertex_color_size));
 
-    // `if ( object.instanceColor ) colorNode = instanceColor.mul( colorNode )`
-    // — the varying multiplies on the *left*, which is what puts
-    // `vInstanceColor` first in the dump's `DiffuseColor = vec4<f32>( (
-    // vInstanceColor * object.nodeUniform2 ), 1.0 )`.
-    let color = match ctx.instance_color {
-        Some(count) => instance_color(count).mul(color),
-        None => color,
+    let mut multiply = |factor: NodeRef| {
+        vertex_color_node = Some(match vertex_color_node.take() {
+            Some(node) => node.mul(factor),
+            None => factor,
+        });
     };
+    if let Some(count) = ctx.instance_color {
+        multiply(instance_color(count));
+    }
+    if ctx.batch.as_ref().is_some_and(|b| b.colors.is_some()) {
+        multiply(crate::nodes::batch::batch_color());
+    }
 
-    // `if ( object.isBatchedMesh && object._colorsTexture )
-    // colorNode = batchColor.mul( colorNode )` — the varying is the *left*
-    // operand, which is what puts `vBatchColor` first in the generated line.
-    // three.js runs this after the instanced-colour step, so the port does too.
-    let color = match ctx.batch.as_ref().and_then(|b| b.colors.as_ref()) {
-        Some(_) => crate::nodes::batch::batch_color().mul(color),
+    // `if ( this.vertexColors === true && geometry.morphAttributes.color !==
+    // undefined ) vertexColorNode = morphColor( vec4( vertexColorNode ?? 1 ) )`.
+    if let Some(entry) = ctx.morph.as_ref().filter(|_| material.vertex_colors) {
+        let unmorphed = vertex_color_node
+            .clone()
+            .map_or_else(|| vec4(1.0, 1.0, 1.0, 1.0), to_vec4);
+        if let Some(morphed) = crate::nodes::morph::morph_color(entry, unmorphed) {
+            vertex_color_node = Some(morphed);
+        }
+    }
+
+    let color = match vertex_color_node {
+        Some(node) => color.mul(node),
         None => color,
     };
 
@@ -621,7 +632,10 @@ fn setup_inner(
     // first in `setupPosition`, before skinning, displacement, batching and
     // instancing.
     if let Some(entry) = &ctx.morph {
-        pre_vertex.extend(crate::nodes::morph::morph_reference(entry));
+        pre_vertex.extend(crate::nodes::morph::morph_reference(
+            entry,
+            material.vertex_colors,
+        ));
     }
 
     // `if ( object.isSkinnedMesh === true ) skinning( object ).append()` —

@@ -130,8 +130,12 @@ fn is_ident_char(c: char) -> bool {
 }
 
 /// Names the two builders choose for themselves, which are not calls to
-/// anything that affects the result.
+/// anything that affects the result. `sRGBTransferOETF` is one: r188 gives it
+/// a layout without a name, so its call is `fnN( … )` there.
 fn is_generated_name(name: &str) -> bool {
+    if name == "sRGBTransferOETF" {
+        return true;
+    }
     ["nodeVar", "nodeConst", "nodeUniform", "nodeVarying", "fn"]
         .iter()
         .any(|prefix| {
@@ -1857,5 +1861,69 @@ fn portal_plane_back_matches_three() {
     check_portal_plane(
         three_rs::materials::Side::Back,
         "webgpu_portal_m12_plane_back.wgsl",
+    );
+}
+
+/// A box with one morph target of positions and, where `colors`, of colours
+/// on top of a vertex colour.
+fn morph_vertex_wgsl(segments: usize, colors: bool, ctx: SetupContext) -> String {
+    let mut geometry = three_rs::box_geometry(1.0, 1.0, 1.0, segments, segments, segments);
+    let count = geometry.get_attribute("position").unwrap().count();
+    let zeros = || three_rs::core::BufferAttribute::new(vec![0f32; count * 3], 3);
+    geometry.set_morph_attribute("position", vec![zeros()]);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+    if colors {
+        geometry.set_attribute("color", zeros());
+        geometry.set_morph_attribute("color", vec![zeros()]);
+        material.vertex_colors = true;
+    }
+    let mut morph = three_rs::nodes::morph::get_entry(&std::rc::Rc::new(geometry)).unwrap();
+    // The renderer's `needsPreviousData()`: the pass writes a velocity.
+    morph.previous = ctx.mrt.is_some();
+    let ctx = SetupContext {
+        morph: Some(morph),
+        vertex_color_size: if colors { 3 } else { 0 },
+        ..ctx
+    };
+    NodeBuilder::new()
+        .build(&setup(&material, &ctx, None))
+        .vertex_wgsl
+}
+
+/// `webgpu_sandbox`'s morphing box: a colour target beside the position one,
+/// and the morphed vertex colour computed in the vertex stage.
+#[test]
+fn morph_colors_match_three() {
+    let ours = morph_vertex_wgsl(8, true, SetupContext::default());
+    let three = fixture("webgpu_sandbox_m07_morph.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Vertex),
+        fingerprint(&three, Region::Vertex),
+        "\n{ours}"
+    );
+}
+
+/// `webgpu_postprocessing_motion_blur`'s morphing boxes: with a `velocity` in
+/// the MRT, `positionPrevious` is morphed in the same loop with last frame's
+/// base and influences.
+#[test]
+fn previous_morph_matches_three() {
+    let ctx = SetupContext {
+        mrt: Some(three_rs::materials::MrtContext {
+            node: three_rs::nodes::mrt(vec![
+                ("output", three_rs::nodes::tsl::output_property()),
+                ("velocity", three_rs::nodes::velocity::velocity()),
+            ]),
+            attachments: ["output", "velocity"].map(String::from).to_vec(),
+            output_types: Vec::new(),
+        }),
+        ..SetupContext::default()
+    };
+    let ours = morph_vertex_wgsl(16, false, ctx);
+    let three = fixture("webgpu_postprocessing_motion_blur_m09_morph.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Vertex),
+        fingerprint(&three, Region::Vertex),
+        "\n{ours}"
     );
 }

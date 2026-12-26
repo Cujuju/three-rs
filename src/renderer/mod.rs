@@ -357,11 +357,18 @@ struct Renderable {
     /// `1 - Σ influences` for non-relative morph targets.
     morph_influences: Vec<f64>,
     morph_base: f64,
+    /// The same two from last frame's influences, for a morphed
+    /// `positionPrevious`. Empty and `1` unless the pass's MRT has a
+    /// `velocity` output.
+    previous_morph_influences: Vec<f64>,
+    previous_morph_base: f64,
     /// `SkinnedMesh.bindMatrix` / `.bindMatrixInverse`, and the skeleton's
     /// `boneMatrices` as `skeleton.update()` left them this frame. Empty for
     /// anything that is not a skinned mesh.
     bind_matrix: Matrix4,
     bind_matrix_inverse: Matrix4,
+    /// `.bindMatrixInverse` as the last frame left it, under the same MRT.
+    previous_bind_matrix_inverse: Matrix4,
     bone_matrices: Vec<f32>,
     /// The same skeleton's bones as they were before this frame's
     /// `skeleton.update()` — `getPreviousSkinnedPosition()`'s buffer. Filled
@@ -2097,11 +2104,14 @@ impl Renderer {
                 instance_count: 1,
                 morph_influences: Vec::new(),
                 morph_base: 1.0,
+                previous_morph_influences: Vec::new(),
+                previous_morph_base: 1.0,
                 bind_matrix: Matrix4::identity(),
                 bind_matrix_inverse: Matrix4::identity(),
                 object_center: Vector2::new(0.5, 0.5),
                 bone_matrices: Vec::new(),
                 previous_bone_matrices: Vec::new(),
+                previous_bind_matrix_inverse: Matrix4::identity(),
                 primitive: Primitive::TRIANGLES,
                 sub_draws: Vec::new(),
                 texture_overrides: Vec::new(),
@@ -2331,13 +2341,28 @@ impl Renderer {
 
             // `MorphNode.update()`: with `morphTargetsRelative === false` the
             // base keeps the unmorphed position's share of the blend.
-            let morph = crate::nodes::morph::get_entry(&geometry);
+            let mut morph = crate::nodes::morph::get_entry(&geometry);
             let morph_influences = object.payload.morph_target_influences().to_vec();
-            let morph_base = if morph.is_some() && !geometry.morph_targets_relative {
-                1.0 - morph_influences.iter().sum::<f64>()
-            } else {
-                1.0
+            // `getBaseInfluence( geometry, influences )`.
+            let base_influence = |influences: &[f64]| match geometry.morph_targets_relative {
+                true => 1.0,
+                false => 1.0 - influences.iter().sum::<f64>(),
             };
+            let mut morph_base = 1.0;
+            let mut previous_morph_influences = Vec::new();
+            let mut previous_morph_base = 1.0;
+            if let Some(entry) = &mut morph {
+                morph_base = base_influence(&morph_influences);
+                entry.previous = needs_previous_data;
+                if needs_previous_data {
+                    previous_morph_influences = self.node_frame.velocity.previous_morph_influences(
+                        self.node_frame.frame_id,
+                        &item.node,
+                        &morph_influences,
+                    );
+                    previous_morph_base = base_influence(&previous_morph_influences);
+                }
+            }
 
             // `RenderObject.getInstanceCount()`: an `InstancedBufferGeometry`'s
             // `instanceCount` ahead of the object's own count.
@@ -2368,6 +2393,14 @@ impl Renderer {
                 // skinned `positionPrevious`, only under a `velocity` MRT.
                 let previous_bones = needs_previous_data
                     .then(|| self.node_frame.velocity.previous_bones(skeleton_rc));
+                let previous_bind_matrix_inverse = match needs_previous_data {
+                    true => self.node_frame.velocity.previous_bind_matrix_inverse(
+                        self.node_frame.frame_id,
+                        &item.node,
+                        mesh.bind_matrix_inverse,
+                    ),
+                    false => mesh.bind_matrix_inverse,
+                };
                 let skeleton = skeleton_rc.borrow();
                 Some((
                     crate::nodes::skinning::SkinEntry {
@@ -2378,6 +2411,7 @@ impl Renderer {
                     mesh.bind_matrix_inverse,
                     skeleton.bone_matrices.clone(),
                     previous_bones.unwrap_or_default(),
+                    previous_bind_matrix_inverse,
                 ))
             });
 
@@ -2552,6 +2586,8 @@ impl Renderer {
                 instance_count,
                 morph_influences,
                 morph_base,
+                previous_morph_influences,
+                previous_morph_base,
                 bind_matrix: skin.as_ref().map(|s| s.1).unwrap_or_else(Matrix4::identity),
                 bind_matrix_inverse: skin.as_ref().map(|s| s.2).unwrap_or_else(Matrix4::identity),
                 object_center: object
@@ -2559,6 +2595,7 @@ impl Renderer {
                     .sprite()
                     .map_or(Vector2::new(0.5, 0.5), |sprite| sprite.center),
                 previous_bone_matrices: skin.as_ref().map(|s| s.4.clone()).unwrap_or_default(),
+                previous_bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.5),
                 bone_matrices: skin.map(|s| s.3).unwrap_or_default(),
                 primitive,
                 sub_draws,
@@ -3074,11 +3111,14 @@ impl Renderer {
                     instance_count,
                     morph_influences: Vec::new(),
                     morph_base: 1.0,
+                    previous_morph_influences: Vec::new(),
+                    previous_morph_base: 1.0,
                     bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
                     bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
                     object_center: Vector2::new(0.5, 0.5),
                     bone_matrices: skin.map(|s| s.3).unwrap_or_default(),
                     previous_bone_matrices: Vec::new(),
+                    previous_bind_matrix_inverse: Matrix4::identity(),
                     primitive,
                     sub_draws: Vec::new(),
                     texture_overrides: Vec::new(),
@@ -3243,10 +3283,13 @@ impl Renderer {
                     instance_count: 1,
                     morph_influences: Vec::new(),
                     morph_base: 1.0,
+                    previous_morph_influences: Vec::new(),
+                    previous_morph_base: 1.0,
                     bind_matrix: Matrix4::identity(),
                     bind_matrix_inverse: Matrix4::identity(),
                     bone_matrices: Vec::new(),
                     previous_bone_matrices: Vec::new(),
+                    previous_bind_matrix_inverse: Matrix4::identity(),
                     primitive: Primitive::TRIANGLES,
                     sub_draws: Vec::new(),
                     texture_overrides: Vec::new(),
@@ -3487,11 +3530,14 @@ impl Renderer {
                     instance_count,
                     morph_influences: Vec::new(),
                     morph_base: 1.0,
+                    previous_morph_influences: Vec::new(),
+                    previous_morph_base: 1.0,
                     bind_matrix: Matrix4::identity(),
                     bind_matrix_inverse: Matrix4::identity(),
                     object_center: Vector2::new(0.5, 0.5),
                     bone_matrices: Vec::new(),
                     previous_bone_matrices: Vec::new(),
+                    previous_bind_matrix_inverse: Matrix4::identity(),
                     primitive,
                     sub_draws: Vec::new(),
                     texture_overrides: Vec::new(),
@@ -3650,11 +3696,14 @@ impl Renderer {
             instance_count: 1,
             morph_influences: Vec::new(),
             morph_base: 1.0,
+            previous_morph_influences: Vec::new(),
+            previous_morph_base: 1.0,
             bind_matrix: Matrix4::identity(),
             bind_matrix_inverse: Matrix4::identity(),
             object_center: Vector2::new(0.5, 0.5),
             bone_matrices: Vec::new(),
             previous_bone_matrices: Vec::new(),
+            previous_bind_matrix_inverse: Matrix4::identity(),
             primitive: Primitive::TRIANGLES,
             sub_draws: Vec::new(),
             texture_overrides: Vec::new(),
@@ -3926,8 +3975,11 @@ impl Renderer {
                 material_emissive_intensity: item.material.emissive_intensity,
                 morph_base: item.morph_base,
                 morph_influences: &item.morph_influences,
+                previous_morph_base: item.previous_morph_base,
+                previous_morph_influences: &item.previous_morph_influences,
                 bind_matrix: item.bind_matrix,
                 bind_matrix_inverse: item.bind_matrix_inverse,
+                previous_bind_matrix_inverse: item.previous_bind_matrix_inverse,
                 object_center: item.object_center,
                 bone_matrices: &item.bone_matrices,
                 material_metalness: item.material.metalness,
@@ -4009,13 +4061,6 @@ impl Renderer {
                 &item.instance_color,
             );
             self.texture_overrides.clear();
-            // `VelocityNode.updateAfter()`: this draw's world matrix is the
-            // next frame's previous one.
-            if node.reads_velocity {
-                self.node_frame
-                    .velocity
-                    .update_after(item.object.as_ref(), item.model_world);
-            }
 
             let vertex_buffers = node
                 .vertex_buffers()
@@ -4453,11 +4498,14 @@ impl Renderer {
             instance_count: 1,
             morph_influences: Vec::new(),
             morph_base: 1.0,
+            previous_morph_influences: Vec::new(),
+            previous_morph_base: 1.0,
             bind_matrix: Matrix4::identity(),
             bind_matrix_inverse: Matrix4::identity(),
             object_center: Vector2::new(0.5, 0.5),
             bone_matrices: Vec::new(),
             previous_bone_matrices: Vec::new(),
+            previous_bind_matrix_inverse: Matrix4::identity(),
             primitive: Primitive::TRIANGLES,
             sub_draws: Vec::new(),
             texture_overrides: Vec::new(),
@@ -5698,12 +5746,16 @@ impl Renderer {
                 wgpu::BufferUsages::UNIFORM,
             );
         }
-        if let BufferSource::MorphInfluences = source {
+        if let BufferSource::MorphInfluences | BufferSource::PreviousMorphInfluences = source {
+            let influences = match source {
+                BufferSource::MorphInfluences => uniforms.morph_influences,
+                _ => uniforms.previous_morph_influences,
+            };
             // `uniformArray( influences, 'float' )`: one `vec4` per target with
             // the influence in `.x`, so 16 bytes each — not 4. Re-written per
             // draw: the influences change per frame.
             let mut data = vec![0f32; count * 4];
-            for (i, influence) in uniforms.morph_influences.iter().enumerate().take(count) {
+            for (i, influence) in influences.iter().enumerate().take(count) {
                 data[i * 4] = *influence as f32;
             }
             return self.slot_buffer(
@@ -5866,6 +5918,7 @@ impl Renderer {
     ) -> Serial<wgpu::Buffer> {
         match source {
             BufferSource::MorphInfluences
+            | BufferSource::PreviousMorphInfluences
             | BufferSource::LightProbe(_)
             | BufferSource::Live(_)
             | BufferSource::BoneMatrices

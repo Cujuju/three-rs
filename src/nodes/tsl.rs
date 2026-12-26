@@ -6343,14 +6343,22 @@ pub(crate) fn morph_influences(count: usize, index: NodeRef) -> NodeRef {
     buffer_element(BufferSource::MorphInfluences, Type::Vec4, count, index)
 }
 
-/// `Morph.js`' `base = uniform( 1 )`, in the object group.
-pub(crate) fn morph_base() -> NodeRef {
-    uniform(
-        UniformSource::MorphBase,
-        Type::F32,
-        UniformGroup::Object,
-        None,
+/// `previousInfluences.element( i )` — [`morph_influences`] as the last frame
+/// left them.
+pub(crate) fn previous_morph_influences(count: usize, index: NodeRef) -> NodeRef {
+    buffer_element(
+        BufferSource::PreviousMorphInfluences,
+        Type::Vec4,
+        count,
+        index,
     )
+}
+
+/// `uniform( 1 ).onObjectUpdate( … getBaseInfluence( … ) )` — what `Morph.js`
+/// assigns to its `morphBase` property, or, for
+/// [`UniformSource::PreviousMorphBase`], what it scales `positionPrevious` by.
+pub(crate) fn morph_base_uniform(source: UniformSource) -> NodeRef {
+    uniform(source, Type::F32, UniformGroup::Object, None)
 }
 
 /// `geometry.setAttribute( name, new InstancedBufferAttribute( array, items ) )`

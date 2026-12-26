@@ -92,6 +92,15 @@ pub fn skinning(entry: &SkinEntry) -> Vec<NodeRef> {
             skin_weight.z(),
             skin_weight.w(),
         ];
+        // An attached mesh's `bindMatrixInverse` follows its `matrixWorld`, so
+        // last frame's bones go with last frame's inverse. `bindMatrix` is
+        // fixed when the skeleton is bound; three uses the current one.
+        let previous_bind_matrix_inverse = uniform(
+            UniformSource::PreviousBindMatrixInverse,
+            Type::Mat4,
+            UniformGroup::Object,
+            None,
+        );
         let skin_vertex = to_var(
             None,
             bind_matrix.mul(vec4_join(vec![position_previous(), float(1.0)])),
@@ -100,7 +109,8 @@ pub fn skinning(entry: &SkinEntry) -> Vec<NodeRef> {
             .map(|i| mats[i].mul(weights[i].clone()).mul(skin_vertex.clone()))
             .reduce(|a, b| a.add(b))
             .expect("three-rs: four bone terms");
-        statements.push(position_previous().assign(bind_matrix_inverse.mul(skinned).xyz()));
+        statements
+            .push(position_previous().assign(previous_bind_matrix_inverse.mul(skinned).xyz()));
     }
 
     let buffer = bone_matrices(entry, BufferSource::BoneMatrices);
