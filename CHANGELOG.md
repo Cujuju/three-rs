@@ -191,6 +191,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **`make_clip_additive` quaternion multiplication order** (#34): multiplies
+  `conjugate(reference) * key` to match three.js `AnimationUtils.makeClipAdditive`
+  instead of `key * conjugate(reference)`.
 - **Browser shell canvas `touch-action: none` (#28):** sets `touch-action: none` on `#canvas` in `web/index.html` and documents the requirement for browser hosts on `OrbitControls`.
 - **Camera view matrix excludes scale** (`PerspectiveCamera`,
   `OrthographicCamera`, and `Css2DRenderer`): `update_matrix_world()` and

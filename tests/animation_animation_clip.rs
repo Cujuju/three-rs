@@ -5,10 +5,15 @@
 //! `findByName`, `resetDuration`, `trim`, `clone`, and
 //! `AnimationUtils.subclip` / `makeClipAdditive`.
 
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
 use serde_json::{json, Value};
 use three_rs::animation::animation_utils::{make_clip_additive, subclip};
 use three_rs::animation::AnimationBlendMode;
 use three_rs::animation::{AnimationClip, KeyframeTrack};
+use three_rs::math::{Quaternion, Vector3};
 
 /// `new NumberKeyframeTrack( name, times, values )`, unwrapped.
 fn number_track(name: &str, times: &[f64], values: &[f64]) -> KeyframeTrack {
@@ -421,7 +426,7 @@ fn make_clip_additive_interpolates_an_interior_reference_frame() {
 
 #[test]
 fn make_clip_additive_multiplies_the_conjugate_for_quaternions() {
-    // Reference quaternion == the only target value, so target * conj(ref) is
+    // Reference quaternion == the only target value, so conj(ref) * target is
     // the identity.
     let values = vec![
         0.0,
@@ -474,4 +479,213 @@ fn make_clip_additive_uses_a_separate_reference_clip() {
 
     assert_eq!(target.tracks[0].values, vec![-199.0, -198.0]);
     assert_eq!(target.tracks[1].values, vec![5.0]);
+}
+
+#[test]
+fn make_clip_additive_quaternion_order_matches_three_js() {
+    let three = three_rs::testing::three_js_dir();
+    if !three.join("src/animation/AnimationUtils.js").is_file() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "missing three.js at {}",
+            three.display()
+        );
+        eprintln!("skipped animation_utils oracle: set THREE_JS_DIR");
+        return;
+    }
+
+    let quat_from_axis_angle = |axis: Vector3, angle: f64| -> [f64; 4] {
+        let mut a = axis;
+        a.normalize();
+        let mut q = Quaternion::default();
+        q.set_from_axis_angle(&a, angle);
+        q.to_array()
+    };
+
+    // Four keys rotating about distinct, non-commuting axes.
+    let q_x = quat_from_axis_angle(Vector3::new(1.0, 0.0, 0.0), std::f64::consts::FRAC_PI_2);
+    let q_y = quat_from_axis_angle(Vector3::new(0.0, 1.0, 0.0), std::f64::consts::FRAC_PI_2);
+    let q_z = quat_from_axis_angle(Vector3::new(0.0, 0.0, 1.0), std::f64::consts::FRAC_PI_3);
+    let q_diag = quat_from_axis_angle(
+        Vector3::new(1.0, 2.0, -1.0),
+        2.0 * std::f64::consts::FRAC_PI_3,
+    );
+
+    let target_times = vec![0.0, 1.0, 2.0, 3.0];
+    let target_values: Vec<f64> = [q_x, q_y, q_z, q_diag].into_iter().flatten().collect();
+
+    // Separate reference clip with an unnormalized quaternion about a different axis
+    // to exercise both reference_clip lookup and reference normalization.
+    let q_ref_unit = quat_from_axis_angle(Vector3::new(-1.0, 1.0, 2.0), 1.1);
+    let q_ref_scaled = [
+        q_ref_unit[0] * 2.0,
+        q_ref_unit[1] * 2.0,
+        q_ref_unit[2] * 2.0,
+        q_ref_unit[3] * 2.0,
+    ];
+    let sep_ref_times = vec![0.0, 1.0];
+    let sep_ref_values: Vec<f64> = [q_z, q_ref_scaled].into_iter().flatten().collect();
+
+    struct Case {
+        name: &'static str,
+        target_times: Vec<f64>,
+        target_values: Vec<f64>,
+        reference: Option<(Vec<f64>, Vec<f64>)>,
+        reference_frame: f64,
+        fps: f64,
+    }
+
+    let cases = [
+        Case {
+            name: "same_clip_start",
+            target_times: target_times.clone(),
+            target_values: target_values.clone(),
+            reference: None,
+            reference_frame: 0.0,
+            fps: 30.0,
+        },
+        Case {
+            name: "same_clip_interior",
+            target_times: target_times.clone(),
+            target_values: target_values.clone(),
+            reference: None,
+            reference_frame: 15.0,
+            fps: 30.0,
+        },
+        Case {
+            name: "same_clip_end",
+            target_times: target_times.clone(),
+            target_values: target_values.clone(),
+            reference: None,
+            reference_frame: 120.0,
+            fps: 30.0,
+        },
+        Case {
+            name: "separate_reference_clip",
+            target_times,
+            target_values,
+            reference: Some((sep_ref_times, sep_ref_values)),
+            reference_frame: 30.0,
+            fps: 30.0,
+        },
+    ];
+
+    let payload = json!({
+        "cases": cases.iter().map(|c| {
+            json!({
+                "name": c.name,
+                "target": { "times": c.target_times, "values": c.target_values },
+                "reference": c.reference.as_ref().map(|(t, v)| json!({ "times": t, "values": v })),
+                "referenceFrame": c.reference_frame,
+                "fps": c.fps,
+            })
+        }).collect::<Vec<_>>(),
+    });
+
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/animation_utils_reference.mjs");
+    let mut child = match Command::new("node")
+        .arg(script)
+        .arg(three)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err)
+            if err.kind() == std::io::ErrorKind::NotFound && std::env::var_os("CI").is_none() =>
+        {
+            eprintln!("skipped animation_utils oracle: install Node");
+            return;
+        }
+        Err(err) => panic!("cannot run three.js animation_utils oracle: {err}"),
+    };
+
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(payload.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let reference: Value = serde_json::from_slice(&output.stdout).expect("JSON from oracle");
+    assert_eq!(reference["revision"], "187dev");
+
+    let expected_cases = reference["cases"].as_array().expect("cases array");
+    assert_eq!(expected_cases.len(), cases.len());
+
+    // three.js stores KeyframeTrack values in Float32Array; 1e-6 covers f32 rounding
+    // while non-commuting multiplication order differs by O(0.1..1.0).
+    const FLOAT32_TOLERANCE: f64 = 1e-6;
+
+    for (case, expected) in cases.iter().zip(expected_cases) {
+        assert_eq!(expected["name"].as_str().unwrap(), case.name);
+
+        let mut target = AnimationClip::new(
+            case.name,
+            -1.0,
+            vec![KeyframeTrack::quaternion(
+                ".quaternion",
+                case.target_times.clone(),
+                case.target_values.clone(),
+                None,
+            )
+            .unwrap()],
+            AnimationBlendMode::Normal,
+        );
+
+        let ref_clip = case.reference.as_ref().map(|(times, values)| {
+            AnimationClip::new(
+                &format!("{}_ref", case.name),
+                -1.0,
+                vec![
+                    KeyframeTrack::quaternion(".quaternion", times.clone(), values.clone(), None)
+                        .unwrap(),
+                ],
+                AnimationBlendMode::Normal,
+            )
+        });
+
+        make_clip_additive(
+            &mut target,
+            case.reference_frame,
+            ref_clip.as_ref(),
+            case.fps,
+        );
+
+        assert_eq!(
+            target.blend_mode.as_number(),
+            expected["blendMode"].as_u64().unwrap() as u32,
+            "{}: blend_mode",
+            case.name
+        );
+
+        let expected_values: Vec<f64> = expected["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let actual_values = &target.tracks[0].values;
+        assert_eq!(
+            actual_values.len(),
+            expected_values.len(),
+            "{}: length",
+            case.name
+        );
+        for (i, (actual, exp)) in actual_values.iter().zip(&expected_values).enumerate() {
+            assert!(
+                (actual - exp).abs() <= FLOAT32_TOLERANCE,
+                "{}[{i}]: port {actual}, three.js {exp} (diff {})",
+                case.name,
+                (actual - exp).abs()
+            );
+        }
+    }
 }
