@@ -46,7 +46,7 @@ pub(crate) use programs::RenderState;
 use programs::{
     ComputeProgramGpu, ExtraColorTarget, PipelineKey, Program, MAX_EXTRA_COLOR_ATTACHMENTS,
 };
-pub use programs::{LightState, UniformContext};
+pub use programs::{LightState, SubCamera, UniformContext};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
@@ -793,9 +793,10 @@ struct Draw {
     occlusion_test: bool,
     /// `WebGPUBackend.draw()`'s `ArrayCamera` arm: one entry per sub-camera,
     /// each drawn with its own viewport and, when the program reads the
-    /// camera index, its own `cameraIndex` bind group. Empty for every other
-    /// camera, which draws once.
-    sub_cameras: Vec<SubCameraDraw>,
+    /// camera index, its own `cameraIndex` bind group. Only the sub-cameras
+    /// that see the object are here, and there can be none. `None` for every
+    /// other camera, which draws once.
+    sub_cameras: Option<Vec<SubCameraDraw>>,
     /// Draw through the geometry's wireframe index (`Primitive::wireframe`).
     wireframe: bool,
     /// `WebGPUBackend.draw()`'s `setStencilReference( material.stencilRef )`,
@@ -804,9 +805,10 @@ struct Draw {
 }
 
 /// One sub-camera of an `ArrayCamera` draw: `pass.setViewport( floor( vp *
-/// pixelRatio ) )` and `pass.setBindGroup( indexPos, indexesGPU[ i ] )`.
+/// pixelRatio ) )`, if it has a viewport, and `pass.setBindGroup( indexPos,
+/// indexesGPU[ i ] )`.
 struct SubCameraDraw {
-    viewport: [f32; 4],
+    viewport: Option<[f32; 4]>,
     camera_index: Option<(u32, wgpu::BindGroup)>,
 }
 
@@ -2887,7 +2889,8 @@ impl Renderer {
             .collect();
 
         // `Camera.js`' `uniformArray()`s for an `ArrayCamera`: every
-        // sub-camera's view and projection matrix, in `camera.cameras` order.
+        // sub-camera's view, projection and world matrix, in `camera.cameras`
+        // order.
         let sub_cameras = camera.sub_cameras();
         let camera_view_matrices: Vec<f32> = sub_cameras
             .iter()
@@ -2897,9 +2900,18 @@ impl Renderer {
             .iter()
             .flat_map(|c| c.projection_matrix.to_f32_array())
             .collect();
-        let camera_viewports: Vec<Vector4> = sub_cameras
+        let camera_world_matrices: Vec<f32> = sub_cameras
             .iter()
-            .map(|c| c.viewport.unwrap_or(Vector4::new(0.0, 0.0, 0.0, 0.0)))
+            .flat_map(|c| c.node.borrow().matrix_world.to_f32_array())
+            .collect();
+        let per_camera_culled = camera.per_camera_frustum_culled();
+        let sub_cameras: Vec<SubCamera> = sub_cameras
+            .iter()
+            .map(|c| SubCamera {
+                viewport: c.viewport,
+                layers: c.node.borrow().layers,
+                frustum: per_camera_culled.then(|| render_list::sub_frustum(c)),
+            })
             .collect();
 
         let camera_uniforms = UniformContext {
@@ -2911,7 +2923,8 @@ impl Renderer {
             camera_world: camera.matrix_world(),
             camera_view_matrices: &camera_view_matrices,
             camera_projection_matrices: &camera_projection_matrices,
-            camera_viewports: &camera_viewports,
+            camera_world_matrices: &camera_world_matrices,
+            sub_cameras: &sub_cameras,
             camera_near: camera.near(),
             camera_far: camera.far(),
             time: self.node_frame.time,
@@ -4340,37 +4353,41 @@ impl Renderer {
             let last = last.min(available as u64);
             let first = first.min(last) as u32;
             let elements = last as u32 - first;
-            match &item.sub_draws {
-                // `WebGPUBackend.draw()` calls `info.update()` in the direct
-                // branch only: the counts of an indirect draw are in a buffer
-                // the CPU has not read.
-                None => {
-                    if item.geometry.indirect().is_none() {
-                        self.info.record_draw(
-                            item.primitive.topology,
-                            elements,
-                            item.instance_count,
-                        );
+
+            // `WebGPUBackend.draw()`'s `ArrayCamera` arm draws the object
+            // through the sub-cameras that see it.
+            let sub_cameras = (item.setup.array_cameras > 0).then(|| {
+                self.sub_camera_draws(program_key, &node, uniforms.sub_cameras, object.as_deref())
+            });
+
+            // `WebGPUBackend._draw()` calls `info.update()` itself, so an
+            // `ArrayCamera` draw counts once per sub-camera.
+            for _ in 0..sub_cameras.as_ref().map_or(1, Vec::len) {
+                match &item.sub_draws {
+                    // In the direct branch only: the counts of an indirect
+                    // draw are in a buffer the CPU has not read.
+                    None => {
+                        if item.geometry.indirect().is_none() {
+                            self.info.record_draw(
+                                item.primitive.topology,
+                                elements,
+                                item.instance_count,
+                            );
+                        }
                     }
-                }
-                // `info.update( object, counts[ i ], instanceCount )` per
-                // merged draw.
-                Some(sub_draws) => {
-                    for sub in sub_draws {
-                        self.info.record_draw(
-                            item.primitive.topology,
-                            sub.index_count,
-                            sub.instance_count,
-                        );
+                    // `info.update( object, counts[ i ], instanceCount )` per
+                    // merged draw.
+                    Some(sub_draws) => {
+                        for sub in sub_draws {
+                            self.info.record_draw(
+                                item.primitive.topology,
+                                sub.index_count,
+                                sub.instance_count,
+                            );
+                        }
                     }
                 }
             }
-
-            let sub_cameras = if item.setup.array_cameras > 0 {
-                self.sub_camera_draws(program_key, &node, uniforms.camera_viewports)
-            } else {
-                Vec::new()
-            };
 
             // `WebGPUBackend.draw()`'s `if ( drawIndirect !== null )` arm.
             let indirect = item
@@ -4635,16 +4652,17 @@ impl Renderer {
                 pass.set_vertex_buffer(slot as u32, buffer.slice(..));
             }
 
-            if draw.sub_cameras.is_empty() {
+            let Some(sub_cameras) = &draw.sub_cameras else {
                 self.issue_draw(&mut pass, draw);
                 continue;
-            }
+            };
             // `WebGPUBackend.draw()`'s `ArrayCamera` arm: the object once per
-            // sub-camera, each into its own viewport. The last sub-camera's
-            // viewport stays set, as it does in three.js.
-            for sub in &draw.sub_cameras {
-                let [x, y, width, height] = sub.viewport;
-                pass.set_viewport(x, y, width, height, 0.0, 1.0);
+            // sub-camera that sees it, each into its own viewport. The last
+            // viewport set stays set, as it does in three.js.
+            for sub in sub_cameras {
+                if let Some([x, y, width, height]) = sub.viewport {
+                    pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                }
                 if let Some((index, group)) = &sub.camera_index {
                     pass.set_bind_group(*index, group, &[]);
                 }
@@ -5754,8 +5772,9 @@ impl Renderer {
     }
 
     /// `WebGPUBackend.draw()`'s `ArrayCamera` arm, resolved: per sub-camera
-    /// its viewport in physical pixels and, when the program declares the
-    /// `cameraIndex` group, the bind group holding that sub-camera's index.
+    /// that sees `object` ([`SubCamera::draws`]), its viewport in physical
+    /// pixels and, when the program declares the `cameraIndex` group, the bind
+    /// group holding that sub-camera's index.
     ///
     /// three.js builds `indexesGPU` once per camera with
     /// `createBindGroupIndex()`; the port keeps one slot buffer per index,
@@ -5767,7 +5786,8 @@ impl Renderer {
         &mut self,
         program_key: u64,
         node: &NodeProgram,
-        viewports: &[Vector4],
+        sub_cameras: &[SubCamera],
+        object: Option<&crate::core::Object3D>,
     ) -> Vec<SubCameraDraw> {
         let pixel_ratio = if self.render_target.is_none() {
             self.pixel_ratio
@@ -5786,10 +5806,11 @@ impl Renderer {
             })
         });
 
-        viewports
+        sub_cameras
             .iter()
             .enumerate()
-            .map(|(i, vp)| {
+            .filter(|(_, sub_camera)| sub_camera.draws(object))
+            .map(|(i, sub_camera)| {
                 let camera_index = group_index.map(|group| {
                     let data: [u32; 4] = [i as u32, 0, 0, 0];
                     let buffer = self.slot_buffer(
@@ -5810,12 +5831,9 @@ impl Renderer {
                     (group as u32, bind_group)
                 });
                 SubCameraDraw {
-                    viewport: [
-                        (vp.x * pixel_ratio).floor() as f32,
-                        (vp.y * pixel_ratio).floor() as f32,
-                        (vp.z * pixel_ratio).floor() as f32,
-                        (vp.w * pixel_ratio).floor() as f32,
-                    ],
+                    viewport: sub_camera.viewport.map(|vp| {
+                        [vp.x, vp.y, vp.z, vp.w].map(|v| (v * pixel_ratio).floor() as f32)
+                    }),
                     camera_index,
                 }
             })
@@ -5911,11 +5929,13 @@ impl Renderer {
         // node's identity.
         // `Camera.js`' `uniformArray()`s of an `ArrayCamera`'s matrices, which
         // the render group re-uploads every render.
-        if let BufferSource::CameraViewMatrices | BufferSource::CameraProjectionMatrices = source {
-            let matrices = match source {
-                BufferSource::CameraViewMatrices => uniforms.camera_view_matrices,
-                _ => uniforms.camera_projection_matrices,
-            };
+        let camera_matrices = match source {
+            BufferSource::CameraViewMatrices => Some(uniforms.camera_view_matrices),
+            BufferSource::CameraProjectionMatrices => Some(uniforms.camera_projection_matrices),
+            BufferSource::CameraWorldMatrices => Some(uniforms.camera_world_matrices),
+            _ => None,
+        };
+        if let Some(matrices) = camera_matrices {
             let mut data = vec![0f32; count * 16];
             let n = data.len().min(matrices.len());
             data[..n].copy_from_slice(&matrices[..n]);
@@ -6159,6 +6179,7 @@ impl Renderer {
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraWorldMatrices
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage

@@ -52,3 +52,18 @@ sub-camera, plus 128 in the shadow pass).
 
 The ladder did not move. With no array camera, `UniformGroup::ORDER` gives
 the same group numbers as before.
+
+## At r188
+
+The page did not change, and neither did its score. r188 changes what an
+`ArrayCamera` does elsewhere, and the page shows none of it:
+
+- an object is drawn only through the sub-cameras whose layers it is on and,
+  with `per_camera_frustum_culled`, whose frustum holds it (`e27dfa95ae`);
+- `ClippingGroup` planes are tested in world space (`a5deca06ff`);
+- a point or spot light's view position is taken per sub-camera
+  (`25082b9fa5`).
+
+`tests/renderer_array_camera.rs` renders each of these, and
+`tests/nodes_array_camera_wgsl.rs` compares the WGSL with dumps of
+`tools/dump-pages/array_camera_clipping.html`.

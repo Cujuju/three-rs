@@ -3825,23 +3825,43 @@ Not ported: `directRectArea()`, because the port has no `RectAreaLight`, and
 With an `ArrayCamera`, `Camera.js` turns `cameraViewMatrix` and
 `cameraProjectionMatrix` into
 `uniformArray( matrices ).setGroup( renderGroup ).element( cameraIndex )`.
+`cameraWorldMatrix` is built the same way, from `cameraWorldMatrices`.
 `cameraIndex` is a `u32` uniform in its own `sharedUniformGroup(
 'cameraIndex' )`, read in the fragment stage through a flat `v_cameraIndex`
 varying. That group takes `@group(1)`, and the object group moves to
 `@group(2)`.
 
-`WebGPUBackend.draw()` then loops over the sub-cameras for every object. For
-each one it calls `setViewport( floor( vp * dpr ) )`, binds that
-sub-camera's prebuilt `cameraIndex` bind group, and issues the draw. `dpr` is
+`WebGPUBackend.draw()` then loops over the sub-cameras for every object. It
+skips a sub-camera whose layers the object is not on and, with
+`ArrayCamera.perCameraFrustumCulled` (r188, `e27dfa95ae`), one whose own
+frustum does not hold it, unless `object.frustumCulled` is false. For each one
+left it calls `setViewport( floor( vp * dpr ) )` if the sub-camera has a
+viewport, binds that sub-camera's prebuilt `cameraIndex` bind group, and
+issues the draw. `dpr` is
 the renderer's pixel ratio for the canvas and 1 for a user render target.
 Culling goes through a `FrustumArray`: an object is drawn if any sub-camera's
-frustum holds it, and it is then drawn for every sub-camera.
+frustum holds it. `perCameraFrustumCulled` is false by default, and the object
+is then drawn for every sub-camera whose layers it is on.
+
+Two things that are view-space values under one camera are not under several,
+and r188 moves both:
+
+* **Clipping planes stay in world space** (`a5deca06ff`). `ClippingContext`
+  projects them through the identity instead of the view matrix, and
+  `ClippingNode` tests them against
+  `cameraWorldMatrix.mul( vec4( positionView, 1 ) ).xyz` instead of
+  `positionView`.
+* **`lightViewPosition( light )`** (`25082b9fa5`) is a uniform written once per
+  render. It becomes
+  `cameraViewMatrix.mul( vec4( lightPosition( light ), 1 ) ).xyz`, so each
+  sub-camera takes the light into its own view space.
 
 ### 40.3 `ArrayCamera`: the port
 
 * **Substitution at build time.** `NodeBuilder::with_array_cameras( n )`
-  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` uniform nodes for
-  `BufferElement` nodes in `analyze()` and `generate()`. It does not rebuild
+  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` /
+  `CameraWorldMatrix` uniform nodes for `BufferElement` nodes, and each
+  `LightViewPosition( i )` for the product above, in `analyze()` and `generate()`. It does not rebuild
   them in `tsl`: the TSL singletons (`camera_view_matrix()` and the nodes
   built on it, such as `positionView` and `modelViewMatrix`) are cached
   process-wide and already hold the plain uniform. The element is
@@ -3851,17 +3871,25 @@ frustum holds it, and it is then drawn for every sub-camera.
   Group numbers count the groups in use, so pages without an array camera
   keep `Render = 0, Object = 1` byte for byte. The two matrix arrays sit in
   the render group under three's fixed names `cameraViewMatrices` and
-  `cameraProjectionMatrices`, not `NodeBuffer_N`.
+  `cameraProjectionMatrices` (and `cameraWorldMatrices`, where a material
+  reads it), not `NodeBuffer_N`.
 * **The cache key.** `SetupContext::array_cameras` is the sub-camera count,
   so a material drawn through both kinds of camera builds two programs. The
   shadow passes set it to 0.
 * **Draws.** `Renderer::sub_camera_draws()` makes one 16-byte slot buffer and
-  bind group per sub-camera index (`SlotOwner::CameraIndex(i)`). `record_pass`
+  bind group per sub-camera index (`SlotOwner::CameraIndex(i)`), for the
+  sub-cameras `SubCamera::draws()` lets through. The index is the one in
+  `ArrayCamera::cameras`, whatever was skipped before it. `record_pass`
   sets the pipeline, bind groups and vertex buffers once. Then, for each
-  sub-camera, it sets the viewport, rebinds the `cameraIndex` group and calls
+  sub-camera left, it sets the viewport, rebinds the `cameraIndex` group and calls
   `issue_draw()` (the old draw body).
 * **Culling.** `ProjectCamera::sub_frustums` is `FrustumArray`: an object is
-  kept if any sub-frustum holds its bounding sphere.
+  kept if any sub-frustum holds its bounding sphere. With
+  `per_camera_frustum_culled`, `SubCamera` carries its frustum into the draw
+  loop for the second test.
+* **Clipping.** `setup_clipping()`'s nodes take `SetupContext::array_cameras`,
+  and `render_list` starts the clipping context from the identity for a camera
+  with sub-cameras.
 * **`camera.viewport`.** `PerspectiveCamera::viewport` is
   `Option<Vector4>`, in CSS pixels with a top-left origin as in three.
   `ArrayCamera` is a base `PerspectiveCamera` (`Deref`) plus `cameras`.
@@ -3883,8 +3911,24 @@ frustum holds it, and it is then drawn for every sub-camera.
   pixel-identical to three's `actual_full.png`.
 * **No XR, bundles or layer textures.** `WebGPUBackend`'s array-texture
   (multiview) path and its render-bundle path are not ported.
-  `object.layers.test( subCamera.layers )` always passes, because the port
-  has no layers.
+* **Other camera nodes are still the array camera's own.** Three also makes
+  arrays of `cameraProjectionMatrixInverse`, `cameraNormalMatrix`,
+  `cameraPosition` and `cameraViewport`. The port does not substitute those,
+  so a material that reads one gets the `ArrayCamera`'s value in every
+  viewport.
+* **`BatchedMesh` instances are culled by the array camera's own frustum.**
+  Three keeps an instance any sub-camera sees (`FrustumArray`), so a batch
+  under an `ArrayCamera` whose own frustum is narrower than its sub-cameras'
+  loses instances here. Set `per_object_frustum_culled` to false for it.
+* **An `ArrayCamera` with no cameras is an ordinary camera.** Three's
+  `FrustumArray` is then empty and culls every object that has
+  `frustumCulled`. The port tells an array camera by its sub-cameras.
+
+`tests/renderer_array_camera.rs` draws what `webgpu_camera_array` cannot show:
+layers and frustum culling per sub-camera, planes in world space on all three
+clipping paths, and a point light seen from both sides.
+`tests/nodes_array_camera_wgsl.rs` compares the clipping and light position
+WGSL with three's.
 
 ## 41. Sprites: `userData`, `Sprite.count`, and fog in the material's scope (`webgpu_sprites`, `webgpu_instance_sprites`)
 

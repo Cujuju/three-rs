@@ -723,6 +723,7 @@ fn setup_inner(
         ctx.clipping.as_deref(),
         material.alpha_to_coverage
             && crate::nodes::builder::current_context(|cx| cx.alpha_to_coverage_samples),
+        ctx.array_cameras > 0,
     );
     fragment.extend(clipping.first);
     let clip_alpha = clipping.alpha;
