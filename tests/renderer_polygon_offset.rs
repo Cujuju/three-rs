@@ -78,6 +78,43 @@ fn polygon_offset_biases_triangles_keys_pipelines_and_skips_lines() {
     let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
     assert_eq!(center_rgb(&pixels), [255, 0, 0]);
 
+    // Disabling `polygon_offset` must ignore non-zero units/factor and return
+    // to the unbiased pipeline -> red wins.
+    {
+        let mut obj = back.borrow_mut();
+        let mat = obj.payload.material_mut().unwrap();
+        mat.polygon_offset = false;
+        mat.polygon_offset_units = 2.0;
+    }
+    renderer.render(&scene, &mut camera);
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(center_rgb(&pixels), [255, 0, 0]);
+
+    // Tilt both coplanar quads so the depth slope is non-zero, then exercise
+    // `polygon_offset_factor` (`depthBiasSlopeScale`) alone with zero units.
+    back.borrow_mut().set_rotation(0.0, 0.5, 0.0);
+    front.borrow_mut().set_rotation(0.0, 0.5, 0.0);
+    {
+        let mut obj = back.borrow_mut();
+        let mat = obj.payload.material_mut().unwrap();
+        mat.polygon_offset = true;
+        mat.polygon_offset_factor = 2.0;
+        mat.polygon_offset_units = 0.0;
+    }
+    renderer.render(&scene, &mut camera);
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(center_rgb(&pixels), [0, 255, 0]);
+
+    // Negative slope scale pulls the red quad closer -> distinct pipeline, red wins.
+    {
+        let mut obj = back.borrow_mut();
+        let mat = obj.payload.material_mut().unwrap();
+        mat.polygon_offset_factor = -2.0;
+    }
+    renderer.render(&scene, &mut camera);
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(center_rgb(&pixels), [255, 0, 0]);
+
     // Non-triangle topologies (`Line` = `LineStrip`) must ignore `polygon_offset`
     // rather than triggering a WebGPU validation error. Pin y to row `H / 2`'s
     // centre so the hairline hits `center_rgb` deterministically.
