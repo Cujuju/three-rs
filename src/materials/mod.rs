@@ -541,14 +541,20 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhysicalMaterial.iridescenceIOR` — the thin film's index of
     /// refraction.
     pub iridescence_ior: f64,
-    /// `MeshPhysicalMaterial.iridescenceThicknessRange` — `[ minimum, maximum ]`
-    /// in nanometres. With no
-    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) only the
-    /// maximum is read, which is three's own behaviour, not a typo.
-    pub iridescence_thickness_range: [f64; 2],
+    /// `MeshPhysicalMaterial.iridescenceThicknessMinimum` — the film thickness
+    /// in nanometres where
+    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) is 0.
+    /// Unread without a map.
+    pub iridescence_thickness_minimum: f64,
+    /// `MeshPhysicalMaterial.iridescenceThicknessMaximum` — the film thickness
+    /// in nanometres where
+    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) is 1, and
+    /// everywhere without a map.
+    pub iridescence_thickness_maximum: f64,
     /// `MeshPhysicalMaterial.iridescenceThicknessMap` — its **green** channel
-    /// interpolates the film thickness between the two ends of
-    /// [`iridescence_thickness_range`](Self::iridescence_thickness_range).
+    /// interpolates the film thickness from
+    /// [`iridescence_thickness_minimum`](Self::iridescence_thickness_minimum) to
+    /// [`iridescence_thickness_maximum`](Self::iridescence_thickness_maximum).
     pub iridescence_thickness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.clearcoatNormalMap` / `.clearcoatNormalScale`.
     /// The clearcoat lobe's own normal, through the same TBN sub-build the
@@ -819,7 +825,8 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy_map: None,
             iridescence: 0.0,
             iridescence_ior: 1.3,
-            iridescence_thickness_range: [100.0, 400.0],
+            iridescence_thickness_minimum: 100.0,
+            iridescence_thickness_maximum: 400.0,
             iridescence_thickness_map: None,
             clearcoat_normal_map: None,
             clearcoat_normal_scale: crate::math::Vector2::new(1.0, 1.0),
@@ -894,6 +901,26 @@ impl Default for MeshBasicNodeMaterial {
 }
 
 impl MeshBasicNodeMaterial {
+    /// `MeshPhysicalMaterial.iridescenceThicknessRange` — `[ minimum, maximum ]`.
+    #[deprecated(
+        note = "three.js r187 split `iridescenceThicknessRange`; use `iridescence_thickness_minimum` and `iridescence_thickness_maximum`"
+    )]
+    pub fn iridescence_thickness_range(&self) -> [f64; 2] {
+        [
+            self.iridescence_thickness_minimum,
+            self.iridescence_thickness_maximum,
+        ]
+    }
+
+    /// `MeshPhysicalMaterial.iridescenceThicknessRange = [ minimum, maximum ]`.
+    #[deprecated(
+        note = "three.js r187 split `iridescenceThicknessRange`; use `iridescence_thickness_minimum` and `iridescence_thickness_maximum`"
+    )]
+    pub fn set_iridescence_thickness_range(&mut self, [minimum, maximum]: [f64; 2]) {
+        self.iridescence_thickness_minimum = minimum;
+        self.iridescence_thickness_maximum = maximum;
+    }
+
     /// `material.dispose()` — drops this material, and nothing more. A
     /// material is a value here and the renderer only sees per-frame clones,
     /// so there is no count to read: what the renderer built for it ages out

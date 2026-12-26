@@ -1743,7 +1743,8 @@ fn gltf_iridescence_lamp_matches_three() {
     material.ior = 1.5;
     material.iridescence = 1.0;
     material.iridescence_ior = 1.8;
-    material.iridescence_thickness_range = [485.0, 515.0];
+    material.iridescence_thickness_minimum = 485.0;
+    material.iridescence_thickness_maximum = 515.0;
     material.iridescence_thickness_map = Some(thickness);
 
     let environment =
