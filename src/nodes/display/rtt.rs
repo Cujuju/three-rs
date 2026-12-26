@@ -14,7 +14,7 @@
 //! * **It is a `TextureNode`, not a pass.** `super( renderTarget.texture, uv()
 //!   )` hands the base class a non-null uv node, so `updateMatrix`, which is
 //!   `uvNode === null`, is **off**: an `rtt()` tap carries no
-//!   `mat3x3` uniform, unlike [`texture_sample`](crate::nodes::tsl::texture_sample).
+//!   `mat3x3` uniform, unlike [`texture`](crate::nodes::tsl::texture).
 //!   That is why [`RttNode::sample`] is built on
 //!   [`texture_uv`](crate::nodes::tsl::texture_uv).
 //! * **The target keeps a depth buffer.** `new RenderTarget( w, h, { type:

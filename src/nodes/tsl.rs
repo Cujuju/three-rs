@@ -18,7 +18,8 @@ use super::builder::{current_context, push_context};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
     InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, Origin, SampleMode,
-    SettableValue, Type, UniformGroup, UniformNode, UniformSource, VarDef, VaryingDef,
+    SettableValue, TextureReference, Type, UniformGroup, UniformNode, UniformSource, VarDef,
+    VaryingDef,
 };
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Matrix3};
@@ -3033,11 +3034,17 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
 pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || {
         match (&material.normal_map, &material.bump_map) {
-            (Some(map), _) => normal_map_scaled_unlayered(texture(map), material_normal_scale()),
-            (None, Some(bump)) => {
-                bump_map_unlayered(|texture| texture(bump).x(), material_bump_scale())
-            }
-            (None, None) => normal_view(),
+            (Some(map), _) => normal_map_scaled_unlayered(
+                material_texture("normalMap", map),
+                material_normal_scale(),
+            ),
+            (None, Some(bump)) if !material.wireframe => bump_map_unlayered(
+                |texture| texture(bump).x(),
+                material_bump_scale(),
+                normal_view(),
+                Some(TextureReference::Material("bumpMap")),
+            ),
+            (None, _) => normal_view(),
         }
     })
 }
@@ -3047,7 +3054,10 @@ pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// `normalView`. Side and flat shading as for [`material_normal`].
 pub fn material_clearcoat_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || match &material.clearcoat_normal_map {
-        Some(map) => normal_map_scaled_unlayered(texture(map), material_clearcoat_normal_scale()),
+        Some(map) => normal_map_scaled_unlayered(
+            material_texture("clearcoatNormalMap", map),
+            material_clearcoat_normal_scale(),
+        ),
         None => normal_view(),
     })
 }
@@ -3056,7 +3066,7 @@ pub fn material_clearcoat_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// `specularMap`'s red channel, else `1`.
 pub fn material_specular_strength(material: &MeshBasicNodeMaterial) -> NodeRef {
     match &material.specular_map {
-        Some(map) => texture(map).x(),
+        Some(map) => material_texture("specularMap", map).x(),
         None => float(1.0),
     }
 }
@@ -3065,7 +3075,9 @@ pub fn material_specular_strength(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// times `lightMapIntensity`, else black.
 pub fn material_light_map(material: &MeshBasicNodeMaterial) -> NodeRef {
     match &material.light_map {
-        Some(map) => texture(map).rgb().mul(material_light_map_intensity()),
+        Some(map) => material_texture("lightMap", map)
+            .rgb()
+            .mul(material_light_map_intensity()),
         None => vec3(0.0, 0.0, 0.0),
     }
 }
@@ -3074,7 +3086,7 @@ pub fn material_light_map(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// else `1`.
 pub fn material_ao(material: &MeshBasicNodeMaterial) -> NodeRef {
     match &material.ao_map {
-        Some(map) => texture(map)
+        Some(map) => material_texture("aoMap", map)
             .x()
             .sub(float(1.0))
             .mul(material_ao_map_intensity())
@@ -3162,7 +3174,7 @@ accessor!(
     uniform(UniformSource::Time, Type::F32, UniformGroup::Render, None)
 );
 accessor!(
-    /// `viewportSize` — `ScreenNode.SIZE`, the bound target's dimensions.
+    /// `screenSize` in `ScreenNode.js`, the bound target's dimensions.
     viewport_size,
     uniform(
         UniformSource::ViewportSize,
@@ -3172,7 +3184,7 @@ accessor!(
     )
 );
 accessor!(
-    /// `viewport` — `ScreenNode.VIEWPORT`, `( x, y, width, height )` in
+    /// `viewport` in `ScreenNode.js`, `( x, y, width, height )` in
     /// physical pixels. `.zw` is the pair a screen-space line width divides by.
     viewport,
     uniform(
@@ -3193,7 +3205,7 @@ accessor!(
     )
 );
 accessor!(
-    /// `screenSize` — `ScreenNode.SIZE`, the bound target's dimensions in
+    /// `screenSize` in `ScreenNode.js`, the bound target's dimensions in
     /// physical pixels. The same node as [`viewport_size`]: three's
     /// `viewportSize` is the viewport rectangle's `.zw`, and the two only
     /// differ under a viewport smaller than the target, which no page that
@@ -3202,8 +3214,8 @@ accessor!(
     viewport_size()
 );
 accessor!(
-    /// `screenCoordinate` — `ScreenNode.COORDINATE`, the fragment's position
-    /// in physical pixels: `fragCoord.xy`, y down, as WebGPU has it.
+    /// `screenCoordinate` in `ScreenNode.js`, the fragment's position in
+    /// physical pixels: `fragCoord.xy`, y down, as WebGPU has it.
     screen_coordinate,
     frag_coord().xy()
 );
@@ -3295,15 +3307,14 @@ accessor!(
 );
 
 accessor!(
-    /// `screenUV` — `ScreenNode`'s `UV` scope: `screenCoordinate.div(
-    /// screenSize )`, the fragment's position normalised into `[0,1]`.
+    /// `screenUV` in `ScreenNode.js`: `screenCoordinate.div( screenSize )`, the fragment's position normalised into `[0,1]`.
     ///
-    /// No Y flip, so y points *down*: `ScreenNode` flips only under WebGL
-    /// (`builder.renderer.backend.isWebGLBackend`), and `webgpu_skinning`'s
+    /// No Y flip, so y points *down*: `screenCoordinate` flips only under
+    /// WebGL (`builder.isFlipY()`), and `webgpu_skinning`'s
     /// dumped background shader reads `( fragCoord.xy / render.nodeUniform0 ).y`
     /// straight.
     screen_uv,
-    frag_coord().xy().div(viewport_size())
+    screen_coordinate().div(screen_size())
 );
 
 accessor!(
@@ -4425,28 +4436,64 @@ pub(crate) fn texture_node(
 ) -> NodeRef {
     NodeRef::new(Node::Texture {
         texture: Rc::new(source),
+        reference: None,
         uv,
         mode,
         ty,
     })
 }
 
-/// The `texture.matrix * vec3( uv, 1.0 )` transform `TextureNode.setupUV()`
-/// applies before sampling. `key` identifies the texture the matrix belongs to
-/// (`(kind tag, texture id)`), so that two samples of the same map share one
-/// uniform member the way three.js' per-texture `uniform( texture.matrix )`
-/// does — `BumpMapNode` samples its map three times.
-fn transformed_uv(uv: NodeRef, key: (u8, usize), matrix: Matrix3) -> NodeRef {
+/// `textureMatrix( texture )` — the texture's uv transform as a `mat3`
+/// uniform, for applying it to a coordinate of your own:
+/// `texture_uv( map, texture_matrix( map ).mul( vec3( uv, 1 ) ).xy )`.
+///
+/// Since r188 a texture node only applies `texture.matrix` to the *default*
+/// uv; this is what [`texture`] multiplies by. There is one uniform per
+/// texture, so every tap that goes through the matrix shares one `mat3x3`
+/// member (`BumpMapNode` samples its map three times), and it follows the
+/// texture: `offset`, `repeat` and the rest are read at every draw.
+pub fn texture_matrix(map: &Texture) -> NodeRef {
+    texture_matrix_of(map, None)
+}
+
+/// `textureMatrix( textureNode )`: a node that does not merge has a matrix of
+/// its own, as it has a binding of its own.
+fn texture_matrix_of(map: &Texture, reference: Option<TextureReference>) -> NodeRef {
+    type Key = (usize, Option<TextureReference>);
     thread_local! {
-        static CACHE: RefCell<HashMap<(u8, usize), NodeRef>> = RefCell::new(HashMap::new());
+        static UV_MATRICES: RefCell<HashMap<Key, NodeRef>> = RefCell::new(HashMap::new());
     }
-    let matrix_uniform = CACHE.with(|c| {
-        c.borrow_mut()
-            .entry(key)
+    UV_MATRICES.with(|matrices| {
+        matrices
+            .borrow_mut()
+            .entry((map.id(), reference))
+            .or_insert_with(|| {
+                uniform(
+                    UniformSource::Live(crate::nodes::node::LiveValue::new(map.matrix_reader())),
+                    Type::Mat3,
+                    UniformGroup::Object,
+                    None,
+                )
+            })
+            .clone()
+    })
+}
+
+/// [`texture_matrix`] of a depth texture. The port's `DepthTexture` has no
+/// uv transform, so the matrix is always the identity; three still declares
+/// and multiplies by it.
+fn depth_texture_matrix(map: &DepthTexture) -> NodeRef {
+    thread_local! {
+        static UV_MATRICES: RefCell<HashMap<usize, NodeRef>> = RefCell::new(HashMap::new());
+    }
+    UV_MATRICES.with(|matrices| {
+        matrices
+            .borrow_mut()
+            .entry(map.id())
             .or_insert_with(|| {
                 uniform(
                     UniformSource::Value(
-                        matrix
+                        Matrix3::identity()
                             .to_padded_f32_array()
                             .iter()
                             .map(|&v| v as f64)
@@ -4458,8 +4505,13 @@ fn transformed_uv(uv: NodeRef, key: (u8, usize), matrix: Matrix3) -> NodeRef {
                 )
             })
             .clone()
-    });
-    matrix_uniform.mul(vec3_join(vec![uv, float(1.0)])).xy()
+    })
+}
+
+/// `TextureNode.getTransformedUV( uvNode )` —
+/// `textureMatrix( this ).mul( vec3( uvNode, 1 ) ).xy`.
+fn transformed_uv(uv: NodeRef, matrix: NodeRef) -> NodeRef {
+    matrix.mul(vec3_join(vec![uv, float(1.0)])).xy()
 }
 
 /// `TextureNode.getDefaultUV()` — `uv( texture.channel )`.
@@ -4482,6 +4534,29 @@ fn default_uv(map: &Texture) -> NodeRef {
 /// during its setup, or a [`context`] around an inline body. An unfilterable
 /// map keeps its `textureLoad`, which already reads level 0.
 pub fn texture(map: &Texture) -> NodeRef {
+    texture_reference(map, None)
+}
+
+/// `uniformTexture( map )` — [`texture`] with a binding of its own, never
+/// shared with another node that reads the same map (`mergeable = false`).
+/// Every call is a new node.
+pub fn uniform_texture(map: &Texture) -> NodeRef {
+    thread_local! {
+        static NEXT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    let id = NEXT.with(|next| next.replace(next.get() + 1));
+    texture_reference(map, Some(TextureReference::Uniform(id)))
+}
+
+/// `materialReference( property, 'texture' )` — the map in one of a
+/// material's texture slots. `MaterialNode` keeps one node per property, so
+/// every read of a slot shares a binding and no two slots do, even with the
+/// same image in both.
+pub(crate) fn material_texture(property: &'static str, map: &Texture) -> NodeRef {
+    texture_reference(map, Some(TextureReference::Material(property)))
+}
+
+fn texture_reference(map: &Texture, reference: Option<TextureReference>) -> NodeRef {
     let (get_uv, level) = current_context(|cx| {
         (
             cx.extra.get("getUV").cloned(),
@@ -4493,38 +4568,52 @@ pub fn texture(map: &Texture) -> NodeRef {
         (SampleMode::Sample, Some(level)) => SampleMode::Level(level),
         (mode, _) => mode,
     };
-    texture_node(
-        TextureSource::Texture2D(map.clone()),
-        transformed_uv(uv, (0, map.id()), map.matrix()),
+    texture_reference_uv(map, reference, uv, mode)
+}
+
+/// A texture node without a uv of its own, at the coordinate `getUV` gave it:
+/// the map's matrix applies.
+fn texture_reference_uv(
+    map: &Texture,
+    reference: Option<TextureReference>,
+    uv: NodeRef,
+    mode: SampleMode,
+) -> NodeRef {
+    NodeRef::new(Node::Texture {
+        texture: Rc::new(TextureSource::Texture2D(map.clone())),
+        reference,
+        uv: transformed_uv(uv, texture_matrix_of(map, reference)),
         mode,
-        texture_type_for(map),
-    )
+        ty: texture_type_for(map),
+    })
 }
 
 /// `texture( map ).context( { getUV: () => coord } )` — the map read at a
 /// coordinate the *context* supplies. `TextureNode.setup()` takes `getUV()`'s
-/// node in place of the default `uv()` and then still applies
-/// `getTransformedUV()`, so unlike [`texture_uv`] the tap goes through the
-/// map's `mat3x3` uv matrix — one shared per map, as [`texture`]'s is.
+/// node in place of the default `uv()` and, the node having no uv of its
+/// own, still applies `getTransformedUV()`. So unlike [`texture_uv`] the tap
+/// goes through [`texture_matrix`], as [`texture`]'s does.
 /// `ToonLightingModel`'s gradient lookup is the caller.
 pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
-    texture_node(
-        TextureSource::Texture2D(map.clone()),
-        transformed_uv(coord, (0, map.id()), map.matrix()),
-        sample_mode_for(map),
-        texture_type_for(map),
-    )
+    texture_reference_uv(map, None, coord, sample_mode_for(map))
 }
 
-/// [`texture_with_uv`] with `.level( level )`: an explicit mip level, for a
-/// tap that may sit in non-uniform control flow. An unfilterable map stays a
-/// `textureLoad`, which reads level 0.
-pub fn texture_with_uv_level(map: &Texture, coord: NodeRef, level: NodeRef) -> NodeRef {
-    texture_node(
-        TextureSource::Texture2D(map.clone()),
-        transformed_uv(coord, (0, map.id()), map.matrix()),
+/// `materialReference( property, 'texture' ).context( { getUV: () => coord,
+/// getTextureLevel: () => level } )` — a [`material_texture`] at a coordinate
+/// and a mip level the context supplies, for a tap that may sit in
+/// non-uniform control flow. An unfilterable map stays a `textureLoad`, which
+/// reads level 0.
+pub(crate) fn material_texture_with_uv_level(
+    property: &'static str,
+    map: &Texture,
+    coord: NodeRef,
+    level: NodeRef,
+) -> NodeRef {
+    texture_reference_uv(
+        map,
+        Some(TextureReference::Material(property)),
+        coord,
         sample_mode_at_level(map, level),
-        texture_type_for(map),
     )
 }
 
@@ -4574,6 +4663,7 @@ impl Texture3DNode {
     pub fn sample(&self, uv: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::Texture {
             texture: self.source.clone(),
+            reference: None,
             uv: uv.into(),
             mode: self.mode(),
             ty: Type::Vec4,
@@ -4585,6 +4675,7 @@ impl Texture3DNode {
     pub fn sample_level(&self, uv: impl Into<NodeRef>, level: NodeRef) -> NodeRef {
         NodeRef::new(Node::Texture {
             texture: self.source.clone(),
+            reference: None,
             uv: uv.into(),
             mode: SampleMode::Level(level),
             ty: Type::Vec4,
@@ -4598,6 +4689,7 @@ impl Texture3DNode {
     pub fn sample_r(&self, uv: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::Texture {
             texture: self.source.clone(),
+            reference: None,
             uv: uv.into(),
             mode: self.mode(),
             ty: Type::F32,
@@ -4607,20 +4699,25 @@ impl Texture3DNode {
     /// `Texture3DNode.normal( uv )` — the volume's gradient at `uv` by central
     /// differences of `.r`, 0.01 apart, and the inward axis on the six faces
     /// of the unit cube. The `If().ElseIf()…Else()` chain nests exactly as
-    /// three's does.
+    /// three's does. The six taps read level 0 whatever the node's own level:
+    /// they sit in non-uniform control flow, where an implicit derivative is
+    /// invalid.
     pub fn normal(&self, uv: NodeRef) -> NodeRef {
         let epsilon = 0.0001;
         let ret = to_var(None, vec3(0.0, 0.0, 0.0));
         let step = 0.01;
-        let x = self
-            .sample_r(uv.add(vec3(-step, 0.0, 0.0)))
-            .sub(self.sample_r(uv.add(vec3(step, 0.0, 0.0))));
-        let y = self
-            .sample_r(uv.add(vec3(0.0, -step, 0.0)))
-            .sub(self.sample_r(uv.add(vec3(0.0, step, 0.0))));
-        let z = self
-            .sample_r(uv.add(vec3(0.0, 0.0, -step)))
-            .sub(self.sample_r(uv.add(vec3(0.0, 0.0, step))));
+        let tap = |offset: NodeRef| {
+            NodeRef::new(Node::Texture {
+                texture: self.source.clone(),
+                reference: None,
+                uv: uv.add(offset),
+                mode: SampleMode::Level(float(0.0)),
+                ty: Type::F32,
+            })
+        };
+        let x = tap(vec3(-step, 0.0, 0.0)).sub(tap(vec3(step, 0.0, 0.0)));
+        let y = tap(vec3(0.0, -step, 0.0)).sub(tap(vec3(0.0, step, 0.0)));
+        let z = tap(vec3(0.0, 0.0, -step)).sub(tap(vec3(0.0, 0.0, step)));
         let arms = [
             (uv.x().less_than(epsilon), vec3(1.0, 0.0, 0.0)),
             (uv.y().less_than(epsilon), vec3(0.0, 1.0, 0.0)),
@@ -4698,6 +4795,7 @@ impl StorageTextureNode {
     pub fn load(&self, coord: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::Texture {
             texture: self.source.clone(),
+            reference: None,
             uv: coord.into(),
             mode: SampleMode::StorageLoad,
             ty: Type::Vec4,
@@ -4840,7 +4938,37 @@ pub fn bump_map_with(
     height: impl Fn(&dyn Fn(&Texture) -> NodeRef) -> NodeRef,
     scale: NodeRef,
 ) -> NodeRef {
-    in_sub_build("NORMAL", || bump_map_unlayered(height, scale))
+    in_sub_build("NORMAL", || {
+        bump_map_unlayered(height, scale, normal_view(), None)
+    })
+}
+
+/// `bumpMap( textureNode, scaleNode, normalNode )` — [`bump_map_with`]
+/// perturbing `normal`, a view-space normal, instead of `normalView`.
+///
+/// `normal` is called inside the `NORMAL` sub-build, so a `normal_view()` in
+/// it is the geometric one.
+pub fn bump_map_with_normal(
+    height: impl Fn(&dyn Fn(&Texture) -> NodeRef) -> NodeRef,
+    scale: NodeRef,
+    normal: impl FnOnce() -> NodeRef,
+) -> NodeRef {
+    in_sub_build("NORMAL", || {
+        bump_map_unlayered(height, scale, normal(), None)
+    })
+}
+
+/// `MaterialNode.NORMAL` for a material with a `bumpMap`: [`bump_map`] of the
+/// slot's own texture node.
+pub(crate) fn material_bump_map(map: &Texture) -> NodeRef {
+    in_sub_build("NORMAL", || {
+        bump_map_unlayered(
+            |texture| texture(map).x(),
+            material_bump_scale(),
+            normal_view(),
+            Some(TextureReference::Material("bumpMap")),
+        )
+    })
 }
 
 /// [`bump_map_with`] outside the `NORMAL` layer — see
@@ -4848,13 +4976,12 @@ pub fn bump_map_with(
 fn bump_map_unlayered(
     height: impl Fn(&dyn Fn(&Texture) -> NodeRef) -> NodeRef,
     scale: NodeRef,
+    surf_norm: NodeRef,
+    reference: Option<TextureReference>,
 ) -> NodeRef {
     let tap = |coord: NodeRef| {
         height(&|map: &Texture| {
-            texture_uv(
-                map,
-                transformed_uv(coord.clone(), (0, map.id()), map.matrix()),
-            )
+            texture_reference_uv(map, reference, coord.clone(), sample_mode_for(map))
         })
     };
     let hll = tap(uv());
@@ -4867,7 +4994,6 @@ fn bump_map_unlayered(
     )
     .mul(scale);
 
-    let surf_norm = normal_view();
     let v_sigma_x = dpdx(position_view()).normalize();
     let v_sigma_y = dpdy(position_view()).normalize();
     let r1 = cross(v_sigma_y, surf_norm.clone());
@@ -5248,29 +5374,14 @@ pub fn texture_3d_level(
     )
 }
 
-/// `texture( map ).sample( uv )` — the same tap as [`texture_uv`], but through
-/// the map's `mat3x3` uv matrix.
+/// `texture( map ).sample( uv )` — another name for [`texture_uv`].
 ///
-/// `TextureNode.sample()` *clones* the texture node and leaves `updateMatrix`
-/// on, so every sample of one map carries its **own** `uniform( texture.matrix
-/// )` — `BloomNode`'s separable blur samples one texture three times and
-/// three's dump has three `mat3x3` members for it (`dump/m05`). [`texture`]
-/// shares one matrix per map instead, which is what three does when the same
-/// *node* is read twice.
+/// Until r188 a `.sample()` kept the node's `updateMatrix` and went through a
+/// `mat3x3` of its own. `updateMatrix` is now `uvNode === null`, so a tap at
+/// an explicit coordinate takes it as given; multiply by [`texture_matrix`]
+/// to apply the map's transform.
 pub fn texture_sample(map: &Texture, coord: NodeRef) -> NodeRef {
-    let matrix = uniform(
-        UniformSource::Value(
-            map.matrix()
-                .to_padded_f32_array()
-                .iter()
-                .map(|&v| v as f64)
-                .collect(),
-        ),
-        Type::Mat3,
-        UniformGroup::Object,
-        None,
-    );
-    texture_uv(map, matrix.mul(vec3_join(vec![coord, float(1.0)])).xy())
+    texture_uv(map, coord)
 }
 
 /// `texture( map, uv )` without the default UV.
@@ -5294,38 +5405,18 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
 pub fn depth_texture(map: &DepthTexture) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
-        transformed_uv(uv(), (1, map.id()), Matrix3::identity()),
+        transformed_uv(uv(), depth_texture_matrix(map)),
         SampleMode::Load,
         Type::F32,
     )
 }
 
 /// `texture( depthTexture ).sample( uv )` — the [`depth_texture`] load at an
-/// explicit coordinate, through a `mat3x3` uv matrix of its own.
-///
-/// As with [`texture_sample`], `TextureNode.sample()` clones the node and
-/// keeps `updateMatrix` on, so the tap carries a fresh `uniform(
-/// texture.matrix )` rather than sharing the map's. `ShadowNode`'s
-/// `VSMPassVertical` reads the shadow map's depth this way.
+/// explicit coordinate, which since r188 takes it as given, with no uv
+/// matrix. `ShadowNode`'s `VSMPassVertical` reads the shadow map's depth this
+/// way.
 pub fn depth_texture_sample(map: &DepthTexture, coord: NodeRef) -> NodeRef {
-    let matrix = uniform(
-        UniformSource::Value(
-            Matrix3::identity()
-                .to_padded_f32_array()
-                .iter()
-                .map(|&v| v as f64)
-                .collect(),
-        ),
-        Type::Mat3,
-        UniformGroup::Object,
-        None,
-    );
-    texture_node(
-        TextureSource::Depth(map.clone()),
-        matrix.mul(vec3_join(vec![coord, float(1.0)])).xy(),
-        SampleMode::Load,
-        Type::F32,
-    )
+    pass_depth_texture_uv(map, coord)
 }
 
 /// `passNode.getTextureNode( 'depth' )` — the same `textureLoad` as
@@ -5363,9 +5454,11 @@ pub fn cube_texture(map: &CubeTexture, dir: NodeRef) -> NodeRef {
 /// `cubeTexture( shadowMap, dir ).compare( dp )` for a `CubeDepthTexture`.
 ///
 /// `CubeTextureNode.setupUV()` takes the depth-texture branch: no environment
-/// rotation, and the WebGPU Y flip — `vec3( uv.x, uv.y.negate(), uv.z )`.
+/// rotation, and since r188 the same X flip as every other cube texture on
+/// WebGPU, `vec3( uv.x.negate(), uv.yz )`. The six faces are drawn to match
+/// (`CUBE_DIRECTIONS` in `lights::point_shadow`).
 pub fn cube_depth_texture_compare(map: &CubeDepthTexture, dir: NodeRef, dp: NodeRef) -> NodeRef {
-    let dir = vec3_join(vec![dir.x(), dir.y().negate(), dir.z()]);
+    let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
     texture_node(
         TextureSource::CubeDepth(map.clone()),
         dir,
@@ -6248,31 +6341,30 @@ fn instanced_attribute(buffer: &Rc<InstanceBuffer>, offset: usize, ty: Type) -> 
 }
 
 /// `createInstanceMatrixNode( builder, instanceMatrix )`
-/// (`src/nodes/accessors/Instance.js:27`).
+/// (`src/nodes/accessors/Instance.js`), for a mesh whose instance data do not
+/// fit beside its geometry's vertex buffers.
 ///
 /// Under the uniform buffer limit the matrices are a `buffer( array, 'mat4',
-/// count ).element( instanceIndex )`; over it they are an
-/// `InstancedInterleavedBuffer( array, 16, 1 )` read as four
-/// `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views joined
-/// back into a `mat4`. The second branch is what lets an `InstancedMesh` go
-/// past `maxUniformBufferBindingSize / 64` ≈ 1024 instances.
-pub(crate) fn instance_matrix(count: usize) -> NodeRef {
+/// count ).element( instanceIndex )`; over it they are
+/// [`instance_matrix_attribute`]'s four columns after all.
+fn instance_matrix(source: BufferSource, count: usize) -> NodeRef {
     let matrix_count = count.max(1);
     let uniform_buffer_size = matrix_count * 16 * 4;
 
     if uniform_buffer_size <= crate::nodes::builder::uniform_buffer_limit() {
-        return buffer_element(
-            BufferSource::InstanceMatrix,
-            Type::Mat4,
-            count,
-            instance_index(),
-        );
+        return buffer_element(source, Type::Mat4, count, instance_index());
     }
+    instance_matrix_attribute(source, matrix_count)
+}
 
+/// `referenceAttribute( 'instanceMatrix', 'mat4' )` — the matrices as one
+/// instance-stepped vertex buffer, 16 floats a stride, read as four `vec4`
+/// attributes and joined.
+fn instance_matrix_attribute(source: BufferSource, count: usize) -> NodeRef {
     let interleaved = Rc::new(InstanceBuffer {
         id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::InstanceMatrix,
-        count: matrix_count,
+        source,
+        count,
         item_size: 16,
         per_vertex: false,
     });
@@ -6284,17 +6376,93 @@ pub(crate) fn instance_matrix(count: usize) -> NodeRef {
     )
 }
 
-/// `instanceColor` — `varyingProperty( 'vec3', 'vInstanceColor' )` fed by
-/// `instancedBufferAttribute( new InstancedBufferAttribute( colors.array, 3 ),
-/// 'vec3', 3, 0 )` (`src/nodes/accessors/Instance.js`).
+/// `instancedMesh( object )` (`src/nodes/accessors/Instance.js`), less the
+/// colour, which [`instance_color`] is: the statements that carry
+/// `positionLocal`, `positionPrevious`, `normalLocal` and `tangentLocal` into
+/// the instance.
+pub(crate) fn instanced_mesh(
+    entry: &InstanceEntry,
+    has_normal: bool,
+    has_tangent: bool,
+) -> Vec<NodeRef> {
+    let matrix = |source: BufferSource| match entry.count {
+        None => instance_matrix_attribute(source, 1),
+        Some(count) => instance_matrix(source, count),
+    };
+    let transform = |matrix: &NodeRef, position: NodeRef| {
+        matrix.mul(vec4_join(vec![position, float(1.0)])).xyz()
+    };
+
+    let instance_matrix = matrix(BufferSource::InstanceMatrix);
+    let mut statements =
+        vec![position_local().assign(transform(&instance_matrix, position_local()))];
+    if entry.previous {
+        let previous = matrix(BufferSource::PreviousInstanceMatrix);
+        statements.push(position_previous().assign(transform(&previous, position_previous())));
+    }
+
+    let m3 = join(
+        Type::Mat3,
+        (0..3).map(|i| instance_matrix.element(i).xyz()).collect(),
+    );
+    // `transformNormal( normalLocal, instanceMatrixNode )`: the inverse
+    // transpose.
+    if has_normal {
+        statements.push(
+            normal_local().assign(
+                transpose(inverse(m3.clone()))
+                    .mul(normal_local())
+                    .normalize(),
+            ),
+        );
+    }
+    // A tangent lies in the surface, so it takes the matrix itself.
+    if has_tangent {
+        statements.push(tangent_local().assign(m3.mul(tangent_local())));
+    }
+    statements
+}
+
+/// How an `InstancedMesh`'s data reach its shader — `Instance.js`'
+/// `canReferenceInstanceData()` and `builder.needsPreviousData()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
+pub struct InstanceEntry {
+    /// `None` when the matrices are a vertex buffer bound per object, as they
+    /// are whenever they fit: the count is then in neither the shader nor the
+    /// program key. `Some( instanceMatrix.count )` when they do not and the
+    /// program is built for this object (`builder.objectSpecific`), which may
+    /// put them in a uniform array of that size.
+    pub count: Option<usize>,
+    /// `positionPrevious` is instanced too, by last frame's matrices.
+    pub previous: bool,
+}
+
+impl InstanceEntry {
+    /// `MAX_VERTEX_BUFFERS`, the default limit of vertex buffers in WebGPU.
+    const MAX_VERTEX_BUFFERS: usize = 8;
+
+    /// `count` matrices on a geometry of `attributes` attributes. The instance
+    /// data take up to three vertex buffers next to the geometry's.
+    pub fn new(count: usize, attributes: usize, color: bool, previous: bool) -> Self {
+        let buffers = attributes + 1 + usize::from(color) + usize::from(previous);
+        Self {
+            count: (buffers > Self::MAX_VERTEX_BUFFERS).then_some(count),
+            previous,
+        }
+    }
+}
+
+/// `instanceColor` — `varyingProperty( 'vec3', 'vInstanceColor' )`, which
+/// `instancedMesh()` assigns `referenceAttribute( 'instanceColor', 'vec3' )`.
 ///
-/// Unlike the matrices there is no uniform-buffer branch: three.js always
-/// re-wraps the colours as an instanced vertex attribute.
-pub fn instance_color(count: usize) -> NodeRef {
+/// Unlike the matrices there is no uniform-buffer branch: the colours are
+/// always an instance-stepped vertex buffer.
+pub fn instance_color() -> NodeRef {
     let buffer = Rc::new(InstanceBuffer {
         id: crate::nodes::node::BufferId::next(),
         source: BufferSource::InstanceColor,
-        count: count.max(1),
+        count: 1,
         item_size: 3,
         per_vertex: false,
     });
@@ -6515,6 +6683,12 @@ pub fn texture_load_texel(map: &DataTexture, coord: NodeRef, ty: Type) -> NodeRe
     )
 }
 
+/// `boneTexture.load( ivec2( x, y ) )` — [`texture_load_texel`] of a float
+/// texture the renderer resolves.
+pub(crate) fn texture_load_float_texel(source: &TextureSource, coord: NodeRef) -> NodeRef {
+    texture_node(source.clone(), coord, SampleMode::LoadTexel, Type::Vec4)
+}
+
 /// `textureNode.load( coord )` on a colour texture — `textureLoad( t,
 /// vec2<i32>( coord ), u32( 0u ) )`, the unfiltered, unclamped texel fetch.
 /// `TRAANode` reads the velocity attachment this way.
@@ -6545,36 +6719,6 @@ pub fn depth_texture_load(map: &DepthTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
         coord.to(Type::IVec2),
-        SampleMode::LoadTexel,
-        Type::F32,
-    )
-}
-
-/// `textureLoad( texture( map ), coord )` — a texel fetch through a
-/// `texture( map )` node that was made without a uv. Three's `texture()` then
-/// sets `updateMatrix`, and `textureLoad()` clones the node with it, so the
-/// integer coordinate still goes through `getTransformedUV()`:
-/// `textureLoad( t, vec2<i32>( ( map.matrix * vec3<f32>( vec2<f32>( coord ),
-/// 1.0 ) ).xy ), u32( 0u ) )`, one `mat3x3` uniform shared per map as
-/// [`texture`]'s is. `TemporalReprojectNode` reads its history and previous
-/// normal this way.
-pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
-    texture_node(
-        TextureSource::Texture2D(map.clone()),
-        transformed_uv(coord.to(Type::Vec2), (0, map.id()), map.matrix()).to(Type::IVec2),
-        SampleMode::LoadTexel,
-        texture_type_for(map),
-    )
-}
-
-/// [`texture_load_transformed`] on a depth texture — `textureLoad( texture(
-/// depthTexture ), coord ).r`, an `f32` read through the (identity) uv
-/// matrix `texture()` gives the node. `TemporalReprojectNode`'s previous
-/// depth.
-pub fn depth_texture_load_transformed(map: &DepthTexture, coord: NodeRef) -> NodeRef {
-    texture_node(
-        TextureSource::Depth(map.clone()),
-        transformed_uv(coord.to(Type::Vec2), (1, map.id()), Matrix3::identity()).to(Type::IVec2),
         SampleMode::LoadTexel,
         Type::F32,
     )

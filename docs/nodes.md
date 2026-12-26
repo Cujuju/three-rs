@@ -621,11 +621,11 @@ differences, each verified to be pixel-neutral.
   (three times in `m03_vertex_Ch03_Body`), because `OperatorNode` is a
   `TempNode` whose usage count is taken per *generated* argument. This port
   promotes it to one var and indexes that. Same matrix.
-* **No bone texture.** `getBoneMatricesNode()` picks a `DataTexture` over the
-  uniform array when the skeleton exceeds the device's uniform-buffer limit.
-  Only the uniform branch is ported (`src/nodes/skinning.rs`); Michelle is 65
-  bones = 4160 bytes, and a skeleton large enough to need the texture would
-  fail loudly on the binding, not silently in the pixels.
+* **The bones are a texture.** As of r188 `Skinning.js` always reads
+  `skeleton.boneTexture`, four `rgba32float` texels per bone fetched with
+  `textureLoad`, whatever the bone count. The bone count is therefore in
+  neither the shader nor the program key: `TextureSource::Bones` names the
+  slot, and the renderer fills it with the drawn object's texture.
 * **`TBNViewMatrix` is keyed by sub-build *and side*.** Three caches the frame
   on the builder; this port caches it in a map keyed by the sub-build layer and
   `material.side`, because `negateOnBackSide` makes a `DoubleSide` material's
@@ -992,16 +992,25 @@ after opaque, back to front — `reverse_painter_sort_stable`) shows it.
 
 ### 9.2 `instanceMatrix` as instanced vertex attributes
 
-`createInstanceMatrixNode()` branches on
+Since r188 `Instance.js` asks `canReferenceInstanceData()` first: do the
+geometry's attributes, the matrices, the colours (if any) and last frame's
+matrices (under a `velocity` MRT) fit in eight vertex buffers? They nearly
+always do, and then the matrices are `referenceAttribute( 'instanceMatrix',
+'mat4' )`: one vertex buffer bound per object, read as four `vec4` views at
+float offsets 0/4/8/12 and joined back with `mat4( … )` — `array_stride` 64,
+attribute offsets 0/16/32/48, `VertexStepMode::Instance`. The instance count is
+in neither the shader nor the program key, so meshes of different counts share
+one program.
+
+`tsl::InstanceEntry` is that decision, and the part of the program key it
+makes. When the data do not fit, the count goes into the entry (three's
+`builder.objectSpecific`) and `createInstanceMatrixNode()` branches on
 `uniformBufferSize <= builder.getUniformBufferLimit()`, the limit being
 `device.limits.maxUniformBufferBindingSize` — 65536 in Chrome and under wgpu's
-`Limits::default()`, so the port branches exactly where Three's dumps do:
-the size is `max( count, 1 ) * 16 * 4`, which crosses it above 1024 instances.
-Under the limit: a uniform buffer read as `buffer( array, type, count ).element(
-instanceIndex )`, which is what rung 2 draws (1000 instances). Over it
-the matrices become `new InstancedInterleavedBuffer( array, 16, 1 )`, read as four `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views at
-float offsets 0/4/8/12 and joined back with `mat4( … )` — one vertex buffer,
-`array_stride` 64, attribute offsets 0/16/32/48, `VertexStepMode::Instance`.
+`Limits::default()` — with a size of `max( count, 1 ) * 16 * 4`, which crosses
+it above 1024 instances. Under the limit: a uniform buffer read as `buffer(
+array, type, count ).element( instanceIndex )`. Over it: the vertex buffer
+again.
 (`range()` branched the same way until three.js r188, which stores nothing for
 it: §9.3.)
 
@@ -1023,8 +1032,9 @@ buffer per geometry attribute and one per `InstanceBuffer`. The renderer resolve
 WGSL-keyed program cache, so two materials with identical shaders and different
 buffers cannot alias.
 
-Coverage: `tests/nodes_instanced_attributes.rs` pins the branch on both
-sides of the limit; `tests/renderer_instanced.rs` draws 1000, 2000 and 5000 instances headless and counts pixels.
+Coverage: `tests/nodes_instanced_attributes.rs` pins the rule
+and both sides of the limit; `tests/renderer_instanced.rs` draws 1000 instances
+from each kind of buffer, then 2000 and 5000, headless, and counts pixels.
 
 ### 9.3 `range()` is a hash of the instance index
 
@@ -3954,12 +3964,6 @@ uniforms (§28).
   `userData` object in place of the render object's. The ladder uses neither.
   A number or numeric array is read as the uniform's components. Anything
   else, or a missing key, reads as zero, where three would write `undefined`.
-* **One uv-matrix uniform per texture, not per `texture()` node.**
-  `webgpu_instance_sprites` samples the snowflake twice, as `map` and as
-  `alphaMap`. Three's dump has two `mat3` members, `nodeUniform3` and
-  `nodeUniform5`, one per `TextureNode`. The port's `transformed_uv` keys the
-  member on the texture, so both samples read one member. The values are the
-  same matrix, so no pixel can differ.
 * The rest of the two pages' WGSL differs from the dumps only in §8's
   classes: `let nodeConstN` against `var nodeVarN`, uniform numbering and
   member order, and `@location` order. `dump_wgsl`'s `sprites` and
@@ -3977,9 +3981,8 @@ with `getGradientIrradiance()`:
 * **With a `gradientMap`.** The irradiance is `vec3( gradientMap.r )`,
   sampled at `vec2( dotNL * 0.5 + 0.5, 0 )`. Three reaches the map with
   `materialReference( 'gradientMap', 'texture' ).context( { getUV } )`.
-  `getUV` replaces only the default `uv()`, and the texture node's
-  `updateMatrix` stays on, so the coordinate still goes through the map's uv
-  matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
+  `getUV` replaces only the default `uv()`: the node still has no uv of its
+  own, so the coordinate goes through the map's uv matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
   `texture()` with the uv argument given, and it uses the same
   `transformed_uv` and the same one uniform per texture.
 * **Without one.** It is the two-step ramp `mix( vec3( 0.7 ), vec3( 1 ),
@@ -4753,9 +4756,9 @@ result is `bindMatrixInverse * Σ w·B·(bindMatrix * p)`, as a `vec3`.
   buffer is written. It is hashed and compared by identity.
 * **Bone matrices without a draw.** The mesh is hidden
   (`child.visible = false`), so it never reaches the render list, and
-  nothing else would call `skeleton.update()`. `BufferSource::SkeletonBoneMatrices`
-  carries the skeleton. `Renderer::skeleton_bone_buffer()` updates it once per
-  frame and writes the uniform array, as `SkinningNode.update()` does.
+  nothing else would call `skeleton.update()`. `TextureSource::SkeletonBones`
+  carries the skeleton, and resolving it updates the skeleton once per frame
+  and gives its bone texture, as `computeSkinning()`'s object update does.
 
 ### 44.3 `.toAttribute()` and `Sprite.count`
 
@@ -5872,9 +5875,9 @@ scene has lights. That path now starts with three's
 The previous clip position goes through `positionPrevious`, a varying that
 starts as `positionGeometry`. When `builder.needsPreviousData()` is true,
 meaning the renderer's MRT has `velocity`, `SkinningNode` reassigns it,
-before the current skinning. It skins with `previousBoneMatrices`, a second
-storage buffer that `SkinningNode.update()` fills from last frame's
-`skeleton.boneMatrices` before it updates the skeleton, and with last frame's
+before the current skinning. It skins with `skeleton.previousBoneTexture`,
+which the object update fills from last frame's `skeleton.boneMatrices`
+before it updates the skeleton, and with last frame's
 `bindMatrixInverse`, which for an attached mesh follows its world matrix.
 `morphReference()` runs before that and morphs `positionPrevious` with last
 frame's base and influences.
@@ -5892,7 +5895,6 @@ maps, each keyed by id:
 
 - camera → `{ frameId, previous and current view and projection }` and a map
   of object → previous and current `matrixWorld`;
-- skeleton → last bone matrices;
 - mesh → previous and current `bindMatrixInverse`;
 - mesh → previous and current morph influences.
 
@@ -5908,13 +5910,12 @@ bind-matrix and morph histories roll by the same rule (`History::roll`).
 
 **Skinning.** `SkinEntry` has a `previous` flag, part of the program key. The
 main pass sets it when the renderer's MRT has `velocity`. With the flag set,
-`skinning()` declares a `BufferSource::PreviousBoneMatrices` buffer and skins
-`positionPrevious` with it. That code comes first, so the buffer takes the
-lower binding, as in three's dump. `update_skeleton` calls
-`VelocityState::rotate_bones` just before `skeleton.update()`, inside the
-`FRAME` claim. It stores the bones the skeleton is about to overwrite.
-`previous_bones` returns them, and seeds itself from the updated bones on
-first sight. The mesh's `bindMatrixInverse` has a history of its own, read
+`skinning()` declares a `TextureSource::PreviousBones` texture and skins
+`positionPrevious` with it. That code comes first, so the texture takes the
+lower binding, as in three's dump. The texture is the skeleton's own
+`previous_bone_texture`: `update_skeleton` copies the bones the skeleton is
+about to overwrite into it, inside the `FRAME` claim, and a draw that asks
+for it first seeds it from the updated bones. The mesh's `bindMatrixInverse` has a history of its own, read
 through `UniformSource::PreviousBindMatrixInverse`.
 
 **Morphing.** `MorphEntry` has the same `previous` flag, set the same way.
@@ -5923,14 +5924,21 @@ through `UniformSource::PreviousBindMatrixInverse`.
 `positionLocal`, adds each target weighted by
 `BufferSource::PreviousMorphInfluences`.
 
+**Instancing.** `InstanceEntry::previous` is the same flag again.
+`instanced_mesh()` then multiplies `positionPrevious` by
+`BufferSource::PreviousInstanceMatrix`, a second vertex buffer. Its contents
+are the `instanceMatrix` array as the last frame left it, one more history in
+`VelocityState`, under an attribute id of its own so that it has a GPU buffer
+of its own. Three copies the array after each draw of the object; here it
+rolls once per frame, like the other histories.
+
 **The override.** `Renderer::set_velocity_projection_matrix( Option<Matrix4> )`
 is `velocity.setProjectionMatrix()`. It sits on the renderer because the
 store does.
 
 ### 62.3 Not ported
 
-- `positionPrevious` for instancing, batching and `Line2`.
-- The bone-texture path.
+- `positionPrevious` for batching and `Line2`.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.
 
@@ -6693,9 +6701,6 @@ comment naming the section it relies on:
 
 - **Uniform numbering** (§67.5): three numbers unnamed uniforms across both
   stages; the gates renumber them in first-use order.
-- **One uv-matrix uniform per texture** (§41): three gives each
-  `texture( map )` its own `map.matrix` uniform, and the port shares one per
-  map. The material-map gates rename three's extra uniforms to the first.
 - **The `bitangentViewFrame` splat**: three writes the shared `scale` var
   bare in `bitangentViewFrame` and splats it in `tangentViewFrame`. The port
   splats both. `vec3 * f32` and `vec3 * vec3( f32 )` are the same value, and
@@ -8727,10 +8732,9 @@ GPU and checks the following:
 - **`ENV_RAY_LENGTH` and `ENV_RAY_LENGTH_THRESHOLD`.** `SpecularHelpers.js`'s
   constants are private `const`s in the module until the `specular-helpers`
   branch lands them in `nodes::tsl`.
-- **New TSL functions.** `texture_load_transformed` and
-  `depth_texture_load_transformed` are three's `textureLoad( texture( map ),
-  coord )`, whose coordinate goes through the map's uv transform. The taps
-  read the history, previous depth and previous normal that way.
+- **Texel fetches.** The taps read the history, previous depth and previous
+  normal with `textureLoad( texture( map ), coord )`. Before r188 that
+  coordinate went through the map's uv transform; it is now taken as given.
 
 **Not ported:**
 

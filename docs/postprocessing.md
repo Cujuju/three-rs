@@ -569,10 +569,10 @@ Three things about the target are not `BloomNode`'s:
   axes. See `docs/webgpu_postprocessing_anamorphic-progress.md` for why the
   dump makes that look untrue and why it is.
 * **It is a `TextureNode`, not a pass.** `super( renderTarget.texture, uv() )`
-  gives the base class a non-null uv node, so `setUpdateMatrix( uvNode === null )`
-  leaves the uv matrix off. An `rtt()` tap therefore carries no `mat3x3`
+  gives the base class a non-null uv node, and `updateMatrix` is
+  `uvNode === null`, so the uv matrix is off. An `rtt()` tap therefore carries no `mat3x3`
   uniform, which is why `RttNode::sample` is built on `texture_uv` rather than
-  `texture_sample`.
+  `texture`.
 
 ### Who fires it
 

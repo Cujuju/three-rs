@@ -14,28 +14,29 @@ use crate::textures::CubeDepthTexture;
 
 use super::shadow_filter::{ShadowFilter, ShadowFilterInputs, ShadowFilterMap};
 
-/// The six cube faces as `renderShadow()` walks them, in the WebGPU
-/// coordinate system (the ±Y directions are swapped to match the sampling
-/// convention). Face order: +X, −X, +Y, −Y, +Z, −Z.
+/// The direction each cube face looks in as `renderShadow()` walks them, in
+/// the WebGPU coordinate system. Cube textures are left-handed and sampled
+/// with their X negated (`CubeTextureNode.setupUV()`), so the ±X pair is
+/// swapped to match.
 pub(crate) const CUBE_DIRECTIONS: [Vector3; 6] = [
-    Vector3 {
-        x: 1.0,
-        y: 0.0,
-        z: 0.0,
-    },
     Vector3 {
         x: -1.0,
         y: 0.0,
         z: 0.0,
     },
     Vector3 {
-        x: 0.0,
-        y: -1.0,
+        x: 1.0,
+        y: 0.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
         y: 1.0,
+        z: 0.0,
+    },
+    Vector3 {
+        x: 0.0,
+        y: -1.0,
         z: 0.0,
     },
     Vector3 {
@@ -53,12 +54,12 @@ pub(crate) const CUBE_DIRECTIONS: [Vector3; 6] = [
 pub(crate) const CUBE_UPS: [Vector3; 6] = [
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
@@ -73,12 +74,12 @@ pub(crate) const CUBE_UPS: [Vector3; 6] = [
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
     Vector3 {
         x: 0.0,
-        y: -1.0,
+        y: 1.0,
         z: 0.0,
     },
 ];

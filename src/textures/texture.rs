@@ -705,15 +705,33 @@ impl Texture {
     /// `texture.matrix.set( … )` with `texture.matrixAutoUpdate = false` — the
     /// escape hatch `GLTFTextureTransformExtension` uses, because glTF composes
     /// its uv transform as `T * R * S` and three.js as `T * S * R`. There is no
-    /// `matrixAutoUpdate` field here: the matrix is read once, when the texture
-    /// node is built, so an override simply has to be the last write.
+    /// `matrixAutoUpdate` field here: the setters above recompute the matrix as
+    /// they run, so an override simply has to be the last write.
     pub fn set_matrix(&self, matrix: Matrix3) {
         self.0.borrow_mut().matrix = matrix;
     }
 
-    /// `Texture.matrix` — what `TextureNode.setupUV()` multiplies the UV by.
+    /// `Texture.matrix` — what `TextureNode.setup()` multiplies the default UV by.
     pub fn matrix(&self) -> Matrix3 {
         self.0.borrow().matrix
+    }
+
+    /// The matrix as `textureMatrix()`'s object update reads it, padded for the
+    /// uniform block. Three keys the uniform on a `WeakMap`; the reader holds
+    /// the texture weakly for the same reason.
+    pub(crate) fn matrix_reader(&self) -> impl Fn() -> Vec<f64> + 'static {
+        let texture = Rc::downgrade(&self.0);
+        move || {
+            let matrix = match texture.upgrade() {
+                Some(texture) => texture.borrow().matrix,
+                None => Matrix3::identity(),
+            };
+            matrix
+                .to_padded_f32_array()
+                .iter()
+                .map(|&v| v as f64)
+                .collect()
+        }
     }
 
     /// `( texture.image.width, texture.image.height )`.

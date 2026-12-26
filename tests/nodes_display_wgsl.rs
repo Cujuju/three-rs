@@ -1574,16 +1574,7 @@ fn ssr_denoise_page_floor_matches_three() {
         Region::Statement("mix( totalScatteringDielectric,"),
         OIT_TAIL,
     ] {
-        let mut ours = fingerprint(&program.fragment_wgsl, which);
-        // Since r188 three binds the one ORM texture once per map, where the
-        // port keeps the shared binding three had before: the ao and roughness
-        // maps' own pairs are the only two it does not have.
-        if !ours.bindings.is_empty() {
-            for ty in ["sampler", "texture_2d<f32>"] {
-                ours.bindings.extend([ty.to_string(), ty.to_string()]);
-            }
-            ours.bindings.sort();
-        }
+        let ours = fingerprint(&program.fragment_wgsl, which);
         assert_eq!(
             ours,
             fingerprint(&three, which),

@@ -1576,14 +1576,7 @@ fn material_maps_match() {
                 material_ao(m).add(material_specular_strength(m)),
             ])
         },
-        // Three gives each `texture( map )` its own `uniform( map.matrix )`;
-        // the port shares one per map (`transformed_uv`). Same value.
-        // `docs/nodes.md` §41, "One uv-matrix uniform per texture".
-        |theirs| {
-            theirs
-                .replace("object.nodeUniform3 *", "object.nodeUniform1 *")
-                .replace("object.nodeUniform5 *", "object.nodeUniform1 *")
-        },
+        |theirs| theirs,
     );
 }
 
@@ -1603,18 +1596,7 @@ fn material_normal_maps_match() {
                 float(1.0),
             ])
         },
-        // The shared uv matrix, as in `material_maps_match` (`docs/nodes.md`
-        // §41, "One uv-matrix uniform per texture"), and the splat
-        // `parallax_matches` describes (`vec3 * f32` against `vec3 * vec3( f32 )`,
-        // `docs/nodes.md` §68.8).
-        |theirs| {
-            theirs
-                .replace("object.nodeUniform6 *", "object.nodeUniform4 *")
-                .replace(
-                    "bitangentViewFrame = ( nodeConst5 * nodeVar0 );",
-                    "bitangentViewFrame = ( nodeConst5 * vec3<f32>( nodeVar0 ) );",
-                )
-        },
+        |theirs| theirs,
     );
 }
 

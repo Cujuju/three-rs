@@ -57,12 +57,11 @@ use crate::math::Matrix4;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, SettableValue, StructLayout, StructMember, TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, call, depth_texture_load, depth_texture_load_transformed, discard, dot, dpdx, dpdy,
-    epsilon, exp, float, floor, fwidth, get_view_position, if_then, int, ivec2, length, luminance,
-    max, mix, screen_coordinate, shader_fn, smoothstep, sqrt, struct_get, struct_new, struct_type,
-    texture_load, texture_load_transformed, texture_size, texture_uv, to_assignable, to_const,
-    to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec3, vec3_join, vec4_join,
-    ENV_RAY_LENGTH, ENV_RAY_LENGTH_THRESHOLD,
+    abs, block, call, depth_texture_load, discard, dot, dpdx, dpdy, epsilon, exp, float, floor,
+    fwidth, get_view_position, if_then, int, ivec2, length, luminance, max, mix, screen_coordinate,
+    shader_fn, smoothstep, sqrt, struct_get, struct_new, struct_type, texture_load, texture_size,
+    texture_uv, to_assignable, to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2,
+    vec3, vec3_join, vec4_join, ENV_RAY_LENGTH, ENV_RAY_LENGTH_THRESHOLD,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -1303,8 +1302,8 @@ fn sample_bilinear_tap(
     tap_coord: &NodeRef,
     bilinear_weight: NodeRef,
 ) -> NodeRef {
-    let color = texture_load_transformed(ctx.history, tap_coord.clone()).max(0.0);
-    let reproj_depth = depth_texture_load_transformed(ctx.previous_depth, tap_coord.clone());
+    let color = texture_load(ctx.history, tap_coord.clone()).max(0.0);
+    let reproj_depth = depth_texture_load(ctx.previous_depth, tap_coord.clone());
     let reproj_view_pos = get_view_position(
         tap_coord
             .to(Type::Vec2)
@@ -1317,10 +1316,9 @@ fn sample_bilinear_tap(
         .previous_world
         .mul(vec4_join(vec![reproj_view_pos.clone(), float(1.0)]))
         .xyz();
-    let reproj_world_norm = unpack_rgb_to_normal(
-        texture_load_transformed(ctx.previous_normal, tap_coord.clone()).rgb(),
-    )
-    .transform_normal_by_inverse_view_matrix(ctx.previous_view.clone());
+    let reproj_world_norm =
+        unpack_rgb_to_normal(texture_load(ctx.previous_normal, tap_coord.clone()).rgb())
+            .transform_normal_by_inverse_view_matrix(ctx.previous_view.clone());
 
     let plane_diff = to_var(
         None,

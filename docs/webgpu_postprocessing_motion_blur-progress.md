@@ -96,8 +96,7 @@ main pass does. Point-light shadows of skinned meshes are still unskinned.
 
 These are not on this page:
 
-- `positionPrevious` for `InstancedMesh`, `BatchedMesh` and `Line2`;
-- the bone-texture fallback for skeletons too large for a storage buffer;
+- `positionPrevious` for `BatchedMesh` and `Line2`;
 - point-shadow skinning;
 - morphed shadow casters (neither morphing box casts a shadow).
 

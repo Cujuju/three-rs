@@ -27,14 +27,13 @@
 //! The deformations keep histories of their own, per object and not per
 //! camera, read by the shader code that builds `positionPrevious`:
 //!
-//! * a skeleton's bone matrices (`VelocityState::rotate_bones` /
-//!   `VelocityState::previous_bones`) and a skinned mesh's
-//!   `bindMatrixInverse` — see [`crate::nodes::skinning`];
+//! * a skinned mesh's `bindMatrixInverse` — see [`crate::nodes::skinning`]
+//!   (the bone matrices' previous frame is the skeleton's own
+//!   [`previous_bone_texture`](crate::objects::Skeleton::previous_bone_texture));
+//! * an instanced mesh's `instanceMatrix` — see `tsl::instanced_mesh`;
 //! * a morphed mesh's `morphTargetInfluences` — see [`crate::nodes::morph`].
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::{Rc, Weak};
 
 use crate::core::{ObjectRef as SceneNode, WeakObjectRef};
 use crate::math::Matrix4;
@@ -44,7 +43,7 @@ use crate::nodes::tsl::{
     vec4_join,
 };
 use crate::nodes::NodeRef;
-use crate::objects::Skeleton;
+use crate::objects::InstanceData;
 
 /// `velocity` — `nodeImmutable( VelocityNode )`, a `vec2`.
 ///
@@ -202,8 +201,7 @@ struct CameraData {
     objects: ObjectHistories<Matrix4>,
 }
 
-/// Three's `_cameraData`, `Skinning.js`' `_previousBoneMatricesData` and
-/// `_bindMatrices`, and `Morph.js`' `_previousMorphInfluences`, owned by the
+/// Three's `_cameraData`, `Skinning.js`' `_bindMatrices`, and `Morph.js`' `_previousMorphInfluences`, owned by the
 /// renderer's frame.
 ///
 /// Entries are keyed by id and dropped when the object or skeleton they
@@ -215,10 +213,11 @@ struct CameraData {
 pub struct VelocityState {
     /// `_cameraData`, by camera id.
     cameras: HashMap<u32, CameraData>,
-    /// `_previousBoneMatricesData`, by skeleton address.
-    bones: HashMap<usize, (Weak<RefCell<Skeleton>>, Vec<f32>)>,
     /// `_bindMatrices`: each skinned mesh's `bindMatrixInverse`.
     bind_matrices: ObjectHistories<Matrix4>,
+    /// `Instance.js`' `_previousMatrices`: each instanced mesh's matrices,
+    /// under the id of a buffer of their own.
+    instance_matrices: ObjectHistories<InstanceData>,
     /// `_previousMorphInfluences`: each morphed mesh's influences.
     morph_influences: ObjectHistories<Vec<f64>>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
@@ -292,6 +291,36 @@ impl VelocityState {
         )
     }
 
+    /// `getPreviousMatrix( object )`: the mesh's `instanceMatrix` as last frame
+    /// left it. A mesh whose number of matrices changed starts over, as in
+    /// three.
+    pub(crate) fn previous_instance_matrix(
+        &mut self,
+        frame_id: u64,
+        object: &SceneNode,
+        matrices: &InstanceData,
+    ) -> InstanceData {
+        let id = object.borrow().id;
+        let buffer = match self.instance_matrices.get(&id) {
+            Some((_, history)) if history.previous.count() == matrices.count() => {
+                history.previous.id
+            }
+            _ => {
+                self.instance_matrices.remove(&id);
+                matrices.cloned().id
+            }
+        };
+        roll_object(
+            &mut self.instance_matrices,
+            frame_id,
+            object,
+            InstanceData {
+                id: buffer,
+                ..matrices.clone()
+            },
+        )
+    }
+
     /// `getPreviousBindMatrixInverseNode()`'s update: the mesh's
     /// `bindMatrixInverse` as last frame left it. An attached mesh's follows
     /// its `matrixWorld`, so skinning last frame's bones with this frame's
@@ -310,47 +339,12 @@ impl VelocityState {
         )
     }
 
-    /// The skinning `OnObjectUpdate`'s `previousBoneMatrices.set(
-    /// skeleton.boneMatrices )`, run right before `skeleton.update()` — and
-    /// only for a skeleton some velocity draw has asked for, so the check is
-    /// one lookup in an empty map everywhere else.
-    pub(crate) fn rotate_bones(&mut self, skeleton: &Rc<RefCell<Skeleton>>) {
-        if self.bones.is_empty() {
-            return;
-        }
-        let key = Rc::as_ptr(skeleton) as *const u8 as usize;
-        if let Some((_, previous)) = self.bones.get_mut(&key) {
-            previous.clone_from(&skeleton.borrow().bone_matrices);
-        }
-    }
-
-    /// `getPreviousSkinnedPosition()`'s `previousBoneMatrices`: last frame's
-    /// bones, seeded with this frame's on first sight. Three seeds at build
-    /// time, after a `skeleton.update()`; the port's skeleton has already been
-    /// updated this frame by the time any draw asks, so it is the same array.
-    pub(crate) fn previous_bones(&mut self, skeleton: &Rc<RefCell<Skeleton>>) -> Vec<f32> {
-        let key = Rc::as_ptr(skeleton) as *const u8 as usize;
-        self.bones
-            .entry(key)
-            .or_insert_with(|| {
-                (
-                    Rc::downgrade(skeleton),
-                    skeleton.borrow().bone_matrices.clone(),
-                )
-            })
-            .1
-            .clone()
-    }
-
-    /// Drop the history of objects and skeletons that are gone, and of cameras
+    /// Drop the history of objects that are gone, and of cameras
     /// nothing has drawn through for `grace` frames.
     pub(crate) fn sweep(&mut self, frame_id: u64, grace: u64) {
         sweep_objects(&mut self.bind_matrices);
         sweep_objects(&mut self.morph_influences);
-        if !self.bones.is_empty() {
-            self.bones
-                .retain(|_, (skeleton, _)| skeleton.strong_count() > 0);
-        }
+        sweep_objects(&mut self.instance_matrices);
         if !self.cameras.is_empty() {
             let cutoff = frame_id.saturating_sub(grace);
             self.cameras

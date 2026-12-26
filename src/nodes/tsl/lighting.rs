@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use super::{
     block, call, float, if_then, inverse_sqrt, join, length, mat3_join, material_anisotropy_vector,
-    max, shader_fn, texture, to_assignable, to_var, vec2, vec2_join, vec3, vec3_join,
+    material_texture, max, shader_fn, to_assignable, to_var, vec2, vec2_join, vec3, vec3_join,
 };
 use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{FnDef, Lazy, NodeRef, Type};
@@ -39,7 +39,7 @@ const RECIPROCAL_PI: f64 = std::f64::consts::FRAC_1_PI;
 pub fn material_anisotropy(material: &MeshBasicNodeMaterial) -> NodeRef {
     match &material.anisotropy_map {
         Some(map) => {
-            let polar = texture(map);
+            let polar = material_texture("anisotropyMap", map);
             let v = material_anisotropy_vector();
             let rotation = join(
                 Type::Mat2,
