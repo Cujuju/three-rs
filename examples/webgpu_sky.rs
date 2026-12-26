@@ -8,8 +8,9 @@
 //!
 //! # What this page is
 //!
-//! A [`SkyMesh`] — the Preetham daylight model with a sun disc and an fbm
-//! cloud layer — scaled to 450 000, and a chrome-like sphere of radius 400 at
+//! A [`SkyMesh`] — the Preetham daylight model with a sun disc and a cloud
+//! slab, whose noise is baked into a mipmapped 512² texture on the first draw
+//! — scaled to 450 000, and a chrome-like sphere of radius 400 at
 //! the origin that reflects it. The reflection is a [`CubeCamera`] at the
 //! origin rendering the scene into a 256² half-float [`CubeRenderTarget`]
 //! every frame, with the sphere hidden, which the sphere's
@@ -18,12 +19,13 @@
 //! sky's linear radiance and the sphere and the sky go through ACES Filmic
 //! at exposure 0.05 together when the frame is drawn to the canvas.
 //!
-//! The graded frame is the GUI's defaults: turbidity 10, rayleigh 3,
-//! mieCoefficient 0.005, mieDirectionalG 0.7, the sun at elevation 65° and
-//! azimuth 0, coverage 0.4, density 0.4, cloud elevation 0.5, the sun disc
-//! on. `guiChanged()` runs once in `init()`, which is when the exposure goes
-//! from the constructor's 0.5 to the controller's 0.05. Time is pinned to 0,
-//! so the clouds' drift and evolution are both zero.
+//! The graded frame is the GUI's defaults: the `Earth` preset (rayleigh 3,
+//! mieCoefficient 0.025, mieDirectionalG 0.7 with no spread, coverage 0.4,
+//! density 0.4, cloud elevation 0.5), the sun at elevation 3° and azimuth
+//! -150°, the sun disc on. `guiChanged()` runs once in `init()`, which is when
+//! the exposure goes from the constructor's 0.5 to the controller's 0.05. Time
+//! is pinned to 0, so the clouds' drift and evolution are both zero. `Mars`
+//! and `Titan` are [`apply_preset`], which the page runs only from its GUI.
 //!
 //! `OrbitControls` has zoom and pan off and is never updated in `animate()`;
 //! its constructor's `update()` is what turns the camera at `( 0, 100, 2000
@@ -38,8 +40,8 @@ use three_rs::geometries::sphere_geometry;
 use three_rs::math::math_utils::deg_to_rad;
 use three_rs::objects::Mesh;
 use three_rs::{
-    CubeCamera, CubeRenderTarget, MeshBasicNodeMaterial, ObjectRef, PerspectiveCamera, Renderer,
-    RendererParameters, Scene, TextureType, ToneMapping, Vector3,
+    Color, CubeCamera, CubeRenderTarget, MeshBasicNodeMaterial, ObjectRef, PerspectiveCamera,
+    Renderer, RendererParameters, Scene, TextureType, ToneMapping, Vector3,
 };
 
 use std::rc::Rc;
@@ -49,39 +51,108 @@ pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
 
+/// The `planet` control: `Object.keys( presets )`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Planet {
+    Earth,
+    /// Thin air, large butterscotch dust grains, wispy ice clouds, blue
+    /// sunsets.
+    Mars,
+    /// Dense nitrogen, orange smog under a high haze that absorbs blue.
+    Titan,
+}
+
+/// One entry of the page's `presets`, which are also the `effectController`
+/// values a preset sets.
+#[derive(Clone, Debug)]
+pub struct Preset {
+    pub rayleigh: f64,
+    pub mie_coefficient: f64,
+    pub mie_directional_g: f64,
+    pub mie_directional_g_spread: f64,
+    pub mie_color: Color,
+    pub mie_albedo: Color,
+    pub absorption_scale: f64,
+    pub absorption_color: Color,
+    pub sun_size: f64,
+    pub cloud_coverage: f64,
+    pub cloud_density: f64,
+    pub cloud_elevation: f64,
+}
+
+impl Preset {
+    /// `{ ...presets.Earth, ...presets[ planet ] }`: Earth is the base, the
+    /// other planets override it.
+    pub fn new(planet: Planet) -> Self {
+        let earth = Self {
+            rayleigh: 3.0,
+            mie_coefficient: 0.025,
+            mie_directional_g: 0.7,
+            mie_directional_g_spread: 0.0,
+            mie_color: Color::new(0.451084, 0.681483, 1.0),
+            mie_albedo: Color::new(1.0, 1.0, 1.0),
+            absorption_scale: 1.0,
+            absorption_color: Color::new(0.3125, 1.0, 0.04375),
+            sun_size: 1.0,
+            cloud_coverage: 0.4,
+            cloud_density: 0.4,
+            cloud_elevation: 0.5,
+        };
+        match planet {
+            Planet::Earth => earth,
+            Planet::Mars => Self {
+                rayleigh: 0.05,
+                mie_coefficient: 0.75,
+                mie_directional_g: 0.55,
+                mie_directional_g_spread: 0.22,
+                mie_color: Color::new(1.0, 1.0, 1.0),
+                mie_albedo: Color::new(0.95, 0.6, 0.48),
+                absorption_scale: 0.0,
+                sun_size: 0.66,
+                cloud_coverage: 0.35,
+                cloud_density: 0.05,
+                cloud_elevation: 0.8,
+                ..earth
+            },
+            Planet::Titan => Self {
+                rayleigh: 1.0,
+                mie_coefficient: 0.5,
+                mie_color: Color::new(1.0, 1.0, 1.0),
+                mie_albedo: Color::new(0.9, 0.55, 0.25),
+                absorption_scale: 50.0,
+                absorption_color: Color::new(0.1, 0.4, 1.0),
+                sun_size: 0.11,
+                cloud_coverage: 0.2,
+                ..earth
+            },
+        }
+    }
+}
+
 /// The page's `effectController` — the GUI's values, which `guiChanged()`
 /// copies onto the sky and the renderer.
 #[derive(Clone, Debug)]
 pub struct EffectController {
-    pub turbidity: f64,
-    pub rayleigh: f64,
-    pub mie_coefficient: f64,
-    pub mie_directional_g: f64,
+    pub planet: Planet,
     /// Degrees above the horizon.
     pub elevation: f64,
     /// Degrees.
     pub azimuth: f64,
     pub exposure: f64,
-    pub cloud_coverage: f64,
-    pub cloud_density: f64,
-    pub cloud_elevation: f64,
     pub show_sun_disc: bool,
+    /// The values copied from a preset, which the GUI can then change.
+    pub preset: Preset,
 }
 
 impl Default for EffectController {
     fn default() -> Self {
         Self {
-            turbidity: 10.0,
-            rayleigh: 3.0,
-            mie_coefficient: 0.005,
-            mie_directional_g: 0.7,
-            elevation: 65.0,
-            azimuth: 0.0,
+            planet: Planet::Earth,
+            elevation: 3.0,
+            azimuth: -150.0,
             exposure: 0.05,
-            cloud_coverage: 0.4,
-            cloud_density: 0.4,
-            cloud_elevation: 0.5,
             show_sun_disc: true,
+            preset: Preset::new(Planet::Earth),
         }
     }
 }
@@ -98,22 +169,33 @@ pub struct App {
     pub effect_controller: EffectController,
 }
 
+/// `applyPreset()`, the `planet` control's `onChange`.
+#[allow(dead_code)]
+pub fn apply_preset(app: &mut App) {
+    app.effect_controller.preset = Preset::new(app.effect_controller.planet);
+
+    gui_changed(app);
+}
+
 /// `guiChanged()`.
 pub fn gui_changed(app: &mut App) {
     let effect_controller = &app.effect_controller;
+    let preset = &effect_controller.preset;
     let sky = &app.sky;
+    let rgb = |color: &Color| vec![color.r, color.g, color.b];
 
-    sky.turbidity.set(vec![effect_controller.turbidity]);
-    sky.rayleigh.set(vec![effect_controller.rayleigh]);
-    sky.mie_coefficient
-        .set(vec![effect_controller.mie_coefficient]);
-    sky.mie_directional_g
-        .set(vec![effect_controller.mie_directional_g]);
-    sky.cloud_coverage
-        .set(vec![effect_controller.cloud_coverage]);
-    sky.cloud_density.set(vec![effect_controller.cloud_density]);
-    sky.cloud_elevation
-        .set(vec![effect_controller.cloud_elevation]);
+    sky.rayleigh.set(vec![preset.rayleigh]);
+    sky.mie_coefficient.set(vec![preset.mie_coefficient]);
+    sky.mie_directional_g.set(vec![preset.mie_directional_g]);
+    sky.mie_directional_g_spread
+        .set(vec![preset.mie_directional_g_spread]);
+    sky.mie_color.set(rgb(&preset.mie_color));
+    sky.mie_albedo.set(rgb(&preset.mie_albedo));
+    sky.absorption_scale.set(vec![preset.absorption_scale]);
+    sky.absorption_color.set(rgb(&preset.absorption_color));
+    sky.cloud_coverage.set(vec![preset.cloud_coverage]);
+    sky.cloud_density.set(vec![preset.cloud_density]);
+    sky.cloud_elevation.set(vec![preset.cloud_elevation]);
     sky.show_sun_disc
         .set(vec![f64::from(u8::from(effect_controller.show_sun_disc))]);
 
@@ -124,6 +206,7 @@ pub fn gui_changed(app: &mut App) {
     sun.set_from_spherical_coords(1.0, phi, theta);
 
     sky.sun_position.set(vec![sun.x, sun.y, sun.z]);
+    sky.sun_size.set(vec![preset.sun_size]);
 
     app.renderer.tone_mapping_exposure = effect_controller.exposure;
 }

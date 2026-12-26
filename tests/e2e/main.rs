@@ -5034,8 +5034,9 @@ fn webgpu_display_stereo() {
     });
 }
 
-/// `SkyMesh`: the Preetham sky with the sun disc and the fbm cloud layer on a
-/// box scaled to 450 000, and a sphere reflecting it through a `CubeCamera`
+/// `SkyMesh`: the Preetham sky with the sun disc and the cloud slab, whose
+/// noise is baked into a mipmapped 512² target on the first draw, on a box
+/// scaled to 450 000, and a sphere reflecting it through a `CubeCamera`
 /// that renders the scene into a 256² half-float cube every frame. Rendering
 /// into the cube skips tone mapping, so the sphere's reflection and the sky
 /// behind it reach ACES Filmic at exposure 0.05 together. Time is pinned, so
