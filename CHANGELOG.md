@@ -16,6 +16,13 @@ have their own sections after the release they ship with. The format follows [Ke
   reloading a discarded MSAA target across passes panics cleanly on all
   backends.
 
+### Fixed
+
+- **`DirectRenderPipeline` transparency.** Inlined `renderOutput()` now skips
+  `unpremultiplyAlpha` / `premultiplyAlpha` for materials with
+  `premultiplied_alpha = false` (matching three.js #34948), so translucent
+  materials are not darkened by having alpha applied twice.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections
