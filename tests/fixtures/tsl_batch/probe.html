@@ -222,6 +222,7 @@
 			probe( 'safe_half_float', () => T.safeHalfFloat( vec4( uv().mul( 1e5 ), uv().sub( 0.5 ) ) ) );
 			probe( 'screen_position_and_depth', () => vec4( T.getScreenPositionAndDepth( positionView, cameraProjectionMatrix ), 1 ) );
 			probe( 'depth_tests', () => vec4( float( T.isBackgroundDepth( x() ) ), float( T.isDepthInFront( x(), y() ) ), 0, 1 ) );
+			probe( 'orthonormal_basis', () => vec4( T.orthonormalBasis( vec3( uv(), 1 ).normalize() ).mul( vec3( uv(), 0.5 ) ), 1 ) );
 
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module

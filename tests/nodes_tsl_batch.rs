@@ -1368,6 +1368,18 @@ fn depth_tests_match() {
 }
 
 #[test]
+fn orthonormal_basis_matches() {
+    let normal = vec3_join(vec![uv(), float(1.0)]).normalize();
+    assert_function(
+        "orthonormal_basis",
+        vec4_join(vec![
+            orthonormal_basis(normal).mul(vec3_join(vec![uv(), float(0.5)])),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
 fn normal_from_depth_matches() {
     let depth = three_rs::DepthTexture::new();
     // Unnamed uniforms renumbered in first-use order: `docs/nodes.md` §67.5.

@@ -483,6 +483,56 @@ pub fn sinc(x: impl Into<NodeRef>, k: impl Into<NodeRef>) -> NodeRef {
     arg.sin().div(arg)
 }
 
+/// `orthonormalBasis( normal )` — `MathUtils.js`: a right-handed frame around
+/// a unit `vec3`, the tangent, the bitangent and the normal as a `mat3`'s
+/// columns (Duff et al. 2017, listing 3). A `Fn()` with a layout, so it is a
+/// WGSL function.
+pub fn orthonormal_basis(normal: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("normal", Type::Vec3)], Type::Mat3, |args| {
+                let n = args[0].clone();
+                let sign_z = to_const(
+                    None,
+                    n.z()
+                        .greater_than_equal(float(0.0))
+                        .select(float(1.0), float(-1.0)),
+                );
+                let a = to_const(None, float(-1.0).div(sign_z.add(n.z())));
+                let b = to_const(None, n.x().mul(n.y()).mul(a.clone()));
+                let tangent = to_const(
+                    None,
+                    join(
+                        Type::Vec3,
+                        vec![
+                            n.x().mul(n.x()).mul(a.clone()).mul(sign_z.clone()).add(1.0),
+                            b.mul(sign_z.clone()),
+                            n.x().mul(sign_z.clone()).negate(),
+                        ],
+                    ),
+                );
+                let bitangent = to_const(
+                    None,
+                    join(
+                        Type::Vec3,
+                        vec![
+                            b.clone(),
+                            n.y().mul(n.y()).mul(a.clone()).add(sign_z.clone()),
+                            n.y().negate(),
+                        ],
+                    ),
+                );
+                block(
+                    vec![sign_z, a, b, tangent.clone(), bitangent.clone()],
+                    mat3_join(vec![tangent, bitangent, n]),
+                )
+            })
+        })
+    });
+    call(&def, vec![normal.into()])
+}
+
 /// `faceforward( N, I, Nref )` — `MathNode.js`' `faceforward = faceForward`,
 /// the deprecated GLSL spelling of [`face_forward`]. Three keeps it as a
 /// plain alias with no warning, and so does this.
