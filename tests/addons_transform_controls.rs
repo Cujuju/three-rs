@@ -562,8 +562,8 @@ fn run_scenario(scenario: &Value, origin: &str, failures: &mut Vec<String>) {
 
 fn assert_matches(origin: &str, reference: &Value) {
     assert_eq!(
-        reference["revision"], "187dev",
-        "{origin} is not three.js r187dev"
+        reference["revision"], "188",
+        "{origin} is not three.js r188"
     );
     let scenarios = reference["scenarios"].as_array().expect("scenarios");
     assert_eq!(

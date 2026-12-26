@@ -135,7 +135,8 @@ Routing:
   helper's matrix update runs inside `renderer.render`; here the host calls it,
   after the attached object and the camera are where they will be drawn.
   Pointer methods raycast against the gizmo as the last `update` left it, as
-  three's do against the last render.
+  three's do against the last render; only the drag plane is re-aligned, on a
+  pointer down.
 
 Differences, all in the struct's doc comment:
 
