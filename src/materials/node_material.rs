@@ -644,7 +644,7 @@ fn setup_inner(
     // `if ( object.isBatchedMesh ) batch( object )` — `NodeMaterial.js:792`,
     // after morphing and displacement and before instancing.
     if let Some(entry) = &ctx.batch {
-        pre_vertex.extend(crate::nodes::batch::batch(entry));
+        pre_vertex.extend(crate::nodes::batch::batch(entry, ctx.has_tangent_attribute));
     }
 
     if let Some(count) = ctx.instance_count {
@@ -666,8 +666,12 @@ fn setup_inner(
                 matrix.element(2).xyz(),
             ],
         );
-        let inv_t = transpose(inverse(m3));
+        let inv_t = transpose(inverse(m3.clone()));
         pre_vertex.push(normal_local().assign(inv_t.mul(normal_local()).normalize()));
+        // A tangent lies in the surface, so it takes the matrix itself.
+        if ctx.has_tangent_attribute {
+            pre_vertex.push(tangent_local().assign(m3.mul(tangent_local())));
+        }
     }
 
     // `setupHardwareClipping()` and `setupClipping()`: a `ClippingGroup`'s
