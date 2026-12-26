@@ -3977,9 +3977,8 @@ with `getGradientIrradiance()`:
 * **With a `gradientMap`.** The irradiance is `vec3( gradientMap.r )`,
   sampled at `vec2( dotNL * 0.5 + 0.5, 0 )`. Three reaches the map with
   `materialReference( 'gradientMap', 'texture' ).context( { getUV } )`.
-  `getUV` replaces only the default `uv()`, and the texture node's
-  `updateMatrix` stays on, so the coordinate still goes through the map's uv
-  matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
+  `getUV` replaces only the default `uv()`: the node still has no uv of its
+  own, so the coordinate goes through the map's uv matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
   `texture()` with the uv argument given, and it uses the same
   `transformed_uv` and the same one uniform per texture.
 * **Without one.** It is the two-step ramp `mix( vec3( 0.7 ), vec3( 1 ),
@@ -8727,10 +8726,9 @@ GPU and checks the following:
 - **`ENV_RAY_LENGTH` and `ENV_RAY_LENGTH_THRESHOLD`.** `SpecularHelpers.js`'s
   constants are private `const`s in the module until the `specular-helpers`
   branch lands them in `nodes::tsl`.
-- **New TSL functions.** `texture_load_transformed` and
-  `depth_texture_load_transformed` are three's `textureLoad( texture( map ),
-  coord )`, whose coordinate goes through the map's uv transform. The taps
-  read the history, previous depth and previous normal that way.
+- **Texel fetches.** The taps read the history, previous depth and previous
+  normal with `textureLoad( texture( map ), coord )`. Before r188 that
+  coordinate went through the map's uv transform; it is now taken as given.
 
 **Not ported:**
 

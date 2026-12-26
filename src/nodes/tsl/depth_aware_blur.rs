@@ -44,7 +44,7 @@ fn camera_float_reference(
 /// `input( uv ).r`. Run it twice, horizontally then vertically.
 ///
 /// `input` is `inputNode.sample`: the sampler of the signal to blur (for a
-/// `texture( map )` node, [`texture_with_uv`](super::texture_with_uv) over
+/// `texture( map )` node, [`texture_uv`](super::texture_uv) over
 /// the map). `depth` is the scene's depth attachment, `direction` one texel
 /// step along the blur axis (`vec2( 1 / width, 0 )`), `camera` the one the
 /// scene is drawn with, and `sharpness` / `radius` three's defaults `2` /

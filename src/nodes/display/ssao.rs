@@ -36,8 +36,8 @@ use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSo
 use crate::nodes::tsl::{
     block, depth_aware_blur, discard, dot, float, get_screen_position_from_clip, get_view_position,
     if_then, int, interleaved_gradient_noise, loop_options, max, pass_depth_texture_uv, pi2,
-    screen_coordinate, texture_uv, texture_with_uv, to_var, uniform, uniform_settable, uv,
-    vec4_join, vogel_disk_sample,
+    screen_coordinate, texture_uv, to_var, uniform, uniform_settable, uv, vec4_join,
+    vogel_disk_sample,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -194,7 +194,7 @@ impl SsaoNode {
             material.name = "SSAO.Blur";
             let input = input.clone();
             material.fragment_node = Some(depth_aware_blur(
-                move |coord| texture_with_uv(&input, coord),
+                move |coord| texture_uv(&input, coord),
                 depth,
                 direction,
                 camera,

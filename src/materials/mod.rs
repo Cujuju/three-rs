@@ -17,8 +17,8 @@ pub use node_material::{
     background_blur_color_node, background_color_node, background_environment_color_node,
     background_node_color_node, background_pmrem_color_node, background_vertex_node,
     output_fragment_node, quad_vertex_node, render_output, render_output_with_alpha, setup,
-    shadow_material,
-    shadow_material_for, tone_mapping_node, AoContext, MrtContext, OutputContext, SetupContext,
+    shadow_material, shadow_material_for, tone_mapping_node, AoContext, MrtContext, OutputContext,
+    SetupContext,
 };
 
 pub use blending::{BlendEquation, BlendFactor, BlendMode, Blending};

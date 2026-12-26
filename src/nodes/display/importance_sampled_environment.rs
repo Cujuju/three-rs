@@ -35,8 +35,8 @@ use crate::extras::{from_half_float, to_half_float};
 use crate::nodes::node::{NodeRef, SettableValue, Type};
 use crate::nodes::tsl::{
     d_gtr, dot, equirect_dir_pdf, equirect_uv, f_schlick, float, geometry_term, if_then, luminance,
-    max, mis_power_heuristic, smith_g, texture_level, texture_with_uv, to_var, uniform_settable,
-    vec2_join, vec4_join,
+    max, mis_power_heuristic, smith_g, texture_level, to_var, uniform_settable, vec2_join,
+    vec4_join,
 };
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
@@ -541,8 +541,13 @@ impl ImportanceSampledEnvironment {
 
         // MIS sample 2: the env-luminance CDF direction.
         let r_env = vec2_join(vec![xi2.z(), xi2.w()]);
-        let v_cdf = texture_with_uv(marginal, vec2_join(vec![r_env.x(), float(0.0)])).x();
-        let u_cdf = texture_with_uv(conditional, vec2_join(vec![r_env.y(), v_cdf.clone()])).x();
+        let v_cdf = texture_level(marginal, vec2_join(vec![r_env.x(), float(0.0)]), float(0.0)).x();
+        let u_cdf = texture_level(
+            conditional,
+            vec2_join(vec![r_env.y(), v_cdf.clone()]),
+            float(0.0),
+        )
+        .x();
         let is_env_uv = vec2_join(vec![u_cdf, v_cdf]);
         // Three passes the `vec2` UV to `equirectUV()`, which reads `.z` off
         // it, and then uses the `vec2` result as a direction; the port keeps

@@ -1751,6 +1751,9 @@ pub enum Node {
     Texture {
         /// The texture being sampled.
         texture: Rc<TextureSource>,
+        /// The non-mergeable node this tap belongs to, or `None` for one that
+        /// shares its texture's binding.
+        reference: Option<TextureReference>,
         /// The sample coordinate.
         uv: NodeRef,
         /// How the texture is read.
@@ -2313,6 +2316,21 @@ impl std::hash::Hash for BufferSource {
             | BufferSource::AtomicStorage => {}
         }
     }
+}
+
+/// `TextureNode.getUniformHash()` for a node with `mergeable = false`.
+///
+/// Taps of one texture normally share a binding, keyed on the texture. Three
+/// builds the texture behind a `materialReference()` with `uniformTexture()`,
+/// which is keyed on the node instead: a material with one image in two slots
+/// declares it twice, so either slot can take another texture later without
+/// a new program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureReference {
+    /// `materialReference( property, 'texture' )`, one node per property.
+    Material(&'static str),
+    /// A `uniformTexture( value )` of the application's own.
+    Uniform(u32),
 }
 
 impl std::hash::Hash for TextureSource {

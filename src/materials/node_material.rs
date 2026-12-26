@@ -332,7 +332,7 @@ pub fn shadow_material_for(
             // The map's alpha, then the colour node's: both, when the
             // material has both.
             let alpha = match map {
-                Some(map) => alpha.mul(texture(map).a()),
+                Some(map) => alpha.mul(material_texture("map", map).a()),
                 None => alpha,
             };
             let alpha = match color {
@@ -357,7 +357,7 @@ pub fn shadow_material_for(
 /// `DiffuseColor.w` assign narrows it back to `.x`.
 fn material_opacity_for(material: &MeshBasicNodeMaterial) -> NodeRef {
     match &material.alpha_map {
-        Some(map) => material_opacity().mul(texture(map)),
+        Some(map) => material_opacity().mul(material_texture("alphaMap", map)),
         None => material_opacity(),
     }
 }
@@ -397,7 +397,7 @@ fn setup_diffuse_color(
         None => {
             let base = material_color();
             match &material.map {
-                Some(map) => base.mul(texture(map)),
+                Some(map) => base.mul(material_texture("map", map)),
                 None => base,
             }
         }
@@ -579,9 +579,14 @@ fn setup_overridden(
             &material.bump_map,
         ) {
             (Some(node), _, _) => Some(node.clone()),
-            (None, Some(map), _) => Some(normal_map_scaled(texture(map), material_normal_scale())),
-            (None, None, Some(bump)) => Some(bump_map(bump, material_bump_scale())),
-            (None, None, None) => None,
+            (None, Some(map), _) => Some(normal_map_scaled(
+                material_texture("normalMap", map),
+                material_normal_scale(),
+            )),
+            // `BumpMapNode.setup()` hands a wireframe its normal back: screen
+            // derivatives are unreliable on thin lines.
+            (None, None, Some(bump)) if !material.wireframe => Some(material_bump_map(bump)),
+            (None, None, _) => None,
         }
     });
     // `builder.context.setupPositionView = () => this.setupPositionView(
@@ -598,10 +603,12 @@ fn setup_overridden(
     // same `NORMAL` sub-build the base normal map uses, which is why the two
     // share one `NORMAL_TBNViewMatrix` in the dump.
     let clearcoat_normal = with_material_side(material.side, || {
-        material
-            .clearcoat_normal_map
-            .as_ref()
-            .map(|map| normal_map_scaled(texture(map), material_clearcoat_normal_scale()))
+        material.clearcoat_normal_map.as_ref().map(|map| {
+            normal_map_scaled(
+                material_texture("clearcoatNormalMap", map),
+                material_clearcoat_normal_scale(),
+            )
+        })
     });
     // `materialMetalness` / `materialRoughness`, one node each for the whole
     // setup — the material's own `Metalness` / `Roughness` and a deferred MRT
@@ -616,11 +623,11 @@ fn setup_overridden(
     // `Floor_Stone`).
     let reference = |node: NodeRef| context(node, crate::nodes::node::ContextValue::new());
     let metalness_value = match &material.metalness_map {
-        Some(map) => reference(material_metalness().mul(texture(map).z())),
+        Some(map) => reference(material_metalness().mul(material_texture("metalnessMap", map).z())),
         None => material_metalness(),
     };
     let roughness_value = match &material.roughness_map {
-        Some(map) => reference(material_roughness().mul(texture(map).y())),
+        Some(map) => reference(material_roughness().mul(material_texture("roughnessMap", map).y())),
         None => material_roughness(),
     };
     with_material_normal(normal, material.flat_shading, material.side, || {
@@ -1614,7 +1621,7 @@ fn material_emissive_value(material: &MeshBasicNodeMaterial) -> NodeRef {
 
     match &material.emissive_map {
         Some(map) => vec4_join(vec![emissive, float(1.0)])
-            .mul(texture(map))
+            .mul(material_texture("emissiveMap", map))
             .xyz(),
         None => emissive,
     }
@@ -1674,7 +1681,9 @@ fn setup_standard(
         // twice, so it is a var.
         let f0 = to_var(None, ior().sub(float(1.0)).div(ior().add(float(1.0))));
         let specular = match &material.specular_color_map {
-            Some(map) => material_specular_color().mul(texture(map).xyz()),
+            Some(map) => {
+                material_specular_color().mul(material_texture("specularColorMap", map).xyz())
+            }
             None => material_specular_color(),
         };
         fragment.push(
@@ -1729,11 +1738,12 @@ fn setup_standard(
         // `MaterialNode.CLEARCOAT` / `.CLEARCOAT_ROUGHNESS`: the factor
         // times the map's red channel, the roughness times its green one.
         let clearcoat_value = match &material.clearcoat_map {
-            Some(map) => material_clearcoat().mul(texture(map).x()),
+            Some(map) => material_clearcoat().mul(material_texture("clearcoatMap", map).x()),
             None => material_clearcoat(),
         };
         let clearcoat_roughness_value = match &material.clearcoat_roughness_map {
-            Some(map) => material_clearcoat_roughness().mul(texture(map).y()),
+            Some(map) => material_clearcoat_roughness()
+                .mul(material_texture("clearcoatRoughnessMap", map).y()),
             None => material_clearcoat_roughness(),
         };
         fragment.push(clearcoat().assign(clearcoat_value));
@@ -1768,7 +1778,7 @@ fn setup_standard(
                 let minimum = material_iridescence_thickness_min();
                 material_iridescence_thickness_max()
                     .sub(minimum.clone())
-                    .mul(texture(map).y())
+                    .mul(material_texture("iridescenceThicknessMap", map).y())
                     .add(minimum)
             }
             None => material_iridescence_thickness_max(),
@@ -1825,13 +1835,13 @@ fn setup_standard(
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
         let transmission_value = match &material.transmission_map {
-            Some(map) => material_transmission().mul(texture(map).x()),
+            Some(map) => material_transmission().mul(material_texture("transmissionMap", map).x()),
             None => material_transmission(),
         };
         fragment.push(transmission().assign(transmission_value));
         // `MaterialNode.THICKNESS`: the factor times the map's green channel.
         let thickness_value = match &material.thickness_map {
-            Some(map) => material_thickness().mul(texture(map).y()),
+            Some(map) => material_thickness().mul(material_texture("thicknessMap", map).y()),
             None => material_thickness(),
         };
         fragment.push(thickness().assign(thickness_value));

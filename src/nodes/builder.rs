@@ -19,8 +19,8 @@ use crate::core::{AttributeDesc, AttributeLayout};
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
     BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer,
-    Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup, UniformNode,
-    UniformSource, UpdateType, VaryingDef,
+    Interpolation, Node, NodeRef, SampleMode, TextureReference, TextureSource, Type, UniformGroup,
+    UniformNode, UniformSource, UpdateType, VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
 
@@ -473,6 +473,10 @@ impl NodeProgram {
 
 // ---------------------------------------------------------------------------
 
+/// `TextureNode.getUniformHash()`: the texture's id, whether the binding is a
+/// storage one, and the node itself when it does not merge.
+type TextureKey = (usize, bool, Option<TextureReference>);
+
 /// What [`NodeCache`] keys its data on: what three.js' `getDataFromNode()`
 /// is handed.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -817,7 +821,7 @@ pub struct NodeBuilder {
     /// Keyed on the texture id *and* whether the binding is a storage one:
     /// a `StorageTexture` stored to by a kernel and sampled by a material is
     /// two bindings of one texture, with two names.
-    texture_names: HashMap<(usize, bool), (String, TextureKind, Vec<usize>)>,
+    texture_names: HashMap<TextureKey, (String, TextureKind, Vec<usize>)>,
     /// Varyings the fragment stage asked for, in allocation order.
     varyings: Vec<(String, Type, &'static str)>,
     varying_slots: HashMap<usize, String>,
@@ -1508,7 +1512,11 @@ impl NodeBuilder {
         }
     }
 
-    fn texture_slots(&mut self, source: &Rc<TextureSource>) -> (String, TextureKind) {
+    fn texture_slots(
+        &mut self,
+        source: &Rc<TextureSource>,
+        reference: Option<TextureReference>,
+    ) -> (String, TextureKind) {
         let stage = self.stage;
         let (key, kind) = match &**source {
             TextureSource::Texture2D(t) => (
@@ -1580,7 +1588,7 @@ impl NodeBuilder {
                 },
             ),
         };
-        let key = (key, source.is_storage_binding());
+        let key = (key, source.is_storage_binding(), reference);
 
         if let Some((name, kind, slots)) = self.texture_names.get(&key).cloned() {
             let g = self.groups.entry(UniformGroup::Object).or_default();
@@ -1628,7 +1636,7 @@ impl NodeBuilder {
         let TextureSource::Depth(t) = &**source else {
             return;
         };
-        let key = (t.id(), source.is_storage_binding());
+        let key = (t.id(), source.is_storage_binding(), None);
         let Some((name, kind, mut slots)) = self.texture_names.get(&key).cloned() else {
             return;
         };
@@ -2171,7 +2179,11 @@ impl NodeBuilder {
     #[inline(never)]
     fn generate_texture(&mut self, node: &NodeRef) -> String {
         let Node::Texture {
-            texture, uv, mode, ..
+            texture,
+            reference,
+            uv,
+            mode,
+            ..
         } = node.node()
         else {
             unreachable!()
@@ -2185,7 +2197,7 @@ impl NodeBuilder {
                 | SampleMode::Bias(_)
                 | SampleMode::Load
         ) && matches!(*texture, TextureSource::Texture2D(_));
-        let (name, kind) = self.texture_slots(&texture);
+        let (name, kind) = self.texture_slots(&texture, *reference);
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
         // `format()`s it to the node type: an RG map's `vec2` node
@@ -3062,7 +3074,7 @@ impl NodeBuilder {
             unreachable!()
         };
         let (texture, coord, value) = (texture.clone(), coord.clone(), value.clone());
-        let (name, kind) = self.texture_slots(&texture);
+        let (name, kind) = self.texture_slots(&texture, None);
         let dim3 = matches!(kind, TextureKind::Storage { dim3: true, .. });
         let scoord = self.generate(&coord);
         let svalue = self.format(&value, Type::Vec4);
@@ -3322,7 +3334,7 @@ impl NodeBuilder {
 
             Node::TextureSize { texture, level } => {
                 let (texture, level) = (texture.clone(), level.clone());
-                let (name, _kind) = self.texture_slots(&texture);
+                let (name, _kind) = self.texture_slots(&texture, None);
                 let slevel = self.generate(&level);
                 wgsl::texture_size(&name, &slevel)
             }
@@ -3712,9 +3724,11 @@ impl NodeBuilder {
     /// `_sampler` for the sampler half.
     fn code_texture(&mut self, arg: &NodeRef) -> (String, crate::nodes::builder::TextureKind) {
         match arg.node() {
-            Node::Texture { texture, .. } => {
+            Node::Texture {
+                texture, reference, ..
+            } => {
                 let texture = texture.clone();
-                self.texture_slots(&texture)
+                self.texture_slots(&texture, *reference)
             }
             _ => panic!("three-rs: a wgslFn texture parameter needs a texture node"),
         }
@@ -4297,7 +4311,7 @@ impl NodeBuilder {
                         if !Self::visible(*visibility, stage) {
                             continue;
                         }
-                        let name = self.texture_name(source);
+                        let name = self.texture_name(source, binding);
                         // A shadow map is read with `textureSampleCompare`, so
                         // its sampler is declared `sampler_comparison`.
                         out.push_str(&format!(
@@ -4313,7 +4327,7 @@ impl NodeBuilder {
                         if !Self::visible(*visibility, stage) {
                             continue;
                         }
-                        let name = self.texture_name(source);
+                        let name = self.texture_name(source, binding);
                         out.push_str(&format!(
                             "@binding( {binding} ) @group( {gi} ) var {name} : {};\n",
                             kind.declaration(stage == Stage::Compute, stage == Stage::Fragment)
@@ -4424,9 +4438,17 @@ impl NodeBuilder {
         }
     }
 
-    fn texture_name(&self, source: &TextureSource) -> String {
-        let key = (source.id(), source.is_storage_binding());
-        self.texture_names[&key].0.clone()
+    /// The name of the texture whose texture or sampler binding is slot
+    /// `binding` of the object group.
+    fn texture_name(&self, source: &TextureSource, binding: usize) -> String {
+        let (id, storage) = (source.id(), source.is_storage_binding());
+        self.texture_names
+            .iter()
+            .find(|((key_id, key_storage, _), (_, _, slots))| {
+                (*key_id, *key_storage) == (id, storage) && slots.contains(&binding)
+            })
+            .map(|(_, (name, _, _))| name.clone())
+            .expect("three-rs: a texture binding is declared under the name it was given")
     }
 
     /// `WGSLNodeBuilder`'s compute template
