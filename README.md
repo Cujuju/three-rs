@@ -426,34 +426,20 @@ flag is needed for them, but `sdf-text`'s three GPU gates still want
 
 ### Browser (WebGPU)
 
-In the browser (`wasm32`), WebGPU is a hard requirement. There is no WebGL2
-fallback: the renderer depends on compute passes, storage buffers, storage
-textures, indirect draws and dispatches, workgroup memory, atomics, and
-`textureGather`, which WebGL2 lacks. On `wasm32`, `three_rs::BACKENDS` is
-`wgpu::Backends::BROWSER_WEBGPU` and `Cargo.toml` enables only wgpu's
-`webgpu` feature.
+In the browser, WebGPU is required. There is no WebGL2 fallback: the renderer
+uses compute passes, storage buffers and textures, and indirect draws, which
+WebGL2 does not have.
 
-Before creating a `Renderer`, a browser app should check that `navigator.gpu`
-is present and handle a missing adapter, then show its own fallback if either
-check fails. With wgpu 30:
+A page should check for WebGPU before it starts, and show its own fallback if
+either check fails:
 
-- Create an instance with `wgpu::Instance::new(wgpu::InstanceDescriptor {
-  backends: three_rs::BACKENDS, ..wgpu::InstanceDescriptor::new_without_display_handle() })`.
-- Create a canvas surface with `instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas))`.
-- Request an adapter with `instance.request_adapter(&wgpu::RequestAdapterOptions {
-  compatible_surface: Some(&surface), ..Default::default() }).await`. In wgpu 30
-  this returns `Result<wgpu::Adapter, wgpu::RequestAdapterError>`, with `Err`
-  when `navigator.gpu.requestAdapter()` resolves to `null`.
-- Request a device with `adapter.request_device(&wgpu::DeviceDescriptor::default()).await`
-  (adding any optional features you need), then pass the handles to
-  `Renderer::with_device` (or `three_rs::renderer::adopt_device` before a
-  synchronous `Renderer::new`). Without a surface, `Renderer::with_instance_async`
-  calls `instance.request_adapter` and returns `Err(Error::NoAdapter { wanted: None })`
-  on a `null` adapter.
+1. `navigator.gpu` is missing.
+2. There is no adapter: `Instance::request_adapter` returns an error, or
+   `Renderer::with_instance_async` returns `Error::NoAdapter`.
 
-See [`web/src/shell.rs`](web/src/shell.rs) for a working example: it checks
-`navigator.gpu` and `instance.request_adapter`, and falls back to a static
-image when WebGPU is unavailable.
+Create the `wgpu::Instance` with `three_rs::BACKENDS`.
+[`web/src/shell.rs`](web/src/shell.rs) is a working example that shows a still
+image instead.
 
 ### The viewer
 

@@ -1276,14 +1276,9 @@ pub struct RendererParameters {
 /// * on Apple targets, `METAL` alone: there is no Vulkan driver to select
 ///   there, and the same reasoning rules out GL. The ladder has been run on
 ///   Metal (Apple M4) as well; the README says how it compares.
-/// * on wasm32, `BROWSER_WEBGPU` alone — WebGPU is a hard requirement in the
-///   browser, with no WebGL2 fallback (`Cargo.toml` enables only wgpu's
-///   `webgpu` feature on `wasm32`). The renderer needs compute passes, storage
-///   buffers, storage textures, indirect draws and dispatches, workgroup
-///   memory, atomics, and `textureGather`, which WebGL2 lacks. Browser callers
-///   should check `navigator.gpu` and handle an `Err` from
-///   `wgpu::Instance::request_adapter` (a `null` adapter) before creating a
-///   [`Renderer`], and show their own fallback.
+/// * on wasm32, `BROWSER_WEBGPU` alone: WebGPU is required in the browser,
+///   because WebGL2 has no compute passes, storage buffers or textures, or
+///   indirect draws. The README says how a page checks for it.
 #[cfg(all(not(target_arch = "wasm32"), not(target_vendor = "apple")))]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 
@@ -1293,13 +1288,9 @@ pub const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
 
 /// Use the browser's WebGPU adapter on wasm32 (`BROWSER_WEBGPU` alone).
 ///
-/// WebGPU is a hard requirement in the browser, with no WebGL2 fallback
-/// (`Cargo.toml` enables only wgpu's `webgpu` feature on `wasm32`). The
-/// renderer needs compute passes, storage buffers, storage textures, indirect
-/// draws and dispatches, workgroup memory, atomics, and `textureGather`, which
-/// WebGL2 lacks. Browser callers should check `navigator.gpu` and handle an
-/// `Err` from `wgpu::Instance::request_adapter` (a `null` adapter) before
-/// creating a [`Renderer`], and show their own fallback.
+/// WebGPU is required: WebGL2 has no compute passes, storage buffers or
+/// textures, or indirect draws. A page checks `navigator.gpu` and for a missing
+/// adapter first, and shows its own fallback.
 #[cfg(target_arch = "wasm32")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::BROWSER_WEBGPU;
 
