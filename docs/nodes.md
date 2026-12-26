@@ -6593,9 +6593,8 @@ nothing read the stage there.
 ## 68. TSL sweep 3: the display, lighting and material batch
 
 Twenty-nine `three/tsl` names, each gated against three's dump in
-`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which builds no shader,
-is unit-tested on the CPU, and has been private since three.js r188 stopped
-exporting it. The batch covers the depth conversions, the
+`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which built no shader.
+Three.js r188 removed it and so has the port (§52). The batch covers the depth conversions, the
 blend modes, `vibrance`, `cdl`, `cineonToneMapping`, the screen and viewport
 helpers, `directionToFaceDirection`, `depthPass`, `lightProjectionUV`,
 `directPointLight`, `getParallaxCorrectNormal`, the `MaterialNode` scopes,
