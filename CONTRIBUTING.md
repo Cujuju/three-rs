@@ -56,6 +56,11 @@ cargo test --test e2e -- --nocapture        # the grader alone
 targets use Metal. Other native targets use Vulkan. Add any new test that
 creates a `Renderer` to this list so the no-GPU job skips it.
 
+On Windows, turn on Developer Mode and clone with `git clone -c
+core.symlinks=true`: the viewer reads its manifests through a symlink and does
+not compile without it. A clone made before `.gitattributes` was added keeps its
+CRLF files, which fail the fixture tests; clone again.
+
 The repository is laid out as a bare repo with one worktree per branch;
 `CLAUDE.md` describes it. That layout is the maintainer's habit, not a
 requirement: a normal clone and a feature branch are fine for a PR.

@@ -61,8 +61,9 @@ have their own sections after the release they ship with. The format follows [Ke
   `file://` URLs with `pathToFileURL` before dynamic `import()` in
   `src/testing/compare.mjs` and the bloom oracle scripts, add `.gitattributes`
   (`* text=auto eol=lf`) so text fixtures check out with LF regardless of
-  `core.autocrlf`, and resolve the home directory through one
-  `testing::home_dir()` helper that falls back to `USERPROFILE` on Windows.
+  `core.autocrlf`, and resolve the home directory in Rust through one
+  `testing::home_dir()` helper that falls back to `USERPROFILE` on Windows. An
+  empty `HOME` or `THREE_JS_DIR` now counts as unset on every platform.
 
 ## [0.4.0] - 2026-12-24
 

@@ -144,21 +144,14 @@ pub fn composite_over_page(pixels: &mut [u8], page_background: u32) {
 /// on Windows.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn home_dir() -> Option<std::path::PathBuf> {
-    let non_empty = |key| {
-        std::env::var_os(key)
-            .filter(|v| !v.is_empty())
-            .map(std::path::PathBuf::from)
+    let keys: &[&str] = if cfg!(windows) {
+        &["HOME", "USERPROFILE"]
+    } else {
+        &["HOME"]
     };
-    non_empty("HOME").or_else(|| {
-        #[cfg(windows)]
-        {
-            non_empty("USERPROFILE")
-        }
-        #[cfg(not(windows))]
-        {
-            None
-        }
-    })
+    keys.iter()
+        .find_map(|key| std::env::var_os(key).filter(|value| !value.is_empty()))
+        .map(std::path::PathBuf::from)
 }
 
 /// A vendored upstream checkout the examples and tests read from: `env_var` if
