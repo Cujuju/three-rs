@@ -2936,6 +2936,7 @@ impl Renderer {
         self.occlusion_context = occlusion::supported(self.adapter_info.backend).then(|| {
             (
                 scene.node.borrow().id,
+                camera.id(),
                 self.render_target
                     .as_ref()
                     .map(|target| target.texture().id()),

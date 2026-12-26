@@ -14,15 +14,17 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-/// `renderContext`, as far as occlusion is concerned: the scene's id and the
-/// render target's texture id (`None` for the canvas).
+/// The render whose occlusion data this is: the scene's id, the camera's id
+/// and the render target's texture id (`None` for the canvas).
 ///
-/// three's `RenderContexts.get( scene, camera, renderTarget, mrt, callDepth )`
-/// also keys on the camera. The port's cameras have no shared identity to key
-/// on (`RenderCamera` is a trait over several owned structs), so two cameras
-/// rendering one scene into one target share a context here. No page on the
-/// ladder does that with an occlusion test.
-pub(super) type ContextKey = (u32, Option<usize>);
+/// three keeps the data on the render context, in a `WeakMap` keyed by
+/// `renderContext.camera`, so two cameras never read each other's answers.
+/// Its context is shared by every scene and target of one attachment layout;
+/// the key here tells those apart as well, so an object drawn by one camera
+/// into two targets of one layout has an answer for each. There is no weak
+/// key for a camera, so a camera's data lives as long as the renderer; a
+/// render with no occlusion test makes none.
+pub(super) type ContextKey = (u32, u32, Option<usize>);
 
 /// Whether the backend records occlusion queries.
 ///
@@ -56,7 +58,7 @@ struct Pending {
     state: Arc<AtomicU8>,
 }
 
-/// `renderContextData`'s occlusion fields.
+/// `renderContextData`'s occlusion fields, for one camera.
 #[derive(Default)]
 pub(super) struct OcclusionContext {
     /// `occlusionQuerySet`, and how many queries it holds. three creates a
@@ -167,11 +169,13 @@ impl Occlusion {
         key: ContextKey,
         count: u32,
     ) -> Option<wgpu::QuerySet> {
-        let context = self.contexts.entry(key).or_default();
         if count == 0 {
-            context.query_set = None;
+            if let Some(context) = self.contexts.get_mut(&key) {
+                context.query_set = None;
+            }
             return None;
         }
+        let context = self.contexts.entry(key).or_default();
         match &context.query_set {
             Some((set, capacity)) if *capacity >= count => Some(set.clone()),
             _ => {

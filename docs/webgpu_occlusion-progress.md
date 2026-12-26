@@ -28,13 +28,16 @@ own frame loop:
   to six;
 - with the sphere moved in front of the plane, the plane stays blue for six
   frames. This separates a query that counted samples from one that was never
-  recorded.
+  recorded;
+- with a second camera behind the plane taking turns with the page's on one
+  scene and one canvas, the plane turns green for the first and stays blue for
+  the second. r188 keeps the results per camera (`c46746f581`).
 
 ## What was added
 
 | area | what |
 | --- | --- |
-| `src/renderer/occlusion.rs` | query sets per render context, the resolve and read-back buffers, the async map and its collection into `occluded` |
+| `src/renderer/occlusion.rs` | query sets per scene, camera and render target, the resolve and read-back buffers, the async map and its collection into `occluded` |
 | `src/renderer/mod.rs` | `record_pass()` begins and ends queries on the `lastOcclusionObject` walk; `draw()` hands the occlusion results to the object uniforms; `render()` polls when a map is outstanding |
 | `src/core/object3d.rs` | `occlusion_test` |
 | `src/nodes/node.rs`, `tsl.rs` | `NodeFrame` with `is_occluded()`; `ObjectUpdate` takes a frame; `uniform_frame()` |

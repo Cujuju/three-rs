@@ -4083,9 +4083,18 @@ polls without blocking whenever a map is outstanding and folds whatever has
 landed into `occluded` before any draw is built. A renderer with no query in
 flight never polls, so no other rung sees any of this.
 
+**Results are kept per camera** (r188, `c46746f581`). The render context's
+`occlusionData` is a `WeakMap` from `renderContext.camera` to the query state,
+so two cameras drawing one scene into one target each get their own answers.
+`OcclusionContext`s are keyed by the scene, the camera (`RenderCamera::id()`)
+and the render target. A frame that tests nothing makes no entry, as three
+makes none when `occlusionQueryCount` is 0.
+
 `tests/renderer_occlusion.rs` checks what the graded frame cannot: the plane is
 blue on frames one and two and green from frame three on, and it stays blue
-for six frames once the sphere is moved in front of it.
+for six frames once the sphere is moved in front of it. Its third test
+alternates the page's camera with one behind the plane, which sees the sphere:
+the first camera's frames turn green and the second's stay blue.
 
 ### Divergences specific to this section
 
@@ -4094,11 +4103,12 @@ for six frames once the sphere is moved in front of it.
   too, but the renderer reads it (`RenderList`, `WebGPUBackend`), so it is
   renderer API. Being ad hoc, `Object3D.copy()` does not carry it, and the
   port's `Clone` does not either.
-* **The render context has no camera.** three keys `RenderContexts` on the
-  scene, the camera, the render target, the MRT and the call depth. The port
-  keys occlusion on the scene and the render target only: `RenderCamera` is a
-  trait over owned camera structs with no shared identity. Two cameras
-  rendering one scene into one target share their occlusion results here.
+* **No weak keys.** three's per-camera state goes when the camera is
+  collected. The port's key is the camera's node id, so a dropped camera's
+  query state stays until the renderer is dropped.
+* **An `ArrayCamera`'s draws are queried.** three begins and ends queries only
+  in `draw()`'s single-camera branch. The port's walk wraps whichever draws an
+  object makes, so under an `ArrayCamera` one query covers every sub-camera's.
 * **The query set is reused.** three creates a query set in every
   `beginRender()` and destroys the previous one. The port keeps one per render
   context and makes a bigger one only when the count outgrows it. By the time

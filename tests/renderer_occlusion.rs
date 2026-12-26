@@ -9,7 +9,8 @@
 //! - with the sphere behind the plane, the plane turns green once the answer
 //!   lands, and stays green;
 //! - with the sphere moved in front of the plane, it never does — which is what
-//!   tells a query that counted samples from one that was never recorded.
+//!   tells a query that counted samples from one that was never recorded;
+//! - with a second camera that sees the sphere, each camera keeps its own answer.
 
 #[path = "../examples/webgpu_occlusion.rs"]
 #[allow(dead_code)]
@@ -76,5 +77,32 @@ fn a_visible_sphere_leaves_the_plane_blue() {
         example::animate(&mut app);
         let px = plane_corner(&mut app);
         assert!(is_blue(px), "frame {frame}'s plane is not blue: {px:?}");
+    }
+}
+
+/// three keeps a render context's results per camera. Two cameras take turns
+/// at one scene and one canvas: the sphere is hidden from the page's camera
+/// and in plain view of one behind the plane, so each must keep its own
+/// answer.
+#[test]
+fn two_cameras_on_one_scene_do_not_share_results() {
+    three_rs::testing::pin_time(Some(0.0));
+    let mut app = example::init();
+    let mut behind = three_rs::PerspectiveCamera::new(50.0, 800.0 / 500.0, 0.01, 100.0);
+    behind.node.borrow_mut().position.z = -7.0;
+    behind.look_at(&three_rs::math::Vector3::new(0.0, 0.0, 0.0));
+
+    for frame in 1..=6 {
+        example::animate(&mut app);
+        let px = plane_corner(&mut app);
+        if frame < 3 {
+            assert!(is_blue(px), "frame {frame}, front: {px:?}");
+        } else {
+            assert!(is_green(px), "frame {frame}, front: {px:?}");
+        }
+
+        app.renderer.render(&app.scene, &mut behind);
+        let px = plane_corner(&mut app);
+        assert!(is_blue(px), "frame {frame}, behind: {px:?}");
     }
 }
