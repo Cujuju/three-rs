@@ -16,7 +16,7 @@ pub use key_code::KeyCode;
 
 pub use orbit_controls::{
     Key, KeyEvent, MouseAction, MouseButton, MouseButtons, OrbitControls, OrbitControlsEvent,
-    PointerEvent, WheelDelta, WheelEvent,
+    PointerEvent, TouchAction, Touches, WheelDelta, WheelEvent,
 };
 pub use transform_controls::{
     Axis, Mode, Pointer, PointerType, Space, TransformCamera, TransformControls,

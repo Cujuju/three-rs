@@ -15,8 +15,8 @@ use std::path::Path;
 use std::process::Command;
 
 use three_rs::addons::controls::{
-    Key, KeyEvent, MouseButton, OrbitControls, OrbitControlsEvent, PointerEvent, WheelDelta,
-    WheelEvent,
+    Key, KeyEvent, MouseButton, OrbitControls, OrbitControlsEvent, PointerEvent, PointerType,
+    TouchAction, WheelDelta, WheelEvent,
 };
 use three_rs::cameras::PerspectiveCamera;
 
@@ -127,6 +127,17 @@ fn pointer(button: MouseButton, x: f64, y: f64) -> PointerEvent {
     PointerEvent {
         pointer_id: 1,
         button,
+        client_x: x,
+        client_y: y,
+        ..Default::default()
+    }
+}
+
+fn touch(id: i32, x: f64, y: f64) -> PointerEvent {
+    PointerEvent {
+        pointer_id: id,
+        pointer_type: PointerType::Touch,
+        button: MouseButton::Left,
         client_x: x,
         client_y: y,
         ..Default::default()
@@ -638,6 +649,261 @@ fn events() -> Vec<Step> {
     steps
 }
 
+/// 14. One-finger touch rotate, enabled and disabled.
+fn touch_one_finger_rotate() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 460.0, 220.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 500.0, 300.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 500.0, 300.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.enable_rotate = false;
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 450.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 450.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    steps
+}
+
+/// 15. One-finger touch pan: screen-space, world-space, and disabled.
+fn touch_one_finger_pan() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.touches.one = TouchAction::Pan;
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 480.0, 190.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 420.0, 300.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 420.0, 300.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.screen_space_panning = false;
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 470.0, 200.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 470.0, 200.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.enable_pan = false;
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 450.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 450.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    steps
+}
+
+/// 16. Two-finger touch dolly-pan, finger lift back to one-finger rotate, and
+///     `zoom_to_cursor` midpoint zoom.
+fn touch_two_finger_dolly_pan() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.pointer_move(&mut camera, &touch(1, 310.0, 230.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 510.0, 230.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.pointer_move(&mut camera, &touch(1, 360.0, 270.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 440.0, 270.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.pointer_up(&touch(2, 440.0, 270.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 420.0, 240.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 420.0, 240.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.zoom_to_cursor = true;
+    controls.pointer_down(&mut camera, &touch(1, 200.0, 140.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 320.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 380.0, 260.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 200.0, 140.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 380.0, 260.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    steps
+}
+
+/// 17. Two-finger touch dolly-rotate, first-finger lift, and per-flag disables.
+fn touch_two_finger_dolly_rotate() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.touches.two = TouchAction::DollyRotate;
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 330.0, 210.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 510.0, 230.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.pointer_up(&touch(1, 330.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 560.0, 280.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 560.0, 280.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.enable_zoom = false;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 520.0, 200.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 520.0, 200.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.enable_zoom = true;
+    controls.enable_rotate = false;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 530.0, 250.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 530.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 410.0, 200.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 410.0, 200.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    steps
+}
+
+/// 18. Touch edge cases: null mappings, disabled two-finger early return,
+///     three-finger transitions, and damped two-finger coasting.
+fn touch_edge_cases() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    let mut steps = vec![Step::of(&mut controls, &camera, None)];
+
+    controls.touches.one = TouchAction::None;
+    controls.touches.two = TouchAction::None;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 500.0, 200.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 500.0, 200.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.touches.one = TouchAction::Rotate;
+    controls.touches.two = TouchAction::DollyPan;
+    controls.enable_zoom = false;
+    controls.enable_pan = false;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 510.0, 210.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 510.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.enable_zoom = true;
+    controls.enable_pan = true;
+
+    controls.pointer_down(&mut camera, &touch(1, 300.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 400.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(3, 500.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(3, 540.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(3, 540.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 440.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 440.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(1, 340.0, 220.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 340.0, 220.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+
+    controls.enable_damping = true;
+    controls.damping_factor = 0.2;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_move(&mut camera, &touch(2, 520.0, 210.0));
+    camera.update_matrix_world();
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(2, 520.0, 210.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    controls.pointer_up(&touch(1, 350.0, 250.0));
+    steps.push(Step::of(&mut controls, &camera, None));
+    for _ in 0..3 {
+        let changed = controls.update(&mut camera, None);
+        camera.update_matrix_world();
+        steps.push(Step::of(&mut controls, &camera, Some(changed)));
+    }
+
+    steps
+}
+
 #[test]
 fn events_follow_three_js_order_without_node() {
     use OrbitControlsEvent::{Change, End, Start};
@@ -704,20 +970,99 @@ fn events_follow_three_js_order_without_node() {
     controls.reset(&mut camera);
     assert_eq!(controls.take_events(), vec![Change]);
 
-    // Port-specific until touch lands (#5): three.js does not take this path
-    // for mouse pointers, which share one pointerId. End fires only when the
-    // last tracked pointer releases.
-    let second = PointerEvent {
-        pointer_id: 2,
-        ..pointer(MouseButton::Left, 420.0, 250.0)
-    };
-    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
-    controls.pointer_down(&mut camera, &second);
+    // Two-finger touch: each down starts its gesture, lifting one finger
+    // re-enters one-finger touch start (emitting Start), and End fires only
+    // when the last tracked pointer releases.
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    controls.pointer_down(&mut camera, &touch(2, 460.0, 250.0));
+    assert_eq!(controls.take_events(), vec![Start, Start]);
+    controls.pointer_move(&mut camera, &touch(2, 500.0, 230.0));
+    assert_eq!(controls.take_events(), vec![Change]);
+    controls.pointer_up(&touch(2, 500.0, 230.0));
     assert_eq!(controls.take_events(), vec![Start]);
-    controls.pointer_up(&second);
-    assert_eq!(controls.take_events(), vec![]);
-    controls.pointer_up(&pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(1, 430.0, 240.0));
+    assert_eq!(controls.take_events(), vec![Change]);
+    controls.pointer_up(&touch(1, 430.0, 240.0));
     assert_eq!(controls.take_events(), vec![End]);
+}
+
+#[test]
+fn touch_gestures_work_without_node() {
+    use OrbitControlsEvent::{Change, End, Start};
+
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+
+    // Default one-finger rotate changes azimuth and polar angles without panning.
+    let initial_target = controls.target;
+    let initial_azimuth = controls.get_azimuthal_angle();
+    let initial_polar = controls.get_polar_angle();
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(1, 460.0, 220.0));
+    controls.pointer_up(&touch(1, 460.0, 220.0));
+    assert_eq!(controls.take_events(), vec![Start, Change, End]);
+    assert_eq!(controls.target, initial_target);
+    assert!(controls.get_azimuthal_angle() < initial_azimuth);
+    assert!(controls.get_polar_angle() > initial_polar);
+
+    // One-finger pan translates the target.
+    controls.touches.one = TouchAction::Pan;
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(1, 470.0, 210.0));
+    controls.pointer_up(&touch(1, 470.0, 210.0));
+    assert_eq!(controls.take_events(), vec![Start, Change, End]);
+    assert!(controls.target.distance_to(&initial_target) > 0.1);
+
+    // Two-finger spread dollies in (distance shrinks) and pans target;
+    // lifting one finger re-enters one-finger pan.
+    let before_dolly = controls.get_distance(&camera);
+    let before_target = controls.target;
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(2, 550.0, 210.0));
+    assert!(controls.get_distance(&camera) < before_dolly);
+    assert!(controls.target.distance_to(&before_target) > 0.01);
+    controls.pointer_up(&touch(2, 550.0, 210.0));
+    let after_lift_target = controls.target;
+    controls.pointer_move(&mut camera, &touch(1, 390.0, 250.0));
+    assert!(controls.target.distance_to(&after_lift_target) > 0.01);
+    controls.pointer_up(&touch(1, 390.0, 250.0));
+    assert_eq!(
+        controls.take_events(),
+        vec![Start, Start, Change, Start, Change, End]
+    );
+
+    // Two-finger dolly-rotate dollies and rotates around midpoint.
+    controls.touches.two = TouchAction::DollyRotate;
+    let before_dist = controls.get_distance(&camera);
+    let before_az = controls.get_azimuthal_angle();
+    controls.pointer_down(&mut camera, &touch(1, 350.0, 250.0));
+    controls.pointer_down(&mut camera, &touch(2, 450.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(2, 400.0, 220.0));
+    controls.pointer_up(&touch(2, 400.0, 220.0));
+    controls.pointer_up(&touch(1, 350.0, 250.0));
+    assert!(controls.get_distance(&camera) > before_dist);
+    assert!((controls.get_azimuthal_angle() - before_az).abs() > 0.01);
+    assert_eq!(
+        controls.take_events(),
+        vec![Start, Start, Change, Start, End]
+    );
+
+    // Queue lifetime rule holds for touch: internal update_inner() during
+    // pointer_move does not discard Start, and public update() discards stale
+    // events only on the second update() if undrained.
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(1, 440.0, 250.0));
+    controls.pointer_up(&touch(1, 440.0, 250.0));
+    controls.update(&mut camera, None);
+    assert_eq!(controls.take_events(), vec![Start, Change, End]);
+
+    controls.pointer_down(&mut camera, &touch(1, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &touch(1, 440.0, 250.0));
+    controls.pointer_up(&touch(1, 440.0, 250.0));
+    controls.update(&mut camera, None);
+    controls.update(&mut camera, None);
+    assert_eq!(controls.take_events(), vec![]);
 }
 
 #[test]
@@ -804,6 +1149,14 @@ fn the_port_does_what_three_js_does() {
         ("zoom_to_cursor", zoom_to_cursor()),
         ("save_and_reset", save_and_reset()),
         ("events", events()),
+        ("touch_one_finger_rotate", touch_one_finger_rotate()),
+        ("touch_one_finger_pan", touch_one_finger_pan()),
+        ("touch_two_finger_dolly_pan", touch_two_finger_dolly_pan()),
+        (
+            "touch_two_finger_dolly_rotate",
+            touch_two_finger_dolly_rotate(),
+        ),
+        ("touch_edge_cases", touch_edge_cases()),
     ];
 
     // Neither side may quietly stop testing something: every scenario the

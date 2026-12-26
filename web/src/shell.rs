@@ -88,7 +88,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use three_rs::addons::controls::{Key, KeyEvent, MouseButton, OrbitControls, WheelDelta};
+use three_rs::addons::controls::{
+    Key, KeyEvent, MouseButton, OrbitControls, PointerType, WheelDelta,
+};
 use three_rs::cameras::CameraMut;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -943,6 +945,11 @@ fn install_window_resize(page: &Rc<RefCell<Page>>) {
 fn pointer_event(event: &web_sys::PointerEvent) -> three_rs::addons::controls::PointerEvent {
     three_rs::addons::controls::PointerEvent {
         pointer_id: event.pointer_id(),
+        pointer_type: match event.pointer_type().as_str() {
+            "touch" => PointerType::Touch,
+            "pen" => PointerType::Pen,
+            _ => PointerType::Mouse,
+        },
         button: match event.button() {
             0 => MouseButton::Left,
             1 => MouseButton::Middle,

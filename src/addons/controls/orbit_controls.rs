@@ -1,5 +1,8 @@
 //! Port of `three.js/examples/jsm/controls/OrbitControls.js`.
 
+use std::collections::HashMap;
+
+use super::PointerType;
 use crate::cameras::PerspectiveCamera;
 use crate::math::{Quaternion, Spherical, Vector2, Vector3};
 
@@ -9,8 +12,7 @@ const EPS: f64 = 0.000001;
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 
-/// `_STATE`, minus the four `TOUCH_*` members (see the struct's docs on what
-/// is left out).
+/// `_STATE`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum State {
     #[default]
@@ -18,6 +20,10 @@ enum State {
     Rotate,
     Dolly,
     Pan,
+    TouchRotate,
+    TouchPan,
+    TouchDollyPan,
+    TouchDollyRotate,
 }
 
 /// Which physical button a [`PointerEvent`] carries — `event.button`'s 0, 1
@@ -72,6 +78,41 @@ impl Default for MouseButtons {
     }
 }
 
+/// `THREE.TOUCH` — what a touch gesture is bound to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TouchAction {
+    /// `TOUCH.ROTATE` (one-finger gesture).
+    Rotate,
+    /// `TOUCH.PAN` (one-finger gesture).
+    Pan,
+    /// `TOUCH.DOLLY_PAN` (two-finger gesture).
+    DollyPan,
+    /// `TOUCH.DOLLY_ROTATE` (two-finger gesture).
+    DollyRotate,
+    /// `touches.ONE = null` / `touches.TWO = null`, which `onTouchStart` reads
+    /// as "no action".
+    None,
+}
+
+/// `controls.touches`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Touches {
+    /// `touches.ONE`.
+    pub one: TouchAction,
+    /// `touches.TWO`.
+    pub two: TouchAction,
+}
+
+impl Default for Touches {
+    /// `{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }`.
+    fn default() -> Self {
+        Self {
+            one: TouchAction::Rotate,
+            two: TouchAction::DollyPan,
+        }
+    }
+}
+
 /// A DOM `PointerEvent`, as a value.
 ///
 /// The JS class mixes the listeners into itself; here the host owns its event
@@ -89,6 +130,8 @@ pub struct PointerEvent {
     /// `event.pointerId`. A mouse always reports the same id; distinct ids are
     /// how the JS counts fingers.
     pub pointer_id: i32,
+    /// `event.pointerType`. Defaults to [`PointerType::Mouse`].
+    pub pointer_type: PointerType,
     /// `event.button`.
     pub button: MouseButton,
     /// `event.clientX`, element-relative — see the struct docs.
@@ -229,10 +272,6 @@ impl OrbitControlsEvent {
 ///
 /// # What is left out
 ///
-/// - **Touch.** `_handleTouchStart*` / `_handleTouchMove*` and the two-finger
-///   dolly, pan and rotate. The `_pointers` bookkeeping that distinguishes one
-///   finger from two is here, so a second pointer is tracked and ignored
-///   rather than mistaken for a mouse drag.
 /// - **Orthographic cameras.** `update()`'s `isOrthographicCamera` branches
 ///   (`zoom` in place of `radius`, `minZoom`/`maxZoom`, the ortho `_pan`).
 ///   None of the 39 graded pages puts `OrbitControls` on an
@@ -311,6 +350,8 @@ pub struct OrbitControls {
 
     /// `controls.mouseButtons`.
     pub mouse_buttons: MouseButtons,
+    /// `controls.touches`.
+    pub touches: Touches,
 
     // `saveState()` / `reset()`.
     target0: Vector3,
@@ -355,6 +396,8 @@ pub struct OrbitControls {
 
     /// `_pointers` — the ids currently down, in order.
     pointers: Vec<i32>,
+    /// `_pointerPositions` — the last tracked position per touch pointer id.
+    pointer_positions: HashMap<i32, Vector2>,
 
     /// Dispatched events accumulated since construction or the last
     /// [`take_events`](Self::take_events), oldest first.
@@ -431,6 +474,7 @@ impl OrbitControls {
             auto_rotate_speed: 2.0,
 
             mouse_buttons: MouseButtons::default(),
+            touches: Touches::default(),
 
             target0: Vector3::ZERO,
             position0: position,
@@ -468,6 +512,7 @@ impl OrbitControls {
             perform_cursor_zoom: false,
 
             pointers: Vec::new(),
+            pointer_positions: HashMap::new(),
 
             events: Vec::new(),
             stale_events: 0,
@@ -859,26 +904,256 @@ impl OrbitControls {
 
     // ------------------------------------------------------------- the input
 
-    /// `onPointerDown` for a mouse pointer.
-    ///
-    /// Touch is not ported: a second pointer is tracked and then ignored,
-    /// rather than starting a two-finger gesture.
-    pub fn pointer_down(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
-        if !self.enabled {
+    fn remove_pointer(&mut self, pointer_id: i32) {
+        self.pointer_positions.remove(&pointer_id);
+        if let Some(index) = self.pointers.iter().position(|&id| id == pointer_id) {
+            self.pointers.remove(index);
+        }
+    }
+
+    fn track_pointer(&mut self, pointer_id: i32, x: f64, y: f64) {
+        self.pointer_positions
+            .insert(pointer_id, Vector2::new(x, y));
+    }
+
+    fn second_pointer_position(&self, pointer_id: i32) -> Option<Vector2> {
+        if self.pointers.len() < 2 {
+            return None;
+        }
+        let other_id = if pointer_id == self.pointers[0] {
+            self.pointers[1]
+        } else {
+            self.pointers[0]
+        };
+        self.pointer_positions.get(&other_id).copied()
+    }
+
+    fn handle_touch_start_rotate(&mut self, pointer_id: i32, x: f64, y: f64) {
+        if self.pointers.len() == 1 {
+            self.rotate_start.set(x, y);
+        } else if let Some(position) = self.second_pointer_position(pointer_id) {
+            self.rotate_start
+                .set(0.5 * (x + position.x), 0.5 * (y + position.y));
+        }
+    }
+
+    fn handle_touch_start_pan(&mut self, pointer_id: i32, x: f64, y: f64) {
+        if self.pointers.len() == 1 {
+            self.pan_start.set(x, y);
+        } else if let Some(position) = self.second_pointer_position(pointer_id) {
+            self.pan_start
+                .set(0.5 * (x + position.x), 0.5 * (y + position.y));
+        }
+    }
+
+    fn handle_touch_start_dolly(&mut self, pointer_id: i32, x: f64, y: f64) {
+        let Some(position) = self.second_pointer_position(pointer_id) else {
             return;
+        };
+        let dx = x - position.x;
+        let dy = y - position.y;
+        let distance = (dx * dx + dy * dy).sqrt();
+        self.dolly_start.set(0.0, distance);
+    }
+
+    fn handle_touch_start_dolly_pan(&mut self, pointer_id: i32, x: f64, y: f64) {
+        if self.enable_zoom {
+            self.handle_touch_start_dolly(pointer_id, x, y);
+        }
+        if self.enable_pan {
+            self.handle_touch_start_pan(pointer_id, x, y);
+        }
+    }
+
+    fn handle_touch_start_dolly_rotate(&mut self, pointer_id: i32, x: f64, y: f64) {
+        if self.enable_zoom {
+            self.handle_touch_start_dolly(pointer_id, x, y);
+        }
+        if self.enable_rotate {
+            self.handle_touch_start_rotate(pointer_id, x, y);
+        }
+    }
+
+    fn handle_touch_move_rotate(&mut self, event: &PointerEvent) {
+        if self.pointers.len() == 1 {
+            self.rotate_end.set(event.client_x, event.client_y);
+        } else {
+            let Some(position) = self.second_pointer_position(event.pointer_id) else {
+                return;
+            };
+            self.rotate_end.set(
+                0.5 * (event.client_x + position.x),
+                0.5 * (event.client_y + position.y),
+            );
         }
 
-        if self.pointers.contains(&event.pointer_id) {
-            return;
-        }
-        self.pointers.push(event.pointer_id);
+        let (end, start) = (self.rotate_end, self.rotate_start);
+        self.rotate_delta.sub_vectors(&end, &start);
+        self.rotate_delta.multiply_scalar(self.rotate_speed);
 
-        // `onMouseDown`: a second button while one is held does not restart
-        // the gesture, exactly as the JS's `_isTrackingPointer` guard.
-        if self.pointers.len() > 1 {
-            return;
+        let height = self.element_height;
+        // "yes, height" — both axes.
+        self.rotate_left(TWO_PI * self.rotate_delta.x / height);
+        self.rotate_up(TWO_PI * self.rotate_delta.y / height);
+
+        self.rotate_start = self.rotate_end;
+    }
+
+    fn handle_touch_move_pan(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+        if self.pointers.len() == 1 {
+            self.pan_end.set(event.client_x, event.client_y);
+        } else {
+            let Some(position) = self.second_pointer_position(event.pointer_id) else {
+                return;
+            };
+            self.pan_end.set(
+                0.5 * (event.client_x + position.x),
+                0.5 * (event.client_y + position.y),
+            );
         }
 
+        let (end, start) = (self.pan_end, self.pan_start);
+        self.pan_delta.sub_vectors(&end, &start);
+        self.pan_delta.multiply_scalar(self.pan_speed);
+
+        self.pan(self.pan_delta.x, self.pan_delta.y, camera);
+
+        self.pan_start = self.pan_end;
+    }
+
+    fn handle_touch_move_dolly(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+        let Some(position) = self.second_pointer_position(event.pointer_id) else {
+            return;
+        };
+
+        let dx = event.client_x - position.x;
+        let dy = event.client_y - position.y;
+        let distance = (dx * dx + dy * dy).sqrt();
+
+        self.dolly_end.set(0.0, distance);
+        self.dolly_delta.set(
+            0.0,
+            (self.dolly_end.y / self.dolly_start.y).powf(self.zoom_speed),
+        );
+        self.dolly_out(self.dolly_delta.y);
+        self.dolly_start = self.dolly_end;
+
+        let center_x = (event.client_x + position.x) * 0.5;
+        let center_y = (event.client_y + position.y) * 0.5;
+        self.update_zoom_parameters(center_x, center_y, camera);
+    }
+
+    fn handle_touch_move_dolly_pan(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+        if self.enable_zoom {
+            self.handle_touch_move_dolly(camera, event);
+        }
+        if self.enable_pan {
+            self.handle_touch_move_pan(camera, event);
+        }
+    }
+
+    fn handle_touch_move_dolly_rotate(&mut self, camera: &PerspectiveCamera, event: &PointerEvent) {
+        if self.enable_zoom {
+            self.handle_touch_move_dolly(camera, event);
+        }
+        if self.enable_rotate {
+            self.handle_touch_move_rotate(event);
+        }
+    }
+
+    fn on_touch_start(&mut self, pointer_id: i32, x: f64, y: f64) {
+        self.track_pointer(pointer_id, x, y);
+
+        match self.pointers.len() {
+            1 => match self.touches.one {
+                TouchAction::Rotate => {
+                    if !self.enable_rotate {
+                        self.state = State::None;
+                    } else {
+                        self.handle_touch_start_rotate(pointer_id, x, y);
+                        self.state = State::TouchRotate;
+                    }
+                }
+                TouchAction::Pan => {
+                    if !self.enable_pan {
+                        self.state = State::None;
+                    } else {
+                        self.handle_touch_start_pan(pointer_id, x, y);
+                        self.state = State::TouchPan;
+                    }
+                }
+                _ => {
+                    self.state = State::None;
+                }
+            },
+            2 => match self.touches.two {
+                TouchAction::DollyPan => {
+                    if !self.enable_zoom && !self.enable_pan {
+                        return;
+                    }
+                    self.handle_touch_start_dolly_pan(pointer_id, x, y);
+                    self.state = State::TouchDollyPan;
+                }
+                TouchAction::DollyRotate => {
+                    if !self.enable_zoom && !self.enable_rotate {
+                        return;
+                    }
+                    self.handle_touch_start_dolly_rotate(pointer_id, x, y);
+                    self.state = State::TouchDollyRotate;
+                }
+                _ => {
+                    self.state = State::None;
+                }
+            },
+            _ => {
+                self.state = State::None;
+            }
+        }
+
+        if self.state != State::None {
+            self.events.push(OrbitControlsEvent::Start);
+        }
+    }
+
+    fn on_touch_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+        self.track_pointer(event.pointer_id, event.client_x, event.client_y);
+
+        match self.state {
+            State::TouchRotate => {
+                if !self.enable_rotate {
+                    return;
+                }
+                self.handle_touch_move_rotate(event);
+                self.update_inner(camera, None);
+            }
+            State::TouchPan => {
+                if !self.enable_pan {
+                    return;
+                }
+                self.handle_touch_move_pan(camera, event);
+                self.update_inner(camera, None);
+            }
+            State::TouchDollyPan => {
+                if !self.enable_zoom && !self.enable_pan {
+                    return;
+                }
+                self.handle_touch_move_dolly_pan(camera, event);
+                self.update_inner(camera, None);
+            }
+            State::TouchDollyRotate => {
+                if !self.enable_zoom && !self.enable_rotate {
+                    return;
+                }
+                self.handle_touch_move_dolly_rotate(camera, event);
+                self.update_inner(camera, None);
+            }
+            _ => {
+                self.state = State::None;
+            }
+        }
+    }
+
+    fn on_mouse_down(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
         let action = match event.button {
             MouseButton::Left => self.mouse_buttons.left,
             MouseButton::Middle => self.mouse_buttons.middle,
@@ -938,12 +1213,7 @@ impl OrbitControls {
         }
     }
 
-    /// `onPointerMove` for a mouse pointer.
-    pub fn pointer_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
-        if !self.enabled {
-            return;
-        }
-
+    fn on_mouse_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
         match self.state {
             State::Rotate => {
                 if !self.enable_rotate {
@@ -993,7 +1263,45 @@ impl OrbitControls {
                 self.pan_start = self.pan_end;
                 self.update_inner(camera, None);
             }
-            State::None => {}
+            _ => {}
+        }
+    }
+
+    /// `onPointerDown` — dispatches to touch or mouse handling based on
+    /// [`PointerEvent::pointer_type`].
+    pub fn pointer_down(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+        if !self.enabled {
+            return;
+        }
+
+        if self.pointers.contains(&event.pointer_id) {
+            return;
+        }
+        self.pointers.push(event.pointer_id);
+
+        if event.pointer_type == PointerType::Touch {
+            self.on_touch_start(event.pointer_id, event.client_x, event.client_y);
+        } else {
+            self.on_mouse_down(camera, event);
+        }
+    }
+
+    /// `onPointerMove` — dispatches to touch or mouse handling based on
+    /// [`PointerEvent::pointer_type`].
+    pub fn pointer_move(&mut self, camera: &mut PerspectiveCamera, event: &PointerEvent) {
+        if !self.enabled {
+            return;
+        }
+
+        // In JS, `pointermove` is only attached while pointers are tracked.
+        if self.pointers.is_empty() {
+            return;
+        }
+
+        if event.pointer_type == PointerType::Touch {
+            self.on_touch_move(camera, event);
+        } else {
+            self.on_mouse_move(camera, event);
         }
     }
 
@@ -1004,11 +1312,22 @@ impl OrbitControls {
             return;
         }
 
-        self.pointers.retain(|id| *id != event.pointer_id);
+        self.remove_pointer(event.pointer_id);
 
-        if self.pointers.is_empty() {
-            self.events.push(OrbitControlsEvent::End);
-            self.state = State::None;
+        match self.pointers.len() {
+            0 => {
+                self.events.push(OrbitControlsEvent::End);
+                self.state = State::None;
+            }
+            1 => {
+                let pointer_id = self.pointers[0];
+                if let Some(&position) = self.pointer_positions.get(&pointer_id) {
+                    // Minimal placeholder event — re-enters touch start for the
+                    // remaining finger.
+                    self.on_touch_start(pointer_id, position.x, position.y);
+                }
+            }
+            _ => {}
         }
     }
 
