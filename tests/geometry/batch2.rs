@@ -211,6 +211,43 @@ fn capsule_std_tests() {
 }
 
 #[test]
+fn capsule_uvs() {
+    let geometry = capsule_geometry(1.0, 1.0, 4, 8, 1);
+
+    let position = geometry.position().unwrap();
+    let uv = geometry.get_attribute("uv").unwrap();
+    let index = geometry.index.as_ref().unwrap();
+    let bounding_box = geometry.compute_bounding_box().unwrap();
+    let poles = [bounding_box.min.y, bounding_box.max.y];
+
+    let mut off_center_poles = 0;
+
+    for i in (0..index.count()).step_by(3) {
+        let face = [index.get_x(i), index.get_x(i + 1), index.get_x(i + 2)];
+
+        for y in poles {
+            let (pole, ring): (Vec<usize>, Vec<usize>) =
+                face.iter().partition(|&&v| position.get_y(v) == y);
+
+            if pole.len() != 1 {
+                continue;
+            }
+
+            let center = (uv.get_x(ring[0]) + uv.get_x(ring[1])) / 2.0;
+
+            if (uv.get_x(pole[0]) - center).abs() > 1e-6 {
+                off_center_poles += 1;
+            }
+        }
+    }
+
+    assert_eq!(
+        off_center_poles, 0,
+        "Pole uvs are centered between their ring vertices."
+    );
+}
+
+#[test]
 fn capsule_samples() {
     check_sample(&CAPSULE_DEFAULT, &capsule_geometry(1.0, 1.0, 4, 8, 1));
     check_sample(&CAPSULE_FULL, &capsule_geometry(2.0, 2.0, 20, 20, 1));
