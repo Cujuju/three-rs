@@ -12,6 +12,13 @@ have their own sections after the release they ship with. The format follows [Ke
   transparent surface that draws only the shadows it receives, with `color`,
   `opacity` and fog. As in three.js, a scene with no lights at all draws it
   black at `opacity`, ignoring `color`.
+- **`BufferGeometryUtils`: `merge_geometries`, `merge_attributes` and `merge_vertices`** (#8):
+  ported from three.js `examples/jsm/utils/BufferGeometryUtils.js` into
+  `addons::buffer_geometry_utils`, returning `Error::MergeGeometry` where
+  three.js logs and returns `null`, with live Node oracle tests against
+  three.js covering indexed/non-indexed inputs, groups, morph attributes,
+  typed/normalized/interleaved buffers and vertex-merge tolerances.
+
 - **`Css2DObject` and `Css2DRenderer`** (`addons::renderers`, #16): host-neutral
   port of `examples/jsm/renderers/CSS2DRenderer.js`. `Css2DObject` lives in
   `Payload::Css2DObject` (`center`, `rotation_2d`) and attaches to any scene
