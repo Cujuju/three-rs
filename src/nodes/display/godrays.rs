@@ -54,7 +54,7 @@ use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSo
 use crate::nodes::tsl::{
     block, boolean, cube_depth_texture_compare, distance, dot, exp, float, frag_coord,
     get_view_position, if_else, if_then, int, interleaved_gradient_noise, loop_n, max, mix,
-    pass_depth_texture_uv, round, texture_uv, to_const, to_var, uniform, uniform_array_live,
+    pass_depth_texture_uv, round, texture_uv, to_const, to_var, uint, uniform, uniform_array_live,
     uniform_settable, uv, vec2_join, vec4, vec4_join, view_z_to_perspective_depth, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -230,8 +230,8 @@ impl GodraysNode {
             uniform_settable(Type::Mat4, identity);
         let (camera_position, camera_position_value) =
             uniform_settable(Type::Vec3, vec![0.0, 0.0, 0.0]);
-        // `uniform( uint( 60 ) )`, declared `f32` by three's WGSL.
-        let (raymarch_steps, raymarch_steps_value) = uniform_settable(Type::F32, vec![60.0]);
+        // `uniform( uint( 60 ) )`, a `u32` since r188, so the `/ 8` truncates.
+        let (raymarch_steps, raymarch_steps_value) = uniform_settable(Type::U32, vec![60.0]);
         let (density, density_value) = uniform_settable(Type::F32, vec![0.7]);
         let (max_density, max_density_value) = uniform_settable(Type::F32, vec![0.5]);
         let (distance_attenuation, distance_attenuation_value) =
@@ -548,9 +548,13 @@ fn godrays_fragment(inputs: &Inputs<'_>) -> NodeRef {
     let samples_float = to_const(
         None,
         round(
-            steps
-                .clone()
-                .add(steps.div(float(8.0)).add(float(2.0)).mul(noise.clone())),
+            steps.to(Type::F32).add(
+                steps
+                    .div(uint(8))
+                    .add(uint(2))
+                    .to(Type::F32)
+                    .mul(noise.clone()),
+            ),
         ),
     );
     let samples = to_const(None, samples_float.to(Type::U32));
