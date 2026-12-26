@@ -470,6 +470,11 @@ impl OrbitControls {
         self.target = self.target0;
         camera.node.borrow_mut().position = self.position0;
         camera.zoom = self.zoom0;
+
+        // Drop what damping still holds, or it carries on past the reset.
+        self.spherical_delta.set(0.0, 0.0, 0.0);
+        self.pan_offset.set(0.0, 0.0, 0.0);
+
         camera.update_projection_matrix();
 
         self.update(camera, None);
