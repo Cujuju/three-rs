@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 15 | 6 | 60 | 23 | 19% |
-| **total** | **1319** | **844** | **140** | **212** | **123** | **71%** |
+| addons/other | 104 | 15 | 7 | 59 | 23 | 19% |
+| **total** | **1319** | **844** | **141** | **211** | **123** | **71%** |
 
 TSL by family:
 
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 15 Present, 6 Partial, 60 Absent, 23 N.A.
+104 rows: 15 Present, 7 Partial, 59 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -797,7 +797,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Water2` | N.A. | — | — | WebGL-only; Water2Mesh is the WebGPU counterpart (Present) |
 | `Water2Mesh` | Present | Water2Mesh, Water2MeshOptions (src/addons/objects/water2_mesh.rs:127) | tests/nodes_water_wgsl.rs (both flow branches against three's dumps); tests/water2_frames.rs; webgpu_water (ungraded: three's e2e skips the page) | the graph and mirror are made at construction, the target still added at first build (docs/nodes.md §83); normal maps required; maps not swappable; no isWater |
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:119) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
-| `BufferGeometryUtils` | Absent | — | — |  |
+| `BufferGeometryUtils` | Partial | addons::buffer_geometry_utils::{merge_geometries, merge_attributes, merge_vertices} (src/addons/buffer_geometry_utils.rs:61) | tests/addons_buffer_geometry_utils.rs (live vs three.js via tools/buffer_geometry_utils_reference.mjs) | `mergeGeometries`, `mergeAttributes`, `mergeVertices` ported; remaining helpers (`computeMikkTSpaceTangents`, `interleaveAttributes`, `deinterleave*`, `mergeGroups`, `toCreasedNormals`, …) absent |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Absent | — | — |  |
 | `GaussianSplatUtils` | Absent | — | — |  |

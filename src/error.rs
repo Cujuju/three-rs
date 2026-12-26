@@ -149,6 +149,15 @@ pub enum Error {
         /// The material kind it was set on.
         kind: crate::materials::MaterialKind,
     },
+    /// `BufferGeometryUtils.mergeGeometries()`, `mergeAttributes()` or
+    /// `mergeVertices()` failed — empty input, missing `index`/`position`, or
+    /// indices, attributes or morph targets that do not match across inputs.
+    /// `reason` is three.js' own message where it logs one, less its
+    /// `THREE.BufferGeometryUtils: ` prefix.
+    MergeGeometry {
+        /// Why the geometry or attribute merge failed.
+        reason: String,
+    },
 }
 
 /// What went wrong inside a glTF asset, as far as the loader reads it.
@@ -276,6 +285,7 @@ impl fmt::Display for Error {
                     "material.{field} is not supported on a {kind:?} material"
                 )
             }
+            Self::MergeGeometry { reason } => write!(f, "THREE.BufferGeometryUtils: {reason}"),
         }
     }
 }
