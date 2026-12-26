@@ -488,3 +488,97 @@ Still missing:
   `geometry.groups` arm that picks `material[ group.materialIndex ]` is absent.
 - Sprite fog reads the mesh `positionView` rather than the sprite's billboarded
   one (see `tests/renderer_sprites.rs`); no graded rung has a fogged sprite.
+
+## Positional audio poses
+
+Audio stays outside `three-rs`: the crate has no audio code and no audio
+dependency. The application drives playback with whatever audio library it
+chooses and reads 3D poses from the scene graph each frame.
+
+### What three.js reads from the scene graph
+
+In three.js at `5f610f5`, `AudioListener` and `PositionalAudio` extend
+`Object3D` and read their pose in `updateMatrixWorld()`. Both decompose
+`matrixWorld` and drop the scale:
+
+- **`AudioListener`**, usually a child of the camera: world position, forward
+  (local `-Z`) and up (local `+Y`).
+- **`PositionalAudio`**, usually a child of a mesh: world position and
+  orientation, the direction its cone faces (local `+Z`).
+
+A rotated node under a non-uniformly scaled parent gets only approximate
+directions, which may not be unit length, in three.js and here. Normalize them
+if your audio library needs unit vectors.
+
+three.js does not update a `PositionalAudio` that is not playing, and where the
+browser allows it, it ramps to a new pose over the frame time instead of jumping
+to it.
+
+### Reading the same poses in `three-rs`
+
+First make sure the world matrices are current:
+
+- After `Renderer::render(&scene, &mut camera)` there is nothing to do for
+  objects in the scene.
+- Before rendering, or without a renderer, call `scene.update_matrix_world()`.
+- A camera outside the scene also needs `camera.update_matrix_world()`. If that
+  camera has parents, update their root before it, with
+  `root.update_matrix_world(false)`; rendering does not do that for you.
+
+Then read `camera.matrix_world()` (from the `RenderCamera` trait) or
+`object.borrow().matrix_world`, and decompose it as below. Do not use
+`camera.node.get_world_direction()` for the listener: it returns local `+Z`,
+the opposite of where the camera looks.
+
+```rust
+use three_rs::{
+    Group, Matrix4, Object3D, PerspectiveCamera, Quaternion, RenderCamera, Scene, Vector3,
+};
+
+fn listener_pose(matrix_world: &Matrix4) -> (Vector3, Vector3, Vector3) {
+    let mut position = Vector3::ZERO;
+    let mut quaternion = Quaternion::default();
+    let mut scale = Vector3::ZERO;
+    matrix_world.decompose(&mut position, &mut quaternion, &mut scale);
+
+    let mut forward = Vector3::new(0.0, 0.0, -1.0);
+    forward.apply_quaternion(&quaternion);
+
+    let mut up = Vector3::new(0.0, 1.0, 0.0);
+    up.apply_quaternion(&quaternion);
+
+    (position, forward, up)
+}
+
+fn source_pose(matrix_world: &Matrix4) -> (Vector3, Vector3) {
+    let mut position = Vector3::ZERO;
+    let mut quaternion = Quaternion::default();
+    let mut scale = Vector3::ZERO;
+    matrix_world.decompose(&mut position, &mut quaternion, &mut scale);
+
+    let mut forward = Vector3::new(0.0, 0.0, 1.0);
+    forward.apply_quaternion(&quaternion);
+
+    (position, forward)
+}
+
+let scene = Scene::new();
+let rig = Group::new();
+let camera = PerspectiveCamera::new(60.0, 16.0 / 9.0, 0.1, 100.0);
+rig.add(&camera.node);
+scene.add(&rig);
+
+let emitter_parent = Group::new();
+let emitter = Object3D::new_node();
+emitter_parent.add(&emitter);
+scene.add(&emitter_parent);
+
+// Each frame (omit if reading after `renderer.render(&scene, &mut camera)`):
+scene.update_matrix_world();
+let (listener_pos, listener_fwd, listener_up) = listener_pose(&camera.matrix_world());
+let (source_pos, source_fwd) = source_pose(&emitter.borrow().matrix_world);
+```
+
+`tests/audio_poses.rs` compiles these helpers and checks their output against
+three.js' `AudioListener` and `PositionalAudio` via
+`tools/audio_poses_reference.mjs`.
