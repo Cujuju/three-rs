@@ -11,8 +11,7 @@
 //! `elevation` again in `emissiveNode` and builds `normalNode` from two more
 //! calls — four more times per fragment.
 //!
-//! `new Inspector()` draws from `Math.random`, but nothing in this page reads
-//! the sequence afterwards, so there is no `skip_random_draws` here.
+//! Nothing on this page draws from `Math.random`.
 
 use std::f64::consts::PI;
 use std::rc::Rc;

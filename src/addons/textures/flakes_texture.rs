@@ -14,8 +14,8 @@
 ///   the order the JS makes them — `x`, `y`, the radius, then the normal's `x`
 ///   and `y` — so `random` must be the page's own sequence at the point the
 ///   constructor runs. Under the e2e harness that is the grader's seeded
-///   generator after whatever the page drew before (`webgpu_clearcoat`: the
-///   inspector's five).
+///   generator after whatever the page drew before (`webgpu_clearcoat`:
+///   nothing).
 /// * **The fill colour.** `'rgb(' + ( nx * 127 + 127 ) + ',' + … + ')'`
 ///   carries fractional channels; CSS rounds each to the nearest integer
 ///   (half away from zero) when the style is parsed, so the flake is painted
@@ -110,25 +110,29 @@ mod tests {
     use super::*;
     use crate::testing::DeterministicRandom;
 
-    /// The first flake `webgpu_clearcoat` paints, read off the page with the
-    /// grader's seeded `Math.random` after the inspector's five draws:
-    /// `arc( 90.09996055904776, 339.59546484192833, 4.472265021508065, … )`
-    /// in `#c378d7`.
+    /// The first two flakes `webgpu_clearcoat` paints, read off the r188 page
+    /// with the grader's seeded `Math.random`, which nothing draws from before
+    /// them: `arc( 34.7196751232259, 313.67116531543434, 3.3037959631160447,
+    /// … )` in `#8a96fa`, then `arc( 90.09996055904776, 339.59546484192833,
+    /// 4.472265021508065, … )` in `#c378d7`.
     #[test]
-    fn first_flake_matches_the_page() {
+    fn first_flakes_match_the_page() {
         let mut random = DeterministicRandom::new();
-        random.skip(5);
-        let draws: Vec<f64> = (0..5).map(|_| random.next()).collect();
-        assert!((draws[0] * 512.0 - 90.09996055904776).abs() < 1e-9);
-        assert!((draws[1] * 512.0 - 339.59546484192833).abs() < 1e-9);
-        assert!((draws[2] * 3.0 + 3.0 - 4.472265021508065).abs() < 1e-9);
+        for [x, y, radius] in [
+            [34.7196751232259, 313.67116531543434, 3.3037959631160447],
+            [90.09996055904776, 339.59546484192833, 4.472265021508065],
+        ] {
+            let draws: Vec<f64> = (0..5).map(|_| random.next()).collect();
+            assert!((draws[0] * 512.0 - x).abs() < 1e-9);
+            assert!((draws[1] * 512.0 - y).abs() < 1e-9);
+            assert!((draws[2] * 3.0 + 3.0 - radius).abs() < 1e-9);
+        }
 
         let mut random = DeterministicRandom::new();
-        random.skip(5);
         let pixels = FlakesTexture::new(512, 512, || random.next());
         assert_eq!(pixels.len(), 512 * 512 * 4);
         // Flake centres are painted solid in their own colour, unless a later
-        // flake covers them; this one's centre is not covered.
+        // flake covers them; the second one's centre is not covered.
         let i = (339 * 512 + 90) * 4;
         assert_eq!(&pixels[i..i + 4], &[0xc3, 0x78, 0xd7, 0xff]);
     }

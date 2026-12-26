@@ -3539,8 +3539,8 @@ never took this branch.
 `examples/jsm/textures/FlakesTexture.js` paints 4000 random round flakes on a
 2D canvas. The port rasterises the same fills into RGBA8
 (`addons::textures::FlakesTexture`), drawing from the grader's seeded
-`Math.random()` after the inspector's five draws — the flakes are made in the
-HDR loader's callback, after `init()` has built the inspector. The fill colour
+`Math.random()` from its start: nothing else on the page draws from it, the
+inspector included. The fill colour
 is CSS-rounded, as the canvas parses it. The flake rim is antialiased with a
 one-pixel distance ramp, the only approximation: against the canvas Chrome
 paints (read back from the page, not from the screenshot) every flake interior

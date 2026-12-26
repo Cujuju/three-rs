@@ -35,22 +35,6 @@ pub const COUNT: usize = 20000;
 /// `const branches = 3;`
 const BRANCHES: f64 = 3.0;
 
-/// `Math.random()` draws the page makes during `init()` *after* the material's
-/// `range()` nodes are built but *before* the graded frame, which is when
-/// `RangeNode.setup()` fills them. `new Inspector()` is the only thing in the
-/// page that touches `Math.random`: its tabs each build a
-/// `List`, whose constructor ends with
-///
-/// ```js
-/// this.id = `list-${Math.random().toString( 36 ).slice( 2, 11 )}`;
-/// ```
-///
-/// (`examples/jsm/inspector/ui/List.js:11`). three.js' own `generateUUID()`
-/// does not count — the harness rewrites it to the unseeded `Math._random`.
-/// The count is pinned by `tests/nodes_range_buffers.rs` against the four range
-/// buffers three.js actually uploads for this page.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 pub struct App {
     pub renderer: Renderer,
     pub scene: Scene,
@@ -152,10 +136,6 @@ pub fn init() -> App {
     let mut renderer = Renderer::new(parameters).unwrap();
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
-
-    // `renderer.inspector = new Inspector()` — the only effect it has on the
-    // graded frame is the shared `Math.random` sequence it advances.
-    renderer.skip_random_draws(INSPECTOR_RANDOM_DRAWS);
 
     // `controls = new OrbitControls( camera, renderer.domElement );` — with the
     // default `target` of ( 0, 0, 0 ), the `update()` its constructor ends with

@@ -45,6 +45,6 @@ Nothing in `src/`: `AfterImageNode` (`src/nodes/display/after_image.rs`)
 already matched three's current `AfterImageNode.js` line for line, and its
 composite shader was already checked against this page's dump by
 `tests/nodes_display_wgsl.rs`. The page is its first user in an example.
-The inspector's five `Math.random()` draws come before the particle loop here
-(`new Inspector()` is created before the geometry), so the example skips them
-first, as `webgpu_postprocessing_direct` does.
+The particle loop reads the seeded `Math.random()` from its start: `new
+Inspector()`, created before the geometry, draws none since three.js b5420afe57
+(it drew five at 5f610f5, which the example used to skip).

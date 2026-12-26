@@ -25,7 +25,10 @@ use three_rs::testing::DeterministicRandom;
 #[allow(dead_code)] // the example's own `main()` / `init()` are unused here
 mod webgpu_tsl_galaxy;
 
-/// `new Inspector()`'s draws, which the example applies before the frame.
+/// `Math.random` draws the page had made before the buffers were filled when the
+/// numbers below were captured: five, by `new Inspector()`. At r188 the
+/// inspector draws none, so this offset belongs to the capture and not to the
+/// example.
 const PRNG_OFFSET: usize = 5;
 
 #[test]

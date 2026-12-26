@@ -52,8 +52,8 @@ outer, normal-mapped `normalView`. One line in `tsl::clearcoat_normal_view`:
 normal map of its own.
 
 **`FlakesTexture` is the page's canvas.** It draws 20000 values from the seeded
-`Math.random()`, after the inspector's five (the flakes are built in the HDR
-loader's callback, which runs after `init()` has built the inspector). A probe
+`Math.random()`, from its start: since three.js b5420afe57 the inspector, built
+first, draws none (it drew five at 5f610f5). A probe
 of the live page counted the draws and read the canvas back; the port's image
 matches every flake interior and differs only on antialiased rims (mean 0.7
 levels in 255). None of that survives `normalScale = 0.15`.

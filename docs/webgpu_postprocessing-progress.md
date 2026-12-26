@@ -11,9 +11,9 @@ exactly the same pixels. The e2e test is `#[ignore]`d with that reason, like
 not registered in the viewer, the web shell or the README's graded table.
 
 One hundred flat-shaded Phong spheres in fog, spun by the page's `animate`,
-through `rgbShift( rtt( dotScreen( scenePass ) ) )`. The page builds a
-`new Inspector()`, which spends five `Math.random()` draws before the scene
-takes its 800.
+through `rgbShift( rtt( dotScreen( scenePass ) ) )`. The scene takes the first
+800 `Math.random()` draws; the page's `new Inspector()` makes none since
+three.js b5420afe57 (five at 5f610f5, where the scores above were taken).
 
 ## Reconciling with the plans
 

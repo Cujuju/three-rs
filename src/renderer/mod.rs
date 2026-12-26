@@ -1732,19 +1732,6 @@ impl Renderer {
         Ok(renderer)
     }
 
-    /// Advance the page's `Math.random` by `n` draws before anything the
-    /// renderer itself fills from it.
-    ///
-    /// The harness replaces `Math.random` for the whole page, so every draw the
-    /// example makes during `init()` shifts the sequence `RangeNode.setup()`
-    /// later reads. `webgpu_tsl_galaxy` makes five: `new Inspector()` builds
-    /// five `List`s and each one's constructor calls `Math.random()`
-    /// (`examples/jsm/inspector/ui/List.js:11`).
-    #[doc(hidden)]
-    pub fn skip_random_draws(&mut self, n: usize) {
-        self.random.skip(n);
-    }
-
     /// `renderer.setRenderTarget( target )`.
     pub fn set_render_target(&mut self, render_target: Option<RenderTarget>) {
         self.set_render_target_level(render_target, 0);

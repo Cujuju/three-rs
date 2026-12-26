@@ -18,9 +18,8 @@
 //! instances through an indexed indirect draw — and `docs/webgpu_particles-progress.md`
 //! says what that does and does not prove.
 //!
-//! `new Inspector()` is ported only as the five `Math.random()` draws its
-//! `List`s make before the first render fills the `range()` buffers, exactly
-//! as in `webgpu_tsl_galaxy`; its `speed` slider is hidden by `clean-page.js`.
+//! `new Inspector()` is not ported: it draws nothing from `Math.random()`, and
+//! its `speed` slider is hidden by `clean-page.js`.
 
 use std::rc::Rc;
 
@@ -47,10 +46,6 @@ pub const DPR: f64 = 1.0;
 pub const SMOKE_COUNT: usize = 2000;
 /// `const fireCount = 1000;`
 pub const FIRE_COUNT: usize = 1000;
-
-/// `new Inspector()`'s `Math.random()` draws — see `webgpu_tsl_galaxy`'s
-/// `INSPECTOR_RANDOM_DRAWS`: the same five `List`s.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 pub struct App {
     pub renderer: Renderer,
@@ -237,8 +232,6 @@ pub fn init() -> App {
     let mut renderer = Renderer::new(parameters).unwrap();
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
-    // `renderer.inspector = new Inspector();`
-    renderer.skip_random_draws(INSPECTOR_RANDOM_DRAWS);
 
     //
 

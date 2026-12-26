@@ -8,10 +8,8 @@
 //!
 //! `Math.random` is the harness's seeded sequence
 //! ([`three_rs::testing::DeterministicRandom`]). The page draws from it once
-//! per instance, for `color.setHex( Math.random() * 0xffffff )`, and it does
-//! so *before* `renderer.inspector = new Inspector()` — so unlike
-//! `webgpu_postprocessing_ssaa` no draws are skipped for the inspector's DOM
-//! ids.
+//! per instance, for `color.setHex( Math.random() * 0xffffff )`, and nothing
+//! else on the page does.
 //!
 //! The page's material is a plain `MeshStandardMaterial` (white, `roughness`
 //! 1, `metalness` 0) with `alphaHash: true` and `opacity: 0.5`; it is *not*
