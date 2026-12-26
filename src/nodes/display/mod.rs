@@ -41,6 +41,7 @@ mod parallax_barrier_pass;
 mod pixelation_pass;
 mod radial_blur;
 mod recurrent_denoise;
+mod reprojection;
 mod retro_pass;
 mod rgb_shift;
 mod rtt;
@@ -117,7 +118,8 @@ pub use sss::{sss, SssNode};
 pub use stereo_pass::{stereo_pass, StereoPassNode};
 pub use taau::{taau, TaauNode};
 pub use temporal_reproject::{
-    temporal_reproject, TemporalReprojectMode, TemporalReprojectNode, TemporalReprojectOptions,
+    temporal_reproject, NormalDecode, TemporalReprojectMode, TemporalReprojectNode,
+    TemporalReprojectOptions,
 };
 pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};

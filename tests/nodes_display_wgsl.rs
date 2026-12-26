@@ -171,6 +171,24 @@ fn with_function_named(wgsl: &str, parameters: &str, name: &str) -> String {
         .replace(&format!("{generated}("), &format!("{name}("))
 }
 
+/// The `StructTypeN`s `wgsl` declares, by their members. The number is the
+/// order the builder met the types in, so a constructor is counted under what
+/// it constructs: `struct { color : vec4<f32>, frameWeight : f32 }`.
+fn declared_structs(wgsl: &str) -> BTreeMap<String, String> {
+    wgsl.split("struct StructType")
+        .skip(1)
+        .filter_map(|rest| {
+            let (number, rest) = rest.split_once(" {")?;
+            let (members, _) = rest.split_once('}')?;
+            let members: Vec<&str> = members.split_whitespace().collect();
+            Some((
+                format!("StructType{number}"),
+                format!("struct {{ {} }}", members.join(" ")),
+            ))
+        })
+        .collect()
+}
+
 #[derive(Debug, PartialEq, Default)]
 struct Fingerprint {
     calls: BTreeMap<String, usize>,
@@ -183,6 +201,7 @@ fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
     let text = region(wgsl, which);
     let mut print = Fingerprint::default();
     let declared = declared_functions(wgsl);
+    let structs = declared_structs(wgsl);
 
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -201,6 +220,7 @@ fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
             let is_call = j < chars.len() && chars[j] == '(';
             let keyword = matches!(name.as_str(), "if" | "for" | "while");
             if is_call && !keyword && !is_generated_name(&name) && !declared.contains(&name) {
+                let name = structs.get(&name).cloned().unwrap_or(name);
                 *print.calls.entry(name).or_default() += 1;
             }
             continue;
@@ -291,6 +311,18 @@ fn fixture(name: &str) -> String {
 }
 
 fn check(label: &str, which: Region) {
+    check_against(label, which, |three| three);
+}
+
+/// [`check`] of a function with a layout: three calls it `fnN`, so the dump's
+/// is found by the start of its parameter list and given the port's name.
+fn check_function(label: &str, parameters: &str, name: &'static str) {
+    check_against(label, Region::Function(name), |three| {
+        with_function_named(&three, parameters, name)
+    });
+}
+
+fn check_against(label: &str, which: Region, three: impl Fn(String) -> String) {
     let quads = materials::display_quads();
     let quad = quads
         .iter()
@@ -299,7 +331,7 @@ fn check(label: &str, which: Region) {
     let flow = setup(&quad.material, &SetupContext::default(), None);
     let program = NodeBuilder::new().build(&flow);
     let ours = fingerprint(&program.fragment_wgsl, which);
-    let three = fingerprint(&fixture(quad.fixture), which);
+    let three = fingerprint(&three(fixture(quad.fixture)), which);
     assert_eq!(
         ours, three,
         "{label}: the port's fingerprint (left) differs from three's {}\n\n{}",
@@ -459,17 +491,16 @@ fn traa_resolve_matches_three() {
 
 #[test]
 fn traa_subpixel_correction_matches_three() {
-    check("traa", Region::Function("subpixelCorrection"));
+    check_function("traa", "( velocityUV : vec2<f32>", "subpixelCorrection");
 }
 
 #[test]
 fn traa_clip_aabb_matches_three() {
-    check("traa", Region::Function("clipAABB"));
-}
-
-#[test]
-fn traa_flicker_reduction_matches_three() {
-    check("traa", Region::Function("flickerReduction"));
+    check_function(
+        "traa",
+        "( currentColor : vec4<f32>, historyColor",
+        "clipAABB",
+    );
 }
 
 #[test]
@@ -484,12 +515,11 @@ fn taau_resolve_matches_three() {
 
 #[test]
 fn taau_clip_aabb_matches_three() {
-    check("taau_resolve", Region::Function("clipAABB"));
-}
-
-#[test]
-fn taau_flicker_reduction_matches_three() {
-    check("taau_resolve", Region::Function("flickerReduction"));
+    check_function(
+        "taau_resolve",
+        "( currentColor : vec4<f32>, historyColor",
+        "clipAABB",
+    );
 }
 
 #[test]
@@ -1579,16 +1609,23 @@ fn ssr_denoise_page_floor_matches_three() {
 
 #[test]
 fn temporal_reproject_layout_fns_match_three() {
-    for name in [
-        "beautyTexelFromScreen",
-        "velocityToUVOffset",
-        "clipToAABB",
-        "projectWorldToUV",
+    for (parameters, name) in [
+        (
+            "( screenTexel : vec2<i32>, beautySize",
+            "beautyTexelFromScreen",
+        ),
+        ("( history : vec4<f32>, boxMin", "clipToAABB"),
+        (
+            "( worldPos : vec3<f32>, previousViewMatrix",
+            "projectWorldToUV",
+        ),
+        (
+            "( historyUV : vec2<f32>, resolution",
+            "reprojectionStretchConfidence",
+        ),
+        ("( rayOrig : vec3<f32>, rayLength", "reprojectHitPoint"),
     ] {
-        check(
-            "temporal_reproject_resolve_specular",
-            Region::Function(name),
-        );
+        check_function("temporal_reproject_resolve_specular", parameters, name);
     }
 }
 

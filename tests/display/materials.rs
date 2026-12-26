@@ -202,7 +202,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
 
     // webgpu_postprocessing_traa `m05`: `traa( scenePass.getTextureNode(
     // 'output' ), …( 'depth' ), …( 'velocity' ), camera )`'s resolve quad,
-    // `TRAA.resolve`, whose `colorNode` is the whole resolve.
+    // `TRAA / Resolve`, whose `fragmentNode` is the whole resolve.
     let traa = traa(
         &input(),
         &DepthTexture::new(),
@@ -219,11 +219,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: resolve,
     });
 
-    // webgpu_upscaling_taau `m36` and `m38`: `taau( scenePass.getTextureNode(
+    // webgpu_upscaling_taau `m35` and `m36`: `taau( scenePass.getTextureNode(
     // 'output' ), …( 'depth' ), …( 'velocity' ), camera )`'s two quads. The
-    // seed, `TAAU.seed`, writes the bilinear beauty and a zero lock; the
-    // resolve, `TAAU.resolve`, is the whole reconstruction. Both write
-    // `outputStruct( colorOutput, lockOutput )`.
+    // seed, `TAAU.seed`, writes the bilinear beauty; the resolve,
+    // `TAAU.resolve`, is the whole reconstruction.
     let taau = taau(
         &input(),
         &DepthTexture::new(),
@@ -236,14 +235,14 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     seed.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "taau_seed",
-        fixture: "webgpu_upscaling_taau_m36_taau_seed.wgsl",
+        fixture: "webgpu_upscaling_taau_m35_taau_seed.wgsl",
         material: seed,
     });
     let mut resolve = taau.quad_material();
     resolve.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "taau_resolve",
-        fixture: "webgpu_upscaling_taau_m38_taau_resolve.wgsl",
+        fixture: "webgpu_upscaling_taau_m36_taau_resolve.wgsl",
         material: resolve,
     });
 
@@ -820,7 +819,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: composite,
     });
 
-    // `m11`: the page's `TRAA.resolve`, the same material as the TRAA
+    // `m12`: the page's `TRAA / Resolve`, the same material as the TRAA
     // page's — checked against this page's dump too.
     let ssgi_traa =
         three_rs::nodes::display::traa(&rtt.texture(), &DepthTexture::new(), &input(), camera);
@@ -828,7 +827,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     resolve.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "ssgi_traa",
-        fixture: "webgpu_postprocessing_ssgi_m11_traa_resolve.wgsl",
+        fixture: "webgpu_postprocessing_ssgi_m12_traa_resolve.wgsl",
         material: resolve,
     });
 
@@ -949,9 +948,9 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // tools/dump-pages/temporal_reproject.html: `m03` is the seed quad
     // (`TemporalReproject.seed`) of the first node, `convertToTexture(
     // temporalReproject( scenePassColor, depth, normal, velocity, camera ) )`
-    // with the defaults, and `m05` its resolve quad; `m09` is the resolve of
-    // the page's configuration, `{ mode: 'specular', accumulate: false }`
-    // with `setHistoryTexture()` given another texture.
+    // with the defaults, and `m05` its resolve quad; `m07` is the resolve of
+    // the page's configuration, `{ mode: 'specular', accumulate: false,
+    // hitDistance }` with `setHistoryTexture()` given another target.
     let reproject_camera = || {
         std::rc::Rc::new(std::cell::RefCell::new(three_rs::PerspectiveCamera::new(
             70.0, 1.0, 0.1, 10.0,
@@ -979,24 +978,31 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         fixture: "temporal_reproject_m05_resolve.wgsl",
         material: resolve,
     });
+    // The page's hit distance is the red channel of the velocity attachment,
+    // one texture in both roles.
+    let velocity = input();
     let specular = temporal_reproject(
         &input(),
         &DepthTexture::new(),
         &input(),
-        &input(),
+        &velocity,
         reproject_camera(),
         TemporalReprojectOptions {
             mode: TemporalReprojectMode::Specular,
             accumulate: false,
+            hit_distance: Some(velocity.clone()),
             ..TemporalReprojectOptions::default()
         },
     );
-    specular.set_history_texture(Some(&input()));
+    let history = three_rs::RenderTarget::new(1, 1);
+    history.set_count(2);
+    history.textures()[1].set_format(wgpu::TextureFormat::R16Float);
+    specular.set_history_texture(Some(&history));
     let mut resolve = specular.quad_material();
     resolve.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "temporal_reproject_resolve_specular",
-        fixture: "temporal_reproject_m09_resolve_specular.wgsl",
+        fixture: "temporal_reproject_m07_resolve_specular.wgsl",
         material: resolve,
     });
     // `tools/dump-pages/sharpen.html` `m03` and `m05`: `sharpen( scenePass,
