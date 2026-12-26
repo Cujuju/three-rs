@@ -8170,7 +8170,7 @@ There are two ordering differences:
 * The Ultra HDR environment is loaded synchronously, before the first frame.
   Upstream's `load()` callback can land after it.
 * The renderer is created at the top of `init()`, not after the floors,
-  because the background cube and the PMREM need it.
+  because the PMREM needs it.
 
 The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
 
@@ -8192,11 +8192,10 @@ The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
   water's mean colour was (18, 20, 19) against three's (62, 70, 63).
   `ao_map_intensity` now takes the strength.
 
-Three's e2e skips the page (`'webgpu_water', // 1 min` in its exception
-list), so it has no rung. Its first frame, scored informally with
-`three_rs::testing::compare` (three's comparator, 0.1 % threshold), differs
-from r188's `examples/screenshots/webgpu_water.jpg` in 2 pixels (0.002 %). It
-differs from a local dump of three's page in 0 pixels.
+Three's e2e skipped the page until r188, which took it off the exception
+list. The `webgpu_water` rung grades it at 3 of 100000 pixels against r188's
+`examples/screenshots/webgpu_water.jpg`. Three's own frame on the same machine
+is 2 from that reference, and the port's is 0 from three's.
 
 ### 83.4 Not ported
 

@@ -1,7 +1,7 @@
-//! [`Water2Mesh`] over frames. three lists `webgpu_water` in its e2e
-//! exception list, so the page has no rung; the water's shaders are gated
-//! against three's dumps in `tests/nodes_water_wgsl.rs`, and what the frames
-//! do is checked here.
+//! [`Water2Mesh`] over frames. The `webgpu_water` rung grades the first frame
+//! only, with the flow at the start of its cycle; the water's shaders are gated
+//! against three's dumps in `tests/nodes_water_wgsl.rs`, and what the later
+//! frames do is checked here.
 //!
 //! A red box under a white water plane, a blue background, and a camera
 //! straight above. Both normal maps are flat (`(0.5, 0.5, 1)`, the normal
