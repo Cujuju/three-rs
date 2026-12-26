@@ -1957,6 +1957,56 @@ fn morph_colors_match_three() {
     );
 }
 
+/// `webgpu_morphtargets_face`'s head, the whole vertex stage of a mapped
+/// standard material: 52 targets of positions and normals, so two texels a
+/// vertex, and the morphed normal feeding `normalViewGeometry`. The names of
+/// the attributes three reads quantized and converts are all that differ.
+#[test]
+fn morph_normals_match_three() {
+    use three_rs::core::BufferAttribute;
+    use three_rs::textures::{CubeTexture, Image, Texture};
+
+    let texel = || Image {
+        width: 1,
+        height: 1,
+        data: vec![0; 4],
+    };
+    // More than 2048 vertices: two rows of texels, as the head's 2694 need.
+    let mut geometry = three_rs::box_geometry(1.0, 1.0, 1.0, 20, 20, 20);
+    let count = geometry.get_attribute("position").unwrap().count();
+    let targets = || vec![BufferAttribute::new(vec![0f32; count * 3], 3); 52];
+    geometry.set_morph_attribute("position", targets());
+    geometry.set_morph_attribute("normal", targets());
+
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::standard(
+        three_rs::Color::from_hex(0xffffff),
+        1.0,
+        0.0,
+    );
+    material.map = Some(Texture::new(1, 1, None));
+    material.side = three_rs::materials::Side::Double;
+    let environment =
+        three_rs::nodes::pmrem_node::PmremEnvironment::new(&CubeTexture::new(vec![texel(); 6]));
+    let ctx = SetupContext {
+        morph: three_rs::nodes::morph::get_entry(&std::rc::Rc::new(geometry)),
+        environment: Some(three_rs::materials::environment::Environment::Pmrem(
+            environment.handle(),
+        )),
+        ..SetupContext::default()
+    };
+    let ours = NodeBuilder::new()
+        .build(&setup(&material, &ctx, None))
+        .vertex_wgsl;
+    let three = fixture("webgpu_morphtargets_face_m15_head.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Vertex),
+        fingerprint(&three, Region::Vertex),
+        "\n{ours}"
+    );
+    let head = |wgsl: &str| wgsl.contains("i < 52;") && wgsl.contains("array< vec4<f32>, 52 >");
+    assert!(head(&ours) && head(&three), "\n{ours}");
+}
+
 /// `webgpu_postprocessing_motion_blur`'s morphing boxes: with a `velocity` in
 /// the MRT, `positionPrevious` is morphed in the same loop with last frame's
 /// base and influences.
