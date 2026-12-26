@@ -301,13 +301,20 @@ impl RenderTarget {
         if let Some((_, texture)) = inner.extra_textures.iter().find(|(n, _)| n == name) {
             return texture.clone();
         }
+        // `renderTarget.texture.clone()`: with the format and the filters the
+        // output has by now, which a page may have changed.
+        let (min_filter, mag_filter) = {
+            let output = inner.texture.borrow();
+            (output.min_filter, output.mag_filter)
+        };
         let texture = color_attachment(
             inner.width,
             inner.height,
             inner.texture.format(),
-            inner.min_filter,
-            inner.mag_filter,
+            min_filter.min(),
+            mag_filter,
         );
+        texture.set_min_filter(min_filter);
         inner
             .extra_textures
             .push((name.to_string(), texture.clone()));
