@@ -318,7 +318,6 @@ impl ObjectRef {
         // borrow is mutable.
         let mut object = self.borrow_mut();
         let matrix_world = object.matrix_world;
-        let scale = object.scale;
         match &mut object.payload {
             Payload::None | Payload::Light(_) | Payload::ClippingGroup(_) => {}
             Payload::Mesh(mesh) => {
@@ -337,10 +336,8 @@ impl ObjectRef {
             Payload::BatchedMesh(batched) => {
                 batched.raycast(&matrix_world, self, raycaster, intersects)
             }
-            Payload::Line(line) => line.raycast(&matrix_world, &scale, self, raycaster, intersects),
-            Payload::Points(points) => {
-                points.raycast(&matrix_world, &scale, self, raycaster, intersects)
-            }
+            Payload::Line(line) => line.raycast(&matrix_world, self, raycaster, intersects),
+            Payload::Points(points) => points.raycast(&matrix_world, self, raycaster, intersects),
             Payload::Sprite(sprite) => sprite.raycast(&matrix_world, self, raycaster, intersects),
         }
     }

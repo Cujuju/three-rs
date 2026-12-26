@@ -155,10 +155,6 @@ impl Line3 {
             out1.copy(&p1);
             out2.copy(&p2);
 
-            out1.sub(&out2);
-
-            let result = out1.dot(&out1);
-
             if let Some(c1) = c1 {
                 c1.copy(&out1);
             }
@@ -166,7 +162,7 @@ impl Line3 {
                 c2.copy(&out2);
             }
 
-            return result;
+            return out1.distance_to_squared(&out2);
         }
 
         if a <= EPSILON {

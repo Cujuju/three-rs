@@ -316,14 +316,22 @@ impl ObjectRef {
     }
 
     /// `Object3D.updateWorldMatrix( updateParents, updateChildren )`.
-    pub fn update_world_matrix(&self, update_parents: bool, update_children: bool) {
+    ///
+    /// Returns whether this object's world matrix was recomputed. An ancestor
+    /// that was recomputed forces everything below it on the way down, so an
+    /// object with `matrixAutoUpdate = false` still follows its parents.
+    pub fn update_world_matrix(&self, update_parents: bool, update_children: bool) -> bool {
+        let mut force = false;
+
         if update_parents {
             if let Some(parent) = self.parent() {
-                parent.update_world_matrix(true, false);
+                if parent.update_world_matrix(true, false) {
+                    force = true;
+                }
             }
         }
 
-        let force = update_own_matrix_world(self, false);
+        let force = update_own_matrix_world(self, force);
 
         // make sure descendants are updated
         if update_children {
@@ -331,6 +339,8 @@ impl ObjectRef {
                 update_children_world_matrix(&child, force);
             }
         }
+
+        force
     }
 
     /// `Object3D.getWorldPosition( target )`.

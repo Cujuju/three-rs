@@ -131,6 +131,17 @@ fn floor_power_of_two() {
     assert_eq!(m::floor_power_of_two(4.0), 4.0);
 }
 
+/// `ln( value ) / LN2` lands on the wrong side of the integer for some exact
+/// powers of two (2^29 for one), which `log2` does not.
+#[test]
+fn exact_powers_of_two_are_their_own_ceil_and_floor() {
+    for exponent in 0..=1023 {
+        let power = 2.0f64.powi(exponent);
+        assert_eq!(m::ceil_power_of_two(power), power, "ceil of 2^{exponent}");
+        assert_eq!(m::floor_power_of_two(power), power, "floor of 2^{exponent}");
+    }
+}
+
 #[test]
 fn clamp_keeps_the_javascript_zero_sign() {
     assert_eq!(m::clamp(-0.0, 0.0, 1.0).to_bits(), 0.0f64.to_bits());

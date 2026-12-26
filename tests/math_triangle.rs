@@ -344,6 +344,11 @@ fn closest_point_to_point() {
 
     let point = a.closest_point_to_point(&Vector3::new(0.0, -2.0, 0.0));
     assert!(point.equals(&Vector3::new(0.0, 0.0, 0.0)));
+
+    // degenerate triangle where a and b coincide
+    let a = Triangle::new(ZERO3, ZERO3, Vector3::new(2.0, 0.0, 0.0));
+    let point = a.closest_point_to_point(&Vector3::new(1.0, 1.0, 0.0));
+    assert!(point.equals(&Vector3::new(1.0, 0.0, 0.0)));
 }
 
 #[test]

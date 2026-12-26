@@ -304,6 +304,11 @@ impl Box3 {
 
     /// `Box3.intersectsSphere()`.
     pub fn intersects_sphere(&self, sphere: &Sphere) -> bool {
+        // An empty sphere intersects nothing.
+        if sphere.is_empty() {
+            return false;
+        }
+
         // Find the point on the AABB closest to the sphere center.
         let vector = self.clamp_point(&sphere.center);
 

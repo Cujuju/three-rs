@@ -352,6 +352,10 @@ fn intersects_sphere() {
 
     b.translate(&Vector3::new(2.0, 2.0, 2.0));
     assert!(!a.intersects_sphere(&b));
+
+    // `new Sphere( center )` is empty: the default radius is -1.
+    let c = Sphere::new(Vector3::new(0.5, 0.5, 0.5), -1.0);
+    assert!(!a.intersects_sphere(&c), "Empty sphere does not intersect.");
 }
 
 #[test]

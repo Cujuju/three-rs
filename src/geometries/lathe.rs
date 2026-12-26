@@ -82,6 +82,8 @@ pub fn lathe_geometry_full(
         } else if j == last {
             // special handling for last Vertex on path
 
+            prev_normal.normalize();
+
             init_normals.push(prev_normal.x);
             init_normals.push(prev_normal.y);
             init_normals.push(prev_normal.z);
