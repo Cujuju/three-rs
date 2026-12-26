@@ -495,6 +495,13 @@ impl OrbitControlsEvent {
 /// `clientHeight`, which scale rotation and panning, become
 /// [`set_element_size`](Self::set_element_size).
 ///
+/// Three's `connect()` also sets `domElement.style.touchAction = 'none'`
+/// (and `disconnect()` resets it to `''`) so the browser does not take over
+/// touch drags for scrolling or pinch-zooming. Because this port has no DOM
+/// element, browser hosts must set `touch-action: none` on the target
+/// element (and clear it on detach if the element outlives the controls), or
+/// browsers may cancel touch drags with `pointercancel`.
+///
 /// # The camera is an argument
 ///
 /// The JS holds `this.object`. Rust cannot: the camera belongs to the example
