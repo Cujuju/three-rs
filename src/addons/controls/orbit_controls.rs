@@ -316,6 +316,10 @@ pub struct OrbitControls {
     /// `_pointers` — the ids currently down, in order.
     pointers: Vec<i32>,
 
+    /// Whether any [`update`](Self::update) since construction (or the last
+    /// [`take_changed`](Self::take_changed)) moved the camera or target.
+    changed: bool,
+
     /// The element's `clientWidth` / `clientHeight`.
     element_width: f64,
     element_height: f64,
@@ -420,12 +424,27 @@ impl OrbitControls {
 
             pointers: Vec::new(),
 
+            changed: false,
+
             element_width: 800.0,
             element_height: 500.0,
         };
 
         controls.update(camera, None);
+        controls.changed = false;
         controls
+    }
+
+    /// Returns whether any [`update`](Self::update) — including those called by
+    /// [`pointer_move`](Self::pointer_move), [`wheel`](Self::wheel),
+    /// [`key`](Self::key) and [`reset`](Self::reset) — moved the camera or
+    /// target since construction or the previous call, and clears the flag.
+    ///
+    /// Replaces three.js's `'change'` event for on-demand renderers without
+    /// altering [`wheel`](Self::wheel) or [`key`](Self::key)'s `preventDefault`
+    /// return value.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::replace(&mut self.changed, false)
     }
 
     /// The element's `clientWidth` and `clientHeight`.
@@ -656,6 +675,7 @@ impl OrbitControls {
             self.last_position = position;
             self.last_quaternion = quaternion;
             self.last_target_position = self.target;
+            self.changed = true;
             return true;
         }
 

@@ -527,6 +527,55 @@ fn orbit_axis_is_fixed_at_construction() {
 }
 
 #[test]
+fn take_changed_tracks_handler_updates() {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    assert!(
+        !controls.take_changed(),
+        "fresh controls should not report a pending change"
+    );
+
+    // Moving without a button held does not move the camera.
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 450.0, 220.0));
+    assert!(!controls.take_changed());
+
+    // A drag rotates the camera; `take_changed()` reports it once and clears.
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    assert!(controls.take_changed());
+    assert!(!controls.take_changed());
+
+    // A zero-delta move during a drag leaves the camera still.
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 460.0, 220.0));
+    assert!(!controls.take_changed());
+    controls.pointer_up(&pointer(MouseButton::Left, 460.0, 220.0));
+
+    // Wheel zoom moves the camera and still returns `true` for preventDefault.
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    assert!(controls.take_changed());
+
+    // Clamped at min_distance: `wheel()` still consumes the event (`true`),
+    // while `take_changed()` reports that the camera did not move (`false`).
+    controls.min_distance = controls.get_distance(&camera);
+    assert!(controls.wheel(
+        &mut camera,
+        &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false)
+    ));
+    assert!(!controls.take_changed());
+
+    // Key pan and `reset()` also record changes.
+    assert!(controls.key(&mut camera, &arrow(Key::ArrowLeft, false)));
+    assert!(controls.take_changed());
+
+    controls.reset(&mut camera);
+    assert!(controls.take_changed());
+    assert!(!controls.take_changed());
+}
+
+#[test]
 fn the_port_does_what_three_js_does() {
     let Some(reference) = reference() else {
         return;

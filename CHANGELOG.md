@@ -21,6 +21,12 @@ have their own sections after the release they ship with. The format follows [Ke
   `TriangleList` pipelines, matching three.js `WebGPUPipelineUtils`. (Breaking
   for struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
 
+- **`OrbitControls::take_changed()`.** Latches whether any `update()` —
+  including those invoked by `pointer_move()`, `wheel()`, `key()` and
+  `reset()` — moved the camera or target since the last check, so on-demand
+  renderers can tell when to redraw without changing `wheel()`/`key()`'s
+  `preventDefault` return value.
+
 ### Fixed
 
 - **`DirectRenderPipeline` transparency.** Inlined `renderOutput()` now skips
