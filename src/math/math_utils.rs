@@ -103,12 +103,12 @@ pub fn is_power_of_two_number(value: f64) -> bool {
 
 /// `MathUtils.ceilPowerOfTwo()`.
 pub fn ceil_power_of_two(value: f64) -> f64 {
-    2.0f64.powf((value.ln() / std::f64::consts::LN_2).ceil())
+    2.0f64.powf(value.log2().ceil())
 }
 
 /// `MathUtils.floorPowerOfTwo()`.
 pub fn floor_power_of_two(value: f64) -> f64 {
-    2.0f64.powf((value.ln() / std::f64::consts::LN_2).floor())
+    2.0f64.powf(value.log2().floor())
 }
 
 /// `Math.min` — differs from Rust's `f64::min` in that NaN propagates.
