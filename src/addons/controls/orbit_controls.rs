@@ -493,8 +493,8 @@ impl OrbitControls {
     /// the previous public [`update`](Self::update) returned and still went
     /// undrained, so an event survives until the start of the second
     /// [`update`](Self::update) after it is queued. A host may therefore drain
-    /// once per frame either before or after [`update`](Self::update), while a
-    /// caller that never drains stays bounded.
+    /// once per frame either before or after [`update`](Self::update). A caller
+    /// that neither calls [`update`](Self::update) nor drains keeps every event.
     pub fn take_events(&mut self) -> Vec<OrbitControlsEvent> {
         self.stale_events = 0;
         std::mem::take(&mut self.events)

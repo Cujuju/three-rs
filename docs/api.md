@@ -544,7 +544,9 @@ shape its events need:
   already queued when the previous `update()` returned and still went
   undrained; each event survives until the start of the second `update()`
   after it is queued, so a host may drain once per frame either before or
-  after `update()`, while a caller that never drains stays bounded.
+  after `update()`. The bound comes from that per-frame `update()`: a caller
+  that forwards input but neither calls `update()` nor drains keeps one byte
+  per event.
 - **`dispose`** is `Drop`. A texture, render target or geometry is an `Rc`
   handle and the renderer frees what it made for it once the last handle is
   gone (`docs/scene-graph.md`, "Identity and eviction"); a material ages out.
