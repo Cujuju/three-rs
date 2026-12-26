@@ -1129,7 +1129,8 @@ pub enum SampleMode {
     Bias(NodeRef),
     /// `textureSampleGrad( t, t_sampler, uv, gradX, gradY )` —
     /// `textureNode.grad( gradX, gradY )` (`generateTextureGrad()`), each
-    /// gradient built as a `vec2`.
+    /// gradient built as a `vec2`. An unfilterable map has no sampler, so the
+    /// fragment stage reads it as [`Load`](Self::Load) does instead.
     Grad(NodeRef, NodeRef),
     /// `textureGather( component, t, t_sampler, uv[, offset] )` —
     /// `textureNode.gather( component )`, optionally `.offset( ivec2 )`

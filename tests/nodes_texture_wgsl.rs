@@ -358,6 +358,29 @@ fn texturegrad_fragment_matches_three() {
     );
 }
 
+/// `texture( map ).grad( dx, dy )` on a nearest-filtered map. The map is
+/// unfilterable, so it has no sampler for `textureSampleGrad` to take, and
+/// `generateTextureGrad()` falls back to `generateTexture()`'s `textureLoad`
+/// (three.js 087f01f5d2).
+#[test]
+fn a_gradient_tap_of_an_unfilterable_map_is_a_texel_load() {
+    use three_rs::nodes::tsl::{texture_grad, uv, vec2};
+    use three_rs::textures::{MinFilter, TextureFilter};
+
+    let map = Texture::new(4, 4, Some(vec![0; 4 * 4 * 4]));
+    map.set_mag_filter(TextureFilter::Nearest);
+    map.set_min_filter(MinFilter::Nearest);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+    material.color_node = Some(texture_grad(&map, uv(), vec2(0.1, 0.0), vec2(0.0, 0.1)));
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+
+    validate(&program.fragment_wgsl, "unfilterable gradient fragment");
+    assert!(program.fragment_wgsl.contains("textureLoad( "));
+    assert!(!program.fragment_wgsl.contains("textureSampleGrad"));
+    assert!(!program.fragment_wgsl.contains("_sampler"));
+}
+
 /// `webgpu_texturegather`'s `colorNode`: an `If`/`Else` between a
 /// `textureGather` of the render target's colour and a `textureGatherCompare`
 /// of its depth, both with an `ivec2( 0, 7 )` offset. The textures are

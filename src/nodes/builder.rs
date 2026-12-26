@@ -2193,6 +2193,19 @@ impl NodeBuilder {
             SampleMode::Sample => {
                 format!("textureSample( {name}, {name}_sampler, {suv} )")
             }
+            // `generateTextureGrad()` on an unfilterable map is
+            // `generateTexture()`: it has no sampler, and the texel a nearest
+            // tap lands on does not depend on the gradients. Three has built
+            // both by then, so whatever they emit stays in the flow.
+            SampleMode::Grad(grad_x, grad_y)
+                if self.stage == Stage::Fragment
+                    && kind == TextureKind::FloatData2D
+                    && matches!(*texture, TextureSource::Texture2D(_)) =>
+            {
+                self.format(&grad_x, Type::Vec2);
+                self.format(&grad_y, Type::Vec2);
+                self.generate_texture_load(&texture, &name, kind, &suv)
+            }
             SampleMode::Grad(grad_x, grad_y) => {
                 let sx = self.format(&grad_x, Type::Vec2);
                 let sy = self.format(&grad_y, Type::Vec2);
@@ -2314,30 +2327,7 @@ impl NodeBuilder {
                     snippet
                 }
             }
-            SampleMode::Load => {
-                // `generateWrapFunction( texture )`: one
-                // `tsl_coord_<S>S_<T>T_2d` per wrapping pair, each
-                // built from a per-axis polyfill. A depth texture is
-                // clamped on both axes, as is every colour texture
-                // the `Texture` default leaves alone.
-                let wrap_fn = self.wrap_function(&texture);
-                // `WGSLNodeBuilder.generateTextureDimension()` keeps
-                // one dimensions var per texture in `builder.cache`,
-                // so a second tap in the same scope (or one nested in
-                // it) reuses it, and a sibling `if` declares its own.
-                let dims_key = CacheKey::TextureDimensions(name.clone(), "0".to_string());
-                let dims = match self.cache_get(dims_key.clone()) {
-                    Some(dims) => dims,
-                    None => {
-                        let dims = self.declare_var(None, Type::UVec2);
-                        let dims_expr = wgsl::texture_dimensions(&name, kind);
-                        self.emit(format!("{dims} = {dims_expr};"));
-                        self.cache_put(dims_key, dims.clone());
-                        dims
-                    }
-                };
-                wgsl::texture_load(&name, &wrap_fn, &suv, &dims)
-            }
+            SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad => {
                 let snippet = format!("textureLoad( {name}, {suv} )");
@@ -2353,6 +2343,39 @@ impl NodeBuilder {
         } else {
             snippet
         }
+    }
+
+    /// `WGSLNodeBuilder.generateTexture()` on an unfilterable texture: the
+    /// wrapped, clamped texel fetch at level 0.
+    #[inline(never)]
+    fn generate_texture_load(
+        &mut self,
+        texture: &Rc<TextureSource>,
+        name: &str,
+        kind: TextureKind,
+        suv: &str,
+    ) -> String {
+        // `generateWrapFunction( texture )`: one `tsl_coord_<S>S_<T>T_2d` per
+        // wrapping pair, each built from a per-axis polyfill. A depth texture
+        // is clamped on both axes, as is every colour texture the `Texture`
+        // default leaves alone.
+        let wrap_fn = self.wrap_function(texture);
+        // `WGSLNodeBuilder.generateTextureDimension()` keeps one dimensions
+        // var per texture in `builder.cache`, so a second tap in the same
+        // scope (or one nested in it) reuses it, and a sibling `if` declares
+        // its own.
+        let dims_key = CacheKey::TextureDimensions(name.to_string(), "0".to_string());
+        let dims = match self.cache_get(dims_key.clone()) {
+            Some(dims) => dims,
+            None => {
+                let dims = self.declare_var(None, Type::UVec2);
+                let dims_expr = wgsl::texture_dimensions(name, kind);
+                self.emit(format!("{dims} = {dims_expr};"));
+                self.cache_put(dims_key, dims.clone());
+                dims
+            }
+        };
+        wgsl::texture_load(name, &wrap_fn, suv, &dims)
     }
 
     /// `WGSLNodeBuilder.generateTextureLod()` with a level snippet — a
