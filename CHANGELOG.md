@@ -8,6 +8,19 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **`Css2DObject` and `Css2DRenderer`** (`addons::renderers`, #16): host-neutral
+  port of `examples/jsm/renderers/CSS2DRenderer.js`. `Css2DObject` lives in
+  `Payload::Css2DObject` (`center`, `rotation_2d`) and attaches to any scene
+  node; `Css2DRenderer::render` updates matrices, projects each label to pixel
+  coordinates for perspective and orthographic cameras, honours ancestor
+  visibility, near/far clip depth (adapted for `CoordinateSystem::WebGpu`
+  `[0, 1]` and `WebGl` `[-1, 1]`) and `layers`, and returns `Vec<Css2DLabel>`
+  with `z_index` and back-to-front draw order (`render_order`, then distance to
+  the camera), plus `Css2DLabel::top_left(width, height)` for applying `center`.
+  DOM rendering, `onBeforeRender` and `onAfterRender` are left to the host.
+  Verified against three.js under node (`tools/css2d_renderer_reference.mjs`,
+  `tests/addons_css2d_renderer.rs`).
+
 - **`OrbitControls` orthographic cameras** (#7): sealed `OrbitCamera` and
   `OrbitCameraRef` traits implemented for `PerspectiveCamera`,
   `OrthographicCamera`, `ArrayCamera`, `&`, `&mut`, `Ref`, `RefMut`, `Box` and

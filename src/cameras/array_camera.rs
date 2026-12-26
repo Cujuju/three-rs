@@ -105,4 +105,7 @@ impl RenderCamera for ArrayCamera {
     fn sub_cameras(&self) -> &[PerspectiveCamera] {
         &self.cameras
     }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.camera.node.borrow().matrix_world_auto_update
+    }
 }

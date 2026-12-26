@@ -333,6 +333,23 @@ impl Object3D {
         self.payload.is_line_segments()
     }
 
+    /// `object.isCSS2DObject` — see [`Payload::is_css2d_object`].
+    pub fn is_css2d_object(&self) -> bool {
+        self.payload.is_css2d_object()
+    }
+
+    /// The [`Css2DObject`](crate::addons::renderers::Css2DObject) state when
+    /// this node is a 2D label.
+    pub fn css2d_object(&self) -> Option<&crate::addons::renderers::Css2DObject> {
+        self.payload.css2d_object()
+    }
+
+    /// The [`Css2DObject`](crate::addons::renderers::Css2DObject) state,
+    /// mutably, when this node is a 2D label.
+    pub fn css2d_object_mut(&mut self) -> Option<&mut crate::addons::renderers::Css2DObject> {
+        self.payload.css2d_object_mut()
+    }
+
     /// `Line.geometry` / `Line.material` when this node is a line.
     pub fn line(&self) -> Option<&crate::objects::Line> {
         self.payload.line()
