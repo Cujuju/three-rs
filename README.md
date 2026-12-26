@@ -424,6 +424,21 @@ next. The e2e tests serialise themselves on the one GPU; no `--test-threads`
 flag is needed for them, but `sdf-text`'s three GPU gates still want
 `-- --test-threads=1`.
 
+### Browser (WebGPU)
+
+In the browser, WebGPU is required. There is no WebGL2 fallback: the renderer
+uses compute passes, storage buffers and textures, and indirect draws, which
+WebGL2 does not have.
+
+A page should check that `navigator.gpu` exists, create a `wgpu::Instance` with
+`three_rs::BACKENDS`, and show its own fallback if
+`Renderer::with_instance_async` returns an error: `Error::NoAdapter` when there
+is no adapter, `Error::Device` when the adapter cannot give a device.
+`Renderer::new` cannot create a device in the browser; it needs
+`renderer::adopt_device` first.
+[`web/src/shell.rs`](web/src/shell.rs) is a working example that shows a still
+image instead.
+
 ### The viewer
 
 ```sh

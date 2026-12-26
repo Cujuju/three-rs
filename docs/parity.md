@@ -447,9 +447,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `UniformsUtils` | N.A. | — | — | WebGL-only |
 | `ShaderChunk` | N.A. | — | — | WebGL-only |
 | `WebGLUtils` | N.A. | — | — | WebGL-only |
-| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
+| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs (all graded examples) | native backend fixed per target (Metal on Apple, Vulkan elsewhere), no backend/powerPreference choice (#48); browser requires WebGPU with no WebGL2 fallback (three.js falls back to WebGL2) |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:649) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
-| `WebGLBackend` | N.A. | — | — | WebGL-only; comment only: src/renderer/mod.rs |
+| `WebGLBackend` | N.A. | — | — | WebGL-only; three.js falls back to it when WebGPU is unavailable, while this port requires WebGPU with no WebGL2 fallback |
 | `Renderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
