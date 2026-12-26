@@ -36,7 +36,6 @@ fn if_chain(arms: Vec<(NodeRef, Vec<NodeRef>)>, last: Vec<NodeRef>) -> NodeRef {
 
 mx_fn!(
     mx_hsvtorgb_def,
-    "mx_hsvtorgb",
     vec![("hsv", Type::Vec3)],
     Type::Vec3,
     |params| {
@@ -87,7 +86,6 @@ mx_fn!(
 
 mx_fn!(
     mx_rgbtohsv_def,
-    "mx_rgbtohsv",
     vec![("c", Type::Vec3)],
     Type::Vec3,
     |params| {
@@ -147,7 +145,6 @@ mx_fn!(
 
 mx_fn!(
     mx_srgb_texture_to_lin_rec709_def,
-    "mx_srgb_texture_to_lin_rec709",
     vec![("color", Type::Vec3)],
     Type::Vec3,
     |params| {

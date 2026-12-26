@@ -13,7 +13,7 @@
 use crate::nodes::node::{Node, NodeRef, Type};
 use crate::nodes::tsl::{
     call, dpdx, dpdy, float, int, length, mix, sign, smoothstep, step, time, vec2, vec2_join, vec3,
-    vec3_join, vec4_join,
+    vec3_join,
 };
 
 pub use super::mx_core::{mx_rotate2d, mx_rotate3d};
@@ -60,19 +60,16 @@ pub fn mx_noise_vec3(
 }
 
 /// `mx_noise_vec4( texcoord = uv(), amplitude = 1, pivot = 0 )` — the `vec3`
-/// noise, with a `float` noise at `texcoord + ( 19, 73 )` as its `w`.
+/// noise, with the `float` noise at an offset texcoord as its `w`: `( 19, 73 )`
+/// for a `vec2`, `( 19, 73, 29 )` for a `vec3`.
 pub fn mx_noise_vec4(
     texcoord: NodeRef,
     amplitude: impl Into<NodeRef>,
     pivot: impl Into<NodeRef>,
 ) -> NodeRef {
-    let texcoord = vec2_or_vec3(texcoord);
-    vec4_join(vec![
-        mx_noise::mx_perlin_noise_vec3(texcoord.clone()),
-        mx_noise::mx_perlin_noise_float(texcoord.add(vec2(19.0, 73.0))),
-    ])
-    .mul(amplitude)
-    .add(pivot)
+    mx_noise::mx_perlin_noise_vec4(vec2_or_vec3(texcoord))
+        .mul(amplitude)
+        .add(pivot)
 }
 
 /// `mx_cell_noise_float( texcoord = uv() )`.
