@@ -3162,6 +3162,49 @@ accessor!(
         None
     )
 );
+accessor!(
+    /// `materialLineScale` — `MaterialNode.LINE_SCALE`, i.e. `material.scale`.
+    material_line_scale,
+    uniform(
+        UniformSource::MaterialLineScale,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
+    /// `materialLineDashSize` — `MaterialNode.LINE_DASH_SIZE`, i.e.
+    /// `material.dash_size`.
+    material_line_dash_size,
+    uniform(
+        UniformSource::MaterialLineDashSize,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
+    /// `materialLineGapSize` — `MaterialNode.LINE_GAP_SIZE`, i.e.
+    /// `material.gap_size`.
+    material_line_gap_size,
+    uniform(
+        UniformSource::MaterialLineGapSize,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
+    /// `materialLineDashOffset` — `MaterialNode.LINE_DASH_OFFSET`, i.e.
+    /// `material.dash_offset`.
+    material_line_dash_offset,
+    uniform(
+        UniformSource::MaterialLineDashOffset,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
 
 accessor!(
     /// `screenUV` — `ScreenNode`'s `UV` scope: `screenCoordinate.div(
@@ -3996,6 +4039,20 @@ prop!(
     emissive_color,
     "EmissiveColor",
     Type::Vec3
+);
+prop!(
+    /// `dashSize` — `PropertyNode.js`' `float` property `dashSize`, assigned
+    /// by `LineDashedNodeMaterial` and dashed `Line2NodeMaterial`.
+    dash_size,
+    "dashSize",
+    Type::F32
+);
+prop!(
+    /// `gapSize` — `PropertyNode.js`' `float` property `gapSize`, assigned by
+    /// `LineDashedNodeMaterial` and dashed `Line2NodeMaterial`.
+    gap_size,
+    "gapSize",
+    Type::F32
 );
 prop!(
     /// `pointWidth` — `PropertyNode.js`' `float` property `pointWidth`, a

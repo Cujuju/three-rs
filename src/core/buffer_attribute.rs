@@ -154,9 +154,8 @@
 //! `InterleavedBuffer::new_instanced(array, 6, 1)` and sets `instanceStart`
 //! and `instanceEnd` as interleaved views at offsets 0 and 3 on the geometry,
 //! as `LineSegmentsGeometry.js` does; `set_colors` likewise builds
-//! `instanceColorStart` / `instanceColorEnd`. The dash distances
-//! (`computeLineDistances()`'s `instanceDistanceStart` / `instanceDistanceEnd`)
-//! are not ported, with the rest of `_useDash`.
+//! `instanceColorStart` / `instanceColorEnd`, and `LineSegments2::compute_line_distances()`
+//! builds `instanceDistanceStart` / `instanceDistanceEnd` for dashed wide lines.
 //! `Line2NodeMaterial` then reads them with plain `attribute("instanceStart")`
 //! and `SetupContext::line_segments`, `nodes::lines::LineSegmentsAttributes`
 //! and the Line2 use of `Node::InstancedAttribute` go. `instance_count` on the

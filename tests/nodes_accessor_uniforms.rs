@@ -401,8 +401,53 @@ fn material_refraction_ratio_is_the_material_s() {
         (MeshBasicNodeMaterial::sprite(), 0.0, "sprite"),
         (MeshBasicNodeMaterial::points(), 0.0, "points"),
         (MeshBasicNodeMaterial::line(white), 0.0, "line"),
+        (
+            MeshBasicNodeMaterial::line_dashed(white),
+            0.0,
+            "line_dashed",
+        ),
         (MeshBasicNodeMaterial::line2(white), 0.0, "line2"),
     ] {
         assert_eq!(material.refraction_ratio, want, "{kind}");
+    }
+}
+
+#[test]
+fn material_line_dash_uniforms_upload_material_fields() {
+    let ctx = UniformContext {
+        material_line_scale: 2.5,
+        material_line_dash_size: 4.0,
+        material_line_gap_size: 1.5,
+        material_line_dash_offset: 0.75,
+        ..UniformContext::default()
+    };
+    for (node, source, want, what) in [
+        (
+            material_line_scale(),
+            UniformSource::MaterialLineScale,
+            2.5,
+            "materialLineScale",
+        ),
+        (
+            material_line_dash_size(),
+            UniformSource::MaterialLineDashSize,
+            4.0,
+            "materialLineDashSize",
+        ),
+        (
+            material_line_gap_size(),
+            UniformSource::MaterialLineGapSize,
+            1.5,
+            "materialLineGapSize",
+        ),
+        (
+            material_line_dash_offset(),
+            UniformSource::MaterialLineDashOffset,
+            0.75,
+            "materialLineDashOffset",
+        ),
+    ] {
+        let got = uniform_value(as_output(node), &ctx, |s| *s == source);
+        assert_close(&got, &[want], what);
     }
 }

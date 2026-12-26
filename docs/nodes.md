@@ -1342,15 +1342,15 @@ unsampled target is not a case any example makes. `dump_wgsl`'s
 `line2_alpha_to_coverage` section keeps that branch honest even though the
 graded frame does not take it.
 
-### 12.5 Not ported
+### 12.5 Not ported (at rung 12)
 
-`_useDash` (the `instanceDistance*` attributes, `lineDistance`, `dashSize` /
-`gapSize` and the `mod`-discard) and `_useWorldUnits` (`closestLineToLine` and
-the world-space ribbon). Both are off the graded frame — the example sets
-`dashed: false` and leaves world units at their default — and both want a node
-shape the port does not have yet (a `varyingProperty` assigned in the vertex
-stage before it is read). `LineSegments2.computeLineDistances()` and `raycast()`
-are not ported either.
+At rung 12, `_useDash` (the `instanceDistance*` attributes, `lineDistance`,
+`dashSize` / `gapSize` and the `mod`-discard), `_useWorldUnits`
+(`closestLineToLine` and the world-space ribbon),
+`LineSegments2.computeLineDistances()`, and `raycast()` were left out because
+the graded `webgpu_lines_fat` frame did not use them. All four have since been
+ported (`_useWorldUnits` and `raycast()` for `webgpu_lines_fat_raycasting`,
+`computeLineDistances()` in #380, and `_useDash` in #14).
 
 ### Divergences specific to this rung
 
@@ -7531,10 +7531,11 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize`, `dispersion` and `retroreflectivity` are `PropertyNode`s, named
-  fragment vars that three's physical or line material assigns. In the port
-  each would be a var nothing assigns.
+- `dispersion` and `retroreflectivity` are `PropertyNode`s, named
+  fragment vars that three's physical material assigns. In the port each would
+  be a var nothing assigns. (`iridescence`, `iridescenceIOR`,
+  `iridescenceThickness`, `dashSize` and `gapSize` were in this list at sweep 5
+  and have since been ported.)
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7549,10 +7550,9 @@ The features they wait on:
   `PhysicalLightingModel.start()`, and `BRDF_GGX`'s `USE_IRIDESCENCE` mix
   (issue 229).
 - **The dash names** (`dashSize`, `gapSize`, `materialLineScale`,
-  `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`).
-  They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
-  `Line2`'s `useDash` branch and its `instanceDistanceStart` /
-  `instanceDistanceEnd` attributes.
+  `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`) —
+  since ported (#14) with `LineDashedNodeMaterial` and `Line2NodeMaterial`'s
+  `useDash` branch.
 - **`dispersion` and `materialDispersion`.** They need a dispersion field and
   the dispersion loop in `getIBLVolumeRefraction`.
 - **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
