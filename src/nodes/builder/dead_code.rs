@@ -49,10 +49,15 @@ struct Pending {
 /// One stage's instance of an `Fn()` with a layout: its body, built once so
 /// that a caller can ask what it does before the `fn` is written, and the usage
 /// counts of its own scope.
-struct FnBuild {
-    body: NodeRef,
+pub(super) struct FnBuild {
+    pub(super) body: NodeRef,
+    /// [`Origin::function`] of what the body creates.
+    pub(super) function: usize,
+    /// The variables the body uses, or a function it calls does, without
+    /// declaring them.
+    pub(super) captured: Rc<Vec<(NodeRef, Rc<VarDef>)>>,
     usage: HashMap<(usize, usize), u32>,
-    data_cache: usize,
+    pub(super) data_cache: usize,
     analyzed: bool,
 }
 
@@ -73,12 +78,14 @@ pub(super) struct DeadCode {
     in_varying: bool,
     fn_depth: usize,
     /// Vars that are a statement of some list.
-    statement_vars: HashSet<usize>,
+    pub(super) statement_vars: HashSet<usize>,
     prepared: HashSet<(usize, usize)>,
     /// `callsFunction`, memoised per node.
     impure: HashMap<usize, bool>,
     pending: Vec<Pending>,
-    fns: HashMap<(usize, usize), FnBuild>,
+    pub(super) fns: HashMap<(usize, usize), FnBuild>,
+    /// The keys of `fns` in the order they were built.
+    pub(super) fn_order: Vec<(usize, usize)>,
     /// `FunctionNode.isPure`, by the key of `fns`.
     pure_fns: HashMap<(usize, usize), bool>,
 }
@@ -114,9 +121,15 @@ impl NodeBuilder {
                 self.prepare(&output);
             }
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => {
+                let _main = Origin::enter(0);
                 let outer = std::mem::replace(&mut self.dead_code.in_varying, true);
                 self.prepare(&v.value);
                 self.dead_code.in_varying = outer;
+            }
+            // The value belongs to the function that declares the variable.
+            Node::Var(v) => {
+                let _owner = Origin::enter(v.origin.function);
+                self.prepare(&v.value);
             }
             _ => {
                 if let Node::Call { def, .. } = node.node() {
@@ -170,7 +183,7 @@ impl NodeBuilder {
 
     /// `FunctionNode.getNodeFunction()`'s body for this stage, built on first
     /// use: the map key.
-    fn fn_build(&mut self, def: &Rc<FnDef>) -> (usize, usize) {
+    pub(super) fn fn_build(&mut self, def: &Rc<FnDef>) -> (usize, usize) {
         let stage = self.code_stage();
         let key = (stage.index(), Rc::as_ptr(def) as *const u8 as usize);
         if self.dead_code.fns.contains_key(&key) {
@@ -181,11 +194,15 @@ impl NodeBuilder {
             .iter()
             .map(|(n, t)| NodeRef::new(Node::Param { name: n, ty: *t }))
             .collect();
+        let function = Origin::unique();
+        let _origin = Origin::enter(function);
         let body = (def.body)(&params);
         self.dead_code.fns.insert(
             key,
             FnBuild {
                 body: body.clone(),
+                function,
+                captured: Rc::default(),
                 usage: HashMap::new(),
                 data_cache: self.data_cache,
                 analyzed: false,
@@ -194,6 +211,11 @@ impl NodeBuilder {
         let outer_stage = std::mem::replace(&mut self.stage, stage);
         let in_varying = std::mem::replace(&mut self.dead_code.in_varying, false);
         self.prepare(&body);
+        let captured = self.find_captured(&body);
+        if let Some(build) = self.dead_code.fns.get_mut(&key) {
+            build.captured = Rc::new(captured);
+        }
+        self.dead_code.fn_order.push(key);
         self.stage = outer_stage;
         self.dead_code.in_varying = in_varying;
         key
@@ -215,6 +237,7 @@ impl NodeBuilder {
         }
         build.analyzed = true;
         let (body, cache) = (build.body.clone(), build.data_cache);
+        let _origin = Origin::enter(build.function);
 
         let usage = std::mem::take(&mut self.usage);
         let pending = std::mem::take(&mut self.dead_code.pending);
@@ -256,6 +279,7 @@ impl NodeBuilder {
             .get_mut(&key)
             .expect("three-rs: analyze_fn() has just filled this entry");
         let (body, cache) = (build.body.clone(), build.data_cache);
+        let _origin = Origin::enter(build.function);
         let body_usage = std::mem::take(&mut build.usage);
         let usage = std::mem::replace(&mut self.usage, body_usage);
         let outer_cache = std::mem::replace(&mut self.data_cache, cache);
@@ -365,15 +389,24 @@ impl NodeBuilder {
             }
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => {
                 // Another stage's flow: no loop of this one is around it.
+                let _main = Origin::enter(0);
                 let depth = std::mem::take(&mut self.dead_code.depth);
                 let in_varying = std::mem::replace(&mut self.dead_code.in_varying, true);
                 self.analyze_read(&v.value);
                 self.dead_code.in_varying = in_varying;
                 self.dead_code.depth = depth;
             }
+            // A function refers to it, its caller computes the value.
+            Node::Var(v) if v.is_global() => {}
             Node::Var(v) | Node::Let(v) | Node::Assignable(v) => self.analyze_read(&v.value),
             Node::Call { def, args } if def.layout => {
-                self.analyze_fn(def);
+                let key = self.analyze_fn(def);
+                let captured = self.dead_code.fns[&key].captured.clone();
+                for (node, v) in captured.iter() {
+                    if !v.is_global() && !self.is_unread(node) {
+                        self.analyze_read(node);
+                    }
+                }
                 for arg in args {
                     self.analyze_read(arg);
                 }
@@ -503,7 +536,7 @@ impl NodeBuilder {
     }
 
     /// `VarNode.isDeadCode()` / `PropertyNode.isDeadCode()`: never read.
-    fn is_unread(&self, node: &NodeRef) -> bool {
+    pub(super) fn is_unread(&self, node: &NodeRef) -> bool {
         match node.node() {
             // A property is module-scope: what a `fn` leaves in one is read
             // by code the `fn`'s own analysis does not see.
@@ -512,6 +545,8 @@ impl NodeBuilder {
                     && self.fn_scopes.is_empty()
                     && !self.dead_code.property_reads.contains(*name)
             }
+            // It can be read after the function that is being built.
+            Node::Var(v) if v.is_global() => false,
             Node::Var(v) | Node::Let(v) | Node::Assignable(v) => {
                 !self.dead_code.reads.contains(&node.key())
                     && v.name
@@ -521,6 +556,11 @@ impl NodeBuilder {
             Node::ArrayVar { .. } => !self.dead_code.reads.contains(&node.key()),
             _ => false,
         }
+    }
+
+    /// `data.assign`.
+    pub(super) fn is_assigned(&self, node: &NodeRef) -> bool {
+        self.dead_code.writes.contains(&node.key())
     }
 
     pub(super) fn all_dead(&mut self, statements: &[NodeRef]) -> bool {
@@ -595,6 +635,7 @@ impl NodeBuilder {
         }
         let build = &self.dead_code.fns[&key];
         let (body, cache) = (build.body.clone(), build.data_cache);
+        let _origin = Origin::enter(build.function);
         let outer_cache = std::mem::replace(&mut self.data_cache, cache);
         let pure = !self.is_impure_call(&body) && !self.calls_impure(&body);
         self.data_cache = outer_cache;
@@ -652,6 +693,7 @@ impl NodeBuilder {
             | Node::TextureStore { .. }
             | Node::Assign { .. }
             | Node::IfVar { .. } => true,
+            Node::Var(v) if v.is_global() => false,
             Node::Var(v) | Node::Let(v) | Node::Assignable(v) => {
                 !self.dead_code.statement_vars.contains(&node.key()) && self.calls_impure(&v.value)
             }

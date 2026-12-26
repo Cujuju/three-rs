@@ -19,12 +19,13 @@ use crate::core::{AttributeDesc, AttributeLayout};
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup,
-    UniformNode, UniformSource, UpdateType, VaryingDef,
+    InstanceBuffer, Interpolation, Node, NodeRef, Origin, SampleMode, TextureSource, Type,
+    UniformGroup, UniformNode, UniformSource, UpdateType, VarDef, VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
 
 mod dead_code;
+mod scope;
 
 /// `WebGPUCapabilities.getUniformBufferLimit()` —
 /// `device.limits.maxUniformBufferBindingSize`. A thread-local because the
@@ -67,6 +68,10 @@ impl Stage {
             Stage::Vertex => 1,
             Stage::Compute => 2,
         }
+    }
+
+    fn from_index(index: usize) -> Self {
+        [Stage::Fragment, Stage::Vertex, Stage::Compute][index]
     }
 }
 
@@ -512,6 +517,12 @@ impl CacheKey {
 struct NodeCache {
     data: HashMap<CacheKey, String>,
     parent: Option<Box<NodeCache>>,
+    /// `flowBlock.guard`: the immutable condition this block runs under.
+    guard: Option<String>,
+    /// The variables generated in the blocks that closed under a guard, by
+    /// guard: `Node._checkFlowBlock()` lets a later block of the same parent
+    /// and guard reuse them, since the two run together.
+    guarded: HashMap<String, HashMap<CacheKey, String>>,
 }
 
 impl NodeCache {
@@ -538,6 +549,17 @@ impl NodeCache {
         self.parent = Some(Box::new(parent));
     }
 
+    /// [`push_child`](Self::push_child) for a block under `guard`.
+    fn push_guarded(&mut self, guard: Option<String>) {
+        let seen = guard
+            .as_ref()
+            .and_then(|guard| self.guarded.get(guard))
+            .cloned();
+        self.push_child();
+        self.data = seen.unwrap_or_default();
+        self.guard = guard;
+    }
+
     /// Drop this cache's entries and restore its parent: `builder.setCache(
     /// previousCache )`.
     fn pop_child(&mut self) {
@@ -546,6 +568,20 @@ impl NodeCache {
             .take()
             .expect("three-rs: a NodeCache child is popped only after it was pushed");
         *self = *parent;
+    }
+
+    /// [`pop_child`](Self::pop_child), keeping what `keep` says is a
+    /// variable of the function's scope for the next block under the guard.
+    fn pop_guarded(&mut self, keep: impl Fn(&CacheKey) -> bool) {
+        let guard = self.guard.take();
+        let data = std::mem::take(&mut self.data);
+        self.pop_child();
+        if let Some(guard) = guard {
+            self.guarded
+                .entry(guard)
+                .or_default()
+                .extend(data.into_iter().filter(|(key, _)| keep(key)));
+        }
     }
 }
 
@@ -750,6 +786,10 @@ struct StageState {
     indent: usize,
     decls: Vec<(String, String)>,
     declared: HashSet<String>,
+    /// The names in `decls` that are in the private address space for what
+    /// they are, not for where the port declares every stage var: a barrier
+    /// does not move them into `main`.
+    private: HashSet<String>,
     attributes: Vec<AttributeSlot>,
     builtins: Vec<Builtin>,
     /// `WGSLNodeBuilder.enableSubGroups()` has run for this stage: its
@@ -840,6 +880,12 @@ pub struct NodeBuilder {
     /// parents; a first write lands in the current one. The generated
     /// snippets are the other half, in [`NodeCache`]. See `docs/nodes.md` §45.
     data_cache: usize,
+    /// The [`Node::Var`]s generated so far, which are visible in the whole
+    /// function: what [`NodeCache`] may keep for a block of the same guard.
+    function_vars: HashSet<usize>,
+    /// `getVarFromNode()` in `builder.globalVars`: the module-scope name of
+    /// each private variable, per stage.
+    private_vars: HashMap<(usize, usize), String>,
     data_parents: Vec<Option<usize>>,
     /// `getCacheFromNode( isolateNode )`: each isolate's data cache, and the
     /// node itself, held for the reason `outputs` holds its nodes.
@@ -960,6 +1006,8 @@ impl NodeBuilder {
             reassigned_varyings: std::collections::HashSet::new(),
             outputs: HashMap::new(),
             data_cache: 0,
+            function_vars: HashSet::new(),
+            private_vars: HashMap::new(),
             data_parents: vec![None],
             isolate_caches: HashMap::new(),
             isolate_snippets: HashMap::new(),
@@ -1327,24 +1375,26 @@ impl NodeBuilder {
 
     /// Open a block scope: one tab deeper, and a child [`NodeCache`].
     fn push_scope(&mut self) {
-        if let Some(scope) = self.fn_scopes.last_mut() {
-            scope.cache.push_child();
-            scope.indent += 1;
-        } else {
-            let s = &mut self.stages[self.stage.index()];
-            s.cache.push_child();
-            s.indent += 1;
+        self.push_guarded_scope(None);
+    }
+
+    /// [`push_scope`](Self::push_scope) for an arm of a conditional.
+    fn push_guarded_scope(&mut self, guard: Option<String>) {
+        self.cache_mut().push_guarded(guard);
+        match self.fn_scopes.last_mut() {
+            Some(scope) => scope.indent += 1,
+            None => self.stages[self.stage.index()].indent += 1,
         }
     }
 
     fn pop_scope(&mut self) {
-        if let Some(scope) = self.fn_scopes.last_mut() {
-            scope.cache.pop_child();
-            scope.indent -= 1;
-        } else {
-            let s = &mut self.stages[self.stage.index()];
-            s.cache.pop_child();
-            s.indent -= 1;
+        let vars = std::mem::take(&mut self.function_vars);
+        self.cache_mut()
+            .pop_guarded(|key| matches!(key, CacheKey::Node(key) if vars.contains(key)));
+        self.function_vars = vars;
+        match self.fn_scopes.last_mut() {
+            Some(scope) => scope.indent -= 1,
+            None => self.stages[self.stage.index()].indent -= 1,
         }
     }
 
@@ -2547,18 +2597,22 @@ impl NodeBuilder {
             condition,
             update,
             body,
+            opened,
         } = node.node()
         else {
             unreachable!()
         };
-        let (start, count, index, condition, update, body) = (
+        let (start, count, index, condition, update, body, opened) = (
             start.clone(),
             count.clone(),
             index.clone(),
             *condition,
             update.clone(),
             body.clone(),
+            *opened,
         );
+        self.generate_captured_in(node);
+        self.generate_outside_loop(&body, opened);
         // The start is generated before the end, which is the order
         // three.js' `LoopNode` builds them in and so the order their
         // vars and uniforms are numbered in.
@@ -2747,6 +2801,7 @@ impl NodeBuilder {
             unreachable!()
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
+        self.generate_captured_in(node);
         // `ConditionalNode.generate()` builds its result property
         // *before* the condition, so the result takes the lower
         // `nodeVarN` number when the condition itself needs vars.
@@ -2768,14 +2823,16 @@ impl NodeBuilder {
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
+        let guard = self.block_guard(&cond, &scond);
+        let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
+        self.push_guarded_scope(guard);
         let sa = self.format(&a, ty);
         self.emit(format!("{result} = {sa};"));
         self.pop_scope();
         self.emit(String::new());
         self.emit("} else {".to_string());
         self.emit(String::new());
-        self.push_scope();
+        self.push_guarded_scope(else_guard);
         let sb = self.format(&b, ty);
         self.emit(format!("{result} = {sb};"));
         self.pop_scope();
@@ -2844,7 +2901,10 @@ impl NodeBuilder {
             unreachable!()
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
+        self.generate_captured_in(node);
         let scond = self.generate(&cond);
+        let guard = self.block_guard(&cond, &scond);
+        let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
         // `ConditionalNode.generate()`: with neither arm left the condition
         // was built for its effects, and with only the `else` left it is
         // negated and the `else` takes the `if`'s place.
@@ -2853,15 +2913,20 @@ impl NodeBuilder {
         } else {
             else_body
         };
-        let (scond, body, else_body) = match (self.all_dead(&body), else_body.is_empty()) {
+        let (scond, guard, body, else_body) = match (self.all_dead(&body), else_body.is_empty()) {
             (true, true) => return String::new(),
-            (true, false) => (format!("!( {scond} )"), else_body, Vec::new()),
-            _ => (scond, body, else_body),
+            (true, false) => (
+                format!("!( {scond} )"),
+                else_guard.clone(),
+                else_body,
+                Vec::new(),
+            ),
+            _ => (scond, guard, body, else_body),
         };
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
+        self.push_guarded_scope(guard);
         self.generate_statements(&body);
         self.if_arm_tail(&body);
         self.pop_scope();
@@ -2872,7 +2937,7 @@ impl NodeBuilder {
         if !else_body.is_empty() {
             self.emit("} else {".to_string());
             self.emit(String::new());
-            self.push_scope();
+            self.push_guarded_scope(else_guard);
             self.generate_statements(&else_body);
             self.if_arm_tail(&else_body);
             self.pop_scope();
@@ -2974,12 +3039,14 @@ impl NodeBuilder {
             unreachable!()
         };
         let (pre, result, cond, body) = (pre.clone(), result.clone(), cond.clone(), body.clone());
+        self.generate_captured_in(node);
         // `If()` is a statement list, not an expression: three.js emits
         // everything ahead of the result var first, then the var's own
         // initialiser, then the condition, then the block.
         self.generate_statements(&pre);
         let name = self.generate(&result);
         let scond = self.generate(&cond);
+        let guard = self.block_guard(&cond, &scond);
         if self.all_dead(&body) {
             self.cache_put(CacheKey::node(node), name.clone());
             return name;
@@ -2987,7 +3054,7 @@ impl NodeBuilder {
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
-        self.push_scope();
+        self.push_guarded_scope(guard);
         self.generate_statements(&body);
         self.emit(String::new());
         self.pop_scope();
@@ -3205,6 +3272,11 @@ impl NodeBuilder {
 
             Node::Var(v) => {
                 let v = v.clone();
+                // A function refers to a variable it does not declare: the
+                // caller has assigned it.
+                if v.is_global() {
+                    return self.private_var(node, &v);
+                }
                 let snippet = self.generate(&v.value);
                 // A struct value's var is declared as the struct:
                 // `ggxReflectionSample( … ).toVar()` is `nodeVar66 =
@@ -3213,9 +3285,11 @@ impl NodeBuilder {
                     Some(layout) if v.ty == Type::Void => {
                         self.declare_var_typed(v.name.as_deref(), layout.name.to_string())
                     }
+                    _ if v.private || self.is_captured(node) => self.private_var(node, &v),
                     _ => self.declare_var(v.name.as_deref(), v.ty),
                 };
                 self.emit(format!("{name} = {snippet};"));
+                self.function_vars.insert(node.key());
                 self.cache_put(CacheKey::node(node), name.clone());
                 name
             }
@@ -3368,6 +3442,7 @@ impl NodeBuilder {
                     return self.generate(&body);
                 }
                 let is_statement = self.is_call_statement(node);
+                self.generate_captured(&def);
                 let name = self.emit_function(&def);
                 let parts: Vec<String> = args
                     .iter()
@@ -3924,6 +3999,7 @@ impl NodeBuilder {
         }
         self.analyze_statements(&flow.statements);
         self.analyze_pending();
+        self.declare_captured();
         self.generate_statements(&flow.statements);
 
         // `ComputeNode.setup()` builds its bounds check *after* the kernel body
@@ -4162,6 +4238,7 @@ impl NodeBuilder {
         self.analyze(&flow.position);
         self.analyze_statements(&flow.vertex_statements);
         self.analyze_pending();
+        self.declare_captured();
 
         self.stage = Stage::Vertex;
         self.generate_statements(&flow.pre_vertex_statements);
@@ -4528,12 +4605,19 @@ impl NodeBuilder {
         // `// local vars` instead: `\n\t` + `var name : T;` joined by `\n\t`
         // + `\n`.
         let local_vars = if s.barrier {
-            let vars: Vec<String> = s
+            let (private, local): (Vec<_>, Vec<_>) = s
                 .decls
+                .iter()
+                .partition(|(name, _)| s.private.contains(name));
+            let vars: Vec<String> = local
                 .iter()
                 .map(|(name, ty)| format!("var {name} : {ty};"))
                 .collect();
-            out.push_str("// vars\n\n\n");
+            let private: Vec<String> = private
+                .iter()
+                .map(|(name, ty)| format!("var<private> {name} : {ty};"))
+                .collect();
+            out.push_str(&format!("// vars\n{}\n\n", private.join("\n")));
             format!("\n\t{}\n", vars.join("\n\t"))
         } else {
             let vars: Vec<String> = s

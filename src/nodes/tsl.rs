@@ -17,8 +17,8 @@ use std::rc::Rc;
 use super::builder::{current_context, push_context};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type,
-    UniformGroup, UniformNode, UniformSource, VarDef, VaryingDef,
+    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, Origin, SampleMode,
+    SettableValue, Type, UniformGroup, UniformNode, UniformSource, VarDef, VaryingDef,
 };
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Matrix3};
@@ -554,6 +554,38 @@ pub fn to_var(name: Option<&'static str>, value: NodeRef) -> NodeRef {
         name: name.map(sub_build_name),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
+    })))
+}
+
+/// `node.toVar( name, 'private' )`: a variable in the private address space.
+/// It is declared in module scope, so every `Fn()` with a layout can read and
+/// assign it, and an unnamed one is `privateVarN`. Any other variable is moved
+/// there when a function uses it without declaring it; this asks for it.
+pub fn to_private_var(name: Option<&'static str>, value: NodeRef) -> NodeRef {
+    let ty = value.ty();
+    NodeRef::new(Node::Var(Rc::new(VarDef {
+        name: name.map(sub_build_name),
+        value,
+        ty,
+        private: true,
+        origin: Origin::now(),
+    })))
+}
+
+/// A node that is no variable in three, but which three's analysis gives a
+/// `let` because it is read more than once (`TempNode`). The port's operators
+/// have no such analysis, so the place asks for it. Unlike a
+/// [`to_const`], it is computed where it is first read, also in a loop.
+pub(crate) fn to_temp(value: NodeRef) -> NodeRef {
+    let ty = value.ty();
+    NodeRef::new(Node::Let(Rc::new(VarDef {
+        name: None,
+        value,
+        ty,
+        private: false,
+        origin: Origin::nowhere(),
     })))
 }
 
@@ -566,6 +598,8 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
         name: name.map(sub_build_name),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
 }
 
@@ -585,6 +619,8 @@ pub fn to_assignable(value: NodeRef) -> NodeRef {
         name: None,
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
 }
 
@@ -604,6 +640,8 @@ fn to_var_untagged(name: &'static str, value: NodeRef) -> NodeRef {
         name: Some(name.to_string()),
         value,
         ty,
+        private: false,
+        origin: Origin::now(),
     })))
 }
 
@@ -6416,6 +6454,7 @@ pub fn loop_statement(count: usize, index: NodeRef, body: Vec<NodeRef>) -> NodeR
         condition: "<",
         update: None,
         body,
+        opened: 0,
     })
 }
 
@@ -7218,6 +7257,7 @@ pub fn loop_n(
         name,
         ty: Type::I32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: None,
@@ -7226,6 +7266,7 @@ pub fn loop_n(
         condition: "<",
         update: None,
         body,
+        opened,
     })
 }
 
@@ -7246,6 +7287,7 @@ pub fn loop_range(
         name,
         ty: Type::I32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7254,6 +7296,7 @@ pub fn loop_range(
         update: None,
         index,
         body,
+        opened,
     })
 }
 
@@ -7273,6 +7316,7 @@ pub fn loop_options(
     body: impl FnOnce(&NodeRef) -> Vec<NodeRef>,
 ) -> NodeRef {
     let index = NodeRef::new(Node::Param { name, ty });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7281,6 +7325,7 @@ pub fn loop_options(
         condition,
         update: None,
         body,
+        opened,
     })
 }
 
@@ -7298,6 +7343,7 @@ pub fn loop_float(
         name,
         ty: Type::F32,
     });
+    let opened = Origin::now().time;
     let body = body(&index);
     NodeRef::new(Node::Loop {
         start: Some(start),
@@ -7306,6 +7352,7 @@ pub fn loop_float(
         condition: "<",
         update: Some(update),
         body,
+        opened,
     })
 }
 

@@ -1341,6 +1341,97 @@ pub struct VarDef {
     pub value: NodeRef,
     /// The variable's WGSL type.
     pub ty: Type,
+    /// `toVar( name, 'private' )`: the variable is in the private address
+    /// space, declared in module scope whatever uses it.
+    pub private: bool,
+    /// Where the variable was created.
+    pub(crate) origin: Origin,
+}
+
+/// Where in the graph's construction a variable was created: what three reads
+/// off the stack that was current when `toVar()` ran. The port has no current
+/// stack, so a variable is stamped with the layout `fn` whose body was being
+/// built and with the time, which a [`Node::Loop`] is stamped with too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Origin {
+    /// The `fn` body being built, 0 outside of all of them.
+    pub(crate) function: usize,
+    /// 0 for a constant shared by every graph, like an accessor.
+    pub(crate) time: u64,
+}
+
+thread_local! {
+    static ORIGIN: std::cell::Cell<(Origin, bool)> =
+        const { std::cell::Cell::new((Origin { function: 0, time: 0 }, false)) };
+}
+
+impl Origin {
+    /// The stamp of a node created now.
+    pub(crate) fn now() -> Self {
+        ORIGIN.with(|cell| {
+            let (mut origin, shared) = cell.get();
+            origin.time += 1;
+            cell.set((origin, shared));
+            if shared {
+                Origin::default()
+            } else {
+                origin
+            }
+        })
+    }
+
+    /// The stamp of a value that has no place of its own: it is computed where
+    /// it is first read.
+    pub(crate) fn nowhere() -> Self {
+        Self {
+            function: 0,
+            time: u64::MAX,
+        }
+    }
+
+    /// A number for a `fn` body no other one of this thread has.
+    pub(crate) fn unique() -> usize {
+        Self::now();
+        ORIGIN.with(|cell| cell.get().0.time as usize)
+    }
+
+    /// The `fn` body being built, analysed or generated.
+    pub(crate) fn function() -> usize {
+        ORIGIN.with(|cell| cell.get().0.function)
+    }
+
+    /// Until the guard drops, nodes are created in the body of `function`.
+    pub(crate) fn enter(function: usize) -> OriginGuard {
+        Self::set(function, false)
+    }
+
+    /// Until the guard drops, nodes are created outside of every graph.
+    fn enter_shared() -> OriginGuard {
+        Self::set(0, true)
+    }
+
+    fn set(function: usize, shared: bool) -> OriginGuard {
+        ORIGIN.with(|cell| {
+            let (mut origin, outer_shared) = cell.get();
+            let guard = OriginGuard(origin.function, outer_shared);
+            origin.function = function;
+            cell.set((origin, shared));
+            guard
+        })
+    }
+}
+
+/// Restores what [`Origin::enter`] replaced.
+pub(crate) struct OriginGuard(usize, bool);
+
+impl Drop for OriginGuard {
+    fn drop(&mut self) {
+        ORIGIN.with(|cell| {
+            let (mut origin, _) = cell.get();
+            origin.function = self.0;
+            cell.set((origin, self.1));
+        });
+    }
 }
 
 /// Sampling choices used by `webgpu_centroid_sampling`. The variants pair
@@ -1861,6 +1952,10 @@ pub enum Node {
         update: Option<NodeRef>,
         /// The loop body's statements.
         body: Vec<NodeRef>,
+        /// When the body began to be built: a variable older than that was
+        /// created outside of the loop. 0 if the body was built by the caller
+        /// and nobody can tell.
+        opened: u64,
     },
     /// `Break()` — a bare `break;` out of the innermost `Loop`.
     Break,
@@ -2307,6 +2402,8 @@ impl<T: Clone + 'static> Lazy<T> {
     pub fn get(&self, init: impl FnOnce() -> T) -> T {
         let mut slot = self.cell.borrow_mut();
         if slot.is_none() {
+            // A constant belongs to no graph, whoever asks for it first.
+            let _shared = Origin::enter_shared();
             *slot = Some(init());
         }
         slot.as_ref()

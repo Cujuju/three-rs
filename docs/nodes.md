@@ -405,6 +405,19 @@ differences, each verified to be pixel-neutral.
   dump for nothing. Semantic names (`DiffuseColor`,
   `positionLocal`, `modelViewMatrix`, `v_normalViewGeometry`,
   `cameraProjectionMatrix`) do match.
+* **`nodeUniformN` storage names.** Since #34872 three names a storage buffer
+  or a uniform array `nodeUniformN` like every other uniform; the port still
+  writes `NodeBuffer_N`.
+* **A copy of a varying.** `positionView` is `varying( … ).toVar()` in three,
+  so a stage can open with `var nodeVarN : vec3<f32> = v_positionView;` and
+  read the copy. The port's accessor is the varying.
+* **The default uv of a sampled cube texture.** `cubeTexture( t ).sample( uv )`
+  keeps the unsampled node as its `referenceNode`, a child, so its default uv,
+  `reflectVector`, counts as read. Nothing generates it, unless a loop is around
+  the sample: `reflectVector` was created outside of the loop, so three assigns
+  it, `normalView` and `positionViewDirection` ahead of the loop and never uses
+  them (`Background_Blur_Gaussian`, `PMREM_Integration`). The port's sample has
+  no such child and does not write the lines.
 * **`DiffuseColor.w = 1.0`.** Emitted under `builder.isOpaque()`, as
   `setupDiffuseColor()` does (see §9.1). Three emits it for three of the four
   examples but not for `webgpu_depth_texture`'s scene material, despite
@@ -9734,3 +9747,66 @@ replace.
 
 One difference remains: a bitwise operator whose *left* operand is a bare Rust
 integer keeps the literal's Rust type, where JS has only one kind of number.
+
+## 98. What is not generated, and where a variable is
+
+r188 decides both from the node graph (#35640, #35784, #35933, #35934, #35067).
+The code is in `src/nodes/builder/dead_code.rs` and
+`src/nodes/builder/scope.rs`; `tests/nodes_tsl_reference.rs` compares it with the
+reference three's own unit tests use.
+
+### 98.1 Dead code
+
+A statement is left out when nothing reads what it makes: a `Var` nobody reads,
+an assignment to one, an `If` with two dead arms, a `Loop` with a dead body. An
+`If` whose first arm alone is dead is negated. A statement stays, whatever reads
+it, when it calls a function that is not pure or is itself a side effect: a
+storage or property write, `Discard`, `Break`, `Return`, a barrier.
+
+A stack is analysed from its result back to its first statement, repeatedly until
+nothing new is read, because a reader has to be known before what it reads.
+Inside a loop a later iteration can read what an earlier one wrote, so a block
+nested in a loop's body counts every statement.
+
+A test that wants a variable in the shader has to read it.
+
+### 98.2 Calls as statements
+
+`Fn()` calls, `wgslFn()` calls and calls of a function that returns `void` can be
+statements. A call whose value is not used is written `fn0( … );`, and is dead if
+the function is pure. A `wgslFn` is never pure.
+
+### 98.3 Variables of another function
+
+An `Fn()` with a layout may read and assign a `to_var` its caller, or nobody,
+declares. The variable is then `var<private>` in module scope, the function only
+names it, and the caller assigns the initial value: at the variable's own
+statement if it is one, and otherwise ahead of the outermost block the call is
+in. `to_private_var` puts a variable there from the start. An unnamed one is
+`privateVarN`, from the counter `nodeVarN` uses. In a kernel with a barrier these
+stay in module scope while the kernel's other vars are local to `main`.
+
+Three takes a variable's place from the stack that is current when `toVar()`
+runs. The port has no current stack. `Origin` stamps each variable with the
+function whose body is being built and with a time.
+
+### 98.4 Variables of an outer block
+
+A variable created before a loop and first used in it is assigned before the
+loop. `loop_n` and its siblings stamp the time before they call their closure.
+`loop_statement` takes a body that is already built, so nothing can be told to
+be older than the loop, and its variables stay where they are first used: list
+such a variable as a statement ahead of the loop.
+
+A value three only holds in a `let` because it is read more than once is not a
+variable and is not moved. Where the port asks for that `let` it uses `to_temp`,
+not `to_const`.
+
+A variable first used in an arm of a conditional is assigned in that arm. A later
+arm of the same condition reuses it if the condition is held in a variable nothing
+assigns, since the two arms then run together.
+
+### 98.5 Not ported
+
+`While()` has no counterpart in the port, so three's `dead code keeps loop
+condition` case is not in the tests.
