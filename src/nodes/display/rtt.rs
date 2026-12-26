@@ -18,8 +18,8 @@
 //!   That is why [`RttNode::sample`] is built on
 //!   [`texture_uv`](crate::nodes::tsl::texture_uv).
 //! * **The target keeps a depth buffer.** `new RenderTarget( w, h, { type:
-//!   HalfFloatType, ...options } )` — `depthBuffer` is not in the options an
-//!   `rtt()` caller passes, so it defaults to `true`, unlike every
+//!   HalfFloatType, ...options } )` — unless the caller's options say
+//!   otherwise ([`RttOptions`]) it defaults to `true`, unlike every
 //!   [`BloomNode`](super::BloomNode) target. Three's anamorphic dump has the
 //!   matching `depth24plus` beside the `rgba16float`.
 //!
@@ -30,14 +30,15 @@
 //! was removed in 0.2.0 (`docs/api.md` decision 10).
 
 use crate::materials::MeshBasicNodeMaterial;
-use crate::nodes::tsl::{texture_uv, uv};
+use crate::nodes::tsl::{texture_node, texture_type_for, texture_uv, uv};
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
+use crate::nodes::node::SampleMode;
+use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType, TextureSource};
 use crate::objects::QuadMesh;
 use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer};
-use crate::textures::{Texture, TextureFilter, TextureType, Wrapping};
+use crate::textures::{MinFilter, Texture, TextureFilter, TextureType, Wrapping};
 
 /// `rtt( node, width, height, options )`.
 ///
@@ -66,6 +67,52 @@ pub struct RttState {
     size: Cell<Option<(u32, u32)>>,
     /// `this._resolutionScale`.
     resolution_scale: Cell<f64>,
+    /// `this.autoUpdate`.
+    auto_update: Cell<bool>,
+    /// `this.textureNeedsUpdate`.
+    texture_needs_update: Cell<bool>,
+}
+
+/// The `options` of `rtt( node, width, height, options )` beyond the wrapping
+/// ([`RttNode::set_wrapping`]): the `RenderTarget`'s, and `autoUpdate`, which
+/// three passes in the same object.
+#[derive(Clone, Copy, Debug)]
+pub struct RttOptions {
+    /// `format: RedFormat` — a one-channel target, so a tap is a `float`.
+    /// Default `false`, `RGBAFormat`.
+    pub red_format: bool,
+    /// `depthBuffer` — default `true`.
+    pub depth_buffer: bool,
+    /// `generateMipmaps` — default `false`. See
+    /// [`RenderTarget::set_generate_mipmaps`].
+    pub generate_mipmaps: bool,
+    /// `minFilter` — default `LinearFilter`.
+    pub min_filter: MinFilter,
+    /// `magFilter` — default `LinearFilter`.
+    pub mag_filter: TextureFilter,
+    /// `wrapS` — default `ClampToEdgeWrapping`.
+    pub wrap_s: Wrapping,
+    /// `wrapT` — default `ClampToEdgeWrapping`.
+    pub wrap_t: Wrapping,
+    /// `autoUpdate` — default `true`. When `false` the quad is drawn only
+    /// while `textureNeedsUpdate` is set: once at first, and again after a
+    /// resize or [`RttNode::set_needs_update`].
+    pub auto_update: bool,
+}
+
+impl Default for RttOptions {
+    fn default() -> Self {
+        Self {
+            red_format: false,
+            depth_buffer: true,
+            generate_mipmaps: false,
+            min_filter: MinFilter::Linear,
+            mag_filter: TextureFilter::Linear,
+            wrap_s: Wrapping::ClampToEdge,
+            wrap_t: Wrapping::ClampToEdge,
+            auto_update: true,
+        }
+    }
 }
 
 /// `rtt( node )` — a half-float target the size of the drawing buffer.
@@ -135,6 +182,12 @@ pub(crate) fn owned_by(node: NodeRef, owner: RttNode) -> NodeRef {
 impl RttNode {
     /// `new RTTNode( node )`.
     pub fn new(node: NodeRef) -> Self {
+        Self::with_options(node, None, RttOptions::default())
+    }
+
+    /// `new RTTNode( node, width, height, options )`; `None` is the `null,
+    /// null` that makes it follow the drawing buffer.
+    pub fn with_options(node: NodeRef, size: Option<(u32, u32)>, options: RttOptions) -> Self {
         let render_target = RenderTarget::new_with_options(
             1,
             1,
@@ -142,14 +195,19 @@ impl RttNode {
                 // `{ type: HalfFloatType, ...options }`.
                 texture_type: TextureType::HalfFloat,
                 samples: 0,
-                // Not `false`: `RenderTarget`'s own default, which `rtt()`
-                // never overrides.
-                depth_buffer: true,
+                depth_buffer: options.depth_buffer,
                 min_filter: TextureFilter::Linear,
-                mag_filter: TextureFilter::Linear,
+                mag_filter: options.mag_filter,
             },
         )
         .expect("three-rs: an rtt() render target is a HalfFloat colour type");
+        if options.red_format {
+            render_target.set_red_format();
+        }
+        render_target.set_generate_mipmaps(options.generate_mipmaps);
+        let texture = render_target.texture();
+        texture.set_min_filter(options.min_filter);
+        texture.set_wrapping(options.wrap_s, options.wrap_t);
 
         // `RTTNode.setup()`: `material.fragmentNode = this.node; material.name
         // = 'RTT'`. The port builds the quad material here rather than in a
@@ -163,9 +221,14 @@ impl RttNode {
         let node = Self(Rc::new(RttState {
             render_target,
             quad: QuadMesh::new(material),
-            size: Cell::new(None),
+            size: Cell::new(size),
             resolution_scale: Cell::new(1.0),
+            auto_update: Cell::new(options.auto_update),
+            texture_needs_update: Cell::new(true),
         }));
+        if let Some((width, height)) = size {
+            node.set_size(width, height);
+        }
         crate::nodes::frame::register_texture_update(node.render_target.texture().id(), &node.0);
         node
     }
@@ -173,10 +236,7 @@ impl RttNode {
     /// `new RTTNode( node, width, height )` — a fixed-size target, which turns
     /// `autoResize` off.
     pub fn with_size(node: NodeRef, width: u32, height: u32) -> Self {
-        let node = Self::new(node);
-        node.size.set(Some((width, height)));
-        node.set_size(width, height);
-        node
+        Self::with_options(node, Some((width, height)), RttOptions::default())
     }
 
     /// `rtt( node, null, null, { wrapS, wrapT } )` — the sampler's address
@@ -211,6 +271,17 @@ impl RttNode {
         self.0.set_size(width, height);
     }
 
+    /// `rttNode.autoUpdate = value` — see [`RttOptions::auto_update`].
+    pub fn set_auto_update(&self, auto_update: bool) {
+        self.auto_update.set(auto_update);
+    }
+
+    /// `rttNode.textureNeedsUpdate = true`: draw the quad on the next frame
+    /// even if `autoUpdate` is off.
+    pub fn set_needs_update(&self) {
+        self.texture_needs_update.set(true);
+    }
+
     /// `renderTarget.texture`.
     pub fn texture(&self) -> Texture {
         self.render_target.texture()
@@ -231,6 +302,21 @@ impl RttNode {
         texture_uv(&self.render_target.texture(), coord)
     }
 
+    /// `rttNode.sample( uvNode ).level( levelNode )` — [`sample`](Self::sample)
+    /// at an explicit mip level, for a target with
+    /// [`generate_mipmaps`](RttOptions::generate_mipmaps). A `float` for a red
+    /// target.
+    pub fn sample_level(&self, coord: NodeRef, level: NodeRef) -> NodeRef {
+        let texture = self.render_target.texture();
+        let ty = texture_type_for(&texture);
+        texture_node(
+            TextureSource::Texture2D(texture),
+            coord,
+            SampleMode::Level(level),
+            ty,
+        )
+    }
+
     /// The quad's material, for `examples/dump_wgsl.rs` — the one caller that
     /// has to see a material three.js keeps private, because the generated
     /// WGSL is what the rung is graded on before a pixel is compared.
@@ -246,21 +332,40 @@ impl RttNode {
 }
 
 impl RttState {
+    /// `( effectiveWidth, effectiveHeight )`.
+    fn scaled(&self, width: u32, height: u32) -> (u32, u32) {
+        let scale = self.resolution_scale.get();
+        (
+            (width as f64 * scale).floor() as u32,
+            (height as f64 * scale).floor() as u32,
+        )
+    }
+
     /// `RTTNode.setSize( width, height )` — `Math.floor`, like every other
     /// resolution scale in the node system.
     fn set_size(&self, width: u32, height: u32) {
-        self.render_target.set_size(
-            (width as f64 * self.resolution_scale.get()).floor() as u32,
-            (height as f64 * self.resolution_scale.get()).floor() as u32,
-        );
+        let (width, height) = self.scaled(width, height);
+        self.render_target.set_size(width, height);
+        self.texture_needs_update.set(true);
     }
 
     /// `RTTNode.updateBefore( frame )`: resize if `autoResize`, then draw the
     /// quad into the target with the renderer's state reset around it.
+    ///
+    /// With `autoUpdate` off this returns early unless `textureNeedsUpdate`
+    /// is set. An `autoResize` that changes the target's size leaves it set,
+    /// so upstream draws once more on the next frame too, and so does this.
     fn render_quad(&self, renderer: &mut Renderer) {
+        if !self.texture_needs_update.get() && !self.auto_update.get() {
+            return;
+        }
+        self.texture_needs_update.set(false);
+
         if self.size.get().is_none() {
             let (width, height) = renderer.drawing_buffer_size();
-            self.set_size(width, height);
+            if self.scaled(width, height) != self.render_target.size() {
+                self.set_size(width, height);
+            }
         }
 
         // `resetRendererState( renderer, this._rendererState )`.

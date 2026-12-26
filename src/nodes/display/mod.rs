@@ -102,7 +102,7 @@ pub use recurrent_denoise::{
 };
 pub use retro_pass::{retro_pass, RetroPassNode, RetroPassOptions};
 pub use rgb_shift::rgb_shift;
-pub use rtt::{convert_to_texture, rtt, RttNode};
+pub use rtt::{convert_to_texture, rtt, RttNode, RttOptions};
 pub use sepia::sepia;
 pub use shape::circle;
 pub use sharpen::{sharpen, SharpenNode};

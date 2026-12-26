@@ -453,6 +453,12 @@ pub fn uniform_object(
     )
 }
 
+/// `uniform( … ).onRenderUpdate( … )` with no `setGroup()`, so an object-group
+/// member, reading the camera or the viewport of the render it is drawn in.
+pub(crate) fn uniform_render(source: UniformSource, ty: Type) -> NodeRef {
+    uniform(source, ty, UniformGroup::Object, None)
+}
+
 /// [`uniform_object`] for a node whose `update( frame )` reads more than
 /// `frame.object` — `webgpu_occlusion`'s `OcclusionNode`, which asks
 /// `frame.renderer.isOccluded( testObject )`. See [`NodeFrame`].
@@ -1957,7 +1963,9 @@ pub fn tone_mapping_exposure() -> NodeRef {
 
 /// `inverseSqrt( x )`.
 pub fn inverse_sqrt(x: impl Into<NodeRef>) -> NodeRef {
-    math("inverseSqrt", vec![x.into()], Type::F32)
+    let x = x.into();
+    let ty = x.ty();
+    math("inverseSqrt", vec![x], ty)
 }
 
 /// `AccessorsUtils.js`' `TBNViewMatrix` — `mat3( tangentView, bitangentView,
@@ -4598,7 +4606,7 @@ pub fn texture_store(
 /// `RGFormat`, even though BC4 / BC5 / EAC are one- or two-channel in wgpu;
 /// and an integer format takes three's `uint` / `int` component type
 /// (`UnsignedIntType` / `IntType`).
-fn texture_type_for(map: &Texture) -> Type {
+pub(crate) fn texture_type_for(map: &Texture) -> Type {
     texture_type_for_format(map.format())
 }
 

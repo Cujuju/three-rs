@@ -767,6 +767,9 @@ struct PassTarget {
     /// `RenderContext.scissorValue`, present only when the scissor test is on
     /// (`RenderContext.scissor`).
     scissor: Option<Rect>,
+    /// The `renderContext.textures` with `generateMipmaps` set, whose chains
+    /// `WebGPUBackend.finishRender()` regenerates once the pass is submitted.
+    mipmapped: Vec<wgpu::Texture>,
 }
 
 /// What a pass clears before its first draw — `RenderContext.clearColor` /
@@ -1869,6 +1872,9 @@ impl Renderer {
         };
         pass_target.viewport = Rect::full(pass_target.width, pass_target.height);
         pass_target.scissor = None;
+        // `WebGPUBackend.clear()` submits its own pass and never reaches
+        // `finishRender()`, so it leaves the mip chains alone.
+        pass_target.mipmapped.clear();
 
         let clear = ClearOps {
             color: color.then_some(self.clear_color),
@@ -3538,6 +3544,7 @@ impl Renderer {
                 // viewport of its own.
                 viewport: Rect::full(size, size),
                 scissor: None,
+                mipmapped: Vec::new(),
             };
 
             let uniforms = UniformContext {
@@ -4198,6 +4205,12 @@ impl Renderer {
                 None,
             );
             self.queue.submit(Some(encoder.finish()));
+        }
+
+        // `WebGPUBackend.finishRender()`: every attachment with
+        // `generateMipmaps` gets its chain rebuilt from the level just drawn.
+        for texture in &target.mipmapped {
+            self.generate_mipmaps(texture, texture.format(), texture.mip_level_count(), 1);
         }
     }
 
@@ -7941,13 +7954,13 @@ impl Renderer {
         // `WebGPUBackend.beginRender()`: a level above 0 is drawn through a
         // one-level view of the colour texture.
         let level = self.active_mipmap_level;
+        let mip_level_count = inner.color_mip_level_count();
         debug_assert!(
-            level < inner.mip_level_count,
-            "three-rs: active mipmap level {level} is past the render target's {} level(s); \
-             call RenderTarget::set_mip_level_count() first",
-            inner.mip_level_count,
+            level < mip_level_count,
+            "three-rs: active mipmap level {level} is past the render target's \
+             {mip_level_count} level(s); call RenderTarget::set_mip_level_count() first",
         );
-        let level = level.min(inner.mip_level_count - 1);
+        let level = level.min(mip_level_count - 1);
         // Three's `Textures.updateRenderTarget()` gives each level its own
         // depth texture (`depthTextureMips[ level ]`, sized `size >> level`);
         // that is not ported, and neither is a per-level MSAA texture or
@@ -7983,7 +7996,12 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(index, (_, texture))| {
-                let single = texture.with_gpu(|gpu| gpu.create_view(&Default::default()));
+                let single = texture.with_gpu(|gpu| {
+                    gpu.create_view(&wgpu::TextureViewDescriptor {
+                        mip_level_count: Some(1),
+                        ..Default::default()
+                    })
+                });
                 match inner.msaa_extra.get(index) {
                     Some(msaa) => (msaa.create_view(&Default::default()), Some(single)),
                     None => (single, None),
@@ -8082,6 +8100,11 @@ impl Renderer {
                     (inner.height >> level).max(1),
                 )
             }),
+            mipmapped: std::iter::once(&inner.texture)
+                .chain(inner.extra_textures.iter().map(|(_, texture)| texture))
+                .filter(|texture| texture.borrow().generate_mipmaps)
+                .map(|texture| texture.with_gpu(|gpu| gpu.clone()))
+                .collect(),
         }
     }
 
@@ -8130,6 +8153,7 @@ impl Renderer {
             viewport: Rect::of(viewport, pixel_ratio, canvas.width, canvas.height),
             scissor: scissor_test
                 .then(|| Rect::of(scissor, pixel_ratio, canvas.width, canvas.height)),
+            mipmapped: Vec::new(),
         }
     }
 
@@ -8246,7 +8270,7 @@ impl Renderer {
                         height,
                         depth_or_array_layers: 1,
                     },
-                    mip_level_count: inner.mip_level_count,
+                    mip_level_count: inner.color_mip_level_count(),
                     // The resolved, sampleable texture is always single-sample;
                     // `samples > 1` adds the MSAA texture below.
                     sample_count: 1,
@@ -8279,7 +8303,7 @@ impl Renderer {
                         height,
                         depth_or_array_layers: 1,
                     },
-                    mip_level_count: 1,
+                    mip_level_count: texture.mip_level_count(),
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     // `renderTarget.textures[ i ].type`, which

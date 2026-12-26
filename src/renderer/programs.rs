@@ -1017,6 +1017,14 @@ impl UniformContext<'_> {
                     self.viewport.w as f32,
                 ],
                 UniformSource::ScreenDpr => vec![self.screen_dpr as f32],
+                UniformSource::CameraPixelAngle => {
+                    let height = self.viewport.w;
+                    vec![(2.0 / (self.camera_projection.elements[5] * height)) as f32]
+                }
+                UniformSource::CameraDirection => {
+                    let e = &self.camera_world.elements;
+                    vec![-e[8] as f32, -e[9] as f32, -e[10] as f32]
+                }
                 UniformSource::CameraNear => vec![self.camera_near as f32],
                 UniformSource::CameraFar => vec![self.camera_far as f32],
                 UniformSource::LightColorIntensity(i) => {
