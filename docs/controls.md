@@ -28,8 +28,8 @@ a map camera over a ground that is not a port; see the README's "Addons".
   takes any `OrbitCamera` (and read-only `get_distance` / `save_state` take
   `OrbitCameraRef`, its read supertrait): `PerspectiveCamera`,
   `OrthographicCamera`, or `ArrayCamera`, plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/
-  `CameraMut` wrappers so existing callers compile unchanged, because it
-  branches on perspective vs orthographic projection; FirstPerson and Fly only
+  `CameraMut` wrappers (reborrow any other smart pointer: `&mut *guard`),
+  because it branches on perspective vs orthographic projection; FirstPerson and Fly only
   need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform takes
   any `TransformCamera` (perspective or orthographic), since it raycasts
   through it.

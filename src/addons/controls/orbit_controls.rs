@@ -140,7 +140,7 @@ pub trait OrbitCameraRef: sealed::ReadSealed {}
 
 /// A camera [`OrbitControls`] can drive: [`PerspectiveCamera`],
 /// [`OrthographicCamera`] or [`ArrayCamera`], plus `&mut`, `RefMut`, `Box` and
-/// `CameraMut` wrappers so existing callers compile unchanged.
+/// `CameraMut` wrappers. For any other smart pointer, reborrow: `&mut *guard`.
 ///
 /// Sealed so the camera hooks `OrbitControls` calls can evolve without a
 /// breaking change (`docs/api.md` decision 11).
@@ -502,8 +502,8 @@ impl OrbitControlsEvent {
 /// camera takes any [`OrbitCamera`] (and read-only methods
 /// [`get_distance`](Self::get_distance) / [`save_state`](Self::save_state) take
 /// [`OrbitCameraRef`]): [`PerspectiveCamera`], [`OrthographicCamera`] or
-/// [`ArrayCamera`], plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/`CameraMut` wrappers. That includes the pointer handlers, not only `update()` —
-/// `_pan()` reads the camera's projection (`fov` or frustum bounds and `zoom`),
+/// [`ArrayCamera`], plus `&`/`&mut`/`Ref`/`RefMut`/`Box`/`CameraMut` wrappers.
+/// That includes the pointer handlers, not only `update()` — `_pan()` reads the camera's projection (`fov` or frustum bounds and `zoom`),
 /// its `matrix` and its distance to the target, and `_handleMouseMove*` end by
 /// calling `this.update()`, so the JS's handlers touch `this.object` too.
 ///
