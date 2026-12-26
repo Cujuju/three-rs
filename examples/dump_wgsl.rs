@@ -1592,8 +1592,8 @@ fn main() {
     );
 
     // The `PMREMGenerator` materials of three.js 2f80402 on. Three's own dump
-    // of `PMREM_ggx` and `PMREM_integration` is `m03`/`m04` and `m05`/`m06` in
-    // `target/dumps/webgpu_pmrem_test/`; `PMREM_blur` is
+    // of `PMREM / GGX` and `PMREM / Integration` is `m03`/`m04` and `m05`/`m06` in
+    // `target/dumps/webgpu_pmrem_test/`; `PMREM / Blur` is
     // `webgpu_postprocessing_ca`'s. All three read the generator's source
     // cube; the uniforms they are driven with change no code.
     let hdr_cube = CubeTexture::new(
@@ -1610,7 +1610,7 @@ fn main() {
         show(label, &material, SetupContext::default());
     }
 
-    // `webgpu_pmrem_test`: `PMREM_equirect`, the 4-tap equirect-to-cube
+    // `webgpu_pmrem_test`: `PMREM / Equirect`, the 4-tap equirect-to-cube
     // material. Three's dump of it is `m00`/`m01` in
     // `target/dumps/webgpu_pmrem_test/`. The source is 1024×512,
     // as `spot1Lux.hdr` decodes; the shader does not depend on the size, but
@@ -1619,6 +1619,25 @@ fn main() {
     show(
         "pmrem_equirect",
         &three_rs::renderer::pmrem::equirect_material(&equirect),
+        SetupContext::default(),
+    );
+
+    // `BackgroundBlurGenerator`'s materials, three's `m02` (equirect) and
+    // `m04` (Gaussian) in `target/dumps/webgpu_tonemapping/`, and the skybox
+    // that reads the bake with `cubeTextureBicubic()`, its `m06`.
+    for (label, material) in
+        three_rs::renderer::background_blur_dump_materials(&hdr_cube, &equirect)
+    {
+        show(label, &material, SetupContext::default());
+    }
+    let mut blurred_background = MeshBasicNodeMaterial::new();
+    blurred_background.side = Side::Back;
+    blurred_background.vertex_node = Some(three_rs::materials::background_vertex_node());
+    blurred_background.color_node =
+        Some(three_rs::materials::background_blur_color_node(&hdr_cube));
+    show(
+        "background_blur_skybox",
+        &blurred_background,
         SetupContext::default(),
     );
 

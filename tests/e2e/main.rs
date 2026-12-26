@@ -5411,7 +5411,7 @@ fn webgpu_furnace_test() {
 /// Two independent claims, neither of them from a reference image.
 ///
 /// **1. Each layer of the PMREM is the matching layer of the background
-/// cube.** Level 0 of a PMREM is `PMREM_ggx` at roughness 0, which is the
+/// cube.** Level 0 of a PMREM is `PMREM / GGX` at roughness 0, which is the
 /// source cube read along each texel's own direction, and the source is the
 /// scene captured by `CubeCamera`. Both the capture (the skybox) and any later
 /// read go through the same `vec3( -d.x, d.yz )` cube lookup, and the WebGPU

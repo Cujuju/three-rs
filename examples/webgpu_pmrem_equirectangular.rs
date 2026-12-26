@@ -108,7 +108,7 @@ pub fn init() -> App {
 
     // `map.mapping = THREE.EquirectangularReflectionMapping` — which is how
     // three decides between `fromCubemap` and `fromEquirectangular`. The port
-    // carries that decision in `PmremSource`, so the equirect entry point is
+    // carries that decision in `CubeMapSource`, so the equirect entry point is
     // named rather than inferred.
     let mut environment = PmremEnvironment::from_equirectangular(&map);
     // `PMREMNode.updateBefore()` — see `docs/nodes.md` §12 for why the trigger

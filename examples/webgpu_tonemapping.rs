@@ -70,7 +70,7 @@ pub fn init() -> App {
         GltfLoader::load(examples.join("models/gltf/venice_mask.glb")).expect("venice_mask.glb");
     let mut environment = PmremEnvironment::from_equirectangular(&hdr);
     environment.update(&mut renderer).unwrap();
-    scene.background = Some(Background::Pmrem(environment.handle()));
+    scene.background = Some(Background::Equirectangular(hdr));
     scene.environment = Some(environment.handle());
     scene.add(&gltf.scene);
 

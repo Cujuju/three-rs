@@ -62,7 +62,9 @@ operand to the input type, so `getVolumeTransmissionRay` came out as
 This one was a compile error rather than wrong pixels, which on this stack is
 the lucky case.
 
-**The background is a cubeUV read, not the sharp cube.** `backgroundBlurriness
+**The background is a cubeUV read, not the sharp cube.** (At r188 it is
+neither: the raw map is blurred by `BackgroundBlurNode`, and the example hands
+over `Background::Equirectangular`. The rest of this paragraph is 5f610f5's.) `backgroundBlurriness
 = 0.5` routes the skybox through the PMREM, which the dumped `m06` background
 fragment confirms. `webgpu_loader_gltf` left `backgroundBlurriness` out as a
 GUI knob at its default; this page is the one that needs it.

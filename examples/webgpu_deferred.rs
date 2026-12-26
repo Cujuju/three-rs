@@ -64,7 +64,7 @@ use three_rs::nodes::tsl::{
     position_view, roughness, vec4_join, OverrideNodes,
 };
 use three_rs::objects::Background;
-use three_rs::renderer::{cube_render_target, PassOptions};
+use three_rs::renderer::PassOptions;
 use three_rs::Timer;
 use three_rs::{
     pass, Color, Group, Mesh, PassNode, PerspectiveCamera, PointLight, RenderPipeline, Renderer,
@@ -131,12 +131,9 @@ pub fn init() -> App {
 
     // `texture.mapping = THREE.EquirectangularReflectionMapping; scene.background
     // = texture`: at `backgroundBlurriness` 0 an equirectangular background is
-    // not a PMREM (`NodeManager.updateBackground()` takes `pmremTexture` only
-    // for blurriness or `isPMREMTexture`), so `CubeMapNode` converts it into a
-    // cube once and the skybox samples that.
-    let background = cube_render_target::from_equirectangular_texture(&mut renderer, &texture)
-        .expect("the equirectangular background converts to a cube");
-    scene.background = Some(Background::CubeTexture(background));
+    // not blurred, so `CubeMapNode` converts it into a cube once and the skybox
+    // samples that.
+    scene.background = Some(Background::Equirectangular(texture.clone()));
 
     // `scene.environment = texture`: the same map, PMREM-filtered.
     let mut environment = PmremEnvironment::from_equirectangular(&texture);
