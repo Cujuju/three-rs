@@ -89,7 +89,7 @@ impl Sphere {
 
     /// `Sphere.containsPoint()`.
     pub fn contains_point(&self, point: &Vector3) -> bool {
-        point.distance_to_squared(&self.center) <= (self.radius * self.radius)
+        self.radius >= 0.0 && point.distance_to_squared(&self.center) <= (self.radius * self.radius)
     }
 
     /// `Sphere.distanceToPoint()`.
@@ -99,6 +99,10 @@ impl Sphere {
 
     /// `Sphere.intersectsSphere()`.
     pub fn intersects_sphere(&self, sphere: &Self) -> bool {
+        if self.is_empty() || sphere.is_empty() {
+            return false;
+        }
+
         let radius_sum = self.radius + sphere.radius;
 
         sphere.center.distance_to_squared(&self.center) <= (radius_sum * radius_sum)
