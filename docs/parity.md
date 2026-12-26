@@ -341,7 +341,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `ShadowMaterial` | Present | MaterialKind::Shadow, MeshBasicNodeMaterial::shadow (src/materials/mod.rs:1243), ShadowNodeMaterial alias (src/materials/mod.rs:1296) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | same impl as ShadowNodeMaterial (`shadow_material` in src/materials/node_material.rs:259 is the shadow-pass override) |
+| `ShadowMaterial` | Present | MaterialKind::Shadow, MeshBasicNodeMaterial::shadow (src/materials/mod.rs:1291), ShadowNodeMaterial alias (src/materials/mod.rs:1343) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | same impl as ShadowNodeMaterial (`shadow_material` in src/materials/node_material.rs:262 is the shadow-pass override) |
 | `SpriteMaterial` | Present | MaterialKind::Sprite, MeshBasicNodeMaterial::sprite (src/materials/mod.rs:794) | tests/objects_sprite.rs, tests/renderer_sprites.rs; webgpu_sprites | same impl as SpriteNodeMaterial |
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
@@ -375,7 +375,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshMatcapNodeMaterial` | Absent | — | — | not ported |
 | `PointsNodeMaterial` | Present | PointsNodeMaterial alias (src/materials/mod.rs:1270) | tests/nodes_points_wgsl.rs, tests/nodes_compute_indirect_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | `Points` are 1 pixel in WebGPU; any other object is expanded by `size` |
 | `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:961), ::sprite (src/materials/mod.rs:794) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
-| `ShadowNodeMaterial` | Present | ShadowNodeMaterial alias (src/materials/mod.rs:1296), ::shadow (src/materials/mod.rs:1243), setup_shadow_flow (src/materials/node_material.rs:1337) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | ShadowMaskModel flow |
+| `ShadowNodeMaterial` | Present | ShadowNodeMaterial alias (src/materials/mod.rs:1343), ::shadow (src/materials/mod.rs:1291), setup_shadow_flow (src/materials/node_material.rs:1336) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | ShadowMaskModel flow |
 | `VolumeNodeMaterial` | Absent | — | — | not ported |
 
 ## textures

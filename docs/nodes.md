@@ -3299,6 +3299,10 @@ both onto its override material (`overrideMaterial.alphaTest` /
   that light. It is still gated on `castShadow`, `receiveShadow` and
   `shadowMap.enabled`, no map is rendered, and no shadow position is pushed,
   exactly as `AnalyticLightNode` does it.
+* **A shadow catcher with `receiveShadow = false` draws nothing.** Three
+  caches a light's `shadowNode` once any receiver has built it, and
+  `ShadowMaskModel` reads it without checking `receiveShadow`, so there the
+  same catcher can draw shadows depending on which object built first.
 * **No `material.shadowSide`.** The override side is `_shadowSide[ side ]`,
   or `side` under VSM. A material that sets `shadowSide` would need the field.
 * **`PCFSoftShadowMap` resolves silently.** Three logs a deprecation warning.

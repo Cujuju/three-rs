@@ -231,9 +231,7 @@ pub enum MaterialKind {
     /// `ShadowNodeMaterial` / `ShadowMaterial` — `ShadowMaskModel`: a
     /// transparent shadow-catcher surface whose fragment alpha is scaled by
     /// `1 - shadowMask`, where `shadowMask` is the product of each
-    /// shadow-casting direct light's shadow factor. Distinct from the
-    /// internal shadow-pass override built by [`shadow_material`] /
-    /// [`shadow_material_for`].
+    /// shadow-casting direct light's shadow factor.
     Shadow,
 }
 
@@ -1341,8 +1339,7 @@ pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is
 /// [`Shadow`](MaterialKind::Shadow) (`ShadowNodeMaterial` / `ShadowMaterial`,
 /// a transparent shadow-catcher surface) — see
-/// [`MeshBasicNodeMaterial::shadow`]. Distinct from the internal shadow-pass
-/// override built by [`shadow_material`] / [`shadow_material_for`].
+/// [`MeshBasicNodeMaterial::shadow`].
 pub type ShadowNodeMaterial = MeshBasicNodeMaterial;
 
 /// What [`MeshBasicNodeMaterial::texture_sampler_key`] hashes: the sampler

@@ -263,9 +263,7 @@ pub fn shadow_material(source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial 
     shadow_material_for(source, crate::lights::ShadowMapType::Pcf)
 }
 
-/// [`shadow_material`] (the shadow-pass caster override, not the shadow-catcher
-/// [`ShadowNodeMaterial`](super::ShadowNodeMaterial)) for a given
-/// `renderer.shadowMap.type`.
+/// [`shadow_material`] for a given `renderer.shadowMap.type`.
 /// `Renderer._renderObjectDirect`'s override differs by one line:
 ///
 /// ```js
@@ -1373,6 +1371,9 @@ fn setup_shadow_flow(
                 // Direct lights: `ShadowMaskModel.direct( { lightNode } )` reads
                 // only `lightNode.shadowNode`, never `lightColor` or direction.
                 _ => {
+                    // Three keeps a light's `shadowNode` once any receiver has
+                    // built it, so its `receiveShadow = false` catcher can still
+                    // draw shadows; this one never does (`docs/nodes.md` §32.5).
                     if let Some(map) = &light.shadow_map {
                         // `AnalyticLightNode.setupShadow()` records `shadowNode`
                         // before `builder.context.getShadow` wraps `colorNode`.

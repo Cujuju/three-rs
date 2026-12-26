@@ -33,7 +33,7 @@ use std::collections::HashMap;
 
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
-use three_rs::materials::{setup, MaterialKind, MeshBasicNodeMaterial, SetupContext};
+use three_rs::materials::{setup, MaterialKind, SetupContext};
 use three_rs::math::Color;
 use three_rs::nodes::tsl::float;
 use three_rs::nodes::NodeBuilder;
@@ -539,6 +539,7 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
         .build(&setup(&mat, &transmitted, None))
         .fragment_wgsl;
     assert!(wgsl.contains("shadowMask = ( shadowMask * "), "{wgsl}");
+    assert!(wgsl.contains(" ) ).xyz.x;"), "{wgsl}");
 
     // `ShadowMap::Context` (`builtinShadowContext`): unwraps to the underlying
     // shadow map (`AnalyticLightNode.setupShadow` sets `shadowNode` before
@@ -578,12 +579,19 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
     assert_eq!(plain, with_context);
 }
 
+/// With `lights = false` three never builds `ShadowMaskModel`: the surface is
+/// its own colour at `opacity`, whatever lights the scene has.
 #[test]
-fn shadow_pass_override_stays_distinct_from_shadow_catcher() {
-    let catcher = MeshBasicNodeMaterial::shadow();
-    let override_mat = three_rs::materials::shadow_material(&MeshBasicNodeMaterial::new());
-    assert_eq!(catcher.kind, MaterialKind::Shadow);
-    assert_eq!(override_mat.kind, MaterialKind::Basic);
-    assert_eq!(override_mat.name, "ShadowMaterial");
-    assert_eq!(catcher.name, "");
+fn lights_off_skips_the_shadow_mask() {
+    let mut mat = ShadowNodeMaterial::shadow();
+    mat.lights = false;
+    let ctx = SetupContext {
+        lights: vec![planar_dir_light(0)],
+        ..SetupContext::default()
+    };
+    let wgsl = NodeBuilder::new()
+        .build(&setup(&mat, &ctx, None))
+        .fragment_wgsl;
+    assert!(!wgsl.contains("shadowMask"), "{wgsl}");
+    assert!(wgsl.contains("DiffuseColor.xyz, DiffuseColor.w"), "{wgsl}");
 }
