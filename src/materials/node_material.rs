@@ -378,35 +378,43 @@ fn setup_diffuse_color(
         }
     };
 
-    // `if ( this.vertexColors === true && geometry.hasAttribute( 'color' ) )
-    // colorNode = colorNode.mul( vertexColor() )` — the same step for every
-    // lighting model, which is what lets one `LineSegments` carry a hue per
-    // vertex. See `vertex_color()` for the `hasAttribute` half.
+    // The vertex, instance and batch colours are multiplied together first and
+    // the product then scales the colour. `if ( this.vertexColors === true &&
+    // geometry.hasAttribute( 'color' ) ) vertexColorNode = vertexColor()` is
+    // the same step for every lighting model, which is what lets one
+    // `LineSegments` carry a hue per vertex. See `vertex_color()` for the `hasAttribute` half.
     // `Line2NodeMaterial` is the exception: a `LineSegmentsGeometry` has no
     // `color` attribute (it carries `instanceColorStart` / `instanceColorEnd`),
     // so three's `geometry.hasAttribute( 'color' )` is false and the base
     // multiply is skipped. Its own `setupDiffuseColor()` selects the colour per
     // end instead — see [`crate::materials::line2::setup_diffuse_color`].
-    let color = match material.vertex_colors && material.kind != MaterialKind::Line2 {
-        true => color.mul(vertex_color(ctx.vertex_color_size)),
-        false => color,
+    let mut combined = (material.vertex_colors && material.kind != MaterialKind::Line2)
+        .then(|| vertex_color(ctx.vertex_color_size));
+    let mut multiply = |node: NodeRef| {
+        combined = Some(match combined.take() {
+            Some(color) => color.mul(node),
+            None => node,
+        });
     };
 
-    // `if ( object.instanceColor ) colorNode = instanceColor.mul( colorNode )`
-    // — the varying multiplies on the *left*, which is what puts
-    // `vInstanceColor` first in the dump's `DiffuseColor = vec4<f32>( (
-    // vInstanceColor * object.nodeUniform2 ), 1.0 )`.
-    let color = match ctx.instance_color {
-        Some(count) => instance_color(count).mul(color),
-        None => color,
-    };
+    // `if ( object.instanceColor ) vertexColorNode = vertexColorNode !== null ?
+    // vertexColorNode.mul( instanceColor ) : instanceColor`.
+    if let Some(count) = ctx.instance_color {
+        multiply(instance_color(count));
+    }
 
-    // `if ( object.isBatchedMesh && object._colorsTexture )
-    // colorNode = batchColor.mul( colorNode )` — the varying is the *left*
-    // operand, which is what puts `vBatchColor` first in the generated line.
-    // three.js runs this after the instanced-colour step, so the port does too.
-    let color = match ctx.batch.as_ref().and_then(|b| b.colors.as_ref()) {
-        Some(_) => crate::nodes::batch::batch_color().mul(color),
+    // `if ( object.isBatchedMesh && object._colorsTexture )`: the same step
+    // with `batchColor`, after the instanced colour.
+    if ctx.batch.as_ref().is_some_and(|b| b.colors.is_some()) {
+        multiply(crate::nodes::batch::batch_color());
+    }
+
+    // `if ( vertexColorNode !== null ) colorNode = colorNode.mul(
+    // vertexColorNode )` — the material's colour is the *left* operand, as in
+    // the r188 dump's `DiffuseColor = ( vec4<f32>( object.nodeUniform3, 1.0 ) *
+    // vBatchColor )`.
+    let color = match combined {
+        Some(combined) => color.mul(combined),
         None => color,
     };
 
