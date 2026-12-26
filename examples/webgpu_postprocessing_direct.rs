@@ -10,8 +10,8 @@
 //!
 //! `Math.random()` is the grader's seeded sequence
 //! ([`three_rs::testing::DeterministicRandom`]). The
-//! `Inspector` is constructed first and takes the five draws its lists make,
-//! then the mesh loop takes nine each: the colour, three position components,
+//! `Inspector` is constructed first and draws nothing, then the mesh loop
+//! takes nine each: the colour, three position components,
 //! the `multiplyScalar` factor, three rotation angles and the scale.
 //!
 //! The post-processing is three lines and no addon:
@@ -48,10 +48,10 @@ pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
 
-/// `Math.random()` draws `new Inspector()` makes before the mesh loop — the
-/// same five `webgpu_mesh_batch` and `webgpu_tsl_galaxy` document, from the
-/// `List` constructors of the inspector's tabs.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
+/// `Math.random()` draws `new Inspector()` makes before the mesh loop: none
+/// since the inspector's `List` lost its random DOM id at r188
+/// (three.js b5420afe57).
+pub const INSPECTOR_RANDOM_DRAWS: usize = 0;
 
 /// `for ( let i = 0; i < 100; i ++ )`.
 pub const COUNT: usize = 100;
