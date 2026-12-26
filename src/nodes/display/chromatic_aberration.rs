@@ -1,7 +1,7 @@
 //! Port of `three.js/examples/jsm/tsl/display/ChromaticAberrationNode.js`.
 
 use crate::nodes::node::Type;
-use crate::nodes::tsl::{call, float, length, shader_fn, texture_uv, to_var, uv, vec4_join};
+use crate::nodes::tsl::{call, float, inline_fn, length, texture_uv, uv, vec4_join};
 use crate::nodes::NodeRef;
 use crate::textures::Texture;
 
@@ -15,10 +15,8 @@ use crate::textures::Texture;
 /// the texture node is `sample( uv )`, and an `RTTNode`'s `uvNode` is the raw
 /// `uv()` varying.
 ///
-/// Three declares the body with `setLayout( { name: 'ChromaticAberrationShader',
-/// … } )`, so the four values arrive as WGSL function parameters rather than as
-/// uniforms read inside the body — the texture is the only thing the body
-/// closes over.
+/// `ApplyChromaticAberration` has had no layout since three.js r188, so its
+/// body is inlined in the caller's flow and reads the four arguments there.
 pub fn chromatic_aberration(
     map: &Texture,
     strength: NodeRef,
@@ -26,53 +24,45 @@ pub fn chromatic_aberration(
     scale: NodeRef,
 ) -> NodeRef {
     let map = map.clone();
-    let def = shader_fn(
-        Some("ChromaticAberrationShader"),
-        vec![
-            ("uv", Type::Vec2),
-            ("strength", Type::F32),
-            ("center", Type::Vec2),
-            ("scale", Type::F32),
-        ],
-        Type::Vec4,
-        move |args| {
-            let (uv, strength, center, scale) = (
-                args[0].clone(),
-                args[1].clone(),
-                args[2].clone(),
-                args[3].clone(),
-            );
+    let apply_chromatic_aberration = inline_fn(4, Type::Vec4, move |args| {
+        let (uv, strength, center, scale) = (&args[0], &args[1], &args[2], &args[3]);
 
-            // `const offset = uv.sub( center ); const distance = offset.length();`
-            // — `offset` is read eight times, so three's usage count promotes
-            // it; `distance` is read once and stays inline.
-            let offset = to_var(None, uv.sub(center.clone()));
-            let distance = length(offset.clone());
+        // Distance from the center.
+        let offset = uv.sub(center);
+        let distance = length(offset.clone());
 
-            // The red channel is scaled outward, blue inward, green not at all.
-            let step = scale.mul(float(0.02)).mul(strength.clone());
-            let red_scale = float(1.0).add(step.clone());
-            let green_scale = float(1.0);
-            let blue_scale = float(1.0).sub(step);
+        // The red channel is scaled outward, blue inward, green not at all.
+        let red_scale = float(1.0).add(scale.mul(float(0.02)).mul(strength));
+        let green_scale = float(1.0);
+        let blue_scale = float(1.0).sub(scale.mul(float(0.02)).mul(strength));
 
-            // `const aberrationStrength = strength.mul( distance );`
-            let aberration_strength = to_var(None, strength.mul(distance));
-            let radial = offset.mul(aberration_strength);
+        // Radial distortion based on the distance from the center.
+        let aberration_strength = strength.mul(distance);
 
-            let channel_uv = |channel_scale: NodeRef, chromatic: f64| {
-                center
-                    .add(offset.mul(channel_scale))
-                    .add(radial.mul(float(chromatic)))
-            };
+        let red_uv = center.add(offset.mul(red_scale));
+        let green_uv = center.add(offset.mul(green_scale));
+        let blue_uv = center.add(offset.mul(blue_scale));
 
-            let r = to_var(None, texture_uv(&map, channel_uv(red_scale, 0.01)));
-            let g = to_var(None, texture_uv(&map, channel_uv(green_scale, 0.0)));
-            let b = to_var(None, texture_uv(&map, channel_uv(blue_scale, -0.01)));
-            let a = to_var(None, texture_uv(&map, uv));
+        let r_offset = offset.mul(&aberration_strength).mul(float(0.01));
+        let g_offset = offset.mul(&aberration_strength).mul(float(0.0));
+        let b_offset = offset.mul(&aberration_strength).mul(float(-0.01));
 
-            vec4_join(vec![r.x(), g.y(), b.z(), a.w()])
-        },
-    );
+        let final_red_uv = red_uv.add(r_offset);
+        let final_green_uv = green_uv.add(g_offset);
+        let final_blue_uv = blue_uv.add(b_offset);
 
-    call(&def, vec![uv(), strength, center, scale])
+        let r = texture_uv(&map, final_red_uv).x();
+        let g = texture_uv(&map, final_green_uv).y();
+        let b = texture_uv(&map, final_blue_uv).z();
+
+        // The original alpha.
+        let a = texture_uv(&map, uv.clone()).w();
+
+        vec4_join(vec![r, g, b, a])
+    });
+
+    call(
+        &apply_chromatic_aberration,
+        vec![uv(), strength, center, scale],
+    )
 }

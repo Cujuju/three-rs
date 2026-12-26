@@ -2361,8 +2361,8 @@ fn dump_deferred() {
 /// `webgpu_postprocessing_ca`'s two quad programs: the `RTT` pass that
 /// `convertToTexture( renderOutput( scenePass ) )` inserts, and the
 /// `RenderPipeline` quad that samples it through `chromaticAberration()`.
-/// Diffed against `dump-postprocessing_ca/m17_fragment_fragment_RTT.wgsl` and
-/// `m19_fragment_fragment_RenderPipeline.wgsl`.
+/// Diffed against `m20_fragment_fragment_RTT.wgsl` and
+/// `m21_fragment_fragment_RenderPipeline.wgsl` of the page's r188 dump.
 ///
 /// Both are built from the real nodes the example uses, not stand-ins, so the
 /// `RTTNode` here is the same `TextureNode`-over-a-`RenderTarget` the page

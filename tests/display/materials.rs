@@ -13,9 +13,9 @@ use three_rs::materials::{quad_vertex_node, render_output, MeshBasicNodeMaterial
 use three_rs::nodes::display::convert_to_texture;
 use three_rs::nodes::display::{
     after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, bloom,
-    box_blur, circle, color_bleeding, denoise, depth_aware_blend, dof, dot_screen, film, fxaa,
-    gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur, outline,
-    parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
+    box_blur, chromatic_aberration, circle, color_bleeding, denoise, depth_aware_blend, dof,
+    dot_screen, film, fxaa, gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur,
+    outline, parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
     scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_reproject,
     toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions, DenoiseAlphaSource,
     DenoiseMode, DepthAwareBlendOptions, EnvironmentLobe, Fsr1Node, GaussianBlurOptions,
@@ -118,13 +118,26 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
     ));
 
-    // webgpu_postprocessing_fxaa `m05`: `fxaa( renderOutput( scenePass ) )`
+    // webgpu_postprocessing_fxaa `m04`: `fxaa( renderOutput( scenePass ) )`
     // as the `RenderPipeline`'s output with `outputColorTransform = false`,
     // so the quad's fragment is the node itself.
     quads.push(quad(
         "fxaa",
-        "webgpu_postprocessing_fxaa_m05_fxaa.wgsl",
+        "webgpu_postprocessing_fxaa_m04_fxaa.wgsl",
         fxaa(&input()).node(),
+    ));
+
+    // webgpu_postprocessing_ca `m21`: `chromaticAberration( outputPass, 1.5,
+    // vec2( 0.5 ), 1.2 )`, again with `outputColorTransform = false`.
+    quads.push(quad(
+        "chromatic_aberration",
+        "webgpu_postprocessing_ca_m21_chromatic_aberration.wgsl",
+        chromatic_aberration(
+            &input(),
+            uniform_value(Type::F32, vec![1.5]),
+            uniform_value(Type::Vec2, vec![0.5, 0.5]),
+            uniform_value(Type::F32, vec![1.2]),
+        ),
     ));
 
     // webgpu_postprocessing_afterimage `m04`: `afterImage( scenePass, 0.96 )`.

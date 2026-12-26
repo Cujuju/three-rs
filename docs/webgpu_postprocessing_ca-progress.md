@@ -1,5 +1,8 @@
 # webgpu_postprocessing_ca
 
+2026-12-26: against r188, 3 of 100000 pixels, byte-identical to three's own
+`actual_full.png` on this machine.
+
 2026-09-25: regraded against three.js 5f610f5 (the cube PMREM of 2f80402, #146): 0 of 100000 pixels (was 3).
 
 Branch `rung-room-environment`, cut from `origin/main` 2c96ac5. **PASS — 3 of
@@ -36,7 +39,7 @@ Both pages' dumps are kept at
 |---|---|
 | `src/environments/room_environment.rs` | `RoomEnvironment` — the room box, the six-instance `InstancedMesh`, the point light and the six emissive-only Lambert panels |
 | `src/renderer/pmrem.rs` | `fromScene` takes three's `sigma` and runs `_blur( target, 0, 0, sigma )` before `_applyPMREM` |
-| `src/nodes/display/chromatic_aberration.rs` | `chromatic_aberration()` — `ChromaticAberrationShader` as an `Fn` with a declared layout |
+| `src/nodes/display/chromatic_aberration.rs` | `chromatic_aberration()` — `ApplyChromaticAberration`, inlined since r188 (first ported as the layout `Fn` `ChromaticAberrationShader`) |
 | `src/renderer/render_list.rs` | `Frustum.intersectsObject` fills in `InstancedMesh.boundingSphere` lazily (see below) |
 | `tests/` | `room_environment.rs` + `tests/fixtures/room_environment.json`, the numeric gate; the rung's e2e test and its `rung!` row |
 | `examples/` | `webgpu_postprocessing_ca.rs`, plus `room_box` / `room_boxes` / `room_panel` / `ca_rtt_quad` / `ca_render_pipeline_quad` in `dump_wgsl.rs` |
@@ -113,9 +116,9 @@ Against `dump-postprocessing_ca/`, and `docs/nodes.md` §22:
   entries.
 * **`m16`/`m17`**, the RTT quad — `main` byte-identical; the three helper
   functions are emitted in a different order.
-* **`m18`/`m19`**, the `RenderPipeline` quad — the same four samples and the
-  same returned swizzles; the port hoists two subexpressions three inlines and
-  gives each sample's `.toVar()` a var of its own, twelve against six.
+* **`m21`** at r188, the `RenderPipeline` quad — the effect is inlined in
+  `main()` and matches statement for statement, `nodeVarN` for three's
+  `let nodeConstN` aside. Gated by `tests/nodes_display_wgsl.rs`.
 
 ## What was left out
 
