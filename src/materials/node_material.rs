@@ -292,31 +292,37 @@ pub fn shadow_material_for(
 
     // `shadowRGB = vec3( 0 )`, `shadowAlpha = float( 1 )` — or the
     // `castShadowNode`'s `.rgb` / `.a` — and the source material's own colour
-    // only contributes its alpha.
+    // only contributes its alpha, and only when that material uses alpha: an
+    // opaque one's texture may keep anything in the channel.
+    let uses_alpha = source.transparent || source.alpha_test > 0.0 || source.alpha_hash;
+    let map = source.map.as_ref().filter(|_| uses_alpha);
+    let color = source.color_node.as_ref().filter(|_| uses_alpha);
     let cast = &source.cast_shadow_node;
-    material.color_node = Some(
-        match (&source.color_node, &source.map, &source.mask_node, cast) {
-            // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
-            // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
-            // which is a flat four-component constant rather than a join.
-            (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
-            (color, map, _, cast) => {
-                // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
-                // three's `.a` on a three-component node emits it.
-                let (rgb, alpha) = match cast {
-                    Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
-                    None => (vec3(0.0, 0.0, 0.0), float(1.0)),
-                };
-                // The colour node's alpha when there is one, else the map's.
-                let alpha = match (color, map) {
-                    (Some(color), _) => alpha.mul(to_vec4(color.clone()).w()),
-                    (None, Some(map)) => alpha.mul(texture(map).a()),
-                    (None, None) => alpha,
-                };
-                vec4_join(vec![rgb, alpha])
-            }
-        },
-    );
+    material.color_node = Some(match (color, map, &source.mask_node, cast) {
+        // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
+        // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
+        // which is a flat four-component constant rather than a join.
+        (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
+        (color, map, _, cast) => {
+            // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
+            // three's `.a` on a three-component node emits it.
+            let (rgb, alpha) = match cast {
+                Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
+                None => (vec3(0.0, 0.0, 0.0), float(1.0)),
+            };
+            // The map's alpha, then the colour node's: both, when the
+            // material has both.
+            let alpha = match map {
+                Some(map) => alpha.mul(texture(map).a()),
+                None => alpha,
+            };
+            let alpha = match color {
+                Some(color) => alpha.mul(to_vec4(color.clone()).w()),
+                None => alpha,
+            };
+            vec4_join(vec![rgb, alpha])
+        }
+    });
     // `overrideMaterial.alphaTest = material.alphaTest` and `.alphaMap =
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
@@ -382,7 +388,8 @@ fn setup_diffuse_color(
     // the product then scales the colour. `if ( this.vertexColors === true &&
     // geometry.hasAttribute( 'color' ) ) vertexColorNode = vertexColor()` is
     // the same step for every lighting model, which is what lets one
-    // `LineSegments` carry a hue per vertex. See `vertex_color()` for the `hasAttribute` half.
+    // `LineSegments` carry a hue per vertex. See `vertex_color()` for the
+    // `hasAttribute` half.
     // `Line2NodeMaterial` is the exception: a `LineSegmentsGeometry` has no
     // `color` attribute (it carries `instanceColorStart` / `instanceColorEnd`),
     // so three's `geometry.hasAttribute( 'color' )` is false and the base

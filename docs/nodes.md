@@ -3285,6 +3285,11 @@ both onto its override material (`overrideMaterial.alphaTest` /
 `.alphaMap`), so the cut-away bands cast no shadow. The override keeps its own
 `opacity` of 1.
 
+The colour's own alpha (`map.a`, then `colorNode.a`) reaches the shadow
+material only when the source material uses alpha: `transparent`, `alphaTest >
+0` or `alphaHash`. An opaque material's texture may keep anything in that
+channel. `castShadowNode` and `maskNode` are not gated.
+
 ### 32.5 Divergences
 
 * **`filterNode`'s signature.** Three calls `filterNode( { depthTexture,
