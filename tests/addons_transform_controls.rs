@@ -551,8 +551,11 @@ fn run_scenario(scenario: &Value, origin: &str, failures: &mut Vec<String>) {
             );
             camera.zoom = num(&c["zoom"]);
             camera.update_projection_matrix();
-            camera.object.position = position;
-            camera.object.quaternion = quaternion;
+            {
+                let mut o = camera.node.borrow_mut();
+                o.position = position;
+                o.quaternion = quaternion;
+            }
             camera.update_matrix_world();
             replay(scenario, &mut camera, origin, failures);
         }

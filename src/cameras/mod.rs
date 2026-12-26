@@ -13,7 +13,7 @@ pub use perspective_camera::{CameraView, PerspectiveCamera};
 pub use stereo_camera::StereoCamera;
 
 use crate::core::Layers;
-use crate::math::{Box3, CoordinateSystem, Matrix4, Vector3};
+use crate::math::{Box3, CoordinateSystem, Matrix4, Quaternion, Vector3};
 
 mod sealed {
     pub trait Sealed {}
@@ -144,8 +144,7 @@ pub trait RenderCamera: sealed::Sealed {
     }
     /// The camera as a scene-graph object — `Camera extends Object3D` — for
     /// what needs the object itself rather than a copy of its matrices
-    /// (`CameraHelper`'s `this.matrix = camera.matrixWorld`). `None` for a
-    /// camera the port keeps outside the graph (`OrthographicCamera`).
+    /// (`CameraHelper`'s `this.matrix = camera.matrixWorld`).
     fn node(&self) -> Option<&crate::core::ObjectRef> {
         None
     }
@@ -210,6 +209,9 @@ impl RenderCamera for PerspectiveCamera {
 }
 
 impl RenderCamera for OrthographicCamera {
+    fn node(&self) -> Option<&crate::core::ObjectRef> {
+        Some(&self.node)
+    }
     fn set_view_offset(
         &mut self,
         full_width: f64,
@@ -249,17 +251,37 @@ impl RenderCamera for OrthographicCamera {
         self.coordinate_system
     }
     fn matrix_world(&self) -> Matrix4 {
-        self.object.matrix_world
+        self.node.borrow().matrix_world
     }
     fn layers(&self) -> Layers {
-        self.object.layers
+        self.node.borrow().layers
     }
     fn id(&self) -> u32 {
-        self.object.id
+        self.node.borrow().id
     }
     fn matrix_world_auto_update(&self) -> bool {
-        self.object.matrix_world_auto_update
+        self.node.borrow().matrix_world_auto_update
     }
+}
+
+/// `Camera.updateMatrixWorld()`'s view-matrix step (`src/cameras/Camera.js`):
+/// excludes scale from `matrixWorldInverse` so scaled camera nodes stay glTF
+/// conformant.
+pub(crate) fn camera_matrix_world_inverse(matrix_world: &Matrix4) -> Matrix4 {
+    let mut position = Vector3::ZERO;
+    let mut quaternion = Quaternion::default();
+    let mut scale = Vector3::ZERO;
+    matrix_world.decompose(&mut position, &mut quaternion, &mut scale);
+
+    let mut inverse = if scale.x == 1.0 && scale.y == 1.0 && scale.z == 1.0 {
+        *matrix_world
+    } else {
+        let mut unscaled = Matrix4::identity();
+        unscaled.compose(&position, &quaternion, &Vector3::new(1.0, 1.0, 1.0));
+        unscaled
+    };
+    inverse.invert();
+    inverse
 }
 
 /// The camera's world basis, for [`PerspectiveCamera::fit`] and

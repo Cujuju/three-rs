@@ -171,10 +171,11 @@ fn listener_and_source_pose_invariants() {
 
     // OrthographicCamera exposes the same `RenderCamera::matrix_world()`.
     let mut ortho = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 100.0);
-    ortho.object.position.set(4.0, 5.0, 6.0);
-    ortho
-        .object
-        .set_rotation(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+    {
+        let mut o = ortho.node.borrow_mut();
+        o.position.set(4.0, 5.0, 6.0);
+        o.set_rotation(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+    }
     ortho.update_matrix_world();
     let (ortho_pos, ortho_fwd, ortho_up) = listener_pose(&ortho.matrix_world());
     assert_vec3_close(ortho_pos, [4.0, 5.0, 6.0], "ortho pos");

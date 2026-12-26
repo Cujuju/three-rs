@@ -174,7 +174,7 @@ pub fn init() -> App {
     // `near = 0`, `far = 1` and the particles sit at `z = 0`, i.e. exactly on
     // the far plane — only `depthCompare: less-equal` draws them.
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.0, 1.0);
-    camera.object.position.z = 1.0;
+    camera.node.borrow_mut().position.z = 1.0;
     camera.update_matrix_world();
 
     // `scene.background` is never set, so the pass clears to a transparent

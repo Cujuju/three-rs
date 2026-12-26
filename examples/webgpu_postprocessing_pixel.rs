@@ -88,8 +88,11 @@ pub fn init() -> App {
     let aspect_ratio = INNER_WIDTH / INNER_HEIGHT;
 
     let mut camera = OrthographicCamera::new(-aspect_ratio, aspect_ratio, 1.0, -1.0, 0.1, 10.0);
-    camera.object.position.y = 2.0 * (PI / 6.0).tan();
-    camera.object.position.z = 2.0;
+    {
+        let mut object = camera.node.borrow_mut();
+        object.position.y = 2.0 * (PI / 6.0).tan();
+        object.position.z = 2.0;
+    }
 
     let mut scene = Scene::new();
     scene.background = Some(Background::Color(Color::from_hex(0x151729)));
@@ -312,8 +315,8 @@ fn pixel_align_frustum(
     let pixel_height = world_screen_height / pixels_per_screen_height;
 
     // 1. Project the current camera position along its local rotation bases
-    let cam_pos = camera.object.get_world_position();
-    let cam_rot = camera.object.get_world_quaternion();
+    let cam_pos = camera.node.get_world_position();
+    let cam_rot = camera.node.get_world_quaternion();
     let mut cam_right = Vector3::new(1.0, 0.0, 0.0);
     cam_right.apply_quaternion(&cam_rot);
     let mut cam_up = Vector3::new(0.0, 1.0, 0.0);

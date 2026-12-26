@@ -22,8 +22,8 @@ use crate::objects::LineSegments;
 /// on it, since the helper sits before the camera in the scene and so sees the
 /// camera's matrix from the previous traversal.
 ///
-/// A camera with no scene-graph node (the port's `OrthographicCamera`) cannot
-/// be aliased; its helper takes a copy of the camera's world matrix instead.
+/// A camera with no scene-graph node (if any) falls back to a one-time copy of
+/// the camera's world matrix.
 pub struct CameraHelper {
     /// The `LineSegments` itself.
     pub node: ObjectRef,

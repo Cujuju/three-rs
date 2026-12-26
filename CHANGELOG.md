@@ -136,6 +136,12 @@ have their own sections after the release they ship with. The format follows [Ke
   override** when set, matching three.js `Renderer.js` (this affects transparent
   draw order for geometries such as `LineSegmentsGeometry` that supply an
   explicit sphere).
+- **Breaking: `OrthographicCamera` owns a scene-graph `node: ObjectRef`** (#48):
+  replaces `OrthographicCamera::object: Object3D` with `node: ObjectRef`
+  (`is_camera: true`, `object_type: "OrthographicCamera"`), matching
+  `PerspectiveCamera`, so orthographic cameras can be parented, animated, and
+  aliased by `CameraHelper`. Update `camera.object.position` to
+  `camera.node.borrow_mut().position`.
 - **`BufferGeometry.index` is now `Option<BufferAttribute>`** (#1), matching
   three.js (`get_index` / `get_index_mut` added; `set_index_attribute` accepts
   `impl Into<BufferAttribute>` so `Index::U16` / `Index::U32` still work).
@@ -146,6 +152,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Camera view matrix excludes scale** (`PerspectiveCamera`,
+  `OrthographicCamera`, and `Css2DRenderer`): `update_matrix_world()` and
+  `Css2DRenderer::render()` now exclude scale from `matrix_world_inverse` so
+  scaled camera nodes stay glTF-conformant and match three.js `Camera.js`.
 - **Windows test suite and e2e grader (#27).** Convert absolute paths to
   `file://` URLs with `pathToFileURL` before dynamic `import()` in
   `src/testing/compare.mjs` and the bloom oracle scripts, add `.gitattributes`

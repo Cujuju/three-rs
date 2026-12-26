@@ -5022,11 +5022,9 @@ traversal computed. Only the second is visible (`activeHelper.visible` is
 toggled between the two renders), and the port draws it where three does,
 pixel for pixel.
 
-`RenderCamera::node()` is how the helper finds the camera's node. The port's
-`OrthographicCamera` is not a scene-graph node, so it returns `None`, and its
-helper takes a one-time copy of the camera's world matrix instead. That is a
-divergence, and `webgpu_camera` never shows it: the orthographic helper is
-hidden on every frame the page draws.
+`RenderCamera::node()` is how the helper finds the camera's node; both
+`PerspectiveCamera` and `OrthographicCamera` now return `Some(&self.node)`
+(#48), so either camera's helper aliases its world matrix.
 
 `camera.reversedDepth` is not on the port's cameras, so `update()` takes
 near/far from the coordinate system alone. `toneMapped: false` has no

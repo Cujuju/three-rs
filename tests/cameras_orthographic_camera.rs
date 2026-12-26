@@ -175,3 +175,68 @@ fn clear_view_offset_without_a_view() {
     assert!(cam.view.is_none());
     assert_eq!(cam.projection_matrix, plain);
 }
+
+/// An `OrthographicCamera` owns a scene-graph `node: ObjectRef`, so parenting
+/// it to a moving (or scaled) rig updates both `matrix_world` and
+/// `matrix_world_inverse`, and `clone()` gives an independent node.
+#[test]
+fn parented_moving_rig_updates_view_matrix() {
+    use three_rs::math::Vector3;
+    use three_rs::{Group, ObjectRef, Scene};
+
+    let scene = Scene::new();
+    let rig = Group::new();
+    rig.borrow_mut().position.set(1.0, 2.0, 3.0);
+    scene.add(&rig);
+
+    let mut cam = OrthographicCamera::new(-4.0, 4.0, 3.0, -3.0, 0.1, 100.0);
+    assert!(cam.node.borrow().is_camera);
+    assert_eq!(cam.node.borrow().object_type, "OrthographicCamera");
+    assert!(ObjectRef::ptr_eq(cam.node().unwrap(), &cam.node));
+
+    cam.node.borrow_mut().position.set(0.0, 0.0, 5.0);
+    rig.add(&cam.node);
+
+    // First pose: rig at (1, 2, 3), camera at local (0, 0, 5) => world (1, 2, 8).
+    scene.update_matrix_world();
+    cam.update_matrix_world();
+    let mut pos = Vector3::ZERO;
+    pos.set_from_matrix_position(&cam.matrix_world());
+    assert_eq!(pos, Vector3::new(1.0, 2.0, 8.0));
+    let mut view_origin = Vector3::new(1.0, 2.0, 8.0);
+    view_origin.apply_matrix4(&cam.matrix_world_inverse);
+    assert!(view_origin.length() < 1e-12);
+
+    // Move and rotate the parent rig (+90 deg around Y) with non-uniform scale:
+    // view matrix must follow the rig's translation & rotation and exclude scale.
+    {
+        let mut r = rig.borrow_mut();
+        r.position.set(10.0, -4.0, 2.0);
+        r.set_rotation(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+        r.scale.set(2.0, 0.5, 3.0);
+    }
+    scene.update_matrix_world();
+    cam.update_matrix_world();
+
+    // Local (0, 0, 5) scaled by (2, 0.5, 3) => (0, 0, 15), rotated +90 deg Y => (15, 0, 0),
+    // translated by (10, -4, 2) => world (25, -4, 2).
+    let mut world_pos = Vector3::ZERO;
+    world_pos.set_from_matrix_position(&cam.matrix_world());
+    assert!((world_pos.x - 25.0).abs() < 1e-12);
+    assert!((world_pos.y + 4.0).abs() < 1e-12);
+    assert!((world_pos.z - 2.0).abs() < 1e-12);
+
+    // A point 1 world unit in front of the camera (along its world -Z = (-1, 0, 0))
+    // must land at view-space (0, 0, -1), proving scale is excluded from the view matrix.
+    let mut in_front = Vector3::new(24.0, -4.0, 2.0);
+    in_front.apply_matrix4(&cam.matrix_world_inverse);
+    assert!((in_front.x).abs() < 1e-12);
+    assert!((in_front.y).abs() < 1e-12);
+    assert!((in_front.z + 1.0).abs() < 1e-12);
+
+    // `clone()` produces a separate node, not an alias.
+    let cloned = cam.clone();
+    assert!(!ObjectRef::ptr_eq(&cam.node, &cloned.node));
+    cloned.node.borrow_mut().position.x = 99.0;
+    assert_eq!(cam.node.borrow().position.x, 0.0);
+}

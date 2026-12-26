@@ -81,7 +81,7 @@ impl Step {
             .into_iter()
             .map(|e| e.type_name().to_string())
             .collect();
-        let object = &camera.object;
+        let object = camera.node.borrow();
         Self {
             position: [object.position.x, object.position.y, object.position.z],
             quaternion: [
@@ -152,7 +152,7 @@ fn camera() -> PerspectiveCamera {
 
 fn ortho_camera(left: f64, right: f64, top: f64, bottom: f64) -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(left, right, top, bottom, 0.1, 200.0);
-    camera.object.position.set(3.0, 4.0, 5.0);
+    camera.node.borrow_mut().position.set(3.0, 4.0, 5.0);
     camera.update_matrix_world();
     camera
 }
@@ -1176,7 +1176,7 @@ fn ortho_zoom_to_cursor() -> Vec<Step> {
     camera.update_matrix_world();
     steps.push(Step::of_ortho(&mut controls, &camera, None));
 
-    camera.object.position.set(3.0, 0.2, 5.0);
+    camera.node.borrow_mut().position.set(3.0, 0.2, 5.0);
     controls.target.set(0.0, 0.0, 0.0);
     controls.update(&mut camera, None);
     camera.update_matrix_world();
@@ -1470,7 +1470,7 @@ fn orthographic_camera_works_without_node() {
     assert!(controls.take_events().is_empty());
 
     // Wheel zoom changes zoom and refreshes projection_matrix without moving position.
-    let initial_pos = camera.object.position;
+    let initial_pos = camera.node.borrow().position;
     controls.min_zoom = 0.5;
     controls.max_zoom = 2.0;
     assert!(controls.wheel(
@@ -1478,7 +1478,7 @@ fn orthographic_camera_works_without_node() {
         &wheel(400.0, 250.0, -120.0, WheelDelta::Pixel, false),
     ));
     assert!(camera.zoom > 1.0);
-    assert_eq!(camera.object.position, initial_pos);
+    assert_eq!(camera.node.borrow().position, initial_pos);
     assert_ne!(camera.projection_matrix, initial_proj);
     assert_eq!(controls.take_events(), vec![Start, Change, End]);
 
@@ -1529,19 +1529,26 @@ fn orthographic_camera_works_without_node() {
     // Zoom to cursor shifts camera position toward the pointer while zooming.
     controls.zoom_to_cursor = true;
     camera.update_matrix_world();
-    let before_cursor_pos = camera.object.position;
+    let before_cursor_pos = camera.node.borrow().position;
     controls.wheel(
         &mut camera,
         &wheel(200.0, 120.0, -120.0, WheelDelta::Pixel, false),
     );
     assert!(camera.zoom > 1.0);
-    assert!(camera.object.position.distance_to(&before_cursor_pos) > 0.01);
+    assert!(
+        camera
+            .node
+            .borrow()
+            .position
+            .distance_to(&before_cursor_pos)
+            > 0.01
+    );
     assert_eq!(controls.take_events(), vec![Start, Change, End]);
 
     // save_state + reset preserves custom zoom and pose.
     controls.save_state(&camera);
     let saved_zoom = camera.zoom;
-    let saved_pos = camera.object.position;
+    let saved_pos = camera.node.borrow().position;
     let saved_target = controls.target;
     controls.pointer_down(&mut camera, &pointer(MouseButton::Left, 400.0, 250.0));
     controls.pointer_move(&mut camera, &pointer(MouseButton::Left, 470.0, 200.0));
@@ -1553,7 +1560,7 @@ fn orthographic_camera_works_without_node() {
     let _ = controls.take_events();
     controls.reset(&mut camera);
     assert!((camera.zoom - saved_zoom).abs() < 1e-12);
-    assert!(camera.object.position.distance_to(&saved_pos) < 1e-12);
+    assert!(camera.node.borrow().position.distance_to(&saved_pos) < 1e-12);
     assert!(controls.target.distance_to(&saved_target) < 1e-12);
     assert_eq!(controls.take_events(), vec![Change, Change]);
 

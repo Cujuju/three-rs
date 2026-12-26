@@ -68,7 +68,7 @@ fn hooks_run_in_three_order_around_the_draws() {
     renderer.set_pixel_ratio(1.0);
     renderer.set_size(32.0, 32.0);
     let mut camera = OrthographicCamera::new(-10.0, 10.0, 10.0, -10.0, 0.1, 100.0);
-    camera.object.position.set(0.0, 0.0, 10.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     let camera_id = camera.id();
 
     let log: Log = Rc::default();

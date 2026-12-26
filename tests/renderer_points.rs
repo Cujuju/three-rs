@@ -63,7 +63,7 @@ fn grid(z: f64) -> Vec<Vector3> {
 /// compute-points example's camera, scaled to pixels.
 fn pixel_camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(0.0, W as f64, H as f64, 0.0, 0.0, 1.0);
-    camera.object.position.z = 1.0;
+    camera.node.borrow_mut().position.z = 1.0;
     camera.update_matrix_world();
     camera
 }
@@ -275,7 +275,7 @@ fn render_sprite_point(
     } else {
         let half = logical_size as f64 * 0.5;
         let mut camera = OrthographicCamera::new(-half, half, half, -half, 0.1, 500.0);
-        camera.object.position.z = camera_z;
+        camera.node.borrow_mut().position.z = camera_z;
         camera.update_matrix_world();
         renderer.render(&scene, &mut camera);
     }

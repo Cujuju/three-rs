@@ -592,7 +592,7 @@ fn shadow_caster_with_external_positions() {
     let device = renderer.device().clone();
     let queue = renderer.queue().clone();
     let mut camera = OrthographicCamera::new(-10.0, 10.0, 10.0, -10.0, 0.1, 100.0);
-    camera.object.position.set(0.0, 0.0, 20.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 20.0);
     camera.look_at(&Vector3::ZERO);
 
     let mut scene = Scene::new();
@@ -1329,7 +1329,7 @@ fn frustum_intersects_object_with_external_shape() {
     let device = new_device();
     let mut camera = pixel_camera();
     camera.update_projection_matrix();
-    camera.object.update_matrix_world(None);
+    camera.node.update_matrix_world(true);
     let mut proj_screen = Matrix4::identity();
     proj_screen.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
     let mut frustum = Frustum::default();

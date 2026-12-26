@@ -228,7 +228,7 @@ fn outline_draws_visible_and_hidden_edges() {
 
     // An orthographic camera: `orthographicDepthToViewZ()`.
     let mut ortho = OrthographicCamera::new(-1.2, 1.2, 1.2, -1.2, 0.1, 10.0);
-    ortho.object.position.z = 4.0;
+    ortho.node.borrow_mut().position.z = 4.0;
     let ortho_inside = silhouette(&mut renderer, &scene, &mut ortho);
     let ortho = Rc::new(RefCell::new(ortho));
     let ortho_outline = outline(

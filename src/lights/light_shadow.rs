@@ -88,7 +88,7 @@ impl ShadowCamera {
     pub fn matrix_world(&self) -> Matrix4 {
         match self {
             ShadowCamera::Perspective(c) => c.node.borrow().matrix_world,
-            ShadowCamera::Orthographic(c) => c.object.matrix_world,
+            ShadowCamera::Orthographic(c) => c.node.borrow().matrix_world,
         }
     }
 
@@ -118,7 +118,7 @@ impl ShadowCamera {
                 c.update_matrix_world();
             }
             ShadowCamera::Orthographic(c) => {
-                c.object.position = position;
+                c.node.borrow_mut().position = position;
                 c.look_at(target);
                 c.update_matrix_world();
             }

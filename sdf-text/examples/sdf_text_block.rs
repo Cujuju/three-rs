@@ -76,7 +76,7 @@ pub fn init() -> App {
         -10.0,
         10.0,
     );
-    camera.object.position.z = 5.0;
+    camera.node.borrow_mut().position.z = 5.0;
     camera.update_projection_matrix();
 
     let mut scene = Scene::new();

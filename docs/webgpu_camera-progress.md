@@ -39,8 +39,8 @@ See `docs/nodes.md` §50.
   gives it the camera's *stale* world matrix, and the second render gives it
   the one the first traversal just computed. The right half shows the second.
 * **`RenderCamera::node()`**, so the helper can reach a camera's scene-graph
-  node. The port's `OrthographicCamera` has none, so its helper takes a copy of
-  the world matrix instead.
+  node. Both `PerspectiveCamera` and `OrthographicCamera` own a `node: ObjectRef`,
+  so each helper aliases its camera's world matrix through it.
 * **`Material.wireframe`.** `WebGPUUtils.getPrimitiveTopology()` makes a
   wireframe `Mesh` a `line-list`. `Geometries.getIndex()` swaps in
   `getWireframeIndex()`, each triangle's three edges as six indices, uploaded
@@ -61,9 +61,6 @@ state.
 
 * **The `O` / `P` `keydown` handler.** It switches the active camera to
   `cameraOrtho`. None of the port's hosts forwards key presses to an example.
-* **`cameraRig.add( cameraOrtho )`.** The port's `OrthographicCamera` is not
-  a scene-graph node. Its helper is hidden on every frame that
-  `cameraPerspective` is active, so this changes no pixel.
 
 ## Steady frame
 

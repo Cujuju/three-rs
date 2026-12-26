@@ -89,7 +89,7 @@ fn make_camera() -> OrthographicCamera {
         0.1,
         20.0,
     );
-    camera.object.position.set(0.0, 0.0, 10.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     camera.look_at(&Vector3::ZERO);
     camera
 }

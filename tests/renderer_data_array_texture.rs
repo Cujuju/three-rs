@@ -63,7 +63,7 @@ fn strip_rgb(pixels: &[u8], layer: u32) -> [u8; 3] {
 #[test]
 fn data_array_texture_uploads_only_flagged_layers() {
     let mut camera = OrthographicCamera::new(-2.0, 2.0, 0.5, -0.5, 0.1, 10.0);
-    camera.object.position.z = 5.0;
+    camera.node.borrow_mut().position.z = 5.0;
     camera.update_matrix_world();
 
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();

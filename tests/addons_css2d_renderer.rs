@@ -381,7 +381,7 @@ fn orthographic(cs: CoordinateSystem) -> Vec<Vec<Css2DLabel>> {
 
     let mut camera = OrthographicCamera::new(-10.0, 10.0, 8.0, -8.0, 1.0, 30.0);
     camera.coordinate_system = cs;
-    camera.object.position.set(0.0, 0.0, 10.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     camera.zoom = 1.25;
     camera.update_projection_matrix();
 
@@ -423,6 +423,23 @@ fn auto_update_and_parented_camera(cs: CoordinateSystem) -> Vec<Vec<Css2DLabel>>
     vec![frame1, frame2, frame3]
 }
 
+fn scaled_camera(cs: CoordinateSystem) -> Vec<Vec<Css2DLabel>> {
+    let scene = Scene::new();
+
+    let a = make_label("scaled_a", 1.5, -0.5, -2.0);
+    let b = make_label("scaled_b", -2.0, 1.0, 0.0);
+    scene.add(&a);
+    scene.add(&b);
+
+    let mut camera = perspective_camera(50.0, WIDTH / HEIGHT, 0.5, 100.0, cs);
+    camera.node.borrow_mut().position.set(1.0, 2.0, 8.0);
+    camera.look_at(&Vector3::ZERO);
+    camera.node.borrow_mut().scale.set(2.0, 0.5, 3.0);
+
+    let renderer = make_renderer(WIDTH, HEIGHT);
+    vec![renderer.render(&scene, &mut camera)]
+}
+
 fn scenarios(cs: CoordinateSystem) -> Vec<(&'static str, bool, Vec<Vec<Css2DLabel>>)> {
     vec![
         ("perspective_hierarchy", true, perspective_hierarchy(cs)),
@@ -437,6 +454,7 @@ fn scenarios(cs: CoordinateSystem) -> Vec<(&'static str, bool, Vec<Vec<Css2DLabe
             true,
             auto_update_and_parented_camera(cs),
         ),
+        ("scaled_camera", true, scaled_camera(cs)),
     ]
 }
 
