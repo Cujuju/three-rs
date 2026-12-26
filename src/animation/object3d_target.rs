@@ -119,6 +119,16 @@ fn write(buffer: &mut [f64], offset: usize, values: &[f64]) {
     buffer[offset..offset + values.len()].copy_from_slice(values);
 }
 
+/// Prefix used for synthetic track-binding keys on unnamed nodes, standing in
+/// for three.js' `node.uuid` fallback (`GLTFLoader._createAnimationTracks`).
+const UNNAMED_NODE_KEY_PREFIX: &str = "__three_rs_node_id_";
+
+/// Unique track-binding key for an unnamed [`ObjectRef`], without assigning a
+/// visible `Object3D::name`.
+pub(crate) fn unnamed_node_key(id: u32) -> String {
+    format!("{UNNAMED_NODE_KEY_PREFIX}{id}")
+}
+
 /// `PropertyBinding`'s tree side: an `Object3D` root plus the side table of
 /// `morphTargetInfluences`, which this crate keeps beside the node rather than
 /// on it.
@@ -177,8 +187,36 @@ impl SceneResolver {
         }
 
         // `// search into node subtree.`
-        search_node_subtree(&self.root.children(), name)
+        if let Some(found) = search_node_subtree(&self.root.children(), name) {
+            return Some(found);
+        }
+
+        // Fallback for unnamed nodes bound by their unique `Object3D::id` key
+        // (three.js falls back to `node.uuid`).
+        if let Some(id) = name
+            .strip_prefix(UNNAMED_NODE_KEY_PREFIX)
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            if self.root.borrow().id == id {
+                return Some(self.root.clone());
+            }
+            return search_node_subtree_by_id(&self.root.children(), id);
+        }
+
+        None
     }
+}
+
+fn search_node_subtree_by_id(children: &[ObjectRef], id: u32) -> Option<ObjectRef> {
+    for child in children {
+        if child.borrow().id == id {
+            return Some(child.clone());
+        }
+        if let Some(result) = search_node_subtree_by_id(&child.children(), id) {
+            return Some(result);
+        }
+    }
+    None
 }
 
 /// `PropertyBinding.findNode`'s inner `searchNodeSubtree`. Note it does *not*

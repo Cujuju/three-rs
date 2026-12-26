@@ -97,7 +97,7 @@ pub struct App {
 pub fn init() -> App {
     let aspect = INNER_WIDTH / INNER_HEIGHT;
     let mut camera = OrthographicCamera::new(-aspect, aspect, 1.0, -1.0, 0.0, 2.0);
-    camera.object.position.z = 1.0;
+    camera.node.borrow_mut().position.z = 1.0;
     camera.update_matrix_world();
 
     let scene = Scene::new();

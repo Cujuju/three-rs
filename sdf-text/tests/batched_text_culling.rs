@@ -71,7 +71,7 @@ fn batch_with_a_distant_member() -> BatchedText {
 fn camera_on_the_member() -> OrthographicCamera {
     let half = VIEW_H / 2.0;
     let mut camera = OrthographicCamera::new(-half, half, half, -half, -10.0, 10.0);
-    camera.object.position.set(FAR_X, 0.0, 5.0);
+    camera.node.borrow_mut().position.set(FAR_X, 0.0, 5.0);
     camera.update_projection_matrix();
     camera.update_matrix_world();
     camera

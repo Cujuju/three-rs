@@ -41,7 +41,7 @@ const FLIPPED_VY: f64 = H as f64 - VY - VH;
 /// at the origin covers the whole viewport, whatever the viewport is.
 fn camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 100.0);
-    camera.object.position.z = 10.0;
+    camera.node.borrow_mut().position.z = 10.0;
     camera.update_matrix_world();
     camera
 }

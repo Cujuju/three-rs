@@ -1,20 +1,19 @@
 //! Port of `three.js/src/cameras/OrthographicCamera.js` — the renderer's
 //! internal `QuadMesh` camera, `new OrthographicCamera( -1, 1, 1, -1, 0, 1 )`.
 
-use crate::core::Object3D;
+use crate::core::{Object3D, ObjectRef};
 use crate::math::{Box3, CoordinateSystem, Matrix4, Vector3};
 
 use super::CameraView;
 
 /// three.js' `OrthographicCamera`: a camera whose projection keeps an
 /// object's size on screen constant regardless of its distance, unlike
-/// [`PerspectiveCamera`](super::PerspectiveCamera). It holds an [`Object3D`]
-/// by value rather than a [`ObjectRef`](crate::core::ObjectRef) — see
-/// `docs/scene-graph.md`, "What a node *is*".
-#[derive(Clone)]
+/// [`PerspectiveCamera`](super::PerspectiveCamera). Like `PerspectiveCamera`,
+/// it owns a scene-graph [`ObjectRef`] (`node`) so it can sit in a scene, be
+/// parented to a rig, or be animated.
 pub struct OrthographicCamera {
-    /// The transform half of the camera: three.js' `Camera extends Object3D`.
-    pub object: Object3D,
+    /// The camera's own scene-graph node (`Camera extends Object3D`).
+    pub node: ObjectRef,
     /// The left plane of the camera's frustum.
     pub left: f64,
     /// The right plane of the camera's frustum.
@@ -44,11 +43,36 @@ pub struct OrthographicCamera {
     pub matrix_world_inverse: Matrix4,
 }
 
+impl Clone for OrthographicCamera {
+    fn clone(&self) -> Self {
+        Self {
+            node: self.node.borrow().clone().into_node(),
+            left: self.left,
+            right: self.right,
+            top: self.top,
+            bottom: self.bottom,
+            near: self.near,
+            far: self.far,
+            zoom: self.zoom,
+            view: self.view,
+            coordinate_system: self.coordinate_system,
+            projection_matrix: self.projection_matrix,
+            projection_matrix_inverse: self.projection_matrix_inverse,
+            matrix_world_inverse: self.matrix_world_inverse,
+        }
+    }
+}
+
 impl OrthographicCamera {
     /// `new OrthographicCamera( left, right, top, bottom, near, far )`.
     pub fn new(left: f64, right: f64, top: f64, bottom: f64, near: f64, far: f64) -> Self {
+        let object = Object3D {
+            object_type: "OrthographicCamera",
+            is_camera: true,
+            ..Default::default()
+        };
         let mut camera = Self {
-            object: Object3D::default(),
+            node: object.into_node(),
             left,
             right,
             top,
@@ -160,7 +184,8 @@ impl OrthographicCamera {
 
         self.update_matrix_world();
 
-        let (right, up, forward) = super::view_basis(&self.object.matrix_world);
+        let matrix_world = self.node.borrow().matrix_world;
+        let (right, up, forward) = super::view_basis(&matrix_world);
         let offsets = super::corner_offsets(box_, &right, &up, &forward);
 
         let mut half_width = 0.0_f64;
@@ -217,13 +242,22 @@ impl OrthographicCamera {
         }
         self.update_projection_matrix();
 
+        // `position` is local; the direction and the centre are in world space.
         let center = box_.get_center();
         let mut position = Vector3::ZERO;
         position
             .copy(&forward)
             .multiply_scalar(-distance)
             .add(&center);
-        self.object.position = position;
+
+        if let Some(parent) = self.node.parent() {
+            parent.update_world_matrix(true, false);
+            let mut inverse = parent.borrow().matrix_world;
+            inverse.invert();
+            position.apply_matrix4(&inverse);
+        }
+
+        self.node.borrow_mut().position = position;
         self.update_matrix_world();
     }
 
@@ -231,17 +265,18 @@ impl OrthographicCamera {
     /// position *at* the target (`PerspectiveCamera::look_at` is the same on
     /// its node).
     pub fn look_at(&mut self, target: &Vector3) {
+        let mut object = self.node.borrow_mut();
         let mut m = Matrix4::identity();
-        m.look_at(&self.object.position, target, &self.object.up);
-        self.object.quaternion.set_from_rotation_matrix(&m);
-        self.object.sync_rotation_from_quaternion();
+        m.look_at(&object.position, target, &object.up);
+        object.quaternion.set_from_rotation_matrix(&m);
+        object.sync_rotation_from_quaternion();
     }
 
-    /// `Object3D.updateMatrixWorld()` on the camera's own node, then rebuilds
+    /// `Camera.updateMatrixWorld()` on the camera's own node, then rebuilds
     /// [`matrix_world_inverse`](Self::matrix_world_inverse) from it.
     pub fn update_matrix_world(&mut self) {
-        self.object.update_matrix_world(None);
-        self.matrix_world_inverse = self.object.matrix_world;
-        self.matrix_world_inverse.invert();
+        self.node.update_matrix_world(false);
+        self.matrix_world_inverse =
+            super::camera_matrix_world_inverse(&self.node.borrow().matrix_world);
     }
 }

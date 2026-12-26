@@ -329,7 +329,7 @@ impl PerspectiveCamera {
     /// `Camera.updateMatrixWorld()`.
     pub fn update_matrix_world(&mut self) {
         self.node.update_matrix_world(false);
-        self.matrix_world_inverse = self.node.borrow().matrix_world;
-        self.matrix_world_inverse.invert();
+        self.matrix_world_inverse =
+            super::camera_matrix_world_inverse(&self.node.borrow().matrix_world);
     }
 }

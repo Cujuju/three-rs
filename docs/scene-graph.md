@@ -128,13 +128,12 @@ plus the fields `Scene` adds to `Object3D` — `background`, `fogNode` and
 anything: a `Group` holding meshes, a light holding its bulb mesh
 (`webgpu_lights_phong`, rung 5), a loaded glTF hierarchy (rung 10).
 
-`PerspectiveCamera` owns a `ObjectRef` (`camera.node`) as of rung 6:
-`webgpu_morphtargets` does `scene.add( camera )` and parents its point light to
-the camera, so the camera is both *in* the tree and a parent within it, which a
-bare `Object3D` cannot express. `camera.update_matrix_world()` walks the node and
-takes the inverse of its world matrix. `OrthographicCamera` still holds an
-`Object3D` by value — nothing on the ladder nests one yet, and rung 7's shadow
-cameras are the trigger to give it a `ObjectRef` too.
+`PerspectiveCamera` and `OrthographicCamera` both own an `ObjectRef`
+(`camera.node`): `webgpu_morphtargets` does `scene.add( camera )` and parents
+its point light to the camera, and glTF scenes can nest and animate either
+camera type (#48). `camera.update_matrix_world()` walks the node and computes
+`matrix_world_inverse` from its world matrix (excluding scale, matching
+three.js `Camera.js`).
 
 ### projectObject
 

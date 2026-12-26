@@ -203,6 +203,9 @@ pub enum GltfError {
     UnsupportedComponentType(i64),
     /// An accessor `type` the port does not read.
     UnsupportedAccessorType(String),
+    /// A `KHR_lights_punctual` light `type` that is not `"directional"`,
+    /// `"point"`, or `"spot"`.
+    UnsupportedLightType(String),
     /// A `data:` URI that is not `data:<mime>;base64,<payload>`.
     BadDataUri(String),
     /// A character that is not in the base64 alphabet.
@@ -316,6 +319,7 @@ impl fmt::Display for GltfError {
                 write!(f, "unsupported componentType {value}")
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
+            Self::UnsupportedLightType(name) => write!(f, "unexpected light type: {name}"),
             Self::BadDataUri(uri) => write!(f, "bad data URI {uri}"),
             Self::BadBase64(c) => write!(f, "bad base64 character {c:?}"),
             Self::UnsupportedRequiredExtension(name) => {

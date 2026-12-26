@@ -32,7 +32,7 @@ const SIZE: u32 = 32;
 /// plane at the origin fills the canvas.
 fn camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 100.0);
-    camera.object.position.z = 10.0;
+    camera.node.borrow_mut().position.z = 10.0;
     camera.update_matrix_world();
     camera
 }

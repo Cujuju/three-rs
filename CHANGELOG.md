@@ -19,6 +19,13 @@ have their own sections after the release they ship with. The format follows [Ke
   `RectAreaLightNode::set_ltc( RectAreaLightTexturesLib::init() )` works as in
   three.js but is optional (built-in tables load lazily on first use).
   (Breaking for exhaustive matches on `LightKind`, which adds `RectArea`.)
+- **glTF cameras, `KHR_lights_punctual`, and multi-primitive morph animations**
+  (#21, #35): `GltfLoader` loads perspective and orthographic cameras into
+  `Gltf::cameras` (`GltfCamera`, implementing `RenderCamera`), point/spot/directional
+  lights with `(0, 0, -1)` target children (including on shared-light clones,
+  diverging from three.js' detached-target `copy()`), unknown non-required
+  extensions into `user_data["gltfExtensions"]`, unnamed-node animation tracks,
+  and per-primitive morph `weights` tracks on grouped meshes.
 - **Closed line loops** (#15): the docs of `Line` show how to draw one.
 - **`ShadowNodeMaterial`** (#18): `MeshBasicNodeMaterial::shadow()` is a
   transparent surface that draws only the shadows it receives, with `color`,
@@ -136,6 +143,24 @@ have their own sections after the release they ship with. The format follows [Ke
   override** when set, matching three.js `Renderer.js` (this affects transparent
   draw order for geometries such as `LineSegmentsGeometry` that supply an
   explicit sphere).
+- **Breaking: `OrthographicCamera` owns a scene-graph `node: ObjectRef`** (#48):
+  replaces `OrthographicCamera::object: Object3D` with `node: ObjectRef`
+  (`is_camera: true`, `object_type: "OrthographicCamera"`), matching
+  `PerspectiveCamera`, so orthographic cameras can be parented, animated, and
+  aliased by `CameraHelper`. Update `camera.object.position` to
+  `camera.node.borrow_mut().position`.
+- **Breaking: glTF node names and types now match three.js** (#21). Files you
+  already load can change, so check any lookup by name:
+  - The parts of a multi-primitive mesh are named `mesh`, `mesh_1`, … and are
+    unique in the file; they were `<name>_0`, `<name>_1`. An old name can now
+    find a different part: `housing_1` in `rolex.glb` was the second part and is
+    now the first.
+  - Scenes take their names before nodes do, and repeated node names are
+    numbered depth first from the scene's roots, not by node index.
+  - A node whose mesh has several primitives is a `Group`. So is a node that has
+    a mesh and also a light or camera; its mesh is then on a child.
+  - `KHR_lights_punctual` lights in a file now light the scene, in addition to
+    lights you add.
 - **`BufferGeometry.index` is now `Option<BufferAttribute>`** (#1), matching
   three.js (`get_index` / `get_index_mut` added; `set_index_attribute` accepts
   `impl Into<BufferAttribute>` so `Index::U16` / `Index::U32` still work).
@@ -146,6 +171,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Camera view matrix excludes scale** (`PerspectiveCamera`,
+  `OrthographicCamera`, and `Css2DRenderer`): `update_matrix_world()` and
+  `Css2DRenderer::render()` now exclude scale from `matrix_world_inverse` so
+  scaled camera nodes stay glTF-conformant and match three.js `Camera.js`.
 - **Windows test suite and e2e grader (#27).** Convert absolute paths to
   `file://` URLs with `pathToFileURL` before dynamic `import()` in
   `src/testing/compare.mjs` and the bloom oracle scripts, add `.gitattributes`

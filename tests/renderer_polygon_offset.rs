@@ -23,7 +23,7 @@ fn center_rgb(pixels: &[u8]) -> [u8; 3] {
 #[test]
 fn polygon_offset_biases_triangles_keys_pipelines_and_skips_lines() {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
-    camera.object.position.z = 5.0;
+    camera.node.borrow_mut().position.z = 5.0;
     camera.update_matrix_world();
 
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();

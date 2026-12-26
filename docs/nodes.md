@@ -448,6 +448,16 @@ differences, each verified to be pixel-neutral.
   by offset. It is a divergence to *record*, not one to chase: matching Three's
   order would mean reproducing its node-cache order, which the "Generated
   names" bullet above already declines to do.
+* **Shared glTF directional/spot light targets.** In three.js at `5f610f5`,
+  `DirectionalLight.copy()` and `SpotLight.copy()` clone `children[0]` and then
+  replace `this.target` with a second, unparented clone, leaving a shared
+  `KHR_lights_punctual` directional or spot light aimed at the world origin.
+  `GltfLoader` here attaches the cloned light's own `target` as `children[0]`
+  so shared lights aim along their own `-Z` axis and follow animation.
+* **Names of reused glTF meshes.** Two unnamed nodes with the same mesh `W` give
+  `W` and `W_1` here, `W_instance_0` and `W_instance_1` in three.js. The parts of
+  a reused multi-primitive mesh are unique here; three.js repeats their names, so
+  it plays the second instance's `weights` track on the first.
 * **Instance buffer binding indices.** The two bindings of the instanced
   material's object group are swapped relative to the dump; the layout is built
   from the same descriptors the shader is, so they cannot disagree.
@@ -5022,11 +5032,9 @@ traversal computed. Only the second is visible (`activeHelper.visible` is
 toggled between the two renders), and the port draws it where three does,
 pixel for pixel.
 
-`RenderCamera::node()` is how the helper finds the camera's node. The port's
-`OrthographicCamera` is not a scene-graph node, so it returns `None`, and its
-helper takes a one-time copy of the camera's world matrix instead. That is a
-divergence, and `webgpu_camera` never shows it: the orthographic helper is
-hidden on every frame the page draws.
+`RenderCamera::node()` is how the helper finds the camera's node; both
+`PerspectiveCamera` and `OrthographicCamera` now return `Some(&self.node)`
+(#48), so either camera's helper aliases its world matrix.
 
 `camera.reversedDepth` is not on the port's cameras, so `update()` takes
 near/far from the coordinate system alone. `toneMapped: false` has no

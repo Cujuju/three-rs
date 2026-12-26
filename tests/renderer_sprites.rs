@@ -151,7 +151,7 @@ const H: usize = 64;
 /// is one pixel, world `( x, y )` lands in column `x`, row `H - y`.
 fn pixel_camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(0.0, W as f64, H as f64, 0.0, 0.1, 10.0);
-    camera.object.position.z = 5.0;
+    camera.node.borrow_mut().position.z = 5.0;
     camera.update_matrix_world();
     camera
 }

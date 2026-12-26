@@ -513,6 +513,24 @@ function autoUpdateAndParentedCamera() {
 
 }
 
+function scaledCamera() {
+
+	const scene = new THREE.Scene();
+
+	const a = makeLabel( 'scaled_a', 1.5, - 0.5, - 2.0 );
+	const b = makeLabel( 'scaled_b', - 2.0, 1.0, 0.0 );
+	scene.add( a, b );
+
+	const camera = new THREE.PerspectiveCamera( 50, WIDTH / HEIGHT, 0.5, 100 );
+	camera.position.set( 1.0, 2.0, 8.0 );
+	camera.lookAt( 0.0, 0.0, 0.0 );
+	camera.scale.set( 2.0, 0.5, 3.0 );
+
+	const renderer = makeRenderer();
+	return { frames: [ renderSnapshot( renderer, scene, camera ) ] };
+
+}
+
 const scenarios = {
 	perspective_hierarchy: perspectiveHierarchy(),
 	hidden_ancestors: hiddenAncestors(),
@@ -522,6 +540,7 @@ const scenarios = {
 	sort_objects_false: sortObjectsFalse(),
 	orthographic: orthographic(),
 	auto_update_and_parented_camera: autoUpdateAndParentedCamera(),
+	scaled_camera: scaledCamera(),
 };
 
 fs.mkdirSync( path.dirname( fixture ), { recursive: true } );

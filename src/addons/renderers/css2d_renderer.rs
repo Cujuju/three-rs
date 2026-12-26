@@ -253,10 +253,9 @@ impl Css2DRenderer {
         }
 
         // In three.js whatever updates a camera's `matrixWorld` also refreshes
-        // `matrixWorldInverse`. `ObjectRef::update_matrix_world()` does not
-        // reach the camera's copy, so invert the current matrix.
-        let mut view_matrix = camera.matrix_world();
-        view_matrix.invert();
+        // `matrixWorldInverse` (excluding scale). `ObjectRef::update_matrix_world()`
+        // does not reach the camera's copy, so derive the view matrix here.
+        let view_matrix = crate::cameras::camera_matrix_world_inverse(&camera.matrix_world());
         let mut view_projection_matrix = Matrix4::identity();
         view_projection_matrix.multiply_matrices(&camera.projection_matrix(), &view_matrix);
 

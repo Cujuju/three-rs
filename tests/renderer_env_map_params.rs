@@ -49,7 +49,7 @@ fn renderer() -> Renderer {
 
 fn camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
-    camera.object.position.z = 5.0;
+    camera.node.borrow_mut().position.z = 5.0;
     camera.update_matrix_world();
     camera
 }

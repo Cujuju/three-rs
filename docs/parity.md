@@ -6,7 +6,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 
 | area | rows | Present | Partial | Absent | N.A. | Present of applicable |
 |---|---|---|---|---|---|---|
-| math | 29 | 26 | 2 | 1 | 0 | 90% |
+| math | 29 | 27 | 2 | 0 | 0 | 93% |
 | core | 29 | 14 | 7 | 5 | 3 | 54% |
 | geometries | 21 | 19 | 0 | 2 | 0 | 90% |
 | extras | 21 | 17 | 0 | 2 | 2 | 89% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **858** | **140** | **198** | **123** | **72%** |
+| **total** | **1319** | **859** | **140** | **197** | **123** | **72%** |
 
 TSL by family:
 
@@ -102,7 +102,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LinearInterpolant` | Present | LinearInterpolant alias (src/math/interpolants/linear.rs:10) | tests/math_interpolants.rs |  |
 | `DiscreteInterpolant` | Present | DiscreteInterpolant alias (src/math/interpolants/discrete.rs:11) | tests/math_interpolants.rs |  |
 | `CubicInterpolant` | Present | CubicInterpolant alias (src/math/interpolants/cubic.rs:38) | tests/math_interpolants.rs |  |
-| `BezierInterpolant` | Absent | — | — | not ported; Bezier tracks get no interpolant; comment only: src/animation/keyframe_track.rs:31 |
+| `BezierInterpolant` | Present | bezier_interpolant / InterpolationMode::Bezier (src/math/interpolants/bezier.rs:14) | tests/animation_keyframe_track.rs | ported in 0.4.0 (#372) |
 | `Interpolant` | Present | Interpolant<I> (src/math/interpolant.rs:110) | tests/math_interpolant.rs |  |
 | `Triangle` | Present | Triangle (src/math/triangle.rs:10) | tests/math_triangle.rs |  |
 | `MathUtils` | Partial | math_utils fns (src/math/math_utils.rs:16) | tests/math_math_utils.rs | no generateUUID/randInt/randFloat/randFloatSpread/seededRandom/setQuaternionFromProperEuler/normalize/denormalize |
@@ -234,7 +234,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BooleanKeyframeTrack` | Present | KeyframeTrack::boolean / TrackValueType::Bool (src/animation/keyframe_track.rs:227) | tests/animation_keyframe_track.rs |  |
 | `PropertyMixer` | Present | PropertyMixer (src/animation/property_mixer.rs:62) | tests/animation_property_mixer.rs |  |
 | `PropertyBinding` | Partial | parse_track_name (src/animation/property_binding.rs:278) + SceneResolver (src/animation/object3d_target.rs:113) | tests/animation_property_binding.rs; webgpu_skinning | binds only position/quaternion/scale/morphTargetInfluences; no material.*, bones[n], by-name morph |
-| `KeyframeTrack` | Present | KeyframeTrack (src/animation/keyframe_track.rs:177) | tests/animation_keyframe_track.rs | Bezier interpolation returns None |
+| `KeyframeTrack` | Present | KeyframeTrack (src/animation/keyframe_track.rs:177) | tests/animation_keyframe_track.rs |  |
 | `AnimationUtils` | Present | animation_utils module fns (src/animation/animation_utils.rs:29) | tests/animation_animation_utils.rs | no convertArray/isTypedArray (JS-only); make_clip_additive on a glTF cubic-spline track with a reference between keys gives a value where three gives NaN |
 | `AnimationObjectGroup` | Present | AnimationObjectGroup (src/animation/animation_object_group.rs:303) | tests/animation_animation_object_group.rs |  |
 | `AnimationMixer` | Present | AnimationMixer (src/animation/animation_mixer.rs:328) | tests/animation_animation_mixer.rs; webgpu_skinning | `loop`/`finished` are a `MixerEvent` queue, `take_events()`, not listeners (#326) |
@@ -660,7 +660,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FontLoader` | Present | FontLoader, Font (src/loaders/font_loader.rs:14) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `GCodeLoader` | Absent | — | — |  |
 | `GLTFGaussianSplatLoaderExtension` | Absent | — | — |  |
-| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:456) | tests/gltf_loader.rs, gltf_draco.rs, gltf_meshopt.rs, gltf_cubicspline.rs; webgpu_loader_gltf | no cameras, KHR_lights_punctual, AVIF, primitive modes/dedup, dispersion/instancing exts. CUBICSPLINE: tests/gltf_cubicspline.rs (live three.js reference); KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:2019; tests/gltf_loader.rs coffee_mug_unlit_material) |
+| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:633) | tests/gltf_loader.rs, gltf_cameras_lights.rs, gltf_draco.rs, gltf_meshopt.rs, gltf_cubicspline.rs; webgpu_loader_gltf | cameras (`GltfCamera` on `gltf.cameras` and scene camera nodes) and `KHR_lights_punctual` (point, spot, directional; tests/gltf_cameras_lights.rs live vs three); no AVIF, primitive modes/dedup, dispersion/instancing exts. CUBICSPLINE: tests/gltf_cubicspline.rs (live three.js reference); KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:2665; tests/gltf_loader.rs coffee_mug_unlit_material) |
 | `GaussianSplatPLYLoader` | Absent | — | — |  |
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:38) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
@@ -1730,4 +1730,4 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 **Runners-up, and why they rank lower:**
 - RectAreaLightHelper (`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib` are ported; `webgpu_lights_rectarealight` still needs the helper).
 - The TSL long tail: 47 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
-- One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r187 page needs them, but arbitrary glTF assets from users will.
+- One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), leaving `EXT_texture_avif`, primitive modes/dedup and dispersion/instancing extensions.

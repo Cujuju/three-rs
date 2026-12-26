@@ -39,7 +39,7 @@ fn perspective_camera() -> PerspectiveCamera {
 
 fn ortho_camera() -> OrthographicCamera {
     let mut c = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 1.0, 11.0);
-    c.object.position.set(0.0, 0.0, 0.0);
+    c.node.borrow_mut().position.set(0.0, 0.0, 0.0);
     c.update_matrix_world();
     c
 }

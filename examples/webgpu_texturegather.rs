@@ -110,8 +110,8 @@ fn init_canvas(force_webgl: bool) -> Canvas {
     let aspect = (INNER_WIDTH / 2.0) / INNER_HEIGHT;
     // `new THREE.OrthographicCamera( - aspect, aspect )`: top 1, bottom -1,
     // near 0.1, far 2000 are the constructor's defaults.
-    let mut camera = OrthographicCamera::new(-aspect, aspect, 1.0, -1.0, 0.1, 2000.0);
-    camera.object.position.z = 2.0;
+    let camera = OrthographicCamera::new(-aspect, aspect, 1.0, -1.0, 0.1, 2000.0);
+    camera.node.borrow_mut().position.z = 2.0;
 
     let mut scene = Scene::new();
 

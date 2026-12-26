@@ -3784,7 +3784,7 @@ impl Renderer {
             camera_projection: self.quad_camera.projection_matrix,
             camera_projection_inverse: self.quad_camera.projection_matrix_inverse,
             camera_view: self.quad_camera.matrix_world_inverse,
-            camera_world: self.quad_camera.object.matrix_world,
+            camera_world: self.quad_camera.node.borrow().matrix_world,
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
             frame_id: self.node_frame.frame_id as u32,

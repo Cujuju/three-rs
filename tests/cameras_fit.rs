@@ -201,7 +201,7 @@ fn orthographic_fit() {
                     100.0,
                 );
                 camera.zoom = zoom;
-                camera.object.position = EYE;
+                camera.node.borrow_mut().position = EYE;
                 camera.look_at(&box_.get_center());
 
                 camera.fit(&box_, margin);
@@ -232,6 +232,43 @@ fn orthographic_fit() {
 }
 
 #[test]
+fn orthographic_fit_under_parent() {
+    let box_ = scene_box();
+    let parent = three_rs::core::Object3D::new_node();
+    {
+        let mut p = parent.borrow_mut();
+        p.position.set(4.0, -2.5, 3.0);
+        p.rotation.set(0.3, -0.7, 0.2);
+        let rot = p.rotation;
+        p.quaternion.set_from_euler(&rot);
+        p.scale.set(1.5, 1.5, 1.5);
+    }
+    parent.update_matrix_world(true);
+
+    let mut camera = OrthographicCamera::new(-4.0, 4.0, 2.25, -2.25, 0.1, 100.0);
+    camera.zoom = 1.25;
+    parent.add(&camera.node);
+    camera.node.borrow_mut().position.set(1.0, 2.0, 3.0);
+    parent.update_matrix_world(true);
+
+    camera.fit(&box_, 0.1);
+
+    // Re-updating from the parent must keep the exact same world transform and
+    // framing, proving `fit` wrote the local position in the parent's frame.
+    parent.update_matrix_world(true);
+    camera.update_matrix_world();
+
+    let (max_x, max_y) = projected_extents(&box_, &camera);
+    let tightest = max_x.max(max_y);
+    close(
+        tightest,
+        0.9,
+        1e-9,
+        "parented orthographic fit tightest corner",
+    );
+}
+
+#[test]
 fn fit_ignores_an_empty_box() {
     let mut camera = PerspectiveCamera::new(42.0, 1.0, 0.1, 1000.0);
     camera.node.borrow_mut().position = EYE;
@@ -239,7 +276,7 @@ fn fit_ignores_an_empty_box() {
     assert_eq!(camera.node.borrow().position, EYE);
 
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 100.0);
-    camera.object.position = EYE;
+    camera.node.borrow_mut().position = EYE;
     camera.fit(&Box3::default(), 0.0);
-    assert_eq!(camera.object.position, EYE);
+    assert_eq!(camera.node.borrow().position, EYE);
 }

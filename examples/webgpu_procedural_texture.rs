@@ -71,8 +71,8 @@ pub fn nodes() -> (RttNode, GaussianBlurNode) {
 
 pub fn init() -> App {
     let aspect = INNER_WIDTH / INNER_HEIGHT;
-    let mut camera = OrthographicCamera::new(-aspect, aspect, 1.0, -1.0, 0.0, 2.0);
-    camera.object.position.z = 1.0;
+    let camera = OrthographicCamera::new(-aspect, aspect, 1.0, -1.0, 0.0, 2.0);
+    camera.node.borrow_mut().position.z = 1.0;
 
     let scene = Scene::new();
 

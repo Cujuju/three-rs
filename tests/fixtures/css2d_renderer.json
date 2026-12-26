@@ -737,5 +737,39 @@
         }
       ]
     ]
+  },
+  "scaled_camera": {
+    "frames": [
+      [
+        {
+          "name": "scaled_a",
+          "visible": true,
+          "position": [
+            509.82163385646123,
+            303.30524276977076
+          ],
+          "center": [
+            0.5,
+            0.5
+          ],
+          "rotation_2d": 0,
+          "z_index": 1
+        },
+        {
+          "name": "scaled_b",
+          "visible": true,
+          "position": [
+            246.2951873975822,
+            220.20199598696286
+          ],
+          "center": [
+            0.5,
+            0.5
+          ],
+          "rotation_2d": 0,
+          "z_index": 2
+        }
+      ]
+    ]
   }
 }

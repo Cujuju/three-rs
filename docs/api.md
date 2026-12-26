@@ -494,7 +494,7 @@ and `LineVector`) is sealed (C-SEALED). It is the bound the generic curves put
 on their point type, implemented for `Vector2` and `Vector3` as three.js'
 curves are, and sealing it is what lets it gain a method later. `RenderCamera`
 is sealed the same way, for the same reason: it is the render path's slice of
-`Camera`, implemented for `ArrayCamera`, `OrthographicCamera` and
+`Camera`, implemented for `ArrayCamera`, `GltfCamera`, `OrthographicCamera` and
 `PerspectiveCamera` only, and the trait gains a method as the render path
 needs one rather than growing a new one beside it. The traits
 users are meant to implement (`Curve`, `CustomNode`, `LightingModel`,
@@ -695,10 +695,10 @@ side drops a `&mut` that was never used.
 What is *not* decided here: `render` cannot tell the outer render's camera
 from another holder without borrowing, so a shared camera that is borrowed
 while no outer render is running is a caller bug, and `render()` panics on
-it with a message rather than guessing. Making `updateMatrixWorld()` take
-`&self` would remove the case, but `OrthographicCamera` holds its `Object3D`
-inline, so that is a change to the camera types, not the renderer, and it
-waits for a reason.
+it with a message rather than guessing. Both `PerspectiveCamera` and
+`OrthographicCamera` now own a `node: ObjectRef` (#48), so making
+`updateMatrixWorld()` take `&self` is possible if a caller needs it, though
+it still requires mutating `matrix_world_inverse` on the camera struct.
 
 ## Where each decision came from
 

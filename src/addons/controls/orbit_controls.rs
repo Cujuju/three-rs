@@ -26,28 +26,28 @@ mod sealed {
         pub fn position(self) -> Vector3 {
             match self {
                 Self::Perspective(c) => c.node.borrow().position,
-                Self::Orthographic(c) => c.object.position,
+                Self::Orthographic(c) => c.node.borrow().position,
             }
         }
 
         pub fn up(self) -> Vector3 {
             match self {
                 Self::Perspective(c) => c.node.borrow().up,
-                Self::Orthographic(c) => c.object.up,
+                Self::Orthographic(c) => c.node.borrow().up,
             }
         }
 
         pub fn quaternion(self) -> Quaternion {
             match self {
                 Self::Perspective(c) => c.node.borrow().quaternion,
-                Self::Orthographic(c) => c.object.quaternion,
+                Self::Orthographic(c) => c.node.borrow().quaternion,
             }
         }
 
         pub fn local_matrix(self) -> Matrix4 {
             match self {
                 Self::Perspective(c) => c.node.borrow().matrix,
-                Self::Orthographic(c) => c.object.matrix,
+                Self::Orthographic(c) => c.node.borrow().matrix,
             }
         }
 
@@ -85,7 +85,7 @@ mod sealed {
         pub fn set_position(&mut self, position: Vector3) {
             match self {
                 Self::Perspective(c) => c.node.borrow_mut().position = position,
-                Self::Orthographic(c) => c.object.position = position,
+                Self::Orthographic(c) => c.node.borrow_mut().position = position,
             }
         }
 

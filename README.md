@@ -133,13 +133,13 @@ is in `environments`, `SortUtils`' radix sort in `utils`, and the
 `tsl/display` effect nodes in `nodes::display` (above). They live in the
 root crate for the harness reason given under [Addons](#addons).
 
-**Loaders.** glTF/GLB: every accessor type, skins, animations,
-`KHR_mesh_quantization`, `KHR_draco_mesh_compression`,
+**Loaders.** glTF/GLB: every accessor type, skins, animations, cameras
+(perspective and orthographic), `KHR_lights_punctual` (point, spot and
+directional), `KHR_mesh_quantization`, `KHR_draco_mesh_compression`,
 `EXT_meshopt_compression`, `KHR_texture_basisu`, `KHR_texture_transform`,
 `EXT_texture_webp`, and the `KHR_materials_*` extensions (specular, ior,
 clearcoat, sheen, transmission, volume, anisotropy, iridescence, diffuse
-roughness, emissive strength, unlit); not cameras, `KHR_lights_punctual`,
-or AVIF. Textures from PNG, JPEG, GIF and WebP (an AVIF image is refused with
+roughness, emissive strength, unlit); not AVIF. Textures from PNG, JPEG, GIF and WebP (an AVIF image is refused with
 an error), cube textures, KTX2,
 `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
 `BufferGeometryLoader`, `ObjLoader` (faces, no MTL), the LUT loaders

@@ -86,10 +86,9 @@ too because it exercises two skins and a split mesh.
 4. **Primitive dedup + groups**: three.js' `createPrimitiveKey` shares a geometry
    between primitives and the task's "groups when a primitive is split" follows
    from that. Not ported; each primitive gets its own geometry and its own child
-   node named `<mesh>_<i>`.
+   node, named after the mesh (`mesh`, `mesh_1`, …).
 5. Not ported at all: extensions other than `SUPPORTED_EXTENSIONS` (AVIF
-   textures), cameras, lights,
-   `GLTFMeshStandardSGMaterial`, `Mesh`/`Points`/`Line` modes (everything is
+   textures), `GLTFMeshStandardSGMaterial`, `Mesh`/`Points`/`Line` modes (everything is
    treated as `TRIANGLES`).
 6. **meshopt** (`EXT_meshopt_compression`, issue #173): a compressed bufferView
    is decoded the first time it is read, by `src/loaders/meshopt.rs`: the

@@ -23,11 +23,7 @@
 //!
 //! **What is not ported.** The `O` / `P` `keydown` handler (switching the
 //! active camera to `cameraOrtho`) — the graded frame is the untouched default,
-//! and none of the port's hosts forwards key presses to an example. And
-//! `cameraOrtho` is not attached to `cameraRig`: the port's
-//! `OrthographicCamera` is not a scene-graph node. Neither changes a pixel:
-//! with `cameraPerspective` active, `cameraOrthoHelper.visible` is set to
-//! `false` every frame before either render.
+//! and none of the port's hosts forwards key presses to an example.
 
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -108,7 +104,7 @@ pub fn init() -> App {
     scene.add(&camera_perspective_helper.node);
 
     //
-    let mut camera_ortho = OrthographicCamera::new(
+    let camera_ortho = OrthographicCamera::new(
         0.5 * FRUSTUM_SIZE * aspect / -2.0,
         0.5 * FRUSTUM_SIZE * aspect / 2.0,
         FRUSTUM_SIZE / 2.0,
@@ -126,7 +122,7 @@ pub fn init() -> App {
 
     // counteract different front orientation of cameras vs rig
 
-    camera_ortho.object.set_rotation(0.0, PI, 0.0);
+    camera_ortho.node.borrow_mut().set_rotation(0.0, PI, 0.0);
     camera_perspective
         .node
         .borrow_mut()
@@ -135,7 +131,7 @@ pub fn init() -> App {
     let camera_rig = Group::new();
 
     camera_rig.add(&camera_perspective.node);
-    // `cameraRig.add( cameraOrtho )` — not portable, see the module docs.
+    camera_rig.add(&camera_ortho.node);
 
     scene.add(&camera_rig);
 
