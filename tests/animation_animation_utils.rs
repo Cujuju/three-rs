@@ -123,3 +123,31 @@ fn flatten_json_appends_nothing_without_data() {
     assert_eq!(times, vec![99.0]);
     assert_eq!(values, vec![99.0]);
 }
+
+#[test]
+fn get_keyframe_order_handles_nan_and_signed_zero() {
+    const KEYS: usize = 50;
+    const NAN_EVERY: usize = 5;
+    let times: Vec<f64> = (0..KEYS)
+        .map(|i| {
+            if i % NAN_EVERY == 0 {
+                f64::NAN
+            } else {
+                (KEYS - i) as f64
+            }
+        })
+        .collect();
+
+    let order = get_keyframe_order(&times);
+    assert_eq!(order.len(), KEYS);
+
+    let finite_count = KEYS - KEYS.div_ceil(NAN_EVERY);
+    assert!(order[..finite_count].iter().all(|&i| times[i].is_finite()));
+    assert!(order[finite_count..].iter().all(|&i| times[i].is_nan()));
+    for pair in order[..finite_count].windows(2) {
+        assert!(times[pair[0]] <= times[pair[1]]);
+    }
+
+    // `+0.0` before `-0.0` keeps insertion order.
+    assert_eq!(get_keyframe_order(&[0.0, -0.0]), vec![0, 1]);
+}

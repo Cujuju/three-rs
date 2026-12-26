@@ -11,6 +11,7 @@
 
 use crate::cameras::RenderCamera;
 use crate::core::{Layers, ObjectRef};
+use crate::math::math_utils::cmp_f64;
 use crate::math::{Matrix4, Ray, Vector2, Vector3};
 
 /// The camera state `Raycaster.camera` is read for — by `Sprite.raycast()`
@@ -273,14 +274,10 @@ impl Raycaster {
 }
 
 /// `intersects.sort( ascSort )`. `Array.prototype.sort` is stable, and so is
-/// `sort_by`; a `NaN` distance compares equal, where JavaScript's comparator
-/// would return `NaN` and leave the pair alone too.
+/// `sort_by`; `cmp_f64` keeps non-`NaN` order (with `-0.0 == +0.0`) and places
+/// `NaN` distances last so `sort_by` never panics.
 fn sort(intersects: &mut [Intersection]) {
-    intersects.sort_by(|a, b| {
-        a.distance
-            .partial_cmp(&b.distance)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    intersects.sort_by(|a, b| cmp_f64(a.distance, b.distance));
 }
 
 /// `intersect( object, raycaster, intersects, recursive )`.
@@ -346,5 +343,50 @@ impl ObjectRef {
             }
             Payload::Sprite(sprite) => sprite.raycast(&matrix_world, self, raycaster, intersects),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::Object3D;
+
+    #[test]
+    fn sort_handles_nan_and_preserves_signed_zero_order() {
+        const HITS: usize = 50;
+        const NAN_EVERY: usize = 5;
+        let obj = Object3D::new_node();
+        let mut intersects: Vec<Intersection> = (0..HITS)
+            .map(|i| {
+                let distance = if i % NAN_EVERY == 0 {
+                    f64::NAN
+                } else {
+                    (HITS - i) as f64
+                };
+                Intersection::new(distance, Vector3::ZERO, obj.clone())
+            })
+            .collect();
+
+        sort(&mut intersects);
+
+        let finite_count = HITS - HITS.div_ceil(NAN_EVERY);
+        assert!(intersects[..finite_count]
+            .iter()
+            .all(|hit| hit.distance.is_finite()));
+        assert!(intersects[finite_count..]
+            .iter()
+            .all(|hit| hit.distance.is_nan()));
+        for pair in intersects[..finite_count].windows(2) {
+            assert!(pair[0].distance <= pair[1].distance);
+        }
+
+        // `+0.0` before `-0.0` must keep insertion order (not reorder `-0.0` first).
+        let mut zeros = vec![
+            Intersection::new(0.0, Vector3::new(1.0, 0.0, 0.0), obj.clone()),
+            Intersection::new(-0.0, Vector3::new(2.0, 0.0, 0.0), obj),
+        ];
+        sort(&mut zeros);
+        assert_eq!(zeros[0].point.x, 1.0);
+        assert_eq!(zeros[1].point.x, 2.0);
     }
 }

@@ -191,6 +191,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Total-order float sorting on `NaN` inputs** (#45): `RenderList`,
+  `Raycaster`, `Css2DRenderer`, `animation_utils::get_keyframe_order`,
+  `ShapePath`, and `earcut` now share one total order (`-0.0 == +0.0`, `NaN`
+  last) so `NaN` values no longer panic `slice::sort_by`.
 - **`make_clip_additive` quaternion multiplication order** (#34): multiplies
   `conjugate(reference) * key` to match three.js `AnimationUtils.makeClipAdditive`
   instead of `key * conjugate(reference)`.

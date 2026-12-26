@@ -63,6 +63,7 @@
 
 use crate::cameras::RenderCamera;
 use crate::core::{Layers, Object3D, ObjectRef};
+use crate::math::math_utils::cmp_f64;
 use crate::math::{CoordinateSystem, Matrix4, Vector2, Vector3};
 use crate::objects::{Payload, Scene};
 
@@ -298,9 +299,8 @@ impl Css2DRenderer {
         // Stable sort matching three.js: higher `renderOrder` first, then
         // smaller `distanceToCameraSquared` first.
         active.sort_by(|a, b| {
-            sort_key(b.render_order)
-                .total_cmp(&sort_key(a.render_order))
-                .then_with(|| sort_key(a.distance_squared).total_cmp(&sort_key(b.distance_squared)))
+            cmp_f64(b.render_order, a.render_order)
+                .then_with(|| cmp_f64(a.distance_squared, b.distance_squared))
         });
 
         let z_max = active.len();
@@ -334,16 +334,6 @@ struct Record {
     in_visible_tree: bool,
     render_order: f64,
     distance_squared: f64,
-}
-
-/// A sort key `f64::total_cmp` orders as JS orders numbers: NaN, which would
-/// make `sort_by` panic, goes last, and `-0.0` ties with `0.0`.
-fn sort_key(value: f64) -> f64 {
-    if value.is_nan() {
-        f64::INFINITY
-    } else {
-        value + 0.0
-    }
 }
 
 /// Mirrors `hideObject`: marks every descendant `Css2DObject` hidden without

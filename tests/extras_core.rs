@@ -79,6 +79,27 @@ mod shape_path {
     fn type_() {
         assert_eq!(ShapePath::new().type_name(), "ShapePath");
     }
+
+    #[test]
+    fn to_shapes_with_nan_subpaths_does_not_panic() {
+        const SUBPATHS: usize = 50;
+        const NAN_EVERY: usize = 5;
+        let mut path = ShapePath::new();
+        for i in 0..SUBPATHS {
+            let size = if i % NAN_EVERY == 0 {
+                f64::NAN
+            } else {
+                (i + 1) as f64
+            };
+            let ox = (i as f64) * 200.0;
+            path.move_to(ox, 0.0)
+                .line_to(ox + size, 0.0)
+                .line_to(ox + size, size)
+                .line_to(ox, size);
+        }
+        let shapes = path.to_shapes();
+        assert!(!shapes.is_empty());
+    }
 }
 
 mod shape_utils_checks {
@@ -91,6 +112,34 @@ mod shape_utils_checks {
             Vector2::new(1.0, 1.0),
             Vector2::new(0.0, 1.0),
         ]
+    }
+
+    #[test]
+    fn triangulate_shape_with_nan_holes_does_not_panic() {
+        const HOLES: usize = 50;
+        const NAN_EVERY: usize = 5;
+        let mut contour = vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(1000.0, 0.0),
+            Vector2::new(1000.0, 1000.0),
+            Vector2::new(0.0, 1000.0),
+        ];
+        let mut holes = Vec::with_capacity(HOLES);
+        for i in 0..HOLES {
+            let x = if i % NAN_EVERY == 0 {
+                f64::NAN
+            } else {
+                ((HOLES - i) as f64) * 5.0 + 10.0
+            };
+            holes.push(vec![
+                Vector2::new(x, 10.0),
+                Vector2::new(x, 11.0),
+                Vector2::new(x + 1.0, 11.0),
+                Vector2::new(x + 1.0, 10.0),
+            ]);
+        }
+        let faces = shape_utils::triangulate_shape(&mut contour, &mut holes);
+        assert!(!faces.is_empty());
     }
 
     #[test]

@@ -134,3 +134,79 @@ pub(crate) fn js_max(a: f64, b: f64) -> f64 {
         b
     }
 }
+
+/// Total order on `f64` for [`slice::sort_by`]: non-`NaN` values keep their
+/// numeric order with `-0.0` equal to `+0.0`, and every `NaN` ties after
+/// `+∞` so sorts never panic on an inconsistent comparator.
+pub(crate) fn cmp_f64(a: f64, b: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => {
+            if a < b {
+                Ordering::Less
+            } else if a > b {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cmp::Ordering;
+
+    use super::cmp_f64;
+
+    #[test]
+    fn cmp_f64_is_a_total_order_with_signed_zeros_equal_and_nan_last() {
+        // Negative and positive quiet NaNs with distinct payloads must all tie.
+        const POS_QNAN_PAYLOAD: u64 = 0x7ff8_0000_0000_0042;
+        const NEG_QNAN_PAYLOAD: u64 = 0xfff8_0000_0000_0001;
+        let samples = [
+            f64::NEG_INFINITY,
+            -100.0,
+            -1.0,
+            -f64::MIN_POSITIVE,
+            -0.0,
+            0.0,
+            f64::MIN_POSITIVE,
+            1.0,
+            100.0,
+            f64::INFINITY,
+            f64::NAN,
+            -f64::NAN,
+            f64::from_bits(POS_QNAN_PAYLOAD),
+            f64::from_bits(NEG_QNAN_PAYLOAD),
+        ];
+
+        // Reflexivity, antisymmetry, and transitivity across every triple.
+        for &a in &samples {
+            assert_eq!(cmp_f64(a, a), Ordering::Equal);
+            for &b in &samples {
+                assert_eq!(cmp_f64(a, b), cmp_f64(b, a).reverse());
+                for &c in &samples {
+                    if cmp_f64(a, b) != Ordering::Greater && cmp_f64(b, c) != Ordering::Greater {
+                        assert_ne!(cmp_f64(a, c), Ordering::Greater);
+                    }
+                }
+            }
+        }
+
+        assert_eq!(cmp_f64(-0.0, 0.0), Ordering::Equal);
+        assert_eq!(cmp_f64(0.0, -0.0), Ordering::Equal);
+        assert_eq!(cmp_f64(f64::INFINITY, f64::NAN), Ordering::Less);
+        assert_eq!(cmp_f64(f64::NAN, -f64::NAN), Ordering::Equal);
+        assert_eq!(
+            cmp_f64(
+                f64::from_bits(POS_QNAN_PAYLOAD),
+                f64::from_bits(NEG_QNAN_PAYLOAD),
+            ),
+            Ordering::Equal
+        );
+    }
+}
