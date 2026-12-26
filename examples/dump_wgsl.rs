@@ -435,10 +435,10 @@ fn main() {
         &bloom_scene,
         SetupContext {
             mrt: Some(three_rs::materials::MrtContext {
-                node: three_rs::nodes::mrt(vec![
+                node: Some(three_rs::nodes::mrt(vec![
                     ("output", output_property()),
                     ("bloomIntensity", float(0.0)),
-                ]),
+                ])),
                 attachments: vec!["output".to_string(), "bloomIntensity".to_string()],
                 output_types: Vec::new(),
             }),
@@ -1763,7 +1763,7 @@ fn main() {
     // cube conversion, `m03`/`m04` the cube skybox under the page's MRT, and
     // `m09`/`m10` the helmet.
     let mrt_emissive = || three_rs::materials::MrtContext {
-        node: three_rs::nodes::mrt(vec![
+        node: Some(three_rs::nodes::mrt(vec![
             ("output", output_property()),
             (
                 "emissive",
@@ -1772,7 +1772,7 @@ fn main() {
                     output_property().w(),
                 ]),
             ),
-        ]),
+        ])),
         attachments: vec!["output".to_string(), "emissive".to_string()],
         output_types: Vec::new(),
     };
@@ -1964,7 +1964,7 @@ fn main() {
     // the helmet's is its normal map's, and the two `vec3` members are written
     // as `vec4( v, 1.0 )` rather than carrying `Output.w`.
     let mrt_four = || three_rs::materials::MrtContext {
-        node: {
+        node: Some({
             let mut node = three_rs::nodes::mrt(vec![("output", output_property())]);
             node.set_deferred("normal", || {
                 three_rs::nodes::tsl::pack_normal_to_rgb(three_rs::nodes::tsl::normal_view())
@@ -1972,7 +1972,7 @@ fn main() {
             node.set("diffuse", three_rs::nodes::tsl::diffuse_color());
             node.set("emissive", three_rs::nodes::tsl::emissive_color());
             node
-        },
+        }),
         attachments: vec![
             "output".to_string(),
             "normal".to_string(),
@@ -2272,12 +2272,12 @@ fn dump_deferred() {
     // `opaquePass.setMRT( mrt( { output: diffuseColor, position: vec4(
     // positionView, metalness ), normal: vec4( normalView, roughness ) } ) )`.
     let g_buffer = || three_rs::materials::MrtContext {
-        node: {
+        node: Some({
             let mut node = three_rs::nodes::mrt(vec![("output", diffuse_color())]);
             node.set_deferred("position", || vec4_join(vec![position_view(), metalness()]));
             node.set_deferred("normal", || vec4_join(vec![normal_view(), roughness()]));
             node
-        },
+        }),
         attachments: vec![
             "output".to_string(),
             "position".to_string(),
@@ -2879,11 +2879,11 @@ fn dump_shadowmap_opacity() {
         &knot,
         SetupContext {
             mrt: Some(three_rs::materials::MrtContext {
-                node: {
+                node: Some({
                     let mut node = three_rs::nodes::mrt(vec![("output", output_property())]);
                     node.set_deferred("normal", normal_world);
                     node
-                },
+                }),
                 attachments: vec!["output".to_string(), "normal".to_string()],
                 output_types: Vec::new(),
             }),
@@ -2895,6 +2895,7 @@ fn dump_shadowmap_opacity() {
     options.mag_filter = three_rs::TextureFilter::Nearest;
     let g_buffer = three_rs::renderer::RenderTarget::new_with_options(800, 500, options).unwrap();
     g_buffer.set_count(2);
+    g_buffer.set_texture_name(0, "output");
     g_buffer.set_texture_name(1, "normal");
     let attachments = g_buffer.textures();
     let mut composite = MeshBasicNodeMaterial::new();

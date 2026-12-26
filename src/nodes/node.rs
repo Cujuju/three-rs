@@ -817,11 +817,10 @@ pub enum BufferSource {
     /// (`WGSLNodeBuilder.getUniforms()`'s `bufferNode.isAtomic` arm), so the
     /// only way to touch one is an [`atomic function`](Node::Atomic).
     AtomicStorage,
-    /// `storage( indirectAttribute, struct( … ), count )` — an
+    /// `storageStruct( indirectAttribute, struct( … ) )` — an
     /// `IndirectStorageBufferAttribute` read and written through a named WGSL
-    /// struct (`StructTypeNode`). Declared as the struct itself rather than
-    /// wrapped in `{ value : array< … > }`, which is
-    /// `WGSLNodeBuilder.isCustomStruct()`'s single-struct case. `init` is the
+    /// struct (`StructTypeNode`). A `StorageStructNode` is declared as the
+    /// struct itself rather than wrapped in `{ value : array< … > }`. `init` is the
     /// attribute's `Uint32Array`, uploaded once when the GPU buffer is made;
     /// see [`crate::core::IndirectStorageBufferAttribute`].
     Struct {
@@ -1329,32 +1328,20 @@ impl Builtin {
     }
 }
 
-/// `SubgroupFunctionNode.getInputType()`: the longer of the two inputs'
-/// types, a matrix counting as length 0, and `b`'s on a tie.
-pub(crate) fn subgroup_input_type(a: Option<&NodeRef>, b: Option<&NodeRef>) -> Type {
-    let length = |node: Option<&NodeRef>| match node.map(NodeRef::ty) {
-        Some(ty) if ty.is_matrix() => 0,
-        Some(ty) => ty.components(),
-        None => 0,
-    };
-    if length(a) > length(b) {
-        a.map(NodeRef::ty)
-    } else {
-        b.map(NodeRef::ty)
-    }
-    // Three returns `bType`, `null` for a one-input function whose input is a
-    // matrix; the port's `Type` has no null, and a matrix is its own type.
-    .or_else(|| a.map(NodeRef::ty))
-    .unwrap_or(Type::Void)
+/// `SubgroupFunctionNode.getInputType()`: the value's type, `null` for
+/// `subgroupElect()`, which takes none. The second parameter is a lane id, a
+/// mask or a delta, and has no say in it.
+pub(crate) fn subgroup_input_type(a: Option<&NodeRef>) -> Type {
+    a.map_or(Type::Void, NodeRef::ty)
 }
 
 /// `SubgroupFunctionNode.generateNodeType()`: `subgroupElect` is a `bool`,
 /// `subgroupBallot` a `uvec4`, everything else its input type.
-fn subgroup_type(method: &str, a: Option<&NodeRef>, b: Option<&NodeRef>) -> Type {
+fn subgroup_type(method: &str, a: Option<&NodeRef>) -> Type {
     match method {
         "subgroupElect" => Type::Bool,
         "subgroupBallot" => Type::UVec4,
-        _ => subgroup_input_type(a, b),
+        _ => subgroup_input_type(a),
     }
 }
 
@@ -2279,7 +2266,7 @@ impl NodeRef {
             Node::Atomic { pointer, .. } => pointer.ty(),
             Node::Workgroup(def) => def.element_ty,
             Node::Barrier { .. } => Type::Void,
-            Node::Subgroup { method, a, b } => subgroup_type(method, a.as_ref(), b.as_ref()),
+            Node::Subgroup { method, a, .. } => subgroup_type(method, a.as_ref()),
             Node::Compute { output, .. } => output.ty(),
             Node::Custom(custom) => custom.node_type(),
             Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {

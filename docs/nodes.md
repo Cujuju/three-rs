@@ -3411,7 +3411,9 @@ Two smaller pieces ride along:
 ### 33.2 `struct` storage
 
 `struct_type( name, members )` is `struct( { … }, name )`, and
-`storage_struct( &attr, layout )` is `storage( attr, structType )`.
+`storage_struct( &attr, layout )` is `storageStruct( attr, structType )`:
+r188's `StorageStructNode`, one struct bound as a whole, where `storage()` with
+a struct type is always an array of it.
 `.get( member )` reads one member.
 
 ```wgsl
@@ -3431,7 +3433,7 @@ struct DrawBuffer {
 ```
 
 These are three's spellings, reproduced exactly: the `// structs` section
-of a compute module, a struct binding declared on one line, and
+of a compute module, a struct binding with no wrapper struct, and
 `atomic< u32 >` with spaces for a struct member. (An array of atomics is
 `array< atomic<u32> >`, without them.) The layout has to be all 4-byte
 members whose count matches the attribute's `item_size`; `storage_struct`
@@ -3440,7 +3442,8 @@ asserts both, because a mismatch would be a buffer the kernel reads past.
 ### 33.3 Atomics
 
 `atomic_store`, `atomic_add`, `atomic_sub`, `atomic_max`, `atomic_min`,
-`atomic_and`, `atomic_or`, `atomic_xor` and `atomic_load` take a pointer node:
+`atomic_and`, `atomic_or`, `atomic_xor`, `atomic_exchange` (r188) and
+`atomic_load` take a pointer node:
 an atomic struct member, an element of `StorageArray::to_atomic()`, or an
 element of `WorkgroupArray::to_atomic()`. `AtomicFunctionNode` has two
 spellings, and the port follows its rule:
@@ -3451,6 +3454,10 @@ spellings, and the port follows its rule:
   the statement it is generating (`generate_statement`);
 * anything else is a `let nodeConstN = atomicAdd( … );` whose name is the
   value.
+
+Three's call puts itself on the `Fn()`'s stack where it is written. A kernel
+that reads the value of one lists the call as a statement of its own, ahead of
+the statement that reads it.
 
 A float value stored into a `u32` atomic is wrapped in `u32( … )`, as three's
 `AtomicFunctionNode` does.
@@ -4319,13 +4326,21 @@ the bloom pages), which names its attachments itself. Here the page does.
   `renderTarget.texture` once; the clone has the target's size, type and
   filters and an empty `name`. The page then sets `textures[ 0 ].name =
   'output'` and `textures[ 1 ].name = 'normal'`.
-* **The names are the whole contract.** `MRTNode.setup()` looks every output
-  name up in `renderer.getRenderTarget().textures` by `name`
-  (`getTextureIndex()`), and skips a name it does not find ("Ignore if the
-  output exists in the MRT but has never been used"). The readback page's
-  512² `readbackTarget` is `{ count: 2 }` and its textures are never named.
-  The graded frame is `'mrt'` and never renders into that target, so the dump
-  does not show what three writes to it.
+* **The names are the whole contract.** `MRTNode.setup()` walks
+  `renderer.getRenderTarget().textures` and writes each one
+  `outputNodes[ texture.name ] || vec4( 0 )`. The MRT it runs on is
+  `NodeMaterial.setup()`'s `mrt( { [ renderTarget.texture.name ]: output } )`,
+  with the renderer's and then the material's merged over it, so the first
+  attachment gets the material's output unless one of them names it. The
+  readback page's 512² `readbackTarget` is `{ count: 2 }` and its textures
+  are never named: both have the name `''`, and both get that output.
+* **When there is an MRT at all.** With a render target bound, a renderer MRT,
+  a material `mrtNode` or a second texture is each enough. A material with a
+  `fragmentNode` never has one. `outputStruct()` results keep their own
+  members.
+* **Blending.** With no renderer MRT every attachment has the material's
+  blending. With one, `output` has the material's and any other name has none
+  unless `setBlendMode()` gave it one.
 * **The clear value per attachment.** `WebGPUBackend.beginRender()` clears
   attachment 0 to `renderContext.clearColorValue` and every other attachment
   to `( 0, 0, 0, 1 )`, unless `MRTNode.setClearColor()` names one. The
@@ -4348,10 +4363,12 @@ the bloom pages), which names its attachments itself. Here the page does.
 
 * `RenderTarget::set_count()` and `RenderTarget::set_texture_name()`. They
   are setters, like `set_rg_format()`, so that `RenderTargetOptions` literals
-  across the tree do not change. Attachment 0 is always `output` in this port,
-  because the name lives on the target and not the texture. Naming it anything
-  else panics, where it would otherwise silently leave `mrt( { output } )`
-  unwritten.
+  across the tree do not change. Every attachment is unnamed until
+  `set_texture_name()` names it; `PassNode` names its own first one `output`.
+* `MrtContext` is what a draw knows of its target, and
+  `MrtContext::needed_by()` is the guard above. `tests/nodes_mrt_wgsl.rs`
+  gates each case against `tools/dump-pages/mrt_gaps.html`, and
+  `tests/renderer_mrt.rs` draws them.
 * `record_pass()` now clears the extra attachments to `( 0, 0, 0, 1 )` rather
   than to the pass's clear colour. That was wrong since MRT first landed, and
   no rung could see it: `webgpu_mrt` has a skybox over every pixel, and the
@@ -4388,12 +4405,10 @@ match exactly.
 * **The readback branch is not graded,** and neither is the Inspector
   dropdown that reaches it. `App::options` is the dropdown. The example's
   `main()` takes `THREE_RS_SELECTION=diffuse|normal`, so the branch can be
-  looked at. In the port, `'diffuse'` shows the knot, because attachment 0
-  answers to `output` whatever the page calls it. `'normal'` is black: the
-  unnamed attachment 1 gets only its `( 0, 0, 0, 1 )` clear, which is what
-  `getTextureIndex()` implies. Whether three's attachment 0, whose name is
-  empty, also stays unwritten there has not been checked against a dump of
-  that mode.
+  looked at. Both modes show the lit colour of the knot: neither attachment is
+  named, so each gets the material's output (§52.1), and `'normal'` does not
+  show normals.
+
 ## 44. Explicit-gradient and gathered taps, and two canvases on one (`webgpu_texturegrad`, `webgpu_texturegather`)
 
 `textureNode.grad( gradX, gradY )` is `SampleMode::Grad( grad_x, grad_y )`,
@@ -6653,9 +6668,8 @@ nothing read the stage there.
 ## 68. TSL sweep 3: the display, lighting and material batch
 
 Twenty-nine `three/tsl` names, each gated against three's dump in
-`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which builds no shader,
-is unit-tested on the CPU, and has been private since three.js r188 stopped
-exporting it. The batch covers the depth conversions, the
+`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which built no shader.
+Three.js r188 removed it and so has the port (§52). The batch covers the depth conversions, the
 blend modes, `vibrance`, `cdl`, `cineonToneMapping`, the screen and viewport
 helpers, `directionToFaceDirection`, `depthPass`, `lightProjectionUV`,
 `directPointLight`, `getParallaxCorrectNormal`, the `MaterialNode` scopes,
@@ -8305,25 +8319,25 @@ shuffles are `subgroupBroadcastFirst`, `subgroupBroadcast`,
 `subgroupShuffle` and `subgroupShuffleXor`/`Up`/`Down`. The quad
 operations are `quadSwapX`/`Y`/`Diagonal` and `quadBroadcast`.
 
-The types follow `generateNodeType()` and `getInputType()`:
+The types follow `generateNodeType()` and `getInputType()`, as of r188:
 
 - `subgroupElect` is a `bool`.
 - `subgroupBallot` is a `vec4<u32>`.
-- Every other function takes the longer of its inputs' types. A matrix
-  counts as length 0, and `b` wins a tie.
+- Every other function has the type of its value, `a`. The lane id, mask or
+  delta has no say in it.
 
 The parameters follow `generate()`:
 
 - `subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` build `a` at
   the node's type. They build `b` as an `int` when it is a `float` (a lane
-  id given as a JS number), and at the node's type otherwise.
+  id given as a JS number), and at its own type otherwise.
 - The mask and delta shuffles build `b` as a `uint`.
 - The rest build both inputs at the input type.
 
 A subgroup function in the vertex stage is an error. Three logs it and
 goes on building; the port panics (`assert_ne!` in `generate_subgroup`).
 
-Three exports these functions through `nodeProxyIntent`. As everywhere in
+Three exports these functions through `nodeProxyAssignable`. As everywhere in
 the port, the plain node is three's output.
 
 ### 84.2 `enable subgroups;` and the subgroup builtins
@@ -8408,11 +8422,12 @@ three of them natively:
   then validates the same kernel without `subgroupElect` through naga.
 - **`subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` ids.** WGSL
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
-  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build the
-  id as an `int`, or at the input type, where the id wins a tie. So any
-  scalar `e` with a `u32` id validates, at the cost of converting `e` to
-  `u32`; a vector `e` fails. `subgroup_shuffle_matches_three` checks three's
-  `int` ids as text, then validates a `u32` variant.
+  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build a
+  JS-number id as an `int`, so a native kernel has to pass a `uint` one; the
+  value, scalar or vector, keeps its type. `subgroup_shuffle_matches_three`
+  and `quad_broadcast_matches_three` check three's `int` ids as text, then
+  validate a `u32` variant; `subgroup_vector_id_matches_three` runs a `vec4`
+  with a `uint` id through both.
   `subgroupBroadcast` and `quadBroadcast` also need a constant id. Three's
   `int`-from-number rule gives them one.
 
@@ -8421,16 +8436,12 @@ These three rows are Partial. The other subgroup functions pass naga with
 
 ### 84.5 `quadBroadcast`'s arity
 
-At 5f610f5 three declares `quadBroadcast` with `setParameterLength( 1 )`.
-`quadBroadcast( e, id )` logs "parameter length exceeds limit" and drops
-`id`. `generate()` then reads `getNodeType()` off the missing `bNode` and
-throws. So three cannot build it, and there is no fixture.
+Before r188 three declared `quadBroadcast` with `setParameterLength( 1 )`,
+dropped the `id` and could not build the node. r188 declares two parameters,
+which is what the port always took, and `quad_broadcast_matches_three` gates
+it.
 
-The port takes the `id` that WGSL's `quadBroadcast` needs. It generates
-what three's `QUAD_BROADCAST` arm was written to produce, and the
-`quad_broadcast_validates` test validates that through naga.
-
-### 84.6 `BarrierNode.setup()`
+### 84.6 `allowEarlyReturns` and `allowGlobalVariables`
 
 The subgroup probes start with `workgroupBarrier()`. Tint rejects a
 subgroup call in non-uniform control flow, and the kernel's
@@ -8458,6 +8469,11 @@ around the stores after the barrier. `barrier_runs_the_tail` in
 workgroups of 64 run 128 times, and the guarded stores stay in range.
 
 `textureBarrier()` is `barrier( 'texture' )` and is gated by its own probe.
+
+Since r188 `SubgroupFunctionNode.setup()` turns `allowEarlyReturns` off too, so
+a kernel with a subgroup function and no barrier has no bounds check either.
+It leaves `allowGlobalVariables` alone: the vars stay `var<private>`s
+(`subgroup_no_barrier_matches_three`). The subgroup builtins change neither.
 
 ### 84.7 The storage rows
 

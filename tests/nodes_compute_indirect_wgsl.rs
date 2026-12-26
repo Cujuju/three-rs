@@ -4,7 +4,7 @@
 //! writes for them.
 //!
 //! The two fixtures in `tests/fixtures/webgpu_struct_drawindirect/` are three's
-//! modules verbatim (`tools/dump-webgpu.mjs`, three.js at 5f610f5). As in
+//! modules verbatim (`tools/dump-webgpu.mjs`, three.js r188). As in
 //! `tests/nodes_compute_wgsl.rs`, [`canonical`] is the only thing between them
 //! and the port's output, and each rule is a divergence in `docs/nodes.md` §8:
 //! the banner, three's `enable subgroups;` / `subgroup_size` parameter, and the
@@ -32,11 +32,19 @@ use three_rs::nodes::{BindingDesc, ComputeFlow, NodeBuilder, Type};
 #[allow(dead_code)]
 mod example;
 
+/// r188 names a storage buffer `nodeUniformN`, from the counter the uniforms
+/// use; the port still writes `NodeBuffer_N`. Rewriting the port's to a
+/// `nodeUniform` number no uniform has lets the renumbering below compare the
+/// two; on a module that is already three's this does nothing.
+fn buffers_as_uniforms(wgsl: &str) -> String {
+    wgsl.replace("NodeBuffer_", "nodeUniform90000")
+}
+
 /// Renumber `prefix<digits>` by order of first appearance and drop three's
 /// subgroup scaffolding. See the module comment.
 fn canonical(wgsl: &str) -> String {
     let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
+        "// Three.js r188 - Node System",
         "// three-rs - Node System",
     );
     // Numbers no `nodeUniformN` of a dump has; the renumbering below evens
@@ -81,7 +89,7 @@ fn canonical(wgsl: &str) -> String {
 
 #[track_caller]
 fn assert_same(generated: &str, three: &str, what: &str) {
-    let (a, b) = (canonical(generated), canonical(three));
+    let (a, b) = (canonical(&buffers_as_uniforms(generated)), canonical(three));
     if a == b {
         return;
     }
@@ -105,7 +113,7 @@ fn assert_same(generated: &str, three: &str, what: &str) {
 }
 
 /// `computeInitDrawBuffer` — the struct declared under `// structs`, the
-/// storage binding on one line, a plain member store and an `atomicStore`.
+/// storage binding with no wrapper struct, a plain member store and an `atomicStore`.
 #[test]
 fn init_draw_buffer_matches_three() {
     let kernels = example::draw_kernels();

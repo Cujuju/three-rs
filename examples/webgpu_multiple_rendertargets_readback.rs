@@ -23,9 +23,8 @@
 //! and [`App::options`] switches to them.
 //!
 //! `readbackTarget`'s two textures are never named. `MRTNode.setup()` looks
-//! outputs up by texture name, so `normal` never reaches attachment 1 and the
-//! `'normal'` readback is the attachment's black clear. In the port attachment
-//! 0 always answers to `output`, so `'diffuse'` shows the knot; see
+//! outputs up by texture name, and the unnamed one is the material's own
+//! output, so `'diffuse'` and `'normal'` both show the knot's colour; see
 //! `docs/nodes.md` §52.4.
 //!
 //! `renderer.inspector = new Inspector()` registers a panel and changes

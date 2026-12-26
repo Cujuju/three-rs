@@ -46,10 +46,10 @@
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
 				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
-				instancedArray, attributeArray, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
+				instancedArray, attributeArray, atomicFunc, atomicExchange, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
 				subgroupMul, subgroupInclusiveMul, subgroupExclusiveMul, subgroupAnd, subgroupOr, subgroupXor, subgroupMin, subgroupMax, subgroupAll, subgroupAny,
-				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal,
+				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal, quadBroadcast,
 				materialAnisotropy, D_GGX_Anisotropic, V_GGX_SmithCorrelated_Anisotropic, Schlick_to_F0, LTC_Uv, LTC_Evaluate, LTC_Evaluate_Volume } = T;
 
 			const map = new THREE.DataTexture( new Uint8Array( 4 * 16 * 16 ), 16, 16 );
@@ -287,6 +287,27 @@
 				const counters = instancedArray( 2, 'uint' ).toAtomic();
 				atomicFunc( 'atomicAdd', counters.element( 0 ), uint( 1 ) );
 				atomicFunc( 'atomicMax', counters.element( 1 ), instanceIndex );
+			} );
+			computeProbe( 'atomic_exchange', () => {
+				const slot = instancedArray( 1, 'uint' ).toAtomic();
+				const out = instancedArray( 64, 'uint' );
+				out.element( instanceIndex ).assign( atomicExchange( slot.element( 0 ), instanceIndex ) );
+				atomicExchange( slot.element( 0 ), v() );
+			} );
+			computeProbe( 'quad_broadcast', () => {
+				workgroupBarrier();
+				const out = instancedArray( 64, 'float' );
+				out.element( instanceIndex ).assign( quadBroadcast( v(), 2 ).add( quadBroadcast( v(), uint( 1 ) ) ) );
+			} );
+			computeProbe( 'subgroup_no_barrier', () => {
+				const out = instancedArray( 64, 'float' );
+				const sum = subgroupAdd( v() ).toVar();
+				out.element( instanceIndex ).assign( sum.mul( sum ) );
+			} );
+			computeProbe( 'subgroup_vector_id', () => {
+				workgroupBarrier();
+				const out = instancedArray( 64, 'vec4' );
+				out.element( instanceIndex ).assign( subgroupShuffle( vec4( v() ), instanceIndex.bitXor( uint( 1 ) ) ).add( subgroupBroadcast( vec4( v() ), uint( 3 ) ) ) );
 			} );
 			computeProbe( 'texture_barrier', () => {
 				textureStore( storageTexture3D( volume3D ), uvec3( instanceIndex.mod( 4 ), instanceIndex.div( 4 ).mod( 4 ), instanceIndex.div( 16 ) ), vec4( 1, 0, 0, 1 ) );

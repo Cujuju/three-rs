@@ -6056,15 +6056,17 @@ impl StructMember {
     }
 }
 
-/// `storage( indirectAttribute, structType, count )` over an
-/// `IndirectStorageBufferAttribute`: a `StorageBufferNode` whose WGSL type is
-/// the struct itself. Held like a [`StorageArray`]; its identity is the
+/// `storageStruct( indirectAttribute, structType )` over an
+/// `IndirectStorageBufferAttribute`: a `StorageStructNode`
+/// (`src/nodes/accessors/StorageStructNode.js`), whose WGSL type is the struct
+/// itself and not an array of it. Held like a [`StorageArray`]; its identity is the
 /// attribute's, so the GPU buffer a kernel writes through it is the one
 /// `geometry.setIndirect()` draws from.
 #[derive(Clone)]
 pub struct StorageStruct(Rc<BufferNode>);
 
-/// `storage( attribute, struct( … ), attribute.count )`.
+/// `storageStruct( attribute, struct( … ) )` — one struct bound as a whole,
+/// where `storage( attribute, struct( … ), count )` is always an array of it.
 ///
 /// Three accepts any struct over any storage attribute; the port takes the
 /// one case the ladder has — a single struct, one `u32` per member, over an
@@ -6144,6 +6146,9 @@ macro_rules! atomic_fns {
 }
 
 atomic_fns! {
+    /// `atomicExchange( pointer, value )` — stores `value` and returns the old
+    /// one.
+    atomic_exchange => "atomicExchange";
     /// `atomicStore( pointer, value )`.
     atomic_store => "atomicStore";
     /// `atomicAdd( pointer, value )` — returns the old value.

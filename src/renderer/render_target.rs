@@ -111,17 +111,15 @@ pub(crate) struct RenderTargetInner {
     pub depth_texture: Option<DepthTexture>,
     /// `renderTarget.texture` — a real `Texture` so `texture( rt.texture )`
     /// works; the renderer owns its GPU object (`own_gpu` is false). This is
-    /// `renderTarget.textures[ 0 ]`, whose `name` three.js leaves empty and
-    /// `PassNode` treats as [`OUTPUT_ATTACHMENT`].
+    /// `renderTarget.textures[ 0 ]`, whose `name` is `texture_name`.
     pub texture: Texture,
-    /// `renderTarget.textures[ 0 ].name` when something other than
-    /// [`OUTPUT_ATTACHMENT`] — `OITPassNode` names its accumulation target's
-    /// first attachment `accum`. `None` everywhere else. It is what
-    /// [`RenderTarget::attachment_names`] reports and so what an MRT output
-    /// resolves against; [`RenderTarget::add_texture`] and the previous-texture
-    /// toggle still answer to `output`, which is the only name a `PassNode`'s
-    /// own target ever gives attachment 0.
-    pub texture_name: Option<String>,
+    /// `renderTarget.textures[ 0 ].name`, empty until something names it:
+    /// `PassNode` calls its own target's [`OUTPUT_ATTACHMENT`] and
+    /// `OITPassNode` its accumulation target's `accum`. It is what
+    /// [`RenderTarget::attachment_names`] reports and so what an MRT output is
+    /// looked up by; [`RenderTarget::add_texture`] and the previous-texture
+    /// toggle answer to `output` whatever it is, being `PassNode`'s own.
+    pub texture_name: String,
     /// `renderTarget.textures` past the first: the extra MRT colour
     /// attachments, in the order `PassNode.getTexture( name )` pushed them,
     /// which is the order their `@location`s are assigned in.
@@ -239,7 +237,7 @@ impl RenderTarget {
                 options.min_filter,
                 options.mag_filter,
             ),
-            texture_name: None,
+            texture_name: String::new(),
             extra_textures: Vec::new(),
             previous_textures: Vec::new(),
             previous_depth_texture: None,
@@ -408,18 +406,16 @@ impl RenderTarget {
     }
 
     /// `renderTarget.textures.map( texture => texture.name )` — what
-    /// `MRTNode.setup()` resolves its output names against, so the position of
-    /// a name here is the `@location` its value is written to.
+    /// `MRTNode.setup()` looks its outputs up by, so the position of a name
+    /// here is the `@location` its value is written to. An attachment nobody
+    /// named is the empty string.
     #[doc(hidden)]
     pub fn attachment_names(&self) -> Vec<String> {
         let inner = self.0.borrow();
         if inner.depth_only {
             return Vec::new();
         }
-        let mut names = vec![inner
-            .texture_name
-            .clone()
-            .unwrap_or_else(|| OUTPUT_ATTACHMENT.to_string())];
+        let mut names = vec![inner.texture_name.clone()];
         names.extend(inner.extra_textures.iter().map(|(n, _)| n.clone()));
         names
     }
@@ -439,7 +435,7 @@ impl RenderTarget {
     /// `renderTarget.texture` pushed onto `renderTarget.textures`, each with
     /// the target's size, type and filters and an empty `name` — the page
     /// names them afterwards ([`Self::set_texture_name`]), and `MRTNode`
-    /// writes only the ones whose name its outputs carry.
+    /// writes zero to the ones no output is named after.
     ///
     /// A setter rather than a [`RenderTargetOptions`] field, for the same
     /// reason as [`Self::set_rg_format`]. A count of one or more only ever
@@ -475,15 +471,15 @@ impl RenderTarget {
     /// `renderTarget.textures[ index ].name = name` — what the attachment
     /// answers to in `mrt( { name: … } )` and in [`Self::add_texture`].
     ///
-    /// Attachment 0 answers to [`OUTPUT_ATTACHMENT`] until it is named
-    /// otherwise — three leaves `textures[ 0 ].name` empty and `PassNode`
-    /// treats it as `output`, while `OITPassNode` names its accumulation
-    /// target's first attachment `accum`. The name lives on the target, not
-    /// the texture.
+    /// Every attachment, the first included, is unnamed until this names it,
+    /// as three's are. An unnamed first attachment takes the material's own
+    /// colour whatever the MRT's `output` is, so a target rendered to with
+    /// `mrt( { output: … } )` names attachment 0 `output`; `PassNode` does so
+    /// for its own. The name lives on the target, not the texture.
     pub fn set_texture_name(&self, index: usize, name: &str) {
         let mut inner = self.0.borrow_mut();
         if index == 0 {
-            inner.texture_name = (name != OUTPUT_ATTACHMENT).then(|| name.to_string());
+            inner.texture_name = name.to_string();
             return;
         }
         let entry = inner

@@ -218,10 +218,9 @@ impl Program {
 
         let targets: Vec<Option<wgpu::ColorTargetState>> = (0..state.color_attachments)
             .map(|i| {
-                // Attachment 0 is the material's own format and blending;
-                // `MRTNode.blendModes.output` is `MaterialBlending`, which
-                // resolves to exactly that. Every attachment past it carries
-                // its own format and whatever `setBlendMode` gave it.
+                // `RenderState::blend` is attachment 0's; every attachment past
+                // it carries its own format and blend state. The renderer has
+                // resolved both against the MRT's blend modes already.
                 let extra = (i > 0)
                     .then(|| state.extra_color_targets[i as usize - 1])
                     .flatten();
@@ -253,11 +252,7 @@ impl Program {
                 module: &self.fragment_module,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                // One target per colour attachment. `MRTNode.blendModes` gives
-                // three a per-output blend — `MaterialBlending` for `output`
-                // and `NoBlending` for the rest — but every MRT material on
-                // this ladder is opaque, where both resolve to no blend state
-                // at all, so the material's own is used for each.
+                // One target per colour attachment, each with its own blend.
                 targets: &targets,
             }),
             primitive: wgpu::PrimitiveState {

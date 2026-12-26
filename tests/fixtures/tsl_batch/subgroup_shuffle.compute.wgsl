@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 enable subgroups;
@@ -14,11 +14,11 @@ var<private> instanceIndex : u32;
 
 // uniforms
 
-struct NodeBuffer_2619Struct {
+struct nodeUniform0Struct {
 	value : array< f32 >
 };
 @binding( 0 ) @group( 0 )
-var<storage, read_write> NodeBuffer_2619 : NodeBuffer_2619Struct;
+var<storage, read_write> nodeUniform0 : nodeUniform0Struct;
 
 // vars
 
@@ -49,7 +49,7 @@ fn main( @builtin( global_invocation_id ) globalId : vec3<u32>,
 
 	// flow -> subgroup_shuffle
 	workgroupBarrier();
-	NodeBuffer_2619.value[ instanceIndex ] = ( ( ( ( ( subgroupBroadcastFirst( f32( instanceIndex ) ) + subgroupBroadcast( f32( instanceIndex ), 3 ) ) + f32( subgroupShuffle( i32( f32( instanceIndex ) ), i32( ( instanceIndex ^ 1u ) ) ) ) ) + subgroupShuffleXor( f32( instanceIndex ), 2u ) ) + subgroupShuffleUp( f32( instanceIndex ), 1u ) ) + subgroupShuffleDown( f32( instanceIndex ), 1u ) );
+	nodeUniform0.value[ instanceIndex ] = ( ( ( ( ( subgroupBroadcastFirst( f32( instanceIndex ) ) + subgroupBroadcast( f32( instanceIndex ), 3 ) ) + subgroupShuffle( f32( instanceIndex ), i32( ( instanceIndex ^ 1u ) ) ) ) + subgroupShuffleXor( f32( instanceIndex ), 2u ) ) + subgroupShuffleUp( f32( instanceIndex ), 1u ) ) + subgroupShuffleDown( f32( instanceIndex ), 1u ) );
 
 	
 

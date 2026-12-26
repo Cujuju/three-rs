@@ -53,6 +53,7 @@ impl Rig {
         options.texture_type = TextureType::HalfFloat;
         let target = RenderTarget::new_with_options(SIZE, SIZE, options)
             .expect("HalfFloatType is a colour type");
+        target.set_texture_name(0, "output");
         let velocity = target.add_texture("velocity");
 
         let mut camera = PerspectiveCamera::new(60.0, 1.0, 0.1, 100.0);

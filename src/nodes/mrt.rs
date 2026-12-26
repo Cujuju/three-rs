@@ -10,15 +10,16 @@
 //! merged by `NodeMaterial.setup()` with the material's entries winning.
 //!
 //! An [`MrtNode`] is an ordered dictionary, not a node: `MRTNode.setup()`
-//! resolves each name against the bound render target's `textures` array and
-//! fills `OutputStructNode.members` by *index*, so the order of the attachments
-//! decides the `@location` each value lands on and the dictionary's own order
-//! decides nothing. A name with no matching attachment is dropped — three.js's
-//! "ignore if the output exists in the MRT but has never been used".
+//! walks the bound render target's `textures` and looks each one's name up in
+//! the dictionary, so the order of the attachments decides the `@location` each
+//! value lands on and the dictionary's own order decides nothing. An attachment
+//! no output is named after is written `vec4( 0 )`; an output no attachment is
+//! named after is never read.
 
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use super::tsl::vec4;
 use super::{NodeRef, Type};
 use crate::materials::BlendMode;
 
@@ -237,48 +238,28 @@ impl MrtNode {
         merged
     }
 
-    /// `MRTNode.setup()`: resolve each output against the bound target's
-    /// attachment names and lay the members out by attachment *index*, each
-    /// with the type it is converted to.
+    /// `MRTNode.setup()`: one member per attachment, `outputNodes[ textures[ i
+    /// ].name ] || vec4( 0 )`, with the type it is converted to.
     ///
-    /// `attachments` is `renderTarget.textures.map( t => t.name )`. An output
-    /// whose name is not among them is skipped (`index === -1`), and the
-    /// members array is trimmed to the last one that is — an
-    /// `OutputStructNode` with a hole would generate a read of `undefined` in
-    /// three.js too, so nothing is lost by not modelling it.
+    /// `attachments` is `renderTarget.textures.map( t => t.name )`. Two
+    /// attachments of one name — two unnamed ones — read the same output.
     ///
     /// `types` is `builder.getOutputType( index )` per attachment — the
     /// texture's channel count and component type, so `OITPassNode`'s `RedFormat` `revealage`
     /// is an `f32` member. Shorter than `attachments` (or empty) means `vec4`
     /// for the rest, which every `RGBAFormat` attachment is.
     pub(crate) fn members(&self, attachments: &[String], types: &[Type]) -> Vec<(NodeRef, Type)> {
-        let mut members: Vec<Option<NodeRef>> = vec![None; attachments.len()];
-        for (name, value) in &self.outputs {
-            if let Some(index) = get_texture_index(attachments, name) {
-                members[index] = Some(value.resolve());
-            }
-        }
-        while matches!(members.last(), Some(None)) {
-            members.pop();
-        }
-        members
-            .into_iter()
+        attachments
+            .iter()
             .enumerate()
-            .map(|(index, m)| {
+            .map(|(index, name)| {
                 (
-                    m.expect("three-rs: an MRT member index below the last is always filled"),
+                    self.get(name).unwrap_or_else(|| vec4(0.0, 0.0, 0.0, 0.0)),
                     types.get(index).copied().unwrap_or(Type::Vec4),
                 )
             })
             .collect()
     }
-}
-
-/// The position of the attachment called `name` among a render target's
-/// textures, which is the `@location` an MRT output of that name is written
-/// to. three.js exported it as `getTextureIndex()` until r188.
-fn get_texture_index<S: AsRef<str>>(names: &[S], name: &str) -> Option<usize> {
-    names.iter().position(|n| n.as_ref() == name)
 }
 
 /// By name and node identity, the way [`FogNode`](super::tsl::FogNode) hashes:
@@ -306,14 +287,6 @@ impl Hash for MrtNode {
 mod tests {
     use super::*;
     use crate::nodes::tsl::{float, output_property};
-
-    #[test]
-    fn texture_index_finds_attachments() {
-        let names = ["output", "normal", "emissive"];
-        assert_eq!(get_texture_index(&names, "output"), Some(0));
-        assert_eq!(get_texture_index(&names, "emissive"), Some(2));
-        assert_eq!(get_texture_index(&names, "depth"), None);
-    }
 
     #[test]
     fn merge_keeps_the_pass_order_and_takes_the_material_value() {
@@ -346,6 +319,23 @@ mod tests {
 
         assert_eq!(members.len(), 2);
         assert_eq!(members[0].0.key(), output_property().key());
+    }
+
+    /// `outputNodes[ name ] || vec4( 0 )`, wherever the unnamed-for attachment
+    /// is, and one output for every attachment that shares its name.
+    #[test]
+    fn an_attachment_with_no_output_is_zero() {
+        let node = mrt(vec![("", output_property()), ("glow", float(1.0))]);
+        let attachments = ["", "missing", "glow", "", "last"].map(String::from);
+        let members = node.members(&attachments, &[]);
+
+        assert_eq!(members.len(), 5);
+        assert_eq!(members[0].0.key(), output_property().key());
+        assert_eq!(members[1].0.ty(), Type::Vec4);
+        assert_ne!(members[1].0.key(), output_property().key());
+        assert_eq!(members[2].0.ty(), Type::F32);
+        assert_eq!(members[3].0.key(), output_property().key());
+        assert_eq!(members[4].0.ty(), Type::Vec4);
     }
 
     #[test]

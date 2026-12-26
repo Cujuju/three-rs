@@ -801,10 +801,14 @@ struct StageState {
     /// `// directives` block holds `enable subgroups;`, and a compute entry
     /// point takes `@builtin( subgroup_size )`.
     subgroups: bool,
-    /// `BarrierNode.setup()` has run for this stage: it sets the builder's
-    /// `allowEarlyReturns` and `allowGlobalVariables` to `false`, so a
-    /// compute kernel with a barrier has no bounds check and declares its
-    /// vars inside `main` rather than as module-scope `var<private>`s.
+    /// `builder.allowEarlyReturns = false`, which `BarrierNode.setup()` and
+    /// `SubgroupFunctionNode.setup()` both do: an early return would leave
+    /// the call in non-uniform control flow, so a compute kernel with either
+    /// has no bounds check. The subgroup *builtins* do not set it.
+    no_early_returns: bool,
+    /// `builder.allowGlobalVariables = false`, `BarrierNode.setup()`'s alone:
+    /// the kernel declares its vars inside `main` rather than as module-scope
+    /// `var<private>`s.
     barrier: bool,
     codes: Vec<String>,
     code_names: HashSet<String>,
@@ -2237,12 +2241,13 @@ impl NodeBuilder {
     /// `SubgroupFunctionNode.setup()` and `.generate()`
     /// (`src/nodes/gpgpu/SubgroupFunctionNode.js`).
     ///
-    /// `setup()` enables `subgroups` in the stage that builds the node. The
-    /// parameters are built as three builds them: `subgroupBroadcast`,
-    /// `subgroupShuffle` and `quadBroadcast` take `a` at the node's type and
-    /// `b` as an `int` when it is a `float` (a lane id given as a JS number)
-    /// and at the node's type otherwise; the shuffles by mask or delta take `b`
-    /// as a `uint`; the rest take both at `getInputType()`. The call is
+    /// `setup()` enables `subgroups` in the stage that builds the node and
+    /// turns `allowEarlyReturns` off. The parameters are built as three builds
+    /// them: `subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` take
+    /// `a` at the node's type and `b` as an `int` when it is a `float` (a lane
+    /// id given as a JS number) and at its own type otherwise; the shuffles by
+    /// mask or delta take `b` as a `uint`; the rest take both at
+    /// `getInputType()`, which is `a`'s type. The call is
     /// `` `${ method }( ${ params } )` ``, or `subgroupElect()`.
     #[inline(never)]
     fn generate_subgroup(&mut self, node: &NodeRef) -> String {
@@ -2255,9 +2260,11 @@ impl NodeBuilder {
             Stage::Vertex,
             "three-rs: TSL: \"{method}\" is not supported in the vertex shader stage."
         );
-        self.stages[self.stage.index()].subgroups = true;
+        let state = &mut self.stages[self.stage.index()];
+        state.subgroups = true;
+        state.no_early_returns = true;
         let ty = node.ty();
-        let input = crate::nodes::node::subgroup_input_type(a.as_ref(), b.as_ref());
+        let input = crate::nodes::node::subgroup_input_type(a.as_ref());
         let mut params: Vec<String> = Vec::new();
         match method {
             "subgroupBroadcast" | "subgroupShuffle" | "quadBroadcast" => {
@@ -2266,7 +2273,10 @@ impl NodeBuilder {
                     b.unwrap_or_else(|| panic!("three-rs: {method}() takes a lane id")),
                 );
                 params.push(self.format(&a, ty));
-                let b_ty = if b.ty() == Type::F32 { Type::I32 } else { ty };
+                let b_ty = match b.ty() {
+                    Type::F32 => Type::I32,
+                    ty => ty,
+                };
                 params.push(self.format(&b, b_ty));
             }
             "subgroupShuffleXor" | "subgroupShuffleDown" | "subgroupShuffleUp" => {
@@ -3608,9 +3618,9 @@ impl NodeBuilder {
                 format!("{snippet}.{field}")
             }
 
-            // `MemberNode` over a custom-struct storage buffer:
-            // `WGSLNodeBuilder.getPropertyName()` returns the bare buffer name
-            // for `isCustomStruct()`, with no `.value`.
+            // `MemberNode` over a `storageStruct()` buffer:
+            // `WGSLNodeBuilder.getPropertyName()` returns the bare buffer name,
+            // with no `.value`.
             Node::StructMember { buffer, member } => {
                 let (buffer, member) = (buffer.clone(), *member);
                 assert_eq!(
@@ -3686,7 +3696,9 @@ impl NodeBuilder {
                     Stage::Compute,
                     "three-rs: {scope}Barrier() can only be used in a compute kernel"
                 );
-                self.stages[Stage::Compute.index()].barrier = true;
+                let state = &mut self.stages[Stage::Compute.index()];
+                state.barrier = true;
+                state.no_early_returns = true;
                 self.emit(format!("{scope}Barrier();"));
                 String::new()
             }
@@ -3913,8 +3925,9 @@ pub struct MaterialFlow {
     /// `context.getOutput`'s own `output.assign( materialOutputNode )` — a
     /// second write to the `Output` property, emitted immediately after
     /// `NodeMaterial.setup()`'s own and before the node the hook returned.
-    /// Only `DirectRenderPipeline` sets it; see
-    /// [`OutputContext`](crate::materials::OutputContext).
+    /// `DirectRenderPipeline` sets it (see
+    /// [`OutputContext`](crate::materials::OutputContext)), and so does an
+    /// `outputNode` under an MRT, whose members read it back.
     pub output_assign: Option<NodeRef>,
     /// `material.outputNode`. `NodeMaterial.setup()` assigns the *basic*
     /// output to the `Output` property and then hands `output.color` to this
@@ -4053,12 +4066,12 @@ impl NodeBuilder {
         // generates is the **first** in the flow. Both halves of that are
         // visible in three's dump and both are reproduced here.
         //
-        // A barrier turns `allowEarlyReturns` off (`BarrierNode.setup()`): the
-        // check would leave the barrier in non-uniform control flow, so three
+        // A barrier or a subgroup function turns `allowEarlyReturns` off: the
+        // check would leave the call in non-uniform control flow, so three
         // builds neither the line nor its uniform. Nor does it for a
         // `computeKernel()`, which has no count to check.
-        let barrier = self.stages[Stage::Compute.index()].barrier;
-        let guard = count.filter(|_| !barrier).map(|count| {
+        let early_returns = !self.stages[Stage::Compute.index()].no_early_returns;
+        let guard = count.filter(|_| early_returns).map(|count| {
             let count = super::tsl::uniform_value(Type::U32, vec![f64::from(count)]);
             let cond = super::tsl::instance_index().greater_than_equal(count);
             let snippet = self.generate(&cond);
@@ -4530,9 +4543,9 @@ impl NodeBuilder {
                 };
                 let element = wgsl::type_name(*element_ty);
                 match source {
-                    // `isCustomStruct()`: the struct itself, on one line.
+                    // `storageStruct()`: the struct itself, with no wrapper.
                     BufferSource::Struct { layout, .. } => out.push_str(&format!(
-                        "@binding( {binding} ) @group( {gi} ) var<storage, {access}> {name} : {};\n",
+                        "@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {};\n",
                         layout.name
                     )),
                     // A runtime-sized array — no element count.
