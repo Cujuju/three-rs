@@ -1050,6 +1050,90 @@ pub fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -
     vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()])
 }
 
+/// `getScreenPositionAndDepth( viewPosition, projectionMatrix )` —
+/// `PostProcessingUtils.js`: the screen uv a view-space position projects to,
+/// y down, and its depth there. A `Fn()` with a layout, so it is a WGSL
+/// function. The depth is clip space's own, three's
+/// `WebGPUCoordinateSystem` branch.
+pub fn get_screen_position_and_depth(
+    view_position: NodeRef,
+    projection_matrix: NodeRef,
+) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("viewPosition", Type::Vec3),
+                    ("projectionMatrix", Type::Mat4),
+                ],
+                Type::Vec3,
+                |args| {
+                    let (view_position, projection_matrix) = (args[0].clone(), args[1].clone());
+                    let clip = to_const(
+                        None,
+                        projection_matrix.mul(vec4_join(vec![view_position, float(1.0)])),
+                    );
+                    let depth = clip.z().div(clip.w());
+                    block(
+                        vec![clip.clone()],
+                        vec3_join(vec![get_screen_position_from_clip(clip), depth]),
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![view_position, projection_matrix])
+}
+
+/// `isBackgroundDepth( depth )` — `PostProcessingUtils.js`: whether a depth
+/// buffer value is the cleared far plane, `depth >= 1.0`. No layout in three,
+/// so it inlines. The renderer has no reversed depth buffer, whose branch is
+/// `depth <= 0.0`.
+pub fn is_background_depth(depth: NodeRef) -> NodeRef {
+    depth.greater_than_equal(float(1.0))
+}
+
+/// `isDepthInFront( depth, referenceDepth )` — `PostProcessingUtils.js`:
+/// whether `depth` is nearer the camera than `referenceDepth`, `depth <
+/// referenceDepth`. A `Fn()` with a layout, so it is a WGSL function. The
+/// renderer has no reversed depth buffer, whose branch is `>`.
+pub fn is_depth_in_front(depth: NodeRef, reference_depth: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("depth", Type::F32), ("referenceDepth", Type::F32)],
+                Type::Bool,
+                |args| args[0].less_than(args[1].clone()),
+            )
+        })
+    });
+    call(&def, vec![depth, reference_depth])
+}
+
+/// `safeHalfFloat( color )` — `PostProcessingUtils.js`: a `vec4` made safe to
+/// store in, and blend or blur from, a half-float target. Negative and NaN
+/// components become 0 and the rest are capped at 65504, the largest finite
+/// half. The comparison is what drops NaN; `clamp()` is not guaranteed to. A
+/// `Fn()` with a layout, so it is a WGSL function.
+pub fn safe_half_float(color: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("color", Type::Vec4)], Type::Vec4, |args| {
+                let color = args[0].clone();
+                color
+                    .greater_than(float(0.0))
+                    .select(color.min(float(65504.0)), float(0.0))
+            })
+        })
+    });
+    call(&def, vec![color])
+}
+
 /// `getNormalFromDepth( uv, depthTexture, projectionMatrixInverse )` —
 /// `PostProcessingUtils.js`: a view-space normal reconstructed from a depth
 /// texture, each axis' derivative taken from whichever neighbour pair is the

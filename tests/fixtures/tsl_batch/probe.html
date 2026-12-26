@@ -45,7 +45,7 @@
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
 				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
-				instancedArray, attributeArray, storageElement, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
+				instancedArray, attributeArray, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
 				subgroupMul, subgroupInclusiveMul, subgroupExclusiveMul, subgroupAnd, subgroupOr, subgroupXor, subgroupMin, subgroupMax, subgroupAll, subgroupAny,
 				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal,
@@ -218,6 +218,11 @@
 			probe( 'subgroup_fragment', () => vec4( subgroupAdd( x() ), quadSwapX( y() ), quadSwapDiagonal( x() ), 1 ) );
 			probe( 'attribute_array', () => vec4( attributeArray( 4, 'vec3' ).toAttribute(), 1 ) );
 
+			// Shared post-processing helpers and the tangent frame, r188's.
+			probe( 'safe_half_float', () => T.safeHalfFloat( vec4( uv().mul( 1e5 ), uv().sub( 0.5 ) ) ) );
+			probe( 'screen_position_and_depth', () => vec4( T.getScreenPositionAndDepth( positionView, cameraProjectionMatrix ), 1 ) );
+			probe( 'depth_tests', () => vec4( float( T.isBackgroundDepth( x() ) ), float( T.isDepthInFront( x(), y() ) ), 0, 1 ) );
+
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module
 			// `compute_<name>`. The subgroup kernels open with a barrier, as
@@ -265,7 +270,7 @@
 			} );
 			computeProbe( 'storage_element', () => {
 				const out = instancedArray( 64, 'float' );
-				storageElement( out, instanceIndex ).assign( v().mul( 2 ) );
+				out.element( instanceIndex ).assign( v().mul( 2 ) );
 			} );
 			computeProbe( 'atomic_func', () => {
 				const counters = instancedArray( 2, 'uint' ).toAtomic();

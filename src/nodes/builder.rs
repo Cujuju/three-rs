@@ -2718,6 +2718,19 @@ impl NodeBuilder {
         // *before* the condition, so the result takes the lower
         // `nodeVarN` number when the condition itself needs vars.
         let result = self.declare_var(None, ty);
+        // A vector condition selects per component: `getVectorSelect()`,
+        // WGSL's `select( else, if, cond )`, the branches built after it.
+        if cond.ty().components() > 1 {
+            let bool_ty = Type::vector_of(Type::Bool, ty.components());
+            let sb = self.format(&b, ty);
+            let scond = self.format(&cond, bool_ty);
+            let sa = self.format(&a, ty);
+            self.emit(String::new());
+            self.emit(format!("{result} = select( {sb}, {sa}, {scond} );"));
+            self.emit(String::new());
+            self.cache_put(CacheKey::node(node), result.clone());
+            return result;
+        }
         let scond = self.generate(&cond);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
