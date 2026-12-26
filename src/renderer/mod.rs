@@ -246,6 +246,17 @@ struct CanvasTarget {
     depth: Option<wgpu::Texture>,
 }
 
+/// `RenderObject.getDrawParameters()`'s `instanceCount`: an
+/// `InstancedBufferGeometry`'s own count, unless the object is an
+/// `InstancedMesh`, whose `count` is drawn whatever geometry it holds; then the
+/// object's count.
+fn draw_instance_count(object: &crate::core::Object3D, geometry: &BufferGeometry) -> u32 {
+    match geometry.instance_count {
+        Some(count) if !object.payload.is_instanced_mesh() => count as u32,
+        _ => object.instance_count(),
+    }
+}
+
 /// The two fields of `WebGPUPipelineUtils._getPrimitiveState()` that come from
 /// the *object* rather than the material. Culling and the front face still come
 /// from `material.side`, which is `RenderState.side`.
@@ -2339,11 +2350,7 @@ impl Renderer {
                 1.0
             };
 
-            // `RenderObject.getInstanceCount()`: an `InstancedBufferGeometry`'s
-            // `instanceCount` ahead of the object's own count.
-            let instance_count = geometry
-                .instance_count
-                .map_or_else(|| object.instance_count(), |count| count as u32);
+            let instance_count = draw_instance_count(&object, &geometry);
             let instance_matrix = object
                 .instance_matrix()
                 .map(InstancedBufferAttribute::snapshot);
@@ -2987,7 +2994,7 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = draw_instance_count(&object, &geometry);
 
                 // The shadow pass is `renderer.render()` with an
                 // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
@@ -3429,7 +3436,7 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = draw_instance_count(&object, &geometry);
                 items.push(Renderable {
                     object: Some(item.node.clone()),
                     geometry: geometry.clone(),
@@ -8801,6 +8808,28 @@ mod tests {
     use crate::lights::SpotLight;
     use crate::math::Vector3;
     use crate::nodes::{UniformMember, UniformSource};
+
+    /// An `InstancedMesh` draws its own `count` even of an instanced
+    /// geometry; any other object draws the geometry's.
+    #[test]
+    fn an_instanced_mesh_count_wins_over_its_geometry() {
+        use crate::objects::{InstancedMesh, Mesh};
+
+        let mut geometry = crate::geometries::plane_geometry(1.0, 1.0, 1, 1);
+        geometry.instance_count = Some(7);
+        let geometry = Rc::new(geometry);
+
+        let material = MeshBasicNodeMaterial::new();
+        let instanced = InstancedMesh::new(geometry.clone(), material.clone(), 3);
+        assert_eq!(draw_instance_count(&instanced.borrow(), &geometry), 3);
+
+        let mesh = Mesh::new(geometry.clone(), material.clone());
+        mesh.borrow_mut().mesh_mut().unwrap().count = Some(5);
+        assert_eq!(draw_instance_count(&mesh.borrow(), &geometry), 7);
+
+        let plain = Rc::new(crate::geometries::plane_geometry(1.0, 1.0, 1, 1));
+        assert_eq!(draw_instance_count(&mesh.borrow(), &plain), 5);
+    }
 
     /// The `ShadowMatrix( 0 )` uniform's bytes for one gathered light.
     fn shadow_matrix_uniform(light: LightState) -> Vec<u8> {
