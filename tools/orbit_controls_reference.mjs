@@ -509,4 +509,27 @@ const scenarios = {};
 
 }
 
+// 14. `zoomToCursor` with a middle-button drag: every move keeps zooming towards
+// the point the drag started at.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	controls.zoomToCursor = true;
+	const steps = [ record( controls, c ) ];
+
+	controls._onMouseDown( pointer( 1, 200, 120 ) );
+
+	for ( const [ x, y ] of [ [ 210, 90 ], [ 260, 50 ], [ 300, 140 ] ] ) {
+
+		controls._onMouseMove( pointer( 1, x, y ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	scenarios.zoom_to_cursor_drag = steps;
+
+}
+
 process.stdout.write( JSON.stringify( scenarios ) );

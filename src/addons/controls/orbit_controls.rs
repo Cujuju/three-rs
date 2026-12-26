@@ -769,6 +769,11 @@ impl OrbitControls {
         self.mouse.x = (x / self.element_width) * 2.0 - 1.0;
         self.mouse.y = -(y / self.element_height) * 2.0 + 1.0;
 
+        self.update_dolly_direction(camera);
+    }
+
+    /// Points `_dollyDirection` from the camera through `_mouse`.
+    fn update_dolly_direction(&mut self, camera: &PerspectiveCamera) {
         let mut direction = Vector3::new(self.mouse.x, self.mouse.y, 1.0);
         direction.unproject(camera);
         direction.sub(&camera.node.borrow().position);
@@ -816,10 +821,7 @@ impl OrbitControls {
                 if !self.enable_zoom {
                     return;
                 }
-                // `this._updateZoomParameters( event.clientX, event.clientX )`
-                // — the JS passes clientX twice; kept, because the port is of
-                // the code and not of what it meant to say.
-                self.update_zoom_parameters(event.client_x, event.client_x, camera);
+                self.update_zoom_parameters(event.client_x, event.client_y, camera);
                 self.dolly_start.set(event.client_x, event.client_y);
                 self.state = State::Dolly;
             }
@@ -896,6 +898,14 @@ impl OrbitControls {
                 }
 
                 self.dolly_start = self.dolly_end;
+
+                if self.zoom_to_cursor {
+                    // update() resets the cursor zoom, so keep zooming towards
+                    // the position where the drag started
+                    self.perform_cursor_zoom = true;
+                    self.update_dolly_direction(camera);
+                }
+
                 self.update(camera, None);
             }
             State::Pan => {
