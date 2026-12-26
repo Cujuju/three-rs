@@ -46,8 +46,10 @@ pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
 pub use ssaa_pass::SsaaPassNode;
 
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
-use crate::core::BufferKey;
-use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
+use crate::core::{
+    merged_f32_byte_ranges, BufferGeometry, BufferKey, Group, InterleavedBuffer, Layers, ObjectRef,
+    UpdateRange, UploadPlan,
+};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
@@ -193,22 +195,43 @@ struct GeometryEntry {
     owner: Weak<BufferGeometry>,
 }
 
+/// One shared GPU buffer for an [`InterleavedBuffer`], keyed by its
+/// [`InterleavedBuffer::id`] on [`Renderer::interleaved_buffers`]. Multiple
+/// views on one geometry and multiple geometries sharing one
+/// `Rc<InterleavedBuffer>` read this single GPU buffer, matching three.js'
+/// `backend.get( attribute.data )`. Swept when the last `Rc` drops.
+struct InterleavedBufferEntry {
+    buffer: wgpu::Buffer,
+    version: u32,
+    owner: Weak<InterleavedBuffer>,
+}
+
+/// One geometry's uploaded index buffer and the attribute identity/version it
+/// was last written from.
+struct IndexGpu {
+    id: usize,
+    buffer: wgpu::Buffer,
+    format: wgpu::IndexFormat,
+    count: u32,
+    version: u32,
+}
+
 struct GeometryGpu {
-    /// One vertex buffer per [`BufferKey`]: an attribute with its own array,
-    /// or an `InterleavedBuffer` shared by its views — three's
-    /// `backend.get( bufferAttribute )` after `_getBufferAttribute()` swaps a
-    /// view for its `data`. Each with the `version` it had when written, the
-    /// `attribute.version` against `bufferAttribute.version` of
-    /// `WebGPUAttributeUtils.updateAttribute()`; a geometry seen with a later
-    /// version has that one buffer re-written ([`Renderer::refresh_geometry`]).
-    /// A storage attribute's entry is the storage buffer itself, recorded by
+    /// One vertex buffer per [`BufferKey::Attribute`] or
+    /// [`BufferKey::Storage`]. Interleaved buffers live in
+    /// [`Renderer::interleaved_buffers`] instead so geometries sharing an
+    /// `Rc<InterleavedBuffer>` share one GPU buffer. Each entry holds the
+    /// `version` it had when written; a geometry seen with a later version has
+    /// that buffer re-written ([`Renderer::refresh_geometry`]). A storage
+    /// attribute's entry is the storage buffer itself, recorded by
     /// [`Renderer::geometry_vertex_buffer`] the first time a draw reads it
     /// (whoever made the buffer) and re-written there when its version moves.
     buffers: Vec<(BufferKey, wgpu::Buffer, u32)>,
-    index: Option<(wgpu::Buffer, wgpu::IndexFormat, u32)>,
+    index: Option<IndexGpu>,
     /// `Geometries.wireframes.get( geometry )` — the `getWireframeIndex()`
     /// buffer, built the first time a `wireframe` material draws this
-    /// geometry and kept beside the triangle index for the geometry's life.
+    /// geometry and invalidated whenever the index (or unindexed position)
+    /// changes.
     wireframe_index: Option<(wgpu::Buffer, wgpu::IndexFormat, u32)>,
     vertex_count: u32,
 }
@@ -216,11 +239,15 @@ struct GeometryGpu {
 impl GeometryGpu {
     /// `Geometries.getIndex( renderObject )`: the wireframe index under a
     /// `wireframe` material, the geometry's own otherwise.
-    fn draw_index(&self, wireframe: bool) -> Option<&(wgpu::Buffer, wgpu::IndexFormat, u32)> {
+    fn draw_index(&self, wireframe: bool) -> Option<(&wgpu::Buffer, wgpu::IndexFormat, u32)> {
         if wireframe {
-            self.wireframe_index.as_ref()
+            self.wireframe_index
+                .as_ref()
+                .map(|(buffer, format, count)| (buffer, *format, *count))
         } else {
-            self.index.as_ref()
+            self.index
+                .as_ref()
+                .map(|index| (&index.buffer, index.format, index.count))
         }
     }
 
@@ -293,13 +320,14 @@ impl Primitive {
 
         // `if ( geometry.index !== null && object.isLine === true &&
         //      object.isLineSegments !== true )`
-        let strip_index_format = match &geometry.index {
-            Some(index) if object.is_line() && !object.is_line_segments() => Some(match index {
-                crate::core::Index::U16(_) => wgpu::IndexFormat::Uint16,
-                crate::core::Index::U32(_) => wgpu::IndexFormat::Uint32,
-            }),
-            _ => None,
-        };
+        // `WebGPUAttributeUtils.createAttribute()` widens Uint8/Uint16 indices
+        // to Uint32 on upload, so the GPU index format is always `Uint32`.
+        let strip_index_format =
+            if geometry.index.is_some() && object.is_line() && !object.is_line_segments() {
+                Some(wgpu::IndexFormat::Uint32)
+            } else {
+                None
+            };
 
         Self {
             topology,
@@ -1115,6 +1143,10 @@ pub struct Renderer {
     /// see [`AttributeBuffer`]. One attribute is one buffer however many draws
     /// bind it: the shadow pass and the scene pass share it.
     attribute_buffers: HashMap<(usize, wgpu::BufferUsages), AttributeBuffer>,
+    /// Shared GPU buffers for [`InterleavedBuffer`]s, keyed by
+    /// [`InterleavedBuffer::id`]; see [`InterleavedBufferEntry`]. Swept by
+    /// liveness at the start of every `render()`, like `geometries`.
+    interleaved_buffers: HashMap<usize, InterleavedBufferEntry>,
     /// `instancedArray()` storage, keyed by `BufferId`. Unlike [`buffers`] this
     /// is **never** aged out and never re-uploaded: the buffer *is* the state —
     /// a compute pass writes it and the next frame reads what it wrote — so
@@ -1572,6 +1604,7 @@ impl Renderer {
             mipmap_pipelines: HashMap::new(),
             buffers: HashMap::new(),
             attribute_buffers: HashMap::new(),
+            interleaved_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
             slot_buffers: HashMap::new(),
             views: HashMap::new(),
@@ -4060,7 +4093,7 @@ impl Renderer {
             // a no-op for every rung that does not set it —
             // `webgpu_compute_points` sets `drawRange.count = 1`.
             let available = match gpu.draw_index(item.primitive.wireframe) {
-                Some((_, _, count)) => *count,
+                Some((_, _, count)) => count,
                 None => gpu.vertex_count,
             };
             // `rangeFactor`: a wireframe draw's indices are two per triangle
@@ -4393,11 +4426,11 @@ impl Renderer {
     fn issue_draw(&self, pass: &mut wgpu::RenderPass, draw: &Draw) {
         let geometry = &self.geometries[&draw.geometry_id].gpu;
         if !draw.sub_draws.is_empty() {
-            let (buffer, format, _) = geometry
+            let index = geometry
                 .index
                 .as_ref()
                 .expect("three-rs: a batched mesh is always indexed");
-            pass.set_index_buffer(buffer.slice(..), *format);
+            pass.set_index_buffer(index.buffer.slice(..), index.format);
             // `WebGPUBackend.draw()`'s `isBatchedMesh` arm:
             // `drawIndexed( counts[ i ], 1, starts[ i ] / bytesPerElement, 0, i )`.
             // `firstInstance` is the draw ordinal `i`, not the instance
@@ -4418,8 +4451,8 @@ impl Renderer {
         // here.
         if let Some(indirect) = &draw.indirect {
             match &geometry.index {
-                Some((buffer, format, _)) => {
-                    pass.set_index_buffer(buffer.slice(..), *format);
+                Some(index) => {
+                    pass.set_index_buffer(index.buffer.slice(..), index.format);
                     pass.draw_indexed_indirect(indirect, 0);
                 }
                 None => pass.draw_indirect(indirect, 0),
@@ -4429,7 +4462,7 @@ impl Renderer {
 
         match geometry.draw_index(draw.wireframe) {
             Some((buffer, format, _)) => {
-                pass.set_index_buffer(buffer.slice(..), *format);
+                pass.set_index_buffer(buffer.slice(..), format);
                 pass.draw_indexed(
                     draw.first..draw.first + draw.elements,
                     0,
@@ -7138,6 +7171,112 @@ impl Renderer {
         }
     }
 
+    /// Write an [`UploadPlan`] into `buffer`; returns whether any bytes were
+    /// submitted.
+    fn write_upload_plan(&self, buffer: &wgpu::Buffer, plan: UploadPlan) -> bool {
+        match plan {
+            UploadPlan::Full(bytes) => {
+                if bytes.is_empty() {
+                    return false;
+                }
+                self.queue.write_buffer(buffer, 0, &bytes);
+                true
+            }
+            UploadPlan::Ranges(slices) => {
+                let mut wrote = false;
+                for slice in slices {
+                    if !slice.bytes.is_empty() {
+                        self.queue.write_buffer(buffer, slice.offset, &slice.bytes);
+                        wrote = true;
+                    }
+                }
+                wrote
+            }
+        }
+    }
+
+    /// Write an [`UploadPlan`] into a fixed-size storage `buffer`, clamping
+    /// writes to `buffer.size()`. Returns whether any bytes were submitted.
+    fn write_upload_plan_clamped(&self, buffer: &wgpu::Buffer, plan: UploadPlan) -> bool {
+        let cap = buffer.size();
+        let align_mask = !(wgpu::COPY_BUFFER_ALIGNMENT as usize - 1);
+        match plan {
+            UploadPlan::Full(bytes) => {
+                let len = ((bytes.len() as u64).min(cap) as usize) & align_mask;
+                if len == 0 {
+                    return false;
+                }
+                self.queue.write_buffer(buffer, 0, &bytes[..len]);
+                true
+            }
+            UploadPlan::Ranges(slices) => {
+                let mut wrote = false;
+                for slice in slices {
+                    if slice.offset >= cap {
+                        continue;
+                    }
+                    let max_len = (cap - slice.offset) as usize;
+                    let len = slice.bytes.len().min(max_len) & align_mask;
+                    if len > 0 {
+                        self.queue
+                            .write_buffer(buffer, slice.offset, &slice.bytes[..len]);
+                        wrote = true;
+                    }
+                }
+                wrote
+            }
+        }
+    }
+
+    /// Create or refresh the one GPU buffer shared by every view and geometry
+    /// referencing `data`, clearing `data`'s update ranges after upload.
+    fn sync_interleaved_buffer(&mut self, data: &Rc<InterleavedBuffer>) {
+        let id = data.id();
+        let version = data.version();
+        if let Some(entry) = self.interleaved_buffers.get(&id) {
+            if entry.version == version {
+                return;
+            }
+            let byte_len = data.upload_byte_len() as u64;
+            if entry.buffer.size() == byte_len {
+                let wrote = self.write_upload_plan(&entry.buffer, data.upload_plan());
+                if wrote {
+                    self.info.build.buffers_written += 1;
+                }
+                self.interleaved_buffers.get_mut(&id).unwrap().version = version;
+            } else {
+                let bytes = data.upload_bytes();
+                let buffer = self.create_buffer_init(
+                    "three-rs attribute",
+                    &bytes,
+                    wgpu::BufferUsages::VERTEX,
+                );
+                let entry = self.interleaved_buffers.get_mut(&id).unwrap();
+                entry.buffer = buffer;
+                entry.version = version;
+                self.info.build.buffers_written += 1;
+            }
+            data.clear_update_ranges();
+            return;
+        }
+
+        // First upload of this interleaved buffer is always whole, even if
+        // update ranges were added beforehand.
+        let bytes = data.upload_bytes();
+        let buffer =
+            self.create_buffer_init("three-rs attribute", &bytes, wgpu::BufferUsages::VERTEX);
+        data.clear_update_ranges();
+        self.interleaved_buffers.insert(
+            id,
+            InterleavedBufferEntry {
+                buffer,
+                version,
+                owner: Rc::downgrade(data),
+            },
+        );
+        self.info.build.buffers_written += 1;
+    }
+
     /// `Geometries.get( renderObject )`: the geometry's buffers, uploaded on
     /// first sight of its [`id`](BufferGeometry::id) and then reused for the
     /// life of the geometry. A `Weak` on the caller's `Rc` rides along so
@@ -7150,12 +7289,21 @@ impl Renderer {
         }
         let owner = Rc::downgrade(geometry);
 
-        // `createAttribute()` once per buffer: views of one interleaved
-        // buffer upload it once, a storage attribute not at all.
+        // `createAttribute()` once per buffer: views of one interleaved buffer
+        // share one entry in `self.interleaved_buffers`, a storage attribute
+        // is not uploaded here, and every first upload is whole.
         let mut buffers: Vec<(BufferKey, wgpu::Buffer, u32)> = Vec::new();
+        let mut buffers_written = 0u64;
         for (_, attribute) in geometry.attributes() {
             let key = attribute.buffer_key();
-            if matches!(key, BufferKey::Storage(_)) || buffers.iter().any(|(k, _, _)| *k == key) {
+            if matches!(key, BufferKey::Storage(_)) {
+                continue;
+            }
+            if let Some(data) = attribute.data_buffer() {
+                self.sync_interleaved_buffer(data);
+                continue;
+            }
+            if buffers.iter().any(|(k, _, _)| *k == key) {
                 continue;
             }
             let buffer = self.create_buffer_init(
@@ -7163,17 +7311,24 @@ impl Renderer {
                 &attribute.upload_bytes(),
                 wgpu::BufferUsages::VERTEX,
             );
+            attribute.clear_update_ranges();
             buffers.push((key, buffer, attribute.version()));
+            buffers_written += 1;
         }
 
         let index = geometry.index.as_ref().map(|index| {
-            let (bytes, format): (Vec<u8>, wgpu::IndexFormat) = match index {
-                Index::U16(v) => (bytemuck::cast_slice(v).to_vec(), wgpu::IndexFormat::Uint16),
-                Index::U32(v) => (bytemuck::cast_slice(v).to_vec(), wgpu::IndexFormat::Uint32),
-            };
+            let bytes = index.upload_index_bytes();
             let buffer =
                 self.create_buffer_init("three-rs index", &bytes, wgpu::BufferUsages::INDEX);
-            (buffer, format, index.count() as u32)
+            index.clear_update_ranges();
+            buffers_written += 1;
+            IndexGpu {
+                id: index.id.get(),
+                buffer,
+                format: wgpu::IndexFormat::Uint32,
+                count: index.count() as u32,
+                version: index.version(),
+            }
         });
 
         let vertex_count = geometry.position().map(|p| p.count() as u32).unwrap_or(0);
@@ -7182,7 +7337,7 @@ impl Renderer {
         // it wrote — the count a regression that re-uploads a live geometry
         // every frame moves off zero (issue #67).
         self.info.build.geometries_uploaded += 1;
-        self.info.build.buffers_written += buffers.len() as u64 + u64::from(index.is_some());
+        self.info.build.buffers_written += buffers_written;
 
         self.geometries.insert(
             id,
@@ -7200,16 +7355,13 @@ impl Renderer {
     }
 
     /// `Geometries.getIndex()`'s `material.wireframe` arm: the geometry's
-    /// `getWireframeIndex()` buffer, built once per geometry and kept.
+    /// `getWireframeIndex()` buffer, built on demand and rebuilt whenever the
+    /// index (or unindexed position) version moves.
     ///
     /// Each triangle `a b c` becomes the three edges `a b`, `b c`, `c a`, from
     /// the index when there is one and from the vertex order when there is
     /// not. Three's non-indexed `count` is `position.array.length / 3 - 1`
     /// (one short), with `Math.ceil( count / 3 ) * 6` indices — ported as is.
-    ///
-    /// Three rebuilds it when the geometry's index or position version moves;
-    /// the port's index is not versioned (see [`Self::refresh_geometry`]), so
-    /// a changed index is a new geometry and this entry goes with the old one.
     fn ensure_wireframe_index(&mut self, geometry: &Rc<BufferGeometry>) {
         let id = geometry.id();
         if self.geometries[&id].gpu.wireframe_index.is_some() {
@@ -7217,10 +7369,10 @@ impl Renderer {
         }
 
         let vertex_count = geometry.position().map(|p| p.count()).unwrap_or(0);
-        let source: Option<Vec<u32>> = geometry.index.as_ref().map(|index| match index {
-            Index::U16(v) => v.iter().map(|&i| u32::from(i)).collect(),
-            Index::U32(v) => v.clone(),
-        });
+        let source: Option<Vec<u32>> = geometry
+            .index
+            .as_ref()
+            .map(|index| (0..index.count()).map(|i| index.get_x(i) as u32).collect());
         let count = match &source {
             Some(array) => array.len(),
             None => vertex_count.saturating_sub(1),
@@ -7263,25 +7415,23 @@ impl Renderer {
     }
 
     /// `WebGPUBackend.updateAttribute()`: an already-uploaded geometry whose
-    /// attribute has been written and marked
+    /// attribute or index has been written and marked
     /// [`set_needs_update`](crate::core::BufferAttribute::set_needs_update)
-    /// since, re-written in place (issue #47).
+    /// since, re-written in place (issue #47) — honouring any queued
+    /// [`UpdateRange`]s (and clearing them afterwards).
     ///
     /// Only the buffers whose version moved are touched, so a moved vertex
     /// costs one `buffers_written` and no `geometries_uploaded`; the geometry
     /// keeps its id, its entry and every buffer that did not change. A write
     /// the same length reuses the buffer (`queue.write_buffer`); one that
-    /// changed length has to reallocate, since a `wgpu::Buffer` is fixed size.
-    /// Every attribute is covered, and an interleaved buffer is one buffer
-    /// however many views it has. An attribute added after the first upload
-    /// is uploaded here, as three's `createAttribute()` would on first use.
+    /// changed length reallocates and uploads whole, since a `wgpu::Buffer` is
+    /// fixed size. Every attribute and the index are covered, and an
+    /// interleaved buffer is one shared buffer across every view and every
+    /// geometry referencing it. An attribute added after the first upload is
+    /// uploaded whole here, as three's `createAttribute()` would on first use.
     ///
     /// Buffers no current attribute keys (one replaced by `set_attribute` or
     /// removed by `delete_attribute`) are dropped first.
-    ///
-    /// The index is not versioned: `BufferGeometry.index` is an [`Index`], not
-    /// a [`BufferAttribute`](crate::core::BufferAttribute), so there is no
-    /// `needsUpdate` to read. Changing the index is still a new geometry.
     fn refresh_geometry(&mut self, geometry: &Rc<BufferGeometry>) {
         let id = geometry.id();
 
@@ -7304,6 +7454,20 @@ impl Renderer {
             if matches!(key, BufferKey::Storage(_)) {
                 continue;
             }
+            if let Some(data) = attribute.data_buffer() {
+                self.sync_interleaved_buffer(data);
+                if name == "position" {
+                    let count = attribute.count() as u32;
+                    let gpu = &mut self.geometries.get_mut(&id).unwrap().gpu;
+                    if gpu.vertex_count != count {
+                        gpu.vertex_count = count;
+                        if geometry.index.is_none() {
+                            gpu.wireframe_index = None;
+                        }
+                    }
+                }
+                continue;
+            }
             let version = attribute.version();
             let gpu = &self.geometries[&id].gpu;
             let slot = gpu.buffers.iter().position(|(k, _, _)| *k == key);
@@ -7313,13 +7477,14 @@ impl Renderer {
                 }
             }
 
-            let bytes = attribute.upload_bytes();
+            let byte_len = attribute.upload_byte_len() as u64;
             let existing = slot.map(|slot| gpu.buffers[slot].1.clone());
-            match existing {
-                Some(buffer) if buffer.size() == bytes.len() as u64 => {
-                    self.queue.write_buffer(&buffer, 0, &bytes);
+            let wrote = match existing {
+                Some(buffer) if buffer.size() == byte_len => {
+                    self.write_upload_plan(&buffer, attribute.upload_plan())
                 }
                 _ => {
+                    let bytes = attribute.upload_bytes();
                     let buffer = self.create_buffer_init(
                         "three-rs attribute",
                         &bytes,
@@ -7334,8 +7499,10 @@ impl Renderer {
                         Some(slot) => gpu.buffers[slot].1 = buffer,
                         None => gpu.buffers.push((key, buffer, version)),
                     }
+                    true
                 }
-            }
+            };
+            attribute.clear_update_ranges();
             let gpu = &mut self
                 .geometries
                 .get_mut(&id)
@@ -7346,9 +7513,93 @@ impl Renderer {
             }
             if name == "position" {
                 gpu.vertex_count = attribute.count() as u32;
+                if geometry.index.is_none() {
+                    gpu.wireframe_index = None;
+                }
             }
 
-            self.info.build.buffers_written += 1;
+            if wrote {
+                self.info.build.buffers_written += 1;
+            }
+        }
+
+        // Refresh `geometry.index` if added, removed, replaced or version-bumped.
+        match geometry.index.as_ref() {
+            None => {
+                let gpu = &mut self.geometries.get_mut(&id).unwrap().gpu;
+                if gpu.index.is_some() {
+                    gpu.index = None;
+                    gpu.wireframe_index = None;
+                }
+            }
+            Some(index) => {
+                let index_id = index.id.get();
+                let version = index.version();
+                let same_entry = self.geometries[&id]
+                    .gpu
+                    .index
+                    .as_ref()
+                    .is_some_and(|existing| existing.id == index_id);
+                if same_entry {
+                    if self.geometries[&id].gpu.index.as_ref().unwrap().version != version {
+                        let byte_len = index.upload_index_byte_len() as u64;
+                        let existing_buffer = self.geometries[&id]
+                            .gpu
+                            .index
+                            .as_ref()
+                            .unwrap()
+                            .buffer
+                            .clone();
+                        let wrote = if existing_buffer.size() == byte_len {
+                            self.write_upload_plan(&existing_buffer, index.upload_index_plan())
+                        } else {
+                            let bytes = index.upload_index_bytes();
+                            let buffer = self.create_buffer_init(
+                                "three-rs index",
+                                &bytes,
+                                wgpu::BufferUsages::INDEX,
+                            );
+                            let entry = self
+                                .geometries
+                                .get_mut(&id)
+                                .unwrap()
+                                .gpu
+                                .index
+                                .as_mut()
+                                .unwrap();
+                            entry.buffer = buffer;
+                            true
+                        };
+                        index.clear_update_ranges();
+                        let gpu = &mut self.geometries.get_mut(&id).unwrap().gpu;
+                        let entry = gpu.index.as_mut().unwrap();
+                        entry.version = version;
+                        entry.count = index.count() as u32;
+                        gpu.wireframe_index = None;
+                        if wrote {
+                            self.info.build.buffers_written += 1;
+                        }
+                    }
+                } else {
+                    let bytes = index.upload_index_bytes();
+                    let buffer = self.create_buffer_init(
+                        "three-rs index",
+                        &bytes,
+                        wgpu::BufferUsages::INDEX,
+                    );
+                    index.clear_update_ranges();
+                    let gpu = &mut self.geometries.get_mut(&id).unwrap().gpu;
+                    gpu.index = Some(IndexGpu {
+                        id: index_id,
+                        buffer,
+                        format: wgpu::IndexFormat::Uint32,
+                        count: index.count() as u32,
+                        version,
+                    });
+                    gpu.wireframe_index = None;
+                    self.info.build.buffers_written += 1;
+                }
+            }
         }
     }
 
@@ -7367,6 +7618,14 @@ impl Renderer {
             .get_attribute(name)
             .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"));
         let key = attribute.buffer_key();
+        if let BufferKey::Interleaved(id) = key {
+            return self
+                .interleaved_buffers
+                .get(&id)
+                .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"))
+                .buffer
+                .clone();
+        }
         let BufferKey::Storage(id) = key else {
             return self.geometries[&geometry_id]
                 .gpu
@@ -7394,20 +7653,21 @@ impl Renderer {
                 let buffer = buffer.gpu.clone();
                 if slot.is_some() {
                     // `updateAttribute()`: `needsUpdate` on the attribute
-                    // writes its array over what the GPU holds, kernel
-                    // output included. A buffer cannot grow, so a longer
-                    // array is cut to it.
-                    let init = storage.init_words(attribute.normalized);
-                    let bytes: &[u8] = bytemuck::cast_slice(&init);
-                    let len = bytes.len().min(buffer.size() as usize);
-                    self.queue.write_buffer(&buffer, 0, &bytes[..len]);
-                    self.info.build.buffers_written += 1;
+                    // writes its array (or queued ranges) over what the GPU
+                    // holds, kernel output included. A buffer cannot grow, so
+                    // writes are clamped to it.
+                    let wrote = self.write_upload_plan_clamped(&buffer, attribute.upload_plan());
+                    if wrote {
+                        self.info.build.buffers_written += 1;
+                    }
+                    attribute.clear_update_ranges();
                 }
                 buffer
             }
             // Neither a kernel nor an earlier draw has made it yet.
             None => {
                 let init = storage.init_words(attribute.normalized);
+                attribute.clear_update_ranges();
                 self.storage_buffer(id.get(), (init.len() * 4) as u64, Some(&init))
                     .gpu
             }
@@ -7529,6 +7789,8 @@ impl Renderer {
 
     fn sweep_caches(&mut self) {
         self.geometries
+            .retain(|_, entry| entry.owner.strong_count() > 0);
+        self.interleaved_buffers
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();
 
@@ -7734,16 +7996,43 @@ impl Renderer {
         buffer
     }
 
+    /// Write `ranges` (or the whole slice when empty) from a packed `f32`
+    /// array directly into `buffer`, returning whether any bytes were written.
+    fn write_f32_ranges(
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        bytes: &[u8],
+        elem_len: usize,
+        ranges: &[UpdateRange],
+    ) -> bool {
+        if ranges.is_empty() {
+            if bytes.is_empty() {
+                return false;
+            }
+            queue.write_buffer(buffer, 0, bytes);
+            true
+        } else {
+            let slices = merged_f32_byte_ranges(elem_len, ranges);
+            for &(start, end) in &slices {
+                queue.write_buffer(buffer, start as u64, &bytes[start..end]);
+            }
+            !slices.is_empty()
+        }
+    }
+
     /// The GPU buffer behind an `InstancedBufferAttribute`, as three.js'
-    /// `Attributes.update()` keeps it: created and filled the first time the
-    /// attribute is drawn, written again only when its version has moved since,
-    /// and then into the buffer it already has unless the array outgrew it
-    /// (issue #89). Each fill counts one `buffers_written`, and a steady frame
-    /// counts none.
+    /// `Attributes.update()` keeps it: created and filled whole the first time
+    /// the attribute is drawn, written again only when its version has moved
+    /// since, and then into the buffer it already has unless the array outgrew
+    /// it (issue #89). Queued [`UpdateRange`]s write only those byte slices
+    /// before clearing the ranges; omitting ranges writes the whole array.
+    /// Each refresh counts one `buffers_written`, and a steady frame counts
+    /// none.
     ///
-    /// The whole array is written, not only `InstancedMesh.count` instances of
-    /// it: the shader's uniform array is sized to the array, and three.js writes
-    /// the whole `Float32Array` too. The draw is `count` instances.
+    /// When no ranges are set, the whole array is written, not only
+    /// `InstancedMesh.count` instances of it: the shader's uniform array is
+    /// sized to the array, and three.js writes the whole `Float32Array` too.
+    /// The draw is `count` instances.
     fn attribute_buffer(
         &mut self,
         label: &str,
@@ -7758,14 +8047,24 @@ impl Renderer {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {
-                self.queue.write_buffer(&entry.buffer.gpu, 0, bytes);
+                let wrote = Self::write_f32_ranges(
+                    &self.queue,
+                    &entry.buffer.gpu,
+                    bytes,
+                    attribute.array.len(),
+                    &attribute.update_ranges.borrow(),
+                );
+                attribute.update_ranges.borrow_mut().clear();
                 entry.version = attribute.version;
-                self.info.build.buffers_written += 1;
+                if wrote {
+                    self.info.build.buffers_written += 1;
+                }
                 return entry.buffer.clone();
             }
         }
         let buffer = self.create_buffer_init(label, bytes, usage);
         let buffer = self.serial(buffer);
+        attribute.update_ranges.borrow_mut().clear();
         self.info.build.buffers_written += 1;
         self.attribute_buffers.insert(
             (attribute.id, usage),

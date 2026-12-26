@@ -1301,7 +1301,7 @@ impl GltfLoader {
                 for attribute in &draco.attributes {
                     geometry.set_attribute(&attribute.name, draco_buffer_attribute(attribute));
                 }
-                geometry.index = draco.index.map(Index::U32);
+                geometry.index = draco.index.map(|v| BufferAttribute::uint32(v, 1, false));
             }
 
             for (semantic, accessor) in primitive
@@ -1332,7 +1332,7 @@ impl GltfLoader {
 
             // `if ( primitiveDef.indices !== undefined && ! geometry.index )`
             if let (Some(accessor), None) = (json_usize(primitive, "indices"), &geometry.index) {
-                geometry.index = Some(self.index_attribute(accessor)?);
+                geometry.index = Some(self.index_attribute(accessor)?.into());
             }
 
             // `// Relative morph targets`

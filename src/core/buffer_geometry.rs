@@ -1,6 +1,7 @@
 //! Port of `three.js/src/core/BufferGeometry.js`: named
 //! [`BufferAttribute`]s (typed, possibly interleaved — see
-//! [`buffer_attribute`](super::buffer_attribute)) plus a `u16`/`u32` index.
+//! [`buffer_attribute`](super::buffer_attribute)) plus an optional index
+//! [`BufferAttribute`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -113,6 +114,12 @@ pub struct BoundingSphere {
     pub radius: f64,
 }
 
+/// WebGPU / WebGL `PRIMITIVE_RESTART_FIXED_INDEX` for 16-bit indices
+/// (`0xffff`). Any index at or above this value requires `Uint32` so it is not
+/// rewritten to `0xffffffff` as primitive restart (`arrayNeedsUint32` in
+/// three.js `src/utils.js`).
+const U16_PRIMITIVE_RESTART_INDEX: u32 = u16::MAX as u32;
+
 /// `BufferGeometry.index`: the array type three.js picks for it, `Uint16Array`
 /// or `Uint32Array`, kept distinct because the renderer uploads them at
 /// different widths.
@@ -149,6 +156,15 @@ impl Index {
             Index::U32(v) => v[i] = x as u32,
         }
         self
+    }
+}
+
+impl From<Index> for BufferAttribute {
+    fn from(index: Index) -> Self {
+        match index {
+            Index::U16(v) => BufferAttribute::uint16(v, 1, false),
+            Index::U32(v) => BufferAttribute::uint32(v, 1, false),
+        }
     }
 }
 
@@ -237,7 +253,7 @@ pub struct BufferGeometry {
     pub id: GeometryId,
     attributes: Vec<(String, BufferAttribute)>,
     /// `BufferGeometry.index`.
-    pub index: Option<Index>,
+    pub index: Option<BufferAttribute>,
     /// `BufferGeometry.morphAttributes` — per name, one attribute per morph
     /// target.
     morph_attributes: Vec<(String, Vec<BufferAttribute>)>,
@@ -527,21 +543,33 @@ impl BufferGeometry {
         self
     }
 
-    /// `BufferGeometry.setIndex( array )` — picks `Uint16` when it fits, the
-    /// same rule three.js uses.
+    /// `BufferGeometry.getIndex()`.
+    pub fn get_index(&self) -> Option<&BufferAttribute> {
+        self.index.as_ref()
+    }
+
+    /// `BufferGeometry.getIndex()`, mutably.
+    pub fn get_index_mut(&mut self) -> Option<&mut BufferAttribute> {
+        self.index.as_mut()
+    }
+
+    /// `BufferGeometry.setIndex( array )` — picks `Uint16` when every index is
+    /// below [`U16_PRIMITIVE_RESTART_INDEX`] (`65535`), matching three.js'
+    /// `arrayNeedsUint32()`.
     pub fn set_index(&mut self, indices: &[u32]) {
         let max = indices.iter().copied().max().unwrap_or(0);
-        self.index = Some(if max > 65535 {
-            Index::U32(indices.to_vec())
+        self.index = Some(if max >= U16_PRIMITIVE_RESTART_INDEX {
+            BufferAttribute::uint32(indices.to_vec(), 1, false)
         } else {
-            Index::U16(indices.iter().map(|&i| i as u16).collect())
+            BufferAttribute::uint16(indices.iter().map(|&i| i as u16).collect(), 1, false)
         });
     }
 
     /// `BufferGeometry.setIndex( bufferAttribute )` — keeps the array type the
     /// source declared, which is what `BufferGeometryLoader.parse()` does.
-    pub fn set_index_attribute(&mut self, index: Index) {
-        self.index = Some(index);
+    /// Accepts either a [`BufferAttribute`] or an [`Index`].
+    pub fn set_index_attribute(&mut self, index: impl Into<BufferAttribute>) {
+        self.index = Some(index.into());
     }
 
     /// Drops the cached bounds. The `&mut` methods that swap or hand out an
@@ -728,19 +756,16 @@ impl BufferGeometry {
 
         // indexed elements
         if let Some(index) = &self.index {
-            let get = |i: usize| -> usize {
-                match index {
-                    Index::U16(v) => v[i] as usize,
-                    Index::U32(v) => v[i] as usize,
-                }
-            };
-
             // three.js writes `i < index.count()`, which in JS reads past the
             // end of the typed array for a trailing partial triangle and stores
             // NaN; in Rust that panics, so incomplete triangles are skipped.
             let mut i = 0;
             while i + 2 < index.count() {
-                let (v_a, v_b, v_c) = (get(i), get(i + 1), get(i + 2));
+                let (v_a, v_b, v_c) = (
+                    index.get_x(i) as usize,
+                    index.get_x(i + 1) as usize,
+                    index.get_x(i + 2) as usize,
+                );
 
                 let p_a = position.get_vector3(v_a);
                 let p_b = position.get_vector3(v_b);
@@ -892,10 +917,9 @@ impl BufferGeometry {
             return self.clone();
         };
 
-        let indices: Vec<usize> = match index {
-            Index::U16(v) => v.iter().map(|&i| i as usize).collect(),
-            Index::U32(v) => v.iter().map(|&i| i as usize).collect(),
-        };
+        let indices: Vec<usize> = (0..index.count())
+            .map(|i| index.get_x(i) as usize)
+            .collect();
 
         // `convertBufferAttribute()`: same kind, item size and `normalized`;
         // an interleaved view is read through its stride and comes out plain.
@@ -1071,5 +1095,27 @@ mod tests {
         };
         geometry.bounding_sphere = Some(sphere);
         assert_eq!(geometry.compute_bounding_sphere(), Some(sphere));
+    }
+
+    #[test]
+    fn set_index_promotes_primitive_restart_value_to_u32() {
+        use super::super::ArrayKind;
+
+        let mut geometry = BufferGeometry::new();
+        geometry.set_index(&[0, 1, 65534]);
+        let index = geometry.get_index().unwrap();
+        assert_eq!(index.kind(), ArrayKind::U16);
+        assert_eq!(
+            index.upload_index_bytes(),
+            bytemuck::cast_slice::<u32, u8>(&[0, 1, 65534])
+        );
+
+        geometry.set_index(&[0, 1, 65535]);
+        let index = geometry.get_index().unwrap();
+        assert_eq!(index.kind(), ArrayKind::U32);
+        assert_eq!(
+            index.upload_index_bytes(),
+            bytemuck::cast_slice::<u32, u8>(&[0, 1, 65535])
+        );
     }
 }

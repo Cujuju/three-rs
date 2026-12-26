@@ -5,9 +5,10 @@
 //! it extends, and the node's [`Payload`] variant keeps the two apart for the
 //! renderer.
 
+use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
-use crate::core::{AttributeId, BufferGeometry, Object3D, ObjectRef};
+use crate::core::{AttributeId, BufferGeometry, Object3D, ObjectRef, UpdateRange};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4, Sphere};
 use crate::objects::{Mesh, Payload};
@@ -27,9 +28,8 @@ use crate::objects::{Mesh, Payload};
 /// reasoning as `Texture::set_data` (`docs/api.md`).
 /// [`set_needs_update`](Self::set_needs_update) stays, for forcing a write.
 ///
-/// `clone()` mints a fresh id, as a cloned `BufferAttribute` does, and shares
-/// the array until one side writes to it.
-#[derive(Clone)]
+/// `clone()` mints a fresh id, version 0 and empty update ranges, as a cloned
+/// `BufferAttribute` does, and shares the array until one side writes to it.
 pub struct InstancedBufferAttribute {
     /// `BufferAttribute.id`, from the same never-reused counter.
     id: AttributeId,
@@ -41,6 +41,22 @@ pub struct InstancedBufferAttribute {
     pub item_size: usize,
     /// `BufferAttribute.version`.
     version: u32,
+    /// `BufferAttribute.updateRanges`. Shared by `Rc<RefCell<_>>` with the
+    /// frame's [`InstanceData`] snapshot so the renderer can clear ranges after
+    /// uploading through a shared `&Scene` borrow.
+    update_ranges: Rc<RefCell<Vec<UpdateRange>>>,
+}
+
+impl Clone for InstancedBufferAttribute {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            array: self.array.clone(),
+            item_size: self.item_size,
+            version: 0,
+            update_ranges: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
 }
 
 impl InstancedBufferAttribute {
@@ -51,6 +67,7 @@ impl InstancedBufferAttribute {
             array: Rc::new(array),
             item_size,
             version: 0,
+            update_ranges: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -84,6 +101,26 @@ impl InstancedBufferAttribute {
         self.version += 1;
     }
 
+    /// `BufferAttribute.updateRanges`: element ranges queued for the next GPU
+    /// upload. Empty means upload the whole buffer.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        Ref::map(self.update_ranges.borrow(), Vec::as_slice)
+    }
+
+    /// `BufferAttribute.addUpdateRange( start, count )`: queue `count` `f32`
+    /// elements starting at `start` for partial upload on the next version
+    /// refresh. Cleared by the renderer after upload.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        self.update_ranges
+            .borrow_mut()
+            .push(UpdateRange { start, count });
+    }
+
+    /// `BufferAttribute.clearUpdateRanges()`.
+    pub fn clear_update_ranges(&self) {
+        self.update_ranges.borrow_mut().clear();
+    }
+
     /// `BufferAttribute.count` — `array.length / itemSize`.
     pub fn count(&self) -> usize {
         self.array.len() / self.item_size
@@ -100,13 +137,15 @@ impl InstancedBufferAttribute {
     }
 
     /// What the renderer reads of this attribute for one frame: the identity
-    /// and version its GPU buffer is cached on, and the array to write.
+    /// and version its GPU buffer is cached on, the array to write, and the
+    /// shared update-range handle the renderer clears after upload.
     pub(crate) fn snapshot(&self) -> InstanceData {
         InstanceData {
             id: self.id(),
             version: self.version,
             array: self.array.clone(),
             item_size: self.item_size,
+            update_ranges: self.update_ranges.clone(),
         }
     }
 }
@@ -120,6 +159,7 @@ pub(crate) struct InstanceData {
     pub version: u32,
     pub array: Rc<Vec<f32>>,
     pub item_size: usize,
+    pub update_ranges: Rc<RefCell<Vec<UpdateRange>>>,
 }
 
 impl InstanceData {
@@ -406,5 +446,28 @@ mod tests {
             .bounding_sphere_in(&plain.matrix_world)
             .expect("a plane has a bounding sphere");
         assert!((sphere.radius - half_diagonal).abs() < 1e-12);
+    }
+
+    #[test]
+    fn instanced_buffer_attribute_update_ranges_add_clear_and_clone() {
+        let attr = InstancedBufferAttribute::new(vec![0.0; 32], 16);
+        assert!(attr.update_ranges().is_empty());
+
+        attr.add_update_range(0, 16);
+        assert_eq!(
+            &*attr.update_ranges(),
+            &[UpdateRange {
+                start: 0,
+                count: 16,
+            }]
+        );
+
+        let cloned = attr.clone();
+        assert_ne!(attr.id(), cloned.id());
+        assert_eq!(cloned.version(), 0);
+        assert!(cloned.update_ranges().is_empty());
+
+        attr.clear_update_ranges();
+        assert!(attr.update_ranges().is_empty());
     }
 }

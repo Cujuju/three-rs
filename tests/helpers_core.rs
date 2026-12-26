@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::process::Command;
 
 use serde_json::{json, Map, Value};
-use three_rs::core::{Index, Object3D, ObjectRef};
+use three_rs::core::{Object3D, ObjectRef, TypedArray};
 use three_rs::geometries::{box_geometry, sphere_geometry};
 use three_rs::helpers::{
     ArrowHelper, AxesHelper, Box3Helper, BoxHelper, DirectionalLightHelper, HemisphereLightHelper,
@@ -109,8 +109,11 @@ fn dump(node: &ObjectRef) -> Value {
     let geometry = object.geometry().map_or(Value::Null, |geometry| {
         let index = match &geometry.index {
             None => Value::Null,
-            Some(Index::U16(values)) => json!(values),
-            Some(Index::U32(values)) => json!(values),
+            Some(index) => match &*index.data() {
+                TypedArray::U16(values) => json!(values),
+                TypedArray::U32(values) => json!(values),
+                other => panic!("unexpected index array type {:?}", other.kind()),
+            },
         };
         let attributes: BTreeMap<_, _> = geometry
             .attributes()

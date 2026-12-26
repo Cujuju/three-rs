@@ -120,7 +120,7 @@ impl Points {
 
         if let Some(index) = &geometry.index {
             for i in draw_range.start..end_of(index.count()) {
-                test_point(index.get_x(i));
+                test_point(index.get_x(i) as usize);
             }
         } else {
             for i in draw_range.start..end_of(position.count()) {

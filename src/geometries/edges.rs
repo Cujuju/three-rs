@@ -40,7 +40,7 @@ fn triangles(source: &BufferGeometry, groups: &[Group], mut visit: impl FnMut([V
     let limit = index.map_or(count, |i| i.count());
     let mut range = |start: usize, end: usize| {
         for i in (start..end.saturating_sub(2)).step_by(3) {
-            let indices = [i, i + 1, i + 2].map(|j| index.map_or(j, |idx| idx.get_x(j)));
+            let indices = [i, i + 1, i + 2].map(|j| index.map_or(j, |idx| idx.get_x(j) as usize));
             if indices.iter().all(|&j| j < count) {
                 visit(indices.map(|j| position.get_vector3(j)));
             }

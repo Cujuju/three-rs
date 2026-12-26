@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use three_rs::animation::{AnimationClip, AnimationMixer};
-use three_rs::core::{Index, ObjectRef};
+use three_rs::core::{ObjectRef, TypedArray};
 use three_rs::loaders::{Gltf, GltfLoader};
 use three_rs::materials::{MaterialKind, MeshBasicNodeMaterial, Side};
 
@@ -246,15 +246,17 @@ fn geometry_matches_three() {
                     "{name}: index count"
                 );
 
-                let (kind, hash) = match index {
-                    Index::U16(values) => (
+                let data = index.data();
+                let (kind, hash) = match &*data {
+                    TypedArray::U16(values) => (
                         "Uint16Array",
                         fnv1a(values.iter().flat_map(|v| v.to_le_bytes())),
                     ),
-                    Index::U32(values) => (
+                    TypedArray::U32(values) => (
                         "Uint32Array",
                         fnv1a(values.iter().flat_map(|v| v.to_le_bytes())),
                     ),
+                    other => panic!("{name}: unexpected index array type {:?}", other.kind()),
                 };
                 assert_eq!(
                     kind,
@@ -262,9 +264,10 @@ fn geometry_matches_three() {
                     "{name}: index array type"
                 );
 
-                let first: Vec<f64> = match index {
-                    Index::U16(values) => values.iter().take(6).map(|&v| v as f64).collect(),
-                    Index::U32(values) => values.iter().take(6).map(|&v| v as f64).collect(),
+                let first: Vec<f64> = match &*data {
+                    TypedArray::U16(values) => values.iter().take(6).map(|&v| v as f64).collect(),
+                    TypedArray::U32(values) => values.iter().take(6).map(|&v| v as f64).collect(),
+                    _ => unreachable!(),
                 };
                 close_all(&first, &expected["first"], &format!("{name} index first"));
                 assert_eq!(

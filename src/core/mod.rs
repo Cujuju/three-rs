@@ -10,10 +10,10 @@ pub(crate) mod object_ref;
 mod raycaster;
 mod timer;
 
-pub(crate) use buffer_attribute::BufferKey;
+pub(crate) use buffer_attribute::{merged_f32_byte_ranges, BufferKey, UploadPlan};
 pub use buffer_attribute::{
     ArrayKind, AttributeDesc, AttributeId, AttributeLayout, BufferAttribute, InterleavedBuffer,
-    StorageBufferAttribute, StorageContents, TypedArray,
+    StorageBufferAttribute, StorageContents, TypedArray, UpdateRange,
 };
 pub use buffer_geometry::{
     BoundingBox, BoundingSphere, BufferGeometry, DrawRange, GeometryId, Group, Index,

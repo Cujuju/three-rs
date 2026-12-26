@@ -32,7 +32,7 @@ use meshopt_rs::index::IndexEncodingVersion;
 use meshopt_rs::vertex::buffer::{encode_vertex_buffer, encode_vertex_buffer_bound};
 use meshopt_rs::vertex::VertexEncodingVersion;
 use serde_json::Value;
-use three_rs::core::{BufferAttribute, Index};
+use three_rs::core::{BufferAttribute, TypedArray};
 use three_rs::loaders::meshopt::{decode_gltf_buffer, Filter, Mode};
 use three_rs::loaders::GltfLoader;
 
@@ -326,14 +326,22 @@ fn check(name: &str) {
 
         let index = (!want["index"].is_null()).then(|| Typed::from_json(&want["index"]));
         match (&geometry.index, &index) {
-            (Some(Index::U16(got)), Some(want)) if want.type_name == "Uint16Array" => {
-                let got: Vec<f64> = got.iter().map(|&i| i as f64).collect();
-                failures.extend(compare(&format!("{at} index"), &want.values, &got, true));
-            }
-            (Some(Index::U32(got)), Some(want)) if want.type_name == "Uint32Array" => {
-                let got: Vec<f64> = got.iter().map(|&i| i as f64).collect();
-                failures.extend(compare(&format!("{at} index"), &want.values, &got, true));
-            }
+            (Some(got), Some(want)) => match (&*got.data(), want.type_name.as_str()) {
+                (TypedArray::U16(got), "Uint16Array") => {
+                    let got: Vec<f64> = got.iter().map(|&i| i as f64).collect();
+                    failures.extend(compare(&format!("{at} index"), &want.values, &got, true));
+                }
+                (TypedArray::U32(got), "Uint32Array") => {
+                    let got: Vec<f64> = got.iter().map(|&i| i as f64).collect();
+                    failures.extend(compare(&format!("{at} index"), &want.values, &got, true));
+                }
+                (other, type_name) => {
+                    panic!(
+                        "{at}: the index is {:?}, three.js has {type_name}",
+                        other.kind()
+                    )
+                }
+            },
             (None, None) => {}
             (got, want) => panic!(
                 "{at}: the index is {:?}, three.js has {:?}",

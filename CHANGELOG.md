@@ -67,6 +67,26 @@ have their own sections after the release they ship with. The format follows [Ke
   Wired into `RenderState` (pipeline cache key) and `wgpu::DepthBiasState` on
   `TriangleList` pipelines, matching three.js `WebGPUPipelineUtils`. (Breaking
   for struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
+- **Partial buffer attribute uploads (`updateRanges`)** (#1): `UpdateRange`,
+  `add_update_range( start, count )`, `clear_update_ranges()` and
+  `update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
+  `InstancedBufferAttribute`, matching three.js' `WebGPUAttributeUtils.updateAttribute()`.
+  Ranges cover vertex, index, instanced (`InstancedMesh` matrices and colours
+  plus geometry instanced attributes), interleaved and storage buffers, align
+  to wgpu's 4-byte boundary (with widening and vertex padding applied on the
+  fly), coalesce overlapping or adjacent slices, and are cleared after upload.
+  First uploads and resized arrays always upload whole. Interleaved buffers
+  shared across geometries now share one GPU buffer in the renderer.
+
+### Changed
+
+- **`BufferGeometry.index` is now `Option<BufferAttribute>`** (#1), matching
+  three.js (`get_index` / `get_index_mut` added; `set_index_attribute` accepts
+  `impl Into<BufferAttribute>` so `Index::U16` / `Index::U32` still work).
+  Index buffers now refresh on `set_needs_update()` with `updateRanges`,
+  invalidate wireframe indices when changed, and widen `Uint8`/`Uint16` indices
+  to `Uint32` on upload (mapping `0xffff` to `0xffffffff` for primitive
+  restart), matching three.js' `WebGPUAttributeUtils.createAttribute()`.
 
 ### Fixed
 

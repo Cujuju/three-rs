@@ -19,7 +19,7 @@
 
 #![allow(dead_code)]
 
-use three_rs::core::{BufferGeometry, Group, Index};
+use three_rs::core::{ArrayKind, BufferAttribute, BufferGeometry, Group};
 
 /// Every sampled value is a `Float32Array` entry widened to `f64`, so three.js
 /// and the port must agree exactly; the epsilon only absorbs decimal printing.
@@ -86,11 +86,8 @@ fn check_attr(
     }
 }
 
-fn index_values(index: &Index) -> Vec<u32> {
-    match index {
-        Index::U16(v) => v.iter().map(|&i| i as u32).collect(),
-        Index::U32(v) => v.clone(),
-    }
+fn index_values(index: &BufferAttribute) -> Vec<u32> {
+    (0..index.count()).map(|i| index.get_x(i) as u32).collect()
 }
 
 pub fn check_sample(sample: &GeometrySample, geometry: &BufferGeometry) {
@@ -117,9 +114,10 @@ pub fn check_sample(sample: &GeometrySample, geometry: &BufferGeometry) {
                 .unwrap_or_else(|| panic!("{expr}: index missing"));
 
             // three.js picks Uint16Array when the largest index fits.
-            let kind = match index {
-                Index::U16(_) => IndexKind::U16,
-                Index::U32(_) => IndexKind::U32,
+            let kind = match index.kind() {
+                ArrayKind::U16 => IndexKind::U16,
+                ArrayKind::U32 => IndexKind::U32,
+                other => panic!("{expr}: unexpected index array type {other:?}"),
             };
             assert_eq!(kind, want.kind, "{expr}: index array type");
             assert_eq!(index.count(), want.count, "{expr}: index length");
@@ -257,8 +255,11 @@ pub fn run_std_geometry_tests(label: &str, geometry: &BufferGeometry) {
             "{label}: index {max} out of range for {} vertices",
             position.count()
         );
-        if let Index::U16(_) = index {
-            assert!(max <= 65535, "{label}: Uint16 index overflowed");
+        if index.kind() == ArrayKind::U16 {
+            assert!(
+                max < u16::MAX as u32,
+                "{label}: Uint16 index reached primitive-restart value"
+            );
         }
     }
 
@@ -281,11 +282,19 @@ pub fn run_std_geometry_tests(label: &str, geometry: &BufferGeometry) {
 /// fits; generators that hand `setIndex` a ready-made `Uint32Array` (the
 /// `TeapotGeometry` addon) are exempt, hence the separate check.
 pub fn check_index_is_narrowest(label: &str, geometry: &BufferGeometry) {
+    const U16_PRIMITIVE_RESTART_INDEX: u32 = u16::MAX as u32;
     let index = geometry.index.as_ref().expect("index");
     let max = index_values(index).into_iter().max().unwrap_or(0);
-    match index {
-        Index::U16(_) => assert!(max <= 65535, "{label}: Uint16 index overflowed"),
-        Index::U32(_) => assert!(max > 65535, "{label}: Uint32 index where Uint16 fits"),
+    match index.kind() {
+        ArrayKind::U16 => assert!(
+            max < U16_PRIMITIVE_RESTART_INDEX,
+            "{label}: Uint16 index reached primitive-restart value"
+        ),
+        ArrayKind::U32 => assert!(
+            max >= U16_PRIMITIVE_RESTART_INDEX,
+            "{label}: Uint32 index where Uint16 fits"
+        ),
+        other => panic!("{label}: unexpected index array type {other:?}"),
     }
 }
 

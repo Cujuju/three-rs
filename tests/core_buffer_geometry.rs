@@ -18,7 +18,7 @@
 
 mod support;
 
-use three_rs::core::{BufferAttribute, BufferGeometry, Index};
+use three_rs::core::{BufferAttribute, BufferGeometry, TypedArray};
 use three_rs::math::{Matrix4, Quaternion, Vector3};
 
 fn geometry_with(vertices: Vec<f32>) -> BufferGeometry {
@@ -54,20 +54,34 @@ fn attribute_equals(a: &BufferAttribute, b: &BufferAttribute) {
 #[test]
 fn set_index_get_index() {
     let mut a = BufferGeometry::new();
-    let uint16 = [1_u32, 2, 3];
+    let uint16 = [1_u32, 2, 65534];
+    let uint32_boundary = [0_u32, 1, 65535];
     let uint32 = [65535_u32, 65536, 65537];
 
     a.set_index(&uint16);
-    match a.index.as_ref().unwrap() {
-        Index::U16(v) => assert_eq!(v, &[1_u16, 2, 3], "Small index gets stored correctly"),
-        Index::U32(_) => panic!("Index has the right type"),
-    }
+    match &*a.get_index().unwrap().data() {
+        TypedArray::U16(v) => {
+            assert_eq!(v, &[1_u16, 2, 65534], "Small index gets stored correctly")
+        }
+        other => panic!("Index has the right type, got {other:?}"),
+    };
+
+    // 65535 is WebGPU's 16-bit primitive-restart index, so set_index promotes
+    // it to Uint32 (`arrayNeedsUint32` in three.js).
+    a.set_index(&uint32_boundary);
+    match &*a.get_index().unwrap().data() {
+        TypedArray::U32(v) => assert_eq!(
+            v, &uint32_boundary,
+            "65535 promotes to Uint32 so it is not rewritten as primitive restart"
+        ),
+        other => panic!("Index has the right type, got {other:?}"),
+    };
 
     a.set_index(&uint32);
-    match a.index.as_ref().unwrap() {
-        Index::U32(v) => assert_eq!(v, &uint32, "Large index gets stored correctly"),
-        Index::U16(_) => panic!("Index has the right type"),
-    }
+    match &*a.get_index().unwrap().data() {
+        TypedArray::U32(v) => assert_eq!(v, &uint32, "Large index gets stored correctly"),
+        other => panic!("Index has the right type, got {other:?}"),
+    };
 }
 
 #[test]
@@ -580,9 +594,9 @@ fn to_non_indexed_expands_a_generated_geometry() {
     // every expanded vertex is the indexed one it came from
     let src = indexed.get_attribute("position").unwrap();
     let dst = flat.get_attribute("position").unwrap();
-    let index = match indexed.index.as_ref().unwrap() {
-        Index::U16(v) => v.iter().map(|&i| i as usize).collect::<Vec<_>>(),
-        Index::U32(v) => v.iter().map(|&i| i as usize).collect::<Vec<_>>(),
+    let index: Vec<usize> = {
+        let idx = indexed.index.as_ref().unwrap();
+        (0..idx.count()).map(|i| idx.get_x(i) as usize).collect()
     };
     for (i, &src_i) in index.iter().enumerate() {
         assert_eq!(dst.get_x(i), src.get_x(src_i));

@@ -159,7 +159,7 @@ impl Line {
             let end = end_of(index.count());
             let mut i = start;
             while i + 1 < end {
-                check(index.get_x(i), index.get_x(i + 1), i);
+                check(index.get_x(i) as usize, index.get_x(i + 1) as usize, i);
                 i += step;
             }
         } else {

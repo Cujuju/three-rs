@@ -267,15 +267,18 @@ textures.
   and on a texture the renderer does not own.
 
 - **`InstancedBufferAttribute::array()` / `array_mut()` / `set_needs_update()`
-  / `version()`** — `attribute.needsUpdate = true`, for `instanceMatrix` and
-  `instanceColor` (#89). The renderer keeps one GPU buffer per attribute and
-  writes it only when the version moves, so the array is no longer a public
-  field: a write that bypassed the version would be a stale frame. The same
-  reasoning as `set_data` puts the bump in the writers: `array_mut()` always
-  bumps, and `set_matrix_at` / `set_color_at` bump when the value they write
-  differs from the one there, so an animation loop that re-sets unchanged
-  matrices uploads nothing. three.js' `setMatrixAt` needs the flag;
-  here it does not.
+  / `version()` / `add_update_range()` / `clear_update_ranges()` /
+  `update_ranges()`** — `attribute.needsUpdate = true` and `updateRanges`, for
+  `instanceMatrix` and `instanceColor` (#89, #1). The renderer keeps one GPU
+  buffer per attribute and writes it only when the version moves, so the array
+  is no longer a public field: a write that bypassed the version would be a
+  stale frame. The same reasoning as `set_data` puts the bump in the writers:
+  `array_mut()` always bumps, and `set_matrix_at` / `set_color_at` bump when
+  the value they write differs from the one there, so an animation loop that
+  re-sets unchanged matrices uploads nothing. three.js' `setMatrixAt` needs the
+  flag; here it does not. Queued `UpdateRange`s restrict the upload to those
+  elements and are cleared after the upload; omitting ranges uploads the whole
+  array.
 
 ## 7. A material field the port does not read says so
 
