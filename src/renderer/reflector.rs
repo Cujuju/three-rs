@@ -41,6 +41,14 @@ impl Renderer {
         let sample_count = self.current_samples().max(1);
 
         // `nodeUpdateBeforeMap.renderId !== this.renderId`: once per render.
+        // Three keys the map on `updateReference()`, which for a reflector is
+        // the virtual camera, so each camera drawn under one render id gets
+        // its own reflection. The set here belongs to this one
+        // `renderer.render()` of this one camera, which is the same thing:
+        // it never carries over to another camera's render. It also covers
+        // `updateBefore()` returning `false` (a non-bouncing reflector inside
+        // another's render), which in three takes the mark back so that the
+        // enclosing render still updates the reflector.
         let mut updated: HashSet<usize> = HashSet::new();
 
         for item in items.iter_mut() {
@@ -249,6 +257,10 @@ impl Renderer {
         virtual_camera.update_matrix_world();
         virtual_camera.projection_matrix = camera.projection_matrix();
 
+        // The reflection is mirrored horizontally, so the view offset must be mirrored as well.
+        virtual_camera.projection_matrix.elements[8] *= -1.0;
+        virtual_camera.projection_matrix.elements[12] *= -1.0;
+
         // Now update projection matrix with new clip plane, implementing code from: http://www.terathon.com/code/oblique.html
         // Paper explaining this technique: http://www.terathon.com/lengyel/Lengyel-Oblique.pdf
         let mut reflector_plane = Plane::default();
@@ -291,14 +303,14 @@ impl Renderer {
 
         set_material_visible(object, false);
 
-        // `currentRenderTarget`, `currentMRT` and `currentAutoClear`, put back
-        // when the scope ends.
+        // `resetRendererState( renderer, this._rendererState )`, with the
+        // clear colour and alpha kept; `restoreRendererState()` when the scope
+        // ends.
         {
-            let mut renderer = self.save_state();
-
-            renderer.set_mrt(None);
+            let clear_color = self.clear_color;
+            let mut renderer = self.reset_state();
+            renderer.clear_color = clear_color;
             renderer.set_render_target(Some(render_target));
-            renderer.auto_clear = true;
 
             if needs_clear {
                 renderer.clear(true, true);
