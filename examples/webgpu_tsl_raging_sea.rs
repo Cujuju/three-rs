@@ -12,7 +12,7 @@
 //! calls — four more times per fragment.
 //!
 //! `new Inspector()` draws from `Math.random`, but nothing in this page reads
-//! the sequence afterwards, so there is no `skip_random_draws` here.
+//! the sequence afterwards, so nothing has to account for it here.
 
 use std::f64::consts::PI;
 use std::rc::Rc;

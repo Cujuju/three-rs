@@ -845,6 +845,13 @@ impl UniformContext<'_> {
                     continue;
                 }
             }
+            // All 32 bits of it, so not through the `f32`s below either.
+            if matches!(member.source, UniformSource::RangeObjectSeed) {
+                let id = self.object.map_or(0, |object| object.id);
+                let seed = id.wrapping_mul(0x9E37_79B9);
+                data[offset..offset + 4].copy_from_slice(&seed.to_ne_bytes());
+                continue;
+            }
             let values: Vec<f32> = match &member.source {
                 UniformSource::CameraProjectionMatrix => {
                     self.camera_projection.to_f32_array().to_vec()
@@ -1103,6 +1110,9 @@ impl UniformContext<'_> {
                 // where three runs it too: `Bindings.updateBindings()` calls
                 // `nodeFrame.updateBeforeNode`/`updateNode` for the render
                 // object whose buffer it is about to write.
+                UniformSource::RangeObjectSeed => {
+                    unreachable!("three-rs: the range seed is written as a u32 above")
+                }
                 UniformSource::ObjectUpdate(update) => update
                     .value(&crate::nodes::NodeFrame {
                         object: self.object.expect(

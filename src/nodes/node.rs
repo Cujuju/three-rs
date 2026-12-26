@@ -419,6 +419,11 @@ pub enum UniformSource {
     /// the callback receives the object itself and answers from whatever the
     /// application keyed to it. See `docs/nodes.md` §18.
     ObjectUpdate(ObjectUpdate),
+    /// `RangeNode.js`' `objectSeed` — `uniform( 0, 'uint' ).onObjectUpdate( (
+    /// { object } ) => Math.imul( object.id, 0x9E3779B9 ) >>> 0 )`, and 0 where
+    /// there is no object: a compute kernel, and here also the quads and the
+    /// background, which three draws with an `Object3D` and the port does not.
+    RangeObjectSeed,
     /// A uniform that holds a *reference* to an application object and reads
     /// it when the buffer is written: three's `uniform( skinnedMesh.bindMatrix
     /// )` (the `Matrix4` itself, not a copy of its elements) and
@@ -677,6 +682,7 @@ impl UniformSource {
             | UniformSource::Value(_)
             | UniformSource::Settable(_)
             | UniformSource::ObjectUpdate(_)
+            | UniformSource::RangeObjectSeed
             | UniformSource::Live(_) => UpdateType::Object,
             _ => UpdateType::Render,
         }
@@ -710,18 +716,6 @@ pub enum BufferSource {
     /// it in a fresh `InstancedBufferAttribute( colors.array, 3 )` and never
     /// takes the uniform branch for it).
     InstanceColor,
-    /// `RangeNode` resolved per instance:
-    /// `lerp( min[c], max[c], Math.random() )`. `min`/`max` are the `Vector4`s
-    /// `RangeNode.setup()` builds out of the min/max values: a scalar splats
-    /// into all four components, a `Color` fills `xyz` and leaves `w` at 1, and
-    /// any other vector takes `x`, `y`, `z || 0`, `w || 0` — so a `vec3` range
-    /// has `w` **0** at both ends, not 1.
-    Range {
-        /// The low end of the range, one component per channel.
-        min: [f64; 4],
-        /// The high end of the range, one component per channel.
-        max: [f64; 4],
-    },
     /// `Morph.js`' `uniformArray( mesh.morphTargetInfluences, 'float' )` — one
     /// `vec4` per morph target with the influence in `.x`.
     MorphInfluences,
@@ -938,12 +932,10 @@ pub struct WorkgroupArrayDef {
 /// The identity of one `BufferNode` / `InstanceBuffer`, from a never-reused
 /// counter — the same shape as `BufferGeometry.id` and `Material.id`.
 ///
-/// The renderer caches a `range()` buffer's one-and-only random fill under
-/// this. It used to be `Rc::as_ptr( &buffer )`, which a *later* buffer
-/// inherits the moment this one's material is dropped, and which would then be
-/// served the dead buffer's fill: the same freed-address bug as issue #58's
-/// geometry cache, silent rather than loud because the contents are random
-/// either way.
+/// The renderer caches a buffer's upload under this. It used to be
+/// `Rc::as_ptr( &buffer )`, which a *later* buffer inherits the moment this
+/// one's material is dropped, and which would then be served the dead buffer's
+/// contents: the same freed-address bug as issue #58's geometry cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(usize);
 
@@ -968,13 +960,11 @@ impl BufferId {
 /// The CPU-side buffer behind one or more *instanced vertex attributes* —
 /// three.js' `InstancedBufferAttribute` / `InstancedInterleavedBuffer`.
 ///
-/// `RangeNode.setup()` and `createInstanceMatrixNode()` both branch on
+/// `createInstanceMatrixNode()` branches on
 /// `uniformBufferSize <= builder.getUniformBufferLimit()`: under the limit the
 /// data is a uniform buffer indexed by `instanceIndex` ([`BufferNode`]), over it
 /// an instanced attribute, which is what lifts the ~1024-instance cap the
-/// 64 KiB uniform binding imposes. `Rc` identity is the buffer's identity, so
-/// two `range( 0, 1 )` calls are two buffers with two different random fills,
-/// exactly as two `RangeNode`s are in three.js.
+/// 64 KiB uniform binding imposes. `Rc` identity is the buffer's identity.
 #[derive(Debug)]
 pub struct InstanceBuffer {
     /// This buffer's identity — see [`BufferId`].
@@ -985,7 +975,7 @@ pub struct InstanceBuffer {
     pub count: usize,
     /// Floats per instance, i.e. the attribute stride in components: 16 for the
     /// interleaved instance matrix (`new InstancedInterleavedBuffer( array, 16,
-    /// 1 )`), 4 for a `range()`.
+    /// 1 )`).
     pub item_size: usize,
     /// The buffer steps once per *vertex*: `attributeArray()`'s
     /// `StorageBufferAttribute` read through `.toAttribute()`, which is not an
@@ -2261,11 +2251,6 @@ impl std::hash::Hash for BufferSource {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::mem::discriminant(self).hash(state);
         match self {
-            BufferSource::Range { min, max } => {
-                for value in min.iter().chain(max.iter()) {
-                    value.to_bits().hash(state);
-                }
-            }
             // Identity, never contents — the array behind an instanced
             // attribute is megabytes and is resolved per draw anyway.
             BufferSource::Attribute(data) | BufferSource::UniformArray(data) => {
@@ -2349,11 +2334,6 @@ impl std::fmt::Debug for BufferSource {
                 .debug_struct("Struct")
                 .field("layout", &layout.name)
                 .field("init", &format_args!("{} words", init.len()))
-                .finish(),
-            BufferSource::Range { min, max } => f
-                .debug_struct("Range")
-                .field("min", min)
-                .field("max", max)
                 .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
             BufferSource::BoneMatrices => f.write_str("BoneMatrices"),

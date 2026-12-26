@@ -3,10 +3,8 @@
 //! `createInstanceMatrixNode()` keeps the instance matrices in a uniform buffer
 //! only while `count * 16 * 4 <= maxUniformBufferBindingSize` (65536 with wgpu's
 //! default limits, the same as Chrome's). Past that the matrices become an
-//! interleaved instanced vertex buffer read as four `vec4` attributes, and
-//! `range()` past its own limit becomes one instanced `vec4` attribute. Neither
-//! branch is exercised by the rungs — `webgpu_instance_mesh` draws 1000 — so
-//! this test draws a grid of quads on each side of the boundary and counts
+//! interleaved instanced vertex buffer read as four `vec4` attributes. This
+//! test draws a grid of quads on each side of the boundary and counts
 //! coverage.
 //!
 //! One `#[test]` on purpose: each render builds its own device, and cargo runs
@@ -15,8 +13,8 @@
 use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
-use three_rs::materials::instanced_range;
 use three_rs::math::Matrix4;
+use three_rs::nodes::tsl::range;
 use three_rs::{
     Color, InstancedMesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters,
     Scene, Vector3,
@@ -47,11 +45,9 @@ fn render(count: usize, range_colors: bool) -> Vec<u8> {
 
     let mut material = MeshBasicNodeMaterial::new();
     if range_colors {
-        // Read in the fragment stage, so over the limit this goes through the
-        // generated varying rather than an instance-index lookup.
-        material.color_node = Some(
-            instanced_range(Color::new(0.2, 0.2, 0.2), Color::new(1.0, 1.0, 1.0), count).xyz(),
-        );
+        // Read in the fragment stage, so the instance index it hashes arrives
+        // through a flat varying.
+        material.color_node = Some(range(Color::new(0.2, 0.2, 0.2), Color::new(1.0, 1.0, 1.0)));
     } else {
         material.color = Color::new(1.0, 1.0, 1.0);
     }
@@ -149,14 +145,13 @@ fn instances_past_the_uniform_buffer_limit_still_draw() {
          {one_covered}: most instances are missing"
     );
 
-    // And `range()` past its own limit: 5000 * 16 = 80000 > 65536, one instanced
-    // `vec4` attribute read in the fragment stage through a generated varying.
-    // Every instance gets its own random colour, so a collapsed or unbound
-    // buffer shows up as one flat colour.
+    // And `range()`, which hashes the instance index in the fragment stage.
+    // Every instance gets its own random colour, so an index or a seed that
+    // does not arrive shows up as one flat colour.
     let ranged = render(5000, true);
     let ranged_covered = covered(&ranged);
     let colors = distinct_colors(&ranged);
-    println!("range() on the attribute path: covered {ranged_covered}, {colors} colours");
+    println!("range() in the fragment stage: covered {ranged_covered}, {colors} colours");
     assert!(
         ranged_covered > attributes_covered,
         "5000 range()-coloured instances covered {ranged_covered} pixels, 2000 flat ones \
@@ -164,7 +159,7 @@ fn instances_past_the_uniform_buffer_limit_still_draw() {
     );
     assert!(
         colors > 100,
-        "only {colors} distinct colours across 5000 range() instances: the per-instance \
-         attribute is not reaching the fragment stage"
+        "only {colors} distinct colours across 5000 range() instances: the instance \
+         index is not reaching the fragment stage"
     );
 }

@@ -89,8 +89,8 @@ than by looking at pixels:
   sharing one material cannot alias each other's colours.
 * **The 700-draw random sequence.** Seven draws per instance in page order
   (x, y, z, scale, rot.x, rot.y, rot.z) with the centre guard mutating x and y
-  between draws 3 and 4. Nothing touches `Math.random` before the loop, so no
-  `skip_random_draws` is needed; a wrong order would move every tetrahedron and
+  between draws 3 and 4. Nothing touches `Math.random` before the loop, so the
+  sequence starts at its first value; a wrong order would move every tetrahedron and
   the grader would be nowhere near 7 pixels.
 
 ## Frame structure

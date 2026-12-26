@@ -101,7 +101,7 @@ pub struct BuildCounts {
     /// GPU buffers created for bindings: a draw's uniform groups, bone
     /// matrices and morph influences the first time it is drawn, an
     /// `InstancedBufferAttribute`'s buffer the first time it is drawn or when
-    /// it outgrows the one it has, a `range()` / `uniformArray()` /
+    /// it outgrows the one it has, a `uniformArray()` /
     /// instanced-attribute buffer, an `instancedArray()`'s storage
     /// (issue #137).
     pub buffers_created: u64,

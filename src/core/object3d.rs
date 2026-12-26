@@ -10,17 +10,34 @@ use crate::core::{Layers, ObjectRenderHook, SceneEventListeners};
 use crate::math::{Euler, Matrix4, Quaternion, Vector3};
 use crate::objects::{InstancedBufferAttribute, Mesh, Payload};
 
-/// three.js' module-level `let _object3DId = 0`.
-fn next_id() -> u32 {
-    thread_local! {
-        static OBJECT3D_ID: Cell<u32> = const { Cell::new(0) };
-    }
+/// The `Object3D`s three.js r188's own modules construct while they load, each
+/// at module scope and each taking an id before the page's first line runs:
+/// `BufferGeometry._obj`, `BatchedMesh._mesh`, `InstancedMesh._mesh`,
+/// `CameraHelper._camera`, `QuadMesh._camera`, `ShadowNode._quadMesh` and
+/// `Renderer._scene`. The port has none of them, but `range()` hashes the id
+/// into its values, so a page's first object has to be number 7 here too.
+///
+/// An addon module that a page imports can add more (each of the
+/// post-processing nodes has a `_quadMesh`); those are not counted.
+const MODULE_OBJECTS: u32 = 7;
 
+thread_local! {
+    /// three.js' module-level `let _object3DId = 0`, as a page finds it.
+    static OBJECT3D_ID: Cell<u32> = const { Cell::new(MODULE_OBJECTS) };
+}
+
+fn next_id() -> u32 {
     OBJECT3D_ID.with(|id| {
         let value = id.get();
         id.set(value + 1);
         value
     })
+}
+
+/// Restart `_object3DId`, as loading a new page does — see
+/// [`crate::testing::reset_page`].
+pub(crate) fn reset_ids() {
+    OBJECT3D_ID.with(|id| id.set(MODULE_OBJECTS));
 }
 
 /// three.js' `Object3D`: the transform and the drawable state every scene node

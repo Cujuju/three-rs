@@ -10,7 +10,7 @@
 //! hue(saturation(tex.rgb(), mouse.x().one_minus()), mouse.y())
 //! ```
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -6080,23 +6080,24 @@ pub fn instance_color(count: usize) -> NodeRef {
 /// One end of a `range( min, max )`, i.e. the value `RangeNode` reads the
 /// `Vector4` and the node type out of.
 ///
-/// `RangeNode.setup()` (`src/nodes/geometry/RangeNode.js:122`) widens both ends
-/// to a `Vector4` by three different rules, and they do not agree on `w`:
+/// `RangeNode.setup()` (`src/nodes/geometry/RangeNode.js`) widens both ends to
+/// a `Vector4` by three different rules, and they do not agree on `w`:
 ///
 /// * a scalar splats into all four components,
 /// * a `Color` becomes `( r, g, b, 1 )`,
 /// * any other vector becomes `( x, y, z || 0, w || 0 )`.
-///
-/// So `range( vec3( -1 ), vec3( 1 ) )` has `w = 0` at *both* ends — the fourth
-/// random draw per instance is still consumed, but it lands on a constant 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RangeValue {
     /// `range( 0, 1 )` — `min.setScalar( value )`.
     Scalar(f64),
     /// `range( new Color( … ), … )` — `min.set( r, g, b, 1 )`.
     Color(Color),
+    /// `range( vec2( 0 ), vec2( 1 ) )` — `min.set( x, y, 0, 0 )`.
+    Vec2([f64; 2]),
     /// `range( vec3( -1 ), vec3( 1 ) )` — `min.set( x, y, z, 0 )`.
     Vec3([f64; 3]),
+    /// `range( vec4( 0 ), vec4( 1 ) )` — `min.set( x, y, z, w )`.
+    Vec4([f64; 4]),
 }
 
 impl From<f64> for RangeValue {
@@ -6111,88 +6112,118 @@ impl From<Color> for RangeValue {
     }
 }
 
+impl From<crate::math::Vector2> for RangeValue {
+    fn from(v: crate::math::Vector2) -> Self {
+        RangeValue::Vec2([v.x, v.y])
+    }
+}
+
 impl From<crate::math::Vector3> for RangeValue {
     fn from(v: crate::math::Vector3) -> Self {
         RangeValue::Vec3([v.x, v.y, v.z])
     }
 }
 
+impl From<crate::math::Vector4> for RangeValue {
+    fn from(v: crate::math::Vector4) -> Self {
+        RangeValue::Vec4([v.x, v.y, v.z, v.w])
+    }
+}
+
 impl RangeValue {
-    /// The `Vector4` `RangeNode.setup()` lerps between.
+    /// The `Vector4` `RangeNode.setup()` mixes between.
     fn vector4(self) -> [f64; 4] {
         match self {
             RangeValue::Scalar(v) => [v, v, v, v],
             RangeValue::Color(c) => [c.r, c.g, c.b, 1.0],
+            RangeValue::Vec2([x, y]) => [x, y, 0.0, 0.0],
             RangeValue::Vec3([x, y, z]) => [x, y, z, 0.0],
+            RangeValue::Vec4(v) => v,
         }
     }
 
-    /// `RangeNode.getNodeType()` — the value's own type, which is what the
-    /// `vec4` the buffer holds is `convert()`ed down to.
-    fn ty(self) -> Type {
+    /// `builder.getTypeLength( getValueType( value ) )`.
+    fn length(self) -> usize {
         match self {
-            RangeValue::Scalar(_) => Type::F32,
-            RangeValue::Color(_) | RangeValue::Vec3(_) => Type::Vec3,
+            RangeValue::Scalar(_) => 1,
+            RangeValue::Vec2(_) => 2,
+            RangeValue::Color(_) | RangeValue::Vec3(_) => 3,
+            RangeValue::Vec4(_) => 4,
         }
     }
 }
 
-/// `range( min, max )` — `RangeNode` on an `InstancedMesh` resolves to one
-/// `vec4` per instance, `lerp( min[c], max[c], Math.random() )` per component.
-/// The returned node is the raw `vec4`; `instanced_range` narrows it.
-pub fn range(min: [f64; 4], max: [f64; 4], count: usize, index: NodeRef) -> NodeRef {
-    buffer_element(BufferSource::Range { min, max }, Type::Vec4, count, index)
+thread_local! {
+    /// `RangeNode.js`' module-level `let _rangeId = 0`.
+    static RANGE_ID: Cell<u32> = const { Cell::new(0) };
 }
 
-/// `RangeNode.setup()` on an object with `count > 1`
-/// (`src/nodes/geometry/RangeNode.js:122`): the same uniform-or-attribute
-/// branch as [`instance_matrix`], on `count * 4 * 4` bytes, then
-/// `.convert( nodeType )` — which for a `vec4` source is a swizzle, so a
-/// `range( 0, 1 )` reads `…​.x` and a `range( vec3( -1 ), vec3( 1 ) )` reads
-/// `….xyz`.
+/// Restart `_rangeId`, as loading a new page does — see
+/// [`crate::testing::reset_page`].
+pub(crate) fn reset_range_id() {
+    RANGE_ID.with(|id| id.set(0));
+}
+
+accessor!(
+    /// `RangeNode.js`' `objectSeed` — the per-object seed every range node
+    /// shares, `uniform( 0, 'uint' ).onObjectUpdate( ( { object } ) =>
+    /// Math.imul( object.id, 0x9E3779B9 ) >>> 0 )`.
+    pub(crate) range_object_seed,
+    uniform(
+        UniformSource::RangeObjectSeed,
+        Type::U32,
+        UniformGroup::Object,
+        None,
+    )
+);
+
+/// `range( min, max )` — `RangeNode`: a value per instance, `mix( min, max,
+/// random )` with the random hashed from the instance index.
 ///
-/// Each call builds its own buffer node, so two `range( 0, 1 )` calls are two
-/// buffers with two different random fills — Three's behaviour, and the thing a
-/// value-keyed cache would silently collapse.
-pub(crate) fn instanced_range(
-    min: impl Into<RangeValue>,
-    max: impl Into<RangeValue>,
-    count: usize,
-) -> NodeRef {
+/// ```js
+/// const seed = objectSeed.bitXor( uint( this._salt ) );
+/// const index = instanceIndex.mul( 4 ).add( seed );
+/// const random = vec4( hash( index ), hash( index.add( 1 ) ), hash( index.add( 2 ) ), hash( index.add( 3 ) ) );
+/// return mix( vec4( min ), vec4( max ), random ).convert( this.getNodeType( builder ) );
+/// ```
+///
+/// Nothing is stored, so it works for any instance count, one included. The
+/// salt is a counter of range nodes, so two `range( 0, 1 )` calls differ, and
+/// the *order* of the calls on a page decides the values; the seed is the drawn
+/// object's `Object3D.id`, so two objects sharing a material differ too. Both
+/// have to be three's numbers for the picture to be three's: see
+/// [`crate::testing::reset_page`].
+pub fn range(min: impl Into<RangeValue>, max: impl Into<RangeValue>) -> NodeRef {
     let (min, max) = (min.into(), max.into());
-    let ty = min.ty();
-    let uniform_buffer_size = count * 4 * 4;
 
-    let vec4 = if uniform_buffer_size <= crate::nodes::builder::uniform_buffer_limit() {
-        // `buffer( array, 'vec4', count ).element( instanceIndex )`. The index
-        // goes through a varying because the port reads the buffer in the
-        // fragment stage; see `docs/nodes.md` §9.
-        range(
-            min.vector4(),
-            max.vector4(),
-            count,
-            to_varying(None, instance_index()),
-        )
-    } else {
-        let buffer = Rc::new(InstanceBuffer {
-            id: crate::nodes::node::BufferId::next(),
-            source: BufferSource::Range {
-                min: min.vector4(),
-                max: max.vector4(),
-            },
-            count,
-            item_size: 4,
-            per_vertex: false,
-        });
-        instanced_attribute(&buffer, 0, Type::Vec4)
-    };
+    // `this._salt = Math.imul( _rangeId ++, 0x85EBCA6B ) >>> 0`.
+    let salt = RANGE_ID
+        .with(|id| id.replace(id.get().wrapping_add(1)))
+        .wrapping_mul(0x85EB_CA6B);
 
-    // `ConvertNode` — `NodeBuilder.format( snippet, 'vec4', nodeType )`.
-    match ty {
-        Type::F32 => vec4.x(),
-        Type::Vec2 => vec4.xy(),
-        Type::Vec3 => vec4.xyz(),
-        _ => vec4,
+    let seed = range_object_seed().bit_xor(uint(salt));
+
+    let index = instance_index().mul(4u32).add(seed);
+    let random = vec4_join(vec![
+        hash(index.clone()),
+        hash(index.add(1u32)),
+        hash(index.add(2u32)),
+        hash(index.add(3u32)),
+    ]);
+
+    let value = mix(
+        constant(Type::Vec4, min.vector4().to_vec()),
+        constant(Type::Vec4, max.vector4().to_vec()),
+        random,
+    );
+
+    // `ConvertNode` to `getTypeFromLength( getVectorLength() )`, the longer of
+    // the two ends.
+    match min.length().max(max.length()) {
+        1 => value.x(),
+        2 => value.xy(),
+        3 => value.xyz(),
+        _ => value,
     }
 }
 
