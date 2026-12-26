@@ -55,6 +55,16 @@ have their own sections after the release they ship with. The format follows [Ke
   `TriangleList` pipelines, matching three.js `WebGPUPipelineUtils`. (Breaking
   for struct literals of `MeshBasicNodeMaterial` without `..Default::default()`.)
 
+### Fixed
+
+- **Windows test suite and e2e grader (#27).** Convert absolute paths to
+  `file://` URLs with `pathToFileURL` before dynamic `import()` in
+  `src/testing/compare.mjs` and the bloom oracle scripts, add `.gitattributes`
+  (`* text=auto eol=lf`) so text fixtures check out with LF regardless of
+  `core.autocrlf`, and resolve the home directory in Rust through one
+  `testing::home_dir()` helper that falls back to `USERPROFILE` on Windows. An
+  empty `HOME` or `THREE_JS_DIR` now counts as unset on every platform.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections

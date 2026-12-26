@@ -51,6 +51,7 @@ fn missing_asset_points_to_the_checkout_before_starting_the_gpu() {
 fn no_home_or_checkout_gives_an_actionable_asset_error() {
     let out = Command::new(env!("CARGO_BIN_EXE_viewer"))
         .env_remove("HOME")
+        .env_remove("USERPROFILE")
         .env_remove("THREE_JS_DIR")
         .args(["water", "--headless"])
         .output()

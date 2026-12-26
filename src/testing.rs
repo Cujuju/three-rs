@@ -140,24 +140,35 @@ pub fn composite_over_page(pixels: &mut [u8], page_background: u32) {
     }
 }
 
+/// The user's home directory: `HOME` if set and non-empty, else `USERPROFILE`
+/// on Windows.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn home_dir() -> Option<std::path::PathBuf> {
+    let keys: &[&str] = if cfg!(windows) {
+        &["HOME", "USERPROFILE"]
+    } else {
+        &["HOME"]
+    };
+    keys.iter()
+        .find_map(|key| std::env::var_os(key).filter(|value| !value.is_empty()))
+        .map(std::path::PathBuf::from)
+}
+
 /// A vendored upstream checkout the examples and tests read from: `env_var` if
-/// set, else `$HOME/src/vendor/<name>`. Nothing under `src/` reads these; only
-/// the examples (their textures and models come from Three's own `examples/`)
-/// and the tests (Three's e2e reference screenshots) do.
+/// set, else `$HOME/src/vendor/<name>` (falling back to `USERPROFILE` on
+/// Windows). Nothing under `src/` reads these; only the examples (their
+/// textures and models come from Three's own `examples/`) and the tests
+/// (Three's e2e reference screenshots) do.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn vendor_dir(env_var: &str, name: &str) -> std::path::PathBuf {
-    try_vendor_dir(env_var, name).expect("HOME")
+    try_vendor_dir(env_var, name).expect("HOME or USERPROFILE")
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn try_vendor_dir(env_var: &str, name: &str) -> Option<std::path::PathBuf> {
-    match std::env::var(env_var) {
-        Ok(dir) => Some(dir.into()),
-        Err(_) => Some(
-            std::path::PathBuf::from(std::env::var("HOME").ok()?)
-                .join("src/vendor")
-                .join(name),
-        ),
+    match std::env::var_os(env_var).filter(|v| !v.is_empty()) {
+        Some(dir) => Some(dir.into()),
+        None => Some(home_dir()?.join("src/vendor").join(name)),
     }
 }
 

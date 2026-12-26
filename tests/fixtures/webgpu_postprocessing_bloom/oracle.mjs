@@ -6,10 +6,12 @@
 //     tests/fixtures/webgpu_postprocessing_bloom/oracle.mjs > \
 //     tests/fixtures/webgpu_postprocessing_bloom/primaryiondrive.json
 import fs from 'fs';
+import path from 'path';
+import { pathToFileURL } from 'url';
 
 const THREE_DIR = process.env.THREE || `${ process.env.HOME }/src/vendor/three.js`;
-const { GLTFLoader } = await import( `${ THREE_DIR }/examples/jsm/loaders/GLTFLoader.js` );
-const { AnimationMixer } = await import( `${ THREE_DIR }/build/three.module.js` );
+const { GLTFLoader } = await import( pathToFileURL( path.join( THREE_DIR, 'examples/jsm/loaders/GLTFLoader.js' ) ).href );
+const { AnimationMixer } = await import( pathToFileURL( path.join( THREE_DIR, 'build/three.module.js' ) ).href );
 
 const FILE = `${ THREE_DIR }/examples/models/gltf/PrimaryIonDrive.glb`;
 
