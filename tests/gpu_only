@@ -19,6 +19,7 @@ three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points
 three-rs/renderer_compute_subgroups
 three-rs/renderer_cube_camera
+three-rs/renderer_data_array_texture
 three-rs/renderer_external_device
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers

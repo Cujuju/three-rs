@@ -388,7 +388,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `VideoFrameTexture` | N.A. | — | — | DOM video |
 | `FramebufferTexture` | Partial | framebuffer_texture (src/nodes/display/viewport_texture.rs:53) | webgpu_backdrop (graded) | crate-private copy behind viewportSharedTexture; no public class or copyFramebufferToTexture |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs:314) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
-| `DataArrayTexture` | Partial | DataArrayTexture (src/textures/data_array_texture.rs:24) | tests/nodes_morph.rs; webgpu_morphtargets | rgba32float morph store only; no sampled/layer-update use |
+| `DataArrayTexture` | Partial | DataArrayTexture (src/textures/data_array_texture.rs:37) | tests/nodes_morph.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | rgba32float textureLoad only; no other formats or sampled filtering |
 | `Data3DTexture` | Present | Data3DTexture (src/textures/data3d_texture.rs:60) | webgpu_volume_perlin |  |
 | `CompressedTexture` | Present | Texture::compressed (src/textures/compressed_texture.rs:33) | tests/ktx2_loader.rs; webgpu_loader_gltf_compressed |  |
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |

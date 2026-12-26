@@ -15,6 +15,13 @@ have their own sections after the release they ship with. The format follows [Ke
   position tracking, and re-entering touch start when one of two fingers lifts,
   matching three.js' camera poses and `Start`/`Change`/`End` event order. The
   browser shell forwards `web_sys::PointerEvent::pointer_type()`.
+- **`DataArrayTexture` per-layer updates and mutation** (#2): `layer_updates` /
+  `add_layer_update()` / `clear_layer_updates()`, `with_f32()` / `with_f32_mut()`,
+  `set_needs_update()`, and `version()`. First upload sends every layer; subsequent
+  updates upload only flagged layers (or every layer when none are flagged) and
+  clear `layer_updates`, matching three.js `DataArrayTexture` and
+  `WebGPUTextureUtils.updateTexture()`.
+
 - **`OrbitControlsEvent` and `OrbitControls::take_events()`.** Queues
   `Start`, `Change` and `End` in three.js dispatch order across
   `pointer_down()`, `pointer_move()`, `pointer_up()`, `wheel()`, `key()`,
