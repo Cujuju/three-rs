@@ -2728,3 +2728,59 @@ fn subgroup_size_outside_compute_is_zero() {
     assert!(ours.contains("f32( 0u )"), "{ours}");
     assert!(!ours.contains("enable subgroups;"), "{ours}");
 }
+
+/// `traceLinear`'s bisection (`refine`), which `SSSNode`'s gate leaves out:
+/// the refined march is valid WGSL, asks `acceptHit` again of the refined hit
+/// with no last parameter, and only it carries the eight-step loop.
+#[test]
+fn trace_linear_refine_is_valid() {
+    use std::cell::RefCell;
+    use three_rs::nodes::display::{trace_linear, TraceLinearOptions, TraceReads};
+
+    let march = |refine: bool| {
+        let depth = three_rs::DepthTexture::new();
+        let origin = to_const(None, vec3_join(vec![uv(), float(0.1)]));
+        let end = to_const(None, vec3(1.0, 1.0, 0.9));
+        let asked = RefCell::new(Vec::new());
+        let refine_hit = |sample: three_rs::nodes::display::TraceSample| {
+            assert!(sample.last_parameter.is_none());
+            sample.parameter.greater_than(0.25)
+        };
+        let result = trace_linear(
+            &depth,
+            &origin,
+            &end,
+            &TraceLinearOptions {
+                steps: int(16),
+                parameter: &|i| i.add(1.0).div(16.0),
+                accept_hit: &|sample| {
+                    asked.borrow_mut().push(sample.last_parameter.is_some());
+                    sample.depth.less_than(0.75)
+                },
+                refine: refine.then_some(&refine_hit as &dyn Fn(_) -> _),
+                reads: TraceReads {
+                    uv: true,
+                    ..TraceReads::default()
+                },
+            },
+        );
+        let asked = asked.into_inner();
+        let hit_uv = result.uv.clone().expect("asked for");
+        assert_eq!(result.depth.is_some(), refine);
+        let mut statements = vec![origin.clone(), end.clone()];
+        statements.extend(result.statements);
+        let hit = result.hit.select(float(1.0), float(0.0));
+        let wgsl = fragment(block(statements, vec4_join(vec![hit_uv, hit, float(1.0)])));
+        (wgsl, asked)
+    };
+
+    let (plain, asked) = march(false);
+    assert_eq!(asked, [false]);
+    validate(&plain, "traceLinear");
+    assert_eq!(plain.matches("for (").count(), 1, "{plain}");
+
+    let (refined, asked) = march(true);
+    assert_eq!(asked, [true, false]);
+    validate(&refined, "traceLinear, refined");
+    assert_eq!(refined.matches("for (").count(), 2, "{refined}");
+}
