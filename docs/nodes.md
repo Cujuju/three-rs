@@ -5232,7 +5232,11 @@ The port is `src/nodes/reflector_node.rs` (the nodes and their state) and
 `updateBefore()` is a line-by-line port: the facing-away early-out and its
 `hasOutput` clear, the reflected view, look target and up vector, the
 oblique projection, hiding the carrier's material for the length of the
-render, and saving and restoring the render target, MRT and `autoClear`.
+render, and resetting and restoring the renderer's state
+(`resetRendererState()`, which keeps the clear colour). The camera's
+projection is copied with its `elements[ 8 ]` and `[ 12 ]` negated before the
+clip plane goes in. The reflection is mirrored horizontally, so an off-centre
+projection (a view offset, an XR eye) has to be mirrored too.
 
 ### 55.1 What the dump shows, and why the order matters
 
@@ -7405,45 +7409,33 @@ Faithful quirks:
 
 `WaterMesh` (`addons::objects`) is `examples/jsm/objects/WaterMesh.js` node
 for node. A `MeshBasicNodeMaterial` (upstream's bare `NodeMaterial`, unlit and
-with no `colorNode` of its own) is made `transparent`, with `opacityNode` the
-`alpha` uniform. `receivedShadowPositionNode` is `positionWorld` plus the
-distortion. Its `colorNode` mixes, by a Schlick Fresnel term, the sun's
+with no `colorNode` of its own) is `transparent` only when `alpha < 1`, takes
+its `side` and `fog` from the options, and has as `opacityNode` the
+`alpha` uniform. Its `colorNode` mixes, by a Schlick Fresnel term, the sun's
 diffuse light plus the water colour's scatter with a planar reflection
 (`reflector()`) plus the sun's specular highlight. The reflection is read at
-`screenUV.flipX()`, offset by the distortion. The surface normal comes from
+`screenUV.flipX()`, offset by the distortion. The distortion is the surface
+normal's `xz` turned into view-aligned axes, so the waves push the reflection
+the same way from every side. The surface normal comes from
 the inline `getNoise()`, which is four taps of one normal map at different
 scales, each scrolling with `time` at its own rate. The port writes it as a
 Rust function that builds the same nodes. The six uniforms are public
 `SettableValue`s on the struct, which also holds the mesh's scene node.
 `tests/nodes_water_wgsl.rs` gates both stages against three's dump of the
-page (`m09`, `m10`, committed verbatim as `tests/fixtures/webgpu_ocean/`).
+page at r188 (`m12`, `m13`, committed verbatim as
+`tests/fixtures/webgpu_ocean/`).
 
 ### 76.1 When the mirror's target joins the mesh
 
-Upstream builds the whole `colorNode` inside a `Fn( () => { … } )()`. That
-body runs when the material is first built, during the first render. The
-first render runs after `scene.updateMatrixWorld()`, and it creates the
-`reflector()`, sets its `resolutionScale` and calls
-`this.add( mirrorSampler.target )`. On the first frame, then, the target has
-never had its world matrix updated. `ReflectorBaseNode.updateBefore()` reads
-an identity `matrixWorld` and mirrors the scene in the plane `z = 0`, facing
-+Z, which is a vertical wall through the origin, not the water. In three's
-graded frame of `webgpu_ocean` (its first) the water is accordingly dark,
-with no sun glint and no reflected cube. A probe of three's page that
-renders a second frame after `nodeFrame.update()` shows the bright,
-reflecting water every later frame has.
+The constructor creates the `reflector()` with `bounces: false` and calls
+`this.add( mirrorSampler.target )` (three.js 97335c81b8). The scene's
+`updateMatrixWorld()` therefore places the target before the first render, and
+the first frame mirrors about the water. `water.resolutionScale` is a getter
+and setter over the reflector's own, `resolution_scale()` and
+`set_resolution_scale()` here.
 
-The port has no build-time hook on a material's graph. `WaterMesh::new`
-therefore creates the reflector and sets its resolution scale at
-construction. Setting `water.resolutionScale` after construction is ignored
-here, while three would honour it up to the first render. The add keeps its
-timing: `ReflectorNode::add_target_on_setup( object )` records the parent
-weakly. `Renderer::update_reflectors` (§55.2) adds the target to it just
-before the reflector's first `updateBefore()`, after this frame's world
-matrices were computed. The first frame mirrors about `z = 0` exactly as
-three's does, and the next frame's `updateMatrixWorld()` places the target
-on the water. Adding the target at construction instead gave the correct
-mirror on frame 1 and graded 19.9 % different.
+Before r188 the add ran inside the `colorNode`'s `Fn()`, during the first
+render. That frame mirrored about `z = 0`, and its water was dark.
 
 ### 76.2 WGSL
 
@@ -7453,15 +7445,11 @@ applies it:
 
 * **`screenUV.flipX()`** is parenthesised, `( 1.0 - nodeVarN.x )` (§55.3).
 * **Usage-promoted temps.** Three emits `let nodeConstN` for each temp read
-  twice: `getNoise`'s argument, the surface normal, `worldToEye` and
-  `eyeDirection`. The port asks for each with `to_const`. The material
-  tail's output clamp is three's `let` and the port's `var` (§8). The test
-  checks only that it is present.
+  twice. The port asks for each with `to_const`. The test checks the
+  material tail's opaque `DiffuseColor.w = 1.0;` and its output clamp only
+  for being present.
 * **`getNoise`'s four `toVar()`s** are `to_var`s declared in a `block`
   before any tap reads them, in upstream's order.
-* **`noise.xzy.mul( 1.5, 1.0, 1.5 )`** is `OperatorNode`'s variadic `mul`,
-  three scalar multiplications, not a multiplication by a `vec3`. Three
-  emits it that way, and so does the port.
 * **The `VERTEX_` sub-build** and the **render-struct member order**, as in
   every rung.
 
@@ -7479,13 +7467,8 @@ has no `onChange` into the quaternion, so the page goes through
 
 - `Water2Mesh` and `webgpu_water` were not part of this section. They are
   ported in §83.
-- `water.resolutionScale` as a field read at first build (§76.1).
 - `waterNormals: null`. A `texture( null )` tap has nothing to sample, so
   `WaterMeshOptions::new` requires the map.
-- Rebuilds. Three re-runs the `colorNode` `Fn()` on every material rebuild,
-  making a new `reflector()` and adding another target to the water (the old
-  one stays a child; the rebuild frame mirrors `z = 0` again). The port keeps
-  one reflector for life.
 - A swappable `waterNormals`. Three's is a `TextureNode` whose `.value` can be
   replaced; the port stores a `Texture`, so the image can change but not the
   texture.
@@ -8091,8 +8074,8 @@ docs do for the module. A `transparent` `MeshBasicNodeMaterial` (upstream's
 bare `NodeMaterial`) has as its `colorNode` the private `WaterNode`. Two
 normal maps are scrolled along a flow, either `flowDirection` or a flow
 map's `rg * 2 - 1`. They are cross-faded on a half cycle so that neither
-visibly resets. A Schlick Fresnel term then mixes a refraction with a planar
-reflection, and the result is tinted by `color`. The six uniforms are public
+visibly resets. A Schlick Fresnel term then mixes a refraction, tinted by
+`color`, with an untinted planar reflection. The six uniforms are public
 `SettableValue`s on the struct, and `flowConfig` is one of them.
 
 ### 83.1 `WaterNode`
@@ -8109,31 +8092,29 @@ also exposes as `Water2Mesh::update_flow`. `flowConfig.x` advances by
 pinned time.
 
 The refraction is not a second render. It is `viewportSharedTexture(
-viewportSafeUV( screenUV + offset ) )`, the pass drawn so far (§61). The
+viewportSafeUV( screenUV - offset ) )`, the pass drawn so far (§61). The
 renderer splits the pass and copies the framebuffer just before the water's
 draw, which is why the page gives the water `renderOrder = Infinity`.
 `viewportSafeUV` falls back to the unoffset `screenUV` where the offset uv
 lands on something nearer than the water.
 
 The reflection is `reflector()`, offset by the same `normal.xz * 0.05`.
-Upstream calls `this.waterBody.add( reflectionSampler.target )` inside
-`setup()`, at the first build. As in §76.1, the port builds the graph at
-construction and keeps the add's timing with `add_target_on_setup`. On the
-first frame the target's world matrix is the identity, and the reflector
-mirrors about `z = 0`. In `webgpu_water` that plane is culled, so three's
-dump of the graded frame has no reflector pass, the reflection is black, and
-the water is the tinted refraction. The port's first frame is the same.
+As in §76.1, `WaterNode`'s constructor makes the reflector with `bounces:
+false` and adds its target to the water, so the first frame already reflects.
+Both offsets are the normal's `xz` in view-aligned axes, as in `WaterMesh`.
 
 ### 83.2 WGSL
 
 `tests/nodes_water_wgsl.rs` compares both branches of `WaterNode` with
 three's dumps, which are committed verbatim:
 
-* the `flowDirection` branch, `m18` / `m19` of `webgpu_water`, in
+* the `flowDirection` branch, `m22` / `m23` of `webgpu_water`, in
   `tests/fixtures/webgpu_water/water.*.wgsl`;
 * the flow-map branch, which no example builds. It is `m03` / `m04` of
   `tools/dump-pages/water2_flow_map.html`, in
-  `tests/fixtures/webgpu_water/water_flow_map.*.wgsl`.
+  `tests/fixtures/webgpu_water/water_flow_map.*.wgsl`. r188 deleted
+  `Water_1_M_Flow.jpg`, so that page loads another texture in its place; the
+  shader depends only on there being one.
 
 The vertex stage matches statement for statement after the `VERTEX_`
 sub-build is undone. The fragment matches from `// flow` to the opacity
@@ -8142,11 +8123,10 @@ bindings match by their sorted types; their binding indices are not compared.
 Every difference is an existing class:
 
 * **`screenUV`** is read three times: by the refraction uv, by
-  `viewportSafeUV`'s fallback, and by the reflector's `flipX()`. The port
-  assigns it to a var once (§8). The test inlines it.
+  `viewportSafeUV`'s fallback, and by the reflector's `flipX()`. Three names
+  it once with a `let`, the port with a var (§8). The test inlines both.
 * **`screenUV.flipX()`** is parenthesised (§55.3).
-* **The output clamp** is three's `let` and the port's `var` (§8). It is
-  checked only for being present.
+* **The output clamp** is checked only for being present.
 
 `webgpu_water`'s scene pass has an MRT, so the dump's tail also writes
 `output.m0` / `output.m1`. The gate builds the material without one. That
@@ -8161,13 +8141,12 @@ page (the standard and physical materials, bloom, FXAA, the background and
 the PMREM) are existing crate code. The new tests gate none of them except
 the `Clutter` material's transmission term, below.
 
-There are three ordering differences:
+There are two ordering differences:
 
 * The Ultra HDR environment is loaded synchronously, before the first frame.
   Upstream's `load()` callback can land after it.
 * The renderer is created at the top of `init()`, not after the floors,
   because the background cube and the PMREM need it.
-* The first render adds the mirror's target, as above.
 
 The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
 
@@ -8192,16 +8171,13 @@ The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
 Three's e2e skips the page (`'webgpu_water', // 1 min` in its exception
 list), so it has no rung. Its first frame, scored informally with
 `three_rs::testing::compare` (three's comparator, 0.1 % threshold), differs
-from `examples/screenshots/webgpu_water.jpg` in 6 pixels (0.006 %). It
+from r188's `examples/screenshots/webgpu_water.jpg` in 2 pixels (0.002 %). It
 differs from a local dump of three's page in 0 pixels.
 
 ### 83.4 Not ported
 
 - The page's `Inspector` panel. Its four controls are methods on the
   example: `set_color`, `set_scale`, `set_flow_x` and `set_flow_y`.
-- Rebuilds. Three re-runs `setup()` on every material rebuild, which makes a
-  new `reflector()` and adds another target. The port keeps one reflector
-  for life.
 - Swappable maps. Three's `normalMap0`, `normalMap1` and `flowMap` are
   `TextureNode`s whose `.value` can be replaced. The port stores `Texture`s.
 - Missing normal maps. `Water2MeshOptions::new` requires both.

@@ -15,26 +15,6 @@
 //!
 //! # Divergences
 //!
-//! * **The mirror is made at construction.** Upstream creates the
-//!   `reflector()` inside `colorNode`'s `Fn()`, so it comes into being when
-//!   the material is first built, and sets its `resolutionScale` from
-//!   `water.resolutionScale` there. The port has no build-time hook on a
-//!   material's graph, so it does both in [`WaterMesh::new`], from
-//!   [`WaterMeshOptions::resolution_scale`]. In three, setting
-//!   `water.resolutionScale` after the first render changes nothing either;
-//!   between construction and the first render it would, and here the
-//!   reflector's own `resolution_scale` ([`WaterMesh::mirror_sampler`]) is
-//!   the knob for that. The third thing that `Fn()` does,
-//!   `this.add( mirrorSampler.target )`, keeps its timing:
-//!   [`ReflectorNode::add_target_on_setup`] has the renderer make the add
-//!   just before the reflector's first update. As in three, the first frame
-//!   therefore mirrors about the target's identity matrixWorld (the plane
-//!   `z = 0`, facing +Z), not the water's surface; from the second frame on
-//!   the target sits where the mesh puts it.
-//! * **One reflector for life.** Upstream re-runs the `colorNode` `Fn()` on
-//!   every material rebuild, which makes a new `reflector()` and adds
-//!   another target to the water: the old one stays a child, and the rebuild
-//!   frame mirrors `z = 0` again. The port builds one reflector and keeps it.
 //! * **`waterNormals` is a `Texture`.** Upstream's is a `TextureNode` whose
 //!   `.value` can be swapped; the port stores the [`Texture`], so its image
 //!   can change but the texture cannot be replaced.
@@ -45,19 +25,15 @@
 //! * **`NodeMaterial`.** A bare `NodeMaterial` is unlit with no `colorNode`
 //!   of its own, which the port's [`MeshBasicNodeMaterial`] is with its
 //!   defaults, as for `SkyMesh`.
-//!
-//! `material.receivedShadowPositionNode` is set as upstream sets it
-//! (`positionWorld + distortion`), but no ported page casts a shadow onto the
-//! water, so nothing gates it.
 
 use crate::core::{BufferGeometry, ObjectRef};
-use crate::materials::MeshBasicNodeMaterial;
+use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Vector3};
 use crate::nodes::node::SettableValue;
 use crate::nodes::reflector_node::{reflector, ReflectorNode, ReflectorParameters};
 use crate::nodes::tsl::{
-    block, camera_position, dot, float, length, max, mix, position_world, reflect, texture_with_uv,
-    time, to_const, to_var, uniform_settable, vec2, vec2_join,
+    block, camera_position, camera_view_matrix, dot, float, inverse_sqrt, max, mix, position_world,
+    reflect, texture_uv, time, to_const, to_var, uniform_settable, vec2, vec2_join, vec3,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::objects::Mesh;
@@ -76,7 +52,8 @@ pub struct WaterMeshOptions {
     /// `waterNormals` — the water's normal map. Required here; see the
     /// module docs.
     pub water_normals: Texture,
-    /// `alpha` — the material's opacity. Default `1`.
+    /// `alpha` — the material's opacity. Default `1`. Below `1` the material
+    /// is transparent; at `1` it is opaque.
     pub alpha: f64,
     /// `size` — scales the world position the normal map is read at.
     /// Default `1`.
@@ -90,6 +67,10 @@ pub struct WaterMeshOptions {
     /// `distortionScale` — how far the normals push the reflection's uv.
     /// Default `20`.
     pub distortion_scale: f64,
+    /// `side` — default [`Side::Front`].
+    pub side: Side,
+    /// `fog` — whether the scene's fog affects the water. Default `false`.
+    pub fog: bool,
 }
 
 impl WaterMeshOptions {
@@ -104,6 +85,8 @@ impl WaterMeshOptions {
             sun_direction: Vector3::new(0.70707, 0.70707, 0.0),
             water_color: Color::from_hex(0x7f7f7f),
             distortion_scale: 20.0,
+            side: Side::Front,
+            fog: false,
         }
     }
 }
@@ -118,11 +101,8 @@ impl WaterMeshOptions {
 /// - [Water shader explanations in WebGL](http://29a.ch/slides/2012/webglwater/)
 pub struct WaterMesh {
     /// The `Mesh` itself: the geometry with the water material, and the
-    /// mirror's `target` as its child (from the first render on).
+    /// mirror's `target` as its child.
     pub mesh: ObjectRef,
-    /// `water.resolutionScale`, as constructed. The mirror read it then; see
-    /// the module docs.
-    pub resolution_scale: f64,
     /// `water.waterNormals`'s map.
     pub water_normals: Texture,
     /// `water.alpha` — default `1`.
@@ -138,7 +118,7 @@ pub struct WaterMesh {
     pub water_color: SettableValue,
     /// `water.distortionScale` — default `20`.
     pub distortion_scale: SettableValue,
-    /// The `colorNode`'s `mirrorSampler`: the `reflector()` whose target is a
+    /// The constructor's `mirrorSampler`: the `reflector()` whose target is a
     /// child of [`mesh`](Self::mesh).
     pub mirror_sampler: ReflectorNode,
 }
@@ -177,23 +157,22 @@ impl WaterMesh {
             distortion_scale,
         };
 
-        // `const mirrorSampler = reflector()`, then
-        // `mirrorSampler.reflector.resolutionScale = this.resolutionScale`.
+        // `reflector( { resolutionScale: options.resolutionScale ?? 0.5,
+        // bounces: false } )`.
         let mut mirror_sampler = reflector(ReflectorParameters {
             resolution_scale: options.resolution_scale,
+            bounces: false,
             ..ReflectorParameters::default()
         });
 
-        let material = Self::material(&uniforms, &options.water_normals, &mut mirror_sampler);
+        let material = Self::material(&uniforms, &options, &mut mirror_sampler);
         let mesh = Mesh::new(geometry, material);
 
-        // `this.add( mirrorSampler.target )`, which upstream runs inside the
-        // `colorNode` `Fn()`, i.e. as the material is first built.
-        mirror_sampler.add_target_on_setup(&mesh);
+        // `this.add( mirrorSampler.target )`.
+        mesh.add(&mirror_sampler.target());
 
         Self {
             mesh,
-            resolution_scale: options.resolution_scale,
             water_normals: options.water_normals,
             alpha: alpha_cell,
             size: size_cell,
@@ -205,66 +184,106 @@ impl WaterMesh {
         }
     }
 
+    /// `water.resolutionScale` — the mirror's render-target size relative to
+    /// the drawing buffer. Default `0.5`.
+    pub fn resolution_scale(&self) -> f64 {
+        self.mirror_sampler.reflector().borrow().resolution_scale
+    }
+
+    /// `water.resolutionScale = value`: the mirror's next render is at the
+    /// new size.
+    pub fn set_resolution_scale(&self, value: f64) {
+        self.mirror_sampler
+            .reflector()
+            .borrow_mut()
+            .resolution_scale = value;
+    }
+
     /// The `NodeMaterial` the constructor builds.
     fn material(
         u: &Uniforms,
-        water_normals: &Texture,
+        options: &WaterMeshOptions,
         mirror_sampler: &mut ReflectorNode,
     ) -> MeshBasicNodeMaterial {
         // `getNoise( positionWorld.xz.mul( this.size ) )`. The argument is
         // read four times, so three emits it as a `let` (§8, "Usage-promoted
         // temps"); so is every other `to_const` below.
         let noise = get_noise(
-            water_normals,
+            &options.water_normals,
             to_const(None, position_world().xz().mul(u.size.clone())),
         );
-        // `noise.xzy.mul( 1.5, 1.0, 1.5 )` is `OperatorNode`'s variadic
-        // `mul`: three multiplications by scalars, not one by
-        // `vec3( 1.5, 1.0, 1.5 )`. Ported as written.
         let surface_normal = to_const(
             None,
-            noise.swizzle("xzy").mul(1.5).mul(1.0).mul(1.5).normalize(),
+            noise.swizzle("xzy").mul(vec3(1.5, 1.0, 1.5)).normalize(),
         );
 
         let world_to_eye = to_const(None, camera_position().sub(position_world()));
-        let eye_direction = to_const(None, world_to_eye.normalize());
+        let inv_distance = to_const(
+            None,
+            inverse_sqrt(dot(world_to_eye.clone(), world_to_eye.clone())),
+        );
+        let eye_direction = to_const(None, world_to_eye.mul(inv_distance.clone()));
 
-        let reflection = reflect(u.sun_direction.negate(), surface_normal.clone()).normalize();
+        let reflection = reflect(u.sun_direction.negate(), surface_normal.clone());
         let direction = max(0.0, dot(eye_direction.clone(), reflection));
         let specular_light = direction.pow(100.0).mul(u.sun_color.clone()).mul(2.0);
         let diffuse_light = max(dot(u.sun_direction.clone(), surface_normal.clone()), 0.0)
             .mul(u.sun_color.clone())
             .mul(0.5);
 
-        let distance = length(world_to_eye);
+        // Rotate the surface tilt into the camera's horizontal frame so the
+        // offset follows the view.
+        let view_right = to_const(
+            None,
+            vec2_join(vec![
+                camera_view_matrix().element(0).x(),
+                camera_view_matrix().element(2).x(),
+            ]),
+        );
+        let normal_tilt = to_const(
+            None,
+            vec2_join(vec![
+                surface_normal
+                    .x()
+                    .mul(view_right.x())
+                    .add(surface_normal.z().mul(view_right.y())),
+                surface_normal
+                    .z()
+                    .mul(view_right.x())
+                    .sub(surface_normal.x().mul(view_right.y())),
+            ]),
+        );
 
-        let distortion = surface_normal
-            .xz()
-            .mul(float(0.001).add(float(1.0).div(distance)))
+        let distortion = vec2_join(vec![normal_tilt.x().negate(), normal_tilt.y()])
+            .mul(float(0.001).add(inv_distance))
             .mul(u.distortion_scale.clone());
+
+        mirror_sampler.uv_node = mirror_sampler.uv_node.add(distortion);
 
         // Material
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.transparent = true;
+        material.side = options.side;
+        material.fog = options.fog;
+        // `options.alpha !== undefined && options.alpha < 1.0`
+        material.transparent = options.alpha < 1.0;
 
         material.opacity_node = Some(u.alpha.clone());
 
-        material.received_shadow_position_node = Some(position_world().add(distortion.clone()));
-
         // `colorNode = Fn( () => { … } )()`.
-        mirror_sampler.uv_node = mirror_sampler.uv_node.add(distortion);
-
-        let theta = max(dot(eye_direction.clone(), surface_normal.clone()), 0.0);
-        let rf0 = float(0.02);
-        let reflectance = float(1.0)
-            .sub(theta)
-            .pow(5.0)
-            .mul(float(1.0).sub(rf0.clone()))
-            .add(rf0);
-        let scatter = max(0.0, dot(surface_normal, eye_direction)).mul(u.water_color.clone());
+        let theta = to_const(None, max(dot(eye_direction, surface_normal), 0.0));
+        let one_minus_theta = to_const(None, float(1.0).sub(theta.clone()));
+        let one_minus_theta2 = to_const(None, one_minus_theta.mul(one_minus_theta.clone()));
+        let reflectance = float(0.02).add(
+            float(0.98).mul(
+                one_minus_theta2
+                    .mul(one_minus_theta2.clone())
+                    .mul(one_minus_theta),
+            ),
+        );
+        let scatter = u.water_color.mul(theta);
         let albedo = mix(
-            u.sun_color.mul(diffuse_light).mul(0.3).add(scatter),
+            diffuse_light.mul(0.3).add(scatter),
             mirror_sampler.node().rgb().add(specular_light),
             reflectance,
         );
@@ -282,31 +301,30 @@ fn get_noise(water_normals: &Texture, uv: NodeRef) -> NodeRef {
 
     let uv0 = to_var(
         None,
-        uv.div(103.0)
-            .add(vec2_join(vec![offset.div(17.0), offset.div(29.0)])),
+        uv.mul(1.0 / 103.0)
+            .add(offset.mul(vec2(1.0 / 17.0, 1.0 / 29.0))),
     );
     let uv1 = to_var(
         None,
-        uv.div(107.0)
-            .sub(vec2_join(vec![offset.div(-19.0), offset.div(31.0)])),
+        uv.mul(1.0 / 107.0)
+            .sub(offset.mul(vec2(-1.0 / 19.0, 1.0 / 31.0))),
     );
     let uv2 = to_var(
         None,
-        uv.div(vec2(8907.0, 9803.0))
-            .add(vec2_join(vec![offset.div(101.0), offset.div(97.0)])),
+        uv.mul(vec2(1.0 / 8907.0, 1.0 / 9803.0))
+            .add(offset.mul(vec2(1.0 / 101.0, 1.0 / 97.0))),
     );
     let uv3 = to_var(
         None,
-        uv.div(vec2(1091.0, 1027.0))
-            .sub(vec2_join(vec![offset.div(109.0), offset.div(-113.0)])),
+        uv.mul(vec2(1.0 / 1091.0, 1.0 / 1027.0))
+            .sub(offset.mul(vec2(1.0 / 109.0, -1.0 / 113.0))),
     );
 
-    // `this.waterNormals.sample( uvN )`: `sample()` clones the texture node,
-    // but the clones share the base node's one `uniform( texture.matrix )`.
-    let sample0 = texture_with_uv(water_normals, uv0.clone());
-    let sample1 = texture_with_uv(water_normals, uv1.clone());
-    let sample2 = texture_with_uv(water_normals, uv2.clone());
-    let sample3 = texture_with_uv(water_normals, uv3.clone());
+    // `this.waterNormals.sample( uvN )`: an explicit uv, so no uv matrix.
+    let sample0 = texture_uv(water_normals, uv0.clone());
+    let sample1 = texture_uv(water_normals, uv1.clone());
+    let sample2 = texture_uv(water_normals, uv2.clone());
+    let sample3 = texture_uv(water_normals, uv3.clone());
 
     let noise = sample0.add(sample1).add(sample2).add(sample3);
 

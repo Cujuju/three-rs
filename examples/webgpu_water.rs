@@ -35,11 +35,9 @@
 //! The renderer is created first rather than after the floors because the
 //! environment conversions take it.
 //!
-//! The water's mirror target is added to the water during the first render
-//! ([`Water2Mesh`]'s docs), as upstream adds it inside the material's
-//! `setup()`. The water's `flowConfig` advances by the frame's delta time,
-//! which is 0 on the first frame, so the first frame shows `flowConfig =
-//! (0, halfCycle, halfCycle)`.
+//! The water's `flowConfig` advances by the frame's delta time, which is 0 on
+//! the first frame, so the first frame shows `flowConfig = (0, halfCycle,
+//! halfCycle)`.
 //!
 //! # Not ported
 //!

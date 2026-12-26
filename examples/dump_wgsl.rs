@@ -3134,7 +3134,7 @@ fn dump_sky() {
     show("sky_noise", &noise, SetupContext::default());
 }
 
-/// `webgpu_ocean`: `WaterMesh`'s material against three's `m09` / `m10`.
+/// `webgpu_ocean`: `WaterMesh`'s material against three's `m12` / `m13`.
 /// `tests/nodes_water_wgsl.rs` gates the same two stages.
 fn dump_water() {
     let normals = three_rs::Texture::new(4, 4, Some(vec![0; 64]));
@@ -3153,7 +3153,7 @@ fn dump_water() {
     show("water", &material, SetupContext::default());
 }
 
-/// `webgpu_water`: `Water2Mesh`'s material against three's `m18` / `m19`, and
+/// `webgpu_water`: `Water2Mesh`'s material against three's `m22` / `m23`, and
 /// with a flow map against `tools/dump-pages/water2_flow_map.html`'s `m03` /
 /// `m04`. `tests/nodes_water_wgsl.rs` gates the same stages.
 fn dump_water2() {

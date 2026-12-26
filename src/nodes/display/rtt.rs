@@ -12,8 +12,8 @@
 //! Two shapes worth knowing before reading the code:
 //!
 //! * **It is a `TextureNode`, not a pass.** `super( renderTarget.texture, uv()
-//!   )` hands the base class a non-null uv node, so `setUpdateMatrix( uvNode
-//!   === null )` leaves the uv matrix **off**: an `rtt()` tap carries no
+//!   )` hands the base class a non-null uv node, so `updateMatrix`, which is
+//!   `uvNode === null`, is **off**: an `rtt()` tap carries no
 //!   `mat3x3` uniform, unlike [`texture_sample`](crate::nodes::tsl::texture_sample).
 //!   That is why [`RttNode::sample`] is built on
 //!   [`texture_uv`](crate::nodes::tsl::texture_uv).
@@ -368,8 +368,12 @@ impl RttState {
             }
         }
 
-        // `resetRendererState( renderer, this._rendererState )`.
+        // `resetRendererState( renderer, this._rendererState )`, then
+        // `setClearColor( state.clearColor, state.clearAlpha )`: the target is
+        // cleared to the caller's colour, not to the reset's opaque black.
+        let (clear_color, clear_alpha) = (renderer.clear_color(), renderer.clear_alpha());
         let mut renderer = renderer.reset_state();
+        renderer.set_clear_color(clear_color, clear_alpha);
 
         renderer.set_render_target(Some(self.render_target.clone()));
         renderer.render_quad(&self.quad);

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 
@@ -10,11 +10,10 @@
 
 struct objectStruct {
 	nodeUniform0 : vec3<f32>,
-	nodeUniform1 : vec3<f32>,
-	nodeUniform2 : mat4x4<f32>,
-	nodeUniform3 : f32,
-	nodeUniform6 : mat3x3<f32>,
-	nodeUniform8 : vec3<f32>,
+	nodeUniform1 : mat4x4<f32>,
+	nodeUniform2 : f32,
+	nodeUniform5 : vec3<f32>,
+	nodeUniform6 : vec3<f32>,
 	nodeUniform11 : f32,
 	nodeUniform12 : f32
 };
@@ -22,11 +21,11 @@ struct objectStruct {
 var<uniform> object : objectStruct;
 
 struct renderStruct {
-	nodeUniform4 : f32,
+	nodeUniform9 : vec2<f32>,
+	nodeUniform3 : f32,
 	cameraProjectionMatrix : mat4x4<f32>,
 	cameraViewMatrix : mat4x4<f32>,
-	cameraPosition : vec3<f32>,
-	nodeUniform10 : vec2<f32>
+	cameraPosition : vec3<f32>
 };
 @binding( 0 ) @group( 0 )
 var<uniform> render : renderStruct;
@@ -41,10 +40,9 @@ var<private> varyings : VaryingsStruct;
 
 // vars
 var<private> modelViewMatrix : mat4x4<f32>;
-var<private> v_modelViewProjection : vec4<f32>;
-var<private> v_positionView : vec3<f32>;
 var<private> positionLocal : vec3<f32>;
 var<private> VERTEX_v_modelViewProjection : vec4<f32>;
+var<private> v_positionView : vec3<f32>;
 
 // codes
 
@@ -56,11 +54,10 @@ fn main( @location( 0 ) position : vec3<f32> ) -> VaryingsStruct {
 	// code
 
 	positionLocal = position;
-	varyings.v_positionWorld = ( object.nodeUniform2 * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	modelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform2 );
+	varyings.v_positionWorld = ( object.nodeUniform1 * vec4<f32>( positionLocal, 1.0 ) ).xyz;
+	modelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform1 );
 	v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	let VERTEX_nodeConst5 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
-	VERTEX_v_modelViewProjection = VERTEX_nodeConst5;
+	VERTEX_v_modelViewProjection = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
 
 	// result
 

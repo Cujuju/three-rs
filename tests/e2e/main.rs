@@ -4939,21 +4939,16 @@ fn webgpu_ocean() {
     }
     assert!(app.scene_env.node.borrow().children.is_empty());
 
-    // The mirror's target is added to the water inside the material's `Fn()`,
-    // i.e. at first build: not at construction, but during the first frame.
-    assert!(
-        app.water.mesh.borrow().children.is_empty(),
-        "the target is added at first render, not at construction"
-    );
-
-    webgpu_ocean::animate(&mut app);
-
+    // The constructor adds the mirror's target to the water, so the first
+    // frame already mirrors about the water's surface.
     {
         let target = app.water.mirror_sampler.target();
         let water = app.water.mesh.borrow();
         assert_eq!(water.children.len(), 1, "the mirror's target");
         assert!(three_rs::ObjectRef::ptr_eq(&water.children[0], &target));
     }
+
+    webgpu_ocean::animate(&mut app);
 
     let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
     assert_eq!((width, height), (800, 500));
@@ -4989,7 +4984,7 @@ fn webgpu_ocean() {
         app.renderer.device()
     });
 
-    // From the second frame on the target sits where the water puts it.
+    // The target sits where the water puts it.
     let target = app.water.mirror_sampler.target();
     assert_eq!(
         target.borrow().matrix_world.elements,
