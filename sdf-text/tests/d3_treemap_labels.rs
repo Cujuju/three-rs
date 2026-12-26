@@ -254,9 +254,9 @@ fn out_dir() -> PathBuf {
 fn d3_three_screenshot() -> PathBuf {
     match std::env::var("D3_THREE_DIR") {
         Ok(dir) => PathBuf::from(dir),
-        Err(_) => {
-            PathBuf::from(std::env::var("HOME").expect("HOME")).join("src/projects/d3-three/main")
-        }
+        Err(_) => three_rs::testing::home_dir()
+            .expect("HOME or USERPROFILE")
+            .join("src/projects/d3-three/main"),
     }
     .join("examples/screenshots/d3_treemap.jpg")
 }

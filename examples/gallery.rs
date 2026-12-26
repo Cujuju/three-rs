@@ -773,8 +773,9 @@ fn vendor_dir(args: &[String]) -> PathBuf {
             }
         }
     }
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("src/vendor/three.js")
+    three_rs::testing::home_dir()
+        .unwrap_or_default()
+        .join("src/vendor/three.js")
 }
 
 /// Write the README with a fresh gallery block and `browser` column, if

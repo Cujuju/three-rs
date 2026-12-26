@@ -13,10 +13,11 @@
 // in the grader: `page.screenshot()` is a PNG and is compared as decoded pixels.
 
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 
 const [ threeDir, actualPath, expectedPath, outDir ] = process.argv.slice( 2 );
 
-const { Image } = await import( path.join( threeDir, 'test/e2e/image.js' ) );
+const { Image } = await import( pathToFileURL( path.join( threeDir, 'test/e2e/image.js' ) ).href );
 
 const viewScale = 2;
 const pixelThreshold = 0.1;

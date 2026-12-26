@@ -22,6 +22,7 @@ Math.random = function () {
 import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const root = process.env.THREE ?? '../../../../three.js';
 const patch = ( code ) => code.replace( /Math\.random\(\) \* 0xffffffff/g, 'Math._random() * 0xffffffff' );
@@ -32,7 +33,7 @@ for ( const file of [ 'three.module.js', 'three.core.js' ] ) {
 
 }
 
-const THREE = await import( join( dir, 'three.module.js' ) );
+const THREE = await import( pathToFileURL( join( dir, 'three.module.js' ) ).href );
 
 const objects = [];
 
