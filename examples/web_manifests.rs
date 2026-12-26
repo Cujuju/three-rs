@@ -634,6 +634,8 @@ macro_rules! examples {
             mod $module;
         );)*
 
+        // Each push is gated by `viewer_only!`, so this cannot be a `vec![]`.
+        #[allow(clippy::vec_init_then_push)]
         pub(super) fn scenes() -> Vec<super::Scene> {
             let mut scenes: Vec<super::Scene> = Vec::new();
             $(viewer_only!($kind,
