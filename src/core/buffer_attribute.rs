@@ -188,12 +188,39 @@
 //! `vec4` stride; the attribute view of the buffer uses that widened, padded
 //! stride, and a `storage()` node over it reads the same 32-bit words.
 //!
+//! ## 7. `updateRanges` — partial CPU-to-GPU uploads
+//!
+//! [`BufferAttribute`], [`InterleavedBuffer`] and
+//! [`crate::objects::InstancedBufferAttribute`] share the [`UpdateRange`]
+//! contract (`add_update_range( start, count )`, `clear_update_ranges()`,
+//! `update_ranges()`). Ranges are in typed-array elements, matching three.js'
+//! `WebGPUAttributeUtils.updateAttribute()`. When no ranges are queued, a
+//! version bump uploads the whole buffer; when ranges are queued, only the
+//! enclosing 4-byte-aligned GPU slices (`wgpu::COPY_BUFFER_ALIGNMENT`) are
+//! written, widened or vertex-padded to match the buffer's GPU layout and
+//! merged where overlapping or adjacent. First uploads and resized arrays
+//! always upload whole.
+//!
+//! Ranges are cleared by the renderer once uploaded:
+//! - a plain, index or storage [`BufferAttribute`] owns one GPU buffer per
+//!   renderer and is cleared after that upload;
+//! - an [`InterleavedBuffer`] maps to one shared GPU buffer per renderer across
+//!   all views and all geometries that reference it, so the first view or
+//!   geometry that refreshes it clears the ranges while every other view and
+//!   geometry reads the same updated GPU buffer;
+//! - an [`InstancedBufferAttribute`](crate::objects::InstancedBufferAttribute)
+//!   cached under more than one buffer usage in the same renderer updates every
+//!   stale entry for its id before clearing the ranges once;
+//! - across separate `Renderer` instances, the first renderer to upload clears
+//!   the ranges and any second renderer that later sees the bumped version with
+//!   empty ranges safely falls back to a full upload, matching three.js.
+//!
 //! ## Not in this PR
 //!
 //! TSL `bufferAttribute()` / `dynamicBufferAttribute()` (a `BufferAttributeNode`
-//! over an attribute not on the geometry), `usage`/`updateRanges`,
-//! `onUpload`, `toJSON`, and `InstancedMesh` on an interleaved buffer. Each is a
-//! follow-on with this module as its base.
+//! over an attribute not on the geometry), `usage`, `onUpload`, `toJSON`, and
+//! `InstancedMesh` on an interleaved buffer. Each is a follow-on with this
+//! module as its base.
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
@@ -203,6 +230,77 @@ use crate::extras::{from_half_float, to_half_float};
 use crate::math::{Matrix3, Matrix4, Vector3};
 use crate::nodes::node::BufferId;
 use crate::nodes::Type;
+
+/// WebGPU / wgpu alignment requirement for `queue.write_buffer` byte offsets
+/// and sizes (`wgpu::COPY_BUFFER_ALIGNMENT`).
+const WRITE_BUFFER_ALIGNMENT: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+
+/// One entry of `BufferAttribute.updateRanges` /
+/// `InterleavedBuffer.updateRanges`: a half-open slice of typed-array elements
+/// (`start..start + count`) to upload on the next GPU refresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateRange {
+    /// Element index at which the update starts.
+    pub start: usize,
+    /// Number of elements to upload.
+    pub count: usize,
+}
+
+/// One contiguous, 4-byte-aligned write to a GPU buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UploadSlice {
+    /// Byte offset into the destination GPU buffer (multiple of 4).
+    pub offset: u64,
+    /// Little-endian bytes to write (length is a non-zero multiple of 4).
+    pub bytes: Vec<u8>,
+}
+
+/// What an in-place GPU buffer refresh should write: either the full buffer
+/// (when `update_ranges` is empty) or a merged, 4-byte-aligned list of slices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum UploadPlan {
+    Full(Vec<u8>),
+    Ranges(Vec<UploadSlice>),
+}
+
+/// Sort and coalesce overlapping or adjacent `[start, end)` byte intervals,
+/// dropping empty ones.
+fn merge_byte_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.retain(|(start, end)| start < end);
+    if ranges.len() <= 1 {
+        return ranges;
+    }
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        if let Some(last) = merged.last_mut() {
+            if start <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        merged.push((start, end));
+    }
+    merged
+}
+
+/// Merged `[byte_start, byte_end)` intervals into a packed `f32` slice for
+/// `ranges` (in `f32` elements), clamped to `elem_len`. Every `f32` is 4 bytes,
+/// so offsets and lengths are already 4-byte aligned.
+pub(crate) fn merged_f32_byte_ranges(
+    elem_len: usize,
+    ranges: &[UpdateRange],
+) -> Vec<(usize, usize)> {
+    let mut byte_ranges = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        if range.count == 0 || range.start >= elem_len {
+            continue;
+        }
+        let end = range.start.saturating_add(range.count).min(elem_len);
+        byte_ranges.push((range.start * 4, end * 4));
+    }
+    merge_byte_ranges(byte_ranges)
+}
 
 /// `BufferAttribute.id` — three.js' `_id ++` on the attribute class. The same
 /// never-reused counter shape as [`GeometryId`](super::GeometryId), for the
@@ -707,6 +805,176 @@ impl TypedArray {
         out.resize(out.len().div_ceil(4) * 4, 0);
         out
     }
+
+    /// The exact byte length [`to_bytes`](Self::to_bytes) produces, rounded up
+    /// to [`WRITE_BUFFER_ALIGNMENT`].
+    pub(crate) fn upload_byte_len(
+        &self,
+        kind: ArrayKind,
+        item_size: usize,
+        padded_item_size: usize,
+    ) -> usize {
+        let bpe = kind.bytes_per_element();
+        let raw = if padded_item_size == item_size {
+            self.len() * bpe
+        } else {
+            let count = self.len() / item_size.max(1);
+            count * padded_item_size * bpe
+        };
+        raw.div_ceil(WRITE_BUFFER_ALIGNMENT) * WRITE_BUFFER_ALIGNMENT
+    }
+
+    /// Encode only the elements covered by `ranges` (in CPU elements) into
+    /// merged, 4-byte-aligned GPU [`UploadSlice`]s matching [`to_bytes`].
+    ///
+    /// - For padded layouts (`padded_item_size > item_size`), each range rounds
+    ///   to whole vertices (`floor(start / item_size)..ceil(end / item_size)`),
+    ///   as `WebGPUAttributeUtils.updateAttribute()` does; a padded vertex
+    ///   stride is always a multiple of 4 bytes.
+    /// - For unpadded sub-4-byte layouts (`bpe` of 1 or 2), each range's byte
+    ///   bounds round out to [`WRITE_BUFFER_ALIGNMENT`] so `queue.write_buffer`
+    ///   never fails alignment validation; any padded tail past `self.len()` is
+    ///   zero-filled.
+    pub(crate) fn upload_ranges(
+        &self,
+        kind: ArrayKind,
+        item_size: usize,
+        padded_item_size: usize,
+        ranges: &[UpdateRange],
+    ) -> Vec<UploadSlice> {
+        let bpe = kind.bytes_per_element();
+        if padded_item_size == item_size {
+            let len = self.len();
+            let mut byte_ranges = Vec::with_capacity(ranges.len());
+            for range in ranges {
+                if range.count == 0 || range.start >= len {
+                    continue;
+                }
+                let elem_end = range.start.saturating_add(range.count).min(len);
+                let byte_start = (range.start * bpe) & !(WRITE_BUFFER_ALIGNMENT - 1);
+                let byte_end =
+                    (elem_end * bpe).div_ceil(WRITE_BUFFER_ALIGNMENT) * WRITE_BUFFER_ALIGNMENT;
+                byte_ranges.push((byte_start, byte_end));
+            }
+            let merged = merge_byte_ranges(byte_ranges);
+            let mut slices = Vec::with_capacity(merged.len());
+            for (byte_start, byte_end) in merged {
+                let elem_start = byte_start / bpe;
+                let elem_end = (byte_end / bpe).min(len);
+                let mut bytes = Vec::with_capacity(byte_end - byte_start);
+                for i in elem_start..elem_end {
+                    self.push_bytes(i, kind, &mut bytes);
+                }
+                bytes.resize(byte_end - byte_start, 0);
+                slices.push(UploadSlice {
+                    offset: byte_start as u64,
+                    bytes,
+                });
+            }
+            slices
+        } else {
+            let item_size = item_size.max(1);
+            let vertex_count = self.len() / item_size;
+            let used_elems = vertex_count * item_size;
+            let gpu_item_bytes = padded_item_size * bpe;
+            let mut byte_ranges = Vec::with_capacity(ranges.len());
+            for range in ranges {
+                if range.count == 0 || range.start >= used_elems {
+                    continue;
+                }
+                let elem_end = range.start.saturating_add(range.count).min(used_elems);
+                let vertex_start = range.start / item_size;
+                let vertex_end = elem_end.div_ceil(item_size).min(vertex_count);
+                byte_ranges.push((vertex_start * gpu_item_bytes, vertex_end * gpu_item_bytes));
+            }
+            let merged = merge_byte_ranges(byte_ranges);
+            let mut slices = Vec::with_capacity(merged.len());
+            for (byte_start, byte_end) in merged {
+                let vertex_start = byte_start / gpu_item_bytes;
+                let vertex_end = byte_end / gpu_item_bytes;
+                let mut bytes = Vec::with_capacity(byte_end - byte_start);
+                for item in vertex_start..vertex_end {
+                    for c in 0..item_size {
+                        self.push_bytes(item * item_size + c, kind, &mut bytes);
+                    }
+                    bytes.resize(bytes.len() + (padded_item_size - item_size) * bpe, 0);
+                }
+                slices.push(UploadSlice {
+                    offset: byte_start as u64,
+                    bytes,
+                });
+            }
+            slices
+        }
+    }
+
+    /// Push element `index` encoded as a `u32` GPU index (widening `U8`/`U16`
+    /// and mapping `0xffff` to `0xffffffff` for primitive restart, matching
+    /// `WebGPUAttributeUtils.createAttribute()`).
+    fn push_index_u32_bytes(&self, index: usize, out: &mut Vec<u8>) {
+        let value: u32 = match self {
+            TypedArray::U32(v) => v[index],
+            TypedArray::U16(v) => {
+                let raw = v[index];
+                if raw == u16::MAX {
+                    u32::MAX
+                } else {
+                    u32::from(raw)
+                }
+            }
+            TypedArray::U8(v) => u32::from(v[index]),
+            other => panic!(
+                "three-rs: index attribute must be Uint8, Uint16 or Uint32, not {:?}",
+                other.kind()
+            ),
+        };
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+
+    /// Full GPU index bytes (`wgpu::IndexFormat::Uint32`).
+    pub(crate) fn index_upload_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.len() * 4);
+        match self {
+            TypedArray::U32(v) => out.extend_from_slice(bytemuck::cast_slice(v)),
+            _ => {
+                for i in 0..self.len() {
+                    self.push_index_u32_bytes(i, &mut out);
+                }
+            }
+        }
+        out
+    }
+
+    /// Byte length of the GPU index buffer (`self.len() * 4`).
+    pub(crate) fn index_upload_byte_len(&self) -> usize {
+        self.len() * 4
+    }
+
+    /// Merged, 4-byte-aligned GPU index slices for `ranges` (in index elements).
+    pub(crate) fn index_upload_ranges(&self, ranges: &[UpdateRange]) -> Vec<UploadSlice> {
+        let merged = merged_f32_byte_ranges(self.len(), ranges);
+        let mut slices = Vec::with_capacity(merged.len());
+        for (byte_start, byte_end) in merged {
+            let elem_start = byte_start / 4;
+            let elem_end = byte_end / 4;
+            let mut bytes = Vec::with_capacity(byte_end - byte_start);
+            match self {
+                TypedArray::U32(v) => {
+                    bytes.extend_from_slice(bytemuck::cast_slice(&v[elem_start..elem_end]));
+                }
+                _ => {
+                    for i in elem_start..elem_end {
+                        self.push_index_u32_bytes(i, &mut bytes);
+                    }
+                }
+            }
+            slices.push(UploadSlice {
+                offset: byte_start as u64,
+                bytes,
+            });
+        }
+        slices
+    }
 }
 
 impl From<Vec<f32>> for TypedArray {
@@ -785,6 +1053,7 @@ pub struct InterleavedBuffer {
     array: RefCell<TypedArray>,
     stride: usize,
     version: Cell<u32>,
+    update_ranges: RefCell<Vec<UpdateRange>>,
     instanced: bool,
     mesh_per_attribute: usize,
 }
@@ -797,6 +1066,7 @@ impl InterleavedBuffer {
             array: RefCell::new(array.into()),
             stride,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced: false,
             mesh_per_attribute: 1,
         }
@@ -867,6 +1137,49 @@ impl InterleavedBuffer {
         self.version.set(self.version.get() + 1);
     }
 
+    /// `InterleavedBuffer.updateRanges`: element ranges queued for the next
+    /// GPU upload. Empty means upload the whole buffer.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        Ref::map(self.update_ranges.borrow(), Vec::as_slice)
+    }
+
+    /// `InterleavedBuffer.addUpdateRange( start, count )`: queue `count`
+    /// typed-array elements starting at `start` for partial upload on the next
+    /// version refresh. Cleared by the renderer after upload.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        self.update_ranges
+            .borrow_mut()
+            .push(UpdateRange { start, count });
+    }
+
+    /// `InterleavedBuffer.clearUpdateRanges()`.
+    pub fn clear_update_ranges(&self) {
+        self.update_ranges.borrow_mut().clear();
+    }
+
+    /// Full GPU upload bytes for this interleaved buffer.
+    pub(crate) fn upload_bytes(&self) -> Vec<u8> {
+        let array = self.array.borrow();
+        array.to_bytes(array.kind(), 1, 1)
+    }
+
+    /// Byte length of the GPU buffer for this interleaved buffer.
+    pub(crate) fn upload_byte_len(&self) -> usize {
+        let array = self.array.borrow();
+        array.upload_byte_len(array.kind(), 1, 1)
+    }
+
+    /// Upload plan for an in-place refresh of this interleaved buffer.
+    pub(crate) fn upload_plan(&self) -> UploadPlan {
+        let ranges = self.update_ranges.borrow();
+        let array = self.array.borrow();
+        if ranges.is_empty() {
+            UploadPlan::Full(array.to_bytes(array.kind(), 1, 1))
+        } else {
+            UploadPlan::Ranges(array.upload_ranges(array.kind(), 1, 1, &ranges))
+        }
+    }
+
     /// `isInstancedInterleavedBuffer`.
     pub fn is_instanced(&self) -> bool {
         self.instanced
@@ -930,6 +1243,7 @@ impl Clone for InterleavedBuffer {
             array: RefCell::new(self.array.borrow().clone()),
             stride: self.stride,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced: self.instanced,
             mesh_per_attribute: self.mesh_per_attribute,
         }
@@ -1075,6 +1389,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             item_size,
             normalized: false,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced,
         }
     }
@@ -1116,6 +1431,9 @@ pub struct BufferAttribute {
     /// [`set_needs_update`](Self::set_needs_update). An interleaved view uses
     /// its buffer's instead.
     version: Cell<u32>,
+    /// `BufferAttribute.updateRanges` — element ranges queued for partial GPU
+    /// upload. An interleaved view uses its buffer's instead.
+    update_ranges: RefCell<Vec<UpdateRange>>,
     /// `isInstancedBufferAttribute` — the attribute steps once per instance,
     /// not per vertex. Only meaningful on an instanced geometry; see
     /// [`BufferGeometry::instance_count`](super::BufferGeometry::instance_count).
@@ -1153,6 +1471,7 @@ impl BufferAttribute {
             item_size,
             normalized,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced: false,
         }
     }
@@ -1212,6 +1531,7 @@ impl BufferAttribute {
             item_size,
             normalized,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced: false,
         }
     }
@@ -1332,6 +1652,39 @@ impl BufferAttribute {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.set_needs_update(),
             _ => self.version.set(self.version.get() + 1),
+        }
+    }
+
+    /// `BufferAttribute.updateRanges`: element ranges queued for the next GPU
+    /// upload (an interleaved view's is its buffer's). Empty means upload the
+    /// whole buffer.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.update_ranges(),
+            _ => Ref::map(self.update_ranges.borrow(), Vec::as_slice),
+        }
+    }
+
+    /// `BufferAttribute.addUpdateRange( start, count )`: queue `count`
+    /// typed-array elements starting at `start` for partial upload on the next
+    /// version refresh. On an interleaved view, queues on the underlying
+    /// [`InterleavedBuffer`]. Cleared by the renderer after upload.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.add_update_range(start, count),
+            _ => self
+                .update_ranges
+                .borrow_mut()
+                .push(UpdateRange { start, count }),
+        }
+    }
+
+    /// `BufferAttribute.clearUpdateRanges()` (on an interleaved view, clears
+    /// its [`InterleavedBuffer`]'s ranges).
+    pub fn clear_update_ranges(&self) {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.clear_update_ranges(),
+            _ => self.update_ranges.borrow_mut().clear(),
         }
     }
 
@@ -1643,10 +1996,7 @@ impl BufferAttribute {
     /// initial contents.
     pub(crate) fn upload_bytes(&self) -> Vec<u8> {
         match &self.storage {
-            Backing::Interleaved { data, .. } => {
-                let array = data.array.borrow();
-                array.to_bytes(array.kind(), 1, 1)
-            }
+            Backing::Interleaved { data, .. } => data.upload_bytes(),
             Backing::Own(array) => {
                 let array = array.borrow();
                 let kind = array.kind().upload_kind(self.normalized, false);
@@ -1658,6 +2008,79 @@ impl BufferAttribute {
                 .iter()
                 .flat_map(|w| w.to_le_bytes())
                 .collect(),
+        }
+    }
+
+    /// Byte length of this attribute's GPU buffer (matching
+    /// [`upload_bytes`](Self::upload_bytes)).
+    pub(crate) fn upload_byte_len(&self) -> usize {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.upload_byte_len(),
+            Backing::Own(array) => {
+                let array = array.borrow();
+                let kind = array.kind().upload_kind(self.normalized, false);
+                let padded = padded_item_size(kind, self.item_size, false);
+                array.upload_byte_len(kind, self.item_size, padded)
+            }
+            Backing::Storage(storage) => {
+                let kind = storage.upload_kind(self.normalized);
+                let padded = storage.padded_item_size(self.normalized);
+                storage
+                    .array
+                    .borrow()
+                    .upload_byte_len(kind, self.item_size, padded)
+            }
+        }
+    }
+
+    /// Upload plan for an in-place refresh of this attribute's GPU buffer.
+    pub(crate) fn upload_plan(&self) -> UploadPlan {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.upload_plan(),
+            Backing::Own(array) => {
+                let ranges = self.update_ranges.borrow();
+                let array = array.borrow();
+                let kind = array.kind().upload_kind(self.normalized, false);
+                let padded = padded_item_size(kind, self.item_size, false);
+                if ranges.is_empty() {
+                    UploadPlan::Full(array.to_bytes(kind, self.item_size, padded))
+                } else {
+                    UploadPlan::Ranges(array.upload_ranges(kind, self.item_size, padded, &ranges))
+                }
+            }
+            Backing::Storage(storage) => {
+                let ranges = self.update_ranges.borrow();
+                let kind = storage.upload_kind(self.normalized);
+                let padded = storage.padded_item_size(self.normalized);
+                let array = storage.array.borrow();
+                if ranges.is_empty() {
+                    UploadPlan::Full(array.to_bytes(kind, self.item_size, padded))
+                } else {
+                    UploadPlan::Ranges(array.upload_ranges(kind, self.item_size, padded, &ranges))
+                }
+            }
+        }
+    }
+
+    /// Full GPU index bytes (`wgpu::IndexFormat::Uint32`), widening `U8`/`U16`
+    /// and mapping `0xffff` to `0xffffffff` for primitive restart.
+    pub(crate) fn upload_index_bytes(&self) -> Vec<u8> {
+        self.cell().borrow().index_upload_bytes()
+    }
+
+    /// Byte length of this attribute uploaded as a `Uint32` GPU index buffer.
+    pub(crate) fn upload_index_byte_len(&self) -> usize {
+        self.cell().borrow().index_upload_byte_len()
+    }
+
+    /// Upload plan for an in-place refresh of a `Uint32` GPU index buffer.
+    pub(crate) fn upload_index_plan(&self) -> UploadPlan {
+        let ranges = self.update_ranges();
+        let array = self.cell().borrow();
+        if ranges.is_empty() {
+            UploadPlan::Full(array.index_upload_bytes())
+        } else {
+            UploadPlan::Ranges(array.index_upload_ranges(&ranges))
         }
     }
 
@@ -1714,6 +2137,7 @@ impl Clone for BufferAttribute {
             item_size: self.item_size,
             normalized: self.normalized,
             version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
             instanced: self.instanced,
         }
     }
@@ -1816,5 +2240,180 @@ impl AttributeDesc {
             }
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn le_bytes<T: bytemuck::NoUninit>(slice: &[T]) -> Vec<u8> {
+        bytemuck::cast_slice::<T, u8>(slice).to_vec()
+    }
+
+    #[test]
+    fn empty_ranges_produces_full_upload_plan() {
+        let attr = BufferAttribute::new(vec![1.0, 2.0, 3.0, 4.0], 2);
+        assert_eq!(attr.upload_plan(), UploadPlan::Full(attr.upload_bytes()));
+    }
+
+    #[test]
+    fn disjoint_unsorted_and_overlapping_f32_ranges_merge_cleanly() {
+        let attr = BufferAttribute::new((0..12).map(|i| i as f32).collect(), 3);
+        // Unsorted, overlapping [6..9] and [8..10], plus disjoint [0..2], plus
+        // empty and out-of-bounds ranges.
+        attr.add_update_range(6, 3);
+        attr.add_update_range(8, 2);
+        attr.add_update_range(0, 2);
+        attr.add_update_range(4, 0);
+        attr.add_update_range(99, 5);
+
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 2);
+        assert_eq!(slices[0].offset, 0);
+        assert_eq!(slices[0].bytes, le_bytes(&[0.0f32, 1.0]));
+        assert_eq!(slices[1].offset, 24);
+        assert_eq!(slices[1].bytes, le_bytes(&[6.0f32, 7.0, 8.0, 9.0]));
+    }
+
+    #[test]
+    fn widened_integer_ranges_map_to_four_byte_gpu_elements() {
+        let attr = BufferAttribute::uint16(vec![10, 20, 30, 40, 50, 60], 3, false);
+        assert_eq!(attr.upload_byte_len(), 24);
+        attr.add_update_range(3, 3);
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 12);
+        assert_eq!(slices[0].bytes, le_bytes(&[40u32, 50, 60]));
+    }
+
+    #[test]
+    fn padded_u8_normalized_ranges_expand_to_whole_padded_vertices() {
+        // item_size 3 -> padded to 4 bytes per vertex on GPU.
+        let attr = BufferAttribute::uint8(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 3, true);
+        assert_eq!(attr.upload_byte_len(), 12);
+        // Touch a single component inside vertex 1 (element 4 -> vertex 1).
+        attr.add_update_range(4, 1);
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 4);
+        assert_eq!(slices[0].bytes, vec![4, 5, 6, 0]);
+    }
+
+    #[test]
+    fn padded_f16_vec3_ranges_expand_to_eight_byte_vertices() {
+        let bits = |x| to_half_float(x);
+        let attr = BufferAttribute::float16(
+            vec![
+                bits(1.0),
+                bits(2.0),
+                bits(3.0),
+                bits(4.0),
+                bits(5.0),
+                bits(6.0),
+            ],
+            3,
+            false,
+        );
+        assert_eq!(attr.upload_byte_len(), 16);
+        attr.add_update_range(3, 2);
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 8);
+        assert_eq!(
+            slices[0].bytes,
+            le_bytes(&[bits(4.0), bits(5.0), bits(6.0), 0u16])
+        );
+    }
+
+    #[test]
+    fn unpadded_sub_four_byte_ranges_align_to_four_bytes_and_pad_tail() {
+        // 5 u8 elements -> 8-byte GPU buffer (3 zero pad bytes at the end).
+        let buf = InterleavedBuffer::new(vec![10u8, 20, 30, 40, 50], 1);
+        assert_eq!(buf.upload_byte_len(), 8);
+        buf.add_update_range(4, 1);
+        let UploadPlan::Ranges(slices) = buf.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 4);
+        assert_eq!(slices[0].bytes, vec![50, 0, 0, 0]);
+
+        // Sub-word range inside word 1 of an 8-byte u8 buffer leaves word 0 alone.
+        let buf2 = InterleavedBuffer::new(vec![1u8, 2, 3, 4, 5, 6, 7, 8], 4);
+        buf2.add_update_range(5, 2);
+        let UploadPlan::Ranges(slices) = buf2.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 4);
+        assert_eq!(slices[0].bytes, vec![5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn index_u16_ranges_widen_to_u32_with_primitive_restart() {
+        let index = BufferAttribute::uint16(vec![0, 1, 2, 3, u16::MAX, 5], 1, false);
+        assert_eq!(index.upload_index_byte_len(), 24);
+        // Odd triangle starting at index 3: exact 4-byte-aligned slice [12..24].
+        index.add_update_range(3, 3);
+        let UploadPlan::Ranges(slices) = index.upload_index_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 12);
+        assert_eq!(slices[0].bytes, le_bytes(&[3u32, u32::MAX, 5]));
+    }
+
+    #[test]
+    fn storage_vec3_ranges_pad_to_vec4_stride() {
+        let storage =
+            StorageBufferAttribute::new(TypedArray::U16(vec![1, 2, 3, 4, 5, 6]), 3, ArrayKind::U16);
+        let attr: BufferAttribute = storage.into();
+        assert_eq!(attr.upload_byte_len(), 32);
+        attr.add_update_range(3, 3);
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 16);
+        assert_eq!(slices[0].bytes, le_bytes(&[4u32, 5, 6, 0]));
+    }
+
+    #[test]
+    fn interleaved_view_delegates_update_ranges_and_clone_starts_empty() {
+        let buf = Rc::new(InterleavedBuffer::new(vec![0.0f32; 12], 6));
+        let view = BufferAttribute::interleaved(buf.clone(), 3, 0, false);
+        view.add_update_range(0, 6);
+        assert_eq!(&*buf.update_ranges(), &[UpdateRange { start: 0, count: 6 }]);
+        assert_eq!(
+            &*view.update_ranges(),
+            &[UpdateRange { start: 0, count: 6 }]
+        );
+
+        let cloned_buf = (*buf).clone();
+        assert!(cloned_buf.update_ranges().is_empty());
+
+        view.clear_update_ranges();
+        assert!(buf.update_ranges().is_empty());
+    }
+
+    #[test]
+    fn overflowing_range_clamps_without_panic() {
+        let attr = BufferAttribute::new(vec![1.0, 2.0, 3.0, 4.0], 2);
+        attr.add_update_range(2, usize::MAX);
+        let UploadPlan::Ranges(slices) = attr.upload_plan() else {
+            panic!("expected partial ranges");
+        };
+        assert_eq!(slices.len(), 1);
+        assert_eq!(slices[0].offset, 8);
+        assert_eq!(slices[0].bytes, le_bytes(&[3.0f32, 4.0]));
     }
 }

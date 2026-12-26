@@ -269,6 +269,7 @@ correct form for each kind of key. It happens once, at the top of `render()`:
 | cache | key | how an entry dies |
 |---|---|---|
 | `geometries` | `BufferGeometry.id` | a `Weak` beside the entry: strong count zero means the consumer dropped it |
+| `interleaved_buffers` | `InterleavedBuffer.id` | a `Weak` beside the entry: strong count zero means every geometry and caller dropped it |
 | morph textures | `BufferGeometry.id` | the same `Weak`, swept on the next `get_entry()` |
 | `textures_2d`, `cube_textures` | `TextureId` | a `Weak` on the texture handle beside the entry, as for geometries (issue #158) |
 | `node_builder_states` | `material.id` | unused for `CACHE_GRACE_FRAMES` (4) frames; see `docs/api.md` decision 13 |
@@ -360,20 +361,18 @@ So there are two routes, three.js' two:
   mesh is holding: the geometry keeps its id, its entry and every buffer that
   did not change, and the next `render()` re-writes exactly the one that did.
   A write of the same byte length is a `queue.write_buffer` into the buffer
-  that is already there; one that changed length has to allocate a new buffer,
-  since a `wgpu::Buffer` is a fixed size. Either way it is one
-  `info.build.buffers_written` and no `geometries_uploaded`, which
-  `a_mutated_attribute_rewrites_one_buffer` in `tests/e2e` asserts. Only
-  `position`, `normal` and `uv` are versioned; every other attribute (`color`
-  for a `vertex_colors` material, whatever a node graph's `attribute( name )`
-  names) is uploaded once and not refreshed, and the index is not versioned
-  either, because `BufferGeometry.index` is an `Index`, not a
-  `BufferAttribute`, so it has no `needsUpdate` to read.
+  that is already there (restricted to any queued `update_ranges`, which are
+  cleared after upload); one that changed length has to allocate a new buffer
+  and uploads whole, since a `wgpu::Buffer` is a fixed size. Either way it is
+  one `info.build.buffers_written` and no `geometries_uploaded`, which
+  `a_mutated_attribute_rewrites_one_buffer` in `tests/e2e` asserts. Every
+  attribute, `BufferGeometry.index`, interleaved buffers (shared as one GPU
+  buffer across views and geometries), storage attributes and
+  `InstancedMesh`'s `instance_matrix` / `instance_color` follow this path.
 - **Make a new `BufferGeometry`** and hand it to the mesh. That is a fresh id,
   so the whole geometry is uploaded, and dropping the old one drops its buffers
-  at the next `render()`. This is the route for a changed index, a new
-  attribute, a changed `color` or other extra attribute, or a different
-  attribute set. A `clone()` counts as a new
+  at the next `render()`. This is the route for a different attribute set or an
+  unshared copy. A `clone()` counts as a new
   geometry: `GeometryId::clone` mints a fresh id exactly as `MaterialId::clone`
   does, so a geometry cloned, mutated and drawn shows its mutation.
 

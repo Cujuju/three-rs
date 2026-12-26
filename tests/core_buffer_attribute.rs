@@ -447,3 +447,27 @@ fn copy_array_rejects_a_longer_source() {
     let mut a = BufferAttribute::new(vec![0.0; 2], 2);
     a.copy_array(&[1.0, 2.0, 3.0]);
 }
+
+#[test]
+fn update_ranges_add_clear_and_clone() {
+    use three_rs::core::UpdateRange;
+
+    let a = BufferAttribute::new(vec![0.0; 6], 3);
+    assert!(a.update_ranges().is_empty());
+
+    a.add_update_range(0, 3);
+    a.add_update_range(3, 3);
+    assert_eq!(
+        &*a.update_ranges(),
+        &[
+            UpdateRange { start: 0, count: 3 },
+            UpdateRange { start: 3, count: 3 },
+        ]
+    );
+
+    let cloned = a.clone();
+    assert!(cloned.update_ranges().is_empty());
+
+    a.clear_update_ranges();
+    assert!(a.update_ranges().is_empty());
+}

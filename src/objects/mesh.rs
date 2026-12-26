@@ -309,7 +309,12 @@ impl MeshRaycast<'_> {
             // and hits nothing (`undefined` vertices); here it is skipped.
             let mut i = start;
             while i < end && i + 2 < index.count() {
-                test(i, index.get_x(i), index.get_x(i + 1), index.get_x(i + 2));
+                test(
+                    i,
+                    index.get_x(i) as usize,
+                    index.get_x(i + 1) as usize,
+                    index.get_x(i + 2) as usize,
+                );
                 i += 3;
             }
         } else if let Some(position) = geometry.position() {

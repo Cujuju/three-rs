@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use three_rs::core::Index;
+use three_rs::core::TypedArray;
 use three_rs::loaders::draco::{DracoArray, DracoPrimitive};
 use three_rs::loaders::GltfLoader;
 
@@ -326,7 +326,10 @@ fn check(name: &str) {
         let geometry = &primitive.geometry;
 
         match (&geometry.index, &want.index) {
-            (Some(Index::U32(got)), Some(want)) => assert_eq!(got, want, "{at}: the index"),
+            (Some(got), Some(want)) => match &*got.data() {
+                TypedArray::U32(got) => assert_eq!(got, want, "{at}: the index"),
+                other => panic!("{at}: the index is {other:?}, three.js has a Uint32Array"),
+            },
             (None, None) => {}
             (got, _) => panic!("{at}: the index is {got:?}, three.js has a Uint32Array"),
         }

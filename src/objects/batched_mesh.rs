@@ -435,25 +435,21 @@ impl BatchedMesh {
         let (start, count) = if has_index {
             let index_start = info.index_start.max(0) as usize;
             let reserved_index_count = info.reserved_index_count;
-            let src: Vec<u32> = match geometry.index.as_ref() {
-                Some(Index::U16(v)) => v.iter().map(|&x| x as u32).collect(),
-                Some(Index::U32(v)) => v.clone(),
-                None => Vec::new(),
-            };
+            let src: Vec<u32> = geometry
+                .index
+                .as_ref()
+                .map(|index| (0..index.count()).map(|i| index.get_x(i) as u32).collect())
+                .unwrap_or_default();
             let batch = Rc::get_mut(&mut self.mesh.geometry)
                 .expect("three-rs: the batch geometry is shared; add geometries before rendering");
-            let write = |dst: &mut dyn FnMut(usize, u32)| {
+            if let Some(dst_index) = batch.index.as_mut() {
                 for (i, value) in src.iter().enumerate() {
-                    dst(index_start + i, vertex_start as u32 + value);
+                    dst_index.set_x(index_start + i, (vertex_start as u32 + value) as f64);
                 }
                 for i in src.len()..reserved_index_count {
-                    dst(index_start + i, vertex_start as u32);
+                    dst_index.set_x(index_start + i, vertex_start as f64);
                 }
-            };
-            match batch.index.as_mut() {
-                Some(Index::U16(v)) => write(&mut |i, x| v[i] = x as u16),
-                Some(Index::U32(v)) => write(&mut |i, x| v[i] = x),
-                None => {}
+                dst_index.set_needs_update();
             }
             (index_start, src.len())
         } else {
@@ -686,11 +682,12 @@ impl BatchedMesh {
         }
 
         // The indexed multi-draw start offset is in bytes.
-        let bytes_per_element = match &self.mesh.geometry.index {
-            Some(Index::U16(_)) => 2,
-            Some(Index::U32(_)) => 4,
-            None => 1,
-        };
+        let bytes_per_element = self
+            .mesh
+            .geometry
+            .index
+            .as_ref()
+            .map_or(1, |index| index.kind().bytes_per_element());
 
         let mut frustum = Frustum::default();
         if self.per_object_frustum_culled {
@@ -835,11 +832,10 @@ impl BatchedMesh {
 
 /// `index ? index.getX( i ) : i`.
 fn index_at(geometry: &BufferGeometry, i: usize) -> usize {
-    match &geometry.index {
-        Some(Index::U16(v)) => v[i] as usize,
-        Some(Index::U32(v)) => v[i] as usize,
-        None => i,
-    }
+    geometry
+        .index
+        .as_ref()
+        .map_or(i, |index| index.get_x(i) as usize)
 }
 
 /// `_initMatricesTexture()`: one matrix is four RGBA texels, and the side is

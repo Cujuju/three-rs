@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use serde_json::Value;
-use three_rs::core::{BufferGeometry, Index};
+use three_rs::core::BufferGeometry;
 use three_rs::extras::{earcut, CatmullRomCurve3, Curve, FillRule, Path, Shape, ShapePath};
 use three_rs::geometries::{
     extrude_geometry, extrude_geometry_default_shape, shape_geometry, shape_geometry_default_shape,
@@ -116,10 +116,10 @@ fn assert_geometry(geometry: &BufferGeometry, expected: &Value, what: &str) {
         }
     }
 
-    let index: Option<Vec<u64>> = geometry.index.as_ref().map(|index| match index {
-        Index::U16(v) => v.iter().map(|&i| i as u64).collect(),
-        Index::U32(v) => v.iter().map(|&i| i as u64).collect(),
-    });
+    let index: Option<Vec<u64>> = geometry
+        .index
+        .as_ref()
+        .map(|index| (0..index.count()).map(|i| index.get_x(i) as u64).collect());
     let expected_index: Option<Vec<u64>> = expected["index"]
         .as_array()
         .map(|a| a.iter().map(|v| v.as_u64().unwrap()).collect());

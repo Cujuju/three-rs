@@ -1,6 +1,7 @@
 //! Port of `three.js/src/core/BufferGeometry.js`: named
 //! [`BufferAttribute`]s (typed, possibly interleaved — see
-//! [`buffer_attribute`](super::buffer_attribute)) plus a `u16`/`u32` index.
+//! [`buffer_attribute`](super::buffer_attribute)) plus an optional index
+//! [`BufferAttribute`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -152,6 +153,15 @@ impl Index {
     }
 }
 
+impl From<Index> for BufferAttribute {
+    fn from(index: Index) -> Self {
+        match index {
+            Index::U16(v) => BufferAttribute::uint16(v, 1, false),
+            Index::U32(v) => BufferAttribute::uint32(v, 1, false),
+        }
+    }
+}
+
 /// One entry of `BufferGeometry.groups`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Group {
@@ -237,7 +247,7 @@ pub struct BufferGeometry {
     pub id: GeometryId,
     attributes: Vec<(String, BufferAttribute)>,
     /// `BufferGeometry.index`.
-    pub index: Option<Index>,
+    pub index: Option<BufferAttribute>,
     /// `BufferGeometry.morphAttributes` — per name, one attribute per morph
     /// target.
     morph_attributes: Vec<(String, Vec<BufferAttribute>)>,
@@ -527,21 +537,32 @@ impl BufferGeometry {
         self
     }
 
+    /// `BufferGeometry.getIndex()`.
+    pub fn get_index(&self) -> Option<&BufferAttribute> {
+        self.index.as_ref()
+    }
+
+    /// `BufferGeometry.getIndex()`, mutably.
+    pub fn get_index_mut(&mut self) -> Option<&mut BufferAttribute> {
+        self.index.as_mut()
+    }
+
     /// `BufferGeometry.setIndex( array )` — picks `Uint16` when it fits, the
     /// same rule three.js uses.
     pub fn set_index(&mut self, indices: &[u32]) {
         let max = indices.iter().copied().max().unwrap_or(0);
         self.index = Some(if max > 65535 {
-            Index::U32(indices.to_vec())
+            BufferAttribute::uint32(indices.to_vec(), 1, false)
         } else {
-            Index::U16(indices.iter().map(|&i| i as u16).collect())
+            BufferAttribute::uint16(indices.iter().map(|&i| i as u16).collect(), 1, false)
         });
     }
 
     /// `BufferGeometry.setIndex( bufferAttribute )` — keeps the array type the
     /// source declared, which is what `BufferGeometryLoader.parse()` does.
-    pub fn set_index_attribute(&mut self, index: Index) {
-        self.index = Some(index);
+    /// Accepts either a [`BufferAttribute`] or an [`Index`].
+    pub fn set_index_attribute(&mut self, index: impl Into<BufferAttribute>) {
+        self.index = Some(index.into());
     }
 
     /// Drops the cached bounds. The `&mut` methods that swap or hand out an
@@ -728,19 +749,16 @@ impl BufferGeometry {
 
         // indexed elements
         if let Some(index) = &self.index {
-            let get = |i: usize| -> usize {
-                match index {
-                    Index::U16(v) => v[i] as usize,
-                    Index::U32(v) => v[i] as usize,
-                }
-            };
-
             // three.js writes `i < index.count()`, which in JS reads past the
             // end of the typed array for a trailing partial triangle and stores
             // NaN; in Rust that panics, so incomplete triangles are skipped.
             let mut i = 0;
             while i + 2 < index.count() {
-                let (v_a, v_b, v_c) = (get(i), get(i + 1), get(i + 2));
+                let (v_a, v_b, v_c) = (
+                    index.get_x(i) as usize,
+                    index.get_x(i + 1) as usize,
+                    index.get_x(i + 2) as usize,
+                );
 
                 let p_a = position.get_vector3(v_a);
                 let p_b = position.get_vector3(v_b);
@@ -892,10 +910,9 @@ impl BufferGeometry {
             return self.clone();
         };
 
-        let indices: Vec<usize> = match index {
-            Index::U16(v) => v.iter().map(|&i| i as usize).collect(),
-            Index::U32(v) => v.iter().map(|&i| i as usize).collect(),
-        };
+        let indices: Vec<usize> = (0..index.count())
+            .map(|i| index.get_x(i) as usize)
+            .collect();
 
         // `convertBufferAttribute()`: same kind, item size and `normalized`;
         // an interleaved view is read through its stride and comes out plain.
