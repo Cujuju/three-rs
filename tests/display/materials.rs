@@ -3,6 +3,8 @@
 //! checks them against `tests/fixtures/nodes_display/`, and by
 //! `examples/dump_wgsl.rs`, which prints them.
 
+#![allow(deprecated)] // the environment fallback r188 removed is still gated
+
 use std::cell::RefCell;
 use std::rc::Rc;
 

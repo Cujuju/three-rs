@@ -23,9 +23,13 @@
 //!    of the SSR target whose tap spacing is the mip index.
 //!
 //! [`SsrNode::node`] then reads the blur target at a level picked by the
-//! surface's roughness (`r² · 4`), which is `ssrPass` on
-//! `webgpu_postprocessing_ssr`, or the SSR target itself when there is no
-//! blur.
+//! surface's roughness (`r² · 4`), or the SSR target itself when there
+//! is no blur.
+//!
+//! This is the node as it was before three.js r188, which rebuilt it and
+//! replaced its two pages, `webgpu_postprocessing_ssr` and `_ssr_denoise`, with
+//! `_ssr_mirror`, `_ssr_stochastic` and `_ssr_animation`. None of those is
+//! ported, so no graded page reaches it.
 //!
 //! **Compile-time switches.** `binaryRefine`, `stepExponent`,
 //! `reflectNonMetals`, `screenEdgeFadeBlack`, the environment and the
@@ -41,6 +45,8 @@
 //!
 //! Not ported: `resolutionScale` other than 1, an orthographic camera and a
 //! logarithmic depth buffer.
+
+#![allow(deprecated)] // the stochastic path's environment fallback, gone at r188
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -142,12 +148,14 @@ impl SsrOptions {
     }
 
     /// `{ environmentNode }` — an equirectangular HDR texture.
+    #[deprecated(note = "three.js r188 removed `environmentNode` from `SSRNode`")]
     pub fn with_environment(mut self, hdr: &Texture) -> Self {
         self.environment = Some(hdr.clone());
         self
     }
 
     /// `{ envImportanceSampling }`.
+    #[deprecated(note = "three.js r188 removed `envImportanceSampling` from `SSRNode`")]
     pub fn with_env_importance_sampling(mut self, importance_sampling: bool) -> Self {
         self.env_importance_sampling = importance_sampling;
         self
@@ -527,12 +535,14 @@ impl SsrNode {
 
     /// `ssrNode.environmentIntensity.value` — with `stochastic`, the scale on
     /// the environment fallback. π by default.
+    #[deprecated(note = "three.js r188 removed `environmentIntensity` from `SSRNode`")]
     pub fn environment_intensity(&self) -> &SettableValue {
         &self.0.params.environment_intensity
     }
 
     /// `ssrNode.envMapIntensity` — the environment's own intensity uniform,
     /// once [`set_env_map`](Self::set_env_map) has given it one.
+    #[deprecated(note = "three.js r188 removed `envMapIntensity` from `SSRNode`")]
     pub fn env_map_intensity(&self) -> Option<SettableValue> {
         self.0
             .environment
@@ -544,6 +554,7 @@ impl SsrNode {
     /// `ssrNode.setEnvMap( hdr )` — the equirectangular HDR environment
     /// (with CPU pixel data) the stochastic path falls back to where a ray
     /// misses, or `None` for none. Rebuilds the SSR material.
+    #[deprecated(note = "three.js r188 removed `setEnvMap()` from `SSRNode`")]
     pub fn set_env_map(&self, hdr: Option<&Texture>) {
         self.0.update_env_map(hdr);
         self.0.rebuild();

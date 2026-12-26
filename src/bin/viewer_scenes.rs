@@ -106,8 +106,6 @@ examples! {
     web Mirror, webgpu_mirror, "../../examples/webgpu_mirror.rs";
     web TslHalftone, webgpu_tsl_halftone, "../../examples/webgpu_tsl_halftone.rs";
     web TslEarth, webgpu_tsl_earth, "../../examples/webgpu_tsl_earth.rs";
-    web Lightprobe, webgpu_lightprobe, "../../examples/webgpu_lightprobe.rs";
-    web LightprobeCubecamera, webgpu_lightprobe_cubecamera, "../../examples/webgpu_lightprobe_cubecamera.rs", await;
     web Sky, webgpu_sky, "../../examples/webgpu_sky.rs";
     web Backdrop, webgpu_backdrop, "../../examples/webgpu_backdrop.rs";
     web PostprocessingMotionBlur, webgpu_postprocessing_motion_blur, "../../examples/webgpu_postprocessing_motion_blur.rs";
@@ -121,7 +119,6 @@ examples! {
     web PostprocessingLensflare, webgpu_postprocessing_lensflare, "../../examples/webgpu_postprocessing_lensflare.rs";
     web PostprocessingDofBasic, webgpu_postprocessing_dof_basic, "../../examples/webgpu_postprocessing_dof_basic.rs";
     viewer PostprocessingDof, webgpu_postprocessing_dof, "../../examples/webgpu_postprocessing_dof.rs";
-    web PostprocessingSsr, webgpu_postprocessing_ssr, "../../examples/webgpu_postprocessing_ssr.rs";
     viewer PostprocessingSmaa, webgpu_postprocessing_smaa, "../../examples/webgpu_postprocessing_smaa.rs";
     viewer PostprocessingPixel, webgpu_postprocessing_pixel, "../../examples/webgpu_postprocessing_pixel.rs";
     viewer PostprocessingSsgi, webgpu_postprocessing_ssgi, "../../examples/webgpu_postprocessing_ssgi.rs";
@@ -130,7 +127,6 @@ examples! {
     web PostprocessingOutline, webgpu_postprocessing_outline, "../../examples/webgpu_postprocessing_outline.rs";
     web Oit, webgpu_oit, "../../examples/webgpu_oit.rs";
     viewer PostprocessingRetro, webgpu_postprocessing_retro, "../../examples/webgpu_postprocessing_retro.rs";
-    viewer PostprocessingSsrDenoise, webgpu_postprocessing_ssr_denoise, "../../examples/webgpu_postprocessing_ssr_denoise.rs";
     viewer UpscalingFsr1, webgpu_upscaling_fsr1, "../../examples/webgpu_upscaling_fsr1.rs";
     web Clipping, webgpu_clipping, "../../examples/webgpu_clipping.rs";
     web ClippingStencil, webgpu_clipping_stencil, "../../examples/webgpu_clipping_stencil.rs";

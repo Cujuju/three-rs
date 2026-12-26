@@ -85,6 +85,7 @@ pub use gaussian_blur::{gaussian_blur, GaussianBlurNode, GaussianBlurOptions};
 pub use godrays::{godrays, GodraysNode};
 pub use gtao::{ao, GtaoNode};
 pub use hash_blur::{hash_blur, hash_blur_with, HashBlurOptions};
+#[allow(deprecated)] // until `SsrNode`'s stochastic path drops it, as r188's did
 pub use importance_sampled_environment::{
     EnvMapCdfGenerator, EnvironmentLobe, ImportanceSampledEnvironment,
 };

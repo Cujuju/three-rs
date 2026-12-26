@@ -8,9 +8,10 @@ pub(crate) mod point_shadow;
 mod shadow_filter;
 
 pub use light::Light;
+#[allow(deprecated)] // still exported, as three.js r188 still exports it
+pub use light_object::LightProbe;
 pub use light_object::{
-    AmbientLight, DirectionalLight, HemisphereLight, LightKind, LightObject, LightProbe,
-    PointLight, SpotLight,
+    AmbientLight, DirectionalLight, HemisphereLight, LightKind, LightObject, PointLight, SpotLight,
 };
 pub use light_shadow::{LightShadow, ShadowCamera};
 pub use point_shadow::{basic_point_shadow_filter, point_shadow_filter};

@@ -5288,10 +5288,12 @@ pub fn attribute_array(count: usize, element_ty: Type) -> StorageArray {
     }
 }
 
-/// `storageElement( storageBufferNode, indexNode )` — a
-/// `StorageArrayElementNode` (`src/nodes/utils/StorageArrayElementNode.js:143`),
-/// which is what `.element( index )` builds in three; see
-/// [`StorageArray::element`].
+/// `storageElement( storageBufferNode, indexNode )`, which three.js r188
+/// removed with `StorageArrayElementNode`: `.element( index )` builds a plain
+/// `ArrayElementNode` there. The WGSL is the same.
+#[deprecated(
+    note = "three.js r188 removed `storageElement()`; use `StorageArray::element()` instead"
+)]
 pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> NodeRef {
     storage.element(index)
 }
@@ -5925,8 +5927,7 @@ impl UniformArray {
 }
 
 /// `uniformArray( array )` over a `Vector3` array the application keeps
-/// changing — `LightProbeHelper`'s `uniformArray( lightProbe.sh.coefficients
-/// )`. `read` returns the elements already padded, four floats each, and is
+/// changing. `read` returns the elements already padded, four floats each, and is
 /// called every draw; `count` is the element count the WGSL declares.
 pub(crate) fn uniform_array_live(
     count: usize,
@@ -5937,17 +5938,6 @@ pub(crate) fn uniform_array_live(
         source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
         element_ty: Type::Vec4,
         count,
-    }))
-}
-
-/// `LightProbeNode.lightProbe` — the nine coefficients, times the light's
-/// intensity, of the probe at `index` of the renderer's light list.
-pub(crate) fn light_probe_sh(index: usize) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::LightProbe(index),
-        element_ty: Type::Vec4,
-        count: 9,
     }))
 }
 

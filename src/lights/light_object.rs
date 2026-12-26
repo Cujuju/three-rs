@@ -10,6 +10,7 @@ use super::{Light, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
 use crate::objects::Payload;
+use crate::utils::warn_once;
 
 /// Which `Light` subclass this is. `LightsNode` sorts and sets up lights by
 /// type, and the node graph differs per type.
@@ -50,7 +51,7 @@ pub struct LightObject {
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
-    /// harmonics. All zero, and unread, on every other kind.
+    /// harmonics. Data only: no shader reads it since three.js r188.
     pub sh: SphericalHarmonics3,
     /// `SpotLight.target` / `DirectionalLight.target` — an `Object3D` at the
     /// origin by default, never added to the scene, so its `matrixWorld` is
@@ -108,15 +109,6 @@ impl LightObject {
         let c = self.light.color;
         let i = self.light.intensity;
         Color::new(c.r * i, c.g * i, c.b * i)
-    }
-
-    /// `LightProbeNode.update()`: each coefficient times the intensity,
-    /// padded to the `vec4` a `uniformArray()` element occupies.
-    pub(crate) fn sh_intensity(&self) -> [[f32; 4]; 9] {
-        let i = self.light.intensity;
-        self.sh
-            .coefficients
-            .map(|c| [(c.x * i) as f32, (c.y * i) as f32, (c.z * i) as f32, 0.0])
     }
 
     /// `cos( light.angle )` — `SpotLightNode.update()`.
@@ -278,20 +270,29 @@ impl DirectionalLight {
     }
 }
 
-/// `class LightProbe extends Light`.
+/// `class LightProbe extends Light`, which three.js r188 deprecated.
 ///
-/// A probe holds the irradiance of an environment as nine spherical-harmonic
-/// coefficients (see [`SphericalHarmonics3`]) and lights a material by
-/// `LightProbeNode`: `irradiance += getShIrradianceAt( normalWorld, sh *
-/// intensity )`. It has no direction, no shadow, and its position is not
-/// read by the lighting — only `LightProbeHelper` honours it.
+/// It still holds an environment's irradiance as nine spherical-harmonic
+/// coefficients (see [`SphericalHarmonics3`]), but the renderer no longer
+/// evaluates it: r188's node libraries register no node for `LightProbe`, so
+/// `LightsNode.setupLightsNode()` warns that the light has none and skips it.
+/// Adding one to a scene changes nothing.
+#[deprecated(
+    note = "three.js r188 removed `LightProbe` support from the renderer, so a probe has no \
+            effect; use `Scene::environment` instead"
+)]
 pub struct LightProbe;
 
+#[allow(deprecated)] // the deprecated type's own methods
 impl LightProbe {
-    /// `new LightProbe( sh = new SphericalHarmonics3(), intensity = 1 )`. The
-    /// colour is `Light`'s default, white; `LightProbeNode` never reads it.
+    /// `new LightProbe( sh = new SphericalHarmonics3(), intensity = 1 )`,
+    /// which warns once that the class has no effect.
     #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
     pub fn new(sh: SphericalHarmonics3, intensity: f64) -> ObjectRef {
+        warn_once(
+            "LightProbe: \"LightProbe\" has been removed. Use \"LightProbeGrid\" or \
+             \"Scene.environment\" instead.",
+        );
         let mut light = LightObject::base(LightKind::Probe, Color::default(), intensity);
         light.sh = sh;
         into_node("LightProbe", light)
@@ -301,9 +302,7 @@ impl LightProbe {
     /// and `sh.copy( source.sh )`.
     ///
     /// Three's `copy()` also runs `Object3D.copy()`, which the port has no
-    /// general form of; `webgpu_lightprobe` copies a probe straight from
-    /// `LightProbeGenerator`, which sits at the origin untransformed, and then
-    /// sets the position itself, so the transform is left as it is here.
+    /// general form of, so the transform is left as it is here.
     ///
     /// # Panics
     ///

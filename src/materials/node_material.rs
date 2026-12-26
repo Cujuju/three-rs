@@ -1359,7 +1359,7 @@ fn setup_phong(
         // has it, and only once (issue #281). That keeps the order the dumps
         // show: `AmbientLightNode` sorts first in `LightsNode`'s list, so its
         // `irradiance.addAssign()` puts `irradiance = vec3( 0 )` ahead of the
-        // loop; a hemisphere light or a probe adding to `irradiance` from
+        // loop; a hemisphere light adding to `irradiance` from
         // inside the loop puts it there too, never after what they added;
         // with none of them it lands in the indirect tail. `directDiffuse`
         // lands in the first direct light, `directSpecular` after that

@@ -1,6 +1,6 @@
-//! `ssr()` with `stochastic: true`, over frames. The page that uses it,
-//! `webgpu_postprocessing_ssr_denoise`, is not ported yet, so there is no
-//! rung; the SSR shader is gated against three's dump in
+//! `ssr()` with `stochastic: true`, over frames. The page that used
+//! it, `webgpu_postprocessing_ssr_denoise`, is gone from three.js r188, so there
+//! is no rung; the SSR shader is gated against three's dump in
 //! `tests/nodes_display_wgsl.rs`, and what it renders is checked here.
 //!
 //! A white unlit box standing on a black floor, in front of a black

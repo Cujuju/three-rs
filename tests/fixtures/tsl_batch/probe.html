@@ -45,7 +45,7 @@
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
 				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
-				instancedArray, attributeArray, storageElement, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
+				instancedArray, attributeArray, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
 				subgroupMul, subgroupInclusiveMul, subgroupExclusiveMul, subgroupAnd, subgroupOr, subgroupXor, subgroupMin, subgroupMax, subgroupAll, subgroupAny,
 				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal,
@@ -265,7 +265,7 @@
 			} );
 			computeProbe( 'storage_element', () => {
 				const out = instancedArray( 64, 'float' );
-				storageElement( out, instanceIndex ).assign( v().mul( 2 ) );
+				out.element( instanceIndex ).assign( v().mul( 2 ) );
 			} );
 			computeProbe( 'atomic_func', () => {
 				const counters = instancedArray( 2, 'uint' ).toAtomic();

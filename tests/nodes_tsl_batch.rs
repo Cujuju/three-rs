@@ -1607,17 +1607,6 @@ fn depth_pass_matches() {
     );
 }
 
-#[test]
-fn get_texture_index_finds_attachments() {
-    // `getTextureIndex()` is a CPU helper: no shader to compare. Three's
-    // `textures` are `[ output, normal, emissive ]` named as below.
-    use three_rs::nodes::get_texture_index;
-    let names = ["output", "normal", "emissive"];
-    assert_eq!(get_texture_index(&names, "output"), Some(0));
-    assert_eq!(get_texture_index(&names, "emissive"), Some(2));
-    assert_eq!(get_texture_index(&names, "depth"), None);
-}
-
 /// The statements of a vertex `main`, from `// flow` to its `return`,
 /// normalised.
 fn vertex_body(wgsl: &str) -> String {
@@ -2401,10 +2390,17 @@ fn subgroup_builtins_matches_three() {
     );
 }
 
-/// `storageElement( buffer, index )` is `buffer.element( index )`.
+/// `buffer.element( index )`, and the deprecated `storageElement( buffer,
+/// index )` over it, which three.js r188 removed.
 #[test]
+#[allow(deprecated)]
 fn storage_element_matches_three() {
     let out = instanced_array(64, Type::F32);
+    assert_kernel(
+        "storage_element",
+        vec![out.element(instance_index()).assign(v().mul(2.0))],
+        false,
+    );
     assert_kernel(
         "storage_element",
         vec![storage_element(&out, instance_index()).assign(v().mul(2.0))],

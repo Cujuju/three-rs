@@ -1,6 +1,5 @@
 //! Port of `three.js/examples/jsm/tsl/display/SMAANode.js` — SMAA 1x Medium
-//! with colour edge detection (iryoku's SMAA v2.8), the anti-aliasing pass
-//! `webgpu_postprocessing_ssr` ends on.
+//! with colour edge detection (iryoku's SMAA v2.8).
 //!
 //! Three's node is a `Node` with `updateBeforeType = FRAME` that draws three
 //! quads every frame, each into a half-float target the size of the drawing

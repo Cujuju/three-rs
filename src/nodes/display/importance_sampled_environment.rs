@@ -12,6 +12,11 @@
 //! [`sample_environment_brdf`](ImportanceSampledEnvironment::sample_environment_brdf)
 //! and [`sample_environment_mis`](ImportanceSampledEnvironment::sample_environment_mis).
 //!
+//! three.js r188 deleted the file: its stochastic `SSRNode` leaves a missed ray
+//! empty and lets the material's environment fill it. This port stays,
+//! deprecated, until [`SsrNode`](super::SsrNode) follows that rework, because
+//! its stochastic path still falls back to it.
+//!
 //! The WGSL of all three is gated against three's dump of
 //! `tools/dump-pages/specular_helpers.html` in `tests/nodes_display_wgsl.rs`,
 //! and the CPU tables by this module's unit test (`docs/nodes.md` §85).
@@ -23,6 +28,8 @@
 //! environment of the same size writes the new pixels into the textures the
 //! graphs already sample; one of a different size allocates new textures,
 //! which only graphs built after it read.
+
+#![allow(deprecated)] // the deprecated types' own module
 
 use crate::extras::{from_half_float, to_half_float};
 use crate::nodes::node::{NodeRef, SettableValue, Type};
@@ -223,6 +230,10 @@ fn install(slot: &mut Option<Texture>, fresh: Texture) {
 /// row `y`. Both are `r16float` with linear filtering and clamped edges; the
 /// map is RGBA half float, repeating in `s` and clamped in `t`. Three's code
 /// weights each texel by its luminance alone — there is no `sin θ` term.
+#[deprecated(
+    note = "three.js r188 removed `ImportanceSampledEnvironment`; `SSRNode` leaves a missed ray to \
+            the material's own environment"
+)]
 #[derive(Default)]
 pub struct EnvMapCdfGenerator {
     map: Option<Texture>,
@@ -321,6 +332,10 @@ pub struct EnvironmentLobe {
 /// `ImportanceSampledEnvironment` — a preprocessed HDR environment (CDF
 /// textures and uniforms) and the TSL lookups SSR's environment fallback
 /// uses. See the module docs.
+#[deprecated(
+    note = "three.js r188 removed `ImportanceSampledEnvironment`; `SSRNode` leaves a missed ray to \
+            the material's own environment"
+)]
 pub struct ImportanceSampledEnvironment {
     importance_sampling: bool,
     cdf: EnvMapCdfGenerator,
