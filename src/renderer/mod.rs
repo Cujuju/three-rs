@@ -250,6 +250,17 @@ struct CanvasTarget {
     depth: Option<wgpu::Texture>,
 }
 
+/// `RenderObject.getDrawParameters()`'s `instanceCount`: an
+/// `InstancedBufferGeometry`'s own count, unless the object is an
+/// `InstancedMesh`, whose `count` is drawn whatever geometry it holds; then the
+/// object's count.
+fn draw_instance_count(object: &crate::core::Object3D, geometry: &BufferGeometry) -> u32 {
+    match geometry.instance_count {
+        Some(count) if !object.payload.is_instanced_mesh() => count as u32,
+        _ => object.instance_count(),
+    }
+}
+
 /// The two fields of `WebGPUPipelineUtils._getPrimitiveState()` that come from
 /// the *object* rather than the material. Culling and the front face still come
 /// from `material.side`, which is `RenderState.side`.
@@ -2504,11 +2515,7 @@ impl Renderer {
                 }
             }
 
-            // `RenderObject.getInstanceCount()`: an `InstancedBufferGeometry`'s
-            // `instanceCount` ahead of the object's own count.
-            let instance_count = geometry
-                .instance_count
-                .map_or_else(|| object.instance_count(), |count| count as u32);
+            let instance_count = draw_instance_count(&object, &geometry);
             let instance_matrix = object
                 .instance_matrix()
                 .map(InstancedBufferAttribute::snapshot);
@@ -3175,7 +3182,7 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = draw_instance_count(&object, &geometry);
 
                 // The shadow pass is `renderer.render()` with an
                 // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
@@ -3642,7 +3649,7 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = draw_instance_count(&object, &geometry);
                 items.push(Renderable {
                     object: Some(item.node.clone()),
                     geometry: geometry.clone(),
@@ -4284,9 +4291,17 @@ impl Renderer {
             let first = first.min(last) as u32;
             let elements = last as u32 - first;
             match &item.sub_draws {
+                // `WebGPUBackend.draw()` calls `info.update()` in the direct
+                // branch only: the counts of an indirect draw are in a buffer
+                // the CPU has not read.
                 None => {
-                    self.info
-                        .record_draw(item.primitive.topology, elements, item.instance_count);
+                    if item.geometry.indirect().is_none() {
+                        self.info.record_draw(
+                            item.primitive.topology,
+                            elements,
+                            item.instance_count,
+                        );
+                    }
                 }
                 // `info.update( object, counts[ i ], instanceCount )` per
                 // merged draw.
@@ -4715,8 +4730,13 @@ impl Renderer {
     /// `computeNode.onInitFunction = null` after the first call.
     ///
     /// Returns [`Error::ComputeDispatch`] if the scalar count, the padded grid
-    /// or its flattened indices cannot be represented safely.
+    /// or its flattened indices cannot be represented safely, and
+    /// [`Error::ComputeDispatchSize`] for a [`ComputeFlow::kernel`], which has
+    /// no count to size the dispatch from.
     pub fn compute(&mut self, flow: &ComputeFlow) -> Result<(), Error> {
+        if flow.count.is_none() {
+            return Err(Error::ComputeDispatchSize { count: None });
+        }
         self.compute_dispatch(flow, None)
     }
 
@@ -4749,9 +4769,10 @@ impl Renderer {
     /// when `dispatchSize.isIndirectStorageBufferAttribute`), so an earlier
     /// kernel can decide how much work this one does.
     ///
-    /// The bounds check `if ( instanceIndex >= count ) { return; }` is still
-    /// generated against the flow's own `count`, as it is in three, unless
-    /// the kernel has a barrier (`docs/nodes.md` §84.6).
+    /// The kernel must be a [`ComputeFlow::kernel`]. Three throws for one made
+    /// with `compute( count )`, whose bounds check would be against a count
+    /// the dispatch does not follow, and this returns
+    /// [`Error::ComputeDispatchSize`].
     pub fn compute_indirect(
         &mut self,
         flow: &ComputeFlow,
@@ -4761,6 +4782,9 @@ impl Renderer {
             dispatch.array().len() >= 3,
             "three-rs: an indirect dispatch reads three u32 workgroup counts"
         );
+        if flow.count.is_some() {
+            return Err(Error::ComputeDispatchSize { count: flow.count });
+        }
         self.compute_dispatch(flow, Some(dispatch))
     }
 
@@ -4792,10 +4816,12 @@ impl Renderer {
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
     ) -> Result<(), Error> {
         let invalid_dispatch = || Error::ComputeDispatch {
-            count: flow.count,
+            count: flow.count.unwrap_or_default(),
             workgroup_size: flow.workgroup_size,
         };
-        if u32::try_from(flow.count).is_err()
+        if flow
+            .count
+            .is_some_and(|count| u32::try_from(count).is_err())
             || flow.workgroup_size.contains(&0)
             || flow
                 .workgroup_size
@@ -4822,8 +4848,7 @@ impl Renderer {
             }
         };
 
-        // An indirect dispatch supplies its own dimensions. It can reuse
-        // this shader even if the equivalent direct grid is too large.
+        // An indirect dispatch supplies its own dimensions.
         if indirect.is_none() && !program.direct_dispatch_valid {
             return Err(invalid_dispatch());
         }
@@ -7365,14 +7390,21 @@ impl Renderer {
             i += 3;
         }
 
-        // Three builds a `Uint16BufferAttribute` below 65535 vertices, but
-        // `WebGPUAttributeUtils.createAttribute()` widens every non-normalized
-        // `Uint16Array` to a `Uint32Array` on upload, so the GPU always sees
-        // `uint32` — as three's dump of `webgpu_camera` shows.
-        let (bytes, format) = (
-            bytemuck::cast_slice(&indices).to_vec(),
-            wgpu::IndexFormat::Uint32,
-        );
+        // `geometryPosition.count >= 65535 ? Uint32BufferAttribute :
+        // Uint16BufferAttribute`, and an index buffer keeps its type on
+        // upload.
+        let (bytes, format) = if vertex_count >= 65535 {
+            (
+                bytemuck::cast_slice(&indices).to_vec(),
+                wgpu::IndexFormat::Uint32,
+            )
+        } else {
+            let indices: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
+            (
+                bytemuck::cast_slice(&indices).to_vec(),
+                wgpu::IndexFormat::Uint16,
+            )
+        };
         let buffer = self.create_buffer_init(
             "three-rs wireframe index",
             &bytes,
@@ -8964,6 +8996,28 @@ mod tests {
     use crate::lights::SpotLight;
     use crate::math::Vector3;
     use crate::nodes::{UniformMember, UniformSource};
+
+    /// An `InstancedMesh` draws its own `count` even of an instanced
+    /// geometry; any other object draws the geometry's.
+    #[test]
+    fn an_instanced_mesh_count_wins_over_its_geometry() {
+        use crate::objects::{InstancedMesh, Mesh};
+
+        let mut geometry = crate::geometries::plane_geometry(1.0, 1.0, 1, 1);
+        geometry.instance_count = Some(7);
+        let geometry = Rc::new(geometry);
+
+        let material = MeshBasicNodeMaterial::new();
+        let instanced = InstancedMesh::new(geometry.clone(), material.clone(), 3);
+        assert_eq!(draw_instance_count(&instanced.borrow(), &geometry), 3);
+
+        let mesh = Mesh::new(geometry.clone(), material.clone());
+        mesh.borrow_mut().mesh_mut().unwrap().count = Some(5);
+        assert_eq!(draw_instance_count(&mesh.borrow(), &geometry), 7);
+
+        let plain = Rc::new(crate::geometries::plane_geometry(1.0, 1.0, 1, 1));
+        assert_eq!(draw_instance_count(&mesh.borrow(), &plain), 5);
+    }
 
     /// The `ShadowMatrix( 0 )` uniform's bytes for one gathered light.
     fn shadow_matrix_uniform(light: LightState) -> Vec<u8> {

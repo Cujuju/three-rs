@@ -18,7 +18,7 @@
 use std::cell::RefCell;
 
 use crate::cameras::RenderCamera;
-use crate::materials::{render_output, OutputContext, ToneMapping};
+use crate::materials::{render_output_with_alpha, OutputContext, ToneMapping};
 use crate::math::Color;
 use crate::nodes::node::Type;
 use crate::nodes::tsl::{output_property, uniform_value};
@@ -113,12 +113,22 @@ impl DirectRenderPipeline {
                 return context.clone();
             }
         }
-        let node = if self.output_color_transform {
-            render_output(output_node, tone_mapping)
+        let context = if self.output_color_transform {
+            // `renderOutputNode.premultipliedAlpha =
+            // builder.material.premultipliedAlpha`: one node per answer.
+            let output = |premultiplied_alpha| {
+                render_output_with_alpha(output_node.clone(), tone_mapping, premultiplied_alpha)
+            };
+            OutputContext {
+                straight: output(false),
+                premultiplied: output(true),
+            }
         } else {
-            output_node
+            OutputContext {
+                straight: output_node.clone(),
+                premultiplied: output_node,
+            }
         };
-        let context = OutputContext { node };
         *cell = Some((built_for, context.clone()));
         context
     }

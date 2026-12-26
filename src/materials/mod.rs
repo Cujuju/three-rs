@@ -16,7 +16,8 @@ pub mod transmission;
 pub use node_material::{
     background_blur_color_node, background_color_node, background_environment_color_node,
     background_node_color_node, background_pmrem_color_node, background_vertex_node,
-    output_fragment_node, quad_vertex_node, render_output, setup, shadow_material,
+    output_fragment_node, quad_vertex_node, render_output, render_output_with_alpha, setup,
+    shadow_material,
     shadow_material_for, tone_mapping_node, AoContext, MrtContext, OutputContext, SetupContext,
 };
 
@@ -253,7 +254,7 @@ pub enum MaterialKind {
 /// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
 ///   fields and the blend factors are pipeline state, keyed per draw, and need
 ///   nothing either.
-/// - a map's (or `env_map`'s) filters and wrap modes need nothing: they are
+/// - a map's (or `env_map`'s) filters, wrap modes and uv channel need nothing: they are
 ///   part of the program's cache key, read off the textures at every draw, as
 ///   three's WebGPU backend reads them in `getMaterialCacheKey()`.
 #[derive(Clone, Debug)]
@@ -1282,12 +1283,15 @@ pub type Line2NodeMaterial = MeshBasicNodeMaterial;
 pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
 
 /// What [`MeshBasicNodeMaterial::texture_sampler_key`] hashes: the sampler
-/// state of every texture the material holds as a property, which is what
+/// state and uv channel of every texture the material holds as a property,
+/// which is what
 /// `RenderObject.getMaterialCacheKey()` appends for each `value.isTexture`
 /// when `renderer.backend.isWebGPUBackend`:
 ///
 /// ```js
 /// valueKey += value.mapping;
+/// valueKey += value.channel;
+/// if ( property === 'normalMap' ) valueKey += value.format;
 /// valueKey += value.magFilter;
 /// valueKey += value.minFilter;
 /// valueKey += value.wrapS;
@@ -1295,7 +1299,9 @@ pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
 /// valueKey += value.wrapR;
 /// ```
 ///
-/// They reach the generated WGSL. `NearestFilter` on both filters makes a map
+/// They reach the generated WGSL. The channel picks the `uv` attribute the
+/// map's default uv reads. A normal map's format decides how three's `NormalMapNode`
+/// unpacks it. `NearestFilter` on both filters makes a map
 /// unfilterable (`isUnfilterable()`): bound `non-filtering`, no sampler, every
 /// tap a `textureLoad`. And that `textureLoad` wraps its coordinate through
 /// `generateWrapFunction()`'s `tsl_coord_<s>S_<t>T_2d`, named after the wrap
@@ -1352,9 +1358,12 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             map.as_ref()
                 .map(|t| {
                     let t = t.borrow();
-                    (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
+                    (t.channel, t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
                 })
                 .hash(state);
         }
+        // `if ( property === 'normalMap' )`: that one map's format, and no
+        // other's.
+        m.normal_map.as_ref().map(|t| t.borrow().format).hash(state);
     }
 }

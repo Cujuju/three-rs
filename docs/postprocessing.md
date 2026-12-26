@@ -490,7 +490,7 @@ pipeline.render(&mut renderer, &mut scene, &mut camera);
 
 The mechanism is a hook on the material setup rather than a node in a graph.
 `DirectRenderPipeline::render()` builds `render_output( output_node,
-tone_mapping )` once, hands it to the renderer as an
+tone_mapping )` once per `premultipliedAlpha` answer, hands the pair to the renderer as an
 [`OutputContext`](crate::materials::OutputContext), renders with tone mapping
 and output colour space neutralised — so the renderer itself adds no output
 pass — and takes the hook back off. `NodeMaterial::setup()` does what three's

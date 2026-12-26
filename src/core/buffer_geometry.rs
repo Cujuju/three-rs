@@ -260,8 +260,8 @@ pub struct BufferGeometry {
     /// it, so the override lands here.
     pub bounding_sphere: Option<BoundingSphere>,
     /// `InstancedBufferGeometry.instanceCount`. `Some` makes this an
-    /// `InstancedBufferGeometry`: `RenderObject.getInstanceCount()` reads it
-    /// ahead of the object's own count, and its
+    /// `InstancedBufferGeometry`: `RenderObject.getDrawParameters()` reads it
+    /// ahead of the object's own count, an `InstancedMesh`'s excepted, and its
     /// [instanced attributes](BufferAttribute::new_instanced) step per
     /// instance.
     pub instance_count: Option<usize>,

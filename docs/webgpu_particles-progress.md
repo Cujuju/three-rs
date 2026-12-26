@@ -19,7 +19,9 @@ life     = lifeTime / lifeRange                   = 1
 for every `lifeRange` in `[ 0.1, 1 )`. All 3000 sprites are drawn with an
 alpha of 0, and the frame is the `GridHelper` on the `0x333333` background.
 three's dump shows the same frame. The sprites are still drawn, and
-`renderer.info()` counts them (6001 triangles), but the image cannot see them.
+`renderer.info()` counts the smoke's (4001 triangles, one of them the output
+pass's; the fire is an indirect draw, which `info` leaves out), but the image
+cannot see them.
 
 So the rung is also gated on:
 

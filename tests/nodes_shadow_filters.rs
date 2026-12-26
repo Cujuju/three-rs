@@ -14,7 +14,7 @@ use three_rs::materials::{
     quad_vertex_node, setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext, Side,
 };
 use three_rs::math::Color;
-use three_rs::nodes::tsl::float;
+use three_rs::nodes::tsl::{float, vec4};
 use three_rs::nodes::NodeBuilder;
 use three_rs::textures::{DepthTexture, Texture};
 
@@ -171,6 +171,41 @@ fn the_shadow_pass_inherits_alpha_map_and_alpha_test() {
     }
     // `blending = NoBlending`: no opaque clamp after the test.
     assert!(!wgsl.contains("DiffuseColor.w = 1.0;"), "{wgsl}");
+}
+
+/// The colour's alpha shapes the shadow only of a material that uses alpha
+/// (`transparent`, `alphaTest > 0` or `alphaHash`); then the map's and the
+/// colour node's both count.
+#[test]
+fn the_colour_alpha_shapes_the_shadow_only_of_a_material_using_alpha() {
+    let shadow_colour = |edit: &dyn Fn(&mut MeshBasicNodeMaterial)| {
+        let mut material = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+        material.map = Some(Texture::new(2, 2, Some(vec![0; 16])));
+        material.color_node = Some(vec4(1.0, 1.0, 1.0, 0.25));
+        edit(&mut material);
+        let shadow = shadow_material_for(&material, ShadowMapType::Pcf);
+        let wgsl = fragment(&shadow, SetupContext::default(), 4);
+        wgsl.lines()
+            .find(|line| line.trim_start().starts_with("DiffuseColor = "))
+            .unwrap_or_else(|| panic!("no DiffuseColor in\n{wgsl}"))
+            .trim()
+            .to_string()
+    };
+    assert_eq!(
+        shadow_colour(&|_| {}),
+        "DiffuseColor = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );"
+    );
+    for edit in [
+        (&|m: &mut MeshBasicNodeMaterial| m.transparent = true)
+            as &dyn Fn(&mut MeshBasicNodeMaterial),
+        &|m: &mut MeshBasicNodeMaterial| m.alpha_test = 0.5,
+        &|m: &mut MeshBasicNodeMaterial| m.alpha_hash = true,
+    ] {
+        assert_eq!(
+            shadow_colour(edit),
+            "DiffuseColor = vec4<f32>( vec3<f32>( 0.0, 0.0, 0.0 ), ( ( 1.0 * nodeVar0.w ) * vec4<f32>( 1.0, 1.0, 1.0, 0.25 ).w ) );"
+        );
+    }
 }
 
 /// VSM keeps the material's own side for the shadow pass; the other types

@@ -358,6 +358,56 @@ fn texturegrad_fragment_matches_three() {
     );
 }
 
+/// `WGSLNodeBuilder.getNodeAccess()` keeps a read-write storage texture
+/// read-write in the fragment stage (three.js e416bdcc36), and makes a
+/// write-only one read-only there.
+#[test]
+fn a_read_write_storage_texture_stays_read_write_in_the_fragment_stage() {
+    use three_rs::nodes::tsl::{storage_texture, uint, uvec2};
+    use three_rs::nodes::StorageAccess;
+
+    for (access, declared) in [
+        (StorageAccess::ReadWrite, "read_write"),
+        (StorageAccess::WriteOnly, "read"),
+    ] {
+        let storage = storage_texture(&Texture::storage(4, 4)).set_access(access);
+        let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+        material.color_node = Some(storage.load(uvec2(uint(1), uint(2))));
+        let flow = setup(&material, &SetupContext::default(), None);
+        let program = NodeBuilder::new().build(&flow);
+        assert!(
+            program
+                .fragment_wgsl
+                .contains(&format!("texture_storage_2d<rgba8unorm, {declared}>;")),
+            "{}",
+            program.fragment_wgsl
+        );
+    }
+}
+
+/// `texture( map ).grad( dx, dy )` on a nearest-filtered map. The map is
+/// unfilterable, so it has no sampler for `textureSampleGrad` to take, and
+/// `generateTextureGrad()` falls back to `generateTexture()`'s `textureLoad`
+/// (three.js 087f01f5d2).
+#[test]
+fn a_gradient_tap_of_an_unfilterable_map_is_a_texel_load() {
+    use three_rs::nodes::tsl::{texture_grad, uv, vec2};
+    use three_rs::textures::{MinFilter, TextureFilter};
+
+    let map = Texture::new(4, 4, Some(vec![0; 4 * 4 * 4]));
+    map.set_mag_filter(TextureFilter::Nearest);
+    map.set_min_filter(MinFilter::Nearest);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+    material.color_node = Some(texture_grad(&map, uv(), vec2(0.1, 0.0), vec2(0.0, 0.1)));
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+
+    validate(&program.fragment_wgsl, "unfilterable gradient fragment");
+    assert!(program.fragment_wgsl.contains("textureLoad( "));
+    assert!(!program.fragment_wgsl.contains("textureSampleGrad"));
+    assert!(!program.fragment_wgsl.contains("_sampler"));
+}
+
 /// `webgpu_texturegather`'s `colorNode`: an `If`/`Else` between a
 /// `textureGather` of the render target's colour and a `textureGatherCompare`
 /// of its depth, both with an `ivec2( 0, 7 )` offset. The textures are

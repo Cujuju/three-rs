@@ -1069,20 +1069,33 @@ impl TextureSource {
 /// `texture_storage_*` declaration.
 ///
 /// `StorageTextureNode`'s default is `WRITE_ONLY`; `WGSLNodeBuilder
-/// .getStorageAccess()` forces `READ_ONLY` outside the compute stage, which the
-/// builder applies when it declares the binding.
+/// .getNodeAccess()` forces `READ_ONLY` outside the compute stage, except for a
+/// `READ_WRITE` texture in the fragment stage. The builder applies that when it
+/// declares the binding, and the renderer when it lays it out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum StorageAccess {
     /// `texture_storage_2d<format, write>` — `StorageTextureNode`'s default.
     #[default]
     WriteOnly,
-    /// `texture_storage_2d<format, read>` — forced outside the compute stage.
+    /// `texture_storage_2d<format, read>` — what a write-only texture becomes
+    /// outside the compute stage.
     ReadOnly,
-    /// `texture_storage_2d<format, read_write>`.
+    /// `texture_storage_2d<format, read_write>`, in the compute and fragment
+    /// stages.
     ReadWrite,
 }
 
 impl StorageAccess {
+    /// `WGSLNodeBuilder.getNodeAccess( node, shaderStage )`, for a binding
+    /// visible to the given stages.
+    pub(crate) fn in_stages(self, compute: bool, fragment: bool) -> Self {
+        if compute || (fragment && self == StorageAccess::ReadWrite) {
+            self
+        } else {
+            StorageAccess::ReadOnly
+        }
+    }
+
     /// `WGSLNodeBuilder`'s `accessNames`.
     pub(crate) fn wgsl(self) -> &'static str {
         match self {
@@ -1132,7 +1145,8 @@ pub enum SampleMode {
     Bias(NodeRef),
     /// `textureSampleGrad( t, t_sampler, uv, gradX, gradY )` —
     /// `textureNode.grad( gradX, gradY )` (`generateTextureGrad()`), each
-    /// gradient built as a `vec2`.
+    /// gradient built as a `vec2`. An unfilterable map has no sampler, so the
+    /// fragment stage reads it as [`Load`](Self::Load) does instead.
     Grad(NodeRef, NodeRef),
     /// `textureGather( component, t, t_sampler, uv[, offset] )` —
     /// `textureNode.gather( component )`, optionally `.offset( ivec2 )`

@@ -134,6 +134,14 @@ pub enum Error {
         /// Workgroup dimensions in the shader.
         workgroup_size: [u32; 3],
     },
+    /// A dispatch needs exactly one of the kernel's own count and a dispatch
+    /// size: `Some` is a counted kernel given a size as well (three throws),
+    /// `None` a [`ComputeFlow::kernel`](crate::nodes::ComputeFlow::kernel)
+    /// given neither.
+    ComputeDispatchSize {
+        /// The kernel's own invocation count.
+        count: Option<usize>,
+    },
     /// Reading pixels back off the GPU failed; `reason` is what wgpu said.
     Readback {
         /// What wgpu said.
@@ -270,6 +278,16 @@ impl fmt::Display for Error {
             Self::Readback { reason } => write!(f, "cannot read pixels back: {reason}"),
             Self::ComputeDispatch { count, workgroup_size } => write!(f,
                 "cannot dispatch {count} invocations with workgroup size {workgroup_size:?} within the device and u32 index limits"),
+            Self::ComputeDispatchSize { count: Some(count) } => write!(
+                f,
+                "a dispatch size cannot be passed for a kernel created with a count ({count}); \
+                 use ComputeFlow::kernel() instead"
+            ),
+            Self::ComputeDispatchSize { count: None } => write!(
+                f,
+                "a kernel created without a count needs a dispatch size; \
+                 use Renderer::compute_indirect() or ComputeFlow::new()"
+            ),
             Self::Unsupported { field, kind } => {
                 write!(
                     f,

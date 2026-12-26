@@ -546,17 +546,23 @@ fn main() {
     // vec4( saturation( output.rgb, uniform( 0 ) ), output.a ),
     // NeutralToneMapping )`, reading the material's own result back out of the
     // `Output` property the hook has just assigned it to.
-    let direct_hook = three_rs::materials::OutputContext {
-        node: three_rs::materials::render_output(
-            vec4_join(vec![
-                saturation(
-                    output_property().rgb(),
-                    uniform_value(three_rs::nodes::Type::F32, vec![0.0]),
-                ),
-                output_property().a(),
-            ]),
-            three_rs::ToneMapping::Neutral,
+    let direct_output = vec4_join(vec![
+        saturation(
+            output_property().rgb(),
+            uniform_value(three_rs::nodes::Type::F32, vec![0.0]),
         ),
+        output_property().a(),
+    ]);
+    let direct_hook = |premultiplied_alpha| {
+        three_rs::materials::render_output_with_alpha(
+            direct_output.clone(),
+            three_rs::ToneMapping::Neutral,
+            premultiplied_alpha,
+        )
+    };
+    let direct_hook = three_rs::materials::OutputContext {
+        straight: direct_hook(false),
+        premultiplied: direct_hook(true),
     };
     let direct_context = SetupContext {
         output: Some(direct_hook.clone()),

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 
@@ -12,8 +12,7 @@ struct renderStruct {
 	cameraWorldMatrix : mat4x4<f32>,
 	cameraProjectionMatrixInverse : mat4x4<f32>,
 	cameraViewMatrix : mat4x4<f32>,
-	cameraProjectionMatrix : mat4x4<f32>,
-	nodeUniform6 : vec4<f32>
+	cameraProjectionMatrix : mat4x4<f32>
 };
 @binding( 0 ) @group( 0 )
 var<uniform> render : renderStruct;
@@ -21,10 +20,10 @@ var<uniform> render : renderStruct;
 struct objectStruct {
 	nodeUniform1 : mat4x4<f32>,
 	nodeUniform5 : mat4x4<f32>,
-	nodeUniform7 : f32,
-	nodeUniform8 : vec3<f32>,
-	nodeUniform9 : f32,
-	nodeUniform11 : f32
+	nodeUniform6 : f32,
+	nodeUniform7 : vec3<f32>,
+	nodeUniform8 : f32,
+	nodeUniform10 : f32
 };
 @binding( 0 ) @group( 1 )
 var<uniform> object : objectStruct;
@@ -35,9 +34,9 @@ struct VaryingsStruct {
 	@location( 0 ) worldStart : vec3<f32>,
 	@location( 1 ) worldEnd : vec3<f32>,
 	@location( 2 ) worldPos : vec4<f32>,
-	@location( 3 ) nodeVarying7 : vec3<f32>,
-	@location( 4 ) nodeVarying8 : vec3<f32>,
-	@location( 5 ) nodeVarying9 : vec3<f32>,
+	@location( 3 ) nodeVarying6 : vec3<f32>,
+	@location( 4 ) nodeVarying7 : vec3<f32>,
+	@location( 5 ) nodeVarying8 : vec3<f32>,
 	@builtin( position ) builtinClipSpace : vec4<f32>
 };
 var<private> varyings : VaryingsStruct;
@@ -46,23 +45,21 @@ var<private> varyings : VaryingsStruct;
 var<private> modelViewMatrix : mat4x4<f32>;
 var<private> start : vec4<f32>;
 var<private> end : vec4<f32>;
-var<private> nodeVar0 : vec2<f32>;
+var<private> nodeVar0 : vec4<f32>;
 var<private> nodeVar1 : vec4<f32>;
-var<private> nodeVar2 : vec4<f32>;
+var<private> nodeVar2 : vec3<f32>;
 var<private> nodeVar3 : vec3<f32>;
 var<private> nodeVar4 : vec3<f32>;
 var<private> nodeVar5 : vec3<f32>;
 var<private> nodeVar6 : vec3<f32>;
 var<private> nodeVar7 : vec3<f32>;
 var<private> nodeVar8 : vec3<f32>;
-var<private> nodeVar9 : vec3<f32>;
 var<private> positionLocal : vec3<f32>;
-var<private> v_modelViewProjection : vec4<f32>;
-var<private> v_positionView : vec3<f32>;
 var<private> VERTEX_v_modelViewProjection : vec4<f32>;
+var<private> v_positionView : vec3<f32>;
 
 // codes
-fn fn2 ( start : vec4<f32>, end : vec4<f32> ) -> f32 {
+fn fn133 ( start : vec4<f32>, end : vec4<f32> ) -> f32 {
 
 	var nodeVar0 : f32;
 
@@ -108,7 +105,7 @@ fn main( @location( 0 ) position : vec3<f32>,
 
 		if ( ( ( start.z < 0.0 ) && ( end.z > 0.0 ) ) ) {
 
-			end = vec4<f32>( mix( start.xyz, end.xyz, fn2( start, end ) ), end.w );
+			end = vec4<f32>( mix( start.xyz, end.xyz, fn133( start, end ) ), end.w );
 			
 
 		} else {
@@ -116,7 +113,7 @@ fn main( @location( 0 ) position : vec3<f32>,
 
 			if ( ( ( end.z < 0.0 ) && ( start.z >= 0.0 ) ) ) {
 
-				start = vec4<f32>( mix( end.xyz, start.xyz, fn2( end, start ) ), start.w );
+				start = vec4<f32>( mix( end.xyz, start.xyz, fn133( end, start ) ), start.w );
 				
 
 			}
@@ -129,29 +126,41 @@ fn main( @location( 0 ) position : vec3<f32>,
 
 	}
 
-	let nodeConst1 = ( render.cameraProjectionMatrix * end );
-	let nodeConst2 = ( nodeConst1.xyz / vec3<f32>( nodeConst1.w ) );
-	let nodeConst3 = ( render.cameraProjectionMatrix * start );
-	let nodeConst4 = ( nodeConst3.xyz / vec3<f32>( nodeConst3.w ) );
-	nodeVar0 = ( nodeConst2.xy - nodeConst4.xy );
-	nodeVar0.x = ( nodeVar0.x * ( render.nodeUniform6.z / render.nodeUniform6.w ) );
-	nodeVar0 = normalize( nodeVar0 );
-	nodeVar1 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
+	nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );
 
 	if ( ( position.y < 0.5 ) ) {
 
-		nodeVar2 = start;
+		nodeVar1 = start;
 
 	} else {
 
-		nodeVar2 = end;
+		nodeVar1 = end;
 
 	}
 
-	varyings.worldPos = nodeVar2;
+	varyings.worldPos = nodeVar1;
 
 	if ( ( position.x < 0.0 ) ) {
 
+		let nodeConst1 = normalize( ( end.xyz - start.xyz ) );
+
+		if ( nodeConst0 ) {
+
+			nodeVar3 = normalize( mix( start.xyz, end.xyz, 0.5 ) );
+
+		} else {
+
+			nodeVar3 = vec3<f32>( 0.0, 0.0, -1.0 );
+
+		}
+
+		let nodeConst2 = normalize( cross( nodeConst1, nodeVar3 ) );
+		let nodeConst3 = ( object.nodeUniform6 * 0.5 );
+		nodeVar2 = ( nodeConst2 * vec3<f32>( nodeConst3 ) );
+
+	} else {
+
+		let nodeConst1 = normalize( ( end.xyz - start.xyz ) );
 
 		if ( nodeConst0 ) {
 
@@ -163,84 +172,84 @@ fn main( @location( 0 ) position : vec3<f32>,
 
 		}
 
-		nodeVar3 = ( normalize( cross( normalize( ( end.xyz - start.xyz ) ), nodeVar4 ) ) * vec3<f32>( ( object.nodeUniform7 * 0.5 ) ) );
-
-	} else {
-
-
-		if ( nodeConst0 ) {
-
-			nodeVar5 = normalize( mix( start.xyz, end.xyz, 0.5 ) );
-
-		} else {
-
-			nodeVar5 = vec3<f32>( 0.0, 0.0, -1.0 );
-
-		}
-
-		nodeVar3 = ( - ( normalize( cross( normalize( ( end.xyz - start.xyz ) ), nodeVar5 ) ) * vec3<f32>( ( object.nodeUniform7 * 0.5 ) ) ) );
+		let nodeConst2 = normalize( cross( nodeConst1, nodeVar4 ) );
+		let nodeConst3 = ( object.nodeUniform6 * 0.5 );
+		nodeVar2 = ( - ( nodeConst2 * vec3<f32>( nodeConst3 ) ) );
 
 	}
 
-	varyings.worldPos = ( varyings.worldPos + vec4<f32>( nodeVar3, 0.0 ) );
+	varyings.worldPos = ( varyings.worldPos + vec4<f32>( nodeVar2, 0.0 ) );
 
 	if ( ( position.y < 0.5 ) ) {
 
-		nodeVar6 = ( - ( normalize( ( end.xyz - start.xyz ) ) * vec3<f32>( ( object.nodeUniform7 * 0.5 ) ) ) );
+		let nodeConst1 = normalize( ( end.xyz - start.xyz ) );
+		let nodeConst3 = ( object.nodeUniform6 * 0.5 );
+		nodeVar5 = ( - ( nodeConst1 * vec3<f32>( nodeConst3 ) ) );
 
 	} else {
 
-		nodeVar6 = ( normalize( ( end.xyz - start.xyz ) ) * vec3<f32>( ( object.nodeUniform7 * 0.5 ) ) );
+		let nodeConst1 = normalize( ( end.xyz - start.xyz ) );
+		let nodeConst3 = ( object.nodeUniform6 * 0.5 );
+		nodeVar5 = ( nodeConst1 * vec3<f32>( nodeConst3 ) );
 
 	}
 
-	varyings.worldPos = ( varyings.worldPos + vec4<f32>( nodeVar6, 0.0 ) );
-	let nodeConst5 = normalize( ( end.xyz - start.xyz ) );
+	varyings.worldPos = ( varyings.worldPos + vec4<f32>( nodeVar5, 0.0 ) );
+	let nodeConst1 = normalize( ( end.xyz - start.xyz ) );
 
 	if ( nodeConst0 ) {
 
-		nodeVar7 = normalize( mix( start.xyz, end.xyz, 0.5 ) );
+		nodeVar6 = normalize( mix( start.xyz, end.xyz, 0.5 ) );
 
 	} else {
 
-		nodeVar7 = vec3<f32>( 0.0, 0.0, -1.0 );
+		nodeVar6 = vec3<f32>( 0.0, 0.0, -1.0 );
 
 	}
 
-	let nodeConst6 = cross( nodeConst5, normalize( cross( nodeConst5, nodeVar7 ) ) );
-	let nodeConst7 = ( object.nodeUniform7 * 0.5 );
-	varyings.worldPos = ( varyings.worldPos + vec4<f32>( ( nodeConst6 * vec3<f32>( nodeConst7 ) ), 0.0 ) );
+	let nodeConst2 = normalize( cross( nodeConst1, nodeVar6 ) );
+	let nodeConst4 = cross( nodeConst1, nodeConst2 );
+	let nodeConst3 = ( object.nodeUniform6 * 0.5 );
+	varyings.worldPos = ( varyings.worldPos + vec4<f32>( ( nodeConst4 * vec3<f32>( nodeConst3 ) ), 0.0 ) );
 
 	if ( ( ( position.y > 1.0 ) || ( position.y < 0.0 ) ) ) {
 
-		varyings.worldPos = ( varyings.worldPos - vec4<f32>( ( ( nodeConst6 * vec3<f32>( 2.0 ) ) * vec3<f32>( nodeConst7 ) ), 0.0 ) );
+		varyings.worldPos = ( varyings.worldPos - vec4<f32>( ( ( nodeConst4 * vec3<f32>( 2.0 ) ) * vec3<f32>( nodeConst3 ) ), 0.0 ) );
 		
 
 	}
 
-	nodeVar1 = ( render.cameraProjectionMatrix * varyings.worldPos );
-	nodeVar8 = vec3<f32>( 0.0, 0.0, 0.0 );
+	nodeVar0 = ( render.cameraProjectionMatrix * varyings.worldPos );
+	nodeVar7 = vec3<f32>( 0.0, 0.0, 0.0 );
 
 	if ( ( position.y < 0.5 ) ) {
 
-		nodeVar9 = nodeConst4;
+		let nodeConst5 = ( render.cameraProjectionMatrix * start );
+		nodeVar8 = ( nodeConst5.xyz / vec3<f32>( nodeConst5.w ) );
 
 	} else {
 
-		nodeVar9 = nodeConst2;
+		let nodeConst6 = ( render.cameraProjectionMatrix * end );
+		nodeVar8 = ( nodeConst6.xyz / vec3<f32>( nodeConst6.w ) );
 
 	}
 
-	nodeVar8 = nodeVar9;
-	nodeVar1.z = ( nodeVar8.z * nodeVar1.w );
-	let nodeConst8 = ( ( ( object.nodeUniform1 * render.cameraWorldMatrix ) * render.cameraProjectionMatrixInverse ) * nodeVar1 );
-	positionLocal = ( nodeConst8.xyz / vec3<f32>( nodeConst8.w ) );
-	varyings.nodeVarying7 = position;
-	varyings.nodeVarying8 = instanceColorStart;
-	varyings.nodeVarying9 = instanceColorEnd;
+	nodeVar7 = nodeVar8;
+
+	if ( ( nodeVar0.w > 0.0 ) ) {
+
+		nodeVar0.z = ( nodeVar7.z * nodeVar0.w );
+		
+
+	}
+
+	let nodeConst7 = ( render.cameraProjectionMatrixInverse * nodeVar0 );
+	positionLocal = ( ( object.nodeUniform1 * render.cameraWorldMatrix ) * vec4<f32>( ( nodeConst7.xyz / vec3<f32>( nodeConst7.w ) ), 1.0 ) ).xyz;
+	varyings.nodeVarying6 = position;
+	varyings.nodeVarying7 = instanceColorStart;
+	varyings.nodeVarying8 = instanceColorEnd;
 	v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	let VERTEX_nodeConst16 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
-	VERTEX_v_modelViewProjection = VERTEX_nodeConst16;
+	VERTEX_v_modelViewProjection = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
 
 	// result
 

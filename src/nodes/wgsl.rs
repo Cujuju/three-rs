@@ -260,8 +260,8 @@ pub enum TextureKind {
     /// `StorageTextureNode`. No sampler: `WGSLNodeBuilder` only adds one for
     /// a texture node that is *not* a storage texture node.
     ///
-    /// `access` is the node's own; the declaration forces `read` outside the
-    /// compute stage (`getStorageAccess()`), and the layout does the same.
+    /// `access` is the node's own; the declaration and the layout both narrow
+    /// it to what the stage allows (`getNodeAccess()`).
     Storage {
         /// The storage texture's texel format.
         format: wgpu::TextureFormat,
@@ -292,20 +292,16 @@ impl TextureKind {
     }
 
     /// The declared WGSL type in a stage: [`wgsl`](Self::wgsl), except for a
-    /// storage texture, whose access is the node's in the compute stage and
-    /// `read` everywhere else.
-    pub(crate) fn declaration(self, compute: bool) -> String {
+    /// storage texture, whose access is
+    /// [`StorageAccess::in_stages`](crate::nodes::node::StorageAccess::in_stages).
+    pub(crate) fn declaration(self, compute: bool, fragment: bool) -> String {
         match self {
             TextureKind::Storage {
                 format,
                 access,
                 dim3,
             } => {
-                let access = if compute {
-                    access
-                } else {
-                    StorageAccess::ReadOnly
-                };
+                let access = access.in_stages(compute, fragment);
                 format!(
                     "texture_storage_{}<{}, {}>",
                     if dim3 { "3d" } else { "2d" },

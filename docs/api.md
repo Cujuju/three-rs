@@ -102,7 +102,8 @@ not held is freed.
   one form `#[non_exhaustive]` leaves open outside the crate: it forbids the
   literal and the `..Default::default()` update alike. A constructor is added
   only where a field has no default: `ComputeFlow::new( statements, count )`
-  is three's `.compute( count )`, and `MaterialFlow::new( output, position )`
+  is three's `.compute( count )`, `ComputeFlow::kernel( statements )` its
+  `computeKernel()`, and `MaterialFlow::new( output, position )`
   the two nodes a hand-built flow must name. Structs callers only read — `Info`
   and its four count blocks, sdf-text's `TextRenderInfo` — are
   `#[non_exhaustive]` and nothing more. Materials keep the literal anyway.

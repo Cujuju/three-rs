@@ -335,11 +335,12 @@ fn smoke_sprite_matches_three_spelling() {
         );
         assert!(!wgsl.contains("NodeBuffer_"), "{wgsl}");
     }
-    // Three writes `positionNode`'s value into the varying the fragment
-    // stage's colour reads; the port writes the var that holds it.
+    // `positionNode`'s value goes straight into `positionLocal`, which the
+    // sprite's position view and the fragment stage's varying both read. Three
+    // has one property for the two (`varyings.positionLocal`).
     let moved = vertex
-        .find("\tpositionLocal = nodeVar")
-        .expect("positionNode is assigned to positionLocal");
+        .find("\tpositionLocal = ( NodeBuffer_0.value[ nodeVar0 ].xyz * vec3<f32>( ")
+        .unwrap_or_else(|| panic!("positionNode is assigned to positionLocal\n{vertex}"));
     let written = vertex
         .find("\tvaryings.positionLocal = positionLocal;\n")
         .unwrap_or_else(|| panic!("the varying carries the moved position\n{vertex}"));
@@ -349,9 +350,10 @@ fn smoke_sprite_matches_three_spelling() {
         "{vertex}"
     );
     assert!(
-        vertex.contains(
-            "( mat2x2<f32>( nodeVar6, nodeVar7, ( - nodeVar7 ), nodeVar6 ) * ( position.xy * "
-        ),
+        vertex.contains("vec4<f32>( positionLocal, 1.0 )")
+            && vertex.contains(
+                "( mat2x2<f32>( nodeVar5, nodeVar6, ( - nodeVar6 ), nodeVar5 ) * ( position.xy * "
+            ),
         "{vertex}"
     );
     // `lifeRange`, the page's first `range()`, so its salt is 0.
@@ -371,4 +373,17 @@ fn smoke_sprite_matches_three_spelling() {
         ),
         "{fragment}"
     );
+}
+
+/// `ComputeNode.generate()` writes the bounds check only for a count, so a
+/// `computeKernel()` has neither the line nor its uniform.
+#[test]
+fn a_kernel_without_a_count_has_no_bounds_check() {
+    let out = instanced_array(64, Type::U32);
+    let step = || vec![out.element(instance_index()).assign(uint(1))];
+    let counted = NodeBuilder::new().build_compute(&ComputeFlow::new(step(), 64));
+    let kernel = NodeBuilder::new().build_compute(&ComputeFlow::kernel(step()));
+    assert!(counted.wgsl.contains("{ return; }"), "{}", counted.wgsl);
+    assert!(!kernel.wgsl.contains("{ return; }"), "{}", kernel.wgsl);
+    assert!(!kernel.wgsl.contains("var<uniform>"), "{}", kernel.wgsl);
 }

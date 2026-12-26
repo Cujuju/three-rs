@@ -66,6 +66,11 @@ fn the_kernels_write_the_draw_arguments_the_next_frame_draws() {
         lit > 800 * 500 / 10,
         "frame two drew {lit} pixels from the kernels' arguments"
     );
+
+    // `info.update()` runs for a direct draw only: what is counted is the
+    // output pass's one triangle, not the indirect draw.
+    let render = app.renderer.info().render;
+    assert_eq!((render.calls, render.triangles), (1, 1));
 }
 
 #[test]
@@ -167,18 +172,29 @@ fn atomics_workgroup_memory_and_indirect_dispatch() {
         (0..4).map(group_sum).collect::<Vec<_>>()
     );
 
-    // `renderer.compute( node, indirectAttribute )`: the same 256-invocation
-    // kernel dispatched with `[ 2, 1, 1 ]` workgroups read from the GPU runs
-    // 128 invocations, not the `ceil( 256 / 64 ) = 4` workgroups a direct
-    // dispatch would.
+    // `renderer.compute( node, indirectAttribute )`: a `computeKernel()`
+    // dispatched with `[ 2, 1, 1 ]` workgroups of 64 read from the GPU runs
+    // 128 invocations.
     let dispatch = IndirectStorageBufferAttribute::new(vec![2, 1, 1], 3);
     let tally = instanced_array(1, Type::U32).to_atomic();
     renderer
         .compute_indirect(
-            &kernel(vec![atomic_add(tally.element(uint(0)), uint(1))], 256),
+            &ComputeFlow::kernel(vec![atomic_add(tally.element(uint(0)), uint(1))]),
             &dispatch,
         )
         .unwrap();
+    assert_eq!(read(&mut renderer, &tally), vec![128]);
+
+    // Exactly one of the count and the dispatch size: three.js b0ff5d0783.
+    let step = || vec![atomic_add(tally.element(uint(0)), uint(1))];
+    assert!(matches!(
+        renderer.compute_indirect(&kernel(step(), 256), &dispatch),
+        Err(three_rs::Error::ComputeDispatchSize { count: Some(256) })
+    ));
+    assert!(matches!(
+        renderer.compute(&ComputeFlow::kernel(step())),
+        Err(three_rs::Error::ComputeDispatchSize { count: None })
+    ));
     assert_eq!(read(&mut renderer, &tally), vec![128]);
 }
 

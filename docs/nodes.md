@@ -1150,11 +1150,16 @@ stage, a buffer the shader writes, and a frame made of four submits.
 ### 11.1 `ComputeFlow` and `build_compute()`
 
 `ComputeFlow` is the port of three's `ComputeNode`: a list of statements, the
-number of invocations wanted, a workgroup size, an optional name, and an
+number of invocations wanted (if it names one), a workgroup size, an optional
+name, and an
 optional `on_init` — a second `ComputeFlow` the renderer runs exactly once,
 the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
+`ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
+guard, and the workgroup counts come with the dispatch. As in three, a dispatch
+takes its size from one or the other. `compute_indirect()` refuses a counted
+flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.
@@ -1601,7 +1606,10 @@ function every material in the crate goes through. The port's shape:
 
 * [`OutputContext`](crate::materials::OutputContext) is a field of
   `SetupContext`, so it is part of the program cache key by construction
-  rather than by remembering to hash it.
+  rather than by remembering to hash it. It carries two nodes, because three's
+  closure sets `renderOutputNode.premultipliedAlpha =
+  builder.material.premultipliedAlpha`: a material with straight alpha skips
+  the unpremultiply and the premultiply around the transform.
 * `MaterialFlow::output_assign` carries the hook's *own*
   `output.assign( materialOutputNode )`, which is why a direct-pipeline
   fragment shader assigns the `Output` property twice in a row. That is
@@ -1623,9 +1631,8 @@ function every material in the crate goes through. The port's shape:
   `faceDirection`, plus uniform renumbering. The tail from the doubled
   `Output =` through `sRGBTransferOETF` is statement for statement three's.
 * **The background quad** matches `m00` / `m01` statement for statement; what
-  differs is uniform order inside the two structs, the `// codes` order with
-  `fn0` / `fn1` swapped, and the order of two `var<private>` declarations —
-  all §8 entries already.
+  differs is uniform order inside the two structs and the order of two
+  `var<private>` declarations — both §8 entries already.
 
 ## 16. `webgpu_postprocessing_bloom` — the glTF scene under the bloom
 
@@ -3125,10 +3132,9 @@ sampler.
 The declaration is `texture_storage_2d<format, access>` (or `_3d`), with the
 format from the texture (`wgsl::storage_format()`, which panics on a format
 WGSL cannot store) and the access from the node. Outside a compute stage
-three's `getNodeAccess()` forces `read` whatever the node says, and so does
-the port (`TextureKind::declaration`), because a fragment or vertex stage cannot
-declare a writable storage texture without a feature the ladder does not ask
-for.
+three's `getNodeAccess()` forces `read`, except that a `READ_WRITE` texture
+stays `read_write` in the fragment stage, and so does the port
+(`StorageAccess::in_stages`).
 
 `textureStore( t, uvec2( posX, posY ), value )` is a statement, not a value:
 `Node::TextureStore` pushes `textureStore( t, vec2<u32>( … ), … );` and
@@ -3307,6 +3313,11 @@ both onto its override material (`overrideMaterial.alphaTest` /
 `.alphaMap`), so the cut-away bands cast no shadow. The override keeps its own
 `opacity` of 1.
 
+The colour's own alpha (`map.a`, then `colorNode.a`) reaches the shadow
+material only when the source material uses alpha: `transparent`, `alphaTest >
+0` or `alphaHash`. An opaque material's texture may keep anything in that
+channel. `castShadowNode` and `maskNode` are not gated.
+
 ### 32.5 Divergences
 
 * **`filterNode`'s signature.** Three calls `filterNode( { depthTexture,
@@ -3358,14 +3369,13 @@ are WebGPU's: `[ vertexCount, instanceCount, firstVertex, firstInstance ]`,
 or `[ indexCount, instanceCount, firstIndex, baseVertex, firstInstance ]`
 when indexed.
 
-`renderer.info()` records the CPU-side counts for an indirect draw, as
-three's `WebGPUBackend.draw()` does (`info.update( object, vertexCount,
-instanceCount )` after the indirect branch). What the GPU actually drew is
-not known on the CPU, so neither counts it. `Renderer::read_indirect_buffer()`
-reads the arguments back, for tests.
+`renderer.info()` leaves an indirect draw out of its draw counts, as three's
+`WebGPUBackend.draw()` does: what the GPU actually drew is not known on the
+CPU. `Renderer::read_indirect_buffer()` reads the arguments back, for tests.
 
 `Renderer::compute_indirect( flow, attr )` is `computeIndirect`: the dispatch
-size comes from the attribute's first three words.
+size comes from the attribute's first three words, so the flow is a
+`ComputeFlow::kernel()` (§11.1).
 
 Two smaller pieces ride along:
 
@@ -4993,11 +5003,8 @@ No shader reads it. In three it changes three things, all in the renderer:
   `getWireframeIndex()`'s: each triangle `a b c` becomes `a b b c c a`, read
   from the index, or from the vertex order when there is no index. The port
   builds it once per geometry (`GeometryGpu::wireframe_index`) the first time
-  a wireframe material draws that geometry. It is always `uint32`. Three
-  builds a `Uint16BufferAttribute` below 65535 vertices, but
-  `WebGPUAttributeUtils.createAttribute()` widens every non-normalized
-  `Uint16Array` to `Uint32Array` on upload, and three's dump of
-  `webgpu_camera` shows `format: "uint32"`.
+  a wireframe material draws that geometry. It is `uint16` below 65535 vertices and
+  `uint32` from there on, as three's is.
 * `RenderObject.getDrawParameters()`'s `rangeFactor = 2` scales `drawRange` to
   the doubled index count.
 

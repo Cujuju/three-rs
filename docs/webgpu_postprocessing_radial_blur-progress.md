@@ -41,7 +41,7 @@ Against `scouts/scouts/webgpu_postprocessing_radial_blur/dump/`:
 * **scene fragment** (`m01`) — the §8 "named lighting temps", "hoisted
   accumulator zeros" and "inlined `faceDirection`" divergences, i.e. the port
   inlines what Three names. The line this rung cares about,
-  `DiffuseColor = vec4<f32>( ( vInstanceColor * object.nodeUniformN ), 1.0 );`,
+  `DiffuseColor = vec4<f32>( ( object.nodeUniformN * vInstanceColor ), 1.0 );`,
   matches.
 
 Every pre-existing `dump_wgsl` section is **byte-identical** before and after

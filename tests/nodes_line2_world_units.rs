@@ -4,9 +4,10 @@
 //!
 //! The fixtures in `tests/fixtures/webgpu_lines_fat_raycasting/` are
 //! `node tools/dump-webgpu.mjs webgpu_lines_fat_raycasting`'
-//! `m00_vertex_vertex.wgsl` and `m01_fragment_fragment.wgsl`, verbatim.
+//! `m00_vertex_vertex.wgsl` and `m01_fragment_fragment.wgsl`, verbatim. The
+//! vertex one is r188's; the fragment one is r187dev's.
 //!
-//! Not a whole-file diff: the vendored three.js is r187dev, whose generator
+//! Not a whole-file diff: three.js' generator since r187
 //! spells single-assignment temporaries as `let nodeConstN` where r186 (which
 //! the port follows) hoists a `var<private> nodeVarN`, and adds the `VERTEX_`
 //! sub-build names (`docs/nodes.md` §8). What is compared is what the world
@@ -17,7 +18,8 @@
 //!   orthographic shortcut and the `fwidth` coverage ramp;
 //! - the `closestLineToLine` function's arithmetic;
 //! - every vertex-stage write to the `worldStart` / `worldEnd` / `worldPos`
-//!   varying properties.
+//!   varying properties;
+//! - the vertex stage's way back from clip space to `positionLocal`.
 
 use std::collections::HashMap;
 
@@ -168,6 +170,46 @@ fn vertex_world_writes_match_three() {
         writes(VERTEX),
         "worldStart / worldEnd / worldPos writes",
     );
+}
+
+/// The perspective divide happens in view space, before the camera and model
+/// matrices: dividing after them loses precision far from the origin.
+#[test]
+fn view_space_divide_matches_three() {
+    let program = program();
+    let line = |wgsl: &str| -> Vec<String> {
+        let lines: Vec<&str> = wgsl
+            .lines()
+            .filter(|line| {
+                line.contains("render.cameraProjectionMatrixInverse * ")
+                    || line.contains("* render.cameraWorldMatrix )")
+            })
+            .collect();
+        canonical(&lines)
+    };
+    let three = line(VERTEX);
+    assert_eq!(three.len(), 2, "{VERTEX}");
+    assert_lines(line(&program.vertex_wgsl), three, "positionLocal");
+}
+
+/// The depth shift that makes the segments overlap neatly runs only for a
+/// corner in front of the camera (`clip.w > 0`).
+#[test]
+fn depth_shift_is_guarded_like_three() {
+    let program = program();
+    let guard = |wgsl: &str| -> Vec<String> {
+        let lines: Vec<&str> = wgsl
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let at = lines
+            .iter()
+            .position(|line| line.contains(".w > 0.0 )"))
+            .expect("the depth-shift guard");
+        canonical(&lines[at..at + 3])
+    };
+    assert_lines(guard(&program.vertex_wgsl), guard(VERTEX), "depth shift");
 }
 
 /// The vertex entry point's inputs: `position` plus the two interleaved

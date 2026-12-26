@@ -196,18 +196,37 @@ impl std::hash::Hash for AoContext {
 /// outputColorSpace )`, reading the material's result back through the
 /// `Output` property (`output_property()`).
 ///
+/// The closure looks at the builder for one more thing:
+/// `renderOutputNode.premultipliedAlpha = builder.material.premultipliedAlpha`.
+/// So two nodes travel here, and [`node`](Self::node) picks by the material.
+///
 /// It is part of `SetupContext`, so it is part of the program's cache key by
 /// construction, which is what keeps a material drawn with the hook and the
 /// same material drawn without it on two different programs.
 #[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct OutputContext {
-    pub node: NodeRef,
+    /// The node for a material whose `premultipliedAlpha` is false.
+    pub straight: NodeRef,
+    /// The node for a material whose `premultipliedAlpha` is true.
+    pub premultiplied: NodeRef,
+}
+
+impl OutputContext {
+    /// What `getOutput( …, builder )` returns for `builder.material`.
+    pub fn node(&self, material: &MeshBasicNodeMaterial) -> &NodeRef {
+        if material.premultiplied_alpha {
+            &self.premultiplied
+        } else {
+            &self.straight
+        }
+    }
 }
 
 impl std::hash::Hash for OutputContext {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.node.key().hash(state);
+        self.straight.key().hash(state);
+        self.premultiplied.key().hash(state);
     }
 }
 
@@ -292,31 +311,37 @@ pub fn shadow_material_for(
 
     // `shadowRGB = vec3( 0 )`, `shadowAlpha = float( 1 )` — or the
     // `castShadowNode`'s `.rgb` / `.a` — and the source material's own colour
-    // only contributes its alpha.
+    // only contributes its alpha, and only when that material uses alpha: an
+    // opaque one's texture may keep anything in the channel.
+    let uses_alpha = source.transparent || source.alpha_test > 0.0 || source.alpha_hash;
+    let map = source.map.as_ref().filter(|_| uses_alpha);
+    let color = source.color_node.as_ref().filter(|_| uses_alpha);
     let cast = &source.cast_shadow_node;
-    material.color_node = Some(
-        match (&source.color_node, &source.map, &source.mask_node, cast) {
-            // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
-            // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
-            // which is a flat four-component constant rather than a join.
-            (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
-            (color, map, _, cast) => {
-                // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
-                // three's `.a` on a three-component node emits it.
-                let (rgb, alpha) = match cast {
-                    Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
-                    None => (vec3(0.0, 0.0, 0.0), float(1.0)),
-                };
-                // The colour node's alpha when there is one, else the map's.
-                let alpha = match (color, map) {
-                    (Some(color), _) => alpha.mul(to_vec4(color.clone()).w()),
-                    (None, Some(map)) => alpha.mul(texture(map).a()),
-                    (None, None) => alpha,
-                };
-                vec4_join(vec![rgb, alpha])
-            }
-        },
-    );
+    material.color_node = Some(match (color, map, &source.mask_node, cast) {
+        // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
+        // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
+        // which is a flat four-component constant rather than a join.
+        (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
+        (color, map, _, cast) => {
+            // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
+            // three's `.a` on a three-component node emits it.
+            let (rgb, alpha) = match cast {
+                Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
+                None => (vec3(0.0, 0.0, 0.0), float(1.0)),
+            };
+            // The map's alpha, then the colour node's: both, when the
+            // material has both.
+            let alpha = match map {
+                Some(map) => alpha.mul(texture(map).a()),
+                None => alpha,
+            };
+            let alpha = match color {
+                Some(color) => alpha.mul(to_vec4(color.clone()).w()),
+                None => alpha,
+            };
+            vec4_join(vec![rgb, alpha])
+        }
+    });
     // `overrideMaterial.alphaTest = material.alphaTest` and `.alphaMap =
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
@@ -563,8 +588,8 @@ fn setup_overridden(
     // builder )` — the seam `SpriteNodeMaterial` overrides. Built here, before
     // either stage is flowed, exactly as `NodeMaterial.setup()` installs it.
     let position_view = match material.kind {
-        MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx.sprite)),
-        MaterialKind::Points => Some(setup_position_view_points(material)),
+        MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx)),
+        MaterialKind::Points => Some(setup_position_view_points()),
         _ => None,
     };
     // `MeshPhysicalNodeMaterial.setup()`'s
@@ -815,7 +840,7 @@ fn setup_inner(
     let (output_assign, output_node) = match &ctx.output {
         Some(context) => (
             Some(material_output.unwrap_or_else(|| output.clone())),
-            Some(context.node.clone()),
+            Some(context.node(material).clone()),
         ),
         None => (None, material_output),
     };
@@ -870,11 +895,11 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 /// shader, in view space:
 ///
 /// ```ignore
-/// const mvPosition = modelViewMatrix.mul( vec3( positionNode || 0 ) );
+/// const mvPosition = modelViewMatrix.mul( positionNode !== null ? positionLocal : vec3( 0 ) );
 /// let scale = vec2( modelWorldMatrix[ 0 ].xyz.length(),
 ///                   modelWorldMatrix[ 1 ].xyz.length() );
 /// if ( scaleNode !== null ) scale = scale.mul( vec2( scaleNode ) );
-/// if ( camera.isPerspectiveCamera && sizeAttenuation === false )
+/// if ( camera.isOrthographicCamera !== true && sizeAttenuation === false )
 ///     scale = scale.mul( mvPosition.z.negate() );
 /// let alignedPosition = positionGeometry.xy;
 /// if ( object.center && object.center.isVector2 )
@@ -885,11 +910,16 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 ///              mvPosition.zw );
 /// ```
 ///
+/// `positionLocal` is the var `setupPosition()` assigned `positionNode` to, so
+/// what the instancing, skinning and batching steps did to it reaches the
+/// sprite too.
+///
 /// `object.center` exists only on a [`Sprite`](crate::objects::Sprite), so
-/// `has_center` is [`SetupContext::sprite`].
-fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool) -> NodeRef {
+/// it is gated on [`SetupContext::sprite`]. An orthographic camera leaves the
+/// size alone: its `mvPosition.z` says nothing about apparent size.
+fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> NodeRef {
     let position = match &material.position_node {
-        Some(node) => to_vec3(node.clone()),
+        Some(_) => position_local(),
         None => vec3(0.0, 0.0, 0.0),
     };
     let mv_position = model_view_matrix().mul(position);
@@ -904,14 +934,12 @@ fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool
     if let Some(scale_node) = &material.scale_node {
         scale = scale.mul(to_vec2(scale_node.clone()));
     }
-    if !material.size_attenuation {
-        // The perspective-camera branch; the ladder's only sprite material
-        // leaves `sizeAttenuation` at its default `true`, which omits it.
+    if !ctx.orthographic && !material.size_attenuation {
         scale = scale.mul(mv_position.z().negate());
     }
 
     let mut aligned = position_geometry().xy();
-    if has_center {
+    if ctx.sprite {
         let center = uniform(
             UniformSource::ObjectCenter,
             Type::Vec2,
@@ -942,7 +970,7 @@ fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool
 /// ```ignore
 /// let pointSize = sizeNode !== null ? vec2( sizeNode ) : materialPointSize;
 /// pointSize = pointSize.mul( screenDPR );
-/// if ( camera.isPerspectiveCamera && sizeAttenuation === true )
+/// if ( camera.isOrthographicCamera !== true && sizeAttenuation === true )
 ///     pointSize = pointSize.mul( scale.div( positionView.z.negate() ) );
 /// if ( scaleNode ) pointSize = pointSize.mul( vec2( scaleNode ) );
 /// let offset = positionGeometry.xy;
@@ -980,23 +1008,15 @@ fn setup_vertex_sprite(material: &MeshBasicNodeMaterial, mvp: NodeRef) -> NodeRe
 /// (`src/materials/nodes/PointsNodeMaterial.js:81-87`):
 ///
 /// ```ignore
-/// return modelViewMatrix.mul( vec3( this.positionNode || positionLocal ) ).xyz;
+/// return modelViewMatrix.mul( positionLocal ).xyz;
 /// ```
 ///
-/// It is `NodeMaterial`'s own formula with one difference that shows in the
-/// generated WGSL: the position node is read *again* here rather than through
-/// the `positionLocal` var `setupPosition()` just assigned it to, so the
-/// vertex shader indexes the storage buffer twice. `mul` on a `mat4` and a
-/// `vec3` is `NodeBuilder.format( snippet, 'vec3', 'vec4' )`, i.e.
-/// `vec4<f32>( v, 1.0 )` — spelt out here, as
+/// `mul` on a `mat4` and a `vec3` is `NodeBuilder.format( snippet, 'vec3',
+/// 'vec4' )`, i.e. `vec4<f32>( v, 1.0 )` — spelt out here, as
 /// [`transform_direction`](crate::nodes::tsl::transform_direction) does.
-fn setup_position_view_points(material: &MeshBasicNodeMaterial) -> NodeRef {
-    let position = match &material.position_node {
-        Some(node) => to_vec3(node.clone()),
-        None => position_local(),
-    };
+fn setup_position_view_points() -> NodeRef {
     model_view_matrix()
-        .mul(vec4_join(vec![position, float(1.0)]))
+        .mul(vec4_join(vec![position_local(), float(1.0)]))
         .xyz()
 }
 
@@ -1129,14 +1149,36 @@ pub fn output_fragment_node(
 /// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
 /// unpremultiply, then `toneMapping` — which `ToneMappingNode` applies to the
 /// colour only — then the sRGB OETF and the premultiply back.
+///
+/// `color` is premultiplied, `RenderOutputNode.premultipliedAlpha`'s default;
+/// [`render_output_with_alpha`] takes the other case.
 pub fn render_output(color: NodeRef, tone_mapping: ToneMapping) -> NodeRef {
+    render_output_with_alpha(color, tone_mapping, true)
+}
+
+/// [`render_output`] with `RenderOutputNode.premultipliedAlpha` given: whether
+/// `color` uses premultiplied alpha. The output uses the same alpha mode, so
+/// a straight colour skips both the unpremultiply and the premultiply.
+pub fn render_output_with_alpha(
+    color: NodeRef,
+    tone_mapping: ToneMapping,
+    premultiplied_alpha: bool,
+) -> NodeRef {
     let clamped = vec4_join(vec![color.rgb(), color.a().clamp(float(0.0), float(1.0))]);
-    let unpremultiplied = unpremultiply_alpha(clamped);
+    let input = if premultiplied_alpha {
+        unpremultiply_alpha(clamped)
+    } else {
+        clamped
+    };
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
-    let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), unpremultiplied);
+    let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
     let encoded = vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]);
-    premultiply_alpha(encoded)
+    if premultiplied_alpha {
+        premultiply_alpha(encoded)
+    } else {
+        encoded
+    }
 }
 
 /// `color.toneMapping( mode, exposure )` —
