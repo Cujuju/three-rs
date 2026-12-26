@@ -293,8 +293,17 @@ impl Color {
 
     /// `Color.lerpHSL()`.
     pub fn lerp_hsl(&mut self, color: &Self, alpha: f64) -> &mut Self {
-        let a = self.get_hsl(ColorSpace::LinearSrgb);
-        let b = color.get_hsl(ColorSpace::LinearSrgb);
+        let mut a = self.get_hsl(ColorSpace::LinearSrgb);
+        let mut b = color.get_hsl(ColorSpace::LinearSrgb);
+
+        // Hue is undefined for gray: take it from the other color.
+
+        if a.s == 0.0 {
+            a.h = b.h;
+        }
+        if b.s == 0.0 {
+            b.h = a.h;
+        }
 
         let h = lerp(a.h, b.h, alpha);
         let s = lerp(a.s, b.s, alpha);
