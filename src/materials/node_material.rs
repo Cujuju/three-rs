@@ -1218,13 +1218,14 @@ fn setup_unlit_flow(
 
     // `NodeMaterial.setupLighting()` for a material with no lighting model
     // of its own: `lights = this.lights || this.lightsNode !== null`, and
-    // the `LightsNode` runs only `if ( lightsNode.getScope().hasLights )`.
+    // the `LightsNode` runs only `if ( lightingModel.isRequired( lightsNode )
+    // )`, which defaults to `lightsNode.hasLights`.
     // The model then comes from the `lightsNode.context( { lightingModel
     // } )` the example wrapped the lights in.
     let custom_lighting = material.lighting_model.as_ref().and_then(|model| {
         let lights = (material.lights && !ctx.lighting_disabled) || material.lights_node.is_some();
         let list = material_lights(material, ctx);
-        (lights && !list.is_empty()).then_some((model, list))
+        (lights && model.is_required(!list.is_empty())).then_some((model, list))
     });
 
     // `MeshBasicNodeMaterial.lights` is true in three, so a backdrop
@@ -1410,18 +1411,18 @@ fn setup_phong(
             ao_lighting_node(fragment);
         }
 
-        // The tail every lit material shares.
+        // The tail every lit material shares: `PhongLightingModel.indirect()`
+        // occludes the irradiance before the BRDF.
         fragment.push(
             indirect_diffuse().assign(
                 vec4_join(vec![indirect_diffuse(), float(1.0)])
                     .add(
-                        vec4_join(vec![irradiance(), float(1.0)])
+                        vec4_join(vec![irradiance().mul(ambient_occlusion()), float(1.0)])
                             .mul(diffuse_color().mul(phong::RECIPROCAL_PI)),
                     )
                     .xyz(),
             ),
         );
-        fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(ambient_occlusion())));
         fragment.push(total_diffuse().assign(backdrop_blend(
             material,
             direct_diffuse().add(indirect_diffuse()),
@@ -1803,27 +1804,30 @@ fn setup_standard(
     // The `AONode` is one of the `materialLightings` too, so an occluded
     // material runs the chain even with no light and no environment.
     let outgoing = if scene_lighting && (environment.is_some() || has_ao || !lights.is_empty()) {
+        // `LightingContextNode`'s accumulators. three.js declares each at the
+        // point of its first use; hoisting the zeros here is the one
+        // reordering in this flow (see `docs/nodes.md` §8) and reads nothing
+        // before it is written either way. Each is a var whose
+        // initialiser is its zero (the occlusion's is one), so the var itself,
+        // as a statement, is the whole of it: an `assign( vec3( 0 ) )` would
+        // emit the initialiser and then the same zero again (issue #281).
+        fragment.push(direct_diffuse());
+        fragment.push(direct_specular());
+        fragment.push(indirect_diffuse());
+        fragment.push(indirect_specular());
+        fragment.push(radiance());
+        fragment.push(irradiance());
+        fragment.push(ambient_occlusion());
+
         let model = Physical::start(
             use_sheen,
             use_clearcoat,
             use_diffuse_roughness,
             use_iridescence,
+            use_anisotropy,
             opaque_frame,
             fragment,
         );
-
-        // `LightingContextNode`'s five accumulators. three.js declares each at
-        // the point of its first use; hoisting the zeros here is the one
-        // reordering in this flow (see `docs/nodes.md` §8) and reads nothing
-        // before it is written either way. Each is a var whose initialiser is
-        // the zero, so the var itself, as a statement, is the whole of it: an
-        // `assign( vec3( 0 ) )` would emit the initialiser and then the same
-        // zero again (issue #281).
-        fragment.push(direct_diffuse());
-        fragment.push(direct_specular());
-        fragment.push(irradiance());
-        fragment.push(indirect_diffuse());
-        fragment.push(indirect_specular());
 
         for light in &lights {
             physical::direct_light(
@@ -1834,10 +1838,8 @@ fn setup_standard(
             );
         }
 
-        model.indirect_diffuse(fragment);
-        // `EnvironmentNode` is a lighting node, so its two `addAssign`s land
-        // between `indirectDiffuse()` and `indirectSpecular()` — and with them
-        // the declarations of `radiance` and `iblIrradiance`.
+        // `EnvironmentNode` is a lighting node, so it adds to `radiance` and
+        // `irradiance` after the scene's lights and before `indirect()`.
         if let Some(environment) = environment {
             environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
         }
@@ -1847,12 +1849,10 @@ fn setup_standard(
         if has_ao {
             ao_lighting_node(fragment);
         }
-        model.indirect_specular(
-            environment.is_some(),
-            material.environment_specular,
-            fragment,
-        );
-        model.ambient_occlusion(has_ao, fragment);
+        // `PhysicalLightingModel.indirect()`.
+        model.indirect_diffuse(fragment);
+        model.indirect_specular(material.environment_specular, fragment);
+        model.ambient_occlusion(fragment);
 
         // Transmission's own backdrop wins over `material.backdropNode`:
         // `PhysicalLightingModel.start()` overwrites `context.backdrop`.
@@ -1955,13 +1955,10 @@ mod tests {
         );
 
         // `AONode`: the lighting var's initialiser, then the multiply, ahead of
-        // the lighting model's occlusion of the indirect terms.
+        // the lighting model's multi-bounce occlusion of the irradiance.
         let ao = position(&body, AO_LIGHTING);
-        assert_eq!(body[ao - 1], "ambientOcclusion = 1.0;", "{wgsl}");
-        let indirect = position(
-            &body,
-            "indirectDiffuse = ( indirectDiffuse * vec3<f32>( ambientOcclusion ) );",
-        );
+        assert!(position(&body, "ambientOcclusion = 1.0;") < ao, "{wgsl}");
+        let indirect = position(&body, "( irradiance * max( (");
         assert!(ao < indirect, "{wgsl}");
         assert_eq!(wgsl.matches("ambientOcclusion = 1.0;").count(), 1, "{wgsl}");
     }
@@ -2017,10 +2014,7 @@ mod tests {
         let wgsl = fragment(&phong, &lit(Some(ao_context())));
         let body = lines(&wgsl);
         let ao = position(&body, AO_LIGHTING);
-        let indirect = position(
-            &body,
-            "indirectDiffuse = ( indirectDiffuse * vec3<f32>( ambientOcclusion ) );",
-        );
+        let indirect = position(&body, "( irradiance * vec3<f32>( ambientOcclusion ) )");
         assert!(
             position(&body, "AmbientOcclusion = nodeVar") < ao && ao < indirect,
             "{wgsl}"

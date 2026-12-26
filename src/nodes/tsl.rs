@@ -4098,34 +4098,6 @@ prop!(
     "IridescenceThickness",
     Type::F32
 );
-prop!(
-    pub(crate) single_scattering_dielectric,
-    "singleScatteringDielectric",
-    Type::Vec3
-);
-prop!(
-    pub(crate) multi_scattering_dielectric,
-    "multiScatteringDielectric",
-    Type::Vec3
-);
-prop!(
-    pub(crate) single_scattering_metallic,
-    "singleScatteringMetallic",
-    Type::Vec3
-);
-prop!(
-    pub(crate) multi_scattering_metallic,
-    "multiScatteringMetallic",
-    Type::Vec3
-);
-prop!(pub(crate) single_scattering, "singleScattering", Type::Vec3);
-prop!(pub(crate) multi_scattering, "multiScattering", Type::Vec3);
-lighting_var!(
-    /// `LightingContextNode.getContext()`'s `iblIrradiance` accumulator.
-    ibl_irradiance,
-    "iblIrradiance",
-    vec3(0.0, 0.0, 0.0)
-);
 
 // `MeshPhysicalNodeMaterial.setupVariants()`' anisotropy and clearcoat
 // properties.

@@ -91,12 +91,16 @@ impl LightingBuilder<'_> {
     /// `builder.lightsNode.setupLights( builder, lightNodes )`: every light
     /// is built in `LightsNode` order, and each direct one ends in
     /// `lightingModel.direct()`. Ambient and hemisphere lights add to the
-    /// `irradiance` property instead, as their `setup()`s do.
+    /// `irradiance` property and call `lightingModel.indirectRadiance()`
+    /// instead, as their `setup()`s do.
     pub fn setup_lights<M: LightingModel + ?Sized>(&mut self, model: &M) {
         for light in self.lights {
             let Some((light_direction, light_color)) =
                 phong::setup_light(light, self.received_shadow_position, &mut self.stack)
             else {
+                if let Some(radiance_at) = phong::radiance_at(light) {
+                    model.indirect_radiance(&radiance_at, self);
+                }
                 continue;
             };
             let data = DirectLightData {
@@ -117,6 +121,13 @@ impl LightingBuilder<'_> {
 /// `RectAreaLight`, and nothing calls `ambientOcclusion()` on a model the
 /// port does not ship.
 pub trait LightingModel: Debug {
+    /// `isRequired( lightsNode )` — whether the lighting pass runs at all.
+    /// `has_lights` is `lightsNode.hasLights`, three's default answer; a model
+    /// that lights itself returns `true`.
+    fn is_required(&self, has_lights: bool) -> bool {
+        has_lights
+    }
+
     /// `start( builder )`.
     fn start(&self, builder: &mut LightingBuilder) {
         builder.setup_lights(self);
@@ -128,6 +139,16 @@ pub trait LightingModel: Debug {
 
     /// `direct( lightData, builder )`.
     fn direct(&self, _data: &DirectLightData, _builder: &mut LightingBuilder) {}
+
+    /// `indirectRadiance( radianceAt, builder )` — an ambient or hemisphere
+    /// light as a distant environment. `radiance_at( direction, roughness )`
+    /// is its prefiltered radiance along a world-space direction.
+    fn indirect_radiance(
+        &self,
+        _radiance_at: &dyn Fn(NodeRef, NodeRef) -> NodeRef,
+        _builder: &mut LightingBuilder,
+    ) {
+    }
 
     /// `indirect( builder )`.
     fn indirect(&self, _builder: &mut LightingBuilder) {}

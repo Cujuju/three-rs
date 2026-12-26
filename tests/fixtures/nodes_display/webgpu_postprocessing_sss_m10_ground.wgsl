@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -34,6 +34,7 @@ struct objectStruct {
 var<uniform> object : objectStruct;
 
 struct renderStruct {
+	nodeUniform24 : vec2<f32>,
 	cameraProjectionMatrix : mat4x4<f32>,
 	cameraViewMatrix : mat4x4<f32>,
 	nodeUniform7 : vec3<f32>,
@@ -45,13 +46,12 @@ struct renderStruct {
 	nodeUniform16 : mat4x4<f32>,
 	nodeUniform17 : f32,
 	nodeUniform18 : f32,
+	nodeUniform20 : f32,
+	nodeUniform21 : vec2<f32>,
 	nodeUniform22 : f32,
 	nodeUniform25 : vec3<f32>,
 	nodeUniform26 : f32,
-	nodeUniform27 : f32,
-	nodeUniform20 : f32,
-	nodeUniform21 : vec2<f32>,
-	nodeUniform24 : vec2<f32>
+	nodeUniform27 : f32
 };
 @binding( 0 ) @group( 0 )
 var<uniform> render : renderStruct;
@@ -88,7 +88,7 @@ var<private> outgoingLight : vec3<f32>;
 var<private> nodeVar8 : vec4<f32>;
 
 // codes
-fn interleavedGradientNoise ( position : vec2<f32> ) -> f32 {
+fn fn33 ( position : vec2<f32> ) -> f32 {
 
 	
 
@@ -98,7 +98,7 @@ fn interleavedGradientNoise ( position : vec2<f32> ) -> f32 {
 }
 
 
-fn vogelDiskSample ( sampleIndex : i32, samplesCount : i32, phi : f32 ) -> vec2<f32> {
+fn fn35 ( sampleIndex : i32, samplesCount : i32, phi : f32 ) -> vec2<f32> {
 
 	
 
@@ -113,9 +113,9 @@ fn vogelDiskSample ( sampleIndex : i32, samplesCount : i32, phi : f32 ) -> vec2<
 
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
-	@location( 1 ) v_positionWorld : vec3<f32>,
-	@location( 2 ) v_positionViewDirection : vec3<f32>,
-	@location( 3 ) v_normalViewGeometry : vec3<f32>,
+	@location( 1 ) v_normalViewGeometry : vec3<f32>,
+	@location( 2 ) v_positionWorld : vec3<f32>,
+	@location( 3 ) v_positionViewDirection : vec3<f32>,
 	@builtin( position ) fragCoord : vec4<f32> ) -> OutputStruct {
 
 	// flow
@@ -142,17 +142,17 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	if ( ( ( ( ( ( nodeConst3.x >= 0.0 ) && ( nodeConst3.x <= 1.0 ) ) && ( nodeConst3.y >= 0.0 ) ) && ( nodeConst3.y <= 1.0 ) ) && ( nodeConst3.z <= 1.0 ) ) ) {
 
-		let nodeConst4 = ( interleavedGradientNoise( fragCoord.xy ) * 6.28318530718 );
-		let nodeConst5 = ( render.nodeUniform20 * ( vec2<f32>( 1.0, 1.0 ) / render.nodeUniform21 ).x );
-		let nodeConst6 = ( nodeConst3.xy + ( vogelDiskSample( 0, 5, nodeConst4 ) * vec2<f32>( nodeConst5 ) ) );
+		let nodeConst4 = ( fn33( fragCoord.xy ) * 6.28318530718 );
+		let nodeConst5 = ( vec2<f32>( render.nodeUniform20 ) * ( vec2<f32>( 1.0, 1.0 ) / render.nodeUniform21 ) );
+		let nodeConst6 = ( nodeConst3.xy + ( fn35( 0, 5, nodeConst4 ) * nodeConst5 ) );
 		nodeVar1 = textureSampleCompare( nodeUniform19, nodeUniform19_sampler, nodeConst6, nodeConst3.z );
-		let nodeConst7 = ( nodeConst3.xy + ( vogelDiskSample( 1, 5, nodeConst4 ) * vec2<f32>( nodeConst5 ) ) );
+		let nodeConst7 = ( nodeConst3.xy + ( fn35( 1, 5, nodeConst4 ) * nodeConst5 ) );
 		nodeVar2 = textureSampleCompare( nodeUniform19, nodeUniform19_sampler, nodeConst7, nodeConst3.z );
-		let nodeConst8 = ( nodeConst3.xy + ( vogelDiskSample( 2, 5, nodeConst4 ) * vec2<f32>( nodeConst5 ) ) );
+		let nodeConst8 = ( nodeConst3.xy + ( fn35( 2, 5, nodeConst4 ) * nodeConst5 ) );
 		nodeVar3 = textureSampleCompare( nodeUniform19, nodeUniform19_sampler, nodeConst8, nodeConst3.z );
-		let nodeConst9 = ( nodeConst3.xy + ( vogelDiskSample( 3, 5, nodeConst4 ) * vec2<f32>( nodeConst5 ) ) );
+		let nodeConst9 = ( nodeConst3.xy + ( fn35( 3, 5, nodeConst4 ) * nodeConst5 ) );
 		nodeVar4 = textureSampleCompare( nodeUniform19, nodeUniform19_sampler, nodeConst9, nodeConst3.z );
-		let nodeConst10 = ( nodeConst3.xy + ( vogelDiskSample( 4, 5, nodeConst4 ) * vec2<f32>( nodeConst5 ) ) );
+		let nodeConst10 = ( nodeConst3.xy + ( fn35( 4, 5, nodeConst4 ) * nodeConst5 ) );
 		nodeVar5 = textureSampleCompare( nodeUniform19, nodeUniform19_sampler, nodeConst10, nodeConst3.z );
 		nodeVar0 = ( ( ( ( ( nodeVar1 + nodeVar2 ) + nodeVar3 ) + nodeVar4 ) + nodeVar5 ) * 0.2 );
 
@@ -173,9 +173,8 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 	let nodeConst14 = exp2( ( ( ( nodeConst13 * -5.55473 ) - 6.98316 ) * nodeConst13 ) );
 	directSpecular = ( directSpecular + ( ( nodeConst11 * ( ( ( ( SpecularColor * vec3<f32>( ( 1.0 - nodeConst14 ) ) ) + vec3<f32>( ( 1.0 * nodeConst14 ) ) ) * vec3<f32>( 0.25 ) ) * vec3<f32>( ( ( ( ( Shininess * 0.5 ) + 1.0 ) * 0.3183098861837907 ) * pow( clamp( dot( normalView, nodeConst12 ), 0.0, 1.0 ), Shininess ) ) ) ) ) * vec3<f32>( 1.0 ) ) );
 	indirectDiffuse = vec3<f32>( 0.0, 0.0, 0.0 );
-	indirectDiffuse = ( vec4<f32>( indirectDiffuse, 1.0 ) + ( vec4<f32>( irradiance, 1.0 ) * ( DiffuseColor * vec4<f32>( 0.3183098861837907 ) ) ) ).xyz;
 	ambientOcclusion = 1.0;
-	indirectDiffuse = ( indirectDiffuse * vec3<f32>( ambientOcclusion ) );
+	indirectDiffuse = ( vec4<f32>( indirectDiffuse, 1.0 ) + ( vec4<f32>( ( irradiance * vec3<f32>( ambientOcclusion ) ), 1.0 ) * ( DiffuseColor * vec4<f32>( 0.3183098861837907 ) ) ) ).xyz;
 	totalDiffuse = ( directDiffuse + indirectDiffuse );
 	indirectSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
 	totalSpecular = ( directSpecular + indirectSpecular );

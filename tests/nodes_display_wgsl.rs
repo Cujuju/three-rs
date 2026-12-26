@@ -29,7 +29,7 @@ mod webgpu_postprocessing_3dlut;
 #[allow(dead_code)]
 mod webgpu_refraction;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::LightDesc;
@@ -140,6 +140,33 @@ fn is_generated_name(name: &str) -> bool {
         })
 }
 
+/// The functions `wgsl` declares itself. Since r188 a `Fn()` layout carries no
+/// name, so three calls every one of them `fnN` where the port (and three's
+/// older dumps) say `agxToneMapping`: which name a module gives its own
+/// function is the builder's choice, not part of the fingerprint.
+fn declared_functions(wgsl: &str) -> HashSet<String> {
+    wgsl.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|rest| rest.split([' ', '(']).next())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `wgsl` with the function whose parameter list starts with `parameters`
+/// called `name`, for a [`Region::Function`] of an r188 dump, whose layout
+/// functions are all `fnN`.
+fn with_function_named(wgsl: &str, parameters: &str, name: &str) -> String {
+    let generated = wgsl
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|rest| rest.split_once(' '))
+        .find(|(_, rest)| rest.starts_with(parameters))
+        .map(|(generated, _)| generated)
+        .unwrap_or_else(|| panic!("no function takes {parameters}"));
+    wgsl.replace(&format!("{generated} ("), &format!("{name} ("))
+        .replace(&format!("{generated}("), &format!("{name}("))
+}
+
 #[derive(Debug, PartialEq, Default)]
 struct Fingerprint {
     calls: BTreeMap<String, usize>,
@@ -151,6 +178,7 @@ struct Fingerprint {
 fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
     let text = region(wgsl, which);
     let mut print = Fingerprint::default();
+    let declared = declared_functions(wgsl);
 
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -168,7 +196,7 @@ fn fingerprint(wgsl: &str, which: Region) -> Fingerprint {
             }
             let is_call = j < chars.len() && chars[j] == '(';
             let keyword = matches!(name.as_str(), "if" | "for" | "while");
-            if is_call && !keyword && !is_generated_name(&name) {
+            if is_call && !keyword && !is_generated_name(&name) && !declared.contains(&name) {
                 *print.calls.entry(name).or_default() += 1;
             }
             continue;
@@ -584,7 +612,7 @@ fn sss_shadow_context_matches_three() {
     };
     let fog = SceneFog::Linear(Fog::new(Color::from_hex(0xa0a0a0), 10.0, 50.0)).node();
     let program = NodeBuilder::new().build(&setup(&material, &ctx, Some(&fog)));
-    let three_wgsl = fixture("webgpu_postprocessing_sss_m12_ground.wgsl");
+    let three_wgsl = fixture("webgpu_postprocessing_sss_m10_ground.wgsl");
     let ours = fingerprint(&program.fragment_wgsl, Region::Body);
     let three = fingerprint(&three_wgsl, Region::Body);
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
@@ -632,14 +660,13 @@ fn without_counter(line: &str) -> String {
 /// `main()` has for it — the zero three emits once, where the var is first
 /// used.
 fn accumulator_zeros(wgsl: &str) -> BTreeMap<&'static str, usize> {
-    const NAMES: [&str; 12] = [
+    const NAMES: [&str; 11] = [
         "irradiance",
         "directDiffuse",
         "directSpecular",
         "indirectDiffuse",
         "indirectSpecular",
         "radiance",
-        "iblIrradiance",
         "clearcoatRadiance",
         "clearcoatSpecularDirect",
         "clearcoatSpecularIndirect",
@@ -1428,7 +1455,8 @@ fn ssr_denoise_page_sharpen_matches_three() {
     check("ssr_denoise_page_sharpen", Region::Body);
 }
 
-/// webgpu_postprocessing_ssr_denoise `m14`: the dungeon's `Floor_Stone`, a
+/// `tools/dump-pages/ssr_denoise_floor.html` `m10`, the material of a page
+/// three.js removed before r188 (webgpu_postprocessing_ssr_denoise): the dungeon's `Floor_Stone`, a
 /// glTF `MeshStandardMaterial` with one ORM texture behind its `aoMap`,
 /// `metalnessMap` and `roughnessMap`, drawn into the page's scene pass: the
 /// directional light's PCF shadow, the PMREM environment, the `output` /
@@ -1489,7 +1517,7 @@ fn ssr_denoise_page_floor_matches_three() {
         ..SetupContext::default()
     };
     let program = NodeBuilder::new().build(&setup(&floor, &ctx, None));
-    let three = fixture("webgpu_postprocessing_ssr_denoise_m14_floor_stone.wgsl");
+    let three = fixture("ssr_denoise_floor_m10_floor_stone.wgsl");
     // Not the whole body: the port's standard lighting differs from the dump
     // in the ways `docs/nodes.md` §8 lists, none of them this page's. What
     // the page changes is gated: the map-folded metalness and roughness the
@@ -1497,10 +1525,19 @@ fn ssr_denoise_page_floor_matches_three() {
     // term; and the tail, `Output` and the four MRT members.
     for which in [
         Region::Statement("Roughness ="),
-        Region::Statement("mix( singleScatteringDielectric, singleScatteringMetallic, Metalness )"),
+        Region::Statement("mix( totalScatteringDielectric,"),
         OIT_TAIL,
     ] {
-        let ours = fingerprint(&program.fragment_wgsl, which);
+        let mut ours = fingerprint(&program.fragment_wgsl, which);
+        // Since r188 three binds the one ORM texture once per map, where the
+        // port keeps the shared binding three had before: the ao and roughness
+        // maps' own pairs are the only two it does not have.
+        if !ours.bindings.is_empty() {
+            for ty in ["sampler", "texture_2d<f32>"] {
+                ours.bindings.extend([ty.to_string(), ty.to_string()]);
+            }
+            ours.bindings.sort();
+        }
         assert_eq!(
             ours,
             fingerprint(&three, which),
@@ -1512,7 +1549,7 @@ fn ssr_denoise_page_floor_matches_three() {
     // spelled out; these lines can.
     check_three_lines(
         &program.fragment_wgsl,
-        "webgpu_postprocessing_ssr_denoise_m14_floor_stone.wgsl",
+        "ssr_denoise_floor_m10_floor_stone.wgsl",
         &[
             "\tMetalness = ( object.nodeUniform5 * nodeVar1.z );",
             "\tDiffuseContribution = ( DiffuseColor.xyz * vec3<f32>( ( 1.0 - ( object.nodeUniform5 * nodeVar1.z ) ) ) );",
@@ -1753,7 +1790,12 @@ fn gltf_iridescence_lamp_matches_three() {
         ..SetupContext::default()
     };
     let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
-    let three = fixture("webgpu_loader_gltf_iridescence_m14_lamp_iridescence.wgsl");
+    let three = with_function_named(
+        &fixture("webgpu_loader_gltf_iridescence_m14_lamp_iridescence.wgsl"),
+        "( outsideIOR : f32",
+        "evalIridescence",
+    );
+    let three = with_function_named(&three, "( f : vec3<f32>, f90 : f32", "Schlick_to_F0");
     for which in [
         Region::Function("evalIridescence"),
         Region::Statement("Iridescence = "),

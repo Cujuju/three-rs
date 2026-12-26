@@ -381,7 +381,7 @@ pub struct MeshBasicNodeMaterial {
     /// reflections supply all the specular: `builder.context.radiance =
     /// vec3( 0 )` and, on a clearcoat model, `clearcoatRadiance.assign(
     /// vec3( 0 ) )`, before the original method runs. The environment's
-    /// diffuse term (`iblIrradiance`) is untouched, and `EnvironmentNode`
+    /// diffuse term (`irradiance`) is untouched, and `EnvironmentNode`
     /// still samples `radiance`, as three's dump does; only the read in
     /// `indirectSpecular` becomes the zero vector. Three patches the
     /// prototype for the whole page; the port scopes it to the material,

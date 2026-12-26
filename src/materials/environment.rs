@@ -2,9 +2,10 @@
 //!
 //! Image-based lighting: the PMREM sampled twice per fragment — once along the
 //! reflection vector at the surface's roughness, which is `radiance`, and once
-//! along the world normal at roughness 1, which is `iblIrradiance`. Everything
-//! downstream of those two is already in `PhysicalLightingModel`; without an
-//! environment they stay zero and the same arithmetic runs on zeros.
+//! along the world normal at roughness 1, which joins the lights'
+//! `irradiance`. Everything downstream of those two is already in
+//! `PhysicalLightingModel`; without an environment the same arithmetic runs on
+//! what the lights alone put there.
 
 use crate::nodes::node::Type;
 use crate::nodes::pmrem_utils::roughness_to_mip;
@@ -86,7 +87,7 @@ impl PmremHandle {
 /// [`PmremHandle::sample`] is the `pmremTexture()` leaf it calls. Each call
 /// builds the graph again, which is what three's context build does: its
 /// dump repeats the `mix` and the `oscSine` for radiance and for
-/// `iblIrradiance`.
+/// `irradiance`.
 ///
 /// `webgpu_cubemap_mix`: `mix( pmremTexture( cube2 ), pmremTexture( cube1 ),
 /// oscSine( time.mul( .1 ) ) )`.
@@ -157,18 +158,15 @@ impl Environment {
     }
 }
 
-/// `createRadianceContext( roughness, normalView )`'s `getUV`.
+/// `createRadianceContext( roughness, normalView )`'s `getUV`: the reflect
+/// vector over an arbitrary normal — the view normal, the anisotropic bent
+/// normal or the clearcoat one. `PhysicalLightingModel.indirectRadiance()`
+/// looks its lights up along the same vector.
 ///
 /// "Mixing the reflection with the normal is more accurate and keeps rough
 /// objects from gathering light from behind their tangent plane" — three's
 /// comment for the `pow4( roughness )` mix.
-/// `createRadianceContext( roughness, normalView )`'s reflect vector over an
-/// arbitrary normal — the anisotropic bent normal, or the clearcoat one.
-fn reflect_vector_of(normal: NodeRef) -> NodeRef {
-    reflect_vector_of_roughness(normal, roughness())
-}
-
-fn reflect_vector_of_roughness(normal: NodeRef, roughness_value: NodeRef) -> NodeRef {
+pub(crate) fn reflect_vector_of_roughness(normal: NodeRef, roughness_value: NodeRef) -> NodeRef {
     let reflect_vec = reflect(position_view_direction().negate(), normal.clone());
     let reflect_vec = mix(reflect_vec, normal, pow4(roughness_value)).normalize();
     transform_direction(camera_world_matrix(), reflect_vec)
@@ -181,17 +179,11 @@ fn pow4(x: NodeRef) -> NodeRef {
 }
 
 /// `EnvironmentNode.setup()`'s two `addAssign`s, in three's order: `radiance`
-/// first, then `iblIrradiance`.
-///
-/// The two zero assignments are three's `LightingContextNode` properties being
-/// declared at their first use, which is here and not in `indirectSpecular` —
-/// so this function owns them, and `PhysicalLightingModel::indirect_specular`
-/// only writes them when there is no environment.
+/// first, then `irradiance`, on top of what the scene's lights put in both.
 pub(crate) fn setup(env: &Environment, anisotropy: bool, clearcoat: bool, out: &mut Vec<NodeRef>) {
     let radiance_prop = crate::nodes::tsl::radiance();
-    let ibl_prop = crate::nodes::tsl::ibl_irradiance();
+    let irradiance_prop = crate::nodes::tsl::irradiance();
 
-    out.push(radiance_prop.assign(crate::nodes::tsl::vec3(0.0, 0.0, 0.0)));
     // `const radianceNormalView = useAnisotropy ? bentNormalView : normalView`.
     let radiance_normal = if anisotropy {
         bent_normal_view()
@@ -199,18 +191,20 @@ pub(crate) fn setup(env: &Environment, anisotropy: bool, clearcoat: bool, out: &
         normal_view()
     };
     let radiance = env
-        .sample(reflect_vector_of(radiance_normal), roughness())
+        .sample(
+            reflect_vector_of_roughness(radiance_normal, roughness()),
+            roughness(),
+        )
         .mul(material_env_intensity());
     out.push(radiance_prop.assign(radiance_prop.add(radiance)));
 
-    out.push(ibl_prop.assign(crate::nodes::tsl::vec3(0.0, 0.0, 0.0)));
     // `.mul( Math.PI )`: the PMREM holds radiance, and the lighting
     // model wants irradiance.
     let irradiance = env
         .sample(normal_world(), float(1.0))
         .mul(float(std::f64::consts::PI))
         .mul(material_env_intensity());
-    out.push(ibl_prop.assign(ibl_prop.add(irradiance)));
+    out.push(irradiance_prop.assign(irradiance_prop.add(irradiance)));
 
     // `EnvironmentNode`'s third `addAssign`, present only when the lighting
     // model has a clearcoat lobe: the same radiance context over the coat's
