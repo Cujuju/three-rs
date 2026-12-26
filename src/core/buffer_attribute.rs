@@ -1076,6 +1076,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             normalized: false,
             version: Cell::new(0),
             instanced,
+            mesh_per_attribute: 1,
         }
     }
 }
@@ -1121,6 +1122,9 @@ pub struct BufferAttribute {
     /// [`BufferGeometry::instance_count`](super::BufferGeometry::instance_count).
     /// An interleaved view uses its buffer's instead.
     instanced: bool,
+    /// `InstancedBufferAttribute.meshPerAttribute`. An interleaved view uses
+    /// its buffer's instead.
+    mesh_per_attribute: usize,
 }
 
 /// `BufferAttribute`'s typed constructors: `new Uint8BufferAttribute( array,
@@ -1154,6 +1158,7 @@ impl BufferAttribute {
             normalized,
             version: Cell::new(0),
             instanced: false,
+            mesh_per_attribute: 1,
         }
     }
 
@@ -1213,6 +1218,7 @@ impl BufferAttribute {
             normalized,
             version: Cell::new(0),
             instanced: false,
+            mesh_per_attribute: 1,
         }
     }
 
@@ -1223,6 +1229,25 @@ impl BufferAttribute {
             Backing::Interleaved { data, .. } => data.is_instanced(),
             _ => self.instanced,
         }
+    }
+
+    /// `InstancedBufferAttribute.meshPerAttribute`, or for an interleaved view
+    /// `attribute.data.meshPerAttribute` (1 on a plain attribute).
+    ///
+    /// Carried, not drawn: WebGPU's `stepMode: 'instance'` always steps by one
+    /// instance, and three's WebGPU backend does not read this either.
+    pub fn mesh_per_attribute(&self) -> usize {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.mesh_per_attribute(),
+            _ => self.mesh_per_attribute,
+        }
+    }
+
+    /// `attribute.meshPerAttribute = value`. On an interleaved view it does
+    /// nothing: the value is the buffer's, set when that is made.
+    pub fn set_mesh_per_attribute(&mut self, value: usize) -> &mut Self {
+        self.mesh_per_attribute = value;
+        self
     }
 
     /// `attribute.isInterleavedBufferAttribute`.
@@ -1534,6 +1559,7 @@ impl BufferAttribute {
         self.item_size = source.item_size;
         self.normalized = source.normalized;
         self.instanced = source.instanced;
+        self.mesh_per_attribute = source.mesh_per_attribute;
         self
     }
 
@@ -1715,6 +1741,7 @@ impl Clone for BufferAttribute {
             normalized: self.normalized,
             version: Cell::new(0),
             instanced: self.instanced,
+            mesh_per_attribute: self.mesh_per_attribute,
         }
     }
 }
