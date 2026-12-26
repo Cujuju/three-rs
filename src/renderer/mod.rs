@@ -857,6 +857,46 @@ struct PassTarget {
     scissor: Option<Rect>,
 }
 
+/// Attachment formats and sample count of a render pass — everything
+/// `node_builder_state()` and `RenderState` read from a target, without
+/// allocating textures or views.
+#[derive(Clone, Copy)]
+struct PassFormat {
+    color_format: wgpu::TextureFormat,
+    color_attachments: u32,
+    extra_color_targets: [Option<ExtraColorTarget>; MAX_EXTRA_COLOR_ATTACHMENTS],
+    color_blend: Option<Option<wgpu::BlendState>>,
+    depth_format: Option<wgpu::TextureFormat>,
+    sample_count: u32,
+}
+
+impl PassFormat {
+    fn has_stencil(&self) -> bool {
+        self.depth_format
+            .is_some_and(|format| format.has_stencil_aspect())
+    }
+}
+
+impl PassTarget {
+    fn format(&self) -> PassFormat {
+        let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
+        for (slot, extra) in extra_color_targets
+            .iter_mut()
+            .zip(&self.extra_color_targets)
+        {
+            *slot = Some(*extra);
+        }
+        PassFormat {
+            color_format: self.color_format,
+            color_attachments: 1 + self.extra_colors.len() as u32,
+            extra_color_targets,
+            color_blend: self.color_blend,
+            depth_format: self.depth_format,
+            sample_count: self.sample_count,
+        }
+    }
+}
+
 /// What a pass clears before its first draw — `RenderContext.clearColor` /
 /// `.clearDepth` plus the colour itself.
 ///
@@ -2031,35 +2071,55 @@ impl Renderer {
         // render nested in a quad's draw is not a fullscreen pass.
         self.with_fullscreen_pass(false, |renderer| {
             renderer.poll_occlusion();
-            // `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`,
-            // both honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`.
-            scene.update_matrix_world();
-            match camera {
-                SceneCamera::Exclusive(camera) => {
-                    camera.update_matrix_world();
+            // Only an outer render of this frame may hold a shared camera, and
+            // that render updated it on its way in. `begin_frame` has counted
+            // this render already, so an outer one reads 1 here and a nested
+            // one more.
+            let allow_borrowed = renderer.call_depth > 1;
+            renderer.with_scene_camera(
+                scene,
+                camera,
+                allow_borrowed,
+                "render",
+                |renderer, camera| {
                     renderer.render_scene(scene, camera);
-                }
-                SceneCamera::Shared(camera) => {
-                    match camera.try_borrow_mut() {
-                        Ok(mut camera) => camera.update_matrix_world(),
-                        // Only an outer render of this frame may hold it,
-                        // and that render updated it on its way in. The
-                        // outer camera cannot be told from another without
-                        // borrowing, so the frame's nesting stands in:
-                        // `begin_frame` has counted this render already, so
-                        // an outer one reads 1 here and a nested one more.
-                        Err(_) => assert!(
-                            renderer.call_depth > 1,
-                            "three-rs: render(): the camera is borrowed, and not by \
-                             an outer render of this frame; drop that borrow before \
-                             rendering"
-                        ),
-                    }
-                    renderer.render_scene(scene, &*camera.borrow());
-                }
-            }
+                },
+            );
         });
         self.end_frame(render);
+    }
+
+    /// Update `scene` and `camera` world matrices, then run `f` with the
+    /// camera borrowed shared.
+    fn with_scene_camera(
+        &mut self,
+        scene: &Scene,
+        camera: SceneCamera<'_>,
+        allow_borrowed: bool,
+        caller: &str,
+        f: impl FnOnce(&mut Self, &dyn RenderCamera),
+    ) {
+        // `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`,
+        // both honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`.
+        scene.update_matrix_world();
+        match camera {
+            SceneCamera::Exclusive(camera) => {
+                camera.update_matrix_world();
+                f(self, camera);
+            }
+            SceneCamera::Shared(camera) => {
+                match camera.try_borrow_mut() {
+                    Ok(mut camera) => camera.update_matrix_world(),
+                    Err(_) => assert!(
+                        allow_borrowed,
+                        "three-rs: {caller}(): the camera is borrowed, and not by \
+                         an outer render of this frame; drop that borrow before \
+                         rendering"
+                    ),
+                }
+                f(self, &*camera.borrow());
+            }
+        }
     }
 
     /// `resolveOccludedAsync()`'s `await mapAsync()` resolving: in a browser
@@ -3863,6 +3923,83 @@ impl Renderer {
         }
     }
 
+    /// Build `item`'s `NodeProgram`, compile its shader modules and layouts
+    /// into `programs`, and compile its `RenderPipeline` for `format` into
+    /// `pipelines`. Returns `None` when the program requires subgroups that
+    /// the device does not support.
+    fn compile_item_pipeline(
+        &mut self,
+        item: &Renderable,
+        format: &PassFormat,
+    ) -> Option<(Rc<NodeProgram>, PipelineKey)> {
+        // `NodeManager.getForRender( renderObject )`: the material's built
+        // program, from the cache on a steady frame and from
+        // `NodeMaterial.setup()` → `NodeBuilder.build()` on a miss.
+        let node =
+            self.node_builder_state(item, format.color_format.components(), format.sample_count);
+        if self.subgroups_unsupported(node.subgroups) {
+            return None;
+        }
+        let program_key = node.cache_key;
+
+        // `renderObject.context.stencil`: the pass's depth buffer has a
+        // stencil aspect.
+        let stencil = format.has_stencil();
+        // `WebGPUPipelineUtils.createRenderPipeline()`: WebGPU accepts a
+        // non-zero depth bias only on triangle topologies, and three.js
+        // gates it on `TriangleList`.
+        let (depth_bias, depth_bias_slope_scale_bits) = if item.material.polygon_offset
+            && item.primitive.topology == wgpu::PrimitiveTopology::TriangleList
+        {
+            let slope = item.material.polygon_offset_factor as f32;
+            let slope = if slope == 0.0 || !slope.is_finite() {
+                0.0_f32
+            } else {
+                slope
+            };
+            (item.material.polygon_offset_units as i32, slope.to_bits())
+        } else {
+            (0, 0.0_f32.to_bits())
+        };
+        let state = RenderState {
+            color_format: format.color_format,
+            color_attachments: format.color_attachments,
+            extra_color_targets: format.extra_color_targets,
+            depth_format: format.depth_format,
+            sample_count: format.sample_count,
+            side: item.material.side,
+            depth_test: item.material.depth_test,
+            depth_write: item.material.depth_write,
+            depth_func: item.material.depth_func,
+            depth_bias,
+            depth_bias_slope_scale_bits,
+            color_write: item.material.color_write,
+            stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
+            stencil_read_mask: if stencil {
+                item.material.stencil_func_mask
+            } else {
+                0
+            },
+            stencil_write_mask: if stencil {
+                item.material.stencil_write_mask
+            } else {
+                0
+            },
+            alpha_to_coverage: item.material.alpha_to_coverage,
+            blend: format
+                .color_blend
+                .unwrap_or_else(|| item.material.blend_state()),
+            topology: item.primitive.topology,
+            strip_index_format: item.primitive.strip_index_format,
+        };
+        let pipeline = PipelineKey {
+            program: program_key,
+            state,
+        };
+        self.ensure_pipeline(pipeline);
+        Some((node, pipeline))
+    }
+
     /// One render pass: every renderable is built, bound and drawn.
     fn draw(
         &mut self,
@@ -3873,6 +4010,8 @@ impl Renderer {
     ) {
         let mut draws = Vec::with_capacity(items.len());
         let mut occurrences = Occurrences::default();
+        let pass_format = target.format();
+        let stencil = pass_format.has_stencil();
 
         // `_currentRenderContext` for this pass, if it is a scene pass, and
         // what `isOccluded()` answers during it. Cloned out so the bindings
@@ -3929,17 +4068,9 @@ impl Renderer {
                 self.ensure_wireframe_index(&item.geometry);
             }
 
-            // `NodeManager.getForRender( renderObject )`: the material's built
-            // program, from the cache on a steady frame and from
-            // `NodeMaterial.setup()` → `NodeBuilder.build()` on a miss.
-            let node = self.node_builder_state(
-                item,
-                target.color_format.components(),
-                target.sample_count,
-            );
-            if self.subgroups_unsupported(node.subgroups) {
+            let Some((node, pipeline)) = self.compile_item_pipeline(item, &pass_format) else {
                 continue;
-            }
+            };
             let program_key = node.cache_key;
 
             // `nodes.updateBefore( renderObject )`: a `ComputeNode` the
@@ -3955,71 +4086,6 @@ impl Renderer {
             for entry in &node.update {
                 self.update_node(entry);
             }
-
-            let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
-            for (slot, extra) in extra_color_targets
-                .iter_mut()
-                .zip(&target.extra_color_targets)
-            {
-                *slot = Some(*extra);
-            }
-            // `renderObject.context.stencil`: the pass's depth buffer has a
-            // stencil aspect.
-            let stencil = target
-                .depth_format
-                .is_some_and(|format| format.has_stencil_aspect());
-            // `WebGPUPipelineUtils.createRenderPipeline()`: WebGPU accepts a
-            // non-zero depth bias only on triangle topologies, and three.js
-            // gates it on `TriangleList`.
-            let (depth_bias, depth_bias_slope_scale_bits) = if item.material.polygon_offset
-                && item.primitive.topology == wgpu::PrimitiveTopology::TriangleList
-            {
-                let slope = item.material.polygon_offset_factor as f32;
-                let slope = if slope == 0.0 || !slope.is_finite() {
-                    0.0_f32
-                } else {
-                    slope
-                };
-                (item.material.polygon_offset_units as i32, slope.to_bits())
-            } else {
-                (0, 0.0_f32.to_bits())
-            };
-            let state = RenderState {
-                color_format: target.color_format,
-                color_attachments: 1 + target.extra_colors.len() as u32,
-                extra_color_targets,
-                depth_format: target.depth_format,
-                sample_count: target.sample_count,
-                side: item.material.side,
-                depth_test: item.material.depth_test,
-                depth_write: item.material.depth_write,
-                depth_func: item.material.depth_func,
-                depth_bias,
-                depth_bias_slope_scale_bits,
-                color_write: item.material.color_write,
-                stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
-                stencil_read_mask: if stencil {
-                    item.material.stencil_func_mask
-                } else {
-                    0
-                },
-                stencil_write_mask: if stencil {
-                    item.material.stencil_write_mask
-                } else {
-                    0
-                },
-                alpha_to_coverage: item.material.alpha_to_coverage,
-                blend: target
-                    .color_blend
-                    .unwrap_or_else(|| item.material.blend_state()),
-                topology: item.primitive.topology,
-                strip_index_format: item.primitive.strip_index_format,
-            };
-            let pipeline = PipelineKey {
-                program: program_key,
-                state,
-            };
-            self.ensure_pipeline(pipeline);
 
             // `frame.object` for the draw's object-update nodes. Read-only
             // for the length of the draw's binding build, which is the whole
@@ -4564,11 +4630,8 @@ impl Renderer {
         }
     }
 
-    /// `Renderer._renderOutput( renderTarget )`: a `QuadMesh` whose
-    /// `NodeMaterial.fragmentNode` is `nodes.getOutputNode( renderTarget.texture )`,
-    /// rendered to the canvas with `autoClear` off, so the canvas attachments
-    /// load rather than clear.
-    fn render_output(&mut self, render_target: &RenderTarget) {
+    /// The fullscreen quad `Renderable` for `Renderer._renderOutput( renderTarget )`.
+    fn output_renderable(&mut self, render_target: &RenderTarget) -> Renderable {
         let texture = render_target.texture();
         // The variant is what `getOutputNode( texture )` was built from.
         let key = MaterialKey::of(&self.output_material)
@@ -4576,7 +4639,7 @@ impl Renderer {
         let mut material = self.output_material.clone();
         material.fragment_node = Some(materials::output_fragment_node(&texture, self.tone_mapping));
 
-        let items = [Renderable {
+        Renderable {
             object: None,
             fog: None,
             geometry: self.quad_geometry(),
@@ -4603,8 +4666,15 @@ impl Renderer {
             sub_draws: Vec::new(),
             texture_overrides: Vec::new(),
             group: None,
-        }];
+        }
+    }
 
+    /// `Renderer._renderOutput( renderTarget )`: a `QuadMesh` whose
+    /// `NodeMaterial.fragmentNode` is `nodes.getOutputNode( renderTarget.texture )`,
+    /// rendered to the canvas with `autoClear` off, so the canvas attachments
+    /// load rather than clear.
+    fn render_output(&mut self, render_target: &RenderTarget) {
+        let items = [self.output_renderable(render_target)];
         let camera_uniforms = self.quad_camera_uniforms();
         let pass_target = self.canvas_pass(true);
         self.draw(&items, camera_uniforms, &pass_target, ClearOps::default());
