@@ -1770,13 +1770,90 @@ fn recurrent_denoise_functions_match_three() {
 }
 
 #[test]
-fn denoise_matches_three() {
-    check("denoise", Region::Body);
+fn denoise_screen_fast_matches_three() {
+    for label in [
+        "denoise_screen_fast_prepare",
+        "denoise_screen_fast_filter",
+        "denoise_screen_fast_final",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]
-fn denoise_from_depth_matches_three() {
-    check("denoise_from_depth", Region::Body);
+fn denoise_screen_alpha_matches_three() {
+    for label in [
+        "denoise_screen_alpha_prepare",
+        "denoise_screen_alpha_filter",
+        "denoise_screen_alpha_final",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_temporal_fast_matches_three() {
+    for label in [
+        "denoise_temporal_fast_temporal",
+        "denoise_temporal_fast_filter",
+        "denoise_temporal_fast_final",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_temporal_cover_matches_three() {
+    for label in [
+        "denoise_temporal_cover_temporal",
+        "denoise_temporal_cover_filter",
+        "denoise_temporal_cover_final",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_temporal_alpha_matches_three() {
+    for label in [
+        "denoise_temporal_alpha_temporal",
+        "denoise_temporal_alpha_prepare",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_temporal_quality_matches_three() {
+    for label in [
+        "denoise_temporal_quality_temporal",
+        "denoise_temporal_quality_filter",
+        "denoise_temporal_quality_final",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_texture_quality_matches_three() {
+    for label in [
+        "denoise_texture_quality_prepare",
+        "denoise_texture_quality_filter",
+        "denoise_texture_quality_resolve",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+#[test]
+fn denoise_texture_fast_matches_three() {
+    for label in [
+        "denoise_texture_fast_prepare",
+        "denoise_texture_fast_filter",
+        "denoise_texture_fast_resolve",
+    ] {
+        check(label, Region::Body);
+    }
 }
 
 #[test]

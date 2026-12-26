@@ -1,6 +1,6 @@
 //! Port of `three.js/examples/jsm/math/SimplexNoise.js` — Stefan Gustavson's
-//! 2D, 3D and 4D simplex noise ("Simplex noise demystified", 2005), the CPU
-//! noise `DenoiseNode` fills its 64×64 rotation texture with.
+//! 2D, 3D and 4D simplex noise ("Simplex noise demystified", 2005), on the
+//! CPU.
 //!
 //! f64 throughout, like the JavaScript numbers it reproduces. Three seeds the
 //! permutation from `Math.random()` by default; the port has no global random

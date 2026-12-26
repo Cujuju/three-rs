@@ -74,7 +74,9 @@ pub use bloom::{bloom, luminosity_high_pass, BloomNode, HighPassInput};
 pub use box_blur::{box_blur, BoxBlurOptions};
 pub use chromatic_aberration::chromatic_aberration;
 pub use crt::{barrel_mask, barrel_uv, color_bleeding, scanlines, vignette};
-pub use denoise::{denoise, DenoiseNode};
+pub use denoise::{
+    denoise, temporal_denoise, DenoiseNode, DenoiseNormal, DenoiseOptions, DenoiseQuality,
+};
 pub use depth_aware_blend::{depth_aware_blend, DepthAwareBlendOptions};
 pub use depth_of_field::{dof, DepthOfFieldNode};
 pub use dot_screen::dot_screen;

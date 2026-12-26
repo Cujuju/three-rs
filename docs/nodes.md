@@ -9214,92 +9214,70 @@ Both quad materials are built in the constructor, as `RttNode`'s is.
 
 ### 92.1 What three does
 
-`denoise( node, depthNode, normalNode, camera )` is a `DenoiseNode` over
-`convertToTexture( node )`. It is a plain `Node` with
-`updateBeforeType = FRAME`, and `updateBefore()` only copies the input
-texture's size into the `_resolution` uniform. Its output is inline: the
-node is the denoised colour, built in `setup()` from three plain `Fn`s
-(`denoiseSample`, `denoise` and `output`), so nothing becomes a WGSL
-function.
+r188 replaced the Poisson-disk denoiser with SVGF's edge-aware à-trous
+filter (#35318, #35450, #36006). `denoise( node, options )` filters one
+frame or one texture. `temporalDenoise( node, options )` also accumulates
+the input in time and needs a velocity. The options decide the space:
+`depth` and `camera` for screen space, `position` and `normal` for texture
+space.
 
-- **The centre.** `output` reads the depth, the view normal and the texel.
-  The sky (`depth >= 1`) and pixels without a normal (`dot( n, n ) == 0`)
-  pass the texel through. The rest go to the `Else` branch, which writes an
-  unnamed `property( 'vec4' )`.
-- **The rotation.** A 64×64 RGBA `DataTexture` of simplex noise
-  (`generateDefaultNoise()`, built with `math/SimplexNoise.js` seeded by
-  `Math.random`, nearest filtering, repeat wrapping) is tiled over the
-  screen. One channel of it gives the angle of a `mat2` rotation:
-  `noiseTexel.element( index.mod( 4 ).mul( 2 ).mul( PI ) )`. The index is a
-  float, so `ArrayElementNode` builds it as `u32( … )`. That puts the
-  channel at 0, 6, 12 or 18, so any `index` other than a multiple of 4 reads
-  past the end of a `vec4`. The default `index` is 0, which reads `.x`.
-- **The taps.** Sixteen sample vectors come from
-  `generateDenoiseSamples( 16, 2, 1 )`, a two-ring spiral, in a
-  `uniformArray`. Each tap is rotated, scaled by `radius` and divided by
-  the resolution. Its weight is the product of three similarities: luma,
-  `max( 1 - |Δluma| / lumaPhi, 0 )`; depth plane,
-  `max( 1 - |dot( Δview, n )| / depthPhi, 0 )`; and normal,
-  `pow( max( dot( n, nᵢ ), 0 ), normalPhi )`. The weighted colours and
-  weights are summed, the sum is divided by the total weight when it is
-  positive, and the centre's alpha is kept.
-- **No normal.** With `normalNode = null`, `getNormalFromDepth` rebuilds the
-  normal from four neighbouring depth taps.
+`updateBefore()` draws up to four kinds of full-screen pass, once per frame,
+or once per `textureNeedsUpdate` with `autoUpdate` off:
 
-All four phis and `radius` default to 5. No r187 page calls `denoise()`.
-`webgpu_postprocessing_ssr_denoise` uses `recurrentDenoise` (§88).
+- **temporal** writes four attachments: the color, the fast history with the
+  variance of the luminance, and two guides. The guides are a copy of the
+  G-buffer at the input's size: view depth and `id * 256 + history length`
+  (`rg32float`), and the octahedral normal (`rg16float`), or with a
+  `roughness` the normal, the roughness and the hit distance factor
+  (`rgba16float`). The history lookup rejects texels of other surfaces.
+- **prepare** estimates the noise of each texel. It is left out in time,
+  except for `'quality'` with a second signal in alpha.
+- **filter** runs `iterations` times, at strides `3^i` (`'fast'`) or `2^i`
+  (`'quality'`, which also fits a plane to the taps). The last one,
+  `Denoise.final`, writes the output.
+- **resolve**, in texture space, writes the output and fills the texels
+  without data.
+
+The alpha of the output is the second signal with `alpha`, the coverage with
+`coverage`, else 1, or in time `1 / history length`.
 
 ### 92.2 The port
 
-`nodes::display::denoise( &input, &depth, normal, &camera )` returns a
-`DenoiseNode`. `input` is a texture already in hand: a pass attachment, or
-the texture of the `convert_to_texture` that three's `denoise()` wraps
-around a node. `normal` is an `Option<SampleFn>`, and `None` takes the
-`getNormalFromDepth` path. `lumaPhi`, `depthPhi`, `normalPhi`, `radius` and
-`index` are public `SettableValue`s.
+`nodes::display::denoise( &input, DenoiseOptions )` and `temporal_denoise`
+return a `DenoiseNode`. The options have three's names. The constructor
+panics with three's messages where three throws. `normal` is a
+`DenoiseNormal`, from a `SampleFn` or from a texture. Texture space needs the
+texture.
 
-Two Live uniforms take the place of `updateBefore()`. `_resolution` is read
-from the input texture's size at upload time. The projection inverse
-follows the camera by reference. So the node needs no `NodeUpdate`.
+The shaders follow three's statement for statement. The module docs of
+`src/nodes/display/denoise.rs` list where the passes around them differ: a
+quad per filter source, histories that exchange their GPU textures, an
+output texture that does not depend on `iterations`, and no orthographic
+camera.
 
-The noise texture is `generate_default_noise( 64 )`, built with
-`addons::simplex_noise::SimplexNoise`. The port puts `SimplexNoise` next to
-`ImprovedNoise` in `src/addons/`, where the parity table lists it. It is a
-line-for-line port of three's 2D, 3D and 4D noise. Its unit test checks the
-permutation table and twelve values against three's JS fed the same
-Park–Miller sequence. Three seeds it from `Math.random`, so its noise
-texture changes on every load. The port seeds it from
-`testing::DeterministicRandom`, the sequence the harness pins
-`Math.random` to. The gates compare WGSL only.
+Three drops a variable that is assigned and never read. The port emits each
+statement it is given, so the moments of the 3x3 neighborhood, the hit
+distance sum and the sums of the linear fit are only built in the modes that
+read them.
 
-`tools/dump-pages/denoise.html` draws a scene pass with
-`mrt( { output, normal: normalView } )` and two quads:
-`denoise( output, depth, normal, camera )`, and the same with `null`
-chained after it through `convertToTexture()`. The dump's `m03` and `m05`
-are the fixtures of `denoise_matches_three` and
-`denoise_from_depth_matches_three`.
+`TextureNode.load()` on an `RGFormat` texture is a `vec2`. The builder now
+puts `.xy` after its `textureLoad`, as it put `.x` on a one-channel one. It
+had emitted a `vec4` into a `vec2` variable, which no page had reached.
 
-To match the `u32( … )` around the element index, the builder now formats a
-float `Element` index as `u32`, as `ArrayElementNode.generate()` does. It
-had emitted the float bare. No other gate had a float index.
+`tools/dump-pages/denoise.html` sums eight denoisers that reach every mode
+of the node between them. The 23 modules the dump has for them are the
+fixtures of the `denoise_*_matches_three` gates.
 
-The fingerprints match. The cosmetic differences are:
-
-- three's unnamed `property( 'vec4' )` is a `nodeVar`, and the port's
-  `property` needs a name, so it is `denoiseResult`;
-- the port declares `vec3<f32>( nodeVar.xyz )` where three folds the
-  redundant `vec3( texel.rgb )` to `nodeVar.xyz`;
-- the usual `let nodeConst` versus `nodeVar` single-assignment difference
-  (§8).
-
-`tests/denoise_frames.rs` uses a plane painted with a one-pixel
-checkerboard of two greys, and a nearer white plane over the right half.
-The variance of the checkerboard drops from about 650 to about 6, and its
-mean moves by two levels. The white plane stays white next to the edge, and
-the checkerboard beside it is not pulled towards white. All of this holds
-with and without a normal input. The test sets `depthPhi = 0.1`: at
-three's default of 5, a 0.8-unit step in depth still keeps 84% of a tap's
-weight.
+`tests/denoise_frames.rs` draws noisy grey behind a white plane. One frame
+of the filter takes the variance from 217 to between 6 and 15. In time the
+weight of the current frame is 1, 1/2, … 1/8 and the variance falls below
+0.5. A moving plane keeps its history up to its leading edge, and the grey
+it uncovers starts a new one. In texture space nothing crosses between two
+surfaces, and the empty column is filled. Four r188 pages use the node
+(`webgpu_baking_lightmap`, `webgpu_postprocessing_ssr_animation`,
+`webgpu_postprocessing_ssgi_ballpool` and
+`webgpu_postprocessing_ssr_stochastic`). None is ported yet, so the node has
+no rung.
 
 ## 93. `SSAONode` and `depthAwareBlur` (`webgpu_postprocessing_ao`, SSAO mode)
 
