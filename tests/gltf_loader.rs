@@ -475,7 +475,8 @@ fn required_iridescence_loads() {
         .expect("KHR_materials_iridescence is read");
     assert_eq!(iridescence.factor, 1.0);
     assert_eq!(iridescence.ior, 1.8);
-    assert_eq!(iridescence.thickness_range, [100.0, 515.0]);
+    assert_eq!(iridescence.thickness_minimum, 100.0);
+    assert_eq!(iridescence.thickness_maximum, 515.0);
 }
 
 /// Every texture reference on a material is a `GltfTextureRef`, including the
@@ -687,7 +688,10 @@ fn iridescence_lamp_materials() {
                 material.kind,
                 material.iridescence,
                 material.iridescence_ior,
-                material.iridescence_thickness_range,
+                [
+                    material.iridescence_thickness_minimum,
+                    material.iridescence_thickness_maximum,
+                ],
                 material
                     .iridescence_thickness_map
                     .as_ref()

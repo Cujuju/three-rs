@@ -371,12 +371,10 @@ pub enum UniformSource {
     MaterialIridescence,
     /// `MeshPhysicalMaterial.iridescenceIOR`.
     MaterialIridescenceIor,
-    /// `iridescenceThicknessRange[ 1 ]` — three reaches the range through
-    /// `reference( '1', 'float', material.iridescenceThicknessRange )` and
-    /// `reference( '0', … )`, two separate float uniforms, the maximum built
-    /// first.
+    /// `MeshPhysicalMaterial.iridescenceThicknessMaximum`, built before the
+    /// minimum.
     MaterialIridescenceThicknessMax,
-    /// `iridescenceThicknessRange[ 0 ]`.
+    /// `MeshPhysicalMaterial.iridescenceThicknessMinimum`.
     MaterialIridescenceThicknessMin,
     /// `MeshStandardMaterial.normalScale`.
     MaterialNormalScale,

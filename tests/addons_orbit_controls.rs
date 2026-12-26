@@ -490,6 +490,55 @@ fn save_and_reset() -> Vec<Step> {
     steps
 }
 
+/// 13. `reset()` while damping still holds an orbit and a pan.
+fn reset_damped() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.enable_damping = true;
+    controls.damping_factor = 0.1;
+    let mut steps = vec![Step::of(&controls, &camera, None)];
+
+    controls.save_state(&camera);
+
+    for button in [MouseButton::Left, MouseButton::Right] {
+        controls.pointer_up(&pointer(button, 0.0, 0.0));
+        controls.pointer_down(&mut camera, &pointer(button, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(button, 520.0, 160.0));
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, None));
+    }
+
+    controls.reset(&mut camera);
+    camera.update_matrix_world();
+    steps.push(Step::of(&controls, &camera, None));
+
+    for _ in 0..4 {
+        let changed = controls.update(&mut camera, None);
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, Some(changed)));
+    }
+
+    steps
+}
+
+/// 14. `zoomToCursor` with a middle-button drag.
+fn zoom_to_cursor_drag() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.zoom_to_cursor = true;
+    let mut steps = vec![Step::of(&controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Middle, 200.0, 120.0));
+
+    for (x, y) in [(210.0, 90.0), (260.0, 50.0), (300.0, 140.0)] {
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Middle, x, y));
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, None));
+    }
+
+    steps
+}
+
 #[test]
 fn the_port_does_what_three_js_does() {
     let Some(reference) = reference() else {
@@ -509,6 +558,8 @@ fn the_port_does_what_three_js_does() {
         ("modified_buttons", modified_buttons()),
         ("zoom_to_cursor", zoom_to_cursor()),
         ("save_and_reset", save_and_reset()),
+        ("reset_damped", reset_damped()),
+        ("zoom_to_cursor_drag", zoom_to_cursor_drag()),
     ];
 
     // Neither side may quietly stop testing something: every scenario the

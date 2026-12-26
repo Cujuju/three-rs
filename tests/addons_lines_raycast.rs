@@ -4,7 +4,7 @@
 
 use three_rs::addons::lines::{LineSegments2, LineSegmentsGeometry};
 use three_rs::cameras::PerspectiveCamera;
-use three_rs::core::{ObjectRef, Raycaster};
+use three_rs::core::{BufferGeometry, ObjectRef, Raycaster};
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::math::{Color, Vector2, Vector3};
 
@@ -105,4 +105,58 @@ fn raycast() {
         0.0
     ));
     assert_eq!(hits[1].face_index, Some(0));
+}
+
+/// r188: `setPositions()`, `setColors()` and `computeLineDistances()` refill
+/// the buffer they have when the segment count is unchanged. three.js has no
+/// unit test for it.
+#[test]
+fn same_count_reuses_the_instance_buffers() {
+    fn buffer(geometry: &BufferGeometry, name: &str) -> (usize, u32, Vec<f32>) {
+        let buffer = geometry.get_attribute(name).unwrap().data_buffer().unwrap();
+        let array = buffer.array().clone();
+        (buffer.id(), buffer.version(), array)
+    }
+
+    let mut geometry = LineSegmentsGeometry::new();
+    let first = vec![0.0, 0.0, 0.0, 3.0, 4.0, 0.0];
+    let second = vec![0.0, 0.0, 0.0, 0.0, 0.0, 2.0];
+
+    geometry.set_positions(first.clone());
+    geometry.set_colors(first.clone());
+    let positions = buffer(geometry.geometry(), "instanceStart");
+    let colors = buffer(geometry.geometry(), "instanceColorStart");
+
+    geometry.set_positions(second.clone());
+    geometry.set_colors(second.clone());
+    for (name, end, before) in [
+        ("instanceStart", "instanceEnd", &positions),
+        ("instanceColorStart", "instanceColorEnd", &colors),
+    ] {
+        let expected = (before.0, before.1 + 1, second.clone());
+        assert_eq!(buffer(geometry.geometry(), name), expected, "{name}");
+        assert_eq!(buffer(geometry.geometry(), end), expected, "{end}");
+    }
+    let sphere = geometry.geometry().bounding_sphere.unwrap();
+    assert!(close3(&sphere.center, 0.0, 0.0, 1.0) && close(sphere.radius, 1.0));
+
+    // Another count is another buffer.
+    geometry.set_positions([first, second].concat());
+    assert_eq!(geometry.geometry().instance_count, Some(2));
+    let grown = buffer(geometry.geometry(), "instanceStart");
+    assert_ne!(grown.0, positions.0);
+    assert_eq!(buffer(geometry.geometry(), "instanceEnd"), grown);
+
+    let material = MeshBasicNodeMaterial::line2(Color::from_hex(0xffffff));
+    let line = LineSegments2::new(&geometry, material);
+    let distances = |line: &ObjectRef| {
+        let object = line.borrow();
+        let mesh = object.payload.mesh().unwrap();
+        buffer(&mesh.geometry, "instanceDistanceStart")
+    };
+    LineSegments2::compute_line_distances(&line);
+    let before = distances(&line);
+    assert_eq!(before.2, [0.0, 5.0, 5.0, 7.0]);
+    LineSegments2::compute_line_distances(&line);
+    assert_eq!(distances(&line), (before.0, before.1 + 1, before.2));
 }

@@ -94,7 +94,8 @@ pub(crate) enum Field {
     AnisotropyMap,
     Iridescence,
     IridescenceIor,
-    IridescenceThicknessRange,
+    IridescenceThicknessMinimum,
+    IridescenceThicknessMaximum,
     IridescenceThicknessMap,
     ClearcoatNormalMap,
     ClearcoatNormalScale,
@@ -125,7 +126,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 76] = {
+    pub(crate) const ALL: [Field; 77] = {
         use Field::*;
         [
             Color,
@@ -181,7 +182,8 @@ impl Field {
             AnisotropyMap,
             Iridescence,
             IridescenceIor,
-            IridescenceThicknessRange,
+            IridescenceThicknessMinimum,
+            IridescenceThicknessMaximum,
             IridescenceThicknessMap,
             ClearcoatNormalMap,
             ClearcoatNormalScale,
@@ -264,7 +266,8 @@ impl Field {
             AnisotropyMap => "anisotropyMap",
             Iridescence => "iridescence",
             IridescenceIor => "iridescenceIor",
-            IridescenceThicknessRange => "iridescenceThicknessRange",
+            IridescenceThicknessMinimum => "iridescenceThicknessMinimum",
+            IridescenceThicknessMaximum => "iridescenceThicknessMaximum",
             IridescenceThicknessMap => "iridescenceThicknessMap",
             ClearcoatNormalMap => "clearcoatNormalMap",
             ClearcoatNormalScale => "clearcoatNormalScale",
@@ -362,7 +365,8 @@ impl Field {
             | AnisotropyRotation
             | Iridescence
             | IridescenceIor
-            | IridescenceThicknessRange
+            | IridescenceThicknessMinimum
+            | IridescenceThicknessMaximum
             | ClearcoatNormalScale
             | Transmission
             | Thickness
@@ -549,7 +553,8 @@ const PHYSICAL: &[Field] = &[
     SheenRoughness,
     Iridescence,
     IridescenceIor,
-    IridescenceThicknessRange,
+    IridescenceThicknessMinimum,
+    IridescenceThicknessMaximum,
     IridescenceThicknessMap,
     Anisotropy,
     AnisotropyRotation,
@@ -853,9 +858,11 @@ mod tests {
             ClearcoatNormalScale => vec![Clearcoat, ClearcoatNormalMap],
             SheenColor | SheenRoughness => vec![Sheen],
             AnisotropyRotation | AnisotropyMap => vec![Anisotropy],
-            IridescenceIor | IridescenceThicknessRange | IridescenceThicknessMap => {
+            IridescenceIor | IridescenceThicknessMaximum | IridescenceThicknessMap => {
                 vec![Iridescence]
             }
+            // Read only to interpolate by the map.
+            IridescenceThicknessMinimum => vec![Iridescence, IridescenceThicknessMap],
             TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor => {
                 vec![Transmission]
             }
@@ -934,7 +941,8 @@ mod tests {
             AnisotropyMap => m.anisotropy_map = t.map(field),
             Iridescence => m.iridescence = 1.0,
             IridescenceIor => m.iridescence_ior = 1.5,
-            IridescenceThicknessRange => m.iridescence_thickness_range = [200.0, 300.0],
+            IridescenceThicknessMinimum => m.iridescence_thickness_minimum = 200.0,
+            IridescenceThicknessMaximum => m.iridescence_thickness_maximum = 300.0,
             IridescenceThicknessMap => m.iridescence_thickness_map = t.map(field),
             ClearcoatNormalMap => m.clearcoat_normal_map = t.map(field),
             ClearcoatNormalScale => m.clearcoat_normal_scale = Vector2::new(2.0, 2.0),
@@ -999,10 +1007,8 @@ mod tests {
             Anisotropy | AnisotropyRotation => Probe::Uniform(&[U::MaterialAnisotropyVector]),
             Iridescence => Probe::Uniform(&[U::MaterialIridescence]),
             IridescenceIor => Probe::Uniform(&[U::MaterialIridescenceIor]),
-            IridescenceThicknessRange => Probe::Uniform(&[
-                U::MaterialIridescenceThicknessMin,
-                U::MaterialIridescenceThicknessMax,
-            ]),
+            IridescenceThicknessMinimum => Probe::Uniform(&[U::MaterialIridescenceThicknessMin]),
+            IridescenceThicknessMaximum => Probe::Uniform(&[U::MaterialIridescenceThicknessMax]),
             ClearcoatNormalScale => Probe::Uniform(&[U::MaterialClearcoatNormalScale]),
             Transmission => Probe::Uniform(&[U::MaterialTransmission]),
             Thickness => Probe::Uniform(&[U::MaterialThickness]),

@@ -1749,8 +1749,7 @@ pub fn material_iridescence_ior() -> NodeRef {
     )
 }
 
-/// `reference( '1', 'float', material.iridescenceThicknessRange )` — the
-/// maximum film thickness, which `MaterialNode.IRIDESCENCE_THICKNESS` builds
+/// `materialReference( 'iridescenceThicknessMaximum', 'float' )`, which `MaterialNode.IRIDESCENCE_THICKNESS` builds
 /// first and, with no thickness map, reads alone.
 pub fn material_iridescence_thickness_max() -> NodeRef {
     uniform(
@@ -1761,8 +1760,8 @@ pub fn material_iridescence_thickness_max() -> NodeRef {
     )
 }
 
-/// `reference( '0', 'float', material.iridescenceThicknessRange )` — the
-/// minimum film thickness, read only with a thickness map.
+/// `materialReference( 'iridescenceThicknessMinimum', 'float' )`, read only
+/// with a thickness map.
 pub fn material_iridescence_thickness_min() -> NodeRef {
     uniform(
         UniformSource::MaterialIridescenceThicknessMin,

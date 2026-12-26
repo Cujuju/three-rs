@@ -658,6 +658,7 @@ impl AnimationAction {
     /// `_setEndings( atStart, atEnd, pingPong )`.
     pub(crate) fn set_endings_(&mut self, at_start: bool, at_end: bool, ping_pong: bool) {
         let settings = &mut self.interpolant_settings;
+        let previous = (settings.ending_start, settings.ending_end);
 
         if ping_pong {
             settings.ending_start = Ending::ZeroSlope;
@@ -684,6 +685,15 @@ impl AnimationAction {
             } else {
                 Ending::WrapAround
             };
+        }
+
+        if previous != (settings.ending_start, settings.ending_end) {
+            // A cubic interpolant reads the ending modes when its cached
+            // interval changes, so an evaluation in the interval it already
+            // holds would keep the old tangents.
+            for interpolant in self.interpolants.iter_mut().flatten() {
+                interpolant.reset_cached_index();
+            }
         }
     }
 

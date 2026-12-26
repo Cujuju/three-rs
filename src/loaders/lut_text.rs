@@ -16,7 +16,7 @@ pub(super) fn lines(input: &str) -> impl Iterator<Item = &str> {
     input.split(['\n', '\r', '\u{2028}', '\u{2029}'])
 }
 
-/// `[\d.e+-]`, the data-point token class.
+/// `[\d.e+-]`, the token class of a data point and of a domain bound.
 fn is_point_char(c: char) -> bool {
     c.is_ascii_digit() || matches!(c, '.' | 'e' | '+' | '-')
 }
@@ -77,14 +77,14 @@ pub(super) fn find_after_keyword<'a, T>(
     })
 }
 
-/// `( [\d.]+ ) +( [\d.]+ ) +( [\d.]+ )` after a keyword, through `Number()`.
+/// `([\d.e+-]+) +([\d.e+-]+) +([\d.e+-]+)` after a keyword, through
+/// `Number()`.
 pub(super) fn three_numbers(s: &str) -> Option<[f64; 3]> {
-    let is_class = |c: char| c.is_ascii_digit() || c == '.';
-    let (a, rest) = take_run(s, is_class)?;
+    let (a, rest) = take_run(s, is_point_char)?;
     let (_, rest) = take_run(rest, |c| c == ' ')?;
-    let (b, rest) = take_run(rest, is_class)?;
+    let (b, rest) = take_run(rest, is_point_char)?;
     let (_, rest) = take_run(rest, |c| c == ' ')?;
-    let (c, _) = take_run(rest, is_class)?;
+    let (c, _) = take_run(rest, is_point_char)?;
     Some([number(a), number(b), number(c)])
 }
 

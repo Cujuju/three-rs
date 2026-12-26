@@ -150,6 +150,12 @@ impl<I: Interpolation> Interpolant<I> {
         }
     }
 
+    /// `_cachedIndex = 0`, which makes the next `evaluate` look its interval
+    /// up again.
+    pub(crate) fn reset_cached_index(&mut self) {
+        self.cached_index = 0;
+    }
+
     /// `getSettings_()`.
     pub fn settings(&self) -> InterpolantSettings {
         self.data

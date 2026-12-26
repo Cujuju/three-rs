@@ -256,9 +256,8 @@ pub struct GltfMaterial {
     /// `KHR_materials_anisotropy.anisotropyTexture`.
     pub anisotropy_texture: Option<GltfTextureRef>,
     /// `KHR_materials_iridescence`: `iridescenceFactor` (default 0),
-    /// `iridescenceIor` (default 1.3) and the two ends of
-    /// `iridescenceThicknessRange` (`[ 100, 400 ]` unless the extension names
-    /// them).
+    /// `iridescenceIor` (default 1.3), `iridescenceThicknessMinimum` (default
+    /// 100) and `iridescenceThicknessMaximum` (default 400).
     pub iridescence: Option<GltfIridescence>,
     /// `KHR_materials_iridescence.iridescenceTexture`. Parsed so the map's
     /// presence is visible, but nothing reads it: three assigns it to
@@ -311,9 +310,10 @@ pub struct GltfIridescence {
     pub factor: f64,
     /// `iridescenceIor`, default 1.3.
     pub ior: f64,
-    /// `iridescenceThicknessRange` — `[ minimum, maximum ]` in nanometres,
-    /// starting from `[ 100, 400 ]`.
-    pub thickness_range: [f64; 2],
+    /// `iridescenceThicknessMinimum` in nanometres, default 100.
+    pub thickness_minimum: f64,
+    /// `iridescenceThicknessMaximum` in nanometres, default 400.
+    pub thickness_maximum: f64,
 }
 
 /// `KHR_materials_sheen`'s two factors, with the extension's own defaults
@@ -1696,8 +1696,8 @@ impl GltfLoader {
                     material_def.pointer("/extensions/KHR_materials_anisotropy/anisotropyTexture"),
                 ),
                 // `GLTFMaterialsIridescenceExtension.extendMaterialParams`:
-                // the range starts at `[ 100, 400 ]` and each end is
-                // overwritten only when the extension names it.
+                // three assigns only what the extension names, so the
+                // material's own defaults stand in for the rest.
                 iridescence: material_def
                     .pointer("/extensions/KHR_materials_iridescence")
                     .map(|ext| {
@@ -1707,10 +1707,8 @@ impl GltfLoader {
                         GltfIridescence {
                             factor: field("iridescenceFactor", 0.0),
                             ior: field("iridescenceIor", 1.3),
-                            thickness_range: [
-                                field("iridescenceThicknessMinimum", 100.0),
-                                field("iridescenceThicknessMaximum", 400.0),
-                            ],
+                            thickness_minimum: field("iridescenceThicknessMinimum", 100.0),
+                            thickness_maximum: field("iridescenceThicknessMaximum", 400.0),
                         }
                     }),
                 iridescence_texture: GltfTextureRef::parse(
@@ -2313,7 +2311,8 @@ impl GltfLoader {
         if let Some(iridescence) = material.iridescence {
             out.iridescence = iridescence.factor;
             out.iridescence_ior = iridescence.ior;
-            out.iridescence_thickness_range = iridescence.thickness_range;
+            out.iridescence_thickness_minimum = iridescence.thickness_minimum;
+            out.iridescence_thickness_maximum = iridescence.thickness_maximum;
         }
         if let Some(map_def) = &material.iridescence_thickness_texture {
             out.iridescence_thickness_map =

@@ -472,4 +472,64 @@ const scenarios = {};
 
 }
 
+// 13. `reset()` while damping still holds an orbit and a pan.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.1;
+	const steps = [ record( controls, c ) ];
+
+	controls.saveState();
+
+	for ( const button of [ 0, 2 ] ) {
+
+		controls.state = - 1;
+		controls._onMouseDown( pointer( button, 400, 250 ) );
+		controls._onMouseMove( pointer( button, 520, 160 ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	controls.reset();
+	c.updateMatrixWorld();
+	steps.push( record( controls, c ) );
+
+	for ( let i = 0; i < 4; i ++ ) {
+
+		const changed = controls.update();
+		c.updateMatrixWorld();
+		steps.push( record( controls, c, changed ) );
+
+	}
+
+	scenarios.reset_damped = steps;
+
+}
+
+// 14. `zoomToCursor` with a middle-button drag: every move keeps zooming towards
+// the point the drag started at.
+{
+
+	const c = camera();
+	const controls = controlsOn( c );
+	controls.zoomToCursor = true;
+	const steps = [ record( controls, c ) ];
+
+	controls._onMouseDown( pointer( 1, 200, 120 ) );
+
+	for ( const [ x, y ] of [ [ 210, 90 ], [ 260, 50 ], [ 300, 140 ] ] ) {
+
+		controls._onMouseMove( pointer( 1, x, y ) );
+		c.updateMatrixWorld();
+		steps.push( record( controls, c ) );
+
+	}
+
+	scenarios.zoom_to_cursor_drag = steps;
+
+}
+
 process.stdout.write( JSON.stringify( scenarios ) );

@@ -566,8 +566,10 @@ pub struct UniformContext<'a> {
     pub material_iridescence: f64,
     /// `MeshPhysicalMaterial.iridescenceIOR`.
     pub material_iridescence_ior: f64,
-    /// `MeshPhysicalMaterial.iridescenceThicknessRange`, `[ min, max ]`.
-    pub material_iridescence_thickness_range: [f64; 2],
+    /// `MeshPhysicalMaterial.iridescenceThicknessMinimum`.
+    pub material_iridescence_thickness_minimum: f64,
+    /// `MeshPhysicalMaterial.iridescenceThicknessMaximum`.
+    pub material_iridescence_thickness_maximum: f64,
     /// `MeshPhysicalMaterial.diffuseRoughness`.
     pub material_diffuse_roughness: f64,
     pub material_normal_scale: Vector2,
@@ -706,7 +708,8 @@ impl Default for UniformContext<'_> {
             material_sheen_roughness: 1.0,
             material_iridescence: 0.0,
             material_iridescence_ior: 1.3,
-            material_iridescence_thickness_range: [100.0, 400.0],
+            material_iridescence_thickness_minimum: 100.0,
+            material_iridescence_thickness_maximum: 400.0,
             material_diffuse_roughness: 0.0,
             material_normal_scale: Vector2::new(1.0, 1.0),
             material_anisotropy: 0.0,
@@ -961,10 +964,10 @@ impl UniformContext<'_> {
                     vec![self.material_iridescence_ior as f32]
                 }
                 UniformSource::MaterialIridescenceThicknessMax => {
-                    vec![self.material_iridescence_thickness_range[1] as f32]
+                    vec![self.material_iridescence_thickness_maximum as f32]
                 }
                 UniformSource::MaterialIridescenceThicknessMin => {
-                    vec![self.material_iridescence_thickness_range[0] as f32]
+                    vec![self.material_iridescence_thickness_minimum as f32]
                 }
                 UniformSource::MaterialDiffuseRoughness => {
                     vec![self.material_diffuse_roughness as f32]

@@ -7921,7 +7921,7 @@ same order in `f64`. Changing `algorithm` or `colorMode` writes the two
 - **CPU, against three's numbers.** `tools/stereo_camera_reference.mjs` runs
   three r187dev's `StereoCamera`, `frameCorners` and `AnaglyphPassNode` in
   node and asserts `REVISION`. Its output is
-  `tests/fixtures/stereo_camera/three_r187dev.json`.
+  `tests/fixtures/stereo_camera/three_r188.json`.
   `tests/cameras_stereo_camera.rs` checks against it, to 1e-12 relative:
   - the page camera's eye projections and world matrices;
   - the projection cache, through a sequence of updates;
@@ -9495,7 +9495,7 @@ a sixth, the `USE_IRIDESCENCE` blend towards `iridescenceFresnel`.
   It turns each result into an F0 with `Schlick_to_F0` at `dotNVi`.
   `computeMultiscattering()` then blends its `f0` towards that F0:
   `const Fr = iridescenceF0 ? iridescence.mix( f0, iridescenceF0 ) : f0;`.
-* `MaterialNode.IRIDESCENCE_THICKNESS` reads `iridescenceThicknessRange[1]`
+* `MaterialNode.IRIDESCENCE_THICKNESS` reads `iridescenceThicknessMaximum`
   when there is no map. With a map it reads
   `max.sub( min ).mul( map.g ).add( min )`, where `min` is one `reference`
   read twice, and the channel is green. `MaterialNode.IRIDESCENCE` has no map
@@ -9507,9 +9507,9 @@ a sixth, the `USE_IRIDESCENCE` blend towards `iridescenceFresnel`.
 ### 95.2 The port
 
 All six pieces are in `src/materials/physical.rs`. The glTF loader parses the
-extension into `GltfIridescence` (defaults 0, 1.3, `[ 100, 400 ]`) and sets
-`iridescence`, `iridescence_ior`, `iridescence_thickness_range` and
-`iridescence_thickness_map` on a physical material. It parses
+extension into `GltfIridescence` (defaults 0, 1.3, 100, 400) and sets
+`iridescence`, `iridescence_ior`, `iridescence_thickness_minimum`,
+`iridescence_thickness_maximum` and `iridescence_thickness_map` on a physical material. It parses
 `iridescenceTexture` too, and nothing reads it, as in three.
 
 * The loop is `loop_options( "m", I32, 1, 2, "<=", … )`, so the header is

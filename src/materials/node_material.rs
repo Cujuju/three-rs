@@ -1708,8 +1708,7 @@ fn setup_standard(
 
     // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
     // `MaterialNode.IRIDESCENCE_THICKNESS` is the odd one: with no thickness
-    // map it is the *maximum* of `iridescenceThicknessRange` alone (the
-    // minimum is not even referenced), and with a map it interpolates between
+    // map it is `iridescenceThicknessMaximum` alone (the minimum is not even referenced), and with a map it interpolates between
     // the two by the map's green channel.
     let use_iridescence = table.reads(Field::Iridescence) && material.iridescence > 0.0;
     if use_iridescence {
