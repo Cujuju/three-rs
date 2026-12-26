@@ -5488,6 +5488,9 @@ render to the screen**: no render target, and not nested inside another
 render. A render into a target, whether a pass's scene or a bloom's quads,
 belongs to the frame it is part of. `frame_id` counts these frames, and the
 `frameId` uniform now reads it too. Before, it counted every `render()`.
+The first frame's id is 2, as on a three page: `setAnimationLoop()` starts
+the loop by running its `update()` on the spot, so `nodeFrame.update()` has
+counted once before the first callback.
 `time` and `deltaTime` advance once per frame, as three's do. Under the
 pinned clock of the e2e harness they stay 0.
 
@@ -6949,10 +6952,12 @@ its texture node is `passTexture( this, target.texture )`.
   `fragCoord` to the screen position of `rayStart + lightDirection ×
   maxDistance`, one step per `1 / quality` pixels along the longer axis.
   Each step is offset by interleaved gradient noise, `temporalOffset` and
-  `rand( uv + frameId )`. At each step it compares the ray's view depth
-  with the depth buffer's. A surface in front of the ray by less than
-  `thickness` sets the occlusion to `shadowIntensity` and ends the loop.
-  The output is `1 − occlusion`.
+  `rand( uv + frameId )`. Since r188 the march is `traceLinear`
+  (`examples/jsm/tsl/utils/traceLinear.js`), which `SSRNode` shares: the
+  ray is a `vec3( uv, projected depth )` line, a sample hits where it is
+  behind the depth buffer and `acceptHit` agrees, and the node's
+  `acceptHit` is a view-space distance below `thickness`. A hit sets the
+  occlusion to `shadowIntensity`. The output is `1 − occlusion`.
 - **The frame id is a literal.** The constructor makes `_frameId` a uniform,
   but `updateBefore()` replaces the property with a plain number before the
   quad's `Fn()` runs. So the shader holds `rand( uv + vec2( N ) )` for the
@@ -6978,7 +6983,7 @@ its texture node is `passTexture( this, target.texture )`.
 
 `nodes::display::sss` builds the same graph. Its fragment body is gated
 against three's dump by `sss_matches_three` (`tests/nodes_display_wgsl.rs`,
-fixture `webgpu_postprocessing_sss_m08_sss.wgsl`). `maxDistance`,
+fixture `webgpu_postprocessing_sss_m05_sss.wgsl`). `maxDistance`,
 `thickness`, `shadowIntensity` and `quality` are public `SettableValue`s.
 `set_resolution_scale` and `set_use_temporal_filtering` stand in for
 three's two properties.
@@ -7016,14 +7021,20 @@ which is the same condition three's `setupShadow()` applies.
 hemisphere and directional light, PCF shadow map, linear fog, context)
 against fixture `webgpu_postprocessing_sss_m10_ground.wgsl`.
 
-**Divergences.**
+**The march.** `nodes::display::trace_linear` is `traceLinear`, with its
+bisection (`refine`), which `SSSNode` leaves off. Upstream always declares
+variables for the hit's uv, depth and parameter and its builder drops the
+unread ones; the port's caller says which it reads (`TraceReads`).
 
-- **No `RedFormat`.** The port has no one-channel render target, so the
-  target is `rgba8unorm` and the quad's `OutputStruct` member is a `vec4`
-  splat of three's `f32`. Consumers read `.x`, where three reads `.r`. The
-  gate's fingerprint does not see the output type.
-- **`getScreenPosition`** (`PostProcessingUtils.js`) is a private helper in
-  `sss.rs` and not a public `tsl` function.
+**The pre-pass's RG target.** The page's pre-pass is an `RGFormat` pass with
+an MRT whose `output` is the velocity. The builder types the `Output`
+property `vec4` whatever the target's format when there is an MRT, since only
+the MRT's members reach the target, and reads a `textureLoad` of a
+two-channel texture through `.xy`, as three does.
+
+**The grade.** With TRAA left out of both, the port's canvas is byte-identical
+to three's at 800×500, for the SSS texture alone and for the scene pass with
+the shadow context.
 
 ### 71.3 Not ported
 
