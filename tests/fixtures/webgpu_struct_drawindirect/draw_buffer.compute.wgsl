@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 enable subgroups;
@@ -21,7 +21,8 @@ struct DrawBuffer {
 
 
 // uniforms
-@binding( 0 ) @group( 1 ) var<storage, read_write> NodeBuffer_897 : DrawBuffer;
+@binding( 0 ) @group( 1 )
+var<storage, read_write> nodeUniform1 : DrawBuffer;
 
 struct renderStruct {
 	nodeUniform0 : f32
@@ -59,10 +60,12 @@ fn main( @builtin( global_invocation_id ) globalId : vec3<u32>,
 	// flow
 	// code
 
+
+	// flow -> Indirect Draw / Update Instance Count
 	if ( instanceIndex >= object.nodeUniform2 ) { return; }
 
 	instanceCount = max( ( pow( ( sin( ( render.nodeUniform0 * 0.5 ) ) + 1.0 ), 4.0 ) * 100000.0 ), 100.0 );
-	atomicStore( &NodeBuffer_897.instanceCount, u32( instanceCount ) );
+	atomicStore( &nodeUniform1.instanceCount, u32( instanceCount ) );
 
 	
 

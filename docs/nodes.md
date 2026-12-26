@@ -3391,7 +3391,9 @@ Two smaller pieces ride along:
 ### 33.2 `struct` storage
 
 `struct_type( name, members )` is `struct( { … }, name )`, and
-`storage_struct( &attr, layout )` is `storage( attr, structType )`.
+`storage_struct( &attr, layout )` is `storageStruct( attr, structType )`:
+r188's `StorageStructNode`, one struct bound as a whole, where `storage()` with
+a struct type is always an array of it.
 `.get( member )` reads one member.
 
 ```wgsl
@@ -3407,11 +3409,12 @@ struct DrawBuffer {
 
 
 // uniforms
-@binding( 0 ) @group( 0 ) var<storage, read_write> NodeBuffer_0 : DrawBuffer;
+@binding( 0 ) @group( 0 )
+var<storage, read_write> NodeBuffer_0 : DrawBuffer;
 ```
 
 These are three's spellings, reproduced exactly: the `// structs` section
-of a compute module, a struct binding declared on one line, and
+of a compute module, a struct binding with no wrapper struct, and
 `atomic< u32 >` with spaces for a struct member. (An array of atomics is
 `array< atomic<u32> >`, without them.) The layout has to be all 4-byte
 members whose count matches the attribute's `item_size`; `storage_struct`
@@ -3420,7 +3423,8 @@ asserts both, because a mismatch would be a buffer the kernel reads past.
 ### 33.3 Atomics
 
 `atomic_store`, `atomic_add`, `atomic_sub`, `atomic_max`, `atomic_min`,
-`atomic_and`, `atomic_or`, `atomic_xor` and `atomic_load` take a pointer node:
+`atomic_and`, `atomic_or`, `atomic_xor`, `atomic_exchange` (r188) and
+`atomic_load` take a pointer node:
 an atomic struct member, an element of `StorageArray::to_atomic()`, or an
 element of `WorkgroupArray::to_atomic()`. `AtomicFunctionNode` has two
 spellings, and the port follows its rule:
@@ -3431,6 +3435,10 @@ spellings, and the port follows its rule:
   the statement it is generating (`generate_statement`);
 * anything else is a `let nodeConstN = atomicAdd( … );` whose name is the
   value.
+
+Three's call puts itself on the `Fn()`'s stack where it is written. A kernel
+that reads the value of one lists the call as a statement of its own, ahead of
+the statement that reads it.
 
 A float value stored into a `u32` atomic is wrapped in `u32( … )`, as three's
 `AtomicFunctionNode` does.
@@ -8232,25 +8240,25 @@ shuffles are `subgroupBroadcastFirst`, `subgroupBroadcast`,
 `subgroupShuffle` and `subgroupShuffleXor`/`Up`/`Down`. The quad
 operations are `quadSwapX`/`Y`/`Diagonal` and `quadBroadcast`.
 
-The types follow `generateNodeType()` and `getInputType()`:
+The types follow `generateNodeType()` and `getInputType()`, as of r188:
 
 - `subgroupElect` is a `bool`.
 - `subgroupBallot` is a `vec4<u32>`.
-- Every other function takes the longer of its inputs' types. A matrix
-  counts as length 0, and `b` wins a tie.
+- Every other function has the type of its value, `a`. The lane id, mask or
+  delta has no say in it.
 
 The parameters follow `generate()`:
 
 - `subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` build `a` at
   the node's type. They build `b` as an `int` when it is a `float` (a lane
-  id given as a JS number), and at the node's type otherwise.
+  id given as a JS number), and at its own type otherwise.
 - The mask and delta shuffles build `b` as a `uint`.
 - The rest build both inputs at the input type.
 
 A subgroup function in the vertex stage is an error. Three logs it and
 goes on building; the port panics (`assert_ne!` in `generate_subgroup`).
 
-Three exports these functions through `nodeProxyIntent`. As everywhere in
+Three exports these functions through `nodeProxyAssignable`. As everywhere in
 the port, the plain node is three's output.
 
 ### 84.2 `enable subgroups;` and the subgroup builtins
@@ -8335,11 +8343,12 @@ three of them natively:
   then validates the same kernel without `subgroupElect` through naga.
 - **`subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` ids.** WGSL
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
-  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build the
-  id as an `int`, or at the input type, where the id wins a tie. So any
-  scalar `e` with a `u32` id validates, at the cost of converting `e` to
-  `u32`; a vector `e` fails. `subgroup_shuffle_matches_three` checks three's
-  `int` ids as text, then validates a `u32` variant.
+  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build a
+  JS-number id as an `int`, so a native kernel has to pass a `uint` one; the
+  value, scalar or vector, keeps its type. `subgroup_shuffle_matches_three`
+  and `quad_broadcast_matches_three` check three's `int` ids as text, then
+  validate a `u32` variant; `subgroup_vector_id_matches_three` runs a `vec4`
+  with a `uint` id through both.
   `subgroupBroadcast` and `quadBroadcast` also need a constant id. Three's
   `int`-from-number rule gives them one.
 
@@ -8348,16 +8357,12 @@ These three rows are Partial. The other subgroup functions pass naga with
 
 ### 84.5 `quadBroadcast`'s arity
 
-At 5f610f5 three declares `quadBroadcast` with `setParameterLength( 1 )`.
-`quadBroadcast( e, id )` logs "parameter length exceeds limit" and drops
-`id`. `generate()` then reads `getNodeType()` off the missing `bNode` and
-throws. So three cannot build it, and there is no fixture.
+Before r188 three declared `quadBroadcast` with `setParameterLength( 1 )`,
+dropped the `id` and could not build the node. r188 declares two parameters,
+which is what the port always took, and `quad_broadcast_matches_three` gates
+it.
 
-The port takes the `id` that WGSL's `quadBroadcast` needs. It generates
-what three's `QUAD_BROADCAST` arm was written to produce, and the
-`quad_broadcast_validates` test validates that through naga.
-
-### 84.6 `BarrierNode.setup()`
+### 84.6 `allowEarlyReturns` and `allowGlobalVariables`
 
 The subgroup probes start with `workgroupBarrier()`. Tint rejects a
 subgroup call in non-uniform control flow, and the kernel's
@@ -8385,6 +8390,11 @@ around the stores after the barrier. `barrier_runs_the_tail` in
 workgroups of 64 run 128 times, and the guarded stores stay in range.
 
 `textureBarrier()` is `barrier( 'texture' )` and is gated by its own probe.
+
+Since r188 `SubgroupFunctionNode.setup()` turns `allowEarlyReturns` off too, so
+a kernel with a subgroup function and no barrier has no bounds check either.
+It leaves `allowGlobalVariables` alone: the vars stay `var<private>`s
+(`subgroup_no_barrier_matches_three`). The subgroup builtins change neither.
 
 ### 84.7 The storage rows
 

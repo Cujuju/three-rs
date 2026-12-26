@@ -2214,6 +2214,15 @@ fn compute_fixture(name: &str) -> String {
     fixture(&format!("{name}.compute"))
 }
 
+/// r188 names a storage buffer `nodeUniformN`, from the counter the uniforms
+/// use; r187's dumps and the port write
+/// `NodeBuffer_N`. Rewriting those to a
+/// `nodeUniform` number no uniform has lets [`canonical_compute`] compare the
+/// two; on a module that is already three's this does nothing.
+fn buffers_as_uniforms(wgsl: &str) -> String {
+    wgsl.replace("NodeBuffer_", "nodeUniform90000")
+}
+
 /// The only differences between a kernel of the port's and three's dump of
 /// it, each a divergence in `docs/nodes.md` §8 / §84: the banner, the numbers
 /// of names that come from counters three ran for the whole page, and — for a
@@ -2221,10 +2230,16 @@ fn compute_fixture(name: &str) -> String {
 /// `@builtin( subgroup_size )` parameter three writes into every kernel on a
 /// device that has the feature (`strip_subgroups`).
 fn canonical_compute(wgsl: &str, strip_subgroups: bool) -> String {
-    let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
-        "// three-rs - Node System",
-    );
+    // The fixtures come from two revisions of three.
+    let mut out = wgsl
+        .replace(
+            "// Three.js r187dev - Node System",
+            "// three-rs - Node System",
+        )
+        .replace(
+            "// Three.js r188 - Node System",
+            "// three-rs - Node System",
+        );
     if strip_subgroups {
         out = out.replace("enable subgroups;\n", "");
         out = out.replace(
@@ -2304,8 +2319,8 @@ fn assert_kernel(name: &str, statements: Vec<NodeRef>, subgroups: bool) -> Compu
 fn assert_kernel_text(name: &str, statements: Vec<NodeRef>, subgroups: bool) -> ComputeProgram {
     let program = kernel(name, statements);
     assert_eq!(program.subgroups, subgroups, "{name}: subgroups");
-    let ours = canonical_compute(&program.wgsl, false);
-    let theirs = canonical_compute(&compute_fixture(name), !subgroups);
+    let ours = canonical_compute(&buffers_as_uniforms(&program.wgsl), false);
+    let theirs = canonical_compute(&buffers_as_uniforms(&compute_fixture(name)), !subgroups);
     if ours != theirs {
         let mut report = String::new();
         for (i, (left, right)) in ours.lines().zip(theirs.lines()).enumerate() {
@@ -2408,10 +2423,9 @@ fn subgroup_bits_matches_three() {
     );
 }
 
-/// The broadcasts and shuffles: a JS-number lane id is built as an `int`,
-/// `subgroupShuffle`'s type is its id's on a tie (`getInputType()` prefers
-/// `b`), so the `float` value goes in as `i32( … )`, and the masks and deltas
-/// are `uint`s.
+/// The broadcasts and shuffles: a JS-number lane id is built as an `int`, the
+/// value keeps its own type whatever the id's (`getInputType()`), and the
+/// masks and deltas are `uint`s.
 ///
 /// WGSL takes an `i32` or a `u32` lane id; naga 30's validator only a `u32`
 /// (`naga-30.0.1/src/valid/function.rs` `validate_subgroup_gather`), so
@@ -2419,48 +2433,80 @@ fn subgroup_bits_matches_three() {
 /// `uint` ids.
 #[test]
 fn subgroup_shuffle_matches_three() {
-    let with_uint_ids = instanced_array(64, Type::F32);
-    let program = kernel(
-        "subgroup_shuffle",
-        vec![
-            workgroup_barrier(),
-            with_uint_ids.element(instance_index()).assign(
-                subgroup_broadcast_first(v())
-                    .add(subgroup_broadcast(v(), uint(3)).to(Type::F32))
-                    .add(subgroup_shuffle(v(), instance_index().bit_xor(uint(1))).to(Type::F32))
-                    .add(subgroup_shuffle_xor(v(), 2.0))
-                    .add(subgroup_shuffle_up(v(), 1.0))
-                    .add(subgroup_shuffle_down(v(), 1.0)),
-            ),
-        ],
-    );
-    assert!(
-        program
-            .wgsl
-            .contains("subgroupBroadcast( u32( f32( instanceIndex ) ), 3u )"),
-        "{}",
-        program.wgsl
-    );
-    validate(&program.wgsl, "subgroup_shuffle with uint ids");
-    let out = instanced_array(64, Type::F32);
-    assert_kernel_text(
-        "subgroup_shuffle",
+    let statements = |broadcast_id: NodeRef, shuffle_id: NodeRef| {
+        let out = instanced_array(64, Type::F32);
         vec![
             workgroup_barrier(),
             out.element(instance_index()).assign(
                 subgroup_broadcast_first(v())
-                    .add(subgroup_broadcast(v(), 3.0))
-                    .add(subgroup_shuffle(
-                        v(),
-                        instance_index().bit_xor(1.0).to(Type::I32),
-                    ))
+                    .add(subgroup_broadcast(v(), broadcast_id))
+                    .add(subgroup_shuffle(v(), shuffle_id))
                     .add(subgroup_shuffle_xor(v(), 2.0))
                     .add(subgroup_shuffle_up(v(), 1.0))
                     .add(subgroup_shuffle_down(v(), 1.0)),
             ),
+        ]
+    };
+    let mask = || instance_index().bit_xor(uint(1));
+    assert_kernel_text(
+        "subgroup_shuffle",
+        statements(float(3.0), mask().to(Type::I32)),
+        true,
+    );
+    let program = kernel("subgroup_shuffle", statements(uint(3), mask()));
+    validate(&program.wgsl, "subgroup_shuffle with uint ids");
+}
+
+/// A `vec4` value with a `uint` lane id: neither is converted to the other's
+/// type. naga accepts this one as three writes it.
+#[test]
+fn subgroup_vector_id_matches_three() {
+    let out = instanced_array(64, Type::Vec4);
+    let value = || v().to(Type::Vec4);
+    assert_kernel(
+        "subgroup_vector_id",
+        vec![
+            workgroup_barrier(),
+            out.element(instance_index()).assign(
+                subgroup_shuffle(value(), instance_index().bit_xor(uint(1)))
+                    .add(subgroup_broadcast(value(), uint(3))),
+            ),
         ],
         true,
     );
+}
+
+/// `quadBroadcast( e, id )`, with a JS-number id (an `int`, which naga 30
+/// refuses, see [`subgroup_shuffle_matches_three`]) and a `uint` one.
+#[test]
+fn quad_broadcast_matches_three() {
+    let statements = |first: NodeRef| {
+        let out = instanced_array(64, Type::F32);
+        vec![
+            workgroup_barrier(),
+            out.element(instance_index())
+                .assign(quad_broadcast(v(), first).add(quad_broadcast(v(), uint(1)))),
+        ]
+    };
+    assert_kernel_text("quad_broadcast", statements(float(2.0)), true);
+    let program = kernel("quad_broadcast", statements(uint(2)));
+    validate(&program.wgsl, "quad_broadcast with uint ids");
+}
+
+/// With no barrier, a subgroup function still drops the bounds check and its
+/// count uniform (`SubgroupFunctionNode.setup()` turns `allowEarlyReturns`
+/// off), but the vars stay `var<private>`s: `allowGlobalVariables` is the
+/// barrier's alone.
+#[test]
+fn subgroup_no_barrier_matches_three() {
+    let out = instanced_array(64, Type::F32);
+    let sum = to_var(None, subgroup_add(v()));
+    let program = assert_kernel(
+        "subgroup_no_barrier",
+        vec![out.element(instance_index()).assign(sum.clone().mul(sum))],
+        true,
+    );
+    assert!(!program.wgsl.contains("return;"), "{}", program.wgsl);
 }
 
 /// `quadSwapX` / `quadSwapY` / `quadSwapDiagonal` in a kernel.
@@ -2531,6 +2577,26 @@ fn atomic_func_matches_three() {
                 counters.element(uint(1)),
                 Some(instance_index()),
             ),
+        ],
+        false,
+    );
+}
+
+/// `atomicExchange( pointer, value )`: the old value, held in a `let`, and
+/// the bare statement when nothing reads it. Three's call puts itself on the
+/// `Fn()`'s stack, ahead of the `assign` that reads it, so it is a statement
+/// here too.
+#[test]
+fn atomic_exchange_matches_three() {
+    let slot = instanced_array(1, Type::U32).to_atomic();
+    let out = instanced_array(64, Type::U32);
+    let old = atomic_exchange(slot.element(uint(0)), instance_index());
+    assert_kernel(
+        "atomic_exchange",
+        vec![
+            old.clone(),
+            out.element(instance_index()).assign(old),
+            atomic_exchange(slot.element(uint(0)), v()),
         ],
         false,
     );
@@ -2661,48 +2727,6 @@ fn subgroup_fragment_matches_three() {
     assert!(fixture("subgroup_fragment").contains(header));
     assert!(ours.contains(header), "{ours}");
     validate(&ours, "subgroup_fragment");
-}
-
-/// `quadBroadcast( e, id )` has no probe: three declares it with
-/// `setParameterLength( 1 )`, so the lane id is dropped with a warning and
-/// `generate()` then throws reading the missing input — three cannot build
-/// it. The port takes both arguments and builds them as `subgroupBroadcast`
-/// does: a JS-number id as an `int` (which naga 30 refuses, see
-/// [`subgroup_shuffle_matches_three`]), a `uint` id as the value's type.
-#[test]
-fn quad_broadcast_validates() {
-    let out = instanced_array(64, Type::F32);
-    let program = kernel(
-        "quad_broadcast",
-        vec![
-            workgroup_barrier(),
-            out.element(instance_index())
-                .assign(quad_broadcast(v(), 1.0)),
-        ],
-    );
-    assert!(program.subgroups);
-    assert!(
-        program
-            .wgsl
-            .contains("quadBroadcast( f32( instanceIndex ), 1 )"),
-        "{}",
-        program.wgsl
-    );
-    let out = instanced_array(64, Type::U32);
-    let program = kernel(
-        "quad_broadcast",
-        vec![
-            workgroup_barrier(),
-            out.element(instance_index())
-                .assign(quad_broadcast(instance_index(), uint(1))),
-        ],
-    );
-    assert!(
-        program.wgsl.contains("quadBroadcast( instanceIndex, 1u )"),
-        "{}",
-        program.wgsl
-    );
-    validate(&program.wgsl, "quad_broadcast");
 }
 
 /// A kernel without subgroup nodes has neither the directive nor the

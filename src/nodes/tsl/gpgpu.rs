@@ -4,14 +4,16 @@
 //! [`Node::Subgroup`] whose WGSL is pinned against three's own dump in
 //! `tests/nodes_tsl_batch.rs`.
 //!
-//! Three exports them through `nodeProxyIntent`, which wraps the node in
-//! `.toVarIntent()`; as everywhere in the port the plain node is three's
-//! output, and [`to_var_intent`](super::to_var_intent) is the caller's when
-//! the result is assigned to.
+//! Three exports them through `nodeProxyAssignable`, which gives a node that
+//! is later assigned to a var of its own; as everywhere in the port the plain
+//! node is three's output, and [`to_var_intent`](super::to_var_intent) is the
+//! caller's when the result is assigned to.
 //!
-//! Building one enables `subgroups` in its stage, as `SubgroupFunctionNode.
-//! setup()` does: the module gets `enable subgroups;` (a compute entry point
-//! also gets `@builtin( subgroup_size )`), and it needs a device with
+//! Building one drops the kernel's `instanceIndex >= count` bounds check, whose
+//! early return would leave the call in non-uniform control flow, and enables
+//! `subgroups` in its stage, as `SubgroupFunctionNode.setup()` does: the module
+//! gets `enable subgroups;` (a compute entry point also gets
+//! `@builtin( subgroup_size )`), and it needs a device with
 //! `wgpu::Features::SUBGROUP`, which the renderer requests when the adapter
 //! has it. Like three, the port refuses them in the vertex stage. Without the
 //! feature, three logs `The 'subgroups' feature is not supported by the
@@ -109,18 +111,14 @@ subgroup_binary! {
     /// `subgroupBroadcast( e, id )` — `e` from invocation `id`. WGSL wants
     /// `id` to be a constant: three builds a `float` id as an `int`, so a
     /// plain number (`3.0`) becomes the literal `3`; any other type is built
-    /// at the node's type, as three does.
+    /// as it is.
     ///
     /// **Native gap** (`docs/nodes.md` §84): WGSL takes an `i32` or `u32` id,
-    /// but naga 30 accepts only `u32`. Three's rule builds the id as an `int`
-    /// or at the input type, where the id wins a tie, so natively any scalar
-    /// `e` with a `u32` id validates, at the cost of converting `e` to `u32`;
-    /// a vector `e` fails, as three's own `int` ids do.
+    /// but naga 30 accepts only `u32`, so a native kernel gives a `uint` id.
     subgroup_broadcast(id) => "subgroupBroadcast";
     /// `subgroupShuffle( e, id )` — `e` from invocation `id`, which may vary
     /// per invocation. `id` is built like [`subgroup_broadcast`]'s, with the
-    /// same native gap: only a `u32` id passes naga, which converts a scalar
-    /// `e` to `u32`.
+    /// same native gap.
     subgroup_shuffle(id) => "subgroupShuffle";
     /// `subgroupShuffleXor( e, mask )` — `e` from invocation
     /// `subgroup_invocation_id ^ mask`; `mask` is built as a `uint`.
@@ -133,12 +131,5 @@ subgroup_binary! {
     subgroup_shuffle_down(delta) => "subgroupShuffleDown";
     /// `quadBroadcast( e, id )` — `e` from quad invocation `id`, a constant
     /// built like [`subgroup_broadcast`]'s, with the same native gap.
-    ///
-    /// **Divergence, arity** (`docs/nodes.md` §84): three at 5f610f5 declares
-    /// it `setParameterLength( 1 )`, so `quadBroadcast( e, id )` logs
-    /// "parameter length exceeds limit" and drops `id`, and `generate()` then
-    /// reads `getNodeType()` off the missing `bNode` and throws — three cannot
-    /// build it at all. The port takes the `id` WGSL's `quadBroadcast` needs
-    /// and generates what three's `QUAD_BROADCAST` arm was written to.
     quad_broadcast(id) => "quadBroadcast";
 }
