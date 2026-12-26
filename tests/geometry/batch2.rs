@@ -12,6 +12,7 @@ use three_rs::geometries::{
     octahedron_geometry, polyhedron_geometry, ring_geometry, ring_geometry_full,
     tetrahedron_geometry, torus_geometry, torus_geometry_full,
 };
+use three_rs::math::Vector3;
 
 include!("samples/batch2.rs");
 
@@ -182,6 +183,21 @@ fn lathe_std_tests() {
             .array()
             .to_vec()
     );
+}
+
+#[test]
+fn lathe_normals() {
+    let g = lathe_geometry(&lathe_default_points(), 12);
+    let normals = g.get_attribute("normal").unwrap();
+
+    let non_unit_normals = (0..normals.count())
+        .filter(|&i| {
+            let n = Vector3::new(normals.get_x(i), normals.get_y(i), normals.get_z(i));
+            (n.length() - 1.0).abs() > 1e-6
+        })
+        .count();
+
+    assert_eq!(non_unit_normals, 0, "All normals have unit length.");
 }
 
 #[test]
