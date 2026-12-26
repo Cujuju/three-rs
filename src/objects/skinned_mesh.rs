@@ -186,56 +186,58 @@ impl SkinnedMesh {
         self.mesh.geometry = Rc::new(geometry);
     }
 
-    /// `SkinnedMesh.applyBoneTransform( index, vector )`.
-    pub fn apply_bone_transform(&self, index: usize, vector: &mut Vector3) {
-        let Some(skeleton) = &self.skeleton else {
-            return;
-        };
-        let skeleton = skeleton.borrow();
+    /// `SkinnedMesh.applyBoneTransform( index, target )` for a position: the
+    /// four bones of vertex `index` applied to `target` in place, in local
+    /// space.
+    pub fn apply_bone_transform(&self, index: usize, target: &mut Vector3) {
+        let base = Vector4::new(target.x, target.y, target.z, 1.0);
+        if let Some((blended, _)) = self.blend_bones(index, base) {
+            target
+                .copy(&blended)
+                .apply_matrix4(&self.bind_matrix_inverse);
+        }
+    }
 
-        let (Some(skin_index), Some(skin_weight)) = (
-            self.mesh.geometry.get_attribute("skinIndex"),
-            self.mesh.geometry.get_attribute("skinWeight"),
-        ) else {
-            return;
-        };
+    /// `SkinnedMesh.applyBoneTransform( index, target )` for a `Vector4`,
+    /// which three.js tells apart by `target.isVector4`. `target.w` is 1 for a
+    /// position and 0 for a direction (a normal or a tangent), which the
+    /// bones' translations then leave alone.
+    pub fn apply_bone_transform_vector4(&self, index: usize, target: &mut Vector4) {
+        if let Some((blended, w)) = self.blend_bones(index, *target) {
+            target.set(blended.x, blended.y, blended.z, w);
+            target.apply_matrix4(&self.bind_matrix_inverse);
+        }
+    }
 
-        let mut base_position = *vector;
-        base_position.apply_matrix4(&self.bind_matrix);
+    /// The part `applyBoneTransform()` shares between its two targets: the
+    /// weighted sum of `base`, bound, under each bone, and the bound vector's
+    /// `w`, both still to be taken back through `bindMatrixInverse`. `None`
+    /// without a skeleton or skinning attributes.
+    fn blend_bones(&self, index: usize, mut base: Vector4) -> Option<(Vector3, f64)> {
+        let skeleton = self.skeleton.as_ref()?.borrow();
+        let skin_index = self.mesh.geometry.get_attribute("skinIndex")?;
+        let skin_weight = self.mesh.geometry.get_attribute("skinWeight")?;
 
-        vector.set(0.0, 0.0, 0.0);
+        base.apply_matrix4(&self.bind_matrix);
+
+        let mut target = Vector3::ZERO;
 
         for i in 0..4 {
-            let weight = match i {
-                0 => skin_weight.get_x(index),
-                1 => skin_weight.get_y(index),
-                2 => skin_weight.get_z(index),
-                _ => skin_weight.get_w(index),
-            };
+            let weight = skin_weight.get_component(index, i);
 
-            if weight == 0.0 {
-                continue;
+            if weight != 0.0 {
+                let bone_index = skin_index.get_component(index, i) as usize;
+
+                let mut vector = base;
+                vector
+                    .apply_matrix4(&skeleton.bone_inverses[bone_index])
+                    .apply_matrix4(&skeleton.bones[bone_index].borrow().matrix_world);
+
+                target.add_scaled_vector(&Vector3::new(vector.x, vector.y, vector.z), weight);
             }
-
-            let bone_index = match i {
-                0 => skin_index.get_x(index),
-                1 => skin_index.get_y(index),
-                2 => skin_index.get_z(index),
-                _ => skin_index.get_w(index),
-            } as usize;
-
-            let mut offset_matrix = Matrix4::identity();
-            offset_matrix.multiply_matrices(
-                &skeleton.bones[bone_index].borrow().matrix_world,
-                &skeleton.bone_inverses[bone_index],
-            );
-
-            let mut temp = base_position;
-            temp.apply_matrix4(&offset_matrix);
-            vector.add_scaled_vector(&temp, weight);
         }
 
-        vector.apply_matrix4(&self.bind_matrix_inverse);
+        Some((target, base.w))
     }
 
     /// `SkinnedMesh.computeBoundingBox()`.

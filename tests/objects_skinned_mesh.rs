@@ -5,9 +5,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::core::{BufferAttribute, Object3D, Raycaster};
+use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::plane_geometry;
-use three_rs::math::Vector3;
+use three_rs::math::{Vector3, Vector4};
 use three_rs::objects::{BindMode, Bone, Skeleton, SkinnedMesh};
 
 fn skinned() -> three_rs::core::ObjectRef {
@@ -97,4 +97,82 @@ fn raycast_follows_the_bones() {
         at_rest.intersect_object(&mesh, false).is_empty(),
         "nothing is left at rest"
     );
+}
+
+/// A one-triangle mesh whose vertices are split between two bones, away from
+/// the origin and scaled, so that no matrix of the chain is the identity. The
+/// second bone has been moved and turned since the bind.
+fn two_bones(mut geometry: BufferGeometry) -> ObjectRef {
+    geometry.set_attribute(
+        "skinIndex",
+        BufferAttribute::new([0.0, 1.0, 0.0, 0.0].repeat(3), 4),
+    );
+    geometry.set_attribute(
+        "skinWeight",
+        BufferAttribute::new([0.25, 0.75, 0.0, 0.0].repeat(3), 4),
+    );
+    let mesh = SkinnedMesh::new(Rc::new(geometry), None);
+    mesh.borrow_mut().position.set(1.0, 2.0, 3.0);
+    mesh.borrow_mut().scale.set(2.0, 2.0, 2.0);
+    let bones = vec![Bone::new(), Bone::new()];
+    bones[1].borrow_mut().position.set(0.0, 1.0, 0.0);
+    mesh.add(&bones[0]);
+    bones[0].add(&bones[1]);
+    let skeleton = Rc::new(RefCell::new(Skeleton::new(bones.clone(), None)));
+    SkinnedMesh::bind(&mesh, skeleton, None);
+
+    bones[1].borrow_mut().position.set(0.0, 1.5, 0.5);
+    bones[1].borrow_mut().set_rotation(0.0, 0.0, 0.5);
+    mesh.update_matrix_world(true);
+    mesh
+}
+
+fn assert_close<const N: usize>(got: [f64; N], expected: [f64; N], what: &str) {
+    for (got, expected) in got.into_iter().zip(expected) {
+        assert!(
+            (got - expected).abs() < 1e-12,
+            "{what}: {got} != {expected}"
+        );
+    }
+}
+
+/// Not in three's suite: `applyBoneTransform()` with a `Vector3`, and with a
+/// `Vector4` position and direction. The expected values are three.js' own,
+/// run under node over the same scene.
+#[test]
+fn apply_bone_transform() {
+    let mesh = two_bones(triangle());
+    let object = mesh.borrow();
+    let skin = object.skinned_mesh().unwrap();
+
+    let mut position = Vector3::new(1.0, 0.0, 0.0);
+    skin.apply_bone_transform(1, &mut position);
+    let expected = [1.2677560753709318, 0.8263822325353727, 0.375];
+    assert_close(position.to_array(), expected, "Vector3");
+
+    let mut position = Vector4::new(1.0, 0.0, 0.0, 1.0);
+    skin.apply_bone_transform_vector4(1, &mut position);
+    assert_close(
+        [position.x, position.y, position.z, position.w],
+        [expected[0], expected[1], expected[2], 1.0],
+        "Vector4 position",
+    );
+
+    let mut direction = Vector4::new(1.0, 0.0, 0.0, 0.0);
+    skin.apply_bone_transform_vector4(1, &mut direction);
+    assert_close(
+        [direction.x, direction.y, direction.z, direction.w],
+        [0.9081869214177796, 0.35956915395315225, 0.0, 0.0],
+        "Vector4 direction",
+    );
+}
+
+/// The geometry [`two_bones`] is given.
+fn triangle() -> BufferGeometry {
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute(
+        "position",
+        BufferAttribute::new(vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 3),
+    );
+    geometry
 }
