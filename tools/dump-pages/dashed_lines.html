@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - dashed thin and wide lines</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL of LineDashedNodeMaterial and dashed Line2NodeMaterial can be
+			dumped across their variants and gated in tests/nodes_dashed_lines_wgsl.rs
+			(issue #14).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs dashed_lines \
+			    --html tools/dump-pages/dashed_lines.html \
+			    --out target/dumps/dashed_lines
+
+			Materials rendered (each named after its fixture stem in
+			tests/fixtures/dashed_lines/):
+			  - line_dashed: LineDashedNodeMaterial, dashOffset = 0
+			  - line_dashed_offset: LineDashedNodeMaterial, dashOffset = 1.5
+			  - line2_dashed_screen: Line2NodeMaterial, dashed, screen space,
+			    alphaToCoverage = false, dashOffset = 0
+			  - line2_dashed_screen_a2c: Line2NodeMaterial, dashed, screen space,
+			    alphaToCoverage = true (MSAA), dashOffset = 1.5
+			  - line2_dashed_world: Line2NodeMaterial, dashed, worldUnits = true,
+			    alphaToCoverage = true (MSAA), dashOffset = 0
+			  - line2_dashed_world_offset: Line2NodeMaterial, dashed,
+			    worldUnits = true, alphaToCoverage = false, dashOffset = 1.5
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { Line2 } from 'three/addons/lines/webgpu/Line2.js';
+			import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+
+			const camera = new THREE.PerspectiveCamera( 50, 1, 0.1, 100 );
+			camera.position.set( 0, 0, 20 );
+
+			const scene = new THREE.Scene();
+
+			function addThin( name, opts ) {
+
+				const geo = new THREE.BufferGeometry().setFromPoints( [
+					new THREE.Vector3( 0, 0, 0 ),
+					new THREE.Vector3( 10, 0, 0 ),
+				] );
+				const mat = new THREE.LineDashedNodeMaterial( opts );
+				mat.name = name;
+				const line = new THREE.Line( geo, mat );
+				line.computeLineDistances();
+				scene.add( line );
+
+			}
+
+			function addWide( name, opts ) {
+
+				const geo = new LineGeometry();
+				geo.setPositions( [ 0, 0, 0, 10, 0, 0 ] );
+				const mat = new THREE.Line2NodeMaterial( opts );
+				mat.name = name;
+				const line = new Line2( geo, mat );
+				line.computeLineDistances();
+				scene.add( line );
+
+			}
+
+			addThin( 'line_dashed', { color: 0xffffff, dashSize: 3, gapSize: 1, scale: 1 } );
+			addThin( 'line_dashed_offset', { color: 0xffffff, dashSize: 3, gapSize: 1, scale: 1, dashOffset: 1.5 } );
+			addWide( 'line2_dashed_screen', { color: 0xffffff, linewidth: 5, dashed: true, worldUnits: false, alphaToCoverage: false } );
+			addWide( 'line2_dashed_screen_a2c', { color: 0xffffff, linewidth: 5, dashed: true, worldUnits: false, alphaToCoverage: true, dashOffset: 1.5 } );
+			addWide( 'line2_dashed_world', { color: 0xffffff, linewidth: 1, dashed: true, worldUnits: true, alphaToCoverage: true } );
+			addWide( 'line2_dashed_world_offset', { color: 0xffffff, linewidth: 1, dashed: true, worldUnits: true, alphaToCoverage: false, dashOffset: 1.5 } );
+
+			const renderer = new THREE.WebGPURenderer( { antialias: true } );
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

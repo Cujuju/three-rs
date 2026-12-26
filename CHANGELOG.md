@@ -8,6 +8,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Dashed lines (`LineDashedNodeMaterial` and dashed `Line2NodeMaterial`)** (#14):
+  adds `MaterialKind::LineDashed`, `MeshBasicNodeMaterial::line_dashed()`,
+  dash scalar and node override fields (`scale`, `dash_size`, `gap_size`,
+  `dash_offset`, `dashed`, and `*Node` forms), and the `Line2NodeMaterial`
+  dashed path. (Breaking for `MeshBasicNodeMaterial` literals without `..`.)
 - **Closed line loops** (#15): the docs of `Line` show how to draw one.
 - **`ShadowNodeMaterial`** (#18): `MeshBasicNodeMaterial::shadow()` is a
   transparent surface that draws only the shadows it receives, with `color`,

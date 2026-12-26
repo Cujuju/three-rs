@@ -81,15 +81,14 @@ custom tone mapping, and JSON node loading.
 
 **Materials.** Basic, Lambert, Phong, Standard, Physical (clearcoat, sheen,
 anisotropy, transmission and volume, iridescence, specular and ior,
-diffuse roughness), Toon, Normal, Points, Sprite, `LineBasic` and the fat
-`Line2NodeMaterial` (no dashes), as node materials with their node slots.
-Bump and normal maps, environment maps, blending modes and `BlendMode`,
-alpha test and alpha hash, wireframe, stencil state, backdrop nodes, fog
-and tone mapping. Absent: `ShadowMaterial` (the shadow pass uses an
-internal override material, not it), depth, distance, matcap, dashed-line
-and SSS materials, dispersion, and the light, displacement and specular
-maps. A field the port does not read is reported, not silently dropped
-(`docs/api.md` §7).
+diffuse roughness), Toon, Normal, Points, Sprite, `LineBasic`, `LineDashed`
+and the fat `Line2NodeMaterial` (including dashes), as node materials with
+their node slots. Bump and normal maps, environment maps, blending modes and
+`BlendMode`, alpha test and alpha hash, wireframe, stencil state, backdrop
+nodes, fog and tone mapping. Absent: `ShadowMaterial` (the shadow pass uses an
+internal override material, not it), depth, distance, matcap and SSS materials,
+dispersion, and the light, displacement and specular maps. A field the port
+does not read is reported, not silently dropped (`docs/api.md` §7).
 
 **Lights and shadows.** Ambient, hemisphere, point, spot (no projected
 `map`), directional and `LightProbe` (nine spherical-harmonic
