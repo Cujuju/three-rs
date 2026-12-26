@@ -397,7 +397,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: sss_quad,
     });
 
-    // webgpu_postprocessing_ao `m18`: `ao( prePassDepth, prePassNormal,
+    // webgpu_postprocessing_ao `m16`: `ao( prePassDepth, prePassNormal,
     // camera )`'s quad, `GTAO`, at the page's 16 samples (three slices of
     // six steps). The depth and normal are the pre-pass's attachments.
     let gtao = ao(
@@ -411,7 +411,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     gtao_quad.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "gtao",
-        fixture: "webgpu_postprocessing_ao_m18_gtao.wgsl",
+        fixture: "webgpu_postprocessing_ao_m16_gtao.wgsl",
         material: gtao_quad,
     });
 

@@ -6047,20 +6047,26 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
   position, reads the view normal, and for each of a few slices through the
   hemisphere (three below 30 samples, five above) marches `ceil( samples /
   slices )` steps outwards along the screen on both sides, keeping the
-  highest horizon the depth buffer puts in the way. A step whose depth
-  difference exceeds `thickness` is ignored. The visible arc of each slice,
+  highest horizon the depth buffer puts in the way. A step is ignored when
+  its depth difference exceeds `thickness`, or when it lands off screen or
+  in the centre texel (`isValidSample`). The depth differences are taken from
+  the view position nudged towards the camera by 0.0005 of its depth, so a
+  grazing surface does not occlude itself. The visible arc of each slice,
   integrated in closed form and weighted by the normal's projection into
   the slice, is summed, divided by the slice count, clamped and raised to
-  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel
-  and offsets the first step. Depth 1 (no geometry) discards, so the
-  target keeps its white clear.
+  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel,
+  and `fract( interleavedGradientNoise + rand )` offsets the steps by less
+  than one, so they all stay inside the radius. Depth 1 (no geometry)
+  discards, so the target keeps its white clear.
 - **Temporal filtering.** With `useTemporalFiltering`, the rotation cycles
-  through six angles and the offset through four values per frame
+  through six fractions of the angle between two slices and the offset
+  through four values per frame
   (`_temporalRotations`, `_spatialOffsets`), so a TRAA after it averages
   the pattern out.
 - **Resolution scale.** Below 1 the target is the drawing buffer scaled and
   rounded, and the centre depth is the minimum of a `textureGather` instead
-  of a point read, so the rounding does not band.
+  of a point read, so the rounding does not band. The normal is then read at
+  the centre of that nearest texel.
 - **`updateBefore()`.** Writes the temporal uniforms from the frame id,
   rebuilds the material when `samples` has changed (the loops are
   unrolled with the count baked in), resizes the target, clears to white
@@ -6077,9 +6083,10 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
 
 `nodes::display::ao` builds the same graph, gated against three's dump of
 this page's `GTAO` material: `gtao_matches_three` checks the body and the
-bindings, `gtao_screen_position_from_clip_matches_three` the one `Fn()`
-with a layout (`tests/nodes_display_wgsl.rs`, fixture
-`webgpu_postprocessing_ao_m18_gtao.wgsl`). The graph needed:
+bindings, `gtao_screen_position_from_clip_matches_three` and
+`gtao_is_valid_sample_matches_three` the two `Fn()`s with a layout
+(`tests/nodes_display_wgsl.rs`, fixture
+`webgpu_postprocessing_ao_m16_gtao.wgsl`). The graph needed:
 
 - **A depth gather.** `tsl::depth_texture_gather` is `texture( depth
   ).gather().sample( uv )`: `textureGather` on a depth texture with a
@@ -6136,6 +6143,8 @@ material's beauty at the contact and nowhere else.
 - `normalNode = null`, where three reconstructs the normal from depth
   (`getNormalFromDepth`). The page feeds the pre-pass's packed normals.
 - A logarithmic depth buffer.
+- An orthographic camera, whose view direction three fixes at
+  `vec3( 0, 0, 1 )`. `ao()` takes a `PerspectiveCamera`.
 - `distanceExponent` and `distanceFallOff`, which three declares and never
   reads.
 

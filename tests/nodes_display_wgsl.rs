@@ -291,6 +291,11 @@ fn fixture(name: &str) -> String {
 }
 
 fn check(label: &str, which: Region) {
+    check_named(label, which, str::to_string);
+}
+
+/// [`check`] with the fixture's functions given their names by `named`.
+fn check_named(label: &str, which: Region, named: impl Fn(&str) -> String) {
     let quads = materials::display_quads();
     let quad = quads
         .iter()
@@ -299,7 +304,7 @@ fn check(label: &str, which: Region) {
     let flow = setup(&quad.material, &SetupContext::default(), None);
     let program = NodeBuilder::new().build(&flow);
     let ours = fingerprint(&program.fragment_wgsl, which);
-    let three = fingerprint(&fixture(quad.fixture), which);
+    let three = fingerprint(&named(&fixture(quad.fixture)), which);
     assert_eq!(
         ours, three,
         "{label}: the port's fingerprint (left) differs from three's {}\n\n{}",
@@ -777,7 +782,38 @@ fn gtao_matches_three() {
 
 #[test]
 fn gtao_screen_position_from_clip_matches_three() {
-    check("gtao", Region::Function("getScreenPositionFromClip"));
+    check_named(
+        "gtao",
+        Region::Function("getScreenPositionFromClip"),
+        |three| {
+            with_function_named(
+                three,
+                "( clipPosition : vec4<f32> ) ",
+                "getScreenPositionFromClip",
+            )
+        },
+    );
+}
+
+#[test]
+fn gtao_is_valid_sample_matches_three() {
+    let quads = materials::display_quads();
+    let quad = quads.iter().find(|quad| quad.label == "gtao").unwrap();
+    let flow = setup(&quad.material, &SetupContext::default(), None);
+    let ours = NodeBuilder::new().build(&flow).fragment_wgsl;
+    let three = with_function_named(
+        &fixture(quad.fixture),
+        "( uv : vec2<f32>, centerTexel : vec2<f32>, size : vec2<f32> ) -> bool",
+        "isValidSample",
+    );
+    // The comparisons and their operands, which the fingerprint leaves out.
+    let body = |wgsl: &str| {
+        anonymise(&region(wgsl, Region::Function("isValidSample")))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(body(&ours), body(&three), "\n{ours}");
 }
 
 #[test]

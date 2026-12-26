@@ -14,9 +14,10 @@ graded against a reference upstream does not grade itself against.
   (including the sampler the depth gather binds; that it is a
   non-filtering one is the layout's doing, in `programs.rs`, which the
   dump does not show), and
-  `gtao_screen_position_from_clip_matches_three` checks the one `Fn()` with
-  a layout (`tests/nodes_display_wgsl.rs`, fixture
-  `webgpu_postprocessing_ao_m18_gtao.wgsl`).
+  `gtao_screen_position_from_clip_matches_three` and
+  `gtao_is_valid_sample_matches_three` check the two `Fn()`s with a layout
+  (`tests/nodes_display_wgsl.rs`, fixture
+  `webgpu_postprocessing_ao_m16_gtao.wgsl`, from three.js r188).
 - **The noise.** `generate_magic_square( 5 )` is held to three's numbers in
   a unit test.
 - **The frames.** `tests/gtao_frames.rs`, on the GPU: a white box on a white
