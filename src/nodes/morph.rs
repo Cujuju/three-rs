@@ -66,6 +66,12 @@ pub fn get_entry(geometry: &Rc<BufferGeometry>) -> Option<MorphEntry> {
     if morph_targets_count == 0 {
         return None;
     }
+    for morph_target in morph_targets {
+        assert!(
+            !morph_target.is_external(),
+            "three-rs: external GPU buffers are not supported as morph targets"
+        );
+    }
 
     let key = geometry.id();
     if let Some(entry) = MORPH_TEXTURES.with(|cache| {

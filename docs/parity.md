@@ -7,7 +7,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | area | rows | Present | Partial | Absent | N.A. | Present of applicable |
 |---|---|---|---|---|---|---|
 | math | 29 | 26 | 2 | 1 | 0 | 90% |
-| core | 29 | 11 | 8 | 7 | 3 | 42% |
+| core | 29 | 14 | 7 | 5 | 3 | 54% |
 | geometries | 21 | 19 | 0 | 2 | 0 | 90% |
 | extras | 21 | 17 | 0 | 2 | 2 | 89% |
 | animation | 14 | 13 | 1 | 0 | 0 | 93% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **855** | **141** | **200** | **123** | **71%** |
+| **total** | **1319** | **858** | **140** | **198** | **123** | **72%** |
 
 TSL by family:
 
@@ -130,7 +130,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## core
 
-29 rows: 11 Present, 7 Partial, 8 Absent, 3 N.A.
+29 rows: 14 Present, 7 Partial, 5 Absent, 3 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -143,16 +143,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Uint8ClampedBufferAttribute` | Absent | — | — | no clamped/normalized u8 attribute; comment only: tests/core_buffer_attribute.rs:7 |
 | `Uint8BufferAttribute` | Partial | BufferAttribute::new_integer (src/core/buffer_geometry.rs:162) | no test | values held as f32, uploaded as u32; no normalized |
 | `Int8BufferAttribute` | Partial | BufferAttribute::new (src/core/buffer_geometry.rs:136) | no test | no signed-int/normalized storage; values widened to f32 |
-| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_geometry.rs:102) | tests/core_buffer_attribute.rs | no usage/normalized/typed arrays |
+| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1666) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | typed arrays, normalized, `updateRanges`, and caller-owned `BufferAttribute::external` / `external_instanced` GPU buffers (#3); no `usage` |
 | `RenderTarget` | Present | RenderTarget (src/renderer/render_target.rs:122) | webgpu_rtt, webgpu_multiple_rendertargets |  |
 | `RenderTarget3D` | Absent | — | — | not ported |
 | `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:438) is the node counterpart |
 | `UniformsGroup` | N.A. | — | — | WebGL-only |
 | `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:532) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs | a field on BufferGeometry, not a type |
 | `BufferGeometry` | Present | BufferGeometry (src/core/buffer_geometry.rs:504) | tests/core_buffer_geometry.rs |  |
-| `InterleavedBufferAttribute` | Absent | — | — | geometry has no interleaved attributes; comment only: src/objects/sprite.rs:24, src/nodes/lines.rs:7 |
-| `InstancedInterleavedBuffer` | Partial | nodes::node::InstanceBuffer item_size stride (src/nodes/node.rs:854) | tests/nodes_instanced_attributes.rs, webgpu_lines_fat | node-level only (instance matrix, Line2); no geometry-level type |
-| `InterleavedBuffer` | Absent | — | — | geometry has no interleaved buffers; comment only: src/objects/sprite.rs:24 |
+| `InterleavedBufferAttribute` | Present | BufferAttribute::interleaved (src/core/buffer_attribute.rs:1770) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | view over CPU or external `Rc<InterleavedBuffer>` |
+| `InstancedInterleavedBuffer` | Present | InterleavedBuffer::new_instanced / external_instanced (src/core/buffer_attribute.rs:1226) | tests/nodes_instanced_attributes.rs, webgpu_lines_fat, tests/renderer_external_buffer.rs | geometry-level instanced interleaved buffer (CPU or external `wgpu::Buffer`) |
+| `InterleavedBuffer` | Present | InterleavedBuffer (src/core/buffer_attribute.rs:1200) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | CPU-backed or caller-owned `InterleavedBuffer::external` GPU buffer (#3) |
 | `InstancedBufferAttribute` | Present | BufferAttribute::new_instanced (src/core/buffer_geometry.rs:149) + objects::InstancedBufferAttribute (src/objects/instanced_mesh.rs:17) | webgpu_struct_drawindirect, webgpu_instance_mesh |  |
 | `GLBufferAttribute` | N.A. | — | — | WebGL-only |
 | `Object3D` | Present | Object3D (src/core/object3d.rs:30) + scene-graph ObjectRef (src/core/object_ref.rs:28) | tests/core_object3d.rs | toJSON/clone/copy QUnit cases skipped |
@@ -448,7 +448,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ShaderChunk` | N.A. | — | — | WebGL-only |
 | `WebGLUtils` | N.A. | — | — | WebGL-only |
 | `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs (all graded examples) | native backend fixed per target (Metal on Apple, Vulkan elsewhere), no backend/powerPreference choice (#48); browser requires WebGPU with no WebGL2 fallback (three.js falls back to WebGL2) |
-| `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:649) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
+| `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_external_device.rs, tests/renderer_external_buffer.rs | no separate backend object; wgpu is the backend; `Texture::external`, `BufferAttribute::external`, and `InterleavedBuffer::external` cover caller-owned GPU resources |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; three.js falls back to it when WebGPU is unavailable, while this port requires WebGPU with no WebGL2 fallback |
 | `Renderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
 | `Backend` | N.A. | — | — | single backend |

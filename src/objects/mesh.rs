@@ -287,6 +287,12 @@ impl MeshRaycast<'_> {
         intersects: &mut Vec<Intersection>,
     ) {
         let geometry = self.geometry;
+        if geometry.has_external_shape() {
+            return;
+        }
+        let Some(position) = geometry.position() else {
+            return;
+        };
         let draw_end = |count: usize| match self.draw_count {
             Some(draw_count) => count.min(self.draw_start + draw_count),
             None => count,
@@ -317,7 +323,7 @@ impl MeshRaycast<'_> {
                 );
                 i += 3;
             }
-        } else if let Some(position) = geometry.position() {
+        } else {
             let start = self.draw_start;
             let end = draw_end(position.count());
             let mut i = start;
@@ -362,7 +368,7 @@ impl MeshRaycast<'_> {
             Triangle::static_get_barycoord(&point, &v_a, &v_b, &v_c).unwrap_or(Vector3::ZERO);
         let geometry = self.geometry;
         let interpolate = |name: &str| {
-            geometry.get_attribute(name).map(|attribute| {
+            geometry.cpu_attribute(name).map(|attribute| {
                 Triangle::static_get_interpolated_attribute(attribute, a, b, c, &barycoord)
             })
         };

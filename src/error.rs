@@ -158,6 +158,13 @@ pub enum Error {
         /// Why the geometry or attribute merge failed.
         reason: String,
     },
+    /// A caller-supplied external GPU vertex buffer was rejected (missing
+    /// `VERTEX` usage, zero size or too small, invalid vertex format or
+    /// stride, or replacing a buffer that is not externally backed).
+    ExternalBuffer {
+        /// Why the external buffer was rejected.
+        reason: String,
+    },
 }
 
 /// What went wrong inside a glTF asset, as far as the loader reads it.
@@ -286,6 +293,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::MergeGeometry { reason } => write!(f, "THREE.BufferGeometryUtils: {reason}"),
+            Self::ExternalBuffer { reason } => write!(f, "external GPU buffer: {reason}"),
         }
     }
 }

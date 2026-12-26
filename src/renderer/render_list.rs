@@ -373,16 +373,14 @@ fn project_drawable(
     // `frustum.intersectsObject( this )`, the geometry's bounding sphere pushed
     // through `matrixWorld`.
     if o.frustum_culled {
-        let inside = match o.payload.bounding_sphere_in(&o.matrix_world) {
+        let inside = if !camera.sub_frustums.is_empty() {
             // `FrustumArray.intersectsObject()` under an `ArrayCamera`.
-            Some(sphere) if !camera.sub_frustums.is_empty() => camera
+            camera
                 .sub_frustums
                 .iter()
-                .any(|frustum| frustum.intersects_sphere(&sphere)),
-            Some(sphere) => camera.frustum.intersects_sphere(&sphere),
-            // A geometry with no position attribute has no bounding sphere;
-            // three.js would throw, we treat it as nothing to draw.
-            None => false,
+                .any(|frustum| frustum.intersects_object_node(&o))
+        } else {
+            camera.frustum.intersects_object_node(&o)
         };
 
         if !inside {

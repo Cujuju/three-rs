@@ -454,6 +454,39 @@ impl BufferGeometry {
             .collect()
     }
 
+    /// `BufferGeometry.getAttribute( name )`, returning `None` when the
+    /// attribute is backed by an external GPU buffer with no CPU copy. Used by
+    /// read-only CPU queries (bounds, raycasting, `Box3::expand_by_object`,
+    /// `LineSegments2`).
+    pub(crate) fn cpu_attribute(&self, name: &str) -> Option<&BufferAttribute> {
+        self.get_attribute(name).filter(|a| !a.is_external())
+    }
+
+    /// Whether any attribute that defines this geometry's shape on the CPU
+    /// (`index`, `position`, `position` morph targets, `skinIndex`,
+    /// `skinWeight`, `instanceStart`, `instanceEnd`) is backed by an external
+    /// GPU buffer with no CPU copy.
+    pub(crate) fn has_external_shape(&self) -> bool {
+        self.index
+            .as_ref()
+            .is_some_and(BufferAttribute::is_external)
+            || [
+                "position",
+                "skinIndex",
+                "skinWeight",
+                "instanceStart",
+                "instanceEnd",
+            ]
+            .into_iter()
+            .any(|name| {
+                self.get_attribute(name)
+                    .is_some_and(BufferAttribute::is_external)
+            })
+            || self
+                .get_morph_attribute("position")
+                .is_some_and(|morphs| morphs.iter().any(BufferAttribute::is_external))
+    }
+
     /// `geometry.attributes.position`.
     pub fn position(&self) -> Option<&BufferAttribute> {
         self.get_attribute("position")
@@ -531,13 +564,13 @@ impl BufferGeometry {
     /// extra points are dropped and missing ones leave whatever was there.
     pub fn set_from_points(&mut self, points: &[Vector3]) -> &mut Self {
         match self.get_attribute_mut("position") {
-            Some(position) => {
+            Some(position) if !position.is_external() => {
                 let count = position.count().min(points.len());
                 for (i, point) in points.iter().take(count).enumerate() {
                     position.set_xyz(i, point.x, point.y, point.z);
                 }
             }
-            None => {
+            _ => {
                 let mut array = Vec::with_capacity(points.len() * 3);
                 for point in points {
                     array.push(point.x as f32);
@@ -588,10 +621,14 @@ impl BufferGeometry {
     }
 
     /// The centre of `BufferGeometry.computeBoundingSphere()`'s sphere, which is
-    /// `Box3.setFromBufferAttribute( position ).getCenter()` — the only part of
-    /// the bounding sphere the render-list sort reads. Served from the same
-    /// cache as [`compute_bounding_box`](Self::compute_bounding_box).
+    /// `Box3.setFromBufferAttribute( position ).getCenter()` (or the explicit
+    /// [`bounding_sphere`](Self::bounding_sphere) override's centre when set) —
+    /// the only part of the bounding sphere the render-list sort reads. Served
+    /// from the same cache as [`compute_bounding_box`](Self::compute_bounding_box).
     pub(crate) fn bounding_sphere_center(&self) -> Vector3 {
+        if let Some(sphere) = self.bounding_sphere {
+            return sphere.center;
+        }
         match self.compute_bounding_box() {
             Some(box3) => box3.center(),
             None => Vector3::ZERO,
@@ -599,8 +636,10 @@ impl BufferGeometry {
     }
 
     /// `BufferGeometry.computeBoundingBox()` — `Box3.setFromBufferAttribute(
-    /// position )`. `None` when there is no position attribute (three.js leaves
-    /// `boundingBox` alone in that case).
+    /// position )`. `None` when there is no position attribute, or when
+    /// `position` (or a `position` morph target) is backed by an external GPU
+    /// buffer with no CPU copy (three.js leaves `boundingBox` alone when there
+    /// is no position attribute).
     ///
     /// Cached, together with the sphere; see
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) for when the
@@ -614,7 +653,9 @@ impl BufferGeometry {
     /// sphere by up to sqrt(3)).
     ///
     /// The pub [`bounding_sphere`](Self::bounding_sphere) field, when set, is
-    /// returned as it is, ahead of anything computed here.
+    /// returned as it is, ahead of anything computed here — including when
+    /// `position` is backed by an external GPU buffer (without the override, an
+    /// external `position` has no CPU data and returns `None`).
     ///
     /// Otherwise the box and the sphere are computed once and cached, keyed on
     /// the `position` attribute's id and version, each `position` morph
@@ -641,6 +682,9 @@ impl BufferGeometry {
     /// The cached box and sphere, recomputed first if their key has moved.
     fn cached_bounds(&self) -> Option<(BoundingBox, BoundingSphere)> {
         let position = self.position()?;
+        if self.has_external_shape() {
+            return None;
+        }
 
         if let Some(cached) = self.bounds.borrow().as_ref() {
             if cached.key.matches(self, position) {
@@ -734,9 +778,19 @@ impl BufferGeometry {
     /// marked for re-upload; a missing one (or one of another count) is
     /// replaced by a new `Float32Array` attribute.
     pub fn compute_vertex_normals(&mut self) {
-        let Some(count) = self.position().map(BufferAttribute::count) else {
+        let Some(position) = self.position() else {
             return;
         };
+        let count = position.count();
+        if position.is_external()
+            || self
+                .index
+                .as_ref()
+                .is_some_and(BufferAttribute::is_external)
+            || self.normal().is_some_and(BufferAttribute::is_external)
+        {
+            super::panic_external("BufferAttribute");
+        }
 
         let needs_new = match self.normal() {
             Some(normal) => normal.count() != count,
@@ -839,6 +893,15 @@ impl BufferGeometry {
 
     /// `BufferGeometry.applyMatrix4()`.
     pub fn apply_matrix4(&mut self, matrix: &Matrix4) -> &mut Self {
+        for name in ["position", "normal"] {
+            if self
+                .get_attribute(name)
+                .is_some_and(BufferAttribute::is_external)
+            {
+                super::panic_external("BufferAttribute");
+            }
+        }
+
         if let Some(position) = self.get_attribute_mut("position") {
             position.apply_matrix4(matrix);
         }
@@ -907,6 +970,9 @@ impl BufferGeometry {
 
     /// `BufferGeometry.center()`.
     pub fn center(&mut self) -> &mut Self {
+        if self.has_external_shape() {
+            super::panic_external("BufferGeometry");
+        }
         let Some(bounding_box) = self.compute_bounding_box() else {
             return self;
         };
@@ -1103,6 +1169,7 @@ mod tests {
         };
         geometry.bounding_sphere = Some(sphere);
         assert_eq!(geometry.compute_bounding_sphere(), Some(sphere));
+        assert_eq!(geometry.bounding_sphere_center(), sphere.center);
     }
 
     #[test]

@@ -10,7 +10,7 @@ pub(crate) mod object_ref;
 mod raycaster;
 mod timer;
 
-pub(crate) use buffer_attribute::{merged_f32_byte_ranges, BufferKey, UploadPlan};
+pub(crate) use buffer_attribute::{merged_f32_byte_ranges, panic_external, BufferKey, UploadPlan};
 pub use buffer_attribute::{
     ArrayKind, AttributeDesc, AttributeId, AttributeLayout, BufferAttribute, InterleavedBuffer,
     StorageBufferAttribute, StorageContents, TypedArray, UpdateRange,

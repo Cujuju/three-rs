@@ -30,6 +30,10 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js logs and returns `null`, with live Node oracle tests against
   three.js covering indexed/non-indexed inputs, groups, morph attributes,
   typed/normalized/interleaved buffers and vertex-merge tolerances.
+- **External GPU-backed vertex buffers** (#3): `BufferAttribute::external` /
+  `external_instanced`, `InterleavedBuffer::external` / `external_instanced`,
+  `is_external()`, `set_external_buffer( gpu, count )`, `InterleavedBuffer::kind()`
+  and `Error::ExternalBuffer` (`tests/renderer_external_buffer.rs`).
 
 - **`Css2DObject` and `Css2DRenderer`** (`addons::renderers`, #16): host-neutral
   port of `examples/jsm/renderers/CSS2DRenderer.js`. `Css2DObject` lives in
@@ -128,6 +132,10 @@ have their own sections after the release they ship with. The format follows [Ke
   transforms and `channel` stay per clone; each clone keeps its own CPU image).
 - **`Texture::set_data` on a storage texture** (#22) now also works before its
   first use; it used to be ignored until then.
+- **Transparent draw sorting now uses an explicit `BufferGeometry::bounding_sphere`
+  override** when set, matching three.js `Renderer.js` (this affects transparent
+  draw order for geometries such as `LineSegmentsGeometry` that supply an
+  explicit sphere).
 - **`BufferGeometry.index` is now `Option<BufferAttribute>`** (#1), matching
   three.js (`get_index` / `get_index_mut` added; `set_index_attribute` accepts
   `impl Into<BufferAttribute>` so `Index::U16` / `Index::U32` still work).

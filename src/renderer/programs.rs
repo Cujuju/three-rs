@@ -852,11 +852,15 @@ impl UniformContext<'_> {
             // object's `matrixWorld`; `Sphere.applyMatrix4()` scales the radius
             // by the matrix's largest axis scale. 0 for a draw with no geometry.
             Object3DScope::Radius => {
-                let radius = self
-                    .object
-                    .and_then(|object| object.geometry())
-                    .and_then(|geometry| geometry.compute_bounding_sphere())
-                    .map_or(0.0, |sphere| sphere.radius * world.get_max_scale_on_axis());
+                let geometry = self.object.and_then(|object| object.geometry());
+                let sphere = geometry.and_then(|geometry| geometry.compute_bounding_sphere());
+                assert!(
+                    sphere.is_some() || !geometry.is_some_and(|g| g.has_external_shape()),
+                    "three-rs: objectRadius of a geometry with external vertex data needs \
+                     geometry.bounding_sphere to be set"
+                );
+                let radius =
+                    sphere.map_or(0.0, |sphere| sphere.radius * world.get_max_scale_on_axis());
                 vec![radius as f32]
             }
         }

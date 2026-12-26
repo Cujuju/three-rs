@@ -211,6 +211,9 @@ fn positions(source: &BufferGeometry) -> Vec<f32> {
 /// The `instanceStart` / `instanceEnd` interleaved array — `xyz xyz` per
 /// segment — or `None` before `set_positions`.
 fn segment_positions(geometry: &BufferGeometry) -> Option<Ref<'_, Vec<f32>>> {
+    if geometry.has_external_shape() {
+        return None;
+    }
     let buffer = geometry.get_attribute("instanceStart")?.data_buffer()?;
     Some(buffer.array())
 }

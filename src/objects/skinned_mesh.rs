@@ -238,8 +238,12 @@ impl SkinnedMesh {
         vector.apply_matrix4(&self.bind_matrix_inverse);
     }
 
-    /// `SkinnedMesh.computeBoundingBox()`.
+    /// `SkinnedMesh.computeBoundingBox()`. External vertex data clears it.
     pub fn compute_bounding_box(&mut self) {
+        if self.mesh.geometry.has_external_shape() {
+            self.bounding_box = None;
+            return;
+        }
         let Some(position) = self.mesh.geometry.position() else {
             return;
         };
@@ -257,8 +261,12 @@ impl SkinnedMesh {
         self.bounding_box = Some(bounding_box);
     }
 
-    /// `SkinnedMesh.computeBoundingSphere()`.
+    /// `SkinnedMesh.computeBoundingSphere()`. External vertex data clears it.
     pub fn compute_bounding_sphere(&mut self) {
+        if self.mesh.geometry.has_external_shape() {
+            self.bounding_sphere = None;
+            return;
+        }
         let Some(position) = self.mesh.geometry.position() else {
             return;
         };

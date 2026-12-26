@@ -5647,7 +5647,8 @@ pub fn object_view_position(object: &crate::core::ObjectRef) -> NodeRef {
 /// `objectRadius( object3d )` — `Object3DNode( RADIUS, object3d )`. As in
 /// three, the sphere is the bounding sphere of the *drawn* object's geometry
 /// (`frame.object.geometry`), scaled by `object3d`'s `matrixWorld`; a draw
-/// with no geometry uploads 0.
+/// with no geometry uploads 0. Panics at render for external vertex data with
+/// no `geometry.bounding_sphere`.
 pub fn object_radius(object: &crate::core::ObjectRef) -> NodeRef {
     object_3d_uniform(
         Object3DScope::Radius,
