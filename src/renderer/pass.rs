@@ -128,6 +128,9 @@ pub struct PassState {
     context_shadow: RefCell<Option<ShadowContext>>,
     /// `PassNode.contextNode`'s `getAO`, from `builtinAOContext( ao )`.
     context_ao: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `getIndirectSpecular`, from
+    /// `builtinIndirectSpecularContext( node )`.
+    context_indirect_specular: RefCell<Option<NodeRef>>,
     /// `this.scene` / `this.camera`.
     scene: RefCell<Option<(SceneRef, CameraRef)>>,
 }
@@ -300,6 +303,7 @@ impl PassNode {
             lighting_enabled: Cell::new(true),
             context_shadow: RefCell::new(None),
             context_ao: RefCell::new(None),
+            context_indirect_specular: RefCell::new(None),
             scene: RefCell::new(None),
         }));
         // `PassTextureNode.passNode`: a draw that binds one of the pass's
@@ -434,6 +438,32 @@ impl PassNode {
     /// builds new programs; keep one node for the pass's lifetime.
     pub fn set_context_ao(&self, ao: NodeRef) {
         *self.0.context_ao.borrow_mut() = Some(ao);
+    }
+
+    /// `passNode.contextNode = builtinIndirectSpecularContext( node )` — the
+    /// indirect specular every non-transparent standard and physical material
+    /// this pass draws lays over its environment's.
+    ///
+    /// `node` is a `vec4`: incoming radiance premultiplied by coverage, and
+    /// the coverage. A material takes `radiance * ( 1 - a ) + rgb`, *then*
+    /// applies its own scattering, so where the source found nothing the
+    /// environment shows through. The screen-space reflections of
+    /// [`ssr`](crate::nodes::ssr) are the source it exists for:
+    ///
+    /// ```js
+    /// beautyPass.contextNode = builtinIndirectSpecularContext( ssrNode.sample( screenUV ) );
+    /// ```
+    ///
+    /// The node is part of each material's program key, so replacing it
+    /// builds new programs; keep one node for the pass's lifetime and blend
+    /// sources through uniforms.
+    pub fn set_context_indirect_specular(&self, node: NodeRef) {
+        *self.0.context_indirect_specular.borrow_mut() = Some(node);
+    }
+
+    /// `passNode.contextNode = null`, for the indirect specular alone.
+    pub fn clear_context_indirect_specular(&self) {
+        *self.0.context_indirect_specular.borrow_mut() = None;
     }
 
     /// `passNode.getTexture( 'depth' )` — the pass's own depth attachment.
@@ -603,6 +633,29 @@ impl PassNode {
             .borrow_mut()
             .insert(name.to_string(), node.clone());
         node
+    }
+
+    /// `passNode.getPreviousTexture( 'depth' )` — the depth texture behind
+    /// [`previous_texture_node`](Self::previous_texture_node)`( "depth" )`,
+    /// for the nodes that take a [`DepthTexture`] rather than a node.
+    ///
+    /// Like the previous colour, it exists only for a pass that is asked for
+    /// it, and the pass then alternates between two depth textures.
+    pub fn previous_depth_texture(&self) -> DepthTexture {
+        let previous = self.render_target.add_previous_depth_texture();
+        self.link(previous.id());
+        // `toggleTexture()` runs for the names in this map.
+        self.previous_texture_nodes
+            .borrow_mut()
+            .entry(DEPTH_ATTACHMENT.to_string())
+            .or_insert_with(|| pass_depth_texture(&previous));
+        previous
+    }
+
+    /// `passNode.camera`, or `None` before [`set_scene`](Self::set_scene) gives one.
+    pub(crate) fn camera(&self) -> Option<CameraRef> {
+        let scene = self.scene.borrow();
+        scene.as_ref().map(|(_, camera)| camera.clone())
     }
 
     /// `passNode.getTexture( name )`.
@@ -793,13 +846,16 @@ impl PassState {
         renderer.lighting_enabled = self.lighting_enabled.get();
         // `renderer.contextNode = context( { ...renderer.contextNode
         // .getFlowContextData(), ...this.contextNode.getFlowContextData() } )`
-        // — the pass's `getShadow` and `getAO` each win over an outer one,
+        // — the pass's hooks each win over an outer one of the same name,
         // and an outer one survives a pass that sets none.
         if let Some(shadow) = self.context_shadow.borrow().clone() {
             renderer.context_shadow = Some(shadow);
         }
         if let Some(ao) = self.context_ao.borrow().clone() {
             renderer.context_ao = Some(ao);
+        }
+        if let Some(node) = self.context_indirect_specular.borrow().clone() {
+            renderer.context_indirect_specular = Some(node);
         }
         renderer.camera_layers = *self.layers.borrow();
         if let Some(function) = self.render_object_function.borrow().clone() {

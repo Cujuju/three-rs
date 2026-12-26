@@ -1103,6 +1103,12 @@ pub struct Renderer {
     /// built while it is set carries it in its `SetupContext`. `None` outside
     /// such a pass.
     pub(crate) context_ao: Option<crate::nodes::NodeRef>,
+    /// `renderer.contextNode`'s `getIndirectSpecular` — the indirect specular
+    /// source of the pass being rendered
+    /// (`passNode.contextNode = builtinIndirectSpecularContext( node )`),
+    /// carried by every scene draw built while it is set. `None` outside such
+    /// a pass.
+    pub(crate) context_indirect_specular: Option<crate::nodes::NodeRef>,
     /// `renderer.setRenderObjectFunction()` as `ToonOutlinePassNode` sets it
     /// for the duration of its own render: the outline material every
     /// `MeshToonNodeMaterial` draw is preceded by. `None` is three's default
@@ -1659,6 +1665,7 @@ impl Renderer {
             lighting_enabled: true,
             context_shadow: None,
             context_ao: None,
+            context_indirect_specular: None,
             toon_outline: None,
             render_object_function: None,
             oit: None,
@@ -2168,6 +2175,7 @@ impl Renderer {
         renderer.camera_layers = None;
         renderer.context_shadow = None;
         renderer.context_ao = None;
+        renderer.context_indirect_specular = None;
         renderer
     }
 
@@ -2756,6 +2764,11 @@ impl Renderer {
                         .context_ao
                         .clone()
                         .map(|node| materials::AoContext { node }),
+                    // `builder.context.getIndirectSpecular`, likewise.
+                    indirect_specular: self
+                        .context_indirect_specular
+                        .clone()
+                        .map(|node| materials::IndirectSpecularContext { node }),
                     viewport_opaque_mip: item_opaque_frame,
                     instance: instances.entry(&geometry),
                     instanced: instances.matrix.is_some(),
@@ -3337,6 +3350,7 @@ impl Renderer {
                         // shadow material is never lit, so three's dead
                         // `AmbientOcclusion` assignment would change nothing.
                         ambient_occlusion: None,
+                        indirect_specular: None,
                         // A `ClippingGroup` with `clipShadows` clips the
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
@@ -3769,6 +3783,7 @@ impl Renderer {
                         // shadow material is never lit, so three's dead
                         // `AmbientOcclusion` assignment would change nothing.
                         ambient_occlusion: None,
+                        indirect_specular: None,
                         // A `ClippingGroup` with `clipShadows` clips the
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),

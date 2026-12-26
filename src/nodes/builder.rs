@@ -2537,8 +2537,6 @@ impl NodeBuilder {
     /// texel fetch [`SampleMode::Load`] emits, but with `u32( level )` in
     /// both the `textureDimensions` (cached per texture *and* level, as
     /// three's `dimensionsSnippet[ levelSnippet ]` is) and the `textureLoad`.
-    /// `ImportanceSampledEnvironment`'s `texture( map, uv ).level( 0 )` on a
-    /// `NearestFilter` `DataTexture` is the caller.
     #[inline(never)]
     fn generate_texture_lod(
         &mut self,

@@ -363,11 +363,25 @@ fn check_named(label: &str, which: Region, named: impl Fn(&str) -> String) {
 }
 
 /// [`check`] of a function with a layout: three calls it `fnN`, so the dump's
-/// is found by the start of its parameter list and given the port's name.
+/// is found by the start of its parameter list and given the port's name, and
+/// so is the port's unless it already calls the function `name`.
 fn check_function(label: &str, parameters: &str, name: &'static str) {
-    check_against(label, Region::Function(name), |three| {
-        with_function_named(&three, parameters, name)
-    });
+    let quads = materials::display_quads();
+    let quad = quads
+        .iter()
+        .find(|quad| quad.label == label)
+        .unwrap_or_else(|| panic!("no display quad {label}"));
+    let mut ours = quad_wgsl(label);
+    if !ours.contains(&format!("fn {name} (")) {
+        ours = with_function_named(&ours, parameters, name);
+    }
+    let three = with_function_named(&fixture(quad.fixture), parameters, name);
+    assert_eq!(
+        fingerprint(&ours, Region::Function(name)),
+        fingerprint(&three, Region::Function(name)),
+        "{label}: fn {name} (left) differs from three's {}\n\n{ours}",
+        quad.fixture
+    );
 }
 
 fn check_against(label: &str, which: Region, three: impl Fn(String) -> String) {
@@ -1064,39 +1078,47 @@ fn ssr_blur_matches_three() {
     check("ssr_blur", Region::Body);
 }
 
-/// The page's `RTT`: `scenePassColor.add( ssrPass.rgb )`, which reads the
-/// blur chain at the roughness-picked level.
-#[test]
-fn ssr_resolve_matches_three() {
-    check("ssr_resolve", Region::Body);
-}
-
-/// `tools/dump-pages/ssr_stochastic.html` A: the stochastic path — GGX
-/// sample, jittered march, edge fade toward the BRDF-sampled environment
-/// and the miss fallback.
+/// The stochastic path at the page's `stepExponent = 3`: a GGX sample, the
+/// jittered march, the edge fade, and the hit distance in its own attachment.
 #[test]
 fn ssr_stochastic_matches_three() {
     check("ssr_stochastic", Region::Body);
 }
 
-/// `computeScreenBorderFactor`, the stochastic path's edge fade, a `Fn`
-/// with a layout.
+/// The layout functions `SSRNode` and the march it shares with `SSSNode`
+/// declare, which r188 names `fnN`.
 #[test]
-fn ssr_screen_border_factor_matches_three() {
-    check(
-        "ssr_stochastic",
-        Region::Function("computeScreenBorderFactor"),
-    );
+fn ssr_layout_fns_match_three() {
+    for (label, parameters, name) in [
+        (
+            "ssr_stochastic",
+            "( uvCoord : vec2<f32>",
+            "computeScreenBorderFactor",
+        ),
+        (
+            "ssr_stochastic",
+            "( point : vec3<f32>, linePointA",
+            "pointToLineDistance",
+        ),
+        (
+            "ssr",
+            "( point : vec3<f32>, planePoint",
+            "pointPlaneDistance",
+        ),
+        ("ssr", "( encoded : vec2<f32> )", "unpackOctahedralToNormal"),
+    ] {
+        check_function(label, parameters, name);
+    }
 }
 
-/// B: the page's `envImportanceSampling` and `binaryRefine`, `stepExponent
-/// = 3` and a history (multi-bounce reprojection).
+/// `tools/dump-pages/ssr_stochastic.html` A: the stochastic path with
+/// `binaryRefine`, at the default `stepExponent`.
 #[test]
 fn ssr_stochastic_refine_matches_three() {
     check("ssr_stochastic_refine", Region::Body);
 }
 
-/// C: the mirror path with `reflectNonMetals` — no metalness discard.
+/// B: the mirror path with `reflectNonMetals` — no metalness discard.
 #[test]
 fn ssr_reflect_non_metals_matches_three() {
     check("ssr_reflect_non_metals", Region::Body);
@@ -1581,11 +1603,6 @@ fn temporal_reproject_resolve_specular_matches_three() {
 }
 
 #[test]
-fn ssr_denoise_page_ssr_matches_three() {
-    check("ssr_denoise_page_ssr", Region::Body);
-}
-
-#[test]
 fn ssr_denoise_page_grading_matches_three() {
     check("ssr_denoise_page_grading", Region::Body);
 }
@@ -1717,63 +1734,21 @@ fn specular_ggx_reflection_sample_matches_three() {
 
 #[test]
 fn specular_sample_ggx_vndf_matches_three() {
-    check(
+    check_function(
         "specular_ggx_reflection_sample",
-        Region::Function("SampleGGXVNDF"),
+        "( V : vec3<f32>, ax",
+        "SampleGGXVNDF",
     );
-}
-
-#[test]
-fn specular_helpers_matches_three() {
-    check("specular_helpers", Region::Body);
-}
-
-#[test]
-fn specular_equirect_uv_to_dir_matches_three() {
-    check("specular_helpers", Region::Function("equirectUvToDir"));
-}
-
-#[test]
-fn specular_equirect_dir_pdf_matches_three() {
-    check("specular_helpers", Region::Function("equirectDirPdf"));
-}
-
-#[test]
-fn specular_mis_power_heuristic_matches_three() {
-    check("specular_helpers", Region::Function("misPowerHeuristic"));
 }
 
 #[test]
 fn specular_dominant_factor_matches_three() {
-    check(
-        "specular_helpers",
-        Region::Function("getSpecularDominantFactor"),
+    check("specular_dominant_factor", Region::Body);
+    check_function(
+        "specular_dominant_factor",
+        "( NoV : f32, roughness",
+        "getSpecularDominantFactor",
     );
-}
-
-#[test]
-fn env_sample_reflect_matches_three() {
-    check("env_sample_reflect", Region::Body);
-}
-
-#[test]
-fn env_sample_brdf_matches_three() {
-    check("env_sample_brdf", Region::Body);
-}
-
-#[test]
-fn env_sample_mis_matches_three() {
-    check("env_sample_mis", Region::Body);
-}
-
-#[test]
-fn env_sample_mis_equirect_dir_pdf_matches_three() {
-    check("env_sample_mis", Region::Function("equirectDirPdf"));
-}
-
-#[test]
-fn env_sample_mis_power_heuristic_matches_three() {
-    check("env_sample_mis", Region::Function("misPowerHeuristic"));
 }
 
 #[test]

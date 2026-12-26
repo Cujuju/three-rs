@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -19,8 +19,7 @@ var<private> output : OutputStruct;
 @binding( 1 ) @group( 0 ) var nodeUniform0 : texture_2d<f32>;
 
 struct objectStruct {
-	nodeUniform1 : mat3x3<f32>,
-	nodeUniform2 : f32
+	nodeUniform1 : f32
 };
 @binding( 2 ) @group( 0 )
 var<uniform> object : objectStruct;
@@ -45,7 +44,7 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 		for ( var j : i32 = i32( ( - 1.0 ) ); j <= 1; j ++ ) {
 
-			nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( ( nodeVarying0 + ( ( vec2<f32>( f32( i ), f32( j ) ) * ( vec2<f32>( 1.0, 1.0 ) / vec2<f32>( textureDimensions( nodeUniform0, 0 ) ) ) ) * vec2<f32>( max( object.nodeUniform2, 1.0 ) ) ) ), 1.0 ) ).xy );
+			nodeVar2 = textureSample( nodeUniform0, nodeUniform0_sampler, ( nodeVarying0 + ( ( vec2<f32>( f32( i ), f32( j ) ) * ( vec2<f32>( 1.0, 1.0 ) / vec2<f32>( textureDimensions( nodeUniform0, 0 ) ) ) ) * vec2<f32>( max( object.nodeUniform1, 1.0 ) ) ) ) );
 			nodeVar0 = ( nodeVar0 + nodeVar2 );
 			nodeVar1 = ( nodeVar1 + 1 );
 

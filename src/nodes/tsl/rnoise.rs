@@ -4,7 +4,7 @@
 //! against three's dump of `tests/fixtures/tsl_batch/probe.html` in
 //! `tests/nodes_tsl_batch.rs` (`docs/nodes.md` §85).
 
-use super::{block, constant, float, floor, fract, int, mod_, to_var, vec2_join, vec4, vec4_join};
+use super::{block, constant, float, floor, fract, int, mod_, to_var, vec4, vec4_join};
 use crate::nodes::node::{NodeRef, Type};
 
 /// The plastic number, `P³ = P + 1`, whose powers drive the R² sequence.
@@ -66,25 +66,6 @@ pub fn bind_analytic_noise(
     move |uv_coord: NodeRef, sample_index: NodeRef| {
         let index = sample_index.to(Type::I32).add(int(seed as i64));
         analytic_noise(&resolution, seed, uv_coord, r_sequence(index, 2))
-    }
-}
-
-/// [`bind_analytic_noise`] as it was before three.js 0fc34db3b2, with the R²
-/// sample as `fract( vec2( index · step ) )` in `f32`.
-///
-/// `SSRNode` is still at that revision, as are the dumps that gate it. Porting
-/// it to r188 moves it to [`bind_analytic_noise`] and removes this.
-pub(crate) fn bind_analytic_noise_r187(
-    resolution: NodeRef,
-    seed: i32,
-) -> impl Fn(NodeRef, NodeRef) -> NodeRef + Clone + 'static {
-    move |uv_coord: NodeRef, sample_index: NodeRef| {
-        let index = sample_index.to(Type::I32).add(int(seed as i64));
-        let sample = fract(vec2_join(vec![
-            index.to(Type::F32).mul(0.7548776662),
-            index.to(Type::F32).mul(0.5698402910),
-        ]));
-        analytic_noise(&resolution, seed, uv_coord, sample)
     }
 }
 

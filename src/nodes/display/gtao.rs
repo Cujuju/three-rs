@@ -723,6 +723,7 @@ impl NodeUpdate for GtaoState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.normal.id()) {
             let mut renderer = renderer.save_state();
             renderer.context_ao = None;
+            renderer.context_indirect_specular = None;
             renderer.update_before_node(&pass);
         }
 

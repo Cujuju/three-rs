@@ -947,7 +947,17 @@ impl Physical {
     /// `builder.context.radiance = vec3( 0 )`, so the specular term reads a
     /// zero vector rather than the `radiance` var, and on a clearcoat model
     /// `clearcoatRadiance.assign( vec3( 0 ) )` ahead of the clearcoat term.
-    pub fn indirect_specular(&self, environment_specular: bool, out: &mut Vec<NodeRef>) {
+    ///
+    /// `source` is `builder.context.getIndirectSpecular`'s node — radiance
+    /// premultiplied by coverage — which `applyIndirectCoverage()` lays over
+    /// `radiance` before the scattering. The clearcoat lobe keeps the
+    /// environment's own.
+    pub fn indirect_specular(
+        &self,
+        environment_specular: bool,
+        source: Option<&NodeRef>,
+        out: &mut Vec<NodeRef>,
+    ) {
         if self.clearcoat {
             if !environment_specular {
                 out.push(clearcoat_radiance().assign(vec3(0.0, 0.0, 0.0)));
@@ -982,6 +992,15 @@ impl Physical {
             radiance()
         } else {
             vec3(0.0, 0.0, 0.0)
+        };
+        // `applyIndirectCoverage( value, source )`, the source a `toVar()`
+        // written at its first read.
+        let radiance = match source {
+            Some(source) => {
+                let source = to_var(None, source.clone());
+                radiance.mul(source.a().one_minus()).add(source.rgb())
+            }
+            None => radiance,
         };
         let specular = to_var(None, radiance.mul(total_scattering));
         out.push(specular.clone());

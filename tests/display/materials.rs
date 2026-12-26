@@ -3,8 +3,6 @@
 //! checks them against `tests/fixtures/nodes_display/`, and by
 //! `examples/dump_wgsl.rs`, which prints them.
 
-#![allow(deprecated)] // the environment fallback r188 removed is still gated
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -15,25 +13,26 @@ use three_rs::nodes::display::{
     after_image, anaglyph_pass, ao, barrel_uv, bayer_dither, bilateral_blur, bleach, bloom,
     box_blur, chromatic_aberration, circle, color_bleeding, denoise, depth_aware_blend, dof,
     dot_screen, film, fxaa, gaussian_blur, godrays, hash_blur_with, lensflare, lut_3d, motion_blur,
-    outline, parallax_barrier_pass, pixelation_pass, recurrent_denoise, retro_pass, rgb_shift, rtt,
-    scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau, temporal_denoise,
-    temporal_reproject, toon_outline_pass, traa, viewport_shared_texture_at, BoxBlurOptions,
-    DenoiseAlphaSource, DenoiseMode, DenoiseOptions, DenoiseQuality, DepthAwareBlendOptions,
-    EnvironmentLobe, Fsr1Node, GaussianBlurOptions, HashBlurOptions, ImportanceSampledEnvironment,
-    LensflareParams, OutlineParams, RecurrentDenoiseOptions, RetroPassOptions, SampleFn,
-    SharpenNode, SsrOptions, TemporalReprojectMode, TemporalReprojectOptions,
+    outline, parallax_barrier_pass, pixelation_pass, recurrent_denoise, reprojected_beauty,
+    retro_pass, rgb_shift, rtt, scanlines, sepia, smaa, sobel, ssao, ssgi, ssr, sss, taau,
+    temporal_denoise, temporal_reproject, toon_outline_pass, traa, viewport_shared_texture_at,
+    BoxBlurOptions, DenoiseAlphaSource, DenoiseMode, DenoiseOptions, DenoiseQuality,
+    DepthAwareBlendOptions, Fsr1Node, GaussianBlurOptions, HashBlurOptions, LensflareParams,
+    OutlineParams, RecurrentDenoiseOptions, RetroPassOptions, SampleFn, SharpenNode, SsrOptions,
+    TemporalReprojectMode, TemporalReprojectOptions,
 };
+use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{
-    d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float, geometry_term,
-    get_specular_dominant_factor, ggx_reflection_sample, ggx_reflection_struct,
-    mis_power_heuristic, osc_sine, pass_depth_texture, perspective_depth_to_view_z, posterize,
-    replace_default_uv, saturation, screen_size, screen_uv, smith_g, struct_get,
-    texture_3d_sampled, texture_uv, time, to_var, uniform_value, unpack_rgb_to_normal, uv, vec2,
-    vec2_join, vec3, vec3_join, vec4_join,
+    distance, float, get_specular_dominant_factor, ggx_reflection_sample, metalness, normal_view,
+    osc_sine, pack_normal_to_octahedral, pass_depth_texture, perspective_depth_to_view_z,
+    posterize, replace_default_uv, roughness, sample, saturation, screen_size, screen_uv,
+    texture_3d_sampled, texture_uv, time, to_var, uniform_value, unpack_octahedral_to_normal,
+    unpack_rgb_to_normal, uv, vec2, vec2_join, vec3_join, vec4_join,
 };
-use three_rs::nodes::Type;
+use three_rs::nodes::velocity::{velocity, velocity_view_z};
+use three_rs::nodes::{NodeRef, Type};
 use three_rs::textures::{DepthTexture, MinFilter, Texture, TextureFilter};
-use three_rs::{Color, Matrix4, PerspectiveCamera, PointLight, Scene, ToneMapping};
+use three_rs::{pass, Color, PerspectiveCamera, PointLight, Scene, ToneMapping};
 
 /// One quad: the name the gate reports it by, the three.js dump file it is
 /// checked against, and the material.
@@ -611,147 +610,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // webgpu_postprocessing_ssr `m21`, `m23`, `m24`: `ssr( scenePassColor,
-    // scenePassDepth, sceneNormal, { metalnessNode: metalRoughness.r,
-    // roughnessNode: metalRoughness.g } )`'s three passes, with `sceneNormal`
-    // the page's `sample( ( uv ) => unpackRGBToNormal( normal.sample( uv ) ) )`
-    // and `blurQuality = 1` as `updateParameters()` sets it.
-    let normal = input();
-    let metal_rough = input();
-    let scene_color = input();
-    let ssr_node = ssr(
-        &scene_color,
-        &DepthTexture::new(),
-        std::rc::Rc::new(move |coord| texture_uv(&normal, coord).mul(2.0).sub(1.0)),
-        SsrOptions::new(
-            texture_uv(&metal_rough, uv()).x(),
-            Some(texture_uv(&metal_rough, uv()).y()),
-        ),
-        std::rc::Rc::new(std::cell::RefCell::new(three_rs::PerspectiveCamera::new(
-            35.0, 1.6, 0.1, 50.0,
-        ))),
-    );
-    ssr_node.set_blur_quality(1);
-    for (label, fixture, mut material) in [
-        (
-            "ssr",
-            "webgpu_postprocessing_ssr_m21_ssr.wgsl",
-            ssr_node.quad_material(),
-        ),
-        (
-            "ssr_copy",
-            "webgpu_postprocessing_ssr_m23_ssr_copy.wgsl",
-            ssr_node.copy_material().clone(),
-        ),
-        (
-            "ssr_blur",
-            "webgpu_postprocessing_ssr_m24_ssr_blur.wgsl",
-            ssr_node.blur_material(),
-        ),
-    ] {
-        material.vertex_node = Some(quad_vertex_node());
-        quads.push(DisplayQuad {
-            label,
-            fixture,
-            material,
-        });
-    }
-
-    // webgpu_postprocessing_ssr `m26`: the page's `RTT`, `scenePassColor.add(
-    // ssrPass.rgb )` — the blur chain at `clamp( roughness² · 4, 0, 4 )`, its
-    // `rgb` widened to `vec4( rgb, 1 )` and added to the beauty pass.
-    quads.push(quad(
-        "ssr_resolve",
-        "webgpu_postprocessing_ssr_m26_ssr_resolve.wgsl",
-        texture_uv(&scene_color, uv()).add(vec4_join(vec![ssr_node.node().rgb(), float(1.0)])),
-    ));
-
-    // tools/dump-pages/ssr_stochastic.html `m10`, `m14`, `m16`: three
-    // `SSRNode.SSR` passes over the page's MRT, with `sceneNormal` its
-    // `sample( ( uv ) => unpackRGBToNormal( normal.sample( uv ).rgb ) )`,
-    // `metalnessNode: diffuseColor.a` and `roughnessNode: normal.a`.
-    let normal = input();
-    let diffuse = input();
-    let hdr = equirect_hdr();
-    let sampled_normal = {
-        let normal = normal.clone();
-        move || -> three_rs::nodes::display::SampleFn {
-            let normal = normal.clone();
-            Rc::new(move |coord| texture_uv(&normal, coord).rgb().mul(2.0).sub(1.0))
-        }
-    };
-    let sampled_diffuse = || -> three_rs::nodes::display::SampleFn {
-        let diffuse = diffuse.clone();
-        Rc::new(move |coord| texture_uv(&diffuse, coord))
-    };
-    let options = || {
-        SsrOptions::new(
-            texture_uv(&diffuse, uv()).w(),
-            Some(texture_uv(&normal, uv()).w()),
-        )
-    };
-    let camera = || Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.6, 0.1, 50.0)));
-    // A: `{ stochastic: true, diffuseNode, environmentNode: hdr,
-    // envImportanceSampling: false, binaryRefine: false }`.
-    let ssr_a = ssr(
-        &scene_color,
-        &DepthTexture::new(),
-        sampled_normal(),
-        options()
-            .with_stochastic(true)
-            .with_diffuse(sampled_diffuse())
-            .with_environment(&hdr),
-        camera(),
-    );
-    // B: the page's `envImportanceSampling: true, binaryRefine: true`, its
-    // `stepExponent = 3`, and `setHistory( A's target, velocity )`.
-    let ssr_b = ssr(
-        &scene_color,
-        &DepthTexture::new(),
-        sampled_normal(),
-        options()
-            .with_stochastic(true)
-            .with_diffuse(sampled_diffuse())
-            .with_environment(&hdr)
-            .with_env_importance_sampling(true)
-            .with_binary_refine(true),
-        camera(),
-    );
-    ssr_b.set_step_exponent(3.0);
-    ssr_b.set_history(&ssr_a.render_target().texture(), &input());
-    // C: `{ stochastic: false, reflectNonMetals: true }`.
-    let ssr_c = ssr(
-        &scene_color,
-        &DepthTexture::new(),
-        sampled_normal(),
-        options().with_reflect_non_metals(true),
-        camera(),
-    );
-    for (label, fixture, node) in [
-        (
-            "ssr_stochastic",
-            "ssr_stochastic_m10_ssr_stochastic.wgsl",
-            &ssr_a,
-        ),
-        (
-            "ssr_stochastic_refine",
-            "ssr_stochastic_m14_ssr_stochastic_refine.wgsl",
-            &ssr_b,
-        ),
-        (
-            "ssr_reflect_non_metals",
-            "ssr_stochastic_m16_ssr_reflect_non_metals.wgsl",
-            &ssr_c,
-        ),
-    ] {
-        let mut material = node.quad_material();
-        material.vertex_node = Some(quad_vertex_node());
-        quads.push(DisplayQuad {
-            label,
-            fixture,
-            material,
-        });
-    }
+    ssr_quads(&mut quads);
 
     // webgpu_postprocessing_bloom `m04`: `BloomNode`'s high pass over the
     // scene pass, its threshold and smooth width as object uniforms.
@@ -1049,65 +908,21 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     quads
 }
 
-/// webgpu_postprocessing_ssr_denoise `m20`, `m24` and `m29`, a page three.js
-/// removed before r188: its stochastic SSR (a filtered HDR as its
-/// environment, `stepExponent = 3`, the denoiser's output as its history),
-/// the `RTT` of
-/// `applyGrading( vec4( color.rgb + vec4( denoise.rgb, ssr.a > 0 ).rgb, 1 ) )`
-/// that TRAA reads, and `sharpen( traa, 0 )`'s RCAS quad. The page's TRAA
-/// resolve (`m26`) is `webgpu_postprocessing_traa`'s and its last `RTT`
-/// (`m28`) is `webgpu_postprocessing_lensflare`'s, both already gated.
+/// webgpu_postprocessing_ssr_denoise `m24` and `m29`, of a page r188 removed:
+/// the `RTT` of `applyGrading( vec4( color.rgb + vec4( denoise.rgb, ssr.a > 0
+/// ).rgb, 1 ) )` that TRAA reads, and `sharpen( traa, 0 )`'s RCAS quad. The
+/// page's SSR (`m20`) and denoiser (`m22`) were r187's and went when the port's
+/// moved to r188; its TRAA resolve (`m26`) is `webgpu_postprocessing_traa`'s
+/// and its last `RTT` (`m28`) is `webgpu_postprocessing_lensflare`'s.
 fn ssr_denoise_page_quads(quads: &mut Vec<DisplayQuad>) {
-    let camera = Rc::new(RefCell::new(PerspectiveCamera::new(35.0, 1.6, 0.1, 8.0)));
     let scene_color = input();
-    let depth = DepthTexture::new();
-    let normal_tex = input();
-    let diffuse_tex = input();
-    let velocity_tex = input();
-    // `quarry_01_1k.hdr` as `HDRLoader` hands it over: linear-filtered, so
-    // the SSR reads it with `textureSampleLevel`.
-    let hdr = Texture::data_rgba32float(2, 1, &[1.0, 0.5, 0.25, 1.0, 0.25, 0.5, 1.0, 1.0]);
-
-    let scene_normal: SampleFn = {
-        let normal_tex = normal_tex.clone();
-        Rc::new(move |coord| texture_uv(&normal_tex, coord).rgb().mul(2.0).sub(1.0))
-    };
-    let scene_diffuse: SampleFn = {
-        let diffuse_tex = diffuse_tex.clone();
-        Rc::new(move |coord| texture_uv(&diffuse_tex, coord))
-    };
-    let ssr_node = ssr(
-        &scene_color,
-        &depth,
-        scene_normal,
-        SsrOptions::new(
-            texture_uv(&diffuse_tex, uv()).w(),
-            Some(texture_uv(&normal_tex, uv()).w()),
-        )
-        .with_stochastic(true)
-        .with_diffuse(scene_diffuse)
-        .with_environment(&hdr),
-        camera.clone(),
-    );
-    ssr_node.set_step_exponent(3.0);
-
-    // The page's `RecurrentDenoiseNode` output, which the SSR reads as its
-    // history and the grading adds to the beauty.
+    let ssr_tex = input();
     let denoised_tex = input();
-    ssr_node.set_history(&denoised_tex, &velocity_tex);
-
-    let mut material = ssr_node.quad_material();
-    material.vertex_node = Some(quad_vertex_node());
-    quads.push(DisplayQuad {
-        label: "ssr_denoise_page_ssr",
-        fixture: "webgpu_postprocessing_ssr_denoise_m20_ssr.wgsl",
-        material,
-    });
 
     // `applyGrading( combinedOutputNode )` behind `convertToTexture()`.
     let color = texture_uv(&scene_color, uv());
     let denoised = texture_uv(&denoised_tex, uv());
-    let reflected = texture_uv(&ssr_node.render_target().texture(), uv());
+    let reflected = texture_uv(&ssr_tex, uv());
     let blend = vec4_join(vec![
         denoised.rgb(),
         to_var(None, reflected.w().greater_than(0.0)),
@@ -1227,122 +1042,157 @@ fn recurrent_denoise_quads(quads: &mut Vec<DisplayQuad>) {
     }
 }
 
+/// The `SSRNode` passes: `webgpu_postprocessing_ssr_mirror` `m20`–`m22`,
+/// `webgpu_postprocessing_ssr_stochastic` `m17`, and
+/// `tools/dump-pages/ssr_stochastic.html` `m05` and `m06`, which turn on the
+/// two options neither page starts with.
+///
+/// Both examples hand `ssr()` the beauty of the previous frame, reprojected by
+/// the pre-pass, whose octahedral normals are nearest-filtered (so read with
+/// `textureLoad`) and whose metalness and roughness share one attachment.
+fn ssr_quads(quads: &mut Vec<DisplayQuad>) {
+    let camera = Rc::new(RefCell::new(PerspectiveCamera::new(35.0, 1.6, 0.1, 50.0)));
+    let scene = Rc::new(RefCell::new(Scene::new()));
+
+    let beauty_pass = pass(scene.clone(), camera.clone());
+    let beauty = beauty_pass.texture();
+    let scene_color = sample(move |uv| texture_uv(&beauty, uv));
+    // The pages' pre-pass. An attachment is a clone of the output, so one
+    // asked for once the page has made the normals nearest-filtered is too:
+    // `linear` is the one asked for before.
+    let inputs = |linear: &str| {
+        let pre_pass = pass(scene.clone(), camera.clone());
+        let mut pre_pass_mrt = mrt(Vec::<(String, NodeRef)>::new());
+        pre_pass_mrt.set_deferred("output", || pack_normal_to_octahedral(normal_view()));
+        pre_pass_mrt.set_deferred("metalrough", || vec2_join(vec![metalness(), roughness()]));
+        pre_pass_mrt.set("velocity", vec3_join(vec![velocity(), velocity_view_z()]));
+        pre_pass.set_mrt(pre_pass_mrt);
+        let _ = pre_pass.texture_named(linear);
+        let normal = pre_pass.texture_named("output");
+        normal.set_min_filter(MinFilter::Nearest);
+        normal.set_mag_filter(TextureFilter::Nearest);
+        let scene_normal =
+            sample(move |uv| unpack_octahedral_to_normal(texture_uv(&normal, uv).swizzle("rg")));
+        let metal_rough = texture_uv(&pre_pass.texture_named("metalrough"), uv());
+        let reprojected = reprojected_beauty(&beauty_pass, &pre_pass);
+        (
+            reprojected,
+            pre_pass.depth_texture(),
+            scene_normal,
+            metal_rough,
+        )
+    };
+
+    let (reprojected, depth, scene_normal, metal_rough) = inputs("metalrough");
+    // `{ metalnessNode: prePassMetalRough.r, binaryRefine: false }`, with
+    // `blurQuality = 1` as `updateParameters()` sets it.
+    let mirror = ssr(
+        &reprojected,
+        &depth,
+        &scene_normal,
+        SsrOptions::new().with_metalness(metal_rough.x()),
+        camera.clone(),
+    );
+    mirror.set_blur_quality(1);
+    let (stochastic_color, stochastic_depth, stochastic_normal, stochastic_metal_rough) =
+        inputs("velocity");
+    // `{ stochastic: true, roughnessNode: prePassMetalRough.g, binaryRefine:
+    // false }`, with `stepExponent = 3` as `applyParams()` sets it.
+    let stochastic = ssr(
+        &stochastic_color,
+        &stochastic_depth,
+        &stochastic_normal,
+        SsrOptions::new()
+            .with_stochastic(true)
+            .with_roughness(stochastic_metal_rough.y()),
+        camera.clone(),
+    );
+    stochastic.set_step_exponent(3.0);
+    // The dump page's A: `{ stochastic: true, binaryRefine: true }`.
+    let refine = ssr(
+        &scene_color,
+        &depth,
+        &scene_normal,
+        SsrOptions::new()
+            .with_stochastic(true)
+            .with_roughness(metal_rough.y())
+            .with_binary_refine(true),
+        camera.clone(),
+    );
+    // …and B: `{ reflectNonMetals: true }`.
+    let non_metals = ssr(
+        &scene_color,
+        &depth,
+        &scene_normal,
+        SsrOptions::new()
+            .with_metalness(metal_rough.x())
+            .with_roughness(metal_rough.y())
+            .with_reflect_non_metals(true),
+        camera,
+    );
+
+    for (label, fixture, mut material) in [
+        (
+            "ssr",
+            "webgpu_postprocessing_ssr_mirror_m20_ssr.wgsl",
+            mirror.quad_material(),
+        ),
+        (
+            "ssr_copy",
+            "webgpu_postprocessing_ssr_mirror_m21_ssr_copy.wgsl",
+            mirror.copy_material().clone(),
+        ),
+        (
+            "ssr_blur",
+            "webgpu_postprocessing_ssr_mirror_m22_ssr_blur.wgsl",
+            mirror.blur_material(),
+        ),
+        (
+            "ssr_stochastic",
+            "webgpu_postprocessing_ssr_stochastic_m17_ssr.wgsl",
+            stochastic.quad_material(),
+        ),
+        (
+            "ssr_stochastic_refine",
+            "ssr_stochastic_m05_ssr_stochastic_refine.wgsl",
+            refine.quad_material(),
+        ),
+        (
+            "ssr_reflect_non_metals",
+            "ssr_stochastic_m06_ssr_reflect_non_metals.wgsl",
+            non_metals.quad_material(),
+        ),
+    ] {
+        material.vertex_node = Some(quad_vertex_node());
+        quads.push(DisplayQuad {
+            label,
+            fixture,
+            material,
+        });
+    }
+}
+
 /// `tools/dump-pages/specular_helpers.html`: one `convertToTexture()` quad
-/// per helper group of `SpecularHelpers.js`, `RNoise.js` and
-/// `ImportanceSampledEnvironment.js`.
+/// for each of the two functions `SpecularHelpers.js` exports.
 fn specular_helpers_quads(quads: &mut Vec<DisplayQuad>) {
-    // `m01`: `ggxReflectionSample( N, V, p.x, p.y, vec3( 0.9, 0.6, 0.3 ),
-    // vec4( p, p.yx ) )`, every member of the result read.
+    // `m01`: `vec4( ggxReflectionSample( N, V, p.x, vec4( p, p.yx ) ), 1 )`.
     let p = uv();
     let n = vec3_join(vec![p.sub(0.5), float(1.0)]).normalize();
     let v = vec3_join(vec![p.swizzle("yx").sub(0.5), float(1.0)]).normalize();
-    let sample = ggx_reflection_sample(
-        n,
-        v,
-        p.x(),
-        p.y(),
-        vec3(0.9, 0.6, 0.3),
-        vec4_join(vec![p.clone(), p.swizzle("yx")]),
-    );
-    let layout = ggx_reflection_struct();
-    let get = |name: &str| struct_get(&sample, &layout, name);
+    let xi = vec4_join(vec![p.clone(), p.swizzle("yx")]);
     quads.push(quad(
         "specular_ggx_reflection_sample",
         "specular_helpers_m01_ggx_reflection_sample.wgsl",
-        vec4_join(vec![
-            get("reflectDir").add(get("sampleWeight")).add(get("f0")),
-            get("pdf").add(get("NdotV")).add(get("alpha")),
-        ]),
+        vec4_join(vec![ggx_reflection_sample(n, v, p.x(), xi), float(1.0)]),
     ));
 
-    // `m03`: the scalar BRDF terms and the equirect helpers in one colour.
+    // `m02`: `vec4( vec3( getSpecularDominantFactor( p.y, p.x ) ), 1 )`.
     let p = uv();
-    let dir = equirect_uv_to_dir(p.clone());
-    let pdf = equirect_dir_pdf(dir.clone());
-    let w = mis_power_heuristic(pdf, p.x());
-    let d = d_gtr(p.x(), p.y(), float(2.0));
-    let g1 = smith_g(p.y(), p.x());
-    let g = geometry_term(p.x(), p.y(), float(0.5));
-    let f = f_schlick(vec3(0.04, 0.04, 0.04), p.y());
-    let sdf = get_specular_dominant_factor(p.y(), p.x());
     quads.push(quad(
-        "specular_helpers",
-        "specular_helpers_m03_specular_helpers.wgsl",
-        vec4_join(vec![dir.mul(w).add(f), d.add(g1).add(g).add(sdf)]),
-    ));
-
-    environment_quads(quads);
-}
-
-/// The 8×4 float equirect HDR of `tools/dump-pages/specular_helpers.html`
-/// and `ssr_stochastic.html`: a gradient with one hot texel at (2, 2).
-fn equirect_hdr() -> Texture {
-    let (width, height) = (8, 4);
-    let mut pixels = Vec::with_capacity(width * height * 4);
-    for y in 0..height {
-        for x in 0..width {
-            let hot = if x == 2 && y == 2 { 20.0 } else { 0.0 };
-            pixels.extend([
-                0.2 + 0.05 * x as f32 + hot,
-                0.3 + 0.1 * y as f32 + hot * 0.8,
-                0.5 + hot * 0.4,
-                1.0,
-            ]);
-        }
-    }
-    let hdr = Texture::data_rgba32float(width as u32, height as u32, &pixels);
-    // `new DataTexture()`'s `NearestFilter` default (`data_rgba32float`
-    // picks linear), which the map's clone keeps: three reads it with
-    // `textureLoad`.
-    hdr.set_min_filter(MinFilter::Nearest);
-    hdr.set_mag_filter(TextureFilter::Nearest);
-    hdr
-}
-
-/// Quads D–F of `specular_helpers.html`: an 8×4 float equirect with a hot
-/// texel at ( 2, 2 ), looked up through `ImportanceSampledEnvironment`.
-fn environment_quads(quads: &mut Vec<DisplayQuad>) {
-    let hdr = equirect_hdr();
-    let camera_world_matrix = uniform_value(Type::Mat4, Matrix4::identity().elements.to_vec());
-    let view_reflect_dir = || vec3_join(vec![uv().sub(0.5), float(-1.0)]).normalize();
-    let lobe = || EnvironmentLobe {
-        camera_world_matrix: camera_world_matrix.clone(),
-        view_reflect_dir: view_reflect_dir(),
-        n: vec3_join(vec![uv().swizzle("yx").sub(0.5), float(1.0)]).normalize(),
-        v: vec3(0.0, 0.0, 1.0),
-        alpha: uv().x().mul(uv().x()),
-        f0: vec3(0.04, 0.04, 0.04),
-    };
-
-    // `m05` (D) and `m06` (E): `new ImportanceSampledEnvironment( false )`.
-    let mut environment = ImportanceSampledEnvironment::new(false);
-    environment.update_from(&hdr);
-    quads.push(quad(
-        "env_sample_reflect",
-        "specular_helpers_m05_env_sample_reflect.wgsl",
+        "specular_dominant_factor",
+        "specular_helpers_m02_specular_dominant_factor.wgsl",
         vec4_join(vec![
-            environment.sample_reflect(&camera_world_matrix, view_reflect_dir(), None),
-            float(1.0),
-        ]),
-    ));
-    quads.push(quad(
-        "env_sample_brdf",
-        "specular_helpers_m06_env_sample_brdf.wgsl",
-        vec4_join(vec![
-            environment.sample_environment_brdf(&lobe()),
-            float(1.0),
-        ]),
-    ));
-
-    // `m08` (F): `new ImportanceSampledEnvironment( true )`, the MIS path.
-    let mut importance = ImportanceSampledEnvironment::new(true);
-    importance.update_from(&hdr);
-    let xi2 = vec4_join(vec![uv(), uv().swizzle("yx")]);
-    quads.push(quad(
-        "env_sample_mis",
-        "specular_helpers_m08_env_sample_mis.wgsl",
-        vec4_join(vec![
-            importance.sample_environment_mis(&lobe(), xi2),
+            vec3_join(vec![get_specular_dominant_factor(p.y(), p.x())]),
             float(1.0),
         ]),
     ));

@@ -6241,7 +6241,7 @@ material's beauty at the contact and nowhere else.
 - `distanceExponent` and `distanceFallOff`, which three declares and never
   reads.
 
-## 65. `SSRNode` and `SMAANode` (`webgpu_postprocessing_ssr`)
+## 65. `SSRNode` and `SMAANode` (`webgpu_postprocessing_ssr_mirror`)
 
 three.js r188 rebuilt `SSRNode` and deleted the page. This section describes
 the port, which is the node as it was before that; its gates are the deleted
@@ -6249,33 +6249,42 @@ page's dumps. No graded page reaches it.
 
 ### 65.1 What three does
 
-`ssr( colorNode, depthNode, normalNode, { metalnessNode, roughnessNode,
-camera } )` builds an `SSRNode`, which extends `Node` (not `TempNode`) and
-has `updateBeforeType = FRAME`. `camera` is an option, inferred from the
-colour pass when omitted. With `stochastic` left `false`, `updateBefore()`
-draws up to three quads:
+`ssr( colorNode, depthNode, normalNode, { camera, metalnessNode,
+roughnessNode, … } )` builds an `SSRNode`, which extends `Node` (not
+`TempNode`) and has `updateBeforeType = FRAME`. Its result is the reflected
+radiance and nothing else: no BRDF, premultiplied by its coverage in alpha.
+It runs between a pre-pass and the beauty pass, in three parts:
 
-1. **`SSRNode.SSR`** draws into a half-float target. For each metallic pixel
-   it reflects the view ray about the normal, clips the ray to the near plane
-   and to `maxDistance`, and projects both ends to screen space. It then
-   marches from one end to the other in `totalStep` equal steps, where
-   `totalStep = max( |xLen|, |yLen| ) · quality` (truncated, at least 1) and
-   `xLen`, `yLen` are the ray's screen-space extent. Once the ray is behind
-   the depth buffer, a sample closer to the ray than `thickness` (or the
-   view-space width of 3 texels, if larger) is a candidate. `Continue()`
-   skips a candidate whose normal faces the same way as the reflected ray
-   (`dot( viewReflectDir, vN ) >= 0`), `Break()` ends the march on a
-   candidate further than `maxDistance` from the surface's plane, and any
-   other candidate is the hit. The output is the hit's colour, scaled by
-   `intensity`, metalness, a squared distance attenuation and a Fresnel-like
-   term. Its alpha is the world-space distance from the surface to the hit.
+- **The colour is the last frame's.** `reprojectedBeauty( beautyPass, prePass )`
+  is a `SampleNode` that finds where a pixel was a frame ago from the
+  pre-pass's `vec3( velocity, velocityViewZ )`, and reads the beauty pass's
+  texture there, which still holds the previous frame. It weighs each of the
+  four bilinear taps by whether the previous depth agrees with the depth the
+  surface should have had, and returns that support in alpha.
+- **The material takes the result.** `beautyPass.contextNode =
+  builtinIndirectSpecularContext( node )` hands the node to every physical
+  material, whose `PhysicalLightingModel` mixes it over the environment's
+  specular by the coverage, before the ambient occlusion. What a ray missed is
+  therefore the environment's.
+- **The march is `traceLinear()`**, shared with `SSSNode`: a straight line in
+  uv and projected depth.
+
+With `stochastic` left `false`, `updateBefore()` draws up to three quads:
+
+1. **`SSRNode.SSR`** draws into a half-float target. It discards the
+   background and, without `reflectNonMetals`, every pixel whose metalness is
+   0. It reflects the view ray about the normal, clips it to the near plane
+   and to the screen, and marches it in steps of one texel at `quality` 1,
+   longer ones below. A sample behind the depth buffer, nearer the ray than `thickness` (or the
+   view-space width of 3 texels), and on a surface facing the ray is the hit.
 2. **`SSRNode.Copy`** copies that target into mip 0 of the blur target.
 3. **`SSRNode.Blur`** box-blurs the SSR target into mips 1–4. The tap spacing
    is the mip index, and the blur size is `blurQuality`, a build-time
    constant.
 
-Passes 2 and 3 run only when `roughnessNode` is set. The texture node then
-samples the blur target at level `roughness² · 4`.
+Passes 2 and 3 run only once something asked for
+`getBlurredTextureNode( roughness )`, which samples the blur target at level
+`roughness² · 4`.
 
 `smaa( textureNode )` is iryoku's SMAA 1x: colour edge detection, then the
 blending weights from four 8-step searches and a 160×560 area texture, then
@@ -6284,13 +6293,18 @@ size of the drawing buffer.
 
 ### 65.2 The port
 
-`nodes::display::{ssr, smaa}` build the same graphs. The six fragment
-shaders, and the page's `RTT` composite that reads the blur chain, are gated
-against three's dumps (`tests/nodes_display_wgsl.rs`, fixtures
-`webgpu_postprocessing_ssr_m21` … `m26` and
+`nodes::display::{ssr, smaa, reprojected_beauty, trace_linear}` build the same
+graphs. The fragment shaders are gated against three's dumps
+(`tests/nodes_display_wgsl.rs`, fixtures
+`webgpu_postprocessing_ssr_mirror_m20` … `m22` and
 `webgpu_postprocessing_smaa_m06` … `m10`). Each long `Fn` in three
 (the march, `SMAASearchXLeft` … `SMAAArea`) is a `#[inline(never)]` Rust
 helper returning a `block`, not one large closure.
+
+`ssr( &color, &depth, &normal, SsrOptions, camera )` takes the colour and the
+normal as `SampleNode`s. `SsrNode::node()` is `getTextureNode()`, `sample()`
+its `.sample( uv )`, and `blurred_texture_node( roughness )` a `SampleNode`.
+`PassNode::set_context_indirect_specular( node )` is the material's side.
 
 The port needed these new pieces:
 
@@ -6317,9 +6331,20 @@ The port needed these new pieces:
   the existing `material_env_intensity` uniform. A material's own
   `envMap` is not scaled by it, as in three.
 
-**Order within a frame.** SSR runs its input's updater at the top of
-`update_before()`, as `TraaNode` does (§63). The frame claim turns the
-input's own later run into a no-op.
+**Order within a frame.** SSR runs its depth's pass, the pre-pass, at the top
+of `update_before()`, with the contexts of the pass that asked for it cleared.
+The frame claim turns the pre-pass's own later run into a no-op. The beauty
+pass is not asked for: it is the one reading SSR. `reprojected_beauty` reads
+its texture through a handle with an identity of its own (`Texture::plain`),
+as three reads it through `texture()` and not a pass texture node, so binding
+it does not schedule the pass.
+
+**An attachment is a clone of the output as it is when first asked for.**
+`PassNode.getTexture( name )` clones `renderTarget.texture`, filters included.
+The page makes its normals nearest-filtered between asking for `metalrough` and
+for `velocity`, so the one is linear and the other nearest, and three reads the
+second with no sampler. `RenderTarget::add_texture` now copies the output's
+current filters.
 
 SMAA runs it after `resetRendererState()`, just before the edges quad. That
 is where three's lazily updated input pass first renders: when the quad that
@@ -6350,96 +6375,63 @@ the crate's PNG decoder.
 
 ### 65.3 The stochastic path
 
-**What three does.** `stochastic: true` is `SSRNode`'s second generation,
-the form `webgpu_postprocessing_ssr_denoise` uses. The same `SSRNode.SSR`
-quad changes in these places, each an `if ( this.stochastic … )` at build
-time:
+**What three does.** `stochastic: true` draws one quad, meant to be denoised.
+It differs from the mirror path in these places, each an
+`if ( this.stochastic … )` at build time:
 
 - *The ray.* `bindAnalyticNoise( resolution, 47 )( uv, _noiseIndex )`
   gives each pixel four numbers, and `_noiseIndex` advances by one every
-  frame. `Xi.y` is pulled toward the lobe's top by `mirrorBias` (default
-  0.5), and `ggxReflectionSample( N, V, roughness, metalness, albedo, Xi )`
-  draws the reflected direction from the GGX lobe. The albedo is
-  `diffuseNode.sample( uv ).rgb` when there is a diffuse node. A sample
-  below the surface is drawn again with `fract( Xi · 8 )`. The sample's
-  weight replaces the mirror path's metalness, attenuation and Fresnel
-  terms, and nothing is discarded for being a non-metal.
-- *The march.* It takes `quality · 64` steps (at least 1), spaced
-  `( ( i + noise.z − 0.5 ) / steps )^stepExponent` along the ray rather than
-  one texel apart. There is no normal test and no `maxDistance` break at a
-  candidate. With `binaryRefine`, the bracketing step is then bisected eight
-  times, after the loop rather than inside it.
-- *The hit.* The alpha is the world distance times
-  `getSpecularDominantFactor( NdotV, roughness )`. Near the screen's edge
-  (`computeScreenBorderFactor`, a `Fn` with a layout) the colour fades
-  toward the environment over `screenEdgeFade · glossiness`, or to black
-  with `screenEdgeFadeBlack`.
-- *A miss.* It returns the environment lobe times `environmentIntensity`
-  (default π), with `ENV_RAY_LENGTH` in alpha. The lookup is
-  `ImportanceSampledEnvironment`'s BRDF form, or its MIS form with
-  `envImportanceSampling` (second noise seed 59). Without an environment
-  the miss is black.
-- *Multi-bounce.* `setHistory( history, velocity )` adds the previous
-  frame's denoised reflection at the hit, reprojected by the velocity and
-  damped by `1 − history.a`.
+  frame. `Xi.y` is pulled toward the lobe's top by `mirrorBias`, and
+  `ggxReflectionSample( N, V, roughness, Xi )` draws the reflected direction
+  from the GGX lobe (§85). Nothing is discarded for being a non-metal.
+- *The march.* It takes `quality · 64` steps (at least 1), spaced by
+  `stepExponent` along the ray rather than one texel apart, and jittered. The
+  same `binaryRefine` as the mirror path's bisects the last step eight times.
+- *The hit.* The colour and its coverage fade out near the screen's edge
+  (`computeScreenBorderFactor`, a `Fn` with a layout) over
+  `screenEdgeFade · glossiness`.
+- *The second attachment.* The result is a
+  `struct( { color: 'vec4', hitDistance: 'float' } )`. `hitDistance` is the
+  world distance times `getSpecularDominantFactor( NdotV, roughness )`, or
+  `ENV_RAY_LENGTH` for a miss, in an `r16float` texture
+  (`getHitDistanceNode()`).
 
-`getTextureNode()` is the raw SSR target, and no copy or blur quad runs.
+**The port.** `SsrOptions::with_stochastic( true )`. `hit_distance_node()` and
+`hit_distance_texture()` are `None` without it. `set_binary_refine`,
+`set_reflect_non_metals` and `set_step_exponent` rebuild the SSR material, as
+three's setters do. The march is one set of `#[inline(never)]` helpers for
+both paths, branching where three does. A material's `outputStruct` has to be
+its top node, so the port hangs the body on the struct's first member; the
+WGSL is the same.
 
-**The port.** `SsrOptions` gains `stochastic`, `reflect_non_metals`,
-`environment`, `env_importance_sampling`, `diffuse` and `binary_refine`
-(builders `with_*`), so `ssr()` keeps its signature. `SsrNode` adds:
+| Fixture | Options | Gate |
+|---|---|---|
+| `webgpu_postprocessing_ssr_stochastic_m17_ssr` | the page's, `stepExponent` 3 | `ssr_stochastic_matches_three` |
+| `ssr_stochastic_m05_ssr_stochastic_refine` | `binaryRefine` | `ssr_stochastic_refine_matches_three` |
+| `ssr_stochastic_m06_ssr_reflect_non_metals` | mirror path, `reflectNonMetals` | `ssr_reflect_non_metals_matches_three` |
 
-- the uniforms `mirror_bias`, `screen_edge_fade`, `environment_intensity`
-  and `env_map_intensity()`;
-- `set_env_map()`, `set_history( &Texture, &Texture )` and
-  `clear_history()`;
-- `render_target()` and `stochastic()`;
-- getters and setters for `binary_refine`, `reflect_non_metals`,
-  `step_exponent` and `screen_edge_fade_black`.
-
-Those four setters and the two history and environment calls rebuild the
-SSR material, as three's do. `set_history` takes the denoiser's target
-texture where three also accepts the node. `updateBefore()`'s camera world
-position and noise index are kept current as three keeps them. The march is
-one set of `#[inline(never)]` helpers for both paths, branching where three
-does.
-
-`tools/dump-pages/ssr_stochastic.html` builds three quads:
-
-| Quad | Options | Fixture | Gate |
-|---|---|---|---|
-| a | stochastic, diffuse, BRDF environment | `ssr_stochastic_m10_ssr_stochastic` | `ssr_stochastic_matches_three`, `ssr_screen_border_factor_matches_three` |
-| b | the page's options (MIS, `binaryRefine`), `stepExponent` 3, a history | `ssr_stochastic_m14_ssr_stochastic_refine` | `ssr_stochastic_refine_matches_three` |
-| c | mirror path, `reflectNonMetals` | `ssr_stochastic_m16_ssr_reflect_non_metals` | `ssr_reflect_non_metals_matches_three` |
-
-The four gates from §65.2 pass unchanged. `tests/ssr_stochastic_frames.rs`
-checks the render:
+The last two come from `tools/dump-pages/ssr_stochastic.html`, for the options
+no page starts with. `ssr_layout_fns_match_three` compares the functions with a
+layout. `tests/ssr_stochastic_frames.rs` checks the render:
 
 - a mirror floor shows a white box exactly where its mirror image lands;
 - nothing else is lit;
-- hits carry a positive ray length in alpha;
+- a hit's alpha is a coverage in `(0, 1]`;
 - two consecutive frames differ but have the same mean;
 - nothing is NaN;
-- `intensity = 0` leaves no colour.
+- `intensity = 0` leaves nothing.
 
-The builder gained a **struct-typed var**. `ggxReflectionSample( … )
-.toVar()` declares `var nodeVarN : StructType0;`, because a `to_var` of a
-value that carries a struct is declared as that struct.
-
-**Differences.** The fingerprint ignores these, and none is in SSR's own
+**Differences.** The fingerprint ignores these, and neither is in SSR's own
 graph:
 
 - Helpers that existed before this port emit `nodeVarN = …` where three
-  emits `let nodeConstN = …`. These are `get_view_position`, the analytic
-  noise and the environment lookups' intermediates.
+  emits `let nodeConstN = …`. These are `get_view_position` and the analytic
+  noise.
 - Three's `let nodeVar14 = nodeVar14;` texture re-declarations are not
   emitted.
-- `ImportanceSampledEnvironment`'s BRDF lookup fetches the texel before its
-  `max( 0.0, dot( … ) )` terms, where three fetches it after them.
 
 **Still not ported:**
 
-- `resolutionScale ≠ 1`;
 - an orthographic camera;
 - a logarithmic depth buffer.
 
@@ -8522,124 +8514,55 @@ It leaves `allowGlobalVariables` alone: the vars stay `var<private>`s
   `@location` is still the port's first-use order (§8): it is 0, where three
   puts it at 1 after `position`.
 
-## 85. `SpecularHelpers.js`, `RNoise.js` and `ImportanceSampledEnvironment`
+## 85. `SpecularHelpers.js` and `RNoise.js`
 
 ### 85.1 What three does
 
-These three files are shared by the SSR-denoise stack
-(`webgpu_postprocessing_ssr_denoise`): `SSRNode`'s stochastic mode,
-`RecurrentDenoiseNode` and the environment fallback for rays that leave the
-screen.
+These two files are shared by `SSRNode`'s stochastic mode (§65.3) and
+`RecurrentDenoiseNode` (§88).
 
-- `examples/jsm/tsl/utils/SpecularHelpers.js` exports two constants and a set
-  of microfacet `Fn`s:
-  - `ENV_RAY_LENGTH` (1e4) is the ray length SSR writes for an environment
-    miss. `ENV_RAY_LENGTH_THRESHOLD` (1e3) is the test that separates misses
-    from hits.
-  - Five `Fn`s have a layout and become real WGSL functions:
-    `SampleGGXVNDF` (bounded-VNDF GGX sampling, spherical-cap form),
-    `getSpecularDominantFactor`, `equirectUvToDir`, `equirectDirPdf` and
-    `misPowerHeuristic`.
-  - The rest are plain `Fn`s whose bodies, `toVar()`s included, inline at
-    every call: `D_GTR`, `SmithG`, `GeometryTerm`, `GGXVNDFPdf`, `F_Schlick`
-    and `ggxReflectionSample`. The last returns a `struct()` of `reflectDir`,
-    `sampleWeight`, `pdf`, `NdotV`, `alpha` and `f0`.
+- `examples/jsm/tsl/utils/SpecularHelpers.js` exports two constants and two
+  `Fn`s:
+  - `ENV_RAY_LENGTH` (1e4) is the ray length SSR writes for a miss.
+    `ENV_RAY_LENGTH_THRESHOLD` (1e3) is the test that separates misses from
+    hits.
+  - `getSpecularDominantFactor` has a layout and becomes a real WGSL function,
+    as does the `SampleGGXVNDF` (bounded-VNDF GGX sampling, spherical-cap
+    form) behind the other one.
+  - `ggxReflectionSample( N, V, roughness, Xi )` is a plain `Fn` whose body,
+    `toVar()`s included, is inlined at every call. It returns the reflected
+    direction, drawing it again with `fract( Xi · 8 )` when the first one is
+    below the surface.
 - `examples/jsm/tsl/utils/RNoise.js` exports `bindAnalyticNoise( resolution,
   seed )`. It returns a plain `Fn( [ uv, sampleIndex ] )` giving four
   independent R² dimensions: continuous over pixels for index 0, and
   tile-shifted into a 32×32 period for every other index.
-- `examples/jsm/tsl/display/ImportanceSampledEnvironment.js` has two classes:
-  - `EnvMapCDFGenerator` works on the CPU. `preprocessEnvMap()` clones the
-    equirect map as RGBA half floats (float data converted as is, 8-bit data
-    divided by 255, a `flipY` map's rows reversed). `updateFrom()` weights
-    every texel by its Rec. 709 luminance alone; there is no `sin θ` term.
-    It builds row and column CDFs in `Float32Array`s and inverts them by
-    binary search into two `RedFormat` `HalfFloatType` `DataTexture`s with
-    linear filtering, clamped on both axes:
-    - the `height × 1` marginal table;
-    - the `width × height` conditional table.
 
-    The map itself repeats in `s` and is clamped in `t`.
-  - `ImportanceSampledEnvironment` owns a generator and the `totalSum`,
-    `size` and `intensity` uniforms. Its lookups are `sampleReflect`,
-    `sampleEnvironmentBRDF` and `sampleEnvironmentMIS`. The MIS lookup
-    combines the BRDF ray with a CDF-drawn direction under the power
-    heuristic, inside `If( alpha > 0.01 )` and `If( envNdotL > 0.001 )`.
-    Every map read is `texture( map, uv ).level( 0 )`. The `DataTexture` is
-    `NearestFilter`, so that read is a `textureLoad` at `u32( 0.0 )`.
+r188 removed `ImportanceSampledEnvironment.js`, and with it everything here
+that evaluated a BRDF (`D_GTR`, `SmithG`, `F_Schlick`, the sample's weight and
+pdf, the MIS and equirect helpers). SSR no longer falls back to an environment
+of its own: a miss is left to the material's.
 
 ### 85.2 The port
 
-- `crate::nodes::tsl` holds the helpers under snake_case names (e.g.
-  `d_gtr`, `ggx_reflection_sample`, `mis_power_heuristic`), plus
-  `ggx_reflection_struct()` for reading the sample's members. Each keeps
-  three's layout or no-layout shape.
+- `crate::nodes::tsl` holds the helpers as `ggx_reflection_sample` and
+  `get_specular_dominant_factor`. Each keeps three's layout or no-layout
+  shape.
 - RNoise is `bind_analytic_noise( resolution, seed )`, which returns an
   `impl Fn( uv, sample_index ) -> NodeRef`. Its tile offset is
   `r_sequence( index, 2 )`, three's `rSequence()`: the R1 to R4 steps are
   `u32` fixed point (`R1_STEPS` to `R4_STEPS`), so the product wraps instead
-  of losing mantissa as the index grows. SSR still uses
-  `bind_analytic_noise_r187`, the `fract()` form its dumps have.
-- `crate::nodes::display` holds `EnvMapCdfGenerator`,
-  `ImportanceSampledEnvironment` and `EnvironmentLobe`, the struct three
-  passes the BRDF and MIS lookups. `intensity()` is a `SettableValue`.
+  of losing mantissa as the index grows.
 
-**The WGSL gates.** No page isolates these files, so
-`tools/dump-pages/specular_helpers.html` builds six `convertToTexture()`
-quads over an 8×4 float equirect. All the tests are in
+**The WGSL gates.** `tools/dump-pages/specular_helpers.html` builds a
+`convertToTexture()` quad for each. The tests are in
 `tests/nodes_display_wgsl.rs`:
 
 - `m01`: `specular_ggx_reflection_sample` and `specular_sample_ggx_vndf`.
-- `m03`: `specular_helpers`, plus function gates for `equirectUvToDir`,
-  `equirectDirPdf`, `misPowerHeuristic` and `getSpecularDominantFactor`.
-- `m04`, the noise, is gated from a smaller page instead: `r_sequence` and
-  `analytic_noise` in `tests/nodes_tsl_batch.rs`.
-- `m05`, `m06` and `m08`: `env_sample_reflect`, `env_sample_brdf` and
-  `env_sample_mis`, plus that module's `equirectDirPdf` and
-  `misPowerHeuristic` functions.
+- `m02`: `specular_dominant_factor`.
 
-The MIS path passes the `vec2` CDF UV to `equirectUV()`, and then uses the
-`vec2` result as a direction. The port keeps both, so its
-`vec3<f32>( nodeVar34, 0.0 ).z` and `vec3<f32>( nodeVar35, 0.0 )` widenings
-are three's `vec3<f32>( nodeConst3, 0.0 ).z` and
-`vec3<f32>( nodeConst4, 0.0 )`. Inside the two `If`s, three declares these
-shared temporaries as `let nodeConstN`, while the port assigns module
-`nodeVarN`s. The values and the fingerprint are the same.
-
-**The CPU tables.** The module's unit tests check the tables for a 4×2
-image against hand-computed values from three's arithmetic. They cover:
-
-- the plain case;
-- a `flipY` map;
-- a second same-size update.
-
-**Two gaps closed on the way.**
-
-- `texture_level` on a `NearestFilter` 2D map used to emit a sampler-less
-  `textureSampleLevel`. It now takes three's `generateTextureLod()` path: a
-  `textureLoad` at `u32( level )` against a cached
-  `textureDimensions( t, u32( level ) )`.
-- `Texture::data_r16float` adds the `RedFormat` `HalfFloatType`
-  `DataTexture` the tables use.
-
-**Differences.**
-
-- *Texture identity.* Three's `updateFrom()` makes new textures and points
-  the existing nodes at them (`node.value = texture`). A texture node here
-  holds its `Texture` and has no `value` to reassign. So a later
-  `update_from` with an environment of the same size writes into the
-  textures already bound. One of a different size allocates new textures,
-  which only graphs built after it read, because the renderer cannot resize
-  a texture in place.
-- *Dispose.* `dispose()` drops the handles. A texture's GPU copy goes with
-  its last handle.
-- *Missing environment.* Building a lookup before `update_from` panics.
-- *The struct `toVar()`.* The dump page calls `ggxReflectionSample( … )
-  .toVar()`, and three copies the struct into a second var
-  (`nodeVar50 = nodeVar49`) before reading members. The port reads them off
-  the struct var `ggx_reflection_sample` builds, because a struct-typed
-  `to_var` was not supported when this landed (§65.3 has since added it).
-  The fingerprint is the same.
+The noise is gated from `r_sequence` and `analytic_noise` in
+`tests/nodes_tsl_batch.rs`.
 
 ## 86. `SharpenNode` (`webgpu_postprocessing_ssr_denoise`)
 
@@ -8983,10 +8906,12 @@ following:
 
 ## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain
 
-three.js r188 deleted this page and the port's example went with it. The node
-changes it needed stay, and so do the WGSL gates below, except the
-denoiser's: §88 has moved to r188, whose `RecurrentDenoiseNode` takes a
-`hitDistance` where this page set `alphaSource = 'raylength'`.
+three.js r188 deleted this page and the port's example went with it;
+`webgpu_postprocessing_ssr_stochastic` is what replaces it. The changes to the
+renderer it needed stay, and so do the WGSL gates below, except the SSR's and
+the denoiser's, which have moved to r188 (§65.3 and §88). What follows
+describes the page as it was at r187, when SSR still had an environment, a
+diffuse input and a history of its own.
 
 ### 89.1 What three does
 
@@ -9082,7 +9007,6 @@ The gates (`tests/nodes_display_wgsl.rs`, fixtures
   above the light loop. r188 removed the page, so this fixture and the grading one come
   from `tools/dump-pages/ssr_denoise_floor.html` and
   `ssr_denoise_grading.html`, which repeat its material and its grade.
-- `ssr_denoise_page_ssr_matches_three` (`m20`),
   `ssr_denoise_page_grading_matches_three` (the stand-in page's
   `m01`) and `ssr_denoise_page_sharpen_matches_three` (`m29`, sharpness 0): the
   fragment bodies.

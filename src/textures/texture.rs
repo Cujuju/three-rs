@@ -218,6 +218,15 @@ impl Texture {
         texture
     }
 
+    /// The same texture under an identity of its own: what `texture( t )` is
+    /// beside `passTexture( pass, t )` in three. The updater of a render
+    /// target's texture is registered by id, so a material that reads this
+    /// handle reads what the texture holds and does not ask for it to be
+    /// filled first.
+    pub(crate) fn plain(&self) -> Self {
+        Self(self.0.clone(), TextureId::next())
+    }
+
     /// `new StorageTexture( width, height )` (`renderers/common/StorageTexture.js`):
     /// a `Texture` with no image, `LinearFilter` on both filters and
     /// `isStorageTexture = true`. `generateMipmaps` keeps `Texture`'s `true`,
@@ -337,8 +346,7 @@ impl Texture {
     }
 
     /// `new DataTexture( new Uint16Array( data ), width, height, RedFormat,
-    /// HalfFloatType )` — one binary16 bit pattern per texel (`r16float`),
-    /// the format of `ImportanceSampledEnvironment`'s CDF tables.
+    /// HalfFloatType )` — one binary16 bit pattern per texel (`r16float`).
     ///
     /// Keeps all of `DataTexture`'s defaults, as [`data_r8`](Self::data_r8)
     /// does: `flipY = false`, `generateMipmaps = false` and `NearestFilter`

@@ -31,7 +31,6 @@ mod gaussian_blur;
 mod godrays;
 mod gtao;
 mod hash_blur;
-mod importance_sampled_environment;
 mod lensflare;
 mod lut_3d;
 mod motion_blur;
@@ -41,6 +40,7 @@ mod parallax_barrier_pass;
 mod pixelation_pass;
 mod radial_blur;
 mod recurrent_denoise;
+mod reprojected_beauty;
 mod reprojection;
 mod retro_pass;
 mod rgb_shift;
@@ -89,10 +89,6 @@ pub use gaussian_blur::{gaussian_blur, GaussianBlurNode, GaussianBlurOptions};
 pub use godrays::{godrays, GodraysNode};
 pub use gtao::{ao, GtaoNode};
 pub use hash_blur::{hash_blur, hash_blur_with, HashBlurOptions};
-#[allow(deprecated)] // until `SsrNode`'s stochastic path drops it, as r188's did
-pub use importance_sampled_environment::{
-    EnvMapCdfGenerator, EnvironmentLobe, ImportanceSampledEnvironment,
-};
 pub use lensflare::{lensflare, LensflareNode, LensflareParams};
 pub use lut_3d::{lut_3d, Lut3DNode};
 pub use motion_blur::motion_blur;
@@ -105,6 +101,7 @@ pub use recurrent_denoise::{
     recurrent_denoise, DenoiseAlphaSource, DenoiseMode, RecurrentDenoiseNode,
     RecurrentDenoiseOptions,
 };
+pub use reprojected_beauty::reprojected_beauty;
 pub use retro_pass::{retro_pass, RetroPassNode, RetroPassOptions};
 pub use rgb_shift::rgb_shift;
 pub(crate) use rtt::owned_by;
