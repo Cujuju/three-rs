@@ -583,8 +583,9 @@ differences, each verified to be pixel-neutral.
 * **`NoBlending` on the shadow override material.** Three's shadow material sets
   `blending = NoBlending`, which makes `builder.isOpaque()` false and drops the
   `DiffuseColor.w = 1.0` line (dump 24). This port has no `blending` field and
-  emits the line. The shadow pass's colour attachment is never sampled — only
-  its depth is — so it is unobservable.
+  emits the line. A planar shadow pass has no colour attachment unless
+  `shadowMap.transmitted` (§43.4), and a point light's is never sampled — only
+  its depth is — so outside the transmitted case it is unobservable.
 * **JPEG decode.** `TextureLoader` decodes through `zune-jpeg`; Chromium uses
   libjpeg-turbo, so the inverse DCT rounds differently. Measured on
   `uv_grid_opengl.jpg` against the browser's own decode: 34030 of 4194304
