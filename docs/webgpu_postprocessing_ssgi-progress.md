@@ -25,7 +25,7 @@ grade against itself would claim more than it shows.
     the same body. `OutputType` has to be `m0 : f32` and `m1 : vec3<f32>`.
     The two `.yx` swizzles have to sit on the `clamp( … )` of the horizon
     angles, one in each branch of `if ( true )` / `if ( false )`. And the
-    port's swizzle, operator and integer-literal multisets and its sixteen
+    port's swizzle, operator and integer-literal multisets and its seventeen
     single-assignment if/else selects have to be three's. A swap of `.x`
     and `.y` inside one expression would still pass. A diff of the whole
     normalized text is not run: the port spills into `nodeVar`s what three
@@ -38,6 +38,9 @@ grade against itself would claim more than it shows.
     composite (fixture `…_m11_traa_resolve.wgsl`). The TRAA helpers are
     already gated by `traa_*_matches_three`.
 
+  The SSGI fixture is from three.js r188. The composite and TRAA fixtures are
+  from the page before r188, which the example still follows.
+
   The dump's other quads are the scene pass and the output pass, which are
   gated elsewhere.
 - **The frames.** `tests/ssgi_frames.rs` runs on the GPU. It renders an
@@ -49,19 +52,21 @@ grade against itself would claim more than it shows.
     (about 210 against 240 on the Iris Xe);
   - no AO pixel is black, so nothing is NaN;
   - the floor at the wall's foot gathers the wall's red as GI, red well
-    above green, and more of it than the open floor (about 208 against 0);
+    above green, and more of it than the open floor (about 204 against 0);
   - with temporal filtering off two frames are identical, and with it on
     they differ;
-  - `use_linear_thickness = 1` darkens the AO (about 550 pixels darker,
+  - `use_linear_thickness = 1` darkens the AO (about 480 pixels darker,
     none brighter): the thickness multiplier is 12 or more on this scene;
   - `use_screen_space_sampling = false` lets the open floor reach the wall
-    (red about 81 against 0): the march gets about four times as long;
+    (red about 69 against 0): the march gets about four times as long;
   - `backface_lighting = 1` only adds GI, and lights the open floor from
     its own backfacing samples (green about 62 against 0);
+  - `set_resolution_scale( 0.5 )` halves both targets and still darkens the
+    wall's foot and lights it red;
   - `gi_intensity = 0` is a uniform write that blacks the GI out on the
     next frame.
-- **The page.** `examples/webgpu_postprocessing_ssgi.rs` renders the page's
-  Cornell box with the page's settings and runs in the viewer
+- **The page.** `examples/webgpu_postprocessing_ssgi.rs` renders the
+  Cornell box with the pre-r188 page's pipeline and settings and runs in the viewer
   (`viewer ssgi`).
 
 ## What is left out
@@ -72,11 +77,10 @@ grade against itself would claim more than it shows.
   with `* 2 - 1` itself);
 - three's `normalNode = null` path, which rebuilds normals from depth;
 - logarithmic depth;
-- the AO texture's name `SSGI.AO` (attachment 0 is always `output`);
+- r188's multi-bounce page pipeline, which needs `reprojectedBeauty()` and
+  `builtinIndirectDiffuseContext()`;
 - `setup()` returning the AO node as a value, `dispose()`, and the
   material's `contextNode = context( builder.getSharedContext() )`.
-
-r187's `SSGINode` has no `resolutionScale`, so there is none to port.
 
 The page's GUI is not ported either. Its settings are public
 `SettableValue`s on `SsgiNode`, and the page's values (two slices, eight

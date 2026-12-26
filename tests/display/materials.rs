@@ -410,7 +410,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: sss_quad,
     });
 
-    // webgpu_postprocessing_ao `m18`: `ao( prePassDepth, prePassNormal,
+    // webgpu_postprocessing_ao `m16`: `ao( prePassDepth, prePassNormal,
     // camera )`'s quad, `GTAO`, at the page's 16 samples (three slices of
     // six steps). The depth and normal are the pre-pass's attachments.
     let gtao = ao(
@@ -424,7 +424,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     gtao_quad.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "gtao",
-        fixture: "webgpu_postprocessing_ao_m18_gtao.wgsl",
+        fixture: "webgpu_postprocessing_ao_m16_gtao.wgsl",
         material: gtao_quad,
     });
 
@@ -793,11 +793,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // webgpu_postprocessing_ssgi `m07`: `ssgi( scenePassColor,
-    // scenePassDepth, sceneNormal, camera )` with `sliceCount = 2` and
-    // `stepCount = 8` (uniforms, so the shader is the default's), whose
-    // `colorNode` is the `gi` `Fn()` and whose `outputNode` is
-    // `outputStruct( aoField, giField )`.
+    // webgpu_postprocessing_ssgi `m07`: `ssgi( rtt( … ), prePassDepth,
+    // prePassNormal, camera )` with `stepCount = 8` (a uniform, so the shader
+    // is the default's), whose `fragmentNode` is `outputStruct( result.w,
+    // result.xyz )` of the `gi` `Fn()`.
     let camera = std::rc::Rc::new(std::cell::RefCell::new(three_rs::PerspectiveCamera::new(
         40.0, 1.0, 0.1, 100.0,
     )));

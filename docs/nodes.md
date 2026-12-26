@@ -6130,20 +6130,26 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
   position, reads the view normal, and for each of a few slices through the
   hemisphere (three below 30 samples, five above) marches `ceil( samples /
   slices )` steps outwards along the screen on both sides, keeping the
-  highest horizon the depth buffer puts in the way. A step whose depth
-  difference exceeds `thickness` is ignored. The visible arc of each slice,
+  highest horizon the depth buffer puts in the way. A step is ignored when
+  its depth difference exceeds `thickness`, or when it lands off screen or
+  in the centre texel (`isValidSample`). The depth differences are taken from
+  the view position nudged towards the camera by 0.0005 of its depth, so a
+  grazing surface does not occlude itself. The visible arc of each slice,
   integrated in closed form and weighted by the normal's projection into
   the slice, is summed, divided by the slice count, clamped and raised to
-  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel
-  and offsets the first step. Depth 1 (no geometry) discards, so the
-  target keeps its white clear.
+  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel,
+  and `fract( interleavedGradientNoise + rand )` offsets the steps by less
+  than one, so they all stay inside the radius. Depth 1 (no geometry)
+  discards, so the target keeps its white clear.
 - **Temporal filtering.** With `useTemporalFiltering`, the rotation cycles
-  through six angles and the offset through four values per frame
+  through six fractions of the angle between two slices and the offset
+  through four values per frame
   (`_temporalRotations`, `_spatialOffsets`), so a TRAA after it averages
   the pattern out.
 - **Resolution scale.** Below 1 the target is the drawing buffer scaled and
   rounded, and the centre depth is the minimum of a `textureGather` instead
-  of a point read, so the rounding does not band.
+  of a point read, so the rounding does not band. The normal is then read at
+  the centre of that nearest texel.
 - **`updateBefore()`.** Writes the temporal uniforms from the frame id,
   rebuilds the material when `samples` has changed (the loops are
   unrolled with the count baked in), resizes the target, clears to white
@@ -6160,9 +6166,10 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
 
 `nodes::display::ao` builds the same graph, gated against three's dump of
 this page's `GTAO` material: `gtao_matches_three` checks the body and the
-bindings, `gtao_screen_position_from_clip_matches_three` the one `Fn()`
-with a layout (`tests/nodes_display_wgsl.rs`, fixture
-`webgpu_postprocessing_ao_m18_gtao.wgsl`). The graph needed:
+bindings, `gtao_screen_position_from_clip_matches_three` and
+`gtao_is_valid_sample_matches_three` the two `Fn()`s with a layout
+(`tests/nodes_display_wgsl.rs`, fixture
+`webgpu_postprocessing_ao_m16_gtao.wgsl`). The graph needed:
 
 - **A depth gather.** `tsl::depth_texture_gather` is `texture( depth
   ).gather().sample( uv )`: `textureGather` on a depth texture with a
@@ -6219,6 +6226,8 @@ material's beauty at the contact and nowhere else.
 - `normalNode = null`, where three reconstructs the normal from depth
   (`getNormalFromDepth`). The page feeds the pre-pass's packed normals.
 - A logarithmic depth buffer.
+- An orthographic camera, whose view direction three fixes at
+  `vec3( 0, 0, 1 )`. `ao()` takes a `PerspectiveCamera`.
 - `distanceExponent` and `distanceFallOff`, which three declares and never
   reads.
 
@@ -6804,8 +6813,8 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 `UnsignedInt101111Type`, which is `rg11b10ufloat`). `getAONode()` and
 `getGINode()` are `passTexture( this, … )` over them.
 
-- **The quad.** The material's `outputNode` is `outputStruct( ao, gi )`, so
-  the fragment stage returns a struct of an `f32` and a `vec3<f32>`. For each
+- **The quad.** The material's `fragmentNode` is `outputStruct( result.w,
+  result.xyz )` of the `gi` function's `vec4( color, ao )`, so the fragment stage returns a struct of an `f32` and a `vec3<f32>`. For each
   pixel with depth below 1 (the rest is discarded) it unprojects the depth to
   a view position. Then, for `sliceCount` directions around the view vector,
   it marches `stepCount` steps along the screen to either side. Each sample's
@@ -6817,8 +6826,12 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 - **Options.** `sliceCount`, `stepCount`, `radius`, `expFactor`,
   `thickness`, `useLinearThickness`, `backfaceLighting`, `aoIntensity`,
   `giIntensity` and `useScreenSpaceSampling` are uniforms.
-  `useTemporalFiltering` is a plain property read in `updateBefore()`.
-- **`updateBefore()`.** It sizes the target to the drawing buffer and
+  `useTemporalFiltering` and `resolutionScale` are plain properties read in
+  `updateBefore()`. Below a `resolutionScale` of 1 the centre depth is the
+  nearest of a `textureGather`, and where the four depths differ by more than
+  1% in view space the normal is read at that nearest texel.
+- **`updateBefore()`.** It sizes the target to the drawing buffer times
+  `resolutionScale`, rounded, and
   writes `halfProjScale` from the camera's `fov`. With temporal filtering it
   picks the slice rotation and step offset from `frameId % 6` and
   `frameId % 4`; without it both are 1. It clears to white and renders the
@@ -6835,8 +6848,9 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 gates it against three's dump of the page: the SSGI fragment body and its two
 helper functions, `spatialOffsets` and `GTAOFastAcos`. It also gates the
 page's composite (`convertToTexture`) and its TRAA resolve over that
-composite. The graph needed no new node: the quad's `output_node` is
-`output_struct( ao, gi )` (§66), so the fragment stage's `OutputType` has an
+composite. The last two are from the page as it was before r188, which the
+example still follows (§69.3). The graph needed no new node: the quad's
+`fragment_node` is `output_struct( result.w, result.xyz )` (§66), so the fragment stage's `OutputType` has an
 `f32` and a `vec3<f32>` member rather than two widened `vec4`s.
 
 Three's dump has some shapes that the fingerprint would catch if they were
@@ -6865,10 +6879,10 @@ field on `SsgiNode`. The two booleans are `u32` uniforms read through
 `bool( … )`, as in three's dump. `set_use_temporal_filtering()` is the
 property, and it defaults to on. Writing any of them rebuilds nothing.
 
-**The camera's far plane is a uniform of the node's own.** Three reads it
-through `reference( 'far', 'float', camera )`, which its dump binds as an
-object-group uniform, so the port writes it each frame rather than using
-`cameraFar`.
+**The camera's near and far planes are uniforms of the node's own.** Three
+reads them through `reference( 'near' / 'far', 'float', camera )`, which its
+dump binds as object-group uniforms, so the port writes them each frame
+rather than using `cameraNear` and `cameraFar`.
 
 **The GI attachment's format.** The renderer now asks for
 `RG11B10UFLOAT_RENDERABLE` when the adapter has it. If it does not, the port
@@ -6896,8 +6910,6 @@ quad discards.
 - `normalNode = null`, which rebuilds the normal from depth through
   `getNormalFromDepth`.
 - A logarithmic depth buffer (`logarithmicDepthToViewZ`).
-- The AO texture's name, `SSGI.AO`. The render target always names
-  attachment 0 `output` (`render_target.rs`).
 - `setup()` returning the AO node as the node's value. `SsgiNode` is not a
   node; `ao_node()` and `gi_node()` are its outputs.
 - `dispose()`. The target and quad are freed when the last `Rc` drops.
@@ -6905,8 +6917,10 @@ quad discards.
   material.
 - The page's GUI. Its settings (two slices, eight steps) are set in code.
 
-r187's `SSGINode` has no `resolutionScale`: its target is always the
-drawing buffer's size, and so is the port's.
+- r188's page. It feeds last frame's beauty back through
+  `reprojectedBeauty()` for multiple bounces and applies the result in the
+  beauty pass with `builtinIndirectDiffuseContext()`. The port has neither,
+  so the example keeps the earlier page's one-bounce composite.
 
 ## 70. TSL sweep 4: the utils batch
 
