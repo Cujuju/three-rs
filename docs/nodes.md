@@ -7945,7 +7945,7 @@ same order in `f64`. Changing `algorithm` or `colorMode` writes the two
 - **CPU, against three's numbers.** `tools/stereo_camera_reference.mjs` runs
   three r187dev's `StereoCamera`, `frameCorners` and `AnaglyphPassNode` in
   node and asserts `REVISION`. Its output is
-  `tests/fixtures/stereo_camera/three_r187dev.json`.
+  `tests/fixtures/stereo_camera/three_r188.json`.
   `tests/cameras_stereo_camera.rs` checks against it, to 1e-12 relative:
   - the page camera's eye projections and world matrices;
   - the projection cache, through a sequence of updates;

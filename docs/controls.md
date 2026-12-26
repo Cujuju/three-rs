@@ -39,8 +39,8 @@ a map camera over a ground that is not a port; see the README's "Addons".
 
 ## FirstPersonControls
 
-`examples/jsm/controls/FirstPersonControls.js` as of the pinned 5f610f5
-(r187dev); the damped, world-axis version landed in r186 (#33874, f88964a,
+`examples/jsm/controls/FirstPersonControls.js` as of the pinned r188;
+the damped, world-axis version landed in r186 (#33874, f88964a,
 #34485). Movement and look are velocities eased by `dampingFactor`, the look
 velocity comes from the drag's offset from where it *started*, keys move along
 world axes from the camera's yaw, and the pointer moves along the look

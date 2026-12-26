@@ -26,9 +26,9 @@ import { pathToFileURL } from 'url';
 const threeDir = process.argv[ 2 ] || process.env.THREE_JS_DIR || path.join( os.homedir(), 'src/vendor/three.js' );
 const THREE = await import( pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href );
 
-// The port tracks three.js at the pinned commit (5f610f5); another revision's
+// The port tracks three.js r188, the pinned release; another revision's
 // helpers are not the reference.
-if ( THREE.REVISION !== '187dev' ) throw new Error( `expected three.js r187dev, ${ threeDir } is r${ THREE.REVISION }` );
+if ( THREE.REVISION !== '188' ) throw new Error( `expected three.js r188, ${ threeDir } is r${ THREE.REVISION }` );
 
 const {
 	Object3D, Group, Bone, Mesh, SkinnedMesh, Skeleton, Vector3, Box3, Plane, Color,

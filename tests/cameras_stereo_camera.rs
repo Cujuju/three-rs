@@ -1,11 +1,11 @@
 //! `StereoCamera`, `CameraUtils.frameCorners()` and the stereo display
 //! passes' camera set-up, against three.js itself.
 //!
-//! `tools/stereo_camera_reference.mjs` runs three r187dev's own
+//! `tools/stereo_camera_reference.mjs` runs three r188's own
 //! `StereoCamera`, `frameCorners()`, `AnaglyphPassNode` and `StereoPassNode`
 //! under node on the inputs below and records what they leave in their
 //! cameras and uniforms; its output is committed as
-//! `tests/fixtures/stereo_camera/three_r187dev.json`. Each test here feeds
+//! `tests/fixtures/stereo_camera/three_r188.json`. Each test here feeds
 //! the port the same inputs and compares, to a relative 1e-12.
 //!
 //! The source cameras are given `CoordinateSystem::WebGl`: a three.js
@@ -27,14 +27,11 @@ use three_rs::Scene;
 fn fixture() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/stereo_camera/three_r187dev.json"
+        "/tests/fixtures/stereo_camera/three_r188.json"
     );
     let text = std::fs::read_to_string(path).expect("the stereo camera fixture");
     let value: Value = serde_json::from_str(&text).expect("the fixture is JSON");
-    assert_eq!(
-        value["revision"], "187dev",
-        "the fixture's three.js revision"
-    );
+    assert_eq!(value["revision"], "188", "the fixture's three.js revision");
     value
 }
 
