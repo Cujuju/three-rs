@@ -588,10 +588,14 @@ impl BufferGeometry {
     }
 
     /// The centre of `BufferGeometry.computeBoundingSphere()`'s sphere, which is
-    /// `Box3.setFromBufferAttribute( position ).getCenter()` — the only part of
-    /// the bounding sphere the render-list sort reads. Served from the same
-    /// cache as [`compute_bounding_box`](Self::compute_bounding_box).
+    /// `Box3.setFromBufferAttribute( position ).getCenter()` (or the explicit
+    /// [`bounding_sphere`](Self::bounding_sphere) override's centre when set) —
+    /// the only part of the bounding sphere the render-list sort reads. Served
+    /// from the same cache as [`compute_bounding_box`](Self::compute_bounding_box).
     pub(crate) fn bounding_sphere_center(&self) -> Vector3 {
+        if let Some(sphere) = self.bounding_sphere {
+            return sphere.center;
+        }
         match self.compute_bounding_box() {
             Some(box3) => box3.center(),
             None => Vector3::ZERO,
@@ -1103,6 +1107,7 @@ mod tests {
         };
         geometry.bounding_sphere = Some(sphere);
         assert_eq!(geometry.compute_bounding_sphere(), Some(sphere));
+        assert_eq!(geometry.bounding_sphere_center(), sphere.center);
     }
 
     #[test]

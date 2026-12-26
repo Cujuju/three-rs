@@ -128,6 +128,10 @@ have their own sections after the release they ship with. The format follows [Ke
   transforms and `channel` stay per clone; each clone keeps its own CPU image).
 - **`Texture::set_data` on a storage texture** (#22) now also works before its
   first use; it used to be ignored until then.
+- **Transparent draw sorting now uses an explicit `BufferGeometry::bounding_sphere`
+  override** when set, matching three.js `Renderer.js` (this affects transparent
+  draw order for geometries such as `LineSegmentsGeometry` that supply an
+  explicit sphere).
 - **`BufferGeometry.index` is now `Option<BufferAttribute>`** (#1), matching
   three.js (`get_index` / `get_index_mut` added; `set_index_attribute` accepts
   `impl Into<BufferAttribute>` so `Index::U16` / `Index::U32` still work).
