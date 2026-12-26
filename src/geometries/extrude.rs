@@ -451,13 +451,14 @@ fn add_shape(
 
     if reverse {
         vertices.reverse();
+    }
 
-        // Maybe we should also check if holes are in the opposite direction, just to be safe ...
+    // Holes must wind opposite to the shape, whatever direction the shape was
+    // drawn in
 
-        for ahole in holes.iter_mut() {
-            if shape_utils::is_clock_wise(ahole) {
-                ahole.reverse();
-            }
+    for ahole in holes.iter_mut() {
+        if shape_utils::is_clock_wise(ahole) {
+            ahole.reverse();
         }
     }
 

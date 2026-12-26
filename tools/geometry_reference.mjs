@@ -104,6 +104,33 @@ function holedShape() {
 
 }
 
+// A clockwise square with a hole of each winding: the clockwise one has to be
+// turned round although the contour is not.
+function clockwiseHoledShape() {
+
+	const shape = new THREE.Shape()
+		.moveTo( - 4, - 4 )
+		.lineTo( - 4, 4 )
+		.lineTo( 4, 4 )
+		.lineTo( 4, - 4 )
+		.lineTo( - 4, - 4 );
+
+	const clockwise = new THREE.Path()
+		.moveTo( - 3, - 2 )
+		.lineTo( - 2, 1 )
+		.lineTo( - 1, - 2 )
+		.lineTo( - 3, - 2 );
+	const counterClockwise = new THREE.Path()
+		.moveTo( 1, - 2 )
+		.lineTo( 3, - 2 )
+		.lineTo( 2, 1 )
+		.lineTo( 1, - 2 );
+
+	shape.holes.push( clockwise, counterClockwise );
+	return shape;
+
+}
+
 function knotCurve() {
 
 	return new THREE.CatmullRomCurve3( [
@@ -213,6 +240,9 @@ out.extrude_holed = geometry( new THREE.ExtrudeGeometry( holedShape(), {
 } ) );
 out.extrude_flat = geometry( new THREE.ExtrudeGeometry( [ heartShape(), holedShape() ], {
 	curveSegments: 5, bevelEnabled: false
+} ) );
+out.extrude_clockwise_holed = geometry( new THREE.ExtrudeGeometry( clockwiseHoledShape(), {
+	bevelSegments: 1
 } ) );
 out.extrude_path = geometry( new THREE.ExtrudeGeometry( holedShape(), {
 	curveSegments: 4, steps: 20, extrudePath: knotCurve()
