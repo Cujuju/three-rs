@@ -646,8 +646,8 @@ impl BatchedMesh {
                 matrix_world: instance_world_matrix,
                 draw_start: geometry_info.start,
                 draw_count: Some(geometry_info.count),
-                vertex_position: &|index| {
-                    crate::objects::mesh::vertex_position(geometry, &[], index)
+                vertex_attribute: &|name, index| {
+                    crate::objects::mesh::vertex_attribute(geometry, &[], name, index)
                 },
             };
             target.raycast(

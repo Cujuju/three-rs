@@ -176,3 +176,77 @@ fn triangle() -> BufferGeometry {
     );
     geometry
 }
+
+/// Not in three's suite: `getVertexAttribute()` morphs and then skins, the
+/// normal and the tangent as directions, and a hit interpolates the results.
+/// The expected values are three.js' own, run under node over the same scene.
+#[test]
+fn get_vertex_attribute() {
+    let mut geometry = triangle();
+    geometry.set_attribute("normal", BufferAttribute::new([0.0, 0.0, 1.0].repeat(3), 3));
+    geometry.set_attribute(
+        "tangent",
+        BufferAttribute::new([1.0, 0.0, 0.0, -1.0].repeat(3), 4),
+    );
+    geometry.set_attribute(
+        "uv",
+        BufferAttribute::new(vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0], 2),
+    );
+    geometry.morph_targets_relative = true;
+    geometry.set_morph_attribute(
+        "position",
+        vec![BufferAttribute::new(
+            vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            3,
+        )],
+    );
+    geometry.set_morph_attribute(
+        "normal",
+        vec![BufferAttribute::new([1.0, 0.0, 0.0].repeat(3), 3)],
+    );
+    geometry.set_morph_attribute("uv", vec![BufferAttribute::new([0.5, 0.25].repeat(3), 2)]);
+
+    let mesh = two_bones(geometry);
+    {
+        let object = mesh.borrow();
+        let skin = object.skinned_mesh().unwrap();
+        *skin.morph_target_influences.borrow_mut() = vec![0.5];
+
+        for (name, expected) in [
+            (
+                "position",
+                [1.2677560753709318, 0.8263822325353727, 0.875, 0.0],
+            ),
+            (
+                "normal",
+                [0.4540934607088898, 0.17978457697657613, 1.0, 0.0],
+            ),
+            (
+                "tangent",
+                [0.9081869214177796, 0.35956915395315225, 0.0, -1.0],
+            ),
+            ("uv", [1.25, 0.125, 0.0, 0.0]),
+        ] {
+            let v = skin.get_vertex_attribute(name, 1).unwrap();
+            assert_close([v.x, v.y, v.z, v.w], expected, name);
+        }
+        assert!(skin.get_vertex_attribute("uv1", 1).is_none());
+    }
+
+    let raycaster = Raycaster::new(
+        Vector3::new(2.084883486216056, 3.7787968740783953, 20.0),
+        Vector3::new(0.0, 0.0, -1.0),
+        0.0,
+        f64::INFINITY,
+    );
+    let hits = raycaster.intersect_object(&mesh, false);
+    assert_eq!(hits.len(), 1);
+    assert_close([hits[0].distance], [15.91666666666667], "distance");
+    let uv = hits[0].uv.unwrap();
+    assert_close([uv.x, uv.y], [7.0 / 12.0, 11.0 / 24.0], "uv");
+    assert_close(
+        hits[0].normal.unwrap().to_array(),
+        [0.4540934607088898, 0.17978457697657613, 1.0],
+        "normal",
+    );
+}

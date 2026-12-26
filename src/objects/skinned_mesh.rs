@@ -281,13 +281,38 @@ impl SkinnedMesh {
     /// `SkinnedMesh.getVertexPosition( index, target )` — `Mesh`'s morphed
     /// position, then `applyBoneTransform()`.
     pub fn get_vertex_position(&self, index: usize) -> Vector3 {
-        let mut target = crate::objects::mesh::vertex_position(
+        crate::objects::mesh::position_of(self.get_vertex_attribute("position", index))
+    }
+
+    /// `SkinnedMesh.getVertexAttribute( name, index, target )` — `Mesh`'s
+    /// morphed value, then the bones for the attributes they move: `position`,
+    /// and `normal` and `tangent` as directions, whose `w` stays as it is. See
+    /// [`Mesh::get_vertex_attribute`] for the value's shape.
+    pub fn get_vertex_attribute(&self, name: &str, index: usize) -> Option<Vector4> {
+        // fetch the mesh data with morph targets applied
+        let mut target = crate::objects::mesh::vertex_attribute(
             &self.mesh.geometry,
             &self.morph_target_influences.borrow(),
+            name,
             index,
-        );
-        self.apply_bone_transform(index, &mut target);
-        target
+        )?;
+
+        // apply skinning for relevant attributes
+        match name {
+            "position" => {
+                let mut position = Vector3::new(target.x, target.y, target.z);
+                self.apply_bone_transform(index, &mut position);
+                target.set(position.x, position.y, position.z, target.w);
+            }
+            "normal" | "tangent" => {
+                let mut direction = Vector4::new(target.x, target.y, target.z, 0.0);
+                self.apply_bone_transform_vector4(index, &mut direction);
+                target.set(direction.x, direction.y, direction.z, target.w);
+            }
+            _ => {}
+        }
+
+        Some(target)
     }
 
     /// `SkinnedMesh.raycast( raycaster, intersects )` — `Mesh.raycast()` over
@@ -339,7 +364,7 @@ impl SkinnedMesh {
             matrix_world: *matrix_world,
             draw_start: this.mesh.geometry.draw_range.start,
             draw_count: this.mesh.geometry.draw_range.count,
-            vertex_position: &|index| this.get_vertex_position(index),
+            vertex_attribute: &|name, index| this.get_vertex_attribute(name, index),
         };
         target.compute_intersections(raycaster, &ray, object, intersects);
     }

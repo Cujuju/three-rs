@@ -15,7 +15,7 @@ use std::rc::Rc;
 use three_rs::core::{BufferAttribute, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::{box_geometry, plane_geometry};
 use three_rs::materials::{MeshBasicNodeMaterial, Side};
-use three_rs::math::{Vector2, Vector3};
+use three_rs::math::{Vector2, Vector3, Vector4};
 use three_rs::objects::Mesh;
 
 fn mesh() -> ObjectRef {
@@ -215,5 +215,73 @@ fn get_vertex_position_morphs() {
             "half of a -2 morph (relative: {relative})"
         );
         assert_eq!(hits[0].point, Vector3::new(0.25, 0.25, -1.0));
+    }
+}
+
+// Not in three's suite: `getVertexAttribute()` morphs whichever attribute has
+// targets of its name, and a hit interpolates the morphed values. Relative and
+// absolute targets.
+#[test]
+fn get_vertex_attribute_morphs() {
+    for relative in [false, true] {
+        let mut geometry = plane_geometry(1.0, 1.0, 1, 1);
+        // `uv` ( 0, 1 ) moves by ( 0.5, 0.25 ), the normal ( 0, 0, 1 ) by
+        // ( 1, 0, 0 ), both at half weight.
+        for (name, delta) in [("uv", &[1.0, 0.5][..]), ("normal", &[2.0, 0.0, 0.0][..])] {
+            let base = geometry.get_attribute(name).unwrap().clone();
+            let morph: Vec<f32> = (0..base.count())
+                .flat_map(|i| {
+                    let base = &base;
+                    delta.iter().enumerate().map(move |(c, d)| {
+                        let from = if relative {
+                            0.0
+                        } else {
+                            base.get_component(i, c)
+                        };
+                        (from + d) as f32
+                    })
+                })
+                .collect();
+            geometry.set_morph_attribute(name, vec![BufferAttribute::new(morph, delta.len())]);
+        }
+        geometry.morph_targets_relative = relative;
+
+        let node = Mesh::new(Rc::new(geometry), None);
+        node.borrow_mut()
+            .payload
+            .mesh_mut()
+            .unwrap()
+            .morph_target_influences = vec![0.5];
+
+        let object = node.borrow();
+        let mesh = object.payload.mesh().unwrap();
+        let what = format!("relative: {relative}");
+        assert_eq!(
+            mesh.get_vertex_attribute("uv", 0),
+            Some(Vector4::new(0.5, 1.25, 0.0, 0.0)),
+            "{what}"
+        );
+        assert_eq!(
+            mesh.get_vertex_attribute("normal", 0),
+            Some(Vector4::new(1.0, 0.0, 1.0, 0.0)),
+            "{what}"
+        );
+        assert_eq!(
+            mesh.get_vertex_attribute("position", 0),
+            Some(Vector4::new(-0.5, 0.5, 0.0, 0.0)),
+            "no target of its own: {what}"
+        );
+        assert_eq!(mesh.get_vertex_attribute("uv1", 0), None, "{what}");
+        drop(object);
+
+        let raycaster = Raycaster::new(
+            Vector3::new(-0.25, 0.25, 5.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            0.0,
+            f64::INFINITY,
+        );
+        let hits = raycaster.intersect_object(&node, false);
+        assert_eq!(hits[0].uv, Some(Vector2::new(0.75, 1.0)), "{what}");
+        assert_eq!(hits[0].normal, Some(Vector3::new(1.0, 0.0, 1.0)), "{what}");
     }
 }
