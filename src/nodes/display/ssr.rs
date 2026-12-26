@@ -58,10 +58,10 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
     bind_analytic_noise_r187, block, boolean, break_loop, call, continue_loop, cross, discard,
-    distance, dot, float, get_screen_position, get_specular_dominant_factor, get_view_position,
-    ggx_reflection_sample, ggx_reflection_struct, if_else, if_then, int, length, loop_range,
-    luminance, max, mix, pass_depth_texture_uv, perspective_depth_to_view_z, reflect, shader_fn,
-    struct_get, texture, texture_level, texture_sample, texture_uv, to_const, to_var,
+    distance, dot, float, get_screen_position_r187, get_specular_dominant_factor,
+    get_view_position, ggx_reflection_sample, ggx_reflection_struct, if_else, if_then, int, length,
+    loop_range, luminance, max, mix, pass_depth_texture_uv, perspective_depth_to_view_z, reflect,
+    shader_fn, struct_get, texture, texture_level, texture_sample, texture_uv, to_const, to_var,
     uniform_settable, uv, vec2, vec2_join, vec3, vec4, vec4_join, ENV_RAY_LENGTH,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -1289,7 +1289,8 @@ fn ssr_ray(
     let d0 = to_var(None, surface.uv_pos.mul(resolution.clone()).xy());
     let d1 = to_var(
         None,
-        get_screen_position(d1_view_position.clone(), u.projection.clone()).mul(resolution.clone()),
+        get_screen_position_r187(d1_view_position.clone(), u.projection.clone())
+            .mul(resolution.clone()),
     );
     let x_len = to_var(None, d1.x().sub(d0.x()));
     let y_len = to_var(None, d1.y().sub(d0.y()));

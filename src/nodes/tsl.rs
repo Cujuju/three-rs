@@ -1042,8 +1042,42 @@ pub fn get_screen_position_from_clip(clip_position: NodeRef) -> NodeRef {
 /// `getScreenPosition( viewPosition, projectionMatrix )` —
 /// `PostProcessingUtils.js`: the screen uv a view-space position projects
 /// to, `y` flipped (three flips it unconditionally, on every backend). The
-/// uv before the flip is a `toVar()`.
+/// uv before the flip is a `toVar()`. A `Fn()` with a layout, so it is a WGSL
+/// function.
 pub fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                Some("getScreenPosition"),
+                vec![
+                    ("viewPosition", Type::Vec3),
+                    ("projectionMatrix", Type::Mat4),
+                ],
+                Type::Vec2,
+                |args| {
+                    let clip = args[1].mul(vec4_join(vec![args[0].clone(), float(1.0)]));
+                    let uv = to_var(None, clip.xy().div(clip.w()).mul(0.5).add(0.5));
+                    block(
+                        vec![uv.clone()],
+                        vec2_join(vec![uv.x(), uv.y().one_minus()]),
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![view_position, projection_matrix])
+}
+
+/// [`get_screen_position`] as three.js had it before it gave the `Fn()` a
+/// layout, inlined into the caller.
+///
+/// `SSRNode` is still at that revision, as are the dumps that gate it.
+/// Porting it to r188 moves it to [`get_screen_position`] and removes this.
+pub(crate) fn get_screen_position_r187(
+    view_position: NodeRef,
+    projection_matrix: NodeRef,
+) -> NodeRef {
     let sample_clip_pos = projection_matrix.mul(vec4_join(vec![view_position, float(1.0)]));
     let sample_uv = to_var(
         None,

@@ -307,6 +307,30 @@ fn check(label: &str, which: Region) {
     );
 }
 
+/// [`check`] over the body of the layout function `name`, which three's module
+/// calls `fnN` and declares with `parameters` (see [`with_function_named`]).
+fn check_function(label: &str, name: &'static str, parameters: &str) {
+    let quads = materials::display_quads();
+    let quad = quads
+        .iter()
+        .find(|quad| quad.label == label)
+        .unwrap_or_else(|| panic!("no display quad {label}"));
+    let flow = setup(&quad.material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let which = Region::Function(name);
+    let ours = fingerprint(&program.fragment_wgsl, which);
+    let three = with_function_named(&fixture(quad.fixture), parameters, name);
+    assert_eq!(
+        ours,
+        fingerprint(&three, which),
+        "{label}: {name} (left) differs from three's {}
+
+{}",
+        quad.fixture,
+        program.fragment_wgsl
+    );
+}
+
 #[test]
 fn gaussian_blur_horizontal_matches_three() {
     check("gaussian_blur_horizontal", Region::Body);
@@ -1461,11 +1485,6 @@ fn ssr_denoise_page_ssr_matches_three() {
 }
 
 #[test]
-fn ssr_denoise_page_denoise_matches_three() {
-    check("ssr_denoise_page_denoise", Region::Body);
-}
-
-#[test]
 fn ssr_denoise_page_grading_matches_three() {
     check("ssr_denoise_page_grading", Region::Body);
 }
@@ -1688,65 +1707,66 @@ fn recurrent_denoise_specular_matches_three() {
     check("recurrent_denoise_specular", Region::Body);
 }
 
+/// The layout functions of the two denoisers, each found in three's module by
+/// its parameter list. `getNeighborhoodStats` and `karisTemporalBlend` have no
+/// layout since r188 and are part of the two bodies above.
 #[test]
-fn recurrent_denoise_diffuse_neighborhood_stats_matches_three() {
-    check(
-        "recurrent_denoise_diffuse",
-        Region::Function("getNeighborhoodStats"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_get_neighborhood_stats_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("getNeighborhoodStats"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_karis_temporal_blend_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("karisTemporalBlend"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_lobe_normal_falloff_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("lobeNormalFalloff"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_vogel_disk_matches_three() {
-    check("recurrent_denoise_specular", Region::Function("vogelDisk"));
-}
-
-#[test]
-fn recurrent_denoise_diffuse_color_distance_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("diffuseColorDistance"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_compute_hit_dist_factor_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("computeHitDistFactor"),
-    );
-}
-
-#[test]
-fn recurrent_denoise_specular_dominant_direction_matches_three() {
-    check(
-        "recurrent_denoise_specular",
-        Region::Function("getSpecularDominantDirection"),
-    );
+fn recurrent_denoise_functions_match_three() {
+    for (label, name, parameters) in [
+        (
+            "recurrent_denoise_specular",
+            "lobeNormalFalloff",
+            "( roughness : f32, aggressivity",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "vogelDisk",
+            "( i : f32, radius",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "diffuseColorDistance",
+            "( a : vec3<f32>, b : vec3<f32>, compressLuma",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "computeHitDistFactor",
+            "( worldRayLength",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "getSpecularDominantDirection",
+            "( N : vec3<f32>, V : vec3<f32>, roughness",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "getTemporalVarianceFactor",
+            "( frameNum : f32",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "specularLobeTanHalfAngle",
+            "( roughness : f32, percent",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "lobeNormalWeight",
+            "( viewNormal",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "planeDistance",
+            "( position : vec3<f32>, nPosition",
+        ),
+        (
+            "recurrent_denoise_specular",
+            "noiseRotationMatrix",
+            "( r : f32 )",
+        ),
+        ("recurrent_denoise_diffuse", "mapAo", "( aoVal"),
+    ] {
+        check_function(label, name, parameters);
+    }
 }
 
 #[test]

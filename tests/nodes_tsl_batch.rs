@@ -1292,7 +1292,7 @@ fn direction_to_face_direction_single_sided_matches() {
 
 #[test]
 fn screen_position_matches() {
-    assert_canonical(
+    assert_function(
         "screen_position",
         vec4_join(vec![
             get_screen_position(position_view(), camera_projection_matrix()),
