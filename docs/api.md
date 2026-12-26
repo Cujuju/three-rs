@@ -722,7 +722,66 @@ it with a message rather than guessing. Both `PerspectiveCamera` and
 `updateMatrixWorld()` take `&self` is possible if a caller needs it, though
 it still requires mutating `matrix_world_inverse` on the camera struct.
 
+## 15. `Renderer::compile` and `PassNode::compile` are synchronous
+
+`Renderer::compile( scene, camera )` is the port of three.js'
+`Renderer.compileAsync( scene, camera )` (and its `compile` alias), taking the
+same `(&Scene, impl IntoSceneCamera)` arguments as `render()` (decision 14)
+and returning `()`. `PassNode::compile( renderer )` is `PassNode.compileAsync(
+renderer )`.
+
+Why synchronous rather than `async`: `wgpu` exposes no async variant for
+shader module or pipeline creation on native or wasm32 (even though a browser
+implementation may still finish compilation off-thread after
+`createRenderPipeline` returns). The port only offers `*_async` methods where
+wgpu itself has an async boundary (adapter/device setup and `mapAsync`
+readbacks on wasm32) and keeps synchronous methods for three.js' other
+`*Async` entry points (`Renderer::render`, `Renderer::compute`,
+`ObjLoader::load`). Making `compile` an `async fn` would wrap a synchronous
+wgpu call in a no-op future for nothing.
+
+Why precompiled entries outlive decision 13's grace window until their first
+draw: a common caller compiles the next scene ahead of several loading frames.
+Under the four-frame window alone those entries would be evicted before the
+scene ever rendered. Each material's cache state therefore keeps `last_used`
+(preserving decision 13 unchanged for applications that never call `compile()`,
+so drawing a material keeps all of its drawn variants warm across toggles)
+alongside weak handles to the owners (objects, scenes, or lights) that
+precompiled it. A state stays live while fresh or while any compile owner is
+alive; drawing an item removes only that item's own owner, leaving other scenes
+sharing a background, output quad, or VSM material pinned. A fresh material
+keeps every variant, so a pass or a light compiled for later stays warm while
+its scene renders without it.
+
+A program owns the passes it samples only while its material is fresh, which is
+what keeps a pass updating after its `PassNode` handle is dropped, as before.
+Precompiled and stale programs refer to them weakly. Otherwise a scene whose
+material samples a pass over that same scene would never be released: the pass
+owns the scene, the scene's objects are the owners, and the owners keep the
+program. Dropped undrawn scenes are released once rendering resumes. The
+exception is a user-written `CustomNode` that itself owns a pass over the scene
+it is compiled in: programs always own the custom nodes in a material's graph,
+so that scene is not released if it is dropped before its first draw.
+
+Deliberate differences from three.js' `compileAsync()` (see
+`Renderer::compile`'s rustdoc for the exact list of what is compiled and what
+is still built on first render):
+
+- **No render callbacks.** three.js calls `scene.onBeforeRender` and
+  `object.onBeforeRender` while precompiling; the port skips them so
+  `compile()` has no user-visible callback or scene-object side effects.
+- **Shadow passes and the canvas output pass are compiled.** three.js skips
+  shadow-map rendering while precompiling and does not compile the output
+  quad; the port compiles both so the first `render()` creates no shadow or
+  output pipelines either.
+- **Frustum culling stays.** As in three.js, `compile()` culls against
+  `camera` rather than walking hidden or off-frustum objects.
+- **`targetScene` and `onProgress` are omitted.** Neither is needed for
+  whole-scene precompilation without an async yield loop.
+
 ## Where each decision came from
+
+Decision 15 is issue #10.
 
 Decision 14 is issue #356, from the lens review of #354.
 

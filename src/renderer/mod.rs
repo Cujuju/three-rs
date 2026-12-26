@@ -48,7 +48,7 @@ pub use ssaa_pass::SsaaPassNode;
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::{
     merged_f32_byte_ranges, BufferGeometry, BufferKey, Group, InterleavedBuffer, Layers, ObjectRef,
-    UpdateRange, UploadPlan,
+    UpdateRange, UploadPlan, WeakObjectRef,
 };
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
@@ -641,6 +641,15 @@ impl ComputeEntry {
     }
 }
 
+/// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
+struct CachedProgram {
+    program: Rc<NodeProgram>,
+    /// Whether `program` owns the passes behind its textures: set by a draw,
+    /// cleared when the material goes stale. A program from
+    /// [`Renderer::compile`] starts without them.
+    holds_passes: bool,
+}
+
 /// One material's built programs — `NodeManager.nodeBuilderCache`'s entries
 /// for one `material.id`, at one `material.version`. The per-draw resolution
 /// of bind groups and vertex buffers reads the binding descriptions off these,
@@ -648,13 +657,19 @@ impl ComputeEntry {
 /// share the compiled `Program`.
 struct MaterialStates {
     version: u32,
-    /// `Renderer::frames` when this material was last drawn; see
-    /// [`CACHE_GRACE_FRAMES`].
+    /// `Renderer::node_frame.frame_id` when this material was last drawn.
+    /// Kept at the material level, so drawing one variant keeps them all.
     last_used: u64,
+    /// The objects (or scenes/lights for renderer-owned materials) whose
+    /// [`Renderer::compile`] call precompiled this material and have not yet
+    /// drawn it, by address. While one is alive, [`Renderer::sweep_caches`]
+    /// retains the state past [`CACHE_GRACE_FRAMES`]; drawing an owner removes
+    /// only that owner.
+    compile_owners: HashMap<usize, WeakObjectRef>,
     /// Keyed by the dynamic half of the cache key — the hash of the item's
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
     /// wrap modes.
-    by_dynamic_key: HashMap<u64, Rc<NodeProgram>>,
+    by_dynamic_key: HashMap<u64, CachedProgram>,
 }
 
 /// Upload-compatibility key for [`Renderer::texture_2d_uploads`].
@@ -855,6 +870,54 @@ struct PassTarget {
     /// `RenderContext.scissorValue`, present only when the scissor test is on
     /// (`RenderContext.scissor`).
     scissor: Option<Rect>,
+}
+
+/// Whether the shared scene-walk path is executing a real render or
+/// precompiling programs and pipelines ahead of one ([`Renderer::compile`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PassMode {
+    Draw,
+    Compile,
+}
+
+/// Attachment formats and sample count of a render pass — everything
+/// `node_builder_state()` and `RenderState` read from a target, without
+/// allocating textures or views.
+#[derive(Clone, Copy)]
+struct PassFormat {
+    color_format: wgpu::TextureFormat,
+    color_attachments: u32,
+    extra_color_targets: [Option<ExtraColorTarget>; MAX_EXTRA_COLOR_ATTACHMENTS],
+    color_blend: Option<Option<wgpu::BlendState>>,
+    depth_format: Option<wgpu::TextureFormat>,
+    sample_count: u32,
+}
+
+impl PassFormat {
+    fn has_stencil(&self) -> bool {
+        self.depth_format
+            .is_some_and(|format| format.has_stencil_aspect())
+    }
+}
+
+impl PassTarget {
+    fn format(&self) -> PassFormat {
+        let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
+        for (slot, extra) in extra_color_targets
+            .iter_mut()
+            .zip(&self.extra_color_targets)
+        {
+            *slot = Some(*extra);
+        }
+        PassFormat {
+            color_format: self.color_format,
+            color_attachments: 1 + self.extra_colors.len() as u32,
+            extra_color_targets,
+            color_blend: self.color_blend,
+            depth_format: self.depth_format,
+            sample_count: self.sample_count,
+        }
+    }
 }
 
 /// What a pass clears before its first draw — `RenderContext.clearColor` /
@@ -1975,13 +2038,14 @@ impl Renderer {
             depth,
             stencil,
         };
-        self.draw(&[], UniformContext::default(), &pass_target, clear);
+        self.draw(&[], UniformContext::default(), &pass_target, clear, None);
 
         if use_frame_buffer_target {
             self.render_output(
                 target
                     .as_ref()
                     .expect("three-rs: the frame buffer target is there in this branch"),
+                None,
             );
         }
     }
@@ -2031,35 +2095,122 @@ impl Renderer {
         // render nested in a quad's draw is not a fullscreen pass.
         self.with_fullscreen_pass(false, |renderer| {
             renderer.poll_occlusion();
-            // `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`,
-            // both honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`.
-            scene.update_matrix_world();
-            match camera {
-                SceneCamera::Exclusive(camera) => {
-                    camera.update_matrix_world();
-                    renderer.render_scene(scene, camera);
-                }
-                SceneCamera::Shared(camera) => {
-                    match camera.try_borrow_mut() {
-                        Ok(mut camera) => camera.update_matrix_world(),
-                        // Only an outer render of this frame may hold it,
-                        // and that render updated it on its way in. The
-                        // outer camera cannot be told from another without
-                        // borrowing, so the frame's nesting stands in:
-                        // `begin_frame` has counted this render already, so
-                        // an outer one reads 1 here and a nested one more.
-                        Err(_) => assert!(
-                            renderer.call_depth > 1,
-                            "three-rs: render(): the camera is borrowed, and not by \
-                             an outer render of this frame; drop that borrow before \
-                             rendering"
-                        ),
-                    }
-                    renderer.render_scene(scene, &*camera.borrow());
-                }
-            }
+            // Only an outer render of this frame may hold a shared camera, and
+            // that render updated it on its way in. `begin_frame` has counted
+            // this render already, so an outer one reads 1 here and a nested
+            // one more.
+            let allow_borrowed = renderer.call_depth > 1;
+            renderer.with_scene_camera(
+                scene,
+                camera,
+                allow_borrowed,
+                "render",
+                |renderer, camera| {
+                    renderer.render_scene(scene, camera, PassMode::Draw);
+                },
+            );
         });
         self.end_frame(render);
+    }
+
+    /// `renderer.compileAsync( scene, camera )` (and its `compile` alias in
+    /// three.js), synchronously: precompile the scene's direct shader modules,
+    /// programs and render pipelines for `scene` and `camera` at the current
+    /// size, output colour space, tone mapping, MRT and render target.
+    ///
+    /// Synchronous rather than `async` because wgpu exposes no async variant
+    /// for shader module or pipeline creation (`docs/api.md` decision 15).
+    ///
+    /// Covers opaque, transparent and split double-sided transparent objects,
+    /// the scene background, instanced, skinned and batched meshes, shadow
+    /// passes (planar, VSM blur and point-light cube faces) for shadow-casting
+    /// lights, and the canvas output pass when rendering to the screen through
+    /// the internal framebuffer target. Objects are frustum- and layer-culled
+    /// against `camera`, as in three.js, so objects outside the view frustum
+    /// are compiled on demand when they become visible.
+    ///
+    /// **Not compiled here (built on first render):** nested `update_before`
+    /// passes sampled by a material (call [`PassNode::compile`] to warm a
+    /// [`PassNode`]'s own scene), `reflector()` passes, `compute_node` kernels
+    /// referenced by a material, post-processing / composite passes driven by
+    /// [`RenderPipeline`] or [`DirectRenderPipeline`], and lazy mipmap
+    /// generation pipelines (which `info().build` does not count). Three.js'
+    /// optional `targetScene` and `onProgress` parameters are omitted, and
+    /// unlike three.js' `compileAsync()`, render hooks (`scene.on_before_render`
+    /// and `object.on_before_render`) are not invoked.
+    ///
+    /// Precompiled entries stay warm until their owning object (or scene /
+    /// light for renderer-owned materials) draws with that material or is
+    /// dropped, so loading frames between `compile()` and `render()` do not
+    /// evict them. After that the normal four-frame grace window applies to
+    /// the material as a whole (`docs/api.md` decision 13): while it is being
+    /// drawn, variants compiled for later, such as a pass or a light that is
+    /// still off, stay warm too. Until a material is drawn, a [`PassNode`] it
+    /// samples lives only as long as the caller's handle. Dropped, undrawn
+    /// scenes are released once rendering resumes, since `compile()` itself
+    /// does not run the cache sweep.
+    ///
+    /// Leaves no trace the next frame can observe: canvas and render-target
+    /// pixels, [`info`](Self::info) render/build/compute counts,
+    /// [`node_frame`](Self::node_frame) counters, deterministic random draws,
+    /// render callbacks, and renderer settings (including the current render
+    /// target) are untouched. [`Info::memory`]'s `programs` count reflects the
+    /// compiled programs now resident in the cache.
+    pub fn compile<'a>(&mut self, scene: &Scene, camera: impl IntoSceneCamera<'a>) {
+        self.compile_with_camera(scene, camera.into_scene_camera());
+    }
+
+    /// The body of [`compile`](Self::compile), past the argument.
+    fn compile_with_camera(&mut self, scene: &Scene, camera: SceneCamera<'_>) {
+        self.with_fullscreen_pass(false, |renderer| {
+            let allow_borrowed = renderer.call_depth > 0;
+            renderer.with_scene_camera(
+                scene,
+                camera,
+                allow_borrowed,
+                "compile",
+                |renderer, camera| {
+                    let saved_build = renderer.info.build;
+                    let saved_shadow_maps = std::mem::take(&mut renderer.shadow_maps);
+                    renderer.render_scene(scene, camera, PassMode::Compile);
+                    renderer.info.build = saved_build;
+                    renderer.shadow_maps = saved_shadow_maps;
+                },
+            );
+        });
+    }
+
+    /// Update `scene` and `camera` world matrices, then run `f` with the
+    /// camera borrowed shared.
+    fn with_scene_camera(
+        &mut self,
+        scene: &Scene,
+        camera: SceneCamera<'_>,
+        allow_borrowed: bool,
+        caller: &str,
+        f: impl FnOnce(&mut Self, &dyn RenderCamera),
+    ) {
+        // `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`,
+        // both honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`.
+        scene.update_matrix_world();
+        match camera {
+            SceneCamera::Exclusive(camera) => {
+                camera.update_matrix_world();
+                f(self, camera);
+            }
+            SceneCamera::Shared(camera) => {
+                match camera.try_borrow_mut() {
+                    Ok(mut camera) => camera.update_matrix_world(),
+                    Err(_) => assert!(
+                        allow_borrowed,
+                        "three-rs: {caller}(): the camera is borrowed, and not by \
+                         an outer render of this frame; drop that borrow before \
+                         rendering"
+                    ),
+                }
+                f(self, &*camera.borrow());
+            }
+        }
     }
 
     /// `resolveOccludedAsync()`'s `await mapAsync()` resolving: in a browser
@@ -2075,9 +2226,9 @@ impl Renderer {
         }
     }
 
-    /// The body of [`render`](Self::render), between the frame bookkeeping,
-    /// once the occlusion poll and the matrix updates have run.
-    fn render_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera) {
+    /// The body of [`render`](Self::render) and [`compile`](Self::compile),
+    /// once the matrix updates have run.
+    fn render_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera, mode: PassMode) {
         // `DirectRenderPipeline`'s `getOutput` hook, which every material of
         // this render carries into its own setup. three.js makes the decision
         // inside the closure — `if ( renderer.isOutputTarget === false && … )
@@ -2091,7 +2242,9 @@ impl Renderer {
 
         // `sceneRef.onBeforeRender( this, scene, camera, renderTarget )`,
         // after the matrix updates and before the projection.
-        self.call_scene_hook(scene, camera, false);
+        if mode == PassMode::Draw {
+            self.call_scene_hook(scene, camera, false);
+        }
 
         // `Renderer._renderScene()`: `_projectObject()` walks the real scene
         // graph into the render list, `finish()`/`sort()` order it, and
@@ -2228,7 +2381,7 @@ impl Renderer {
         // because `LightDesc.shadow_map` is what decides whether a Phong
         // program carries the filter at all.
         if self.outline_selection.is_none() {
-            self.render_shadows(scene, &render_list, camera);
+            self.render_shadows(scene, &render_list, camera, mode);
         }
 
         // `LightsNode`'s list, as the materials see it: the kind decides which
@@ -2285,29 +2438,33 @@ impl Renderer {
         // runs here instead: still after `updateMatrixWorld()` and the
         // scene-level cull, and still before anything reads `_multiDrawCount`,
         // the indirect texture or the bind group built from it.
-        let batch_camera = crate::objects::BatchCamera {
-            projection_matrix: camera.projection_matrix(),
-            matrix_world_inverse: camera.matrix_world_inverse(),
-            matrix_world: camera.matrix_world(),
-            coordinate_system: camera.coordinate_system(),
-            far: camera.far(),
-        };
-        // `LineSegments2.onBeforeRender( renderer )`:
-        // `renderer.getViewport( _viewport )`, then `_resolution.set( _viewport.z,
-        // _viewport.w )` — the size its screen-space `raycast()` projects into.
-        let viewport = self.viewport();
-        for item in render_list.items() {
-            let matrix_world = item.matrix_world;
-            let mut object = item.node.borrow_mut();
-            if let Some(batched) = object.payload.batched_mesh_mut() {
-                batched.on_before_render(&matrix_world, &batch_camera);
-            }
-            if let Some(segments) = object
-                .payload
-                .mesh_mut()
-                .and_then(|mesh| mesh.line_segments.as_mut())
-            {
-                segments.resolution = crate::math::Vector2::new(viewport.z, viewport.w);
+        // Skipped during `compile()` so `BatchedMesh` bounds/sort caches and
+        // `LineSegments2.resolution` stay untouched before the first render.
+        if mode == PassMode::Draw {
+            let batch_camera = crate::objects::BatchCamera {
+                projection_matrix: camera.projection_matrix(),
+                matrix_world_inverse: camera.matrix_world_inverse(),
+                matrix_world: camera.matrix_world(),
+                coordinate_system: camera.coordinate_system(),
+                far: camera.far(),
+            };
+            // `LineSegments2.onBeforeRender( renderer )`:
+            // `renderer.getViewport( _viewport )`, then `_resolution.set( _viewport.z,
+            // _viewport.w )` — the size its screen-space `raycast()` projects into.
+            let viewport = self.viewport();
+            for item in render_list.items() {
+                let matrix_world = item.matrix_world;
+                let mut object = item.node.borrow_mut();
+                if let Some(batched) = object.payload.batched_mesh_mut() {
+                    batched.on_before_render(&matrix_world, &batch_camera);
+                }
+                if let Some(segments) = object
+                    .payload
+                    .mesh_mut()
+                    .and_then(|mesh| mesh.line_segments.as_mut())
+                {
+                    segments.resolution = crate::math::Vector2::new(viewport.z, viewport.w);
+                }
             }
         }
 
@@ -2400,8 +2557,13 @@ impl Renderer {
         // per item that the render-object function passes on — before the
         // `DoubleSide` split, so once for both halves. The port records the
         // whole pass after this, so every item's hook runs before any draw.
-        let hooked = self.hooked_items(&draws);
-        self.call_object_hooks(&hooked, scene, camera, false);
+        let hooked = if mode == PassMode::Draw {
+            let hooked = self.hooked_items(&draws);
+            self.call_object_hooks(&hooked, scene, camera, false);
+            hooked
+        } else {
+            Vec::new()
+        };
 
         for (item, side) in draws {
             let object = item.node.borrow();
@@ -2467,25 +2629,35 @@ impl Renderer {
                 .payload
                 .skinned_mesh()
                 .and_then(|mesh| mesh.skeleton.clone());
-            if let Some(skeleton) = &skeleton {
-                update_skeleton(&mut self.node_frame, skeleton);
+            if mode == PassMode::Draw {
+                if let Some(skeleton) = &skeleton {
+                    update_skeleton(&mut self.node_frame, skeleton);
+                }
             }
             let skin = object.payload.skinned_mesh().and_then(|mesh| {
                 let skeleton_rc = skeleton.as_ref()?;
-                // `builder.needsPreviousData()`: last frame's bones, for a
-                // skinned `positionPrevious`, only under a `velocity` MRT.
-                let previous_bones = needs_previous_data
-                    .then(|| self.node_frame.velocity.previous_bones(skeleton_rc));
-                let skeleton = skeleton_rc.borrow();
+                let (bone_matrices, previous_bones) = if mode == PassMode::Draw {
+                    // `builder.needsPreviousData()`: last frame's bones, for a
+                    // skinned `positionPrevious`, only under a `velocity` MRT.
+                    let previous_bones = needs_previous_data
+                        .then(|| self.node_frame.velocity.previous_bones(skeleton_rc));
+                    (
+                        skeleton_rc.borrow().bone_matrices.clone(),
+                        previous_bones.unwrap_or_default(),
+                    )
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                let bones = skeleton_rc.borrow().bones.len();
                 Some((
                     crate::nodes::skinning::SkinEntry {
-                        bones: skeleton.bones.len(),
-                        previous: previous_bones.is_some(),
+                        bones,
+                        previous: needs_previous_data,
                     },
                     mesh.bind_matrix,
                     mesh.bind_matrix_inverse,
-                    skeleton.bone_matrices.clone(),
-                    previous_bones.unwrap_or_default(),
+                    bone_matrices,
+                    previous_bones,
                 ))
             });
 
@@ -2493,7 +2665,14 @@ impl Renderer {
             // binds, and the sub-ranges `onBeforeRender()` (run just above)
             // left in `_multiDrawStarts` / `_multiDrawCounts`.
             let (batch, sub_draws) = match object.payload.batched_mesh() {
-                Some(batched) => (Some(batched.batch_entry()), batched.sub_draws()),
+                Some(batched) => (
+                    Some(batched.batch_entry()),
+                    if mode == PassMode::Draw {
+                        batched.sub_draws()
+                    } else {
+                        Vec::new()
+                    },
+                ),
                 None => (None, Vec::new()),
             };
 
@@ -2699,6 +2878,12 @@ impl Renderer {
             items.push(renderable);
         }
 
+        if mode == PassMode::Compile {
+            let scene_owner = scene.node.downgrade();
+            self.compile_list(&items, &scene_owner);
+            return;
+        }
+
         // `ReflectorBaseNode.updateBefore()`, which three runs from
         // `_renderObjectDirect()` just before the item that carries it draws:
         // each reflector renders the scene from its mirrored camera, once per
@@ -2827,7 +3012,8 @@ impl Renderer {
                     .map(|target| target.texture().id()),
             )
         });
-        self.render_list(&items, camera_uniforms, clear);
+        let scene_owner = scene.node.downgrade();
+        self.render_list(&items, camera_uniforms, clear, Some(&scene_owner));
         self.occlusion_context = None;
 
         // `object.onAfterRender( ... )` per item, then
@@ -2934,6 +3120,7 @@ impl Renderer {
         scene: &Scene,
         render_list: &RenderList,
         camera: &dyn RenderCamera,
+        mode: PassMode,
     ) {
         if !self.shadow_map_enabled {
             return;
@@ -2973,7 +3160,7 @@ impl Renderer {
                         .is_some_and(|l| l.kind == LightKind::Point && l.shadow.is_some())
             };
             if is_point {
-                self.render_point_shadow(index, node, scene, camera);
+                self.render_point_shadow(index, node, scene, camera, mode);
                 continue;
             }
 
@@ -3038,7 +3225,9 @@ impl Renderer {
                     target
                 })
                 .clone();
-            target.set_size(width, height);
+            if mode == PassMode::Draw {
+                target.set_size(width, height);
+            }
             // `ShadowNode.setupShadow()`: `LinearFilter` only for
             // `PCFShadowMap` (the comparison sampler then gives four
             // bilinear-weighted comparisons per tap), `NearestFilter`
@@ -3110,11 +3299,18 @@ impl Renderer {
                     .payload
                     .skinned_mesh()
                     .and_then(|mesh| mesh.skeleton.clone());
-                if let Some(skeleton) = &skeleton {
-                    update_skeleton(&mut self.node_frame, skeleton);
+                if mode == PassMode::Draw {
+                    if let Some(skeleton) = &skeleton {
+                        update_skeleton(&mut self.node_frame, skeleton);
+                    }
                 }
                 let skin = object.payload.skinned_mesh().and_then(|mesh| {
                     let skeleton = skeleton.as_ref()?.borrow();
+                    let bone_matrices = if mode == PassMode::Draw {
+                        skeleton.bone_matrices.clone()
+                    } else {
+                        Vec::new()
+                    };
                     Some((
                         crate::nodes::skinning::SkinEntry {
                             bones: skeleton.bones.len(),
@@ -3122,7 +3318,7 @@ impl Renderer {
                         },
                         mesh.bind_matrix,
                         mesh.bind_matrix_inverse,
-                        skeleton.bone_matrices.clone(),
+                        bone_matrices,
                     ))
                 });
 
@@ -3200,28 +3396,39 @@ impl Renderer {
                 });
             }
 
-            let uniforms = UniformContext {
-                camera_projection: projection,
-                camera_projection_inverse: {
-                    let mut inverse = projection;
-                    inverse.invert();
-                    inverse
-                },
-                camera_view: view,
-                camera_world: world,
-                time: self.node_frame.time,
-                delta_time: self.node_frame.delta_time,
-                frame_id: self.node_frame.frame_id as u32,
-                ..Default::default()
-            };
+            match mode {
+                PassMode::Draw => {
+                    let uniforms = UniformContext {
+                        camera_projection: projection,
+                        camera_projection_inverse: {
+                            let mut inverse = projection;
+                            inverse.invert();
+                            inverse
+                        },
+                        camera_view: view,
+                        camera_world: world,
+                        time: self.node_frame.time,
+                        delta_time: self.node_frame.delta_time,
+                        frame_id: self.node_frame.frame_id as u32,
+                        ..Default::default()
+                    };
 
-            let pass_target = self.render_target_pass(&target);
-            self.draw(
-                &items,
-                uniforms,
-                &pass_target,
-                ClearOps::all([0.0, 0.0, 0.0, 0.0]),
-            );
+                    let pass_target = self.render_target_pass(&target);
+                    let light_owner = node.downgrade();
+                    self.draw(
+                        &items,
+                        uniforms,
+                        &pass_target,
+                        ClearOps::all([0.0, 0.0, 0.0, 0.0]),
+                        Some(&light_owner),
+                    );
+                }
+                PassMode::Compile => {
+                    let format = self.render_target_pass_format(&target);
+                    let light_owner = node.downgrade();
+                    self.compile_items(&items, &format, &light_owner);
+                }
+            }
 
             let depth = target
                 .depth_texture()
@@ -3230,7 +3437,7 @@ impl Renderer {
             let shadow_map = if vsm {
                 // `ShadowNode.vsmPass()`, and the filter reads the second
                 // pass's target instead of the depth texture.
-                let moments = self.render_vsm_passes(index, &depth, &shadow);
+                let moments = self.render_vsm_passes(index, node, &depth, &shadow, mode);
                 ShadowMap::Filtered {
                     map: ShadowFilterMap::Moments(moments),
                     filter,
@@ -3266,8 +3473,10 @@ impl Renderer {
     fn render_vsm_passes(
         &mut self,
         index: usize,
+        light: &ObjectRef,
         depth: &DepthTexture,
         shadow: &LightShadow,
+        mode: PassMode,
     ) -> Texture {
         let (width, height) = (shadow.map_size.x as u32, shadow.map_size.y as u32);
         let passes = self.vsm_passes.entry(index).or_insert_with(|| {
@@ -3307,8 +3516,10 @@ impl Renderer {
                 horizontal_material,
             }
         });
-        passes.vertical.set_size(width, height);
-        passes.horizontal.set_size(width, height);
+        if mode == PassMode::Draw {
+            passes.vertical.set_size(width, height);
+            passes.horizontal.set_size(width, height);
+        }
         // The key comes from the stored material, before the per-draw clone:
         // `clone()` mints a fresh `MaterialId`, and a key taken from the copy
         // would rebuild both programs every frame.
@@ -3367,23 +3578,34 @@ impl Renderer {
                     group: None,
                     object_center: Vector2::new(0.5, 0.5),
                 }];
-                let uniforms = UniformContext {
-                    lights: &lights,
-                    ..renderer.quad_camera_uniforms()
-                };
-                let pass_target = renderer.render_target_pass(&target);
-                // `resetRendererAndSceneState()` left `setClearColor( 0x000000, 0
-                // )` in place; the full-screen triangle overwrites every texel.
-                renderer.draw(
-                    &items,
-                    uniforms,
-                    &pass_target,
-                    ClearOps {
-                        color: Some([0.0, 0.0, 0.0, 0.0]),
-                        depth: false,
-                        stencil: false,
-                    },
-                );
+                match mode {
+                    PassMode::Draw => {
+                        let uniforms = UniformContext {
+                            lights: &lights,
+                            ..renderer.quad_camera_uniforms()
+                        };
+                        let pass_target = renderer.render_target_pass(&target);
+                        // `resetRendererAndSceneState()` left `setClearColor( 0x000000, 0
+                        // )` in place; the full-screen triangle overwrites every texel.
+                        let light_owner = light.downgrade();
+                        renderer.draw(
+                            &items,
+                            uniforms,
+                            &pass_target,
+                            ClearOps {
+                                color: Some([0.0, 0.0, 0.0, 0.0]),
+                                depth: false,
+                                stencil: false,
+                            },
+                            Some(&light_owner),
+                        );
+                    }
+                    PassMode::Compile => {
+                        let format = renderer.render_target_pass_format(&target);
+                        let light_owner = light.downgrade();
+                        renderer.compile_items(&items, &format, &light_owner);
+                    }
+                }
             }
         });
         moments
@@ -3399,6 +3621,7 @@ impl Renderer {
         node: &ObjectRef,
         scene: &Scene,
         camera: &dyn RenderCamera,
+        mode: PassMode,
     ) {
         // `PointLightShadow.updateMatrices( light )`: `far = light.distance ||
         // camera.far`, `shadowMatrix.makeTranslation( - lightPositionWorld )`.
@@ -3429,51 +3652,58 @@ impl Renderer {
         // `PointShadowNode.setupRenderTarget()`: a cube render target whose
         // depth attachment is the `CubeDepthTexture` the shader samples. The
         // cached entry is reused only while it is still the light's texture.
-        let cached = self
-            .cube_shadow_targets
-            .get(&index)
-            .filter(|(depth_texture, _)| depth_texture.id() == light_depth_texture.id())
-            .cloned();
-        let (depth_texture, color) = cached.unwrap_or_else(|| {
-            let depth_texture = light_depth_texture;
-            let size = depth_texture.size();
-            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs point shadow depth"),
-                size: wgpu::Extent3d {
-                    width: size,
-                    height: size,
-                    depth_or_array_layers: 6,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: depth_texture.gpu_format(),
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            depth_texture.inner().borrow_mut().gpu = Some(gpu);
-            // The colour attachment of the cube render target. Nothing
-            // ever samples it — the shadow material writes black — but
-            // the pass needs a target.
-            let color = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs point shadow map"),
-                size: wgpu::Extent3d {
-                    width: size,
-                    height: size,
-                    depth_or_array_layers: 6,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            let entry = (depth_texture, color);
-            self.cube_shadow_targets.insert(index, entry.clone());
-            entry
-        });
+        // In `Compile` mode no GPU textures are allocated or touched.
+        let (depth_texture, color) = match mode {
+            PassMode::Draw => {
+                let cached = self
+                    .cube_shadow_targets
+                    .get(&index)
+                    .filter(|(depth_texture, _)| depth_texture.id() == light_depth_texture.id())
+                    .cloned();
+                let (depth_texture, color) = cached.unwrap_or_else(|| {
+                    let depth_texture = light_depth_texture;
+                    let size = depth_texture.size();
+                    let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("three-rs point shadow depth"),
+                        size: wgpu::Extent3d {
+                            width: size,
+                            height: size,
+                            depth_or_array_layers: 6,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: depth_texture.gpu_format(),
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    });
+                    depth_texture.inner().borrow_mut().gpu = Some(gpu);
+                    // The colour attachment of the cube render target. Nothing
+                    // ever samples it — the shadow material writes black — but
+                    // the pass needs a target.
+                    let color = self.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("three-rs point shadow map"),
+                        size: wgpu::Extent3d {
+                            width: size,
+                            height: size,
+                            depth_or_array_layers: 6,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    });
+                    let entry = (depth_texture, color);
+                    self.cube_shadow_targets.insert(index, entry.clone());
+                    entry
+                });
+                (depth_texture, Some(color))
+            }
+            PassMode::Compile => (light_depth_texture, None),
+        };
         let size = depth_texture.size();
         // `ShadowNode.setupShadow()`, which `PointShadowNode` inherits:
         // `LinearFilter` for `PCFShadowMap`, `NearestFilter` otherwise.
@@ -3483,6 +3713,14 @@ impl Renderer {
             TextureFilter::Nearest
         };
         depth_texture.set_filters(cube_filter, cube_filter);
+        let face_format = PassFormat {
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            color_attachments: 1,
+            extra_color_targets: [None; MAX_EXTRA_COLOR_ATTACHMENTS],
+            color_blend: None,
+            depth_format: Some(depth_texture.gpu_format()),
+            sample_count: 1,
+        };
 
         for face in 0..6 {
             let mut face_camera = PerspectiveCamera::new(90.0, 1.0, near, far);
@@ -3616,68 +3854,81 @@ impl Renderer {
                 });
             }
 
-            let color_view = color.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: face as u32,
-                array_layer_count: Some(1),
-                ..Default::default()
-            });
-            let depth_view = {
-                let inner = depth_texture.inner().borrow();
-                inner
-                    .gpu
-                    .as_ref()
-                    .expect("three-rs: the cube shadow target's depth texture is created before the pass runs")
-                    .create_view(&wgpu::TextureViewDescriptor {
+            match mode {
+                PassMode::Draw => {
+                    let color = color
+                        .as_ref()
+                        .expect("three-rs: the cube shadow colour texture is created in Draw mode");
+                    let color_view = color.create_view(&wgpu::TextureViewDescriptor {
                         dimension: Some(wgpu::TextureViewDimension::D2),
                         base_array_layer: face as u32,
                         array_layer_count: Some(1),
                         ..Default::default()
-                    })
-            };
+                    });
+                    let depth_view = {
+                        let inner = depth_texture.inner().borrow();
+                        inner
+                            .gpu
+                            .as_ref()
+                            .expect("three-rs: the cube shadow target's depth texture is created before the pass runs")
+                            .create_view(&wgpu::TextureViewDescriptor {
+                                dimension: Some(wgpu::TextureViewDimension::D2),
+                                base_array_layer: face as u32,
+                                array_layer_count: Some(1),
+                                ..Default::default()
+                            })
+                    };
 
-            let pass_target = PassTarget {
-                color: color_view,
-                extra_colors: Vec::new(),
-                extra_color_targets: Vec::new(),
-                color_blend: None,
-                clear_colors: Vec::new(),
-                resolve: None,
-                color_texture: None,
-                depth: Some(depth_view),
-                depth_texture: None,
-                color_format: wgpu::TextureFormat::Rgba8Unorm,
-                depth_format: Some(depth_texture.gpu_format()),
-                sample_count: 1,
-                width: size,
-                height: size,
-                // One cube face is drawn whole; `PointShadowNode` sets no
-                // viewport of its own.
-                viewport: Rect::full(size, size),
-                scissor: None,
-            };
+                    let pass_target = PassTarget {
+                        color: color_view,
+                        extra_colors: Vec::new(),
+                        extra_color_targets: Vec::new(),
+                        color_blend: None,
+                        clear_colors: Vec::new(),
+                        resolve: None,
+                        color_texture: None,
+                        depth: Some(depth_view),
+                        depth_texture: None,
+                        color_format: wgpu::TextureFormat::Rgba8Unorm,
+                        depth_format: Some(depth_texture.gpu_format()),
+                        sample_count: 1,
+                        width: size,
+                        height: size,
+                        // One cube face is drawn whole; `PointShadowNode` sets no
+                        // viewport of its own.
+                        viewport: Rect::full(size, size),
+                        scissor: None,
+                    };
 
-            let uniforms = UniformContext {
-                camera_projection: face_camera.projection_matrix,
-                camera_projection_inverse: {
-                    let mut inverse = face_camera.projection_matrix;
-                    inverse.invert();
-                    inverse
-                },
-                camera_view: face_camera.matrix_world_inverse,
-                camera_world: face_camera.node.borrow().matrix_world,
-                time: self.node_frame.time,
-                delta_time: self.node_frame.delta_time,
-                frame_id: self.node_frame.frame_id as u32,
-                ..Default::default()
-            };
+                    let uniforms = UniformContext {
+                        camera_projection: face_camera.projection_matrix,
+                        camera_projection_inverse: {
+                            let mut inverse = face_camera.projection_matrix;
+                            inverse.invert();
+                            inverse
+                        },
+                        camera_view: face_camera.matrix_world_inverse,
+                        camera_world: face_camera.node.borrow().matrix_world,
+                        time: self.node_frame.time,
+                        delta_time: self.node_frame.delta_time,
+                        frame_id: self.node_frame.frame_id as u32,
+                        ..Default::default()
+                    };
 
-            self.draw(
-                &items,
-                uniforms,
-                &pass_target,
-                ClearOps::all([1.0, 1.0, 1.0, 1.0]),
-            );
+                    let light_owner = node.downgrade();
+                    self.draw(
+                        &items,
+                        uniforms,
+                        &pass_target,
+                        ClearOps::all([1.0, 1.0, 1.0, 1.0]),
+                        Some(&light_owner),
+                    );
+                }
+                PassMode::Compile => {
+                    let light_owner = node.downgrade();
+                    self.compile_items(&items, &face_format, &light_owner);
+                }
+            }
         }
 
         // `PointShadowNode.getShadowFilterFn( type )`: `BasicPointShadowFilter`
@@ -3792,7 +4043,7 @@ impl Renderer {
         } else {
             ClearOps::default()
         };
-        self.render_list(&items, camera_uniforms, clear);
+        self.render_list(&items, camera_uniforms, clear, None);
     }
 
     fn quad_camera_uniforms(&self) -> UniformContext<'static> {
@@ -3816,6 +4067,7 @@ impl Renderer {
         items: &[Renderable],
         camera_uniforms: UniformContext,
         clear: ClearOps,
+        fallback_owner: Option<&WeakObjectRef>,
     ) {
         // `Renderer.render()`: with `needsFrameBufferTarget` the scene is drawn
         // into the internal framebuffer target and `_renderOutput()` then blits
@@ -3854,13 +4106,207 @@ impl Renderer {
             None => self.canvas_pass(true),
         };
 
-        self.draw(items, camera_uniforms, &pass_target, clear);
+        self.draw(items, camera_uniforms, &pass_target, clear, fallback_owner);
 
         if use_frame_buffer_target {
-            self.render_output(target.as_ref().expect(
+            self.render_output(
+                target.as_ref().expect(
+                    "three-rs: use_frame_buffer_target means the frame buffer target is there",
+                ),
+                fallback_owner,
+            );
+        }
+    }
+
+    /// Precompile counterpart of [`render_list`](Self::render_list): build
+    /// every renderable's program and pipeline for the target the next render
+    /// would draw into, plus the output quad's when going through the internal
+    /// framebuffer target, without touching pass attachments or submitting.
+    fn compile_list(&mut self, items: &[Renderable], scene_owner: &WeakObjectRef) {
+        let use_frame_buffer_target =
+            self.needs_frame_buffer_target() && self.render_target.is_none();
+
+        let target = if use_frame_buffer_target {
+            // Do not resize an existing framebuffer target while compiling so
+            // a `compile()` called from inside a draw cannot drop the outer
+            // render's attachments.
+            Some(match &self.frame_buffer_target {
+                Some(target) => target.clone(),
+                None => self.frame_buffer_target(),
+            })
+        } else {
+            self.render_target.clone()
+        };
+
+        let format = match &target {
+            Some(render_target) => self.render_target_pass_format(render_target),
+            None => self.canvas_pass_format(true),
+        };
+
+        self.compile_items(items, &format, scene_owner);
+
+        if use_frame_buffer_target {
+            let output = self.output_renderable(target.as_ref().expect(
                 "three-rs: use_frame_buffer_target means the frame buffer target is there",
             ));
+            let canvas_format = self.canvas_pass_format(true);
+            self.compile_items(&[output], &canvas_format, scene_owner);
         }
+    }
+
+    /// Compile every item's program and pipeline for `format` without drawing.
+    fn compile_items(
+        &mut self,
+        items: &[Renderable],
+        format: &PassFormat,
+        fallback_owner: &WeakObjectRef,
+    ) {
+        for item in items {
+            let owner = item
+                .object
+                .as_ref()
+                .map(ObjectRef::downgrade)
+                .unwrap_or_else(|| fallback_owner.clone());
+            let _ = self.compile_item_pipeline(item, format, PassMode::Compile, Some(&owner));
+        }
+    }
+
+    /// Attachment formats and sample count of `render_target`, matching
+    /// [`render_target_pass`](Self::render_target_pass) without allocating GPU
+    /// textures or views.
+    fn render_target_pass_format(&self, render_target: &RenderTarget) -> PassFormat {
+        let inner = render_target.inner().borrow();
+        let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
+        for (slot, (name, texture)) in extra_color_targets.iter_mut().zip(&inner.extra_textures) {
+            *slot = Some(ExtraColorTarget {
+                format: texture.format(),
+                blend: self
+                    .mrt
+                    .as_ref()
+                    .and_then(|mrt| mrt.blend_mode(name))
+                    .and_then(|mode| materials::blending::blending(&mode)),
+            });
+        }
+        let name0 = inner.texture_name.as_deref().unwrap_or(OUTPUT_ATTACHMENT);
+        let color_blend = self
+            .mrt
+            .as_ref()
+            .and_then(|mrt| match mrt.blend_mode(name0) {
+                Some(mode) => Some(materials::blending::blending(&mode)),
+                None => (name0 != OUTPUT_ATTACHMENT).then_some(None),
+            });
+        let depth_format = if let Some(depth_texture) = &inner.depth_texture {
+            Some(depth_texture.gpu_format())
+        } else if inner.depth_buffer {
+            Some(depth_buffer_format(inner.stencil_buffer))
+        } else {
+            None
+        };
+        PassFormat {
+            color_format: inner.texture.format(),
+            color_attachments: 1 + inner.extra_textures.len() as u32,
+            extra_color_targets,
+            color_blend,
+            depth_format,
+            sample_count: inner.samples.max(1),
+        }
+    }
+
+    /// Attachment formats and sample count of the canvas pass, matching
+    /// [`canvas_pass`](Self::canvas_pass) without touching `self.canvas`.
+    fn canvas_pass_format(&self, needs_depth: bool) -> PassFormat {
+        PassFormat {
+            color_format: CANVAS_FORMAT,
+            color_attachments: 1,
+            extra_color_targets: [None; MAX_EXTRA_COLOR_ATTACHMENTS],
+            color_blend: None,
+            depth_format: needs_depth.then(|| depth_buffer_format(self.stencil)),
+            sample_count: self.current_samples().max(1),
+        }
+    }
+
+    /// Build `item`'s `NodeProgram`, compile its shader modules and layouts
+    /// into `programs`, and compile its `RenderPipeline` for `format` into
+    /// `pipelines`. Returns `None` when the program requires subgroups that
+    /// the device does not support.
+    fn compile_item_pipeline(
+        &mut self,
+        item: &Renderable,
+        format: &PassFormat,
+        mode: PassMode,
+        owner: Option<&WeakObjectRef>,
+    ) -> Option<(Rc<NodeProgram>, PipelineKey)> {
+        // `NodeManager.getForRender( renderObject )`: the material's built
+        // program, from the cache on a steady frame and from
+        // `NodeMaterial.setup()` → `NodeBuilder.build()` on a miss.
+        let node = self.node_builder_state(
+            item,
+            format.color_format.components(),
+            format.sample_count,
+            mode,
+            owner,
+        );
+        if self.subgroups_unsupported(node.subgroups) {
+            return None;
+        }
+        let program_key = node.cache_key;
+
+        // `renderObject.context.stencil`: the pass's depth buffer has a
+        // stencil aspect.
+        let stencil = format.has_stencil();
+        // `WebGPUPipelineUtils.createRenderPipeline()`: WebGPU accepts a
+        // non-zero depth bias only on triangle topologies, and three.js
+        // gates it on `TriangleList`.
+        let (depth_bias, depth_bias_slope_scale_bits) = if item.material.polygon_offset
+            && item.primitive.topology == wgpu::PrimitiveTopology::TriangleList
+        {
+            let slope = item.material.polygon_offset_factor as f32;
+            let slope = if slope == 0.0 || !slope.is_finite() {
+                0.0_f32
+            } else {
+                slope
+            };
+            (item.material.polygon_offset_units as i32, slope.to_bits())
+        } else {
+            (0, 0.0_f32.to_bits())
+        };
+        let state = RenderState {
+            color_format: format.color_format,
+            color_attachments: format.color_attachments,
+            extra_color_targets: format.extra_color_targets,
+            depth_format: format.depth_format,
+            sample_count: format.sample_count,
+            side: item.material.side,
+            depth_test: item.material.depth_test,
+            depth_write: item.material.depth_write,
+            depth_func: item.material.depth_func,
+            depth_bias,
+            depth_bias_slope_scale_bits,
+            color_write: item.material.color_write,
+            stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
+            stencil_read_mask: if stencil {
+                item.material.stencil_func_mask
+            } else {
+                0
+            },
+            stencil_write_mask: if stencil {
+                item.material.stencil_write_mask
+            } else {
+                0
+            },
+            alpha_to_coverage: item.material.alpha_to_coverage,
+            blend: format
+                .color_blend
+                .unwrap_or_else(|| item.material.blend_state()),
+            topology: item.primitive.topology,
+            strip_index_format: item.primitive.strip_index_format,
+        };
+        let pipeline = PipelineKey {
+            program: program_key,
+            state,
+        };
+        self.ensure_pipeline(pipeline);
+        Some((node, pipeline))
     }
 
     /// One render pass: every renderable is built, bound and drawn.
@@ -3870,9 +4316,12 @@ impl Renderer {
         camera_uniforms: UniformContext,
         target: &PassTarget,
         clear: ClearOps,
+        fallback_owner: Option<&WeakObjectRef>,
     ) {
         let mut draws = Vec::with_capacity(items.len());
         let mut occurrences = Occurrences::default();
+        let pass_format = target.format();
+        let stencil = pass_format.has_stencil();
 
         // `_currentRenderContext` for this pass, if it is a scene pass, and
         // what `isOccluded()` answers during it. Cloned out so the bindings
@@ -3929,17 +4378,13 @@ impl Renderer {
                 self.ensure_wireframe_index(&item.geometry);
             }
 
-            // `NodeManager.getForRender( renderObject )`: the material's built
-            // program, from the cache on a steady frame and from
-            // `NodeMaterial.setup()` → `NodeBuilder.build()` on a miss.
-            let node = self.node_builder_state(
-                item,
-                target.color_format.components(),
-                target.sample_count,
-            );
-            if self.subgroups_unsupported(node.subgroups) {
+            let item_owner = item.object.as_ref().map(ObjectRef::downgrade);
+            let owner = item_owner.as_ref().or(fallback_owner);
+            let Some((node, pipeline)) =
+                self.compile_item_pipeline(item, &pass_format, PassMode::Draw, owner)
+            else {
                 continue;
-            }
+            };
             let program_key = node.cache_key;
 
             // `nodes.updateBefore( renderObject )`: a `ComputeNode` the
@@ -3955,71 +4400,6 @@ impl Renderer {
             for entry in &node.update {
                 self.update_node(entry);
             }
-
-            let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
-            for (slot, extra) in extra_color_targets
-                .iter_mut()
-                .zip(&target.extra_color_targets)
-            {
-                *slot = Some(*extra);
-            }
-            // `renderObject.context.stencil`: the pass's depth buffer has a
-            // stencil aspect.
-            let stencil = target
-                .depth_format
-                .is_some_and(|format| format.has_stencil_aspect());
-            // `WebGPUPipelineUtils.createRenderPipeline()`: WebGPU accepts a
-            // non-zero depth bias only on triangle topologies, and three.js
-            // gates it on `TriangleList`.
-            let (depth_bias, depth_bias_slope_scale_bits) = if item.material.polygon_offset
-                && item.primitive.topology == wgpu::PrimitiveTopology::TriangleList
-            {
-                let slope = item.material.polygon_offset_factor as f32;
-                let slope = if slope == 0.0 || !slope.is_finite() {
-                    0.0_f32
-                } else {
-                    slope
-                };
-                (item.material.polygon_offset_units as i32, slope.to_bits())
-            } else {
-                (0, 0.0_f32.to_bits())
-            };
-            let state = RenderState {
-                color_format: target.color_format,
-                color_attachments: 1 + target.extra_colors.len() as u32,
-                extra_color_targets,
-                depth_format: target.depth_format,
-                sample_count: target.sample_count,
-                side: item.material.side,
-                depth_test: item.material.depth_test,
-                depth_write: item.material.depth_write,
-                depth_func: item.material.depth_func,
-                depth_bias,
-                depth_bias_slope_scale_bits,
-                color_write: item.material.color_write,
-                stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
-                stencil_read_mask: if stencil {
-                    item.material.stencil_func_mask
-                } else {
-                    0
-                },
-                stencil_write_mask: if stencil {
-                    item.material.stencil_write_mask
-                } else {
-                    0
-                },
-                alpha_to_coverage: item.material.alpha_to_coverage,
-                blend: target
-                    .color_blend
-                    .unwrap_or_else(|| item.material.blend_state()),
-                topology: item.primitive.topology,
-                strip_index_format: item.primitive.strip_index_format,
-            };
-            let pipeline = PipelineKey {
-                program: program_key,
-                state,
-            };
-            self.ensure_pipeline(pipeline);
 
             // `frame.object` for the draw's object-update nodes. Read-only
             // for the length of the draw's binding build, which is the whole
@@ -4564,11 +4944,8 @@ impl Renderer {
         }
     }
 
-    /// `Renderer._renderOutput( renderTarget )`: a `QuadMesh` whose
-    /// `NodeMaterial.fragmentNode` is `nodes.getOutputNode( renderTarget.texture )`,
-    /// rendered to the canvas with `autoClear` off, so the canvas attachments
-    /// load rather than clear.
-    fn render_output(&mut self, render_target: &RenderTarget) {
+    /// The fullscreen quad `Renderable` for `Renderer._renderOutput( renderTarget )`.
+    fn output_renderable(&mut self, render_target: &RenderTarget) -> Renderable {
         let texture = render_target.texture();
         // The variant is what `getOutputNode( texture )` was built from.
         let key = MaterialKey::of(&self.output_material)
@@ -4576,7 +4953,7 @@ impl Renderer {
         let mut material = self.output_material.clone();
         material.fragment_node = Some(materials::output_fragment_node(&texture, self.tone_mapping));
 
-        let items = [Renderable {
+        Renderable {
             object: None,
             fog: None,
             geometry: self.quad_geometry(),
@@ -4603,11 +4980,28 @@ impl Renderer {
             sub_draws: Vec::new(),
             texture_overrides: Vec::new(),
             group: None,
-        }];
+        }
+    }
 
+    /// `Renderer._renderOutput( renderTarget )`: a `QuadMesh` whose
+    /// `NodeMaterial.fragmentNode` is `nodes.getOutputNode( renderTarget.texture )`,
+    /// rendered to the canvas with `autoClear` off, so the canvas attachments
+    /// load rather than clear.
+    fn render_output(
+        &mut self,
+        render_target: &RenderTarget,
+        fallback_owner: Option<&WeakObjectRef>,
+    ) {
+        let items = [self.output_renderable(render_target)];
         let camera_uniforms = self.quad_camera_uniforms();
         let pass_target = self.canvas_pass(true);
-        self.draw(&items, camera_uniforms, &pass_target, ClearOps::default());
+        self.draw(
+            &items,
+            camera_uniforms,
+            &pass_target,
+            ClearOps::default(),
+            fallback_owner,
+        );
     }
 
     /// Reads the canvas colour texture back as top-down RGBA8, which is what
@@ -5430,6 +5824,8 @@ impl Renderer {
         item: &Renderable,
         output_components: u8,
         sample_count: u32,
+        mode: PassMode,
+        owner: Option<&WeakObjectRef>,
     ) -> Rc<NodeProgram> {
         // `builder.renderer.currentSamples > 0` (the target's samples) with
         // `material.alphaToCoverage`: `shapeCircle()` reads it at build time,
@@ -5453,23 +5849,41 @@ impl Renderer {
             .entry(item.key.id)
             .or_insert_with(|| MaterialStates {
                 version: item.key.version,
-                last_used: frames,
+                last_used: if mode == PassMode::Draw { frames } else { 0 },
+                compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
             });
-        states.last_used = frames;
         if states.version != item.key.version {
             // The programs this state named start their grace window now;
             // see `ProgramEntry::last_named`.
-            for node in states.by_dynamic_key.values() {
-                if let Some(entry) = self.programs.get_mut(&node.cache_key) {
-                    entry.last_named = frames;
+            for entry in states.by_dynamic_key.values() {
+                if let Some(program) = self.programs.get_mut(&entry.program.cache_key) {
+                    program.last_named = frames;
                 }
             }
             states.by_dynamic_key.clear();
+            states.compile_owners.clear();
             states.version = item.key.version;
         }
-        if let Some(node) = states.by_dynamic_key.get(&dynamic_key) {
-            return node.clone();
+        match mode {
+            PassMode::Draw => {
+                states.last_used = frames;
+                if let Some(owner) = owner {
+                    states.compile_owners.remove(&owner.address());
+                }
+            }
+            PassMode::Compile => {
+                if let Some(owner) = owner {
+                    states.compile_owners.insert(owner.address(), owner.clone());
+                }
+            }
+        }
+        if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+            if mode == PassMode::Draw && !entry.holds_passes {
+                entry.holds_passes = true;
+                entry.program.hold_registered_updates();
+            }
+            return entry.program.clone();
         }
 
         materials::fields::warn_unsupported(item.key.id, &item.material, &item.setup);
@@ -5491,6 +5905,7 @@ impl Renderer {
             NodeBuilder::new()
                 .with_output_components(output_components as u32)
                 .with_array_cameras(item.setup.array_cameras)
+                .with_weak_texture_updates(mode == PassMode::Compile)
                 .build(&flow),
         );
         self.info.build.programs_compiled += 1;
@@ -5507,7 +5922,13 @@ impl Renderer {
                     last_named: frames,
                 });
         }
-        states.by_dynamic_key.insert(dynamic_key, node.clone());
+        states.by_dynamic_key.insert(
+            dynamic_key,
+            CachedProgram {
+                program: node.clone(),
+                holds_passes: mode == PassMode::Draw,
+            },
+        );
         self.count_programs();
         node
     }
@@ -8080,12 +8501,15 @@ impl Renderer {
     /// `NodeFrame.updateBeforeNode( node )`.
     pub(crate) fn update_before_node(&mut self, entry: &crate::nodes::UpdateNode) {
         use crate::nodes::frame::UpdatePhase;
-        let ty = entry.node.update_before_type();
+        let Some(node) = entry.node() else {
+            return;
+        };
+        let ty = node.update_before_type();
         if let Some(claim) = self
             .node_frame
             .claim(UpdatePhase::Before, entry.reference, ty)
         {
-            let counted = entry.node.update_before(self);
+            let counted = node.update_before(self);
             self.node_frame.settle(claim, counted);
         }
     }
@@ -8093,12 +8517,15 @@ impl Renderer {
     /// `NodeFrame.updateNode( node )`.
     pub(crate) fn update_node(&mut self, entry: &crate::nodes::UpdateNode) {
         use crate::nodes::frame::UpdatePhase;
-        let ty = entry.node.update_type();
+        let Some(node) = entry.node() else {
+            return;
+        };
+        let ty = node.update_type();
         if let Some(claim) = self
             .node_frame
             .claim(UpdatePhase::Update, entry.reference, ty)
         {
-            let counted = entry.node.update(self);
+            let counted = node.update(self);
             self.node_frame.settle(claim, counted);
         }
     }
@@ -8106,12 +8533,15 @@ impl Renderer {
     /// `NodeFrame.updateAfterNode( node )`.
     pub(crate) fn update_after_node(&mut self, entry: &crate::nodes::UpdateNode) {
         use crate::nodes::frame::UpdatePhase;
-        let ty = entry.node.update_after_type();
+        let Some(node) = entry.node() else {
+            return;
+        };
+        let ty = node.update_after_type();
         if let Some(claim) = self
             .node_frame
             .claim(UpdatePhase::After, entry.reference, ty)
         {
-            let counted = entry.node.update_after(self);
+            let counted = node.update_after(self);
             self.node_frame.settle(claim, counted);
         }
     }
@@ -8125,8 +8555,20 @@ impl Renderer {
 
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
-        self.node_builder_states
-            .retain(|_, states| states.last_used >= cutoff);
+        self.node_builder_states.retain(|_, states| {
+            states.compile_owners.retain(|_, owner| owner.is_alive());
+            if states.last_used >= cutoff {
+                return true;
+            }
+            // A pass over an owner's own scene would keep that owner, and so
+            // this state, alive for good.
+            for entry in states.by_dynamic_key.values_mut() {
+                if std::mem::take(&mut entry.holds_passes) {
+                    entry.program.release_registered_updates();
+                }
+            }
+            !states.compile_owners.is_empty()
+        });
         self.buffers.retain(|_, entry| entry.last_used >= cutoff);
         self.attribute_buffers
             .retain(|_, entry| entry.last_used >= cutoff);
@@ -8219,7 +8661,12 @@ impl Renderer {
         let named: HashSet<u64> = self
             .node_builder_states
             .values()
-            .flat_map(|states| states.by_dynamic_key.values().map(|node| node.cache_key))
+            .flat_map(|states| {
+                states
+                    .by_dynamic_key
+                    .values()
+                    .map(|entry| entry.program.cache_key)
+            })
             .collect();
         self.programs.retain(|key, entry| {
             let keep = named.contains(key) || bindings::is_fresh(entry.last_named, frames);
@@ -8643,8 +9090,8 @@ impl Renderer {
     fn render_target_pass(&self, render_target: &RenderTarget) -> PassTarget {
         self.prepare_render_target(render_target);
 
+        let format = self.render_target_pass_format(render_target);
         let inner = render_target.inner().borrow();
-        let color_format = inner.texture.format();
         // `WebGPUBackend.beginRender()`: a level above 0 is drawn through a
         // one-level view of the colour texture.
         let level = self.active_mipmap_level;
@@ -8697,35 +9144,12 @@ impl Renderer {
                 }
             })
             .collect();
-        // `WebGPUPipelineUtils._getBlending()` reads the MRT's own blend mode
-        // for the attachment and, unlike the material's, applies it whatever
-        // `material.transparent` is.
-        let extra_color_targets: Vec<ExtraColorTarget> = inner
-            .extra_textures
-            .iter()
-            .map(|(name, texture)| ExtraColorTarget {
-                format: texture.format(),
-                blend: self
-                    .mrt
-                    .as_ref()
-                    .and_then(|mrt| mrt.blend_mode(name))
-                    .and_then(|mode| materials::blending::blending(&mode)),
-            })
-            .collect();
-        // Attachment 0 goes through the same `getBlendMode( texture.name )`:
-        // an unset `output` is the `MaterialBlending` seed (the material's
-        // own state), and any other unset name is `_noBlending`.
+        let extra_color_targets: Vec<ExtraColorTarget> =
+            format.extra_color_targets.into_iter().flatten().collect();
         let name0 = inner
             .texture_name
             .clone()
             .unwrap_or_else(|| OUTPUT_ATTACHMENT.to_string());
-        let color_blend = self
-            .mrt
-            .as_ref()
-            .and_then(|mrt| match mrt.blend_mode(&name0) {
-                Some(mode) => Some(materials::blending::blending(&mode)),
-                None => (name0 != OUTPUT_ATTACHMENT).then_some(None),
-            });
         let clear_colors: Vec<Option<[f64; 4]>> = match &self.mrt {
             Some(mrt) => std::iter::once(name0.as_str())
                 .chain(inner.extra_textures.iter().map(|(name, _)| name.as_str()))
@@ -8734,23 +9158,17 @@ impl Renderer {
             None => Vec::new(),
         };
 
-        let (depth_texture, depth_format) = match (&inner.depth_texture, &inner.depth) {
-            (Some(depth_texture), _) => (
-                Some(
-                    depth_texture
-                        .inner()
-                        .borrow()
-                        .gpu
-                        .clone()
-                        .expect("three-rs: prepare_render_target() created the depth texture"),
-                ),
-                Some(depth_texture.gpu_format()),
+        let depth_texture = match (&inner.depth_texture, &inner.depth) {
+            (Some(depth_texture), _) => Some(
+                depth_texture
+                    .inner()
+                    .borrow()
+                    .gpu
+                    .clone()
+                    .expect("three-rs: prepare_render_target() created the depth texture"),
             ),
-            (None, Some(depth)) => (
-                Some(depth.clone()),
-                Some(depth_buffer_format(inner.stencil_buffer)),
-            ),
-            (None, None) => (None, None),
+            (None, Some(depth)) => Some(depth.clone()),
+            (None, None) => None,
         };
         let depth = depth_texture
             .as_ref()
@@ -8760,15 +9178,15 @@ impl Renderer {
             color,
             extra_colors,
             extra_color_targets,
-            color_blend,
+            color_blend: format.color_blend,
             clear_colors,
             resolve,
             color_texture: Some(inner.texture.with_gpu(|gpu| gpu.clone())),
             depth,
             depth_texture,
-            color_format,
-            depth_format,
-            sample_count: inner.samples.max(1),
+            color_format: format.color_format,
+            depth_format: format.depth_format,
+            sample_count: format.sample_count,
             width: (inner.width >> level).max(1),
             height: (inner.height >> level).max(1),
             // `Renderer._renderScene()`: with a render target bound the

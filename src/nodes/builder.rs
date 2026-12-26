@@ -401,6 +401,25 @@ pub struct NodeProgram {
 }
 
 impl NodeProgram {
+    /// Own the passes behind this program's textures while it is being drawn,
+    /// so they keep updating after the caller drops its `PassNode`.
+    pub(crate) fn hold_registered_updates(&self) {
+        self.update_entries().for_each(UpdateNode::hold_registered);
+    }
+
+    /// Stop owning them once it is not.
+    pub(crate) fn release_registered_updates(&self) {
+        self.update_entries()
+            .for_each(UpdateNode::release_registered);
+    }
+
+    fn update_entries(&self) -> impl Iterator<Item = &UpdateNode> {
+        self.update_before
+            .iter()
+            .chain(&self.update)
+            .chain(&self.update_after)
+    }
+
     /// `WebGPUAttributeUtils.createShaderVertexBuffers( renderObject )`: the
     /// attributes grouped into vertex buffers, in first-use order — geometry
     /// attributes one per buffer except views of one `InterleavedBuffer`,
@@ -856,6 +875,11 @@ pub struct NodeBuilder {
     geometry_attributes: Vec<AttributeDesc>,
     /// [`MaterialFlow::clip_distances`] for the flow being built.
     clip_distances: usize,
+    /// When `true` (`PassMode::Compile`), hold texture-registered update nodes
+    /// (passes, display nodes) weakly until the program's first draw so a
+    /// compiled scene that samples its own pass is not kept alive by an `Rc`
+    /// cycle if dropped undrawn.
+    weak_texture_updates: bool,
 }
 
 /// `Camera.js`' `ArrayCamera` arm: `uniformArray( matrices ).element(
@@ -954,6 +978,7 @@ impl NodeBuilder {
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
+            weak_texture_updates: false,
         };
         for s in &mut b.stages {
             // Statements in `fn main` sit one tab in.
@@ -1251,11 +1276,18 @@ impl NodeBuilder {
     /// `NodeBuilder.addNode()`'s update half: `node` joins each list whose
     /// type is not `NONE`, once.
     fn add_update_node(&mut self, entry: UpdateNode) {
+        let Some(node) = entry.node() else {
+            return;
+        };
         let types = [
-            entry.node.update_before_type(),
-            entry.node.update_type(),
-            entry.node.update_after_type(),
+            node.update_before_type(),
+            node.update_type(),
+            node.update_after_type(),
         ];
+        self.add_update_node_with_types(entry, types);
+    }
+
+    fn add_update_node_with_types(&mut self, entry: UpdateNode, types: [NodeUpdateType; 3]) {
         for (list, ty) in self.update_nodes.iter_mut().zip(types) {
             if ty != NodeUpdateType::None && !list.iter().any(|e| e.reference == entry.reference) {
                 list.push(entry.clone());
@@ -3982,6 +4014,12 @@ impl NodeBuilder {
         self
     }
 
+    /// Hold texture-registered update nodes weakly (for `PassMode::Compile`).
+    pub(crate) fn with_weak_texture_updates(mut self, weak: bool) -> Self {
+        self.weak_texture_updates = weak;
+        self
+    }
+
     /// `NodeBuilder.build()`: analyse both stages, generate fragment then
     /// vertex, and assemble the vertex and fragment shader strings.
     pub fn build(mut self, flow: &MaterialFlow) -> NodeProgram {
@@ -4168,7 +4206,13 @@ impl NodeBuilder {
         // bare texture, so the link is looked up by the texture bound.
         for binding in groups.iter().flatten() {
             if let BindingDesc::Texture { source, .. } = binding {
-                if let Some(entry) = crate::nodes::frame::texture_update(source.id()) {
+                if self.weak_texture_updates {
+                    if let Some((entry, types)) =
+                        crate::nodes::frame::texture_update_weak(source.id())
+                    {
+                        self.add_update_node_with_types(entry, types);
+                    }
+                } else if let Some(entry) = crate::nodes::frame::texture_update(source.id()) {
                     self.add_update_node(entry);
                 }
             }

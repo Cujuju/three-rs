@@ -63,6 +63,17 @@ impl WeakObjectRef {
     pub fn upgrade(&self) -> Option<ObjectRef> {
         self.0.upgrade().map(ObjectRef)
     }
+
+    /// Whether the referenced node still has at least one strong handle.
+    pub(crate) fn is_alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+
+    /// The node's address: an identity that no other node can take while this
+    /// handle exists, because a `Weak` keeps the allocation.
+    pub(crate) fn address(&self) -> usize {
+        self.0.as_ptr() as *const u8 as usize
+    }
 }
 
 impl ObjectRef {

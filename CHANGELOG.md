@@ -16,6 +16,18 @@ have their own sections after the release they ship with. The format follows [Ke
   `wgpu::ExternalImageSource` (`HTMLCanvasElement`, `OffscreenCanvas`,
   `HTMLVideoElement`, `ImageBitmap`, `HTMLImageElement`, `ImageData`,
   `VideoFrame`) via WebGPU's `copyExternalImageToTexture`.
+- **`Renderer::compile( scene, camera )` and `PassNode::compile( renderer )`** (#10):
+  synchronous port of three.js' `Renderer.compileAsync` and
+  `PassNode.compileAsync`, precompiling direct scene shader modules, programs
+  and render pipelines ahead of the first `render()` without touching pixels,
+  per-frame `info()` counts, frame counters, random draws, render hooks or
+  renderer state, and pinning compiled entries by weak owner handles until
+  their first draw. Unlike three.js, also precompiles shadow passes and the
+  canvas output quad and skips `onBeforeRender` hooks; frustum-culls against
+  `camera` as in three.js, omits `targetScene` and `onProgress`, and leaves
+  nested `update_before` passes, reflectors, compute nodes,
+  `RenderPipeline`/`DirectRenderPipeline` composite passes and lazy mip
+  pipelines to first render.
 - **Dashed lines (`LineDashedNodeMaterial` and dashed `Line2NodeMaterial`)** (#14):
   adds `MaterialKind::LineDashed`, `MeshBasicNodeMaterial::line_dashed()`,
   dash scalar and node override fields (`scale`, `dash_size`, `gap_size`,
