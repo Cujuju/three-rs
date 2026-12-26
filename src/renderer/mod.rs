@@ -244,6 +244,9 @@ struct CanvasTarget {
     /// `Renderer.depth` is `true` by default, so a canvas pass gets a depth
     /// buffer, in [`depth_buffer_format`].
     depth: Option<wgpu::Texture>,
+    /// Whether `msaa` and `depth` are transient (discarded at pass end).
+    /// Cleared if a split pass promotes the canvas to stored attachments.
+    transient: bool,
 }
 
 /// The two fields of `WebGPUPipelineUtils._getPrimitiveState()` that come from
@@ -720,6 +723,13 @@ struct SubCameraDraw {
     camera_index: Option<(u32, wgpu::BindGroup)>,
 }
 
+/// Where a pass's transient MSAA attachments live, so `draw()` can promote
+/// them to stored attachments before recording a split pass.
+enum TransientSource {
+    Canvas,
+    RenderTarget(RenderTarget),
+}
+
 struct PassTarget {
     color: wgpu::TextureView,
     /// The MRT colour attachments past the first, in
@@ -767,6 +777,9 @@ struct PassTarget {
     /// `RenderContext.scissorValue`, present only when the scissor test is on
     /// (`RenderContext.scissor`).
     scissor: Option<Rect>,
+    /// `Some` when this pass's multisampled scratch attachments discard at pass
+    /// end (`StoreOp::Discard`).
+    transient_msaa: Option<TransientSource>,
 }
 
 /// What a pass clears before its first draw — `RenderContext.clearColor` /
@@ -890,6 +903,8 @@ pub struct Renderer {
     samples: u32,
     /// `Renderer.stencil` — [`RendererParameters::stencil`].
     stencil: bool,
+    /// [`RendererParameters::transient_attachments`].
+    transient_attachments: bool,
     /// `backend.hasFeature( 'clip-distances' )` on this device — what
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
@@ -1259,6 +1274,18 @@ pub struct RendererParameters {
     /// fields only take effect with it on. A render target's own depth buffer
     /// never has one (three's `RenderTarget.stencilBuffer` is not ported).
     pub stencil: bool,
+    /// Discard the renderer's multisampled (`antialias: true`) colour and depth
+    /// attachments at pass end (`StoreOp::Discard`) and, on adapters where
+    /// `transient_saves_memory` is true (Apple Metal, tile-based Vulkan), back
+    /// them with `TRANSIENT_ATTACHMENT` so they hold no resident memory.
+    ///
+    /// Single-sample targets (including `viewportDepthTexture()`'s depth
+    /// buffer) and user `RenderTarget`s are unaffected. Split passes
+    /// (transmission, `viewportTexture()`) automatically promote to stored
+    /// attachments before recording. Reloading a discarded MSAA target across
+    /// passes (`auto_clear = false`, `clear_depth()`, etc.) panics cleanly on
+    /// every backend.
+    pub transient_attachments: bool,
 }
 
 /// The wgpu backend every entry point in this crate asks an instance for, in
@@ -1504,6 +1531,7 @@ impl Renderer {
             adapter,
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
+            transient_attachments: parameters.transient_attachments,
             clip_distances,
             pixel_ratio: 1.0,
             width: 300.0,
@@ -1720,6 +1748,7 @@ impl Renderer {
             RendererParameters {
                 antialias: self.samples > 0,
                 stencil: self.stencil,
+                transient_attachments: self.transient_attachments,
             },
             instance,
         )?;
@@ -1875,7 +1904,7 @@ impl Renderer {
             depth,
             stencil,
         };
-        self.draw(&[], UniformContext::default(), &pass_target, clear);
+        self.draw(&[], UniformContext::default(), pass_target, clear);
 
         if use_frame_buffer_target {
             self.render_output(
@@ -3105,7 +3134,7 @@ impl Renderer {
             self.draw(
                 &items,
                 uniforms,
-                &pass_target,
+                pass_target,
                 ClearOps::all([0.0, 0.0, 0.0, 0.0]),
             );
 
@@ -3263,7 +3292,7 @@ impl Renderer {
                 renderer.draw(
                     &items,
                     uniforms,
-                    &pass_target,
+                    pass_target,
                     ClearOps {
                         color: Some([0.0, 0.0, 0.0, 0.0]),
                         depth: false,
@@ -3538,6 +3567,7 @@ impl Renderer {
                 // viewport of its own.
                 viewport: Rect::full(size, size),
                 scissor: None,
+                transient_msaa: None,
             };
 
             let uniforms = UniformContext {
@@ -3558,7 +3588,7 @@ impl Renderer {
             self.draw(
                 &items,
                 uniforms,
-                &pass_target,
+                pass_target,
                 ClearOps::all([1.0, 1.0, 1.0, 1.0]),
             );
         }
@@ -3737,7 +3767,7 @@ impl Renderer {
             None => self.canvas_pass(true),
         };
 
-        self.draw(items, camera_uniforms, &pass_target, clear);
+        self.draw(items, camera_uniforms, pass_target, clear);
 
         if use_frame_buffer_target {
             self.render_output(target.as_ref().expect(
@@ -3751,7 +3781,7 @@ impl Renderer {
         &mut self,
         items: &[Renderable],
         camera_uniforms: UniformContext,
-        target: &PassTarget,
+        mut target: PassTarget,
         clear: ClearOps,
     ) {
         let mut draws = Vec::with_capacity(items.len());
@@ -3800,7 +3830,7 @@ impl Renderer {
         // The copy requests this pass's draws make; see `screen_reads.rs`.
         let outer_screen_reads = self
             .screen_reads
-            .replace(screen_reads::ScreenReads::new(target));
+            .replace(screen_reads::ScreenReads::new(&target));
 
         for item in items {
             if let Some(reads) = self.screen_reads.as_mut() {
@@ -4149,6 +4179,28 @@ impl Renderer {
                 .begin(&self.device, key, query_objects.len() as u32)
         });
 
+        // Every draw of this pass is now resolved, so we know whether the pass
+        // splits for framebuffer copies before recording segment 0.
+        if let Some(source) = target.transient_msaa.take() {
+            if !copies.is_empty() {
+                self.materialize_transient_target(&source, &mut target);
+            } else {
+                let has_stencil = target
+                    .depth_format
+                    .is_some_and(|format| format.has_stencil_aspect());
+                assert!(
+                    clear.color.is_some()
+                        && (target.depth.is_none() || clear.depth)
+                        && (!has_stencil || clear.stencil),
+                    "three-rs: RendererParameters::transient_attachments discards MSAA \
+                     attachments at the end of each pass and cannot load previous contents \
+                     (auto_clear = false, auto_clear_color = false, auto_clear_depth = false, \
+                     or clear_depth()); disable transient_attachments for multi-pass rendering"
+                );
+                target.transient_msaa = Some(source);
+            }
+        }
+
         // The first segment: up to the first copy, or the whole pass — every
         // pass that reads nothing back, byte for byte what it always was.
         let mut encoder = self
@@ -4159,7 +4211,7 @@ impl Renderer {
         self.record_pass(
             &mut encoder,
             &draws[..first_copy],
-            target,
+            &target,
             clear,
             query_set.as_ref(),
         );
@@ -4179,7 +4231,7 @@ impl Renderer {
             let boundary = rest.iter().take_while(|(index, _)| *index == start).count();
             let (here, after) = rest.split_at(boundary);
             rest = after;
-            self.run_framebuffer_copies(target, here.iter().map(|(_, copy)| copy));
+            self.run_framebuffer_copies(&target, here.iter().map(|(_, copy)| copy));
 
             let end = rest.first().map_or(draws.len(), |(index, _)| *index);
             if end == start {
@@ -4193,7 +4245,7 @@ impl Renderer {
             self.record_pass(
                 &mut encoder,
                 &draws[start..end],
-                target,
+                &target,
                 ClearOps::default(),
                 None,
             );
@@ -4235,15 +4287,17 @@ impl Renderer {
             }
             None => wgpu::LoadOp::Load,
         };
+        let store = if target.transient_msaa.is_some() {
+            wgpu::StoreOp::Discard
+        } else {
+            wgpu::StoreOp::Store
+        };
         let load = load_for(0, clear.color.unwrap_or_default());
         let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
             view: &target.color,
             depth_slice: None,
             resolve_target: target.resolve.as_ref(),
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
+            ops: wgpu::Operations { load, store },
         })];
         for (index, (view, resolve)) in target.extra_colors.iter().enumerate() {
             color_attachments.push(Some(wgpu::RenderPassColorAttachment {
@@ -4252,7 +4306,7 @@ impl Renderer {
                 resolve_target: resolve.as_ref(),
                 ops: wgpu::Operations {
                     load: load_for(index + 1, [0.0, 0.0, 0.0, 1.0]),
-                    store: wgpu::StoreOp::Store,
+                    store,
                 },
             }));
         }
@@ -4270,10 +4324,11 @@ impl Renderer {
                         } else {
                             wgpu::LoadOp::Load
                         },
-                        store: wgpu::StoreOp::Store,
+                        store,
                     }),
                     // `WebGPUBackend.beginRender()`: a stencil aspect gets
-                    // `stencilLoadOp` from `clearStencil` and is stored.
+                    // `stencilLoadOp` from `clearStencil` and is stored unless
+                    // the pass's MSAA depth-stencil attachment is transient.
                     stencil_ops: target
                         .depth_format
                         .is_some_and(|format| format.has_stencil_aspect())
@@ -4283,7 +4338,7 @@ impl Renderer {
                             } else {
                                 wgpu::LoadOp::Load
                             },
-                            store: wgpu::StoreOp::Store,
+                            store,
                         }),
                 }
             }),
@@ -4466,7 +4521,7 @@ impl Renderer {
 
         let camera_uniforms = self.quad_camera_uniforms();
         let pass_target = self.canvas_pass(true);
-        self.draw(&items, camera_uniforms, &pass_target, ClearOps::default());
+        self.draw(&items, camera_uniforms, pass_target, ClearOps::default());
     }
 
     /// Reads the canvas colour texture back as top-down RGBA8, which is what
@@ -7926,7 +7981,13 @@ impl Renderer {
             .expect("three-rs: the output buffer type is a colour type")
         });
         // `stencilBuffer: this.stencil`.
-        target.inner().borrow_mut().stencil_buffer = self.stencil;
+        {
+            let mut inner = target.inner().borrow_mut();
+            inner.stencil_buffer = self.stencil;
+            if self.transient_attachments && inner.msaa.is_none() && inner.depth.is_none() {
+                inner.transient_msaa = true;
+            }
+        }
 
         target.set_size(width, height);
         target.clone()
@@ -8082,6 +8143,8 @@ impl Renderer {
                     (inner.height >> level).max(1),
                 )
             }),
+            transient_msaa: (inner.transient_msaa && inner.samples > 1)
+                .then(|| TransientSource::RenderTarget(render_target.clone())),
         }
     }
 
@@ -8130,7 +8193,107 @@ impl Renderer {
             viewport: Rect::of(viewport, pixel_ratio, canvas.width, canvas.height),
             scissor: scissor_test
                 .then(|| Rect::of(scissor, pixel_ratio, canvas.width, canvas.height)),
+            transient_msaa: canvas.transient.then_some(TransientSource::Canvas),
         }
+    }
+
+    /// Promote a transient MSAA target to stored attachments before a split
+    /// pass records its first segment.
+    fn materialize_transient_target(&mut self, source: &TransientSource, target: &mut PassTarget) {
+        match source {
+            TransientSource::Canvas => {
+                let (width, height, sample_count, has_depth) = {
+                    let canvas = self
+                        .canvas
+                        .as_ref()
+                        .expect("three-rs: canvas exists when promoting transient target");
+                    (
+                        canvas.width,
+                        canvas.height,
+                        canvas.sample_count,
+                        canvas.depth.is_some(),
+                    )
+                };
+                let msaa = (sample_count > 1).then(|| {
+                    self.create_msaa_color_buffer(width, height, sample_count, CANVAS_FORMAT, false)
+                });
+                let depth = has_depth.then(|| {
+                    self.create_depth_buffer(width, height, sample_count, self.stencil, false)
+                });
+                let canvas = self
+                    .canvas
+                    .as_mut()
+                    .expect("three-rs: canvas exists when promoting transient target");
+                canvas.msaa = msaa;
+                canvas.depth = depth;
+                canvas.transient = false;
+                if let Some(msaa) = &canvas.msaa {
+                    target.color = msaa.create_view(&Default::default());
+                }
+                target.depth = canvas
+                    .depth
+                    .as_ref()
+                    .map(|d| d.create_view(&Default::default()));
+                target.depth_texture = canvas.depth.clone();
+            }
+            TransientSource::RenderTarget(render_target) => {
+                {
+                    let mut inner = render_target.inner().borrow_mut();
+                    inner.transient_msaa = false;
+                    inner.msaa = None;
+                    inner.msaa_extra.clear();
+                    inner.depth = None;
+                }
+                self.prepare_render_target(render_target);
+                let inner = render_target.inner().borrow();
+                if let Some(msaa) = &inner.msaa {
+                    target.color = msaa.create_view(&Default::default());
+                }
+                for ((view, _), msaa) in target.extra_colors.iter_mut().zip(&inner.msaa_extra) {
+                    *view = msaa.create_view(&Default::default());
+                }
+                if inner.depth_texture.is_none() {
+                    target.depth = inner
+                        .depth
+                        .as_ref()
+                        .map(|d| d.create_view(&Default::default()));
+                    target.depth_texture = inner.depth.clone();
+                }
+            }
+        }
+    }
+
+    fn transient_usage(&self, transient: bool) -> bool {
+        transient && self.adapter_info.transient_saves_memory == Some(true)
+    }
+
+    fn create_msaa_color_buffer(
+        &self,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+        format: wgpu::TextureFormat,
+        transient: bool,
+    ) -> wgpu::Texture {
+        let usage = if self.transient_usage(transient) {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TRANSIENT_ATTACHMENT
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs msaa color"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
     }
 
     /// `needs_depth` mirrors `renderer.depth` for the pass about to run and
@@ -8145,7 +8308,14 @@ impl Renderer {
                 && canvas.sample_count == sample_count
             {
                 if needs_depth && canvas.depth.is_none() {
-                    let depth = self.create_depth_buffer(width, height, sample_count, self.stencil);
+                    let transient = canvas.transient;
+                    let depth = self.create_depth_buffer(
+                        width,
+                        height,
+                        sample_count,
+                        self.stencil,
+                        transient,
+                    );
                     self.canvas
                         .as_mut()
                         .expect("three-rs: the canvas is Some in this branch")
@@ -8174,25 +8344,14 @@ impl Renderer {
             view_formats: &[],
         });
 
+        let transient = self.transient_attachments && sample_count > 1;
         let msaa = (sample_count > 1).then(|| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs canvas msaa"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count,
-                dimension: wgpu::TextureDimension::D2,
-                format: CANVAS_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })
+            self.create_msaa_color_buffer(width, height, sample_count, CANVAS_FORMAT, transient)
         });
 
-        let depth = needs_depth
-            .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+        let depth = needs_depth.then(|| {
+            self.create_depth_buffer(width, height, sample_count, self.stencil, transient)
+        });
 
         self.canvas = Some(CanvasTarget {
             width,
@@ -8201,6 +8360,7 @@ impl Renderer {
             color,
             msaa,
             depth,
+            transient,
         });
     }
 
@@ -8211,7 +8371,14 @@ impl Renderer {
         height: u32,
         sample_count: u32,
         stencil: bool,
+        transient: bool,
     ) -> wgpu::Texture {
+        let usage = if sample_count > 1 && self.transient_usage(transient) {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TRANSIENT_ATTACHMENT
+        } else {
+            // `COPY_SRC` for `viewportDepthTexture()`'s copy.
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+        };
         self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs depth buffer"),
             size: wgpu::Extent3d {
@@ -8223,8 +8390,7 @@ impl Renderer {
             sample_count,
             dimension: wgpu::TextureDimension::D2,
             format: depth_buffer_format(stencil),
-            // `COPY_SRC` for `viewportDepthTexture()`'s copy.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage,
             view_formats: &[],
         })
     }
@@ -8295,21 +8461,10 @@ impl Renderer {
             }
         }
 
+        let transient = inner.transient_msaa && sample_count > 1;
         if sample_count > 1 && inner.msaa.is_none() {
-            inner.msaa = Some(self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs render target msaa"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            }));
+            inner.msaa =
+                Some(self.create_msaa_color_buffer(width, height, sample_count, format, transient));
         }
 
         // One multisampled target per extra attachment: WebGPU requires every
@@ -8321,27 +8476,25 @@ impl Renderer {
                 .extra_textures
                 .iter()
                 .map(|(_, texture)| {
-                    self.device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some("three-rs render target attachment msaa"),
-                        size: wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
+                    self.create_msaa_color_buffer(
+                        width,
+                        height,
                         sample_count,
-                        dimension: wgpu::TextureDimension::D2,
-                        format: texture.format(),
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                        view_formats: &[],
-                    })
+                        texture.format(),
+                        transient,
+                    )
                 })
                 .collect();
         }
 
         if inner.depth_texture.is_none() && inner.depth_buffer && inner.depth.is_none() {
-            inner.depth =
-                Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
+            inner.depth = Some(self.create_depth_buffer(
+                width,
+                height,
+                sample_count,
+                inner.stencil_buffer,
+                transient,
+            ));
         }
 
         if let Some(depth_texture) = &inner.depth_texture {

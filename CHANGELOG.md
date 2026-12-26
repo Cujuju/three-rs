@@ -6,6 +6,16 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`RendererParameters::transient_attachments`.** Opts the renderer's
+  multisampled (`antialias: true`) colour and depth attachments into
+  `StoreOp::Discard` and (on adapters where `transient_saves_memory` is true,
+  such as Apple Metal and tile-based Vulkan) `TRANSIENT_ATTACHMENT` so they
+  hold no resident memory when idle. Split passes promote automatically;
+  reloading a discarded MSAA target across passes panics cleanly on all
+  backends.
+
 ## [0.4.0] - 2026-12-24
 
 Ships with `sdf-text` 0.4.0 and `three-rs-controls` 0.4.0; their sections
