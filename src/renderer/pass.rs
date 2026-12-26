@@ -627,6 +627,12 @@ impl PassNode {
         previous
     }
 
+    /// `passNode.camera`, or `None` before [`set_scene`](Self::set_scene) gives one.
+    pub(crate) fn camera(&self) -> Option<CameraRef> {
+        let scene = self.scene.borrow();
+        scene.as_ref().map(|(_, camera)| camera.clone())
+    }
+
     /// `passNode.getTexture( name )`.
     pub fn texture_named(&self, name: &str) -> crate::textures::Texture {
         self.render_target.add_texture(name)

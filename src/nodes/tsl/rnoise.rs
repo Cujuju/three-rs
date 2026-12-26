@@ -72,9 +72,9 @@ pub fn bind_analytic_noise(
 /// [`bind_analytic_noise`] as it was before three.js 0fc34db3b2, with the R²
 /// sample as `fract( vec2( index · step ) )` in `f32`.
 ///
-/// `SSRNode` and `RecurrentDenoiseNode` are still at that revision, as are the
-/// dumps that gate them. Porting them to r188 moves them to
-/// [`bind_analytic_noise`] and removes this.
+/// `RecurrentDenoiseNode` is still at that revision, as are the dumps that
+/// gate it. Porting it to r188 moves it to [`bind_analytic_noise`] and removes
+/// this.
 pub(crate) fn bind_analytic_noise_r187(
     resolution: NodeRef,
     seed: i32,

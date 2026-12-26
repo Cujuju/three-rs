@@ -1,52 +1,51 @@
-//! Port of `three.js/examples/jsm/tsl/display/SSRNode.js` — screen space
-//! reflections, in both of three's forms:
+//! Port of `three.js/examples/jsm/tsl/display/SSRNode.js` at r188 —
+//! screen-space reflections, for a perspective camera, in both of three's
+//! modes:
 //!
-//! - `stochastic = false` (first generation): one mirror ray per pixel,
-//!   marched through the depth buffer in screen space, with roughness faked
-//!   by a blurred mip chain;
-//! - `stochastic = true` (second generation): one GGX-sampled ray per pixel,
-//!   jittered by analytic noise whose index advances every frame, weighted
-//!   by the sampled lobe, and falling back to an equirectangular environment
-//!   ([`ImportanceSampledEnvironment`]) where it misses. The result is noisy
-//!   and expects a denoiser downstream; there is no blur chain.
+//! - the default, "blur" SSR: one mirror ray per pixel, and roughness
+//!   approximated afterwards by a chain of box-blurred mips;
+//! - `stochastic: true`, meant to be denoised: a ray per pixel sampled from
+//!   the GGX lobe with animated noise. The result is noisy
+//!   ([`RecurrentDenoiseNode`](super::RecurrentDenoiseNode) cleans it), a
+//!   second attachment carries the world-space length of the reflected ray,
+//!   and there are no blur passes.
 //!
-//! Three's node is a `Node` with `updateBeforeType = FRAME`, and so is this
-//! one ([`SsrState`] implements [`NodeUpdate`] and is registered as the
-//! updater of both its textures). Every frame `updateBefore()` draws:
+//! **What the result is.** The effect runs between a pre-pass and the beauty
+//! pass, and traces a [`reprojected_beauty`](super::reprojected_beauty()): the
+//! previous frame's colour, moved to where it is now. Its output is the
+//! reflected radiance, premultiplied by its coverage in alpha, with no BRDF
+//! in it. A material takes it through
+//! [`PassNode::set_context_indirect_specular`](crate::renderer::PassNode::set_context_indirect_specular),
+//! which gives what a ray missed back to the environment.
 //!
-//! 1. `SSRNode.SSR` into the half-float SSR target: the reflection colour,
-//!    weighted (by metalness, attenuation and a Fresnel term, or by the GGX
-//!    sample's weight), with the hit's world-space distance in alpha;
-//! 2. without `stochastic` and with a roughness node, `SSRNode.Copy` into
-//!    mip 0 of the blur target, unblurred;
+//! The march runs in uv and projected depth, where a view-space ray is a
+//! straight line, through [`trace_linear`](super::trace_linear()).
+//!
+//! Up to three quads per frame, all at the drawing buffer's size times
+//! `resolutionScale`:
+//!
+//! 1. `SSRNode.SSR` marches the reflected ray. With `stochastic` this is the
+//!    only quad.
+//! 2. without `stochastic` and once something reads the blurred result,
+//!    `SSRNode.Copy` into mip 0 of the blur target, unblurred;
 //! 3. and then `SSRNode.Blur` into mips 1–4, a [`box_blur`](super::box_blur)
 //!    of the SSR target whose tap spacing is the mip index.
 //!
-//! [`SsrNode::node`] then reads the blur target at a level picked by the
-//! surface's roughness (`r² · 4`), or the SSR target itself when there
-//! is no blur.
+//! [`SsrNode::blurred_texture_node`] reads the blur target at a level picked
+//! by a roughness (`r² · 4`).
 //!
-//! This is the node as it was before three.js r188, which rebuilt it and
-//! replaced its two pages, `webgpu_postprocessing_ssr` and `_ssr_denoise`, with
-//! `_ssr_mirror`, `_ssr_stochastic` and `_ssr_animation`. None of those is
-//! ported, so no graded page reaches it.
-//!
-//! **Compile-time switches.** `binaryRefine`, `stepExponent`,
-//! `reflectNonMetals`, `screenEdgeFadeBlack`, the environment and the
-//! history are baked into the SSR material, and three's setters rebuild it
-//! (`_buildSSRMaterial()`). The port builds the material in [`SsrNode::new`]
-//! rather than in a lazy `setup()`, so [`SsrNode::set_history`] rebuilds too.
+//! **Compile-time switches.** `binaryRefine`, `stepExponent` and
+//! `reflectNonMetals` are baked into the SSR material, and three's setters
+//! rebuild it (`_buildSSRMaterial()`). The port builds the material in
+//! [`SsrNode::new`] rather than in a lazy `setup()`.
 //!
 //! **Order within a frame.** Three's `setup()` builds the colour, depth and
-//! normal nodes before itself, so the scene pass is earlier in the frame's
-//! update-before list. The port asks for the pass explicitly at the top of
-//! `update_before()`, as [`TraaNode`](super::TraaNode) does; the frame guard
-//! makes the pass's own later reach a no-op.
+//! normal nodes before itself, so the pre-pass is earlier in the frame's
+//! update-before list. The port asks for the depth's pass explicitly at the
+//! top of `update_before()`; the frame guard makes the pass's own later reach
+//! a no-op. The beauty pass is not asked for: it reads this node.
 //!
-//! Not ported: `resolutionScale` other than 1, an orthographic camera and a
-//! logarithmic depth buffer.
-
-#![allow(deprecated)] // the stochastic path's environment fallback, gone at r188
+//! Not ported: an orthographic camera and a logarithmic depth buffer.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -55,22 +54,23 @@ use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
-use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
+use crate::nodes::node::{FnDef, Lazy, SettableValue, StructLayout, StructMember, Type};
 use crate::nodes::tsl::{
-    bind_analytic_noise_r187, block, boolean, break_loop, call, continue_loop, cross, discard,
-    distance, dot, float, get_screen_position, get_specular_dominant_factor, get_view_position,
-    ggx_reflection_sample, ggx_reflection_struct, if_else, if_then, int, length, loop_range,
-    luminance, max, mix, pass_depth_texture_uv, perspective_depth_to_view_z, reflect, shader_fn,
-    struct_get, texture, texture_level, texture_sample, texture_uv, to_const, to_var,
-    uniform_settable, uv, vec2, vec2_join, vec3, vec4, vec4_join, ENV_RAY_LENGTH,
+    bind_analytic_noise, block, call, cross, discard, distance, dot, float,
+    get_screen_position_and_depth, get_specular_dominant_factor, get_view_position,
+    ggx_reflection_sample, if_then, int, is_background_depth, length, luminance, max, mix,
+    output_struct, pass_depth_texture_uv, reflect, sample, shader_fn, struct_get, struct_new,
+    struct_type, texture, texture_level, texture_sample, texture_size, texture_uv, to_const,
+    to_var, uniform_settable, uv, vec2_join, vec3_join, vec4, vec4_join, SampleNode,
+    ENV_RAY_LENGTH,
 };
-use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
+use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType, TextureSource};
 use crate::objects::QuadMesh;
 use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer};
 use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
 
 use super::box_blur::{box_blur_with, BoxBlurOptions};
-use super::importance_sampled_environment::{EnvironmentLobe, ImportanceSampledEnvironment};
+use super::trace_linear::{trace_linear, TraceLinearOptions, TraceReads, TraceSample};
 
 /// `blurRenderTarget.texture.mipmaps.push( {}, {}, {}, {}, {} )`: the blur
 /// chain's levels, the first an unblurred copy.
@@ -79,60 +79,39 @@ const BLUR_MIPS: u32 = 5;
 /// `MAX_STEPS`: the stochastic march's step count at `quality = 1`.
 const MAX_STEPS: f64 = 64.0;
 
-/// A normal source: `normalNode.sample( uv )` for any uv, the way three's
-/// `sample( ( uv ) => unpackRGBToNormal( … ) )` node answers both its own
-/// default-uv read and the march's `normalNode.sample( uvS )`.
+/// A source read at any uv: `node.sample( uv )`, the way three's `sample( (
+/// uv ) => … )` node answers both its own default-uv read and a march's
+/// `normalNode.sample( uvS )`.
 pub type SampleFn = Rc<dyn Fn(NodeRef) -> NodeRef>;
 
-/// `SSRNodeOptions`. [`SsrOptions::new`] is `{ metalnessNode, roughnessNode }`
-/// with every other option at three's default; the `with_*` methods set the
-/// rest.
-#[derive(Clone)]
+/// `SSRNodeOptions`. [`SsrOptions::new`] is `{}`, every option at three's
+/// default; the `with_*` methods set them.
+#[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct SsrOptions {
-    /// `options.metalnessNode` — per-pixel metalness. Without `stochastic`
-    /// and `reflect_non_metals`, a pixel at or below zero is discarded.
-    pub metalness: NodeRef,
-    /// `options.roughnessNode` — per-pixel roughness, which picks the blur
-    /// level (or, with `stochastic`, shapes the GGX lobe). `None` is three's
-    /// `null`: no blur passes, and [`SsrNode::node`] is the raw SSR target.
-    /// The stochastic path needs one.
-    pub roughness: Option<NodeRef>,
     /// `options.stochastic` — GGX-sampled rays instead of one mirror ray and
     /// a blur chain. False by default.
     pub stochastic: bool,
+    /// `options.metalnessNode` — per-pixel metalness. Without `stochastic`
+    /// and `reflect_non_metals`, a pixel at or below zero is discarded, so
+    /// those need one.
+    pub metalness: Option<NodeRef>,
+    /// `options.roughnessNode` — per-pixel roughness, which picks
+    /// [`SsrNode::node`]'s blur level, or with `stochastic` shapes the GGX
+    /// lobe (`None` is then roughness 0).
+    pub roughness: Option<NodeRef>,
     /// `options.reflectNonMetals` — without `stochastic`, also reflect
     /// surfaces whose metalness is zero. False by default.
     pub reflect_non_metals: bool,
-    /// `options.environmentNode` — an equirectangular HDR texture with CPU
-    /// pixel data, which [`SsrNode::set_env_map`] is called with. The
-    /// stochastic path's fallback where a ray misses.
-    pub environment: Option<Texture>,
-    /// `options.envImportanceSampling` — estimate a miss with multiple
-    /// importance sampling against the environment's luminance CDF rather
-    /// than the BRDF-sampled ray alone. False by default.
-    pub env_importance_sampling: bool,
-    /// `options.diffuseNode` — the albedo the GGX sample's metal Fresnel is
-    /// tinted by, read at the pixel's uv. `None` is white.
-    pub diffuse: Option<SampleFn>,
     /// `options.binaryRefine` — bisect a hit between the last two march
     /// steps, eight times. False by default.
     pub binary_refine: bool,
 }
 
 impl SsrOptions {
-    /// `{ metalnessNode, roughnessNode }`.
-    pub fn new(metalness: NodeRef, roughness: Option<NodeRef>) -> Self {
-        Self {
-            metalness,
-            roughness,
-            stochastic: false,
-            reflect_non_metals: false,
-            environment: None,
-            env_importance_sampling: false,
-            diffuse: None,
-            binary_refine: false,
-        }
+    /// `{}`.
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// `{ stochastic }`.
@@ -141,29 +120,21 @@ impl SsrOptions {
         self
     }
 
+    /// `{ metalnessNode }`.
+    pub fn with_metalness(mut self, metalness: impl Into<NodeRef>) -> Self {
+        self.metalness = Some(metalness.into());
+        self
+    }
+
+    /// `{ roughnessNode }`.
+    pub fn with_roughness(mut self, roughness: impl Into<NodeRef>) -> Self {
+        self.roughness = Some(roughness.into());
+        self
+    }
+
     /// `{ reflectNonMetals }`.
     pub fn with_reflect_non_metals(mut self, reflect_non_metals: bool) -> Self {
         self.reflect_non_metals = reflect_non_metals;
-        self
-    }
-
-    /// `{ environmentNode }` — an equirectangular HDR texture.
-    #[deprecated(note = "three.js r188 removed `environmentNode` from `SSRNode`")]
-    pub fn with_environment(mut self, hdr: &Texture) -> Self {
-        self.environment = Some(hdr.clone());
-        self
-    }
-
-    /// `{ envImportanceSampling }`.
-    #[deprecated(note = "three.js r188 removed `envImportanceSampling` from `SSRNode`")]
-    pub fn with_env_importance_sampling(mut self, importance_sampling: bool) -> Self {
-        self.env_importance_sampling = importance_sampling;
-        self
-    }
-
-    /// `{ diffuseNode }` — the albedo at a uv.
-    pub fn with_diffuse(mut self, diffuse: SampleFn) -> Self {
-        self.diffuse = Some(diffuse);
         self
     }
 
@@ -176,14 +147,14 @@ impl SsrOptions {
 
 /// `ssr( colorNode, depthNode, normalNode, options )`.
 ///
-/// As with the other display nodes, `color` and `depth` are the textures
-/// three's pass texture nodes wrap: the scene pass's `output` attachment and
-/// its depth texture. `normal` is the view-space normal at a uv. The camera
-/// must be the pass's (three infers it from `colorNode.passNode`).
+/// `color` is the beauty the rays gather, its alpha how much of it is valid
+/// — a [`reprojected_beauty`](super::reprojected_beauty()). `depth` is the
+/// pre-pass's depth texture and `normal` its unit view-space normal at a uv.
+/// `camera` is three's `options.camera`, the pre-pass's.
 pub fn ssr(
-    color: &Texture,
+    color: &SampleNode,
     depth: &DepthTexture,
-    normal: SampleFn,
+    normal: &SampleNode,
     options: SsrOptions,
     camera: Rc<RefCell<PerspectiveCamera>>,
 ) -> SsrNode {
@@ -202,7 +173,6 @@ struct Params {
     quality: SettableValue,
     mirror_bias: SettableValue,
     screen_edge_fade: SettableValue,
-    environment_intensity: SettableValue,
 }
 
 /// The camera uniforms `updateBefore()` (and, in three, the uniforms'
@@ -211,11 +181,7 @@ struct CameraUniforms {
     projection: SettableValue,
     projection_inverse: SettableValue,
     world: SettableValue,
-    /// `_cameraWorldPosition`. Kept current as three's is, though no part of
-    /// the graph reads it.
-    world_position: SettableValue,
     near: SettableValue,
-    far: SettableValue,
     resolution: SettableValue,
     /// `_noiseIndex`.
     noise_index: SettableValue,
@@ -232,12 +198,10 @@ struct UniformNodes {
     quality: NodeRef,
     mirror_bias: NodeRef,
     screen_edge_fade: NodeRef,
-    environment_intensity: NodeRef,
     projection: NodeRef,
     projection_inverse: NodeRef,
     world: NodeRef,
     near: NodeRef,
-    far: NodeRef,
     resolution: NodeRef,
     noise_index: NodeRef,
 }
@@ -246,27 +210,23 @@ struct UniformNodes {
 /// `_buildSSRMaterial()` reads.
 struct Switches {
     stochastic: bool,
-    env_importance_sampling: bool,
     reflect_non_metals: Cell<bool>,
     binary_refine: Cell<bool>,
     step_exponent: Cell<f64>,
-    screen_edge_fade_black: Cell<bool>,
 }
 
 /// The node's state, shared with the renderer's update-before registry.
 pub(crate) struct SsrState {
-    /// `this.colorNode`'s texture, whose pass renders the scene.
-    color: Texture,
-    /// `this.depthNode`'s texture.
+    /// `this.colorNode`.
+    color: SampleNode,
+    /// `this.depthNode`'s texture, whose pass is the pre-pass.
     depth: DepthTexture,
     /// `this.normalNode`.
-    normal: SampleFn,
+    normal: SampleNode,
     /// `this.metalnessNode`.
-    metalness: NodeRef,
+    metalness: Option<NodeRef>,
     /// `this.roughnessNode`.
     roughness: Option<NodeRef>,
-    /// `this.diffuseNode`.
-    diffuse: Option<SampleFn>,
     /// `this.camera`.
     camera: Rc<RefCell<PerspectiveCamera>>,
     /// `this._ssrRenderTarget`.
@@ -285,17 +245,15 @@ pub(crate) struct SsrState {
     blur_quality: Cell<u32>,
     /// `this._blurSpread`.
     blur_spread: (NodeRef, SettableValue),
-    /// `this.stochastic === false && this.roughnessNode !== null` — whether
-    /// the blur passes run.
-    blurred: bool,
+    /// `this._blurEnabled` — whether the blur passes run: once a blurred
+    /// texture node has been made.
+    blur_enabled: Cell<bool>,
+    /// `this.resolutionScale`.
+    resolution_scale: Cell<f64>,
     params: Params,
     camera_uniforms: CameraUniforms,
     uniforms: UniformNodes,
     switches: Switches,
-    /// `this.historyTexture` and `this.velocityTexture`.
-    history: RefCell<Option<(Texture, Texture)>>,
-    /// `this._importanceEnvironment`.
-    environment: RefCell<Option<ImportanceSampledEnvironment>>,
     /// `this.getTextureNode()`.
     node: NodeRef,
 }
@@ -308,9 +266,9 @@ impl SsrNode {
     /// `new SSRNode( colorNode, depthNode, normalNode, options )`, with the
     /// materials `setup()` gives it.
     pub fn new(
-        color: &Texture,
+        color: &SampleNode,
         depth: &DepthTexture,
-        normal: SampleFn,
+        normal: &SampleNode,
         options: SsrOptions,
         camera: Rc<RefCell<PerspectiveCamera>>,
     ) -> Self {
@@ -327,6 +285,15 @@ impl SsrNode {
             },
         )
         .expect("three-rs: the SSR target is a colour type");
+        ssr_target.set_texture_name(0, "Reflections");
+        // `{ …, count: 2 }`, the second texture `RedFormat`.
+        if options.stochastic {
+            ssr_target.set_count(2);
+            ssr_target.set_texture_name(1, "HitDistance");
+            let hit_distance = &ssr_target.textures()[1];
+            hit_distance.set_format(wgpu::TextureFormat::R16Float);
+            hit_distance.clear_gpu();
+        }
         // `{ …, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter }`
         // and five `mipmaps` entries: the levels exist, and are filled by the
         // blur passes rather than generated.
@@ -352,19 +319,14 @@ impl SsrNode {
         let (intensity, intensity_value) = uniform_settable(Type::F32, vec![1.0]);
         let (max_luminance, max_luminance_value) = uniform_settable(Type::F32, vec![10.0]);
         let (quality, quality_value) = uniform_settable(Type::F32, vec![0.5]);
-        let (mirror_bias, mirror_bias_value) = uniform_settable(Type::F32, vec![0.5]);
+        let (mirror_bias, mirror_bias_value) = uniform_settable(Type::F32, vec![0.0]);
         let (screen_edge_fade, screen_edge_fade_value) = uniform_settable(Type::F32, vec![0.2]);
-        let (environment_intensity, environment_intensity_value) =
-            uniform_settable(Type::F32, vec![std::f64::consts::PI]);
-
         let identity = mat4_values(&Matrix4::identity());
         let (projection, projection_value) = uniform_settable(Type::Mat4, identity.clone());
         let (projection_inverse, projection_inverse_value) =
             uniform_settable(Type::Mat4, identity.clone());
         let (world, world_value) = uniform_settable(Type::Mat4, identity);
-        let (_, world_position_value) = uniform_settable(Type::Vec3, vec![0.0, 0.0, 0.0]);
         let (near, near_value) = uniform_settable(Type::F32, vec![camera.borrow().near]);
-        let (far, far_value) = uniform_settable(Type::F32, vec![camera.borrow().far]);
         let (resolution, resolution_value) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
         let (noise_index, noise_index_value) = uniform_settable(Type::F32, vec![0.0]);
 
@@ -380,15 +342,12 @@ impl SsrNode {
         let blur_quality = 2;
         let blur_material = blur_material(&ssr_texture, blur_quality, blur_spread.0.clone());
 
-        // `getTextureNode()`: the blur chain at a roughness-picked level, or
-        // the SSR target when there is no blur.
-        let blurred = !options.stochastic && options.roughness.is_some();
-        let blur_texture = blur_target.texture();
+        // `getTextureNode()`: the blurred reflection when there is a
+        // roughness to blur it by, or the SSR target.
+        let blur_enabled = !options.stochastic && options.roughness.is_some();
         let node = match &options.roughness {
-            Some(r) if blurred => {
-                let mips = (BLUR_MIPS - 1) as f64;
-                let lod = r.mul(r.clone()).mul(mips).clamp(0.0, mips);
-                texture_level(&blur_texture, uv(), lod)
+            Some(roughness) if blur_enabled => {
+                blurred_sample(&blur_target.texture(), roughness.clone(), uv())
             }
             _ => texture_uv(&ssr_texture, uv()),
         };
@@ -396,10 +355,9 @@ impl SsrNode {
         let state = Rc::new(SsrState {
             color: color.clone(),
             depth: depth.clone(),
-            normal,
+            normal: normal.clone(),
             metalness: options.metalness,
             roughness: options.roughness,
-            diffuse: options.diffuse,
             camera,
             ssr_target,
             blur_target,
@@ -408,7 +366,8 @@ impl SsrNode {
             blur_quad: RefCell::new(QuadMesh::new(blur_material)),
             blur_quality: Cell::new(blur_quality),
             blur_spread,
-            blurred,
+            blur_enabled: Cell::new(blur_enabled),
+            resolution_scale: Cell::new(1.0),
             params: Params {
                 max_distance: max_distance_value,
                 thickness: thickness_value,
@@ -417,15 +376,12 @@ impl SsrNode {
                 quality: quality_value,
                 mirror_bias: mirror_bias_value,
                 screen_edge_fade: screen_edge_fade_value,
-                environment_intensity: environment_intensity_value,
             },
             camera_uniforms: CameraUniforms {
                 projection: projection_value,
                 projection_inverse: projection_inverse_value,
                 world: world_value,
-                world_position: world_position_value,
                 near: near_value,
-                far: far_value,
                 resolution: resolution_value,
                 noise_index: noise_index_value,
             },
@@ -437,50 +393,76 @@ impl SsrNode {
                 quality,
                 mirror_bias,
                 screen_edge_fade,
-                environment_intensity,
                 projection,
                 projection_inverse,
                 world,
                 near,
-                far,
                 resolution,
                 noise_index,
             },
             switches: Switches {
                 stochastic: options.stochastic,
-                env_importance_sampling: options.env_importance_sampling,
                 reflect_non_metals: Cell::new(options.reflect_non_metals),
                 binary_refine: Cell::new(options.binary_refine),
                 step_exponent: Cell::new(2.0),
-                screen_edge_fade_black: Cell::new(false),
             },
-            history: RefCell::new(None),
-            environment: RefCell::new(None),
             node,
         });
-        // `if ( environmentNode !== null && environmentNode.isTexture )
-        // this.setEnvMap( environmentNode )`, then `setup()`'s
-        // `_buildSSRMaterial()`.
-        if let Some(hdr) = &options.environment {
-            state.update_env_map(Some(hdr));
-        }
+        // `setup()`'s `_buildSSRMaterial()`.
         state.rebuild();
-        // `passTexture( this, … )` for both textures: whichever one a
+        // `passTexture( this, … )` for every texture: whichever one a
         // material samples, this node fills it first.
-        register_texture_update(state.ssr_target.texture().id(), &state);
+        for texture in state.ssr_target.textures() {
+            register_texture_update(texture.id(), &state);
+        }
         register_texture_update(state.blur_target.texture().id(), &state);
         Self(state)
     }
 
-    /// `ssrNode.getTextureNode()` — what the page calls `ssrPass`: the blur
-    /// chain at a roughness-picked level, or with `stochastic` (or without a
-    /// roughness node) the raw SSR target.
+    /// `ssrNode.getTextureNode()`: without `stochastic` and with a roughness
+    /// node the reflection blurred by it, or else the raw SSR target, at the
+    /// quad's uv. The reflected radiance, premultiplied by the coverage in
+    /// alpha.
     pub fn node(&self) -> NodeRef {
         self.0.node.clone()
     }
 
-    /// `ssrNode.getRenderTarget()` — the SSR target, the reflection colour
-    /// with the hit distance in alpha.
+    /// `ssrNode.getTextureNode().sample( uv )` — [`node`](Self::node) at
+    /// another uv, such as `screenUV` in a material of the beauty pass.
+    pub fn sample(&self, uv: NodeRef) -> NodeRef {
+        match &self.0.roughness {
+            Some(roughness) if !self.stochastic() => {
+                blurred_sample(&self.0.blur_target.texture(), roughness.clone(), uv)
+            }
+            _ => texture_uv(&self.0.ssr_target.texture(), uv),
+        }
+    }
+
+    /// `ssrNode.getBlurredTextureNode( roughness )` — the reflection from the
+    /// blur chain, at the level `roughness` picks. The blur passes run from
+    /// here on. For the non-stochastic mode.
+    pub fn blurred_texture_node(&self, roughness: impl Into<NodeRef>) -> SampleNode {
+        self.0.blur_enabled.set(true);
+        let texture = self.0.blur_target.texture();
+        let roughness = roughness.into();
+        sample(move |uv| blurred_sample(&texture, roughness.clone(), uv))
+    }
+
+    /// `ssrNode.getHitDistanceNode()` — with `stochastic`, the world-space
+    /// length of the reflected ray times the specular dominant factor, or
+    /// [`ENV_RAY_LENGTH`] where it missed. `None` without.
+    pub fn hit_distance_node(&self) -> Option<NodeRef> {
+        self.hit_distance_texture()
+            .map(|texture| texture_uv(&texture, uv()))
+    }
+
+    /// The texture [`hit_distance_node`](Self::hit_distance_node) reads.
+    pub fn hit_distance_texture(&self) -> Option<Texture> {
+        self.0.ssr_target.textures().get(1).cloned()
+    }
+
+    /// `ssrNode.getRenderTarget()` — the SSR target: the reflection, and with
+    /// `stochastic` the hit distance as its second texture.
     pub fn render_target(&self) -> RenderTarget {
         self.0.ssr_target.clone()
     }
@@ -521,7 +503,8 @@ impl SsrNode {
     }
 
     /// `ssrNode.mirrorBias.value`, in [0, 1] — with `stochastic`, how far the
-    /// GGX samples are pulled toward the mirror direction. 0.5 by default.
+    /// GGX samples are pulled toward the mirror direction: less noise, more bias. 0 by
+    /// default.
     pub fn mirror_bias(&self) -> &SettableValue {
         &self.0.params.mirror_bias
     }
@@ -533,48 +516,15 @@ impl SsrNode {
         &self.0.params.screen_edge_fade
     }
 
-    /// `ssrNode.environmentIntensity.value` — with `stochastic`, the scale on
-    /// the environment fallback. π by default.
-    #[deprecated(note = "three.js r188 removed `environmentIntensity` from `SSRNode`")]
-    pub fn environment_intensity(&self) -> &SettableValue {
-        &self.0.params.environment_intensity
+    /// `ssrNode.resolutionScale` — the targets' size as a fraction of the
+    /// drawing buffer's. 1 by default.
+    pub fn resolution_scale(&self) -> f64 {
+        self.0.resolution_scale.get()
     }
 
-    /// `ssrNode.envMapIntensity` — the environment's own intensity uniform,
-    /// once [`set_env_map`](Self::set_env_map) has given it one.
-    #[deprecated(note = "three.js r188 removed `envMapIntensity` from `SSRNode`")]
-    pub fn env_map_intensity(&self) -> Option<SettableValue> {
-        self.0
-            .environment
-            .borrow()
-            .as_ref()
-            .map(|environment| environment.intensity().clone())
-    }
-
-    /// `ssrNode.setEnvMap( hdr )` — the equirectangular HDR environment
-    /// (with CPU pixel data) the stochastic path falls back to where a ray
-    /// misses, or `None` for none. Rebuilds the SSR material.
-    #[deprecated(note = "three.js r188 removed `setEnvMap()` from `SSRNode`")]
-    pub fn set_env_map(&self, hdr: Option<&Texture>) {
-        self.0.update_env_map(hdr);
-        self.0.rebuild();
-    }
-
-    /// `ssrNode.setHistory( history, velocity )` — multi-bounce: the
-    /// previous frame's (denoised) reflections, reprojected through the
-    /// velocity texture and added at each hit. A node with a render target
-    /// passes its target's texture. Three's material reads these when it is
-    /// first built; the port's is already built, so this rebuilds it.
-    pub fn set_history(&self, history: &Texture, velocity: &Texture) {
-        *self.0.history.borrow_mut() = Some((history.clone(), velocity.clone()));
-        self.0.rebuild();
-    }
-
-    /// `ssrNode.setHistory( null, null )` — no multi-bounce. Rebuilds the
-    /// SSR material.
-    pub fn clear_history(&self) {
-        *self.0.history.borrow_mut() = None;
-        self.0.rebuild();
+    /// `ssrNode.resolutionScale = value`.
+    pub fn set_resolution_scale(&self, value: f64) {
+        self.0.resolution_scale.set(value);
     }
 
     /// `ssrNode.stepExponent` — with `stochastic`, the exponent of the
@@ -620,22 +570,6 @@ impl SsrNode {
         }
     }
 
-    /// `ssrNode.screenEdgeFadeBlack` — with `stochastic`, whether hits and
-    /// misses near the screen edge fade to black rather than toward the
-    /// environment. False by default.
-    pub fn screen_edge_fade_black(&self) -> bool {
-        self.0.switches.screen_edge_fade_black.get()
-    }
-
-    /// `ssrNode.screenEdgeFadeBlack = value`: baked into the shader, so a
-    /// change rebuilds the SSR material.
-    pub fn set_screen_edge_fade_black(&self, value: bool) {
-        if value != self.0.switches.screen_edge_fade_black.get() {
-            self.0.switches.screen_edge_fade_black.set(value);
-            self.0.rebuild();
-        }
-    }
-
     /// `ssrNode.blurQuality` — the box blur's half-width in taps.
     pub fn blur_quality(&self) -> u32 {
         self.0.blur_quality.get()
@@ -677,6 +611,14 @@ impl SsrNode {
     }
 }
 
+/// `passTexture( this, blurTarget.texture ).level( roughness² · mips )` at
+/// `uv`.
+fn blurred_sample(blur_texture: &Texture, roughness: NodeRef, uv: NodeRef) -> NodeRef {
+    let mips = f64::from(BLUR_MIPS - 1);
+    let level = roughness.mul(roughness.clone()).mul(mips).clamp(0.0, mips);
+    texture_level(blur_texture, uv, level)
+}
+
 /// `_buildBlurMaterial()`: `boxBlur( texture( ssrTarget.texture ), { size:
 /// blurQuality, separation: _blurSpread } )`. The blur reads the texture
 /// through `texture()`, so each tap is a `.sample()` with its own uv matrix.
@@ -698,8 +640,11 @@ fn blur_material(ssr_texture: &Texture, size: u32, spread: NodeRef) -> MeshBasic
 }
 
 impl SsrState {
-    /// `SSRNode.setSize( width, height )` with `resolutionScale = 1`.
+    /// `SSRNode.setSize( width, height )`.
     fn set_size(&self, width: u32, height: u32) {
+        let scale = self.resolution_scale.get();
+        let scaled = |size: u32| ((scale * f64::from(size)).round() as u32).max(1);
+        let (width, height) = (scaled(width), scaled(height));
         self.camera_uniforms
             .resolution
             .set(vec![width as f64, height as f64]);
@@ -713,48 +658,10 @@ impl SsrState {
             .set_mip_level_count(BLUR_MIPS.min(full_chain));
     }
 
-    /// `setEnvMap( hdr )` without the rebuild: drop the environment, or make
-    /// one (`new ImportanceSampledEnvironment( envImportanceSampling )`) and
-    /// `updateFrom( hdr )`.
-    fn update_env_map(&self, hdr: Option<&Texture>) {
-        let mut environment = self.environment.borrow_mut();
-        match hdr {
-            None => {
-                if let Some(mut old) = environment.take() {
-                    old.clear();
-                }
-            }
-            Some(hdr) => environment
-                .get_or_insert_with(|| {
-                    ImportanceSampledEnvironment::new(self.switches.env_importance_sampling)
-                })
-                .update_from(hdr),
-        }
-    }
-
     /// `_buildSSRMaterial()`: the `ssr` `Fn()` as of the current switches,
-    /// environment and history, into the SSR quad's material.
+    /// into the SSR quad's material.
     fn rebuild(&self) {
-        let environment = self.environment.borrow();
-        let history = self.history.borrow().clone();
-        let switches = &self.switches;
-        let fragment = ssr_fragment(&SsrInputs {
-            color: &self.color,
-            depth: &self.depth,
-            normal: &self.normal,
-            metalness: self.metalness.clone(),
-            roughness: self.roughness.clone(),
-            diffuse: self.diffuse.as_ref(),
-            u: &self.uniforms,
-            stochastic: switches.stochastic,
-            reflect_non_metals: switches.reflect_non_metals.get(),
-            binary_refine: switches.binary_refine.get(),
-            step_exponent: switches.step_exponent.get(),
-            screen_edge_fade_black: switches.screen_edge_fade_black.get(),
-            env_importance_sampling: switches.env_importance_sampling,
-            environment: environment.as_ref(),
-            history,
-        });
+        let fragment = self.ssr_fragment();
         let mut material = MeshBasicNodeMaterial::new();
         material.name = "SSRNode.SSR";
         material.fragment_node = Some(fragment);
@@ -770,27 +677,27 @@ impl NodeUpdate for SsrState {
 
     /// `SSRNode.updateBefore( frame )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
-        // The scene pass first — see the module docs.
-        if let Some(pass) = crate::nodes::frame::texture_update(self.color.id()) {
+        // The pre-pass first, without the contexts of the pass this node is
+        // asked for from — see the module docs and `GtaoNode`'s.
+        if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
+            let mut renderer = renderer.save_state();
+            renderer.context_ao = None;
+            renderer.context_shadow = None;
+            renderer.context_indirect_specular = None;
             renderer.update_before_node(&pass);
         }
 
         {
-            // `_cameraWorldMatrix.value.copy( camera.matrixWorld )`,
-            // `_cameraWorldPosition.value.copy( camera.position )`, and the
+            // `_cameraWorldMatrix.value.copy( camera.matrixWorld )` and the
             // values three's object-referencing uniforms read at render time.
             let camera = self.camera.borrow();
             let u = &self.camera_uniforms;
             u.world
                 .set(mat4_values(&RenderCamera::matrix_world(&*camera)));
-            let position = camera.node.borrow().position;
-            u.world_position
-                .set(vec![position.x, position.y, position.z]);
             u.projection.set(mat4_values(&camera.projection_matrix));
             u.projection_inverse
                 .set(mat4_values(&camera.projection_matrix_inverse));
             u.near.set(vec![camera.near]);
-            u.far.set(vec![camera.far]);
         }
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.
@@ -815,7 +722,7 @@ impl NodeUpdate for SsrState {
 
         // blur: mip 0 is the unblurred copy, every level after it spreads
         // the taps one texel further.
-        if self.blurred {
+        if self.blur_enabled.get() {
             for i in 0..self.blur_target.mip_level_count() {
                 self.blur_spread.1.set(vec![i as f64]);
                 renderer.set_render_target_level(Some(self.blur_target.clone()), i);
@@ -833,51 +740,57 @@ impl NodeUpdate for SsrState {
     }
 }
 
-/// What the `ssr` `Fn()` closes over: the node's inputs, uniforms and
-/// compile-time switches as of a `_buildSSRMaterial()`.
-struct SsrInputs<'a> {
-    color: &'a Texture,
-    depth: &'a DepthTexture,
-    normal: &'a SampleFn,
-    metalness: NodeRef,
-    roughness: Option<NodeRef>,
-    diffuse: Option<&'a SampleFn>,
-    u: &'a UniformNodes,
-    stochastic: bool,
-    reflect_non_metals: bool,
-    binary_refine: bool,
-    step_exponent: f64,
-    screen_edge_fade_black: bool,
-    env_importance_sampling: bool,
-    environment: Option<&'a ImportanceSampledEnvironment>,
-    history: Option<(Texture, Texture)>,
+/// `pointToLineDistance( point, linePointA, linePointB )`.
+/// <https://mathworld.wolfram.com/Point-LineDistance3-Dimensional.html>
+fn point_to_line_distance(point: NodeRef, a: NodeRef, b: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|cell| {
+        cell.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("point", Type::Vec3),
+                    ("linePointA", Type::Vec3),
+                    ("linePointB", Type::Vec3),
+                ],
+                Type::F32,
+                |args| {
+                    let (point, a, b) = (&args[0], &args[1], &args[2]);
+                    length(cross(point.sub(a.clone()), point.sub(b.clone())))
+                        .div(length(b.sub(a.clone())))
+                },
+            )
+        })
+    });
+    call(&def, vec![point, a, b])
 }
 
-/// The `pointPlaneDistance` `Fn()`, inlined: `planeNormal` is normalised,
-/// so the denominator is 1.
-fn point_plane_distance(point: &NodeRef, plane_point: &NodeRef, plane_normal: &NodeRef) -> NodeRef {
-    let n = plane_normal;
-    let d = to_var(
-        None,
-        n.x()
-            .mul(plane_point.x())
-            .add(n.y().mul(plane_point.y()))
-            .add(n.z().mul(plane_point.z()))
-            .negate(),
-    );
-    block(
-        vec![d.clone()],
-        n.x()
-            .mul(point.x())
-            .add(n.y().mul(point.y()))
-            .add(n.z().mul(point.z()))
-            .add(d),
-    )
-}
-
-/// The `pointToLineDistance` `Fn()`, inlined.
-fn point_to_line_distance(point: &NodeRef, a: &NodeRef, b: &NodeRef) -> NodeRef {
-    length(cross(point.sub(a.clone()), point.sub(b.clone()))).div(length(b.sub(a.clone())))
+/// `pointPlaneDistance( point, planePoint, planeNormal )`: `planeNormal` is
+/// already normalized, so the denominator is 1.
+/// <https://mathworld.wolfram.com/Point-PlaneDistance.html>
+fn point_plane_distance(point: NodeRef, plane_point: NodeRef, plane_normal: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|cell| {
+        cell.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("point", Type::Vec3),
+                    ("planePoint", Type::Vec3),
+                    ("planeNormal", Type::Vec3),
+                ],
+                Type::F32,
+                |args| {
+                    let (point, plane_point, n) = (&args[0], &args[1], &args[2]);
+                    let along =
+                        |p: &NodeRef| n.x().mul(p.x()).add(n.y().mul(p.y())).add(n.z().mul(p.z()));
+                    let d = to_var(None, along(plane_point).negate());
+                    block(vec![d.clone()], along(point).add(d))
+                },
+            )
+        })
+    });
+    call(&def, vec![point, plane_point, plane_normal])
 }
 
 /// `computeScreenBorderFactor( uvCoord, borderWidth )` — 1 inside the
@@ -910,759 +823,560 @@ fn compute_screen_border_factor(uv_coord: NodeRef, border_width: NodeRef) -> Nod
     call(&def, vec![uv_coord, border_width])
 }
 
-/// The pixel being shaded: what the `ssr` `Fn()` reads before it marches.
-struct Surface {
-    uv_pos: NodeRef,
-    view_position: NodeRef,
-    world_position: NodeRef,
-    view_normal: NodeRef,
-    view_incident_dir: NodeRef,
-    /// `float( this.metalnessNode )`.
-    metalness: NodeRef,
-    /// `float( this.roughnessNode )`, stochastic only.
-    roughness: Option<NodeRef>,
-    /// `sampleMarchNoise( uvNode, this._noiseIndex )`, stochastic only.
-    noise: Option<NodeRef>,
-    /// `this.screenEdgeFade.mul( glossiness )`, stochastic only.
-    hit_border_width: Option<NodeRef>,
-}
-
-/// The ray to march and what weights its hit.
-struct Reflection {
-    view_reflect_dir: NodeRef,
-    final_sample_weight: NodeRef,
-    spec_dominant_factor: NodeRef,
-    /// The stochastic path's `V` and `ggxSample` var, which the environment
-    /// lookup reads.
-    stochastic: Option<(NodeRef, NodeRef)>,
-}
-
-/// The march's state: the screen-space ray and the vars that carry a hit
-/// out of the loop.
-struct Ray {
-    d0: NodeRef,
-    d1_view_position: NodeRef,
-    step_vec: NodeRef,
-    inv_resolution: NodeRef,
-    uv_pixel_step_x: NodeRef,
-    total_step: NodeRef,
-    total_step_f: NodeRef,
-    ray_len: NodeRef,
-    recip_vpz: NodeRef,
-    recip_d1vpz: NodeRef,
-    output: NodeRef,
-    hit: NodeRef,
-    found_hit: NodeRef,
-    hit_s_lo: NodeRef,
-    hit_s_hi: NodeRef,
-    hit_uv_s: NodeRef,
-    hit_d: NodeRef,
-}
-
-impl Ray {
-    /// `reflectRayZAt( s )` for a perspective camera: the reflected ray's
-    /// view-space z at `s`, linear in `1 / z`.
-    fn reflect_ray_z_at(&self, s: &NodeRef) -> NodeRef {
-        float(1.0).div(
-            self.recip_vpz
-                .add(s.mul(self.recip_d1vpz.sub(self.recip_vpz.clone()))),
-        )
-    }
-
-    /// `screenPosAt( s )`: the ray's screen position (pixels) at `s`.
-    fn screen_pos_at(&self, s: &NodeRef) -> NodeRef {
-        self.d0
-            .add(self.step_vec.mul(s.mul(self.total_step_f.clone())))
-    }
-
-    /// `sampleFraction( idx )`: the ray parameter of step `idx`, uniform
-    /// without `stochastic`, and with it `( idx / steps ) ^ stepExponent`,
-    /// jittered by the noise and floored to a texel a step. `idx` is read
-    /// twice there, so three's builder gives it a `let`.
-    fn sample_fraction(
-        &self,
-        inputs: &SsrInputs,
-        noise: Option<&NodeRef>,
-        idx: NodeRef,
-    ) -> NodeRef {
-        match noise {
-            Some(noise) if inputs.stochastic => {
-                let idx = to_const(None, idx);
-                max(
-                    idx.add(noise.z().sub(0.5))
-                        .div(self.total_step_f.clone())
-                        .pow(inputs.step_exponent),
-                    idx.div(self.ray_len.clone()),
-                )
-            }
-            _ => idx.div(self.total_step_f.clone()),
-        }
-    }
-}
-
-/// `SSRNode.setup()`'s `ssr` `Fn()` — the `SSRNode.SSR` material's
-/// `fragmentNode` — for a perspective camera, as of the compile-time
-/// switches in `inputs`.
-#[inline(never)]
-fn ssr_fragment(inputs: &SsrInputs) -> NodeRef {
-    let mut statements = Vec::new();
-    let surface = ssr_surface(inputs, &mut statements);
-    let reflection = ssr_reflection(inputs, &surface, &mut statements);
-    let ray = ssr_ray(inputs, &surface, &reflection, &mut statements);
-    statements.push(ssr_march(inputs, &surface, &reflection, &ray));
-    statements.push(ssr_shade_hit(inputs, &surface, &reflection, &ray));
-
-    // Screen-space ray missed: environment fallback (MIS when CDF env is
-    // set up), stochastic only.
-    let output = ray.output.clone();
-    let mut miss = Vec::new();
-    if inputs.stochastic {
-        let env = sample_env_reflection(inputs, &surface, &reflection);
-        miss.push(output.assign(vec4_join(vec![
-            env.mul(inputs.u.environment_intensity.clone()),
-            float(ENV_RAY_LENGTH),
-        ])));
-        // Misses fade by the surface pixel uv (where the reflection is being
-        // shaded).
-        if inputs.screen_edge_fade_black {
-            miss.push(output.rgb().mul_assign(compute_screen_border_factor(
-                surface.uv_pos.clone(),
-                inputs.u.screen_edge_fade.clone(),
-            )));
-        }
-    }
-    statements.push(if_then(ray.hit.equal(0.0), miss));
-
-    let lum = to_var(None, luminance(output.rgb()).max(1e-4));
-    statements.push(lum.clone());
-    statements.push(
-        output
-            .rgb()
-            .mul_assign(inputs.u.max_luminance.div(lum).min(1.0)),
-    );
-    // Scale the reflection colour by the user-controlled intensity.
-    statements.push(output.rgb().mul_assign(inputs.u.intensity.clone()));
-
-    block(statements, output.max(0.0))
-}
-
-/// The `ssr` `Fn()` up to the reflected ray: the pixel's depth (background
-/// discarded), position, normal and incident direction, its metalness
-/// (non-metals discarded without `stochastic` or `reflectNonMetals`), and on
-/// the stochastic path the noise and the roughness-scaled edge-fade width.
-#[inline(never)]
-fn ssr_surface(inputs: &SsrInputs, statements: &mut Vec<NodeRef>) -> Surface {
-    let u = inputs.u;
-    let noise = inputs
-        .stochastic
-        .then(|| bind_analytic_noise_r187(u.resolution.clone(), 47)(uv(), u.noise_index.clone()));
-
-    let uv_pos = to_var(None, uv());
-    let depth = to_var(None, pass_depth_texture_uv(inputs.depth, uv_pos.clone()));
-    statements.push(uv_pos.clone());
-    statements.push(depth.clone());
-    // Skip background pixels (cleared far-plane depth); the target is
-    // cleared each frame.
-    statements.push(if_then(depth.greater_than_equal(1.0), vec![discard()]));
-
-    let view_position = to_var(
-        None,
-        get_view_position(uv_pos.clone(), depth, u.projection_inverse.clone()),
-    );
-    let world_position = to_var(
-        None,
-        u.world
-            .mul(vec4_join(vec![view_position.clone(), float(1.0)]))
-            .xyz(),
-    );
-    let view_normal = to_var(None, (inputs.normal)(uv()).rgb().normalize());
-    let view_incident_dir = to_var(None, view_position.normalize());
-    statements.extend([
-        view_position.clone(),
-        world_position.clone(),
-        view_normal.clone(),
-        view_incident_dir.clone(),
-    ]);
-
-    // `float( this.metalnessNode )`: read twice (both a discard and a
-    // weight, or both GGX samples) everywhere but the non-metal mirror path,
-    // so three's builder gives it a `let` there.
-    let metalness = if inputs.stochastic {
-        to_const(None, inputs.metalness.clone())
-    } else if inputs.reflect_non_metals {
-        inputs.metalness.clone()
-    } else {
-        let metalness = to_const(None, inputs.metalness.clone());
-        statements.push(if_then(metalness.less_than_equal(0.0), vec![discard()]));
-        metalness
-    };
-
-    // `float( this.roughnessNode )`, read by both GGX samples, the specular
-    // dominant factor and the edge fade, so three's builder gives it a
-    // `let`. Only the stochastic path reads it.
-    let roughness = inputs.stochastic.then(|| {
-        to_const(
-            None,
-            inputs
-                .roughness
-                .clone()
-                .expect("three-rs: SSR's stochastic path needs a roughness node"),
-        )
-    });
-    let hit_border_width = roughness.as_ref().map(|roughness| {
-        let glossiness = roughness.div(0.25).min(1.0).one_minus();
-        u.screen_edge_fade.mul(glossiness)
-    });
-
-    Surface {
-        uv_pos,
-        view_position,
-        world_position,
-        view_normal,
-        view_incident_dir,
-        metalness,
-        roughness,
-        noise,
-        hit_border_width,
-    }
-}
-
-/// The reflected ray and its weight: the mirror direction and `vec3(
-/// metalness )`, or on the stochastic path a GGX sample (re-drawn once if it
-/// points into the surface), its weight and the specular dominant factor.
-#[inline(never)]
-fn ssr_reflection(
-    inputs: &SsrInputs,
-    surface: &Surface,
-    statements: &mut Vec<NodeRef>,
-) -> Reflection {
-    let (Some(noise), Some(roughness)) = (&surface.noise, &surface.roughness) else {
-        let view_reflect_dir = to_var(
-            None,
-            reflect(
-                surface.view_incident_dir.clone(),
-                surface.view_normal.clone(),
-            )
-            .normalize(),
-        );
-        statements.push(view_reflect_dir.clone());
-        return Reflection {
-            view_reflect_dir,
-            final_sample_weight: surface.metalness.to(Type::Vec3),
-            spec_dominant_factor: float(1.0),
-            stochastic: None,
-        };
-    };
-    let u = inputs.u;
-    let n = &surface.view_normal;
-    let metalness = &surface.metalness;
-    let layout = ggx_reflection_struct();
-
-    let v = to_var(None, surface.view_incident_dir.negate().normalize());
-    let albedo = to_var(None, vec3(1.0, 1.0, 1.0));
-    let xi = to_var(None, noise.clone());
-    statements.extend([v.clone(), albedo.clone(), xi.clone()]);
-    // Mirror bias: pull `Xi.y` toward the cap top to tighten the GGX lobe.
-    statements.push(
-        xi.y()
-            .assign(mix(xi.y(), float(0.0), u.mirror_bias.mul(xi.w().sqrt()))),
-    );
-    statements.push(albedo.assign(match inputs.diffuse {
-        Some(diffuse) => diffuse(surface.uv_pos.clone()).rgb(),
-        None => vec3(1.0, 1.0, 1.0),
-    }));
-    let sample = |xi: NodeRef| {
-        ggx_reflection_sample(
-            n.clone(),
-            v.clone(),
-            roughness.clone(),
-            metalness.clone(),
-            albedo.clone(),
-            xi,
-        )
-    };
-    let ggx = to_var(None, sample(xi.clone()));
-    statements.push(ggx.clone());
-    // Sometimes the GGX sample faces away from the surface: re-sample.
-    statements.push(if_then(
-        dot(struct_get(&ggx, &layout, "reflectDir"), n.clone()).less_than(0.0),
-        vec![ggx.assign(sample(to_const(None, xi.add(xi.mul(7.0)).fract())))],
-    ));
-
-    let view_reflect_dir = to_var(None, struct_get(&ggx, &layout, "reflectDir"));
-    let final_sample_weight = to_var(None, struct_get(&ggx, &layout, "sampleWeight"));
-    let spec_dominant_factor = to_var(
-        None,
-        get_specular_dominant_factor(struct_get(&ggx, &layout, "NdotV"), roughness.clone()),
-    );
-    statements.extend([
-        view_reflect_dir.clone(),
-        final_sample_weight.clone(),
-        spec_dominant_factor.clone(),
-    ]);
-    Reflection {
-        view_reflect_dir,
-        final_sample_weight,
-        spec_dominant_factor,
-        stochastic: Some((v, ggx)),
-    }
-}
-
-/// `sampleEnvReflection()`: the environment along the GGX-sampled ray
-/// (BRDF-sampled, or with `envImportanceSampling` MIS against the
-/// environment's luminance CDF), or black without an environment. Each call
-/// builds its own nodes, as each of three's calls does.
-#[inline(never)]
-fn sample_env_reflection(
-    inputs: &SsrInputs,
-    surface: &Surface,
-    reflection: &Reflection,
-) -> NodeRef {
-    let (Some(environment), Some((v, ggx))) = (inputs.environment, &reflection.stochastic) else {
-        return vec3(0.0, 0.0, 0.0);
-    };
-    let u = inputs.u;
-    let layout = ggx_reflection_struct();
-    let lobe = EnvironmentLobe {
-        camera_world_matrix: u.world.clone(),
-        view_reflect_dir: reflection.view_reflect_dir.clone(),
-        n: surface.view_normal.clone(),
-        v: v.clone(),
-        alpha: struct_get(ggx, &layout, "alpha"),
-        f0: struct_get(ggx, &layout, "f0"),
-    };
-    let env_color = to_var(None, vec3(0.0, 0.0, 0.0));
-    let value = if inputs.env_importance_sampling {
-        let xi2 = bind_analytic_noise_r187(u.resolution.clone(), 59)(
-            surface.uv_pos.clone(),
-            u.noise_index.clone(),
-        );
-        environment.sample_environment_mis(&lobe, xi2)
-    } else {
-        environment.sample_environment_brdf(&lobe)
-    };
-    block(vec![env_color.clone(), env_color.assign(value)], env_color)
-}
-
-/// The screen-space ray from the pixel to `maxDistance` along the reflected
-/// direction (clipped to the near plane), its step count and spacing, and
-/// the vars the march leaves its hit in.
-#[inline(never)]
-fn ssr_ray(
-    inputs: &SsrInputs,
-    surface: &Surface,
-    reflection: &Reflection,
-    statements: &mut Vec<NodeRef>,
-) -> Ray {
-    let u = inputs.u;
-    let near = &u.near;
-    let resolution = &u.resolution;
-    let view_position = &surface.view_position;
-    let view_reflect_dir = &reflection.view_reflect_dir;
-
-    let max_reflect_ray_len = to_var(
-        None,
-        u.max_distance.div(dot(
-            surface.view_incident_dir.negate(),
-            surface.view_normal.clone(),
-        )),
-    );
-    let d1_view_position = to_var(
-        None,
-        view_position.add(view_reflect_dir.mul(max_reflect_ray_len.clone())),
-    );
-    statements.extend([max_reflect_ray_len, d1_view_position.clone()]);
-    // Clip the ray's far end to the near plane.
-    statements.push(if_then(
-        d1_view_position.z().greater_than(near.negate()),
-        vec![d1_view_position.assign(
-            view_position.add(
-                view_reflect_dir.mul(
-                    near.negate()
-                        .sub(view_position.z())
-                        .div(view_reflect_dir.z()),
-                ),
-            ),
-        )],
-    ));
-
-    let d0 = to_var(None, surface.uv_pos.mul(resolution.clone()).xy());
-    let d1 = to_var(
-        None,
-        get_screen_position(d1_view_position.clone(), u.projection.clone()).mul(resolution.clone()),
-    );
-    let x_len = to_var(None, d1.x().sub(d0.x()));
-    let y_len = to_var(None, d1.y().sub(d0.y()));
-    // The dominant-axis ray length in texels, for the stochastic per-step
-    // floor.
-    let ray_len = to_var(None, max(x_len.abs(), y_len.abs()).max(1.0));
-    // The mirror ray spends steps in proportion to its screen-space length;
-    // the stochastic one a fixed, bounded count.
-    let total_step = if inputs.stochastic {
-        to_const(
-            None,
-            u.quality
-                .clamp(0.0, 1.0)
-                .mul(MAX_STEPS)
-                .max(float(1.0))
-                .to(Type::I32),
-        )
-    } else {
-        to_const(
-            None,
-            max(
-                max(x_len.abs(), y_len.abs())
-                    .mul(u.quality.clamp(0.0, 1.0))
-                    .trunc()
-                    .to(Type::I32),
-                int(1),
-            ),
-        )
-    };
-    let total_step_f = total_step.to(Type::F32);
-    let x_span = to_var(None, x_len.div(total_step_f.clone()));
-    let y_span = to_var(None, y_len.div(total_step_f.clone()));
-    let step_vec = to_var(None, vec2_join(vec![x_span.clone(), y_span.clone()]));
-    let inv_resolution = to_var(None, vec2(1.0, 1.0).div(resolution.clone()));
-    let uv_pixel_step_x = to_var(None, vec2_join(vec![inv_resolution.x(), float(0.0)]));
-    let output = to_var(None, vec4(0.0, 0.0, 0.0, 0.0));
-    let hit = to_var(None, float(0.0));
-    let recip_vpz = to_const(None, float(1.0).div(view_position.z()));
-    let recip_d1vpz = to_const(None, float(1.0).div(d1_view_position.z()));
-    let found_hit = to_var(None, boolean(false));
-    let hit_s_lo = to_var(None, float(0.0));
-    let hit_s_hi = to_var(None, float(0.0));
-    let hit_uv_s = to_var(None, vec2(0.0, 0.0));
-    let hit_d = to_var(None, float(0.0));
-    statements.extend([d0.clone(), d1, x_len, y_len]);
-    // Three's unread vars are not declared.
-    if inputs.stochastic {
-        statements.push(ray_len.clone());
-    }
-    statements.extend([
-        x_span,
-        y_span,
-        step_vec.clone(),
-        inv_resolution.clone(),
-        uv_pixel_step_x.clone(),
-        output.clone(),
-        hit.clone(),
-        recip_vpz.clone(),
-        recip_d1vpz.clone(),
-        found_hit.clone(),
-    ]);
-    if inputs.binary_refine {
-        statements.extend([hit_s_lo.clone(), hit_s_hi.clone()]);
-    }
-    statements.extend([hit_uv_s.clone(), hit_d.clone()]);
-
-    Ray {
-        d0,
-        d1_view_position,
-        step_vec,
-        inv_resolution,
-        uv_pixel_step_x,
-        total_step,
-        total_step_f,
-        ray_len,
-        recip_vpz,
-        recip_d1vpz,
-        output,
-        hit,
-        found_hit,
-        hit_s_lo,
-        hit_s_hi,
-        hit_uv_s,
-        hit_d,
-    }
-}
-
-/// The march: `Loop( { start: 1, end: totalStep } )` from `d0` toward `d1`,
-/// stopping at the first depth crossing within the surface thickness (and,
-/// without `stochastic`, facing the ray and within `maxDistance`), which it
-/// leaves in `foundHit`, `hitUvS`, `hitD` and, with `binaryRefine`, the
-/// bracket `hitSLo`/`hitSHi`.
-#[inline(never)]
-fn ssr_march(inputs: &SsrInputs, surface: &Surface, reflection: &Reflection, ray: &Ray) -> NodeRef {
-    let u = inputs.u;
-    let resolution = &u.resolution;
-    let projection_inverse = &u.projection_inverse;
-    let noise = surface.noise.as_ref();
-    let sample_depth = |coord: NodeRef| pass_depth_texture_uv(inputs.depth, coord);
-
-    loop_range("i", int(1), ray.total_step.clone(), |i| {
-        let s = to_var(None, ray.sample_fraction(inputs, noise, i.to(Type::F32)));
-        let xy = to_var(None, ray.screen_pos_at(&s));
-        let off_screen = xy
-            .x()
-            .less_than(0.0)
-            .or(xy.x().greater_than(resolution.x()))
-            .or(xy.y().less_than(0.0))
-            .or(xy.y().greater_than(resolution.y()));
-        let uv_s = to_var(None, xy.mul(ray.inv_resolution.clone()));
-        let d = to_var(None, sample_depth(uv_s.clone()));
-        let v_z = to_var(
-            None,
-            perspective_depth_to_view_z(d.clone(), u.near.clone(), u.far.clone()),
-        );
-        let view_reflect_ray_z = to_var(None, ray.reflect_ray_z_at(&s));
-
-        let v_p = to_var(
-            None,
-            get_view_position(uv_s.clone(), d.clone(), projection_inverse.clone()),
-        );
-        let away = to_var(
-            None,
-            point_to_line_distance(&v_p, &surface.view_position, &ray.d1_view_position),
-        );
-        let uv_neighbor = to_var(None, uv_s.add(ray.uv_pixel_step_x.clone()));
-        let v_p_neighbor = to_var(
-            None,
-            get_view_position(uv_neighbor.clone(), d.clone(), projection_inverse.clone()),
-        );
-        let min_thickness = to_var(None, v_p_neighbor.x().sub(v_p.x()).mul(3.0));
-        let tk = to_var(None, max(min_thickness.clone(), u.thickness.clone()));
-
-        let v_n = to_var(None, (inputs.normal)(uv_s.clone()).rgb().normalize());
-        let mut found = vec![v_n.clone()];
-        if !inputs.stochastic {
-            // The reflected ray points the same way as the surface it
-            // reached, so it cannot reflect off it: try the next step.
-            let plane_distance = to_var(
-                None,
-                point_plane_distance(&v_p, &surface.view_position, &surface.view_normal),
-            );
-            found.extend([
-                if_then(
-                    dot(reflection.view_reflect_dir.clone(), v_n).greater_than_equal(0.0),
-                    vec![continue_loop()],
-                ),
-                plane_distance.clone(),
-                if_then(
-                    plane_distance.greater_than(u.max_distance.clone()),
-                    vec![break_loop()],
-                ),
-            ]);
-        }
-        found.extend([
-            ray.found_hit.assign(boolean(true)),
-            ray.hit_uv_s.assign(uv_s.clone()),
-            ray.hit_d.assign(d.clone()),
-        ]);
-        if inputs.binary_refine {
-            found.extend([
-                ray.hit_s_lo
-                    .assign(ray.sample_fraction(inputs, noise, i.to(Type::F32).sub(1.0))),
-                ray.hit_s_hi.assign(s.clone()),
-            ]);
-        }
-        found.push(break_loop());
-
-        vec![
-            s,
-            xy.clone(),
-            if_then(off_screen, vec![break_loop()]),
-            uv_s,
-            d,
-            v_z.clone(),
-            view_reflect_ray_z.clone(),
-            if_then(
-                view_reflect_ray_z.less_than_equal(v_z),
+/// `struct( { color: 'vec4', hitDistance: 'float' } )`, the stochastic
+/// path's result.
+fn outputs_struct() -> Rc<StructLayout> {
+    thread_local! { static CELL: Lazy<Rc<StructLayout>> = const { Lazy::new() }; }
+    CELL.with(|cell| {
+        cell.get(|| {
+            struct_type(
+                "StructType0",
                 vec![
-                    v_p,
-                    away.clone(),
-                    uv_neighbor,
-                    v_p_neighbor,
-                    min_thickness,
-                    tk.clone(),
-                    if_then(away.less_than_equal(tk), found),
+                    StructMember::new("color", Type::Vec4),
+                    StructMember::new("hitDistance", Type::F32),
                 ],
-            ),
-        ]
+            )
+        })
     })
 }
 
-/// `If( foundHit, … )`: with `binaryRefine`, eight bisections of the
-/// bracketed crossing; then the hit's colour (plus the reprojected history,
-/// faded at the screen edge on the stochastic path), weighted, with its
-/// world-space distance in alpha.
-#[inline(never)]
-fn ssr_shade_hit(
-    inputs: &SsrInputs,
-    surface: &Surface,
-    reflection: &Reflection,
-    ray: &Ray,
-) -> NodeRef {
-    let u = inputs.u;
-    let max_distance = &u.max_distance;
-    let sample_depth = |coord: NodeRef| pass_depth_texture_uv(inputs.depth, coord);
-    let hit_uv_s = &ray.hit_uv_s;
-    let mut body = Vec::new();
+/// The pixel being shaded: what the `ssr` `Fn()` reads before it marches.
+struct Surface {
+    uv_pos: NodeRef,
+    depth: NodeRef,
+    view_position: NodeRef,
+    /// Stochastic only.
+    world_position: Option<NodeRef>,
+    view_normal: NodeRef,
+    view_incident_dir: NodeRef,
+    /// `viewReflectDir`.
+    view_reflect_dir: NodeRef,
+    /// What only the stochastic path has.
+    stochastic: Option<Stochastic>,
+}
 
-    if inputs.binary_refine {
-        let refine = loop_range("i", int(0), int(8), |_| {
-            let s_mid = to_var(None, ray.hit_s_lo.add(ray.hit_s_hi.clone()).mul(0.5));
-            let scene_z_mid = perspective_depth_to_view_z(
-                sample_depth(ray.screen_pos_at(&s_mid).mul(ray.inv_resolution.clone())),
-                u.near.clone(),
-                u.far.clone(),
-            );
-            vec![
-                s_mid.clone(),
-                if_else(
-                    ray.reflect_ray_z_at(&s_mid).less_than_equal(scene_z_mid),
-                    vec![ray.hit_s_hi.assign(s_mid.clone())],
-                    vec![ray.hit_s_lo.assign(s_mid)],
-                ),
-            ]
+/// The stochastic path's parts of a [`Surface`].
+struct Stochastic {
+    /// `sampleMarchNoise( uvNode, this._noiseIndex )`.
+    noise: NodeRef,
+    /// `this.screenEdgeFade.mul( glossiness )`.
+    hit_border_width: NodeRef,
+    /// `getSpecularDominantFactor( N·V, roughness )`.
+    spec_dominant_factor: NodeRef,
+}
+
+/// The ray in uv and projected depth, clipped to the screen, and its steps.
+struct Ray {
+    d1_view_position: NodeRef,
+    origin: NodeRef,
+    end: NodeRef,
+    /// Stochastic only.
+    ray_len: Option<NodeRef>,
+    total_step: NodeRef,
+    uv_pixel_step_x: NodeRef,
+}
+
+/// The vars the shaded hit is left in.
+struct Output {
+    output: NodeRef,
+    /// `hitDistance` and `hit`. The mirror path has no `hitDistance` and
+    /// reads its `hit` nowhere, so neither is declared there.
+    stochastic: Option<(NodeRef, NodeRef)>,
+}
+
+impl SsrState {
+    /// `SSRNode.setup()`'s `ssr` `Fn()` — the `SSRNode.SSR` material's
+    /// `fragmentNode` — for a perspective camera, as of the compile-time
+    /// switches.
+    #[inline(never)]
+    fn ssr_fragment(&self) -> NodeRef {
+        let u = &self.uniforms;
+        let mut statements = Vec::new();
+        let surface = self.ssr_surface(&mut statements);
+        let ray = self.ssr_ray(&surface, &mut statements);
+
+        let output = to_var(None, vec4(0.0, 0.0, 0.0, 0.0));
+        statements.push(output.clone());
+        let stochastic = surface.stochastic.as_ref().map(|_| {
+            let hit_distance = to_var(None, float(0.0));
+            let hit = to_var(None, float(0.0));
+            statements.extend([hit_distance.clone(), hit.clone()]);
+            (hit_distance, hit)
         });
-        body.extend([
-            refine,
-            // Refinement moved the crossing: re-fetch uv and depth.
-            hit_uv_s.assign(
-                ray.screen_pos_at(&ray.hit_s_hi)
-                    .mul(ray.inv_resolution.clone()),
-            ),
-            ray.hit_d.assign(sample_depth(hit_uv_s.clone())),
+        let out = Output { output, stochastic };
+
+        self.ssr_march(&surface, &ray, &out, &mut statements);
+
+        // A miss leaves the output empty, so the material's environment
+        // fills it.
+        if let Some((hit_distance, hit)) = &out.stochastic {
+            statements.push(if_then(
+                hit.equal(0.0),
+                vec![hit_distance.assign(ENV_RAY_LENGTH)],
+            ));
+        }
+
+        let output = &out.output;
+        let lum = to_var(None, luminance(output.rgb()).max(1e-4));
+        statements.extend([
+            lum.clone(),
+            output.rgb().mul_assign(u.max_luminance.div(lum).min(1.0)),
+            // Scale the reflection colour by the user-controlled intensity.
+            output.rgb().mul_assign(u.intensity.clone()),
+            output.a().mul_assign(u.intensity.clone()),
         ]);
+
+        let color = output.max(0.0);
+        match out.stochastic {
+            None => block(statements, color),
+            Some((hit_distance, _)) => {
+                let layout = outputs_struct();
+                let result = to_var(None, struct_new(&layout, vec![color, hit_distance]));
+                let color = struct_get(&result, &layout, "color");
+                let hit_distance = struct_get(&result, &layout, "hitDistance");
+                statements.push(result);
+                // The struct is the top node; the body runs with its first
+                // member, ahead of both `output.mN` writes.
+                output_struct(vec![block(statements, color), hit_distance])
+            }
+        }
     }
 
-    let v_p = to_var(
-        None,
-        get_view_position(
-            hit_uv_s.clone(),
-            ray.hit_d.clone(),
-            u.projection_inverse.clone(),
-        ),
-    );
-    body.push(v_p.clone());
-    // The mirror path's ratio² falloff re-grows past `maxDistance`, so its
-    // over-range hits are dropped; the stochastic path bounds its reach by
-    // the ray length, so every hit shades.
-    let distance_point_plane = if inputs.stochastic {
-        float(0.0)
-    } else {
-        let d = to_var(
-            None,
-            point_plane_distance(&v_p, &surface.view_position, &surface.view_normal),
-        );
-        body.push(d.clone());
-        d
-    };
+    /// The `ssr` `Fn()` up to the reflected direction: the pixel's depth
+    /// (background discarded), position, normal and incident direction,
+    /// non-metals discarded without `stochastic` or `reflectNonMetals`, and
+    /// the mirror direction or a GGX sample.
+    #[inline(never)]
+    fn ssr_surface(&self, statements: &mut Vec<NodeRef>) -> Surface {
+        let u = &self.uniforms;
+        let stochastic = self.switches.stochastic;
+        let noise = stochastic.then(|| {
+            let noise = to_var(
+                None,
+                bind_analytic_noise(u.resolution.clone(), 47)(uv(), u.noise_index.clone()),
+            );
+            statements.push(noise.clone());
+            noise
+        });
 
-    let hit_world_position = to_var(
-        None,
-        u.world.mul(vec4_join(vec![v_p.clone(), float(1.0)])).xyz(),
-    );
-    let world_distance = to_var(
-        None,
-        distance(surface.world_position.clone(), hit_world_position.clone())
-            .mul(reflection.spec_dominant_factor.clone()),
-    );
-    let reflect_color = to_var(None, texture_uv(inputs.color, hit_uv_s.clone()));
-    let mut within = vec![
-        hit_world_position,
-        world_distance.clone(),
-        reflect_color.clone(),
-        // Multi-bounce: the reprojected previous-frame reflection at the
-        // hit, or with no history the colour assigned back to itself.
-        reflect_color.rgb().assign(reproject_hit_point_history(
-            inputs,
-            hit_uv_s,
-            reflect_color.rgb(),
-        )),
-    ];
-    if inputs.stochastic {
-        within.extend(apply_hit_edge_fade(
-            inputs,
-            surface,
-            reflection,
-            &reflect_color,
-            hit_uv_s,
+        // Reconstruct at the depth texel centre.
+        let depth_size = to_const(
+            None,
+            texture_size(TextureSource::Depth(self.depth.clone()), int(0)).to(Type::Vec2),
+        );
+        let uv_pos = to_var(
+            None,
+            uv().mul(depth_size.clone())
+                .floor()
+                .add(0.5)
+                .div(depth_size.clone()),
+        );
+        let depth = to_var(None, pass_depth_texture_uv(&self.depth, uv_pos.clone()));
+        let view_position = to_var(
+            None,
+            get_view_position(uv_pos.clone(), depth.clone(), u.projection_inverse.clone()),
+        );
+        statements.extend([
+            depth_size,
+            uv_pos.clone(),
+            depth.clone(),
+            // Skip background pixels (cleared far-plane depth); the target is
+            // cleared each frame.
+            if_then(is_background_depth(depth.clone()), vec![discard()]),
+            view_position.clone(),
+        ]);
+        let world_position = stochastic.then(|| {
+            let world_position = to_var(
+                None,
+                u.world
+                    .mul(vec4_join(vec![view_position.clone(), float(1.0)]))
+                    .xyz(),
+            );
+            statements.push(world_position.clone());
+            world_position
+        });
+        let view_normal = to_var(None, self.normal.node().rgb());
+        let view_incident_dir = to_var(None, view_position.normalize());
+        statements.extend([view_normal.clone(), view_incident_dir.clone()]);
+
+        let Some(noise) = noise else {
+            if !self.switches.reflect_non_metals.get() {
+                let metalness = self.metalness.clone().expect(
+                    "three-rs: SSR needs a metalness node, `stochastic` or `reflect_non_metals`",
+                );
+                statements.push(if_then(metalness.less_than_equal(0.0), vec![discard()]));
+            }
+            let view_reflect_dir = to_var(
+                None,
+                reflect(view_incident_dir.clone(), view_normal.clone()).normalize(),
+            );
+            statements.push(view_reflect_dir.clone());
+            return Surface {
+                uv_pos,
+                depth,
+                view_position,
+                world_position,
+                view_normal,
+                view_incident_dir,
+                view_reflect_dir,
+                stochastic: None,
+            };
+        };
+
+        let roughness = to_const(None, self.roughness.clone().unwrap_or_else(|| float(0.0)));
+        let glossiness = roughness.div(0.25).min(1.0).one_minus();
+        let hit_border_width = u.screen_edge_fade.mul(glossiness);
+
+        let n = &view_normal;
+        let v = to_var(None, view_incident_dir.negate().normalize());
+        let xi = to_var(None, noise.clone());
+        let ggx = |xi: NodeRef| ggx_reflection_sample(n.clone(), v.clone(), roughness.clone(), xi);
+        let view_reflect_dir = to_var(None, ggx(xi.clone()));
+        let spec_dominant_factor = to_var(
+            None,
+            get_specular_dominant_factor(dot(n.clone(), v.clone()).max(0.0), roughness.clone()),
+        );
+        statements.extend([
+            v.clone(),
+            xi.clone(),
+            // Mirror bias trades the unbiased GGX lobe for lower variance.
+            xi.y()
+                .assign(mix(xi.y(), float(0.0), u.mirror_bias.mul(xi.w().sqrt()))),
+            view_reflect_dir.clone(),
+            // Sometimes the GGX sample faces away from the surface:
+            // re-sample.
+            if_then(
+                dot(view_reflect_dir.clone(), n.clone()).less_than(0.0),
+                vec![view_reflect_dir.assign(ggx(to_const(None, xi.add(xi.mul(7.0)).fract())))],
+            ),
+            spec_dominant_factor.clone(),
+        ]);
+
+        Surface {
+            uv_pos,
+            depth,
+            view_position,
+            world_position,
+            view_normal,
+            view_incident_dir,
+            view_reflect_dir,
+            stochastic: Some(Stochastic {
+                noise,
+                hit_border_width,
+                spec_dominant_factor,
+            }),
+        }
+    }
+
+    /// The ray from the pixel to `maxDistance` along the reflected direction,
+    /// clipped to the near plane and to the screen, and its step count.
+    #[inline(never)]
+    fn ssr_ray(&self, surface: &Surface, statements: &mut Vec<NodeRef>) -> Ray {
+        let u = &self.uniforms;
+        let near = &u.near;
+        let uv_pos = &surface.uv_pos;
+        let view_position = &surface.view_position;
+        let view_reflect_dir = &surface.view_reflect_dir;
+
+        let max_reflect_ray_len = to_var(
+            None,
+            u.max_distance.div(
+                dot(
+                    surface.view_incident_dir.negate(),
+                    surface.view_normal.clone(),
+                )
+                .max(1e-4),
+            ),
+        );
+        let d1_view_position = to_var(
+            None,
+            view_position.add(view_reflect_dir.mul(max_reflect_ray_len.clone())),
+        );
+        let t = near
+            .negate()
+            .sub(view_position.z())
+            .div(view_reflect_dir.z());
+        statements.extend([
+            max_reflect_ray_len,
+            d1_view_position.clone(),
+            if_then(
+                d1_view_position.z().greater_than(near.negate()),
+                vec![d1_view_position.assign(view_position.add(view_reflect_dir.mul(t)))],
+            ),
+        ]);
+
+        // The ray in uv and projected depth, where it is linear, clipped to
+        // the screen so all steps land on visible texels.
+        let origin = to_const(None, vec3_join(vec![uv_pos.clone(), surface.depth.clone()]));
+        let ray_end = to_const(
+            None,
+            get_screen_position_and_depth(d1_view_position.clone(), u.projection.clone()),
+        );
+        let extent = to_const(None, ray_end.xy().sub(uv_pos.clone()));
+        let exit = |extent: NodeRef, from: NodeRef| {
+            extent
+                .greater_than_equal(0.0)
+                .select(from.one_minus(), from)
+        };
+        let exit_t = to_const(
+            None,
+            vec2_join(vec![
+                exit(extent.x(), uv_pos.x()),
+                exit(extent.y(), uv_pos.y()),
+            ])
+            .div(extent.abs().max(1e-9)),
+        );
+        let end = to_const(
+            None,
+            mix(
+                origin.clone(),
+                ray_end.clone(),
+                exit_t.x().min(exit_t.y()).min(1.0),
+            ),
+        );
+
+        // The dominant-axis ray length in texels.
+        let pixels = to_const(
+            None,
+            end.xy().sub(uv_pos.clone()).mul(u.resolution.clone()).abs(),
+        );
+        statements.extend([
+            origin.clone(),
+            ray_end,
+            extent,
+            exit_t,
+            end.clone(),
+            pixels.clone(),
+        ]);
+        let longest = max(pixels.x(), pixels.y());
+
+        // The mirror ray spends steps in proportion to its screen-space
+        // length; the stochastic one a fixed, bounded count, for coherent
+        // sampling.
+        let quality = u.quality.clamp(0.0, 1.0);
+        let mut ray_len = None;
+        let steps = if surface.stochastic.is_some() {
+            let len = to_var(None, longest.max(1.0));
+            statements.push(len.clone());
+            ray_len = Some(len);
+            quality.mul(MAX_STEPS).max(1.0)
+        } else {
+            let steps = to_const(None, longest.mul(quality).trunc().max(1.0));
+            statements.push(steps.clone());
+            steps
+        };
+        let total_step = to_const(None, steps.to(Type::I32));
+
+        let uv_pixel_step_x = to_var(
+            None,
+            vec2_join(vec![float(1.0).div(u.resolution.x()), float(0.0)]),
+        );
+        statements.extend([total_step.clone(), uv_pixel_step_x.clone()]);
+
+        Ray {
+            d1_view_position,
+            origin,
+            end,
+            ray_len,
+            total_step,
+            uv_pixel_step_x,
+        }
+    }
+
+    /// The trace toward the ray's end and `If( result.hit, … )`.
+    #[inline(never)]
+    fn ssr_march(&self, surface: &Surface, ray: &Ray, out: &Output, statements: &mut Vec<NodeRef>) {
+        let u = &self.uniforms;
+        let projection_inverse = &u.projection_inverse;
+        let view_at =
+            |uv: NodeRef, depth: NodeRef| get_view_position(uv, depth, projection_inverse.clone());
+
+        // `sampleFraction( idx )`: the ray parameter of a step, uniform on
+        // the mirror path. The stochastic one's exponential remap
+        // concentrates samples near the origin, floored to a texel a step,
+        // and its jitter dissolves banding.
+        let sample_fraction = |index: NodeRef| match (&surface.stochastic, &ray.ray_len) {
+            (Some(stochastic), Some(ray_len)) => {
+                let index = to_const(None, index);
+                max(
+                    index
+                        .add(stochastic.noise.z().sub(0.5))
+                        .div(ray.total_step.to(Type::F32))
+                        .pow(self.switches.step_exponent.get()),
+                    index.div(ray_len.clone()),
+                )
+            }
+            _ => index.div(ray.total_step.to(Type::F32)),
+        };
+
+        // The view-space point on the ray at `s`.
+        let ray_point_at = |s: &NodeRef| {
+            view_at(
+                mix(ray.origin.xy(), ray.end.xy(), s.clone()),
+                mix(ray.origin.z(), ray.end.z(), s.clone()),
+            )
+        };
+
+        let facing = |uv: NodeRef| {
+            dot(
+                surface.view_reflect_dir.clone(),
+                self.normal.sample(uv).rgb(),
+            )
+            .less_than(0.0)
+        };
+
+        // Gate by thickness so an occluder gap doesn't end the trace, and by
+        // the normal so the ray reflects off a surface facing it.
+        let accept_hit = |hit: TraceSample| {
+            let v_p = to_const(None, view_at(hit.uv.clone(), hit.depth.clone()));
+            let min_thickness = view_at(hit.uv.add(ray.uv_pixel_step_x.clone()), hit.depth.clone())
+                .x()
+                .sub(v_p.x())
+                .mul(3.0);
+            let away = point_to_line_distance(
+                v_p,
+                surface.view_position.clone(),
+                ray.d1_view_position.clone(),
+            );
+            let tk = max(min_thickness, u.thickness.clone());
+            // A hit that gets refined may use a wider coarse tolerance.
+            let tolerance = match &hit.last_parameter {
+                Some(last) => max(
+                    tk,
+                    distance(ray_point_at(last), ray_point_at(&hit.parameter)),
+                ),
+                None => tk,
+            };
+            is_background_depth(hit.depth)
+                .not()
+                .and(away.less_than_equal(tolerance))
+                .and(facing(hit.uv))
+        };
+        let refine_hit = |hit: TraceSample| facing(hit.uv);
+
+        let trace = trace_linear(
+            &self.depth,
+            &ray.origin,
+            &ray.end,
+            &TraceLinearOptions {
+                steps: ray.total_step.sub(int(1)),
+                parameter: &|index| sample_fraction(index.add(1.0)),
+                accept_hit: &accept_hit,
+                refine: self
+                    .switches
+                    .binary_refine
+                    .get()
+                    .then_some(&refine_hit as &dyn Fn(TraceSample) -> NodeRef),
+                reads: TraceReads {
+                    uv: true,
+                    depth: true,
+                    parameter: false,
+                },
+            },
+        );
+        let (Some(uv_s), Some(hit_depth)) = (trace.uv, trace.depth) else {
+            unreachable!("three-rs: the march was asked for the hit's uv and depth");
+        };
+        let hit_d = to_const(None, hit_depth);
+        statements.extend(trace.statements);
+        statements.push(hit_d.clone());
+        statements.push(if_then(
+            trace.hit,
+            self.ssr_shade_hit(surface, out, uv_s, hit_d),
         ));
     }
-    let mut weighted_color = reflect_color
-        .rgb()
-        .mul(reflection.final_sample_weight.clone());
-    if !inputs.stochastic {
-        // The mirror path is a plain reflection: upstream's squared distance
-        // attenuation and grazing Fresnel.
-        let ratio = to_var(
+
+    /// `If( result.hit, … )`'s body: the hit's colour, its history support
+    /// times the edge fade (stochastic) or distance fade (mirror) as
+    /// coverage, and on the stochastic path its distance.
+    #[inline(never)]
+    fn ssr_shade_hit(
+        &self,
+        surface: &Surface,
+        out: &Output,
+        uv_s: NodeRef,
+        hit_d: NodeRef,
+    ) -> Vec<NodeRef> {
+        let u = &self.uniforms;
+        let v_p = to_var(
             None,
-            float(1.0).sub(distance_point_plane.div(max_distance.clone())),
+            get_view_position(uv_s.clone(), hit_d, u.projection_inverse.clone()),
         );
-        let attenuation = to_var(None, ratio.mul(ratio.clone()));
-        let fresnel_coe = to_var(
+        let mut body = vec![v_p.clone()];
+
+        // The mirror path's ratio² falloff re-grows past `maxDistance`, so
+        // its over-range hits are misses; the stochastic path bounds its
+        // reach by the ray length, so every hit shades.
+        let distance_point_plane = if surface.stochastic.is_some() {
+            float(0.0)
+        } else {
+            let distance = to_var(
+                None,
+                point_plane_distance(
+                    v_p.clone(),
+                    surface.view_position.clone(),
+                    surface.view_normal.clone(),
+                ),
+            );
+            body.push(distance.clone());
+            distance
+        };
+        let within_range = to_var(
             None,
-            dot(
-                surface.view_incident_dir.clone(),
-                reflection.view_reflect_dir.clone(),
-            )
-            .add(1.0)
-            .div(2.0),
+            distance_point_plane.less_than_equal(u.max_distance.clone()),
         );
-        weighted_color = weighted_color.mul(attenuation.mul(fresnel_coe.clone()));
-        within.extend([ratio, attenuation, fresnel_coe]);
+        body.push(within_range.clone());
+
+        // The alpha of a reprojected beauty is its history support, zero
+        // where it is missing.
+        let reflect_color = to_const(None, self.color.sample(uv_s.clone()));
+        let weighted_color = reflect_color.rgb().mul(reflect_color.a());
+        let coverage = reflect_color.a();
+        let mut within = vec![reflect_color];
+
+        if let (Some(stochastic), Some((hit_distance, hit)), Some(world_position)) = (
+            &surface.stochastic,
+            &out.stochastic,
+            &surface.world_position,
+        ) {
+            // Near the screen borders the material's environment takes over.
+            let border_factor = to_const(
+                None,
+                compute_screen_border_factor(uv_s, stochastic.hit_border_width.clone()),
+            );
+            let hit_world_position = u.world.mul(vec4_join(vec![v_p, float(1.0)])).xyz();
+            within.extend([
+                border_factor.clone(),
+                hit.assign(1.0),
+                out.output.assign(vec4_join(vec![
+                    weighted_color.mul(border_factor.clone()),
+                    coverage.mul(border_factor),
+                ])),
+                hit_distance.assign(
+                    distance(world_position.clone(), hit_world_position)
+                        .mul(stochastic.spec_dominant_factor.clone()),
+                ),
+            ]);
+        } else {
+            // The mirror path fades hits out toward `maxDistance`.
+            let ratio = to_var(
+                None,
+                float(1.0).sub(distance_point_plane.div(u.max_distance.clone())),
+            );
+            let fade = to_const(None, ratio.mul(ratio.clone()));
+            within.extend([
+                ratio,
+                fade.clone(),
+                out.output.assign(vec4_join(vec![
+                    weighted_color.mul(fade.clone()),
+                    // The fade exceeds 1 for a hit behind the plane of the
+                    // surface.
+                    coverage.mul(fade.min(1.0)),
+                ])),
+            ]);
+        }
+
+        body.push(if_then(within_range, within));
+        body
     }
-    within.extend([
-        ray.hit.assign(1.0),
-        ray.output
-            .assign(vec4_join(vec![weighted_color, world_distance])),
-    ]);
-    body.push(if_then(
-        distance_point_plane.less_than_equal(max_distance.clone()),
-        within,
-    ));
-
-    if_then(ray.found_hit.clone(), body)
-}
-
-/// `reprojectHitPointHistory( uvHit, color )`: `color` plus the history at
-/// the hit, reprojected by the velocity there and damped by its alpha; just
-/// `color` until both textures are set.
-fn reproject_hit_point_history(inputs: &SsrInputs, uv_hit: &NodeRef, color: NodeRef) -> NodeRef {
-    let Some((history, velocity)) = &inputs.history else {
-        return color;
-    };
-    let velocity = texture_uv(velocity, uv_hit.clone()).xy();
-    let history_bounce = to_var(None, texture_uv(history, uv_hit.sub(velocity)));
-    let sample_decay = history_bounce.a().one_minus();
-    color.add(history_bounce.rgb().mul(sample_decay))
-}
-
-/// `applyHitEdgeFade( reflectColor, uvS, hitBorderWidth )`: fade a hit
-/// near the screen border to black (`screenEdgeFadeBlack`), or toward the
-/// environment reflection.
-fn apply_hit_edge_fade(
-    inputs: &SsrInputs,
-    surface: &Surface,
-    reflection: &Reflection,
-    reflect_color: &NodeRef,
-    uv_s: &NodeRef,
-) -> Vec<NodeRef> {
-    let u = inputs.u;
-    if inputs.screen_edge_fade_black {
-        let factor = compute_screen_border_factor(uv_s.clone(), u.screen_edge_fade.clone());
-        return vec![reflect_color.rgb().mul_assign(factor)];
-    }
-    let border_width = surface
-        .hit_border_width
-        .clone()
-        .expect("three-rs: the stochastic path has a hit border width");
-    let factor = to_const(
-        None,
-        compute_screen_border_factor(uv_s.clone(), border_width),
-    );
-    let env = sample_env_reflection(inputs, surface, reflection);
-    vec![
-        factor.clone(),
-        if_then(
-            factor.less_than(1.0),
-            vec![reflect_color.rgb().assign(mix(
-                env.mul(u.environment_intensity.clone()),
-                reflect_color.rgb(),
-                factor,
-            ))],
-        ),
-    ]
 }
