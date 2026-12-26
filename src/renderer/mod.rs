@@ -4074,8 +4074,13 @@ impl Renderer {
             let first = first.min(last) as u32;
             let elements = last as u32 - first;
             if item.sub_draws.is_empty() {
-                self.info
-                    .record_draw(item.primitive.topology, elements, item.instance_count);
+                // `WebGPUBackend.draw()` calls `info.update()` in the direct
+                // branch only: the counts of an indirect draw are in a buffer
+                // the CPU has not read.
+                if item.geometry.indirect().is_none() {
+                    self.info
+                        .record_draw(item.primitive.topology, elements, item.instance_count);
+                }
             } else {
                 // One `drawIndexed()` per batched sub-range, which is what
                 // `renderer.info.render.drawCalls` counts under three.js too.

@@ -66,6 +66,11 @@ fn the_kernels_write_the_draw_arguments_the_next_frame_draws() {
         lit > 800 * 500 / 10,
         "frame two drew {lit} pixels from the kernels' arguments"
     );
+
+    // `info.update()` runs for a direct draw only: what is counted is the
+    // output pass's one triangle, not the indirect draw.
+    let render = app.renderer.info().render;
+    assert_eq!((render.calls, render.triangles), (1, 1));
 }
 
 #[test]
