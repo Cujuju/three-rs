@@ -255,10 +255,12 @@ textures.
   `texture.needsUpdate = true`. A texture whose pixels change every frame at
   the same size and format (a screencast frame, an shm client buffer) had no
   path but clearing the GPU handle, which threw away the allocation, the mip
-  chain and every bind group built from it. The renderer's texture cache is now
-  keyed on `( id, version )`, exactly as the program cache is keyed on
-  `( material.id, material.version )`, and a bumped version writes the new
-  bytes into the texture that is already there.
+  chain and every bind group built from it. The renderer's 2D texture cache is
+  keyed on `id` and compares `version` on bind: a bumped version rewrites the
+  existing GPU texture in place when its descriptor fits and it is unshared (or
+  its upload key is unchanged), while compatible clones share one
+  `wgpu::Texture` through a secondary `( content_id, upload settings )` map;
+  see [`Texture::clone_texture`](../src/textures/texture.rs).
 
   `set_data` bumps the version itself rather than waiting for a separate
   `set_needs_update()`. three.js needs the flag because its data array is

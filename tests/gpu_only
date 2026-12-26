@@ -39,6 +39,7 @@ three-rs/renderer_rect_area_light
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_shadow_material
+three-rs/renderer_shared_texture
 three-rs/renderer_sprites
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes

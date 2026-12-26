@@ -5,13 +5,24 @@
 //! makes no distinction either — `renderTarget.texture` is a plain `Texture`
 //! whose image is filled in by the backend.
 
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 
 use super::TextureId;
 use super::{Image, TextureFilter};
 use crate::math::ColorSpace;
 use crate::math::{Matrix3, Vector2};
+
+fn next_content_id() -> usize {
+    thread_local! {
+        static CONTENT_ID: Cell<usize> = const { Cell::new(0) };
+    }
+    CONTENT_ID.with(|next| {
+        let id = next.get();
+        next.set(id + 1);
+        id
+    })
+}
 
 /// `three.js/src/constants.js` wrapping modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,9 +140,12 @@ pub struct TextureInner {
     /// The format to use if the renderer has to create it (render targets).
     pub format: wgpu::TextureFormat,
     /// `Texture.version` — "starts at 0 and counts how many times
-    /// `needsUpdate` is set to true". Part of the renderer's texture cache
-    /// key, exactly as `Material.version` is part of the program cache key.
+    /// `needsUpdate` is set to true".
     pub version: u32,
+    /// Never-reused counter copied by [`Texture::clone_texture`] and minted
+    /// afresh whenever the CPU image changes (`set_data`, `set_mipmaps`). Lets
+    /// the renderer share one GPU upload across compatible clones.
+    pub(crate) content_id: usize,
     /// `image.depth` of a `CompressedArrayTexture` — the layer count. Zero
     /// for every 2-D texture, which is what marks this one as an array: it
     /// is bound as `texture_2d_array<f32>` and sampled with a layer index.
@@ -141,8 +155,8 @@ pub struct TextureInner {
     /// WebGPU backend ignores it for compressed uploads as well.
     pub premultiply_alpha: bool,
     /// `texture.isStorageTexture` — a [`Texture::storage`]: created with
-    /// `STORAGE_BINDING`, never uploaded to, written by a compute kernel's
-    /// `textureStore()`.
+    /// `STORAGE_BINDING` and written by a compute kernel's `textureStore()`.
+    /// It starts empty unless [`Texture::set_data`] gave it bytes.
     pub is_storage: bool,
 }
 
@@ -195,6 +209,7 @@ impl Texture {
                 gpu: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 version: 0,
+                content_id: next_content_id(),
                 depth: 0,
                 premultiply_alpha: false,
                 is_storage: false,
@@ -491,14 +506,21 @@ impl Texture {
     }
 
     /// `Texture.clone()` — `new Texture().copy( this )`: a second texture over
-    /// the same image, with its own id, its own uv transform and its own
-    /// `channel`. `Texture`'s `Clone` impl is JS' assignment (a handle copy);
-    /// this is JS' `.clone()`, and the two are deliberately different names.
+    /// the same image, with its own id, sampler state, uv transform and
+    /// `channel` (`Clone` is JS' handle copy).
     ///
-    /// Three shares the `Source` between the original and the clone, so the
-    /// WebGPU backend uploads the image once. This port keys its GPU textures
-    /// on the `Texture` id, so a clone is uploaded again — same texels, one
-    /// more upload. Nothing on this ladder clones more than a handful.
+    /// At three.js `5f610f5`, `Texture.clone()` shares `TextureSource`, so
+    /// replacing the image on one clone updates its siblings, and only three.js'
+    /// WebGL renderer shares GPU uploads (`WebGPURenderer` uploads per
+    /// `Texture`). Here each clone keeps its own CPU image (`TextureInner::data`),
+    /// while uploaded 2D and compressed clones share one `wgpu::Texture` and one
+    /// upload whenever their content id and upload-affecting settings (`format`,
+    /// `flip_y`, `mipmaps`, size, `depth`) match; sampler state, uv transforms
+    /// and `channel` stay per clone. Changes to image data or upload settings
+    /// take effect on first use or when `version` moves (`set_data`,
+    /// `set_needs_update`), splitting from siblings if needed; storage,
+    /// render-target, external and `copy_texture_to_texture` destination
+    /// textures do not share uploads.
     pub fn clone_texture(&self) -> Self {
         let inner = self.0.borrow();
         Self(
@@ -526,6 +548,7 @@ impl Texture {
                 gpu: None,
                 format: inner.format,
                 version: inner.version,
+                content_id: inner.content_id,
                 depth: inner.depth,
                 premultiply_alpha: inner.premultiply_alpha,
                 is_storage: inner.is_storage,
@@ -602,12 +625,8 @@ impl Texture {
                 "three-rs: mipmap level {level} has the wrong size"
             );
         }
+        inner.bump_content_id();
         inner.mipmaps = mipmaps;
-    }
-
-    /// Whether the page supplied its own mip levels ([`Self::set_mipmaps`]).
-    pub(crate) fn has_mipmaps(&self) -> bool {
-        !self.0.borrow().mipmaps.is_empty()
     }
 
     /// `texture.minFilter = value`.
@@ -750,10 +769,12 @@ impl Texture {
     ///
     /// This is the per-frame path for a texture whose contents change but whose
     /// allocation should not: a screencast frame, an shm client buffer, a video
-    /// texture. The renderer writes the bytes into the GPU texture it already
-    /// has (and regenerates the mip chain if `generate_mipmaps`) instead of
-    /// destroying and re-creating it, so the texture, its view and the bind
-    /// groups built from it survive.
+    /// texture. When the upload is not shared with another clone (and its
+    /// descriptor still fits), the renderer writes the bytes into the GPU
+    /// texture it already has (and regenerates the mip chain if
+    /// `generate_mipmaps`) instead of destroying and re-creating it, so the
+    /// texture, its view and the bind groups built from it survive; a shared
+    /// clone allocates its own GPU texture so siblings keep their pixels.
     ///
     /// Unlike `Material::set_needs_update`, no separate call is needed: setting
     /// the data *is* the change, so this bumps the version itself. Panics if
@@ -779,26 +800,27 @@ impl Texture {
         );
         let mut inner = self.0.borrow_mut();
         inner.data = Some(data);
+        inner.bump_content_id();
         inner.version += 1;
     }
 
     /// `texture.needsUpdate = true`: bump the version so the next frame
-    /// re-uploads the image into the GPU texture the renderer already has.
-    ///
-    /// [`set_data`](Self::set_data) does this for you; this is for forcing a
-    /// re-upload of bytes that were not replaced through it.
+    /// reconciles this texture's GPU upload against its current image and
+    /// upload settings.
     pub fn set_needs_update(&self) {
         self.0.borrow_mut().version += 1;
     }
 
-    /// `Texture.version` — how many times the image has been marked changed.
-    /// The renderer's texture cache is keyed on `( id, version )`.
+    /// `Texture.version` — how many times this texture has been marked changed.
     pub fn version(&self) -> u32 {
         self.0.borrow().version
     }
 
     pub(crate) fn set_gpu(&self, gpu: wgpu::Texture) {
-        self.0.borrow_mut().gpu = Some(gpu);
+        let mut inner = self.0.borrow_mut();
+        if inner.gpu.as_ref() != Some(&gpu) {
+            inner.gpu = Some(gpu);
+        }
     }
 
     pub(crate) fn clear_gpu(&self) {
@@ -823,6 +845,9 @@ impl Texture {
 
     /// Runs `f` with the uploaded GPU texture. Panics if the texture has not
     /// been uploaded yet.
+    ///
+    /// Compatible clones from [`clone_texture`](Self::clone_texture) share the
+    /// same underlying `wgpu::Texture` handle.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
         let inner = self.0.borrow();
         f(inner.gpu.as_ref().expect("three-rs: texture not uploaded"))
@@ -865,6 +890,13 @@ impl Texture {
         }
         let max = inner.width.max(inner.height) as f64;
         (max.log2().floor() as u32) + 1
+    }
+}
+
+impl TextureInner {
+    /// Mint a fresh content id after replacing the CPU image.
+    pub(crate) fn bump_content_id(&mut self) {
+        self.content_id = next_content_id();
     }
 }
 
@@ -983,5 +1015,47 @@ mod tests {
     fn set_data_refuses_a_texture_the_renderer_does_not_own() {
         let target = Texture::render_target(2, 2, wgpu::TextureFormat::Rgba8Unorm);
         target.set_data(vec![0u8; 16]);
+    }
+
+    #[test]
+    fn clone_texture_copies_content_id_and_image_setters_mint_a_new_one() {
+        let original = rgba(2, 2);
+        let clone = original.clone_texture();
+
+        assert_ne!(original.id(), clone.id());
+        assert_eq!(original.borrow().content_id, clone.borrow().content_id);
+
+        clone.set_wrapping(Wrapping::Repeat, Wrapping::MirroredRepeat);
+        clone.set_min_filter(MinFilter::Nearest);
+        clone.set_mag_filter(TextureFilter::Nearest);
+        clone.set_anisotropy(8);
+        clone.set_repeat(2.0, 3.0);
+        clone.set_channel(1);
+        assert_eq!(original.borrow().content_id, clone.borrow().content_id);
+        assert_eq!(
+            original.wrapping(),
+            (Wrapping::ClampToEdge, Wrapping::ClampToEdge)
+        );
+        assert_eq!(original.channel(), 0);
+        assert_eq!(original.matrix(), Matrix3::identity());
+        assert_ne!(clone.matrix(), Matrix3::identity());
+
+        let base_id = clone.borrow().content_id;
+        clone.set_data(vec![42u8; 16]);
+        let after_data = clone.borrow().content_id;
+        assert_ne!(after_data, base_id);
+        assert_eq!(original.borrow().content_id, base_id);
+
+        clone.set_mipmaps(vec![
+            Image::rgba8(2, 2, vec![1u8; 16]),
+            Image::rgba8(1, 1, vec![2u8; 4]),
+        ]);
+        let after_mipmaps = clone.borrow().content_id;
+        assert_ne!(after_mipmaps, after_data);
+        assert_eq!(clone.version(), 1);
+
+        clone.set_size(4, 4);
+        assert_eq!(clone.borrow().content_id, after_mipmaps);
+        assert_eq!(clone.version(), 1);
     }
 }
