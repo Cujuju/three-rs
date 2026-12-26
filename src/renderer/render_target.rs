@@ -163,6 +163,12 @@ pub(crate) struct RenderTargetInner {
     /// The colour texture's mip level count — see
     /// [`RenderTarget::set_mip_level_count`].
     pub mip_level_count: u32,
+    /// Whether this target's multisampled scratch attachments (`msaa`,
+    /// `msaa_extra`, `depth`) discard at pass end (and use
+    /// `TRANSIENT_ATTACHMENT` where the adapter saves memory). Only set by the
+    /// renderer on its internal framebuffer target when
+    /// `RendererParameters::transient_attachments` is enabled.
+    pub transient_msaa: bool,
 }
 
 /// Cloning is a handle copy, matching JS object identity.
@@ -228,6 +234,7 @@ impl RenderTarget {
             depth_initialized: false,
             copy_destination: false,
             mip_level_count: 1,
+            transient_msaa: false,
         }))))
     }
 
