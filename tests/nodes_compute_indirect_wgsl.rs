@@ -338,11 +338,12 @@ fn smoke_sprite_matches_three_spelling() {
             "{wgsl}"
         );
     }
-    // Three writes `positionNode`'s value into the varying the fragment
-    // stage's colour reads; the port writes the var that holds it.
+    // `positionNode`'s value goes straight into `positionLocal`, which the
+    // sprite's position view and the fragment stage's varying both read. Three
+    // has one property for the two (`varyings.positionLocal`).
     let moved = vertex
-        .find("\tpositionLocal = nodeVar")
-        .expect("positionNode is assigned to positionLocal");
+        .find("\tpositionLocal = ( NodeBuffer_0.value[ nodeVar0 ].xyz * vec3<f32>( ")
+        .unwrap_or_else(|| panic!("positionNode is assigned to positionLocal\n{vertex}"));
     let written = vertex
         .find("\tvaryings.positionLocal = positionLocal;\n")
         .unwrap_or_else(|| panic!("the varying carries the moved position\n{vertex}"));
@@ -352,9 +353,10 @@ fn smoke_sprite_matches_three_spelling() {
         "{vertex}"
     );
     assert!(
-        vertex.contains(
-            "( mat2x2<f32>( nodeVar6, nodeVar7, ( - nodeVar7 ), nodeVar6 ) * ( position.xy * "
-        ),
+        vertex.contains("vec4<f32>( positionLocal, 1.0 )")
+            && vertex.contains(
+                "( mat2x2<f32>( nodeVar5, nodeVar6, ( - nodeVar6 ), nodeVar5 ) * ( position.xy * "
+            ),
         "{vertex}"
     );
     assert!(
