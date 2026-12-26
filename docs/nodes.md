@@ -8001,8 +8001,8 @@ exactly what `PassNode.updateBefore()` does. Inside it come two renders:
    `( 1, 1, 1, 1 )`. The default weight is equation (9): `alpha * clamp(
    0.03 / ( ( -z / 200 )^4 + 1e-5 ), 1e-2, 3e3 )`.
 
-The node's value is the composite `vec4( mix( accum.rgb / max( accum.a, 1e-5
-), beauty.rgb, revealage.r ), beauty.a )`.
+The node's value is the composite `mix( vec4( accum.rgb / max( accum.a, 1e-5
+), 1 ), beauty, revealage.r )`, alpha included.
 
 ### 82.1 What the renderer gained
 
@@ -8022,7 +8022,7 @@ The node's value is the composite `vec4( mix( accum.rgb / max( accum.a, 1e-5
 - **Attachment 0 under an MRT.** It goes through `getBlendMode(
   textures[ 0 ].name )`, as in three. A target's first attachment answers to
   `output` unless `RenderTarget::set_texture_name( 0, … )` names it
-  otherwise; the OIT target names it `accum`. An unset `output` keeps the
+  otherwise; the OIT target names it `OIT / Accumulation`. An unset `output` keeps the
   material's blending (three's `MaterialBlending` seed), and any other unset
   name gets none (`_noBlending`).
 - **Per-attachment clear colours.** `MrtNode::set_clear_color` is

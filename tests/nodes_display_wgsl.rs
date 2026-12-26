@@ -1234,8 +1234,8 @@ fn ssgi_traa_resolve_matches_three() {
     check("ssgi_traa", Region::Body);
 }
 
-/// webgpu_oit `m06`: `vec4( mix( accum.rgb / max( accum.a, 1e-5 ),
-/// beauty.rgb, revealage.r ), beauty.a )` under the pipeline's output
+/// webgpu_oit `m06`: `mix( vec4( accum.rgb / max( accum.a, 1e-5 ), 1 ),
+/// beauty, revealage.r )` under the pipeline's output
 /// transform — three taps, two of them through a `mat3x3` uv matrix.
 #[test]
 fn oit_composite_matches_three() {
@@ -1319,7 +1319,7 @@ fn oit_mrt() -> three_rs::materials::MrtContext {
         ))),
     );
     let mrt = oit.mrt_context();
-    assert_eq!(mrt.attachments, ["accum", "revealage"]);
+    assert_eq!(mrt.attachments, ["OIT / Accumulation", "OIT / Revealage"]);
     assert_eq!(
         mrt.output_types,
         [three_rs::nodes::Type::Vec4, three_rs::nodes::Type::F32]
