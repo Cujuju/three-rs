@@ -48,7 +48,14 @@ impl Renderer {
                 continue;
             };
 
-            let program = self.node_builder_state(item, output_components, sample_count);
+            let owner = object.downgrade();
+            let program = self.node_builder_state(
+                item,
+                output_components,
+                sample_count,
+                super::PassMode::Draw,
+                Some(&owner),
+            );
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {

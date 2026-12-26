@@ -627,6 +627,28 @@ impl PassNode {
         });
     }
 
+    /// `passNode.compileAsync( renderer )`, synchronously: precompile this
+    /// pass's scene and camera against its own render target, MRT and pass
+    /// flags, then restore the renderer's state.
+    ///
+    /// Call after configuring the pass (`set_mrt`, `texture_node`, etc.). A
+    /// pass with no scene is a no-op — this includes wrapper passes such as
+    /// `OitPassNode`, `StereoPassNode` and `ToonOutlinePassNode`, whose inner
+    /// `PassNode` holds no scene of its own. Does not resize the target, toggle
+    /// previous textures, or update `camera_near`/`camera_far` uniforms, and
+    /// inherits [`Renderer::compile`]'s gaps (nested `update_before` passes,
+    /// reflectors, compute nodes and lazy mip pipelines are still built on
+    /// first render).
+    pub fn compile(&self, renderer: &mut Renderer) {
+        let Some((scene, camera)) = self.0.scene.borrow().clone() else {
+            return;
+        };
+        self.0.render_target.set_samples(renderer.samples());
+        let mut renderer = renderer.save_state();
+        self.0.apply_state(&mut renderer);
+        renderer.compile(&scene.borrow(), &camera);
+    }
+
     /// `PassNode.updateBefore()`'s bracket — the target sized to the
     /// drawing buffer, its samples, the previous textures, `cameraNear` /
     /// `cameraFar`, `setRenderTarget()` / `setMRT()` and their restore —
@@ -696,7 +718,14 @@ impl PassState {
         // `const currentRenderTarget = renderer.getRenderTarget()` and the
         // rest of the save, restored when the scope drops.
         let mut renderer = renderer.save_state();
+        self.apply_state(&mut renderer);
 
+        render(&mut renderer);
+    }
+
+    /// Apply this pass's target, MRT and render flags onto `renderer`.
+    /// Shared by [`render_with`](Self::render_with) and [`PassNode::compile`].
+    fn apply_state(&self, renderer: &mut Renderer) {
         renderer.set_render_target(Some(self.render_target.clone()));
         renderer.set_mrt(self.mrt.borrow().clone());
         renderer.auto_clear_depth = self.auto_clear_depth;
@@ -717,8 +746,6 @@ impl PassState {
         if let Some(function) = self.render_object_function.borrow().clone() {
             renderer.render_object_function = Some(function);
         }
-
-        render(&mut renderer);
     }
 }
 

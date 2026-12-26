@@ -16,6 +16,7 @@ three-rs/pmrem_equirect
 three-rs/pmrem_scene
 three-rs/renderer_blending
 three-rs/renderer_canvas_texture
+three-rs/renderer_compile
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points
 three-rs/renderer_compute_subgroups

@@ -88,13 +88,27 @@ pub trait NodeUpdate {
     fn sync_before_build(&self, _samples: u32) {}
 }
 
+/// How an [`UpdateNode`] holds its target.
+///
+/// A registered pass can own the very scene that keeps a precompiled program
+/// alive, so only a program being drawn owns it (`docs/api.md` §15).
+#[derive(Clone)]
+enum UpdateTarget {
+    /// Named by the material's own graph.
+    Owned(Rc<dyn NodeUpdate>),
+    /// Found through the texture registry, in a program being drawn.
+    Registered(Rc<dyn NodeUpdate>),
+    /// Found through the texture registry, in a program not being drawn.
+    RegisteredWeak(Weak<dyn NodeUpdate>),
+}
+
 /// One entry of three's `updateBeforeNodes` / `updateNodes` /
 /// `updateAfterNodes`: the node, and `node.updateReference( frame )`, the
 /// identity its guard is kept under.
 #[derive(Clone)]
 pub(crate) struct UpdateNode {
     pub(crate) reference: usize,
-    pub(crate) node: Rc<dyn NodeUpdate>,
+    target: RefCell<UpdateTarget>,
 }
 
 impl UpdateNode {
@@ -102,7 +116,7 @@ impl UpdateNode {
     pub fn new<T: NodeUpdate + 'static>(node: Rc<T>) -> Self {
         Self {
             reference: Rc::as_ptr(&node) as *const u8 as usize,
-            node,
+            target: RefCell::new(UpdateTarget::Owned(node)),
         }
     }
 
@@ -110,7 +124,40 @@ impl UpdateNode {
     /// around the thing that has the identity (a `CustomNode`, a
     /// `ComputeFlow`).
     pub(crate) fn with_reference(reference: usize, node: Rc<dyn NodeUpdate>) -> Self {
-        Self { reference, node }
+        Self {
+            reference,
+            target: RefCell::new(UpdateTarget::Owned(node)),
+        }
+    }
+
+    /// The live target node, or `None` if a weak target has already dropped.
+    pub(crate) fn node(&self) -> Option<Rc<dyn NodeUpdate>> {
+        match &*self.target.borrow() {
+            UpdateTarget::Owned(node) | UpdateTarget::Registered(node) => Some(node.clone()),
+            UpdateTarget::RegisteredWeak(weak) => weak.upgrade(),
+        }
+    }
+
+    /// Own a registered target, as a program being drawn does.
+    pub(crate) fn hold_registered(&self) {
+        let mut target = self.target.borrow_mut();
+        if let UpdateTarget::RegisteredWeak(weak) = &*target {
+            if let Some(node) = weak.upgrade() {
+                *target = UpdateTarget::Registered(node);
+            }
+        }
+    }
+
+    /// Stop owning a registered target.
+    pub(crate) fn release_registered(&self) {
+        let mut target = self.target.borrow_mut();
+        if let UpdateTarget::Registered(node) = &*target {
+            let weak = Rc::downgrade(node);
+            // Dropping a pass can drop a scene; end the borrow first.
+            let released = std::mem::replace(&mut *target, UpdateTarget::RegisteredWeak(weak));
+            drop(target);
+            drop(released);
+        }
     }
 }
 
@@ -326,7 +373,30 @@ pub(crate) fn register_texture_update<T: NodeUpdate + 'static>(texture_id: usize
 pub(crate) fn texture_update(texture_id: usize) -> Option<UpdateNode> {
     TEXTURE_UPDATES.with(|map| {
         let (reference, weak) = map.borrow().get(&texture_id)?.clone();
-        Some(UpdateNode::with_reference(reference, weak.upgrade()?))
+        Some(UpdateNode {
+            reference,
+            target: RefCell::new(UpdateTarget::Registered(weak.upgrade()?)),
+        })
+    })
+}
+
+/// Weak counterpart of [`texture_update`] for `PassMode::Compile`: returns an
+/// [`UpdateNode`] holding the registered node weakly together with its three
+/// phase update types, leaving no strong `Rc` inside a compile-only program.
+pub(crate) fn texture_update_weak(texture_id: usize) -> Option<(UpdateNode, [NodeUpdateType; 3])> {
+    TEXTURE_UPDATES.with(|map| {
+        let (reference, weak) = map.borrow().get(&texture_id)?.clone();
+        let strong = weak.upgrade()?;
+        let types = [
+            strong.update_before_type(),
+            strong.update_type(),
+            strong.update_after_type(),
+        ];
+        let entry = UpdateNode {
+            reference,
+            target: RefCell::new(UpdateTarget::RegisteredWeak(weak)),
+        };
+        Some((entry, types))
     })
 }
 
