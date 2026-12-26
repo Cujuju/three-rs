@@ -1,5 +1,6 @@
 //! `passNode.getPreviousTextureNode( 'depth' )` — the depth attachment of the
-//! frame before this one — and `getViewZNode()` over an orthographic camera.
+//! frame before this one — `getViewZNode()` over an orthographic camera, and a
+//! render target with a depth attachment and no colour one.
 //!
 //! `PassNode.toggleTexture( 'depth' )` alternates `renderTarget.depthTexture`
 //! with a clone before every render, so the first frame reads a texture
@@ -9,10 +10,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::nodes::tsl::{float, vec4_join};
+use three_rs::nodes::tsl::{float, pass_depth_texture, vec4_join};
 use three_rs::nodes::NodeRef;
 use three_rs::renderer::{RenderTarget, RenderTargetOptions, DEPTH_ATTACHMENT};
-use three_rs::textures::TextureType;
+use three_rs::textures::{DepthTexture, TextureType};
 use three_rs::{
     plane_geometry, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera, PassNode, QuadMesh,
     Renderer, RendererParameters, Scene,
@@ -143,4 +144,38 @@ fn view_z_of_an_orthographic_pass() {
     let [z, linear, ..] = frame(&mut renderer, &probe);
     assert_near(z, 5.0, "-viewZ");
     assert_near(linear, 0.5, "the linear depth");
+}
+
+/// `new RenderTarget( width, height, { count: 0 } )`: the pass has no colour
+/// attachment and its pipelines no colour target, and the depth is written
+/// all the same — `ShadowNode`'s shadow map since r188.
+#[test]
+fn a_depth_only_target_writes_its_depth() {
+    let mut renderer = renderer(false, SIZE);
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, NEAR, FAR);
+    camera.update_matrix_world();
+    let scene = Scene::new();
+    let plane = Mesh::new(
+        Rc::new(plane_geometry(4.0, 4.0, 1, 1)),
+        MeshBasicNodeMaterial::new(),
+    );
+    plane.borrow_mut().position.z = -7.0;
+    scene.add(&plane);
+
+    let depth = DepthTexture::new();
+    let target = RenderTarget::new(SIZE, SIZE);
+    target.set_count(0);
+    target.set_depth_texture(depth.clone());
+    renderer.set_render_target(Some(target.clone()));
+    renderer.render(&scene, &mut camera);
+    renderer.set_render_target(None);
+
+    let probe = probe(vec4_join(vec![
+        pass_depth_texture(&depth).x(),
+        float(0.0),
+        float(0.0),
+        float(1.0),
+    ]));
+    let [written, ..] = frame(&mut renderer, &probe);
+    assert_near(written, depth_at(7.0), "the depth-only pass's depth");
 }

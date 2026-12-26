@@ -4184,8 +4184,12 @@ Three pieces were missing from the port:
 
 * **`renderer.shadowMap.transmitted`.** `ShadowNode.setupShadow()` samples
   `shadowMap.texture`, the shadow pass's `rgba8` colour target, which is
-  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. It then
-  tints the filtered factor by it:
+  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. That
+  target exists only with the flag: since r188 `ShadowNode.setupRenderTarget()`
+  asks for `count: transmitted ? 1 : 0`, so every other spot or directional
+  shadow pass is depth-only (`RenderTarget::set_count( 0 )`). A point light's
+  cube target keeps its colour. The receiver tints its filtered factor by the
+  sample:
 
   ```js
   const shadowColor = texture( shadowMap.texture, shadowCoord );
