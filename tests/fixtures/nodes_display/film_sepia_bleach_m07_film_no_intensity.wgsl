@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -29,6 +29,16 @@ var<private> nodeVar0 : vec4<f32>;
 
 // codes
 fn tsl_mod_float( x : f32, y : f32 ) -> f32 { return x - y * floor( x / y ); }
+fn fn0 ( uv : vec2<f32> ) -> f32 {
+
+	
+
+
+	return fract( ( sin( tsl_mod_float( dot( uv, vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) );
+
+}
+
+
 
 
 @fragment
@@ -41,7 +51,7 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( ( nodeVar0.xyz + ( nodeVar0.xyz * vec3<f32>( clamp( ( fract( ( sin( tsl_mod_float( dot( fract( ( nodeVarying0 + vec2<f32>( render.nodeUniform1 ) ) ), vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) ) + 0.1 ), 0.0, 1.0 ) ) ) ), nodeVar0.w );
+	output.color = vec4<f32>( ( nodeVar0.xyz + ( nodeVar0.xyz * vec3<f32>( clamp( ( fn0( fract( ( nodeVarying0 + vec2<f32>( render.nodeUniform1 ) ) ) ) + 0.1 ), 0.0, 1.0 ) ) ) ), nodeVar0.w );
 
 	return output;
 

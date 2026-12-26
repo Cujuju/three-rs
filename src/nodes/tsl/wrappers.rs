@@ -806,35 +806,53 @@ pub fn mod_(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
 // noise and hashing (`math/Hash.js`, `math/MathNode.js`, `math/TriNoise3D.js`)
 // ---------------------------------------------------------------------------
 
-/// `hash( seed )` — `Hash.js`, the PCG hash from shadertoy XlGcRh, inlined:
+/// `hash( seed )` — `Hash.js`, the PCG hash from shadertoy XlGcRh, a layout
+/// `Fn` (`{ seed: 'uint', return: 'float' }`), so a WGSL function of its own:
 ///
 /// ```ignore
 /// state = seed.toUint().mul( 747796405 ).add( 2891336453 )
 /// word = state.shiftRight( state.shiftRight( 28 ).add( 4 ) ).bitXor( state ).mul( 277803737 )
 /// return word.shiftRight( 22 ).bitXor( word ).toFloat().mul( 1 / 2 ** 32 )
 /// ```
+///
+/// The seed is converted to `uint`, which discards a float seed's fraction.
 pub fn hash(seed: impl Into<NodeRef>) -> NodeRef {
-    let state = seed.into().to_uint().mul(747796405u32).add(2891336453u32);
-    let word = state
-        .shift_right(state.shift_right(28u32).add(4u32))
-        .bit_xor(state.clone())
-        .mul(277803737u32);
-    word.shift_right(22u32)
-        .bit_xor(word)
-        .to_float()
-        .mul(1.0 / 4294967296.0)
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("seed", Type::U32)], Type::F32, |args| {
+                let state = args[0].to_uint().mul(747796405u32).add(2891336453u32);
+                let word = state
+                    .shift_right(state.shift_right(28u32).add(4u32))
+                    .bit_xor(state.clone())
+                    .mul(277803737u32);
+                word.shift_right(22u32)
+                    .bit_xor(word)
+                    .to_float()
+                    .mul(1.0 / 4294967296.0)
+            })
+        })
+    });
+    call(&def, vec![seed.into()])
 }
 
 /// `rand( uv )` — `MathNode.js`: `fract( sin( mod( dot( uv.xy, vec2(
-/// 12.9898, 78.233 ) ), PI ) ).mul( 43758.5453 ) )`, inlined.
+/// 12.9898, 78.233 ) ), PI ) ).mul( 43758.5453 ) )`, a layout `Fn` (`{ uv:
+/// 'vec2', return: 'float' }`), so a WGSL function of its own.
 pub fn rand(uv: impl Into<NodeRef>) -> NodeRef {
-    let uv = uv.into();
-    // `uv.xy` of a `vec2` is `SplitNode` over the whole vector, which three
-    // generates as the vector itself.
-    let uv = if uv.ty() == Type::Vec2 { uv } else { uv.xy() };
-    let dt = super::dot(uv, constant(Type::Vec2, vec![12.9898, 78.233]));
-    let sn = mod_(dt, pi());
-    unary("fract", sn.sin().mul(43758.5453))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("uv", Type::Vec2)], Type::F32, |args| {
+                // `uv.xy` of a `vec2` is `SplitNode` over the whole vector,
+                // which three generates as the vector itself.
+                let dt = super::dot(args[0].clone(), constant(Type::Vec2, vec![12.9898, 78.233]));
+                let sn = mod_(dt, pi());
+                unary("fract", sn.sin().mul(43758.5453))
+            })
+        })
+    });
+    call(&def, vec![uv.into()])
 }
 
 /// `tri( x )` — `TriNoise3D.js`, a layout `Fn` (`fn tri`).
