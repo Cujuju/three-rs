@@ -8481,7 +8481,11 @@ screen.
   `ggx_reflection_struct()` for reading the sample's members. Each keeps
   three's layout or no-layout shape.
 - RNoise is `bind_analytic_noise( resolution, seed )`, which returns an
-  `impl Fn( uv, sample_index ) -> NodeRef`.
+  `impl Fn( uv, sample_index ) -> NodeRef`. Its tile offset is
+  `r_sequence( index, 2 )`, three's `rSequence()`: the R1 to R4 steps are
+  `u32` fixed point (`R1_STEPS` to `R4_STEPS`), so the product wraps instead
+  of losing mantissa as the index grows. SSR and RecurrentDenoise still use
+  `bind_analytic_noise_r187`, the `fract()` form their dumps have.
 - `crate::nodes::display` holds `EnvMapCdfGenerator`,
   `ImportanceSampledEnvironment` and `EnvironmentLobe`, the struct three
   passes the BRDF and MIS lookups. `intensity()` is a `SettableValue`.
@@ -8494,7 +8498,8 @@ quads over an 8×4 float equirect. All the tests are in
 - `m01`: `specular_ggx_reflection_sample` and `specular_sample_ggx_vndf`.
 - `m03`: `specular_helpers`, plus function gates for `equirectUvToDir`,
   `equirectDirPdf`, `misPowerHeuristic` and `getSpecularDominantFactor`.
-- `m04`: `analytic_noise`.
+- `m04`, the noise, is gated from a smaller page instead: `r_sequence` and
+  `analytic_noise` in `tests/nodes_tsl_batch.rs`.
 - `m05`, `m06` and `m08`: `env_sample_reflect`, `env_sample_brdf` and
   `env_sample_mis`, plus that module's `equirectDirPdf` and
   `misPowerHeuristic` functions.

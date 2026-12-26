@@ -22,8 +22,8 @@ use three_rs::nodes::display::{
     TemporalReprojectOptions,
 };
 use three_rs::nodes::tsl::{
-    bind_analytic_noise, d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float,
-    geometry_term, get_specular_dominant_factor, ggx_reflection_sample, ggx_reflection_struct, int,
+    d_gtr, distance, equirect_dir_pdf, equirect_uv_to_dir, f_schlick, float, geometry_term,
+    get_specular_dominant_factor, ggx_reflection_sample, ggx_reflection_struct,
     mis_power_heuristic, osc_sine, pass_depth_texture, perspective_depth_to_view_z, posterize,
     replace_default_uv, saturation, screen_size, screen_uv, smith_g, struct_get,
     texture_3d_sampled, texture_uv, time, to_var, uniform_value, unpack_rgb_to_normal, uv, vec2,
@@ -1266,15 +1266,6 @@ fn specular_helpers_quads(quads: &mut Vec<DisplayQuad>) {
         "specular_helpers",
         "specular_helpers_m03_specular_helpers.wgsl",
         vec4_join(vec![dir.mul(w).add(f), d.add(g1).add(g).add(sdf)]),
-    ));
-
-    // `m04`: `bindAnalyticNoise( uniform( vec2( 800, 500 ) ), 47 )( uv(),
-    // int( 3 ) )`.
-    let noise = bind_analytic_noise(uniform_value(Type::Vec2, vec![800.0, 500.0]), 47);
-    quads.push(quad(
-        "analytic_noise",
-        "specular_helpers_m04_analytic_noise.wgsl",
-        noise(uv(), int(3)),
     ));
 
     environment_quads(quads);

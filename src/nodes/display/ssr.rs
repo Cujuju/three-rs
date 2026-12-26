@@ -51,8 +51,8 @@ use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    bind_analytic_noise, block, boolean, break_loop, call, continue_loop, cross, discard, distance,
-    dot, float, get_screen_position, get_specular_dominant_factor, get_view_position,
+    bind_analytic_noise_r187, block, boolean, break_loop, call, continue_loop, cross, discard,
+    distance, dot, float, get_screen_position, get_specular_dominant_factor, get_view_position,
     ggx_reflection_sample, ggx_reflection_struct, if_else, if_then, int, length, loop_range,
     luminance, max, mix, pass_depth_texture_uv, perspective_depth_to_view_z, reflect, shader_fn,
     struct_get, texture, texture_level, texture_sample, texture_uv, to_const, to_var,
@@ -1044,7 +1044,7 @@ fn ssr_surface(inputs: &SsrInputs, statements: &mut Vec<NodeRef>) -> Surface {
     let u = inputs.u;
     let noise = inputs
         .stochastic
-        .then(|| bind_analytic_noise(u.resolution.clone(), 47)(uv(), u.noise_index.clone()));
+        .then(|| bind_analytic_noise_r187(u.resolution.clone(), 47)(uv(), u.noise_index.clone()));
 
     let uv_pos = to_var(None, uv());
     let depth = to_var(None, pass_depth_texture_uv(inputs.depth, uv_pos.clone()));
@@ -1222,7 +1222,7 @@ fn sample_env_reflection(
     };
     let env_color = to_var(None, vec3(0.0, 0.0, 0.0));
     let value = if inputs.env_importance_sampling {
-        let xi2 = bind_analytic_noise(u.resolution.clone(), 59)(
+        let xi2 = bind_analytic_noise_r187(u.resolution.clone(), 59)(
             surface.uv_pos.clone(),
             u.noise_index.clone(),
         );

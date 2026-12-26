@@ -1380,6 +1380,31 @@ fn orthonormal_basis_matches() {
 }
 
 #[test]
+fn r_sequence_matches() {
+    let index = to_const(None, uv().x().mul(1000.0).to(Type::I32));
+    assert_function(
+        "r_sequence",
+        r_sequence(index.clone(), 4)
+            .add(vec4_join(vec![
+                r_sequence(index.clone(), 3),
+                r_sequence(index.clone(), 1),
+            ]))
+            .add(r_sequence(index, 2).swizzle("xyxy")),
+    );
+}
+
+#[test]
+fn analytic_noise_matches() {
+    let resolution = uniform_value(Type::Vec2, vec![800.0, 500.0]);
+    let noise = bind_analytic_noise(resolution, 47);
+    assert_renumbered(
+        "analytic_noise",
+        noise(uv(), int(3)),
+        &fixture("analytic_noise"),
+    );
+}
+
+#[test]
 fn normal_from_depth_matches() {
     let depth = three_rs::DepthTexture::new();
     // Unnamed uniforms renumbered in first-use order: `docs/nodes.md` §67.5.

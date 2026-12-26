@@ -20,6 +20,7 @@
 
 			import * as THREE from 'three/webgpu';
 			import * as T from 'three/tsl';
+			import { bindAnalyticNoise, rSequence } from 'three/addons/tsl/utils/RNoise.js';
 			const { Fn, uv, vec2, vec3, vec4, float, int, uint, bool, color, mat2, mat3, mat4, uvec2, uvec3, uvec4, ivec3, ivec4, bvec2, bvec3, bvec4,
 				PI, PI2, HALF_PI, EPSILON, INFINITY, TWO_PI,
 				atan, acos, asin, tan, round, trunc, degrees, radians, sinh, cosh, tanh, asinh, acosh, atanh,
@@ -223,6 +224,15 @@
 			probe( 'screen_position_and_depth', () => vec4( T.getScreenPositionAndDepth( positionView, cameraProjectionMatrix ), 1 ) );
 			probe( 'depth_tests', () => vec4( float( T.isBackgroundDepth( x() ) ), float( T.isDepthInFront( x(), y() ) ), 0, 1 ) );
 			probe( 'orthonormal_basis', () => vec4( T.orthonormalBasis( vec3( uv(), 1 ).normalize() ).mul( vec3( uv(), 0.5 ) ), 1 ) );
+
+			// `examples/jsm/tsl/utils/RNoise.js`.
+			probe( 'r_sequence', () => {
+
+				const index = int( uv().x.mul( 1000 ) ).toConst();
+				return rSequence( index, 4 ).add( vec4( rSequence( index, 3 ), rSequence( index, 1 ) ) ).add( rSequence( index, 2 ).xyxy );
+
+			} );
+			probe( 'analytic_noise', () => bindAnalyticNoise( uniform( new THREE.Vector2( 800, 500 ) ), 47 )( uv(), int( 3 ) ) );
 
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module

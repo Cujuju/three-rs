@@ -1601,11 +1601,6 @@ fn specular_dominant_factor_matches_three() {
 }
 
 #[test]
-fn analytic_noise_matches_three() {
-    check("analytic_noise", Region::Body);
-}
-
-#[test]
 fn env_sample_reflect_matches_three() {
     check("env_sample_reflect", Region::Body);
 }
