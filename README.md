@@ -430,14 +430,12 @@ In the browser, WebGPU is required. There is no WebGL2 fallback: the renderer
 uses compute passes, storage buffers and textures, and indirect draws, which
 WebGL2 does not have.
 
-A page should check for WebGPU before it starts, and show its own fallback if
-either check fails:
-
-1. `navigator.gpu` is missing.
-2. There is no adapter: `Instance::request_adapter` returns an error, or
-   `Renderer::with_instance_async` returns `Error::NoAdapter`.
-
-Create the `wgpu::Instance` with `three_rs::BACKENDS`.
+A page should check that `navigator.gpu` exists, create a `wgpu::Instance` with
+`three_rs::BACKENDS`, and show its own fallback if
+`Renderer::with_instance_async` returns an error: `Error::NoAdapter` when there
+is no adapter, `Error::Device` when the adapter cannot give a device.
+`Renderer::new` cannot create a device in the browser; it needs
+`renderer::adopt_device` first.
 [`web/src/shell.rs`](web/src/shell.rs) is a working example that shows a still
 image instead.
 

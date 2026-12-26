@@ -1286,11 +1286,8 @@ pub const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 #[cfg(target_vendor = "apple")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
 
-/// Use the browser's WebGPU adapter on wasm32 (`BROWSER_WEBGPU` alone).
-///
-/// WebGPU is required: WebGL2 has no compute passes, storage buffers or
-/// textures, or indirect draws. A page checks `navigator.gpu` and for a missing
-/// adapter first, and shows its own fallback.
+/// Use the browser's WebGPU adapter on wasm32. There is no WebGL2 fallback; the
+/// README says how a page checks for WebGPU.
 #[cfg(target_arch = "wasm32")]
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::BROWSER_WEBGPU;
 
