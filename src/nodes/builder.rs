@@ -1183,7 +1183,10 @@ impl NodeBuilder {
                 .params
                 .iter()
                 .zip(args)
-                .filter(|((_, kind), _)| matches!(kind, crate::nodes::code::ParamKind::Value(_)))
+                .filter(|((_, kind), _)| {
+                    use crate::nodes::code::ParamKind;
+                    matches!(kind, ParamKind::Value(_) | ParamKind::Pointer)
+                })
                 .map(|(_, arg)| arg.clone())
                 .collect(),
             Node::Select { cond, a, b, .. } => vec![cond.clone(), a.clone(), b.clone()],
@@ -1888,9 +1891,11 @@ impl NodeBuilder {
             }
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
-            Node::Call { def, .. } if def.layout => self.usage_of(node) > 1,
+            Node::Call { def, .. } if def.layout => {
+                def.ret != Type::Void && self.usage_of(node) > 1
+            }
             // `FunctionCallNode` is a `TempNode` whatever it calls.
-            Node::CodeCall { .. } => self.usage_of(node) > 1,
+            Node::CodeCall { def, .. } => def.ret != Type::Void && self.usage_of(node) > 1,
             // `Node.build()`'s `cacheResult`: a cacheable node with a value,
             // reached more than once.
             Node::Custom(custom) => {
@@ -3362,6 +3367,7 @@ impl NodeBuilder {
                     let body = self.call_body(node, &def, &args);
                     return self.generate(&body);
                 }
+                let is_statement = self.is_call_statement(node);
                 let name = self.emit_function(&def);
                 let parts: Vec<String> = args
                     .iter()
@@ -3371,7 +3377,11 @@ impl NodeBuilder {
                         self.format(a, want)
                     })
                     .collect();
-                format!("{name}( {} )", parts.join(", "))
+                self.finish_call(
+                    node,
+                    format!("{name}( {} )", parts.join(", ")),
+                    is_statement,
+                )
             }
 
             Node::Code(def) => {
@@ -3382,6 +3392,7 @@ impl NodeBuilder {
 
             Node::CodeCall { def, args } => {
                 let (def, args) = (def.clone(), args.clone());
+                let is_statement = self.is_call_statement(node);
                 self.emit_code_fn(&def);
                 let parts: Vec<String> = def
                     .params
@@ -3393,9 +3404,13 @@ impl NodeBuilder {
                         crate::nodes::code::ParamKind::Sampler => {
                             format!("{}_sampler", self.code_texture(arg).0)
                         }
+                        crate::nodes::code::ParamKind::Pointer => {
+                            format!("&{}", self.generate(arg))
+                        }
                     })
                     .collect();
-                format!("{}( {} )", def.name, parts.join(", "))
+                let call = format!("{}( {} )", def.name, parts.join(", "));
+                self.finish_call(node, call, is_statement)
             }
 
             Node::IfVar { .. } => self.generate_ifvar(node),
@@ -3618,6 +3633,26 @@ impl NodeBuilder {
         }
     }
 
+    /// `FunctionCallNode.generate()`'s `isStatement`: the call `node` stands in
+    /// a statement list and nothing reads its value, or it has none. Asked
+    /// before the arguments are generated.
+    fn is_call_statement(&self, node: &NodeRef) -> bool {
+        node.ty() == Type::Void || (self.statement == Some(node.key()) && self.usage_of(node) <= 1)
+    }
+
+    /// The snippet of the call `node`. A statement is written here, once, and
+    /// has no value.
+    fn finish_call(&mut self, node: &NodeRef, call: String, is_statement: bool) -> String {
+        if !is_statement {
+            return call;
+        }
+        self.emit(String::new());
+        self.emit(format!("{call};"));
+        self.emit(String::new());
+        self.cache_put(CacheKey::node(node), String::new());
+        String::new()
+    }
+
     /// `FunctionNode` — emit a real WGSL `fn` once and return its name.
     fn emit_function(&mut self, def: &Rc<FnDef>) -> String {
         let key = Rc::as_ptr(def) as *const u8 as usize;
@@ -3653,7 +3688,13 @@ impl NodeBuilder {
                 const_counter: 0,
                 cache: NodeCache::default(),
             });
-            let result = builder.format(body, def.ret);
+            // A `fn` without a return value ends with its last statement.
+            let result = if def.ret == Type::Void {
+                builder.generate_statement(body);
+                None
+            } else {
+                Some(builder.format(body, def.ret))
+            };
             let scope = builder
                 .fn_scopes
                 .pop()
@@ -3667,11 +3708,11 @@ impl NodeBuilder {
             .iter()
             .map(|(n, t)| format!("{n} : {}", wgsl::type_name(*t)))
             .collect();
-        src.push_str(&format!(
-            "fn {name} ( {} ) -> {} {{\n\n",
-            sig.join(", "),
-            wgsl::type_name(def.ret)
-        ));
+        let ret = match def.ret {
+            Type::Void => String::new(),
+            ty => format!("-> {}", wgsl::type_name(ty)),
+        };
+        src.push_str(&format!("fn {name} ( {} ) {ret} {{\n\n", sig.join(", ")));
         for (n, t) in &scope.locals {
             src.push_str(&format!("\tvar {n} : {t};\n"));
         }
@@ -3685,7 +3726,10 @@ impl NodeBuilder {
             src.push_str(line);
             src.push('\n');
         }
-        src.push_str(&format!("\n\treturn {result};\n\n}}\n"));
+        if let Some(result) = result {
+            src.push_str(&format!("\n\treturn {result};\n"));
+        }
+        src.push_str("\n}\n");
 
         self.add_code(&name, &src);
         name

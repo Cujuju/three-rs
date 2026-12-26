@@ -11,11 +11,12 @@
 //! What the comparison does not see, because the port writes it another way
 //! throughout (`docs/nodes.md` §8): a stage's vars are `var<private>` in module
 //! scope where three declares them in `main`; `let nodeConstN` is an assigned
-//! `var`; numbering, which is compared by first appearance.
+//! `var`; a storage buffer's `NodeBuffer_N` is a `nodeUniformN`; numbering,
+//! which is compared by first appearance.
 
 use three_rs::nodes::tsl::{
-    block, boolean, call, float, if_else, if_then, inline_fn, int, loop_n, texture_grad, to_var,
-    uv, vec2, vec4,
+    block, boolean, call, call_wgsl, float, if_else, if_then, inline_fn, int, loop_n, shader_fn,
+    storage_f32, texture_grad, to_var, uint, uv, vec2, vec4, wgsl_fn,
 };
 use three_rs::nodes::{MaterialFlow, NodeBuilder, NodeRef, Type};
 use three_rs::textures::Texture;
@@ -42,7 +43,7 @@ fn renumber(text: &str) -> String {
         let stem = word.trim_end_matches(|c: char| c.is_ascii_digit());
         let kind = match stem {
             "nodeVar" | "nodeConst" => "v",
-            "nodeUniform" => "u",
+            "nodeUniform" | "NodeBuffer_" => "u",
             "fn" => "f",
             _ => "",
         };
@@ -458,5 +459,146 @@ fn removes_inline_calls_without_effect() {
     check(
         "dead code removes inline call that assigns unread variable",
         &block(vec![res.clone(), unread, call(&write, vec![])], res),
+    );
+}
+
+/// `storage( new StorageBufferAttribute( new Float32Array( 4 ), 1 ), 'float' )`,
+/// its first element.
+fn first_value() -> NodeRef {
+    storage_f32(&[0.0; 4], Type::F32).element(uint(0))
+}
+
+#[test]
+fn generates_layout_calls_as_statements() {
+    let write = {
+        let first = first_value();
+        shader_fn(None, vec![("value", Type::F32)], Type::Void, move |args| {
+            first.assign(args[0].clone())
+        })
+    };
+    check(
+        "layout call without return value",
+        &block(vec![call(&write, vec![uv().x()])], float(1.0)),
+    );
+
+    let accumulate = {
+        let first = first_value();
+        shader_fn(None, vec![("value", Type::F32)], Type::Void, move |args| {
+            first.add_assign(args[0].clone())
+        })
+    };
+    check(
+        "layout call without return value in loop",
+        &block(
+            vec![loop_n("i", int(2), |i| {
+                vec![call(&accumulate, vec![i.to(Type::F32)])]
+            })],
+            float(1.0),
+        ),
+    );
+
+    let write = {
+        let first = first_value();
+        shader_fn(None, vec![], Type::F32, move |_| {
+            block(vec![first.assign(1.0)], float(0.0))
+        })
+    };
+    check(
+        "layout call with unread return value",
+        &block(vec![call(&write, vec![])], float(1.0)),
+    );
+}
+
+#[test]
+fn removes_layout_calls_of_pure_functions() {
+    let square = || {
+        shader_fn(None, vec![("value", Type::F32)], Type::F32, |args| {
+            args[0].mul(args[0].clone())
+        })
+    };
+    check(
+        "dead code removes layout call of pure function",
+        &block(vec![call(&square(), vec![uv().x()])], float(1.0)),
+    );
+
+    let unread = var("unread", float(0.0));
+    check(
+        "dead code removes layout call of pure function assigned to unread variable",
+        &block(
+            vec![
+                unread.clone(),
+                unread.assign(call(&square(), vec![uv().x()])),
+            ],
+            float(1.0),
+        ),
+    );
+}
+
+#[test]
+fn generates_native_calls_as_statements() {
+    let increment = || {
+        wgsl_fn(
+            "fn increment( value : ptr<function, f32> ) -> void { *value = *value + 1.0; }",
+            vec![],
+        )
+    };
+    let twice = || {
+        wgsl_fn(
+            "fn twice( value : f32 ) -> f32 { return value * 2.0; }",
+            vec![],
+        )
+    };
+
+    let res = var("res", uv().x());
+    check(
+        "native call without return value",
+        &block(
+            vec![
+                res.clone(),
+                call_wgsl(&increment(), vec![("value", res.clone())]),
+            ],
+            res,
+        ),
+    );
+
+    let res = var("res", uv().x());
+    let def = increment();
+    check(
+        "native call without return value in loop",
+        &block(
+            vec![
+                res.clone(),
+                loop_n("i", int(2), |_| {
+                    vec![call_wgsl(&def, vec![("value", res.clone())])]
+                }),
+            ],
+            res,
+        ),
+    );
+
+    let res = var("res", uv().x());
+    check(
+        "native call with unread return value",
+        &block(
+            vec![
+                res.clone(),
+                call_wgsl(&twice(), vec![("value", res.clone())]),
+            ],
+            res,
+        ),
+    );
+
+    let res = var("res", uv().x());
+    let value = var("value", float(0.0));
+    check(
+        "native call assigned",
+        &block(
+            vec![
+                res.clone(),
+                value.clone(),
+                value.assign(call_wgsl(&twice(), vec![("value", res)])),
+            ],
+            value,
+        ),
     );
 }

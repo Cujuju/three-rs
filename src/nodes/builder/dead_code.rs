@@ -79,6 +79,8 @@ pub(super) struct DeadCode {
     impure: HashMap<usize, bool>,
     pending: Vec<Pending>,
     fns: HashMap<(usize, usize), FnBuild>,
+    /// `FunctionNode.isPure`, by the key of `fns`.
+    pure_fns: HashMap<(usize, usize), bool>,
 }
 
 impl NodeBuilder {
@@ -577,7 +579,35 @@ impl NodeBuilder {
                 let body = self.call_body(node, def, args);
                 self.is_dead_result(&body)
             }
+            // A call nothing else reads, of a function that changes nothing.
+            // What a `wgslFn` does is not analysed, so its call stays.
+            Node::Call { def, .. } => self.is_pure_fn(def),
             Node::Context { node, .. } => self.is_dead(node),
+            _ => false,
+        }
+    }
+
+    /// `FunctionNode.isPure` of an `Fn()` with a layout: its body's.
+    fn is_pure_fn(&mut self, def: &Rc<FnDef>) -> bool {
+        let key = self.fn_build(def);
+        if let Some(pure) = self.dead_code.pure_fns.get(&key) {
+            return *pure;
+        }
+        let build = &self.dead_code.fns[&key];
+        let (body, cache) = (build.body.clone(), build.data_cache);
+        let outer_cache = std::mem::replace(&mut self.data_cache, cache);
+        let pure = !self.is_impure_call(&body) && !self.calls_impure(&body);
+        self.data_cache = outer_cache;
+        self.dead_code.pure_fns.insert(key, pure);
+        pure
+    }
+
+    /// Whether `node`, what a function returns, is itself the call of a
+    /// function that is not pure: `StackNode`'s `callsFunction( outputNode )`.
+    fn is_impure_call(&mut self, node: &NodeRef) -> bool {
+        match node.node() {
+            Node::Call { def, .. } if def.layout => !self.is_pure_fn(def),
+            Node::CodeCall { .. } => true,
             _ => false,
         }
     }
@@ -587,6 +617,8 @@ impl NodeBuilder {
     /// assignment, `() => x.assign( 1 )`, put a statement on its stack.
     fn is_dead_result(&mut self, node: &NodeRef) -> bool {
         match node.node() {
+            Node::CodeCall { .. } => false,
+            Node::Call { def, .. } if def.layout => self.is_dead(node),
             Node::Assign { .. }
             | Node::If { .. }
             | Node::Loop { .. }
@@ -624,6 +656,10 @@ impl NodeBuilder {
                 !self.dead_code.statement_vars.contains(&node.key()) && self.calls_impure(&v.value)
             }
             Node::Block { statements, result } => !self.is_pure(statements, result),
+            Node::Call { def, args } if !def.layout => {
+                let body = self.call_body(node, def, args);
+                self.is_impure_call(&body) || self.calls_impure(&body)
+            }
             Node::Isolate { node: inner } => {
                 let outer = self.enter_isolate(node);
                 let impure = self.calls_impure(inner);
@@ -649,7 +685,8 @@ impl NodeBuilder {
             Node::Var(v) | Node::Let(v) => !self.calls_impure(&v.value),
             Node::ArrayVar { .. } => true,
             _ => false,
-        }) && !self.calls_impure(result)
+        }) && !self.is_impure_call(result)
+            && !self.calls_impure(result)
     }
 
     // -- generate --------------------------------------------------------
