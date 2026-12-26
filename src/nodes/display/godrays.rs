@@ -437,6 +437,8 @@ fn godrays_fragment(inputs: &Inputs<'_>) -> NodeRef {
 
     let output = to_var(None, vec4(0.0, 0.0, 0.0, 1.0));
     let is_early_out = to_var(None, boolean(false));
+    // `sampleDepth()`: `projectionDepth( depthNode.sample( uv ).r, … )`, which is
+    // the sample itself without a logarithmic depth buffer.
     let depth = to_const(None, pass_depth_texture_uv(inputs.depth, uv_node.clone()));
     let view_position = to_const(
         None,

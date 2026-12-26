@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::DEPTH_ATTACHMENT;
 use crate::error::Error;
 use crate::math::Vector4;
 use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
@@ -132,6 +133,14 @@ pub(crate) struct RenderTargetInner {
     /// and allocated with the target but **never** a colour attachment. See
     /// [`RenderTarget::add_previous_texture`].
     pub previous_textures: Vec<(String, Texture)>,
+    /// `PassNode._previousTextures.depth` — the depth attachment's
+    /// counterpart to `previous_textures`. See
+    /// [`RenderTarget::add_previous_depth_texture`].
+    pub previous_depth_texture: Option<DepthTexture>,
+    /// `options.count === 0`: `renderTarget.textures` is empty and a pass into
+    /// the target has its depth attachment alone. `texture` is then a handle
+    /// that never gets a GPU texture. See [`RenderTarget::set_count`].
+    pub depth_only: bool,
     /// The MSAA colour texture `samples > 1` asks for; the single-sample
     /// `color` texture is then its resolve target.
     pub msaa: Option<wgpu::Texture>,
@@ -233,6 +242,8 @@ impl RenderTarget {
             texture_name: None,
             extra_textures: Vec::new(),
             previous_textures: Vec::new(),
+            previous_depth_texture: None,
+            depth_only: false,
             msaa: None,
             msaa_extra: Vec::new(),
             depth: None,
@@ -275,6 +286,7 @@ impl RenderTarget {
         if inner.depth_texture.is_some() {
             clone.set_depth_texture(DepthTexture::new());
         }
+        clone.0.borrow_mut().depth_only = inner.depth_only;
         for (name, _) in &inner.extra_textures {
             clone.add_texture(name);
         }
@@ -346,10 +358,41 @@ impl RenderTarget {
         texture
     }
 
+    /// `PassNode.getPreviousTexture( 'depth' )`: [`Self::add_previous_texture`]
+    /// for the depth attachment. The clone follows the attachment's type,
+    /// sample count and filters, which `PassNode._setupRenderTarget()` keeps in
+    /// step (`_previousTextures[ name ].type = _textures[ name ].type`).
+    ///
+    /// Panics for a target without a `DepthTexture`, where three has no
+    /// `_textures.depth` to clone.
+    pub(crate) fn add_previous_depth_texture(&self) -> DepthTexture {
+        let mut inner = self.0.borrow_mut();
+        if let Some(texture) = &inner.previous_depth_texture {
+            return texture.clone();
+        }
+        let texture = inner
+            .depth_texture
+            .as_ref()
+            .expect("three-rs: a previous depth texture needs a target with a DepthTexture")
+            .clone_texture();
+        inner.previous_depth_texture = Some(texture.clone());
+        texture
+    }
+
     /// `PassNode.toggleTexture( name )` — see [`Self::add_previous_texture`].
     /// A no-op for a name that has no previous texture, exactly as three's is.
     pub(crate) fn toggle_texture(&self, name: &str) {
         let inner = self.0.borrow();
+        if name == DEPTH_ATTACHMENT {
+            // `if ( texture === this.renderTarget.depthTexture )`.
+            if let (Some(current), Some(previous)) =
+                (&inner.depth_texture, &inner.previous_depth_texture)
+            {
+                previous.follow(current);
+                current.swap_gpu(previous);
+            }
+            return;
+        }
         let Some((_, previous)) = inner.previous_textures.iter().find(|(n, _)| n == name) else {
             return;
         };
@@ -370,6 +413,9 @@ impl RenderTarget {
     #[doc(hidden)]
     pub fn attachment_names(&self) -> Vec<String> {
         let inner = self.0.borrow();
+        if inner.depth_only {
+            return Vec::new();
+        }
         let mut names = vec![inner
             .texture_name
             .clone()
@@ -396,11 +442,24 @@ impl RenderTarget {
     /// writes only the ones whose name its outputs carry.
     ///
     /// A setter rather than a [`RenderTargetOptions`] field, for the same
-    /// reason as [`Self::set_rg_format`]. It only ever grows the list, and it
-    /// has to run before the target is first drawn into, as three's
-    /// constructor option does by construction.
+    /// reason as [`Self::set_rg_format`]. A count of one or more only ever
+    /// grows the list, and it has to run before the target is first drawn
+    /// into, as three's constructor option does by construction.
+    ///
+    /// `count` 0 empties `renderTarget.textures`: a pass into the target then
+    /// has no colour attachment, only its depth, and [`Self::texture`] is not
+    /// allocated — `ShadowNode`'s shadow map. Any other count brings
+    /// attachment 0 back.
     pub fn set_count(&self, count: usize) {
         let mut inner = self.0.borrow_mut();
+        inner.depth_only = count == 0;
+        if inner.depth_only {
+            inner.texture.clear_gpu();
+            inner.extra_textures.clear();
+            inner.msaa = None;
+            inner.msaa_extra.clear();
+            return;
+        }
         while inner.extra_textures.len() + 1 < count {
             let texture = color_attachment(
                 inner.width,
@@ -434,9 +493,13 @@ impl RenderTarget {
         entry.0 = name.to_string();
     }
 
-    /// `renderTarget.textures` — attachment 0 first.
+    /// `renderTarget.textures` — attachment 0 first, and empty after
+    /// [`set_count( 0 )`](Self::set_count).
     pub fn textures(&self) -> Vec<Texture> {
         let inner = self.0.borrow();
+        if inner.depth_only {
+            return Vec::new();
+        }
         let mut textures = vec![inner.texture.clone()];
         textures.extend(inner.extra_textures.iter().map(|(_, t)| t.clone()));
         textures
@@ -613,6 +676,9 @@ impl RenderTarget {
                     depth_texture.inner().borrow_mut().gpu = None;
                 }
             }
+            if let Some(previous) = &inner.previous_depth_texture {
+                previous.inner().borrow_mut().gpu = None;
+            }
             for (_, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
                 texture.set_size(width, height);
                 texture.clear_gpu();
@@ -670,6 +736,9 @@ impl RenderTarget {
             if owned {
                 depth.set_multisample(samples > 1);
             }
+            if let Some(previous) = &inner.previous_depth_texture {
+                previous.follow(depth);
+            }
         }
     }
 
@@ -719,9 +788,25 @@ impl RenderTarget {
 
 #[cfg(test)]
 mod tests {
-    use super::output_type;
+    use super::{output_type, RenderTarget};
     use crate::nodes::Type;
     use wgpu::TextureFormat as F;
+
+    /// `{ count: 0 }` has no `textures`, and a later count brings the first
+    /// one back as it was.
+    #[test]
+    fn a_count_of_zero_is_a_depth_only_target() {
+        let target = RenderTarget::new(4, 4);
+        let texture = target.texture().id();
+        target.set_count(0);
+        assert!(target.textures().is_empty());
+        assert!(target.attachment_names().is_empty());
+        assert!(target.output_types().is_empty());
+        assert!(target.clone_target().textures().is_empty());
+        target.set_count(1);
+        assert_eq!(target.textures().len(), 1);
+        assert_eq!(target.texture().id(), texture);
+    }
 
     /// `getTextureType()`: the channel count picks the length, an integer
     /// format the `u` / `i` component — `OITPassNode`'s `r8unorm`

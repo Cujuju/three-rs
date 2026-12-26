@@ -96,6 +96,10 @@ pub struct ShadowFilterInputs {
     /// `dp`, the biased perspective depth a point filter compares against.
     /// `None` for a planar shadow.
     pub dp: Option<NodeRef>,
+    /// `distance`, the distance from a point light to the fragment, from which
+    /// a filter with taps of its own works out the depth of each. `None` for a
+    /// planar shadow.
+    pub distance: Option<NodeRef>,
 }
 
 /// `shadow.filterNode` — a user shadow filter, used in place of the one

@@ -508,14 +508,9 @@ differences, each verified to be pixel-neutral.
   `density`) as `renderStruct` members, as three does. Only a hand-built
   `scene.fog_node` with literal arguments — `webgpu_lights_phong`'s, which
   is literal in the page too — still has constants.
-* **`toConst` on the shadow filter.** `to_const()` exists since
-  `webgpu_postprocessing_radial_blur` (`Node::Let`, a WGSL `let nodeConstN`),
-  but `pointShadowFilter`'s `shadowPosition` and `shadowPositionAbs` are still
-  `to_var()`s, where Three uses `toConst()`. Same single evaluation, same
-  value. Two of them are not optional: `Node::Swizzle` and `Node::Neg` are not
-  kinds the builder promotes on usage count, so `shadowCoord.xyz` and
-  `viewZ.negate()` are wrapped by hand or the expression would be emitted
-  twice.
+* ~~**`toConst` on the shadow filter.**~~ Gone: `pointShadowFilter`'s
+  `shadowPosition` and `shadowPositionAbs`, and every `toConst()` of r188's
+  `PointShadowFilter`, are `to_const()`s.
 * **`sphericalGaussianBlur` hoists its direction into a var.** Three inlines
   `normalize( outputDirection )` into both the `getFace` and the `getUV` call
   of the `mipInt == 0` arm, and inlines the whole spiral-sample direction
@@ -595,8 +590,9 @@ differences, each verified to be pixel-neutral.
 * **`NoBlending` on the shadow override material.** Three's shadow material sets
   `blending = NoBlending`, which makes `builder.isOpaque()` false and drops the
   `DiffuseColor.w = 1.0` line (dump 24). This port has no `blending` field and
-  emits the line. The shadow pass's colour attachment is never sampled — only
-  its depth is — so it is unobservable.
+  emits the line. A planar shadow pass has no colour attachment unless
+  `shadowMap.transmitted` (§43.4), and a point light's is never sampled — only
+  its depth is — so outside the transmitted case it is unobservable.
 * **JPEG decode.** `TextureLoader` decodes through `zune-jpeg`; Chromium uses
   libjpeg-turbo, so the inverse DCT rounds differently. Measured on
   `uv_grid_opengl.jpg` against the browser's own decode: 34030 of 4194304
@@ -1601,7 +1597,10 @@ shader needed it.
   is immutable and holds its texture handle for good, so the pair alternates
   behind two fixed handles (`Texture::swap_gpu`) and every bind group,
   pipeline and cache key keyed on them stays valid. See
-  `docs/postprocessing.md`, "The previous frame".
+  `docs/postprocessing.md`, "The previous frame". `getPreviousTextureNode(
+  'depth' )` is the same swap on the depth attachment
+  (`DepthTexture::swap_gpu`), so a pass that borrows another pass's depth
+  texture has no previous one: the swap would move it under its owner.
 * The scene fragment has no divergence left. It used to fold the fog's
   colour, near and far in as constants (the old §8 entry); since `scene.fog`
   (§28) the page's `new THREE.Fog( 0x0487e2, 7, 25 )` is ported as written,
@@ -2303,8 +2302,12 @@ the port reproduces all of it; the four pieces it needed are below.
 ### 24.1 `pass.getViewZNode()` — the depth attachment as a bound texture
 
 `PassNode.getViewZNode( name = 'depth' )` is
-`perspectiveDepthToViewZ( getTextureNode( name ), cameraNear, cameraFar )`, and
-with `reversedDepthBuffer` off that is
+`depthToViewZ( getTextureNode( name ), cameraNear, cameraFar, camera )`
+([`tsl::depth_to_view_z`]), which picks the conversion by the camera's kind: an
+orthographic pass goes through [`tsl::orthographic_depth_to_view_z`]. The port
+decides when the first material using the node is built, because `set_scene()`
+may come later than `view_z_node()`. For a perspective camera, with
+`reversedDepthBuffer` off, it is
 
 ```
 near * far / ( ( far - near ) * depth - far )
@@ -3291,6 +3294,13 @@ where `PcfSoft` resolves to `Pcf` as `Renderer.render()` rewrites it) and
 * **Point lights** use `BasicPointShadowFilter` when the type is Basic and
   `PointShadowFilter` otherwise, **VSM included**: `PointShadowNode` has no
   VSM path, so a VSM renderer gets PCF on its point lights. Reproduced.
+  Since r188 the cube's faces are oriented as `CubeCamera`'s are, so the
+  compare negates the direction's `x` like any other cube fetch
+  (`cube_depth_texture_compare`; godrays reads the same map through it), and
+  `PointShadowFilter` is a five-turn `Loop` that compares each tap with the
+  depth of the point in the tap's own direction. That is what
+  `ShadowFilterInputs::distance` is for: `dp`, the fragment's own depth, is
+  only read by the Basic filter.
 
 ### 32.2 An `RGFormat` texture is a `vec2` node
 
@@ -4232,8 +4242,12 @@ Three pieces were missing from the port:
 
 * **`renderer.shadowMap.transmitted`.** `ShadowNode.setupShadow()` samples
   `shadowMap.texture`, the shadow pass's `rgba8` colour target, which is
-  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. It then
-  tints the filtered factor by it:
+  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. That
+  target exists only with the flag: since r188 `ShadowNode.setupRenderTarget()`
+  asks for `count: transmitted ? 1 : 0`, so every other spot or directional
+  shadow pass is depth-only (`RenderTarget::set_count( 0 )`). A point light's
+  cube target keeps its colour. The receiver tints its filtered factor by the
+  sample:
 
   ```js
   const shadowColor = texture( shadowMap.texture, shadowCoord );

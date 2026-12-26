@@ -3966,6 +3966,11 @@ pub struct MaterialFlow {
     /// in [`vertex_statements`](Self::vertex_statements). See
     /// [`hardware_clipping`](crate::nodes::clipping::hardware_clipping).
     pub(crate) clip_distances: usize,
+    /// `builder.camera.isOrthographicCamera`, for what is only set up inside
+    /// the build — `linearDepth( value )`
+    /// ([`linear_depth_of`](crate::nodes::tsl::linear_depth_of)). `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) orthographic_camera: bool,
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -4010,6 +4015,7 @@ impl MaterialFlow {
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
+            orthographic_camera: false,
         }
     }
 }
@@ -4207,6 +4213,7 @@ impl NodeBuilder {
         // `builder.context.clipSpace = vertexNode` — what `clipSpace` reads.
         let _clip_space = push_context(|cx| {
             cx.extra.insert("clipSpace", flow.position.clone());
+            cx.orthographic_camera = flow.orthographic_camera;
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
         self.geometry_attributes

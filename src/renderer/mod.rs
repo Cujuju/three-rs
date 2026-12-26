@@ -854,7 +854,10 @@ struct SubCameraDraw {
 }
 
 struct PassTarget {
-    color: wgpu::TextureView,
+    /// Attachment 0. `None` for a depth-only pass
+    /// ([`RenderTarget::set_count`] 0), whose pipelines have no colour target;
+    /// `color_format` then says only what type the fragment stage writes.
+    color: Option<wgpu::TextureView>,
     /// The MRT colour attachments past the first, in
     /// `renderTarget.textures` order — so an attachment's position here is the
     /// `@location` the fragment stage writes it from. Empty for every
@@ -3174,10 +3177,11 @@ impl Renderer {
             };
             let vsm = shadow_type == ShadowMapType::Vsm;
 
-            // `ShadowNode.setupRenderTarget()`: an `rgba8unorm` colour target
-            // — sampled only with `shadowMap.transmitted`, where it holds each
-            // caster's `castShadowNode` — plus the `depth24plus`
-            // `ShadowDepthTexture` every `textureSampleCompare` reads.
+            // `ShadowNode.setupRenderTarget()`: the `depth24plus`
+            // `ShadowDepthTexture` every `textureSampleCompare` reads and,
+            // only with `shadowMap.transmitted`, an `rgba8unorm` colour
+            // target holding each caster's `castShadowNode`
+            // (`count: renderer.shadowMap.transmitted ? 1 : 0`).
             let (width, height) = (map_size.x as u32, map_size.y as u32);
             let target = self
                 .shadow_targets
@@ -3201,6 +3205,7 @@ impl Renderer {
                     target
                 })
                 .clone();
+            target.set_count(usize::from(self.shadow_map_transmitted));
             target.set_size(width, height);
             // `ShadowNode.setupShadow()`: `LinearFilter` only for
             // `PCFShadowMap` (the comparison sampler then gives four
@@ -3420,7 +3425,8 @@ impl Renderer {
             };
             // `ShadowNode.setupShadow()`: with `shadowMap.transmitted` the
             // receivers also sample `shadowMap.texture`, the colour target
-            // the pass above cleared to `( 0, 0, 0, 0 )` and drew into.
+            // the pass above cleared to `( 0, 0, 0, 0 )` and drew into; without
+            // it that pass is depth-only and there is no such texture.
             let shadow_map = if self.shadow_map_transmitted {
                 ShadowMap::Transmitted {
                     map: Box::new(shadow_map),
@@ -3825,7 +3831,7 @@ impl Renderer {
             };
 
             let pass_target = PassTarget {
-                color: color_view,
+                color: Some(color_view),
                 extra_colors: Vec::new(),
                 extra_color_targets: Vec::new(),
                 color_blend: None,
@@ -4160,7 +4166,8 @@ impl Renderer {
                 .is_some_and(|format| format.has_stencil_aspect());
             let state = RenderState {
                 color_format: target.color_format,
-                color_attachments: 1 + target.extra_colors.len() as u32,
+                color_attachments: target.color.iter().len() as u32
+                    + target.extra_colors.len() as u32,
                 extra_color_targets,
                 depth_format: target.depth_format,
                 sample_count: target.sample_count,
@@ -4555,15 +4562,21 @@ impl Renderer {
             None => wgpu::LoadOp::Load,
         };
         let load = load_for(0, clear.color.unwrap_or_default());
-        let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
-            view: &target.color,
-            depth_slice: None,
-            resolve_target: target.resolve.as_ref(),
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
-        })];
+        let mut color_attachments: Vec<_> = target
+            .color
+            .iter()
+            .map(|view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: target.resolve.as_ref(),
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            })
+            .collect();
         for (index, (view, resolve)) in target.extra_colors.iter().enumerate() {
             color_attachments.push(Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -8214,16 +8227,19 @@ impl Renderer {
              depth buffer, no depth texture, no MSAA (samples <= 1) and no extra MRT \
              attachments; per-level depth and MSAA textures are not ported",
         );
-        let single = inner.texture.with_gpu(|gpu| {
-            gpu.create_view(&wgpu::TextureViewDescriptor {
-                base_mip_level: level,
-                mip_level_count: Some(1),
-                ..Default::default()
+        // `renderTarget.textures` is empty for a depth-only target.
+        let single = (!inner.depth_only).then(|| {
+            inner.texture.with_gpu(|gpu| {
+                gpu.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
             })
         });
 
         let (color, resolve) = match &inner.msaa {
-            Some(msaa) => (msaa.create_view(&Default::default()), Some(single)),
+            Some(msaa) => (Some(msaa.create_view(&Default::default())), single),
             None => (single, None),
         };
 
@@ -8313,7 +8329,7 @@ impl Renderer {
             color_blend,
             clear_colors,
             resolve,
-            color_texture: Some(inner.texture.with_gpu(|gpu| gpu.clone())),
+            color_texture: (!inner.depth_only).then(|| inner.texture.with_gpu(|gpu| gpu.clone())),
             depth,
             depth_texture,
             color_format,
@@ -8339,7 +8355,9 @@ impl Renderer {
                     (inner.height >> level).max(1),
                 )
             }),
-            mipmapped: std::iter::once(&inner.texture)
+            mipmapped: (!inner.depth_only)
+                .then_some(&inner.texture)
+                .into_iter()
                 .chain(inner.extra_textures.iter().map(|(_, texture)| texture))
                 .filter(|texture| texture.borrow().generate_mipmaps)
                 .map(|texture| texture.with_gpu(|gpu| gpu.clone()))
@@ -8364,10 +8382,10 @@ impl Renderer {
             .expect("three-rs: prepare_canvas() has just created the canvas");
         let (color, resolve) = match &canvas.msaa {
             Some(msaa) => (
-                msaa.create_view(&Default::default()),
+                Some(msaa.create_view(&Default::default())),
                 Some(canvas.color.create_view(&Default::default())),
             ),
-            None => (canvas.color.create_view(&Default::default()), None),
+            None => (Some(canvas.color.create_view(&Default::default())), None),
         };
         let depth = canvas
             .depth
@@ -8499,7 +8517,7 @@ impl Renderer {
 
         let format = inner.texture.format();
 
-        if !inner.texture.has_gpu() {
+        if !inner.depth_only && !inner.texture.has_gpu() {
             inner
                 .texture
                 .set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
@@ -8558,7 +8576,7 @@ impl Renderer {
             }
         }
 
-        if sample_count > 1 && inner.msaa.is_none() {
+        if sample_count > 1 && !inner.depth_only && inner.msaa.is_none() {
             inner.msaa = Some(self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs render target msaa"),
                 size: wgpu::Extent3d {
@@ -8607,7 +8625,17 @@ impl Renderer {
                 Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
         }
 
-        if let Some(depth_texture) = &inner.depth_texture {
+        // `_previousTextures.depth` is the same descriptor again, and like the
+        // colour ones reads as zero until its turn as the attachment.
+        if let (Some(depth), Some(previous)) = (&inner.depth_texture, &inner.previous_depth_texture)
+        {
+            previous.follow(depth);
+        }
+        for depth_texture in inner
+            .depth_texture
+            .iter()
+            .chain(&inner.previous_depth_texture)
+        {
             let format = depth_texture.gpu_format();
             let mut depth = depth_texture.inner().borrow_mut();
             if depth.gpu.is_none() {

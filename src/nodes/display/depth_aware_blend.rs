@@ -24,9 +24,9 @@ use crate::cameras::PerspectiveCamera;
 use crate::math::Color;
 use crate::nodes::node::{LiveValue, TextureSource, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
-    abs, block, const_array_of, float, if_then, int, length, loop_n, mix, pass_depth_texture_uv,
-    perspective_depth_to_view_z, texture_size, texture_uv, to_const, to_var, uniform, uv, vec2,
-    vec3, vec4_join, view_z_to_orthographic_depth,
+    abs, block, const_array_of, depth_to_view_z, float, if_then, int, length, loop_n, mix,
+    pass_depth_texture_uv, texture_size, texture_uv, to_const, to_var, uniform, uv, vec2, vec3,
+    vec4_join, view_z_to_orthographic_depth,
 };
 use crate::nodes::NodeRef;
 use crate::textures::{DepthTexture, Texture};
@@ -104,10 +104,11 @@ pub fn depth_aware_blend(
     let camera_near = camera_reference(camera, |camera| camera.near);
     let camera_far = camera_reference(camera, |camera| camera.far);
 
-    let view_z = perspective_depth_to_view_z(
+    let view_z = depth_to_view_z(
         pass_depth_texture_uv(depth, uv_node.clone()),
         camera_near.clone(),
         camera_far.clone(),
+        &*camera.borrow(),
     );
     let correct_depth =
         view_z_to_orthographic_depth(view_z, camera_near.clone(), camera_far.clone());
@@ -128,8 +129,12 @@ pub fn depth_aware_blend(
             .mul(options.edge_radius.clone());
         let sample_uv = uv_node.clone().add(offset.clone().mul(pixel_step));
         let sample_depth = pass_depth_texture_uv(depth, sample_uv);
-        let sample_view_z =
-            perspective_depth_to_view_z(sample_depth, camera_near.clone(), camera_far.clone());
+        let sample_view_z = depth_to_view_z(
+            sample_depth,
+            camera_near.clone(),
+            camera_far.clone(),
+            &*camera.borrow(),
+        );
         let sample_linear_depth =
             view_z_to_orthographic_depth(sample_view_z, camera_near.clone(), camera_far.clone());
         vec![if_then(

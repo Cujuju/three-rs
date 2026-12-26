@@ -16,7 +16,7 @@ use three_rs::materials::{
 use three_rs::math::Color;
 use three_rs::nodes::tsl::{float, vec4};
 use three_rs::nodes::NodeBuilder;
-use three_rs::textures::{DepthTexture, Texture};
+use three_rs::textures::{CubeDepthTexture, DepthTexture, Texture};
 
 fn fragment(material: &MeshBasicNodeMaterial, ctx: SetupContext, components: u32) -> String {
     let flow = setup(material, &ctx, None);
@@ -125,6 +125,101 @@ fn vsm_reads_the_moments_as_a_vec2() {
         .find(|line| line.contains("textureSampleLevel("))
         .expect("VSMShadowFilter samples the moments");
     assert!(sample.trim_end().ends_with(".xy, 0.0 ).xy;"), "{sample}");
+}
+
+/// One point light at index 0 whose cube shadow is read through `filter`.
+fn point(filter: ShadowFilter) -> String {
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Point,
+            shadow_map: Some(ShadowMap::Filtered {
+                map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
+                filter,
+            }),
+        }],
+        ..SetupContext::default()
+    };
+    let material = MeshBasicNodeMaterial::phong(Color::from_hex(0x999999));
+    fragment(&material, ctx, 4)
+}
+
+/// The non-empty lines of `wgsl` with the generated names made anonymous:
+/// `nodeVarN` / `nodeConstN` are `n`, uniforms are `u`, the two functions the
+/// filter calls are `fn` (three numbers them `fn33` and `fn35`), and a `let`
+/// reads as the assignment it is.
+fn anonymous(wgsl: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in wgsl.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let mut line = line.strip_prefix("let ").unwrap_or(line).to_string();
+        for (prefix, name) in [
+            ("render.nodeUniform", "u"),
+            ("nodeUniform", "u"),
+            ("nodeConst", "n"),
+            ("nodeVar", "n"),
+            ("interleavedGradientNoise", "fn"),
+            ("vogelDiskSample", "fn"),
+        ] {
+            let mut parts = line.split(prefix);
+            let mut renamed = parts.next().unwrap_or_default().to_string();
+            for part in parts {
+                renamed.push_str(name);
+                renamed.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+            }
+            line = renamed;
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// `PointShadowFilter`'s body in three's `m06_fragment_fragment.wgsl` for
+/// `webgpu_shadowmap_pointlight` at r188, through [`anonymous`].
+const POINT_SHADOW: &str = "\
+if ( ( ( ( n - u ) <= 0.0 ) && ( ( n - u ) >= 0.0 ) ) ) {
+n = ( u / u.x );
+n = normalize( n );
+n = abs( n );
+if ( ( n.x > n.z ) ) {
+n = vec3<f32>( 0.0, 1.0, 0.0 );
+} else {
+n = vec3<f32>( 1.0, 0.0, 0.0 );
+}
+n = normalize( cross( n, n ) );
+n = cross( n, n );
+n = ( fn( fragCoord.xy ) * 6.28318530718 );
+n = ( u - u );
+n = ( ( u / n ) + u );
+n = ( - ( ( u * u ) / ( n * length( n ) ) ) );
+n = 0.0;
+for ( var i : i32 = 0; i < 5; i ++ ) {
+n = fn( i, 5, n );
+n = ( n + ( ( ( n * vec3<f32>( n.x ) ) + ( n * vec3<f32>( n.y ) ) ) * vec3<f32>( n ) ) );
+n = abs( n );
+n = max( max( n.x, n.y ), n.z );
+n = textureSampleCompare( u, u_sampler, vec3<f32>( ( - n.x ), n.yz ), ( n + ( n / n ) ) );
+n = ( n + n );
+}
+n = ( n * 0.2 );";
+
+#[test]
+fn a_point_shadow_compares_each_tap_with_its_own_depth() {
+    let wgsl = point(ShadowFilter::Pcf);
+    let lines = anonymous(&wgsl);
+    let expected: Vec<&str> = POINT_SHADOW.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| line == expected[0])
+        .unwrap_or_else(|| panic!("no frustum test in {wgsl}"));
+    assert_eq!(lines[start..start + expected.len()], expected, "{wgsl}");
+}
+
+#[test]
+fn a_basic_point_shadow_is_one_compare_at_the_fragments_depth() {
+    let wgsl = point(ShadowFilter::Basic);
+    assert_eq!(wgsl.matches("textureSampleCompare(").count(), 1, "{wgsl}");
+    assert!(!wgsl.contains("vogelDiskSample"), "{wgsl}");
+    assert!(!wgsl.contains("for ("), "{wgsl}");
 }
 
 /// Three's `m04_fragment_fragment_VSMHorizontal.wgsl` at r188.

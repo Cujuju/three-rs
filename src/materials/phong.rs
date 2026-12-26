@@ -451,6 +451,7 @@ pub(crate) fn shadow_factor_transmitted(
         map: map.clone(),
         shadow_coord: coord.clone(),
         dp: None,
+        distance: None,
     });
     let shadow = frustum_test.select(filtered, float(1.0));
 
