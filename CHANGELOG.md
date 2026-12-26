@@ -26,6 +26,9 @@ have their own sections after the release they ship with. The format follows [Ke
   defaults to `true`, so under a perspective camera a sprite that relied on
   constant-size points must now set it to `false`. A `vertex_node` replaces the
   sizing, as in three.js.
+- **`MeshBasicNodeMaterial::depth()`** (#19): unlit, fog-free
+  `BasicDepthPacking` depth material (`vec4(vec3(1 - depth), opacity)`) for
+  perspective and orthographic cameras (`tests/renderer_depth_material.rs`).
 - **`OrbitControls` orthographic cameras** (#7): sealed `OrbitCamera` and
   `OrbitCameraRef` traits implemented for `PerspectiveCamera`,
   `OrthographicCamera`, `ArrayCamera`, `&`, `&mut`, `Ref`, `RefMut`, `Box` and

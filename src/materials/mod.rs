@@ -1183,6 +1183,32 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new MeshDepthMaterial()` (`BasicDepthPacking`) — draws forward `[0, 1]`
+    /// depth as `vec4(vec3(1 - depth), opacity)`, unlit and fog-free, for
+    /// perspective and orthographic cameras via `frag_coord().z()`.
+    ///
+    /// A [`RenderTarget`](crate::RenderTarget) or `LinearSrgb` canvas gets raw
+    /// `1 - depth`; the default `Srgb` canvas runs the renderer's sRGB OETF and
+    /// tone mapping, unlike WebGL. Written via [`output_node`](Self::output_node),
+    /// so instance/batch/vertex colours do not tint it and `alpha_map`, `map` and
+    /// `opacity_node` feed `alpha_test`/`alpha_hash`/`mask_node` discards only,
+    /// while output alpha is always `opacity` (even when opaque; set
+    /// `transparent` to blend). No `RGBA`/`RGB`/`RGDepthPacking` (use a
+    /// [`DepthTexture`](crate::DepthTexture) or `HalfFloat` target) or
+    /// `displacementMap` (use `position_node`).
+    pub fn depth() -> Self {
+        let depth = crate::nodes::tsl::frag_coord().z().one_minus();
+        Self {
+            output_node: Some(crate::nodes::tsl::vec4_join(vec![
+                depth.to(crate::nodes::Type::Vec3),
+                crate::nodes::tsl::material_opacity(),
+            ])),
+            fog: false,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshPhongNodeMaterial( { color } )`. `NodeMaterial.lights` is true
     /// for every lit material, which is what puts the `LightsNode` flow in the
     /// fragment stage.
@@ -1361,6 +1387,71 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
                     (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
                 })
                 .hash(state);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nodes::tsl::{float, fog, range_fog_factor, vec3};
+    use crate::nodes::NodeBuilder;
+
+    #[test]
+    fn depth_material_defaults_and_shader() {
+        let mat = MeshBasicNodeMaterial::depth();
+        assert_eq!(mat.kind, MaterialKind::Basic);
+        assert!(!mat.lights);
+        assert!(!mat.fog);
+        assert_eq!(mat.refraction_ratio, 0.0);
+        assert!(mat.color_node.is_none());
+        assert!(mat.output_node.is_some());
+        assert!(mat.check_supported().is_ok());
+
+        // Passing a scene fog node must emit no fog mix because `fog == false`.
+        let scene_fog = fog(vec3(0.0, 0.0, 1.0), range_fog_factor(1.0, 10.0));
+        let flow = setup(&mat, &SetupContext::default(), Some(&scene_fog));
+        let program = NodeBuilder::new().build(&flow);
+
+        assert!(
+            program
+                .fragment_wgsl
+                .contains("@builtin( position ) fragCoord"),
+            "fragment shader should read @builtin(position):\n{}",
+            program.fragment_wgsl
+        );
+        assert!(
+            program.fragment_wgsl.contains("( 1.0 - fragCoord.z )"),
+            "fragment shader should invert fragCoord.z:\n{}",
+            program.fragment_wgsl
+        );
+        assert!(
+            !program.fragment_wgsl.contains("mix("),
+            "depth material must ignore scene fog:\n{}",
+            program.fragment_wgsl
+        );
+
+        // `alpha_test`, `alpha_hash` and `mask_node` still discard with `output_node`.
+        for (label, configure) in [
+            (
+                "alpha_test",
+                (|m: &mut MeshBasicNodeMaterial| m.alpha_test = 0.5) as fn(&mut _),
+            ),
+            ("alpha_hash", |m: &mut MeshBasicNodeMaterial| {
+                m.alpha_hash = true;
+            }),
+            ("mask_node", |m: &mut MeshBasicNodeMaterial| {
+                m.mask_node = Some(float(0.0).greater_than(float(0.5)));
+            }),
+        ] {
+            let mut m = MeshBasicNodeMaterial::depth();
+            configure(&mut m);
+            let p = NodeBuilder::new().build(&setup(&m, &SetupContext::default(), None));
+            assert!(
+                p.fragment_wgsl.contains("discard;"),
+                "{label} must still emit discard:\n{}",
+                p.fragment_wgsl
+            );
         }
     }
 }
