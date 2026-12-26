@@ -6180,7 +6180,8 @@ size of the drawing buffer.
 `nodes::display::{ssr, smaa}` build the same graphs. The six fragment
 shaders, and the page's `RTT` composite that reads the blur chain, are gated
 against three's dumps (`tests/nodes_display_wgsl.rs`, fixtures
-`webgpu_postprocessing_ssr_m21` … `m32`). Each long `Fn` in three
+`webgpu_postprocessing_ssr_m21` … `m26` and
+`webgpu_postprocessing_smaa_m06` … `m10`). Each long `Fn` in three
 (the march, `SMAASearchXLeft` … `SMAAArea`) is a `#[inline(never)]` Rust
 helper returning a `block`, not one large closure.
 
@@ -6397,11 +6398,9 @@ Four pieces were new:
 - **`uniformArray( Vector2[] )`.** `tsl::uniform_array_vec2` pads each
   element to a `vec4`, as three's backend does, and
   `UniformArray::element_xy` reads `.xy` back.
-- **The CoC Gaussian.** three's taps of `_CoCTextureNode` go through that
-  `texture()` node's shared uv matrix, and `directionNode = 1` folds to
-  `vec2( 1.0, 1.0 )`. `GaussianBlurNode::with_uv_matrix` builds the
-  horizontal pass that way; the vertical pass samples the port's own
-  target, with no matrix, as before. The weighted sum is now built as a
+- **The CoC Gaussian.** `directionNode = 1` is `GaussianBlurNode`'s `None`:
+  one texel a step, so both passes merge adjacent taps into bilinear
+  fetches (`can_merge_taps()`, three's `_canMergeTaps()`). The weighted sum is now built as a
   `vec4` var, whatever the map's channel count, because three's
   `sampleTexture( uv ).mul( c )` is splatted into `vec4` before the loop
   adds to it.
@@ -7376,10 +7375,10 @@ Every distinct quad the page builds is gated against three's dump:
 
 | quad | fixture |
 |---|---|
-| the bloom's `rtt` | `m24` |
-| the flare | `m25` |
-| the horizontal and vertical Gaussian blur | `m26`, `m27` |
-| the composite under `renderOutput()` | `m29` |
+| the bloom's `rtt` | `m23` |
+| the flare | `m24` |
+| the horizontal and vertical Gaussian blur | `m25`, `m26` |
+| the composite under `renderOutput()` | `m27` |
 
 The bloom's own passes were already gated by
 `webgpu_postprocessing_bloom_emissive`.
@@ -9007,7 +9006,7 @@ The gates (`tests/nodes_display_wgsl.rs`, fixtures
   fragment bodies.
 
 The TRAA resolve and the RTT copy are the shaders of
-`webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m24`;
+`webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m23`;
 the reprojection's resolve is gated by
 `temporal_reproject_resolve_specular_matches_three`.
 

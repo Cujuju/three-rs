@@ -41,7 +41,7 @@ use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
     block, float, int, loop_n, max, mix, output_struct, property, smoothstep, step, texture,
     texture_uv, texture_with_uv, to_var, to_var_intent, uniform_array_vec2, uniform_settable, uv,
-    vec2, vec3, vec4, vec4_join, UniformArray,
+    vec3, vec4, vec4_join, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -193,15 +193,9 @@ impl DepthOfFieldNode {
 
         // `gaussianBlur( this._CoCTextureNode, 1, 2 )`, whose texture node
         // holds the near field when `_CoCBlurredMaterial` is drawn.
-        // `directionNode` is the literal `1`, which `vec2()` folds into a
-        // `vec2( 1, 1 )` constant. The input is a `texture()` node, so unlike
-        // a pass texture its taps go through the uv matrix.
-        let coc_blur = GaussianBlurNode::with_uv_matrix(
-            near_field,
-            Some(vec2(1.0, 1.0)),
-            2,
-            GaussianBlurOptions::default(),
-        );
+        // `directionNode` is the literal `1`, the port's `None`: one texel a
+        // step, so the blur merges its taps.
+        let coc_blur = GaussianBlurNode::new(near_field, None, 2, GaussianBlurOptions::default());
 
         let (points16, points64) = generate_kernels();
         let bokeh64 = uniform_array_vec2(&points64);

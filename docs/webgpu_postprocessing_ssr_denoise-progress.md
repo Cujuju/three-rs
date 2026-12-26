@@ -33,7 +33,7 @@ does not grade against itself would claim more than it shows.
     sharpness 0 (`m29`).
 
   The page's TRAA resolve and RTT copy are the same shaders as
-  `webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m24`, already
+  `webgpu_postprocessing_traa_m05` and `webgpu_postprocessing_lensflare_m23`, already
   gated. The temporal-reproject resolve is gated by
   `temporal_reproject_resolve_specular`. The fingerprint is the multiset of
   calls and float literals plus the if/else/for sequence, as in the other

@@ -21,8 +21,8 @@ position as `webgpu_postprocessing_traa`.
   | dump | quad | test |
   |---|---|---|
   | `m04` | the CoC, written to two red attachments through `outputStruct( near, far )` | `dof_coc_matches_three` |
-  | `m06` | the near field's horizontal Gaussian: `float` taps of the near CoC through its uv matrix | `dof_coc_gaussian_horizontal_matches_three` |
-  | `m07` | the vertical Gaussian: `vec4` taps of the horizontal pass's RGBA target, no uv matrix, direction `( 0, 1 )` | `dof_coc_gaussian_vertical_matches_three` |
+  | `m05` | the near field's horizontal Gaussian: `float` taps of the near CoC, merged in pairs | `dof_coc_gaussian_horizontal_matches_three` |
+  | `m06` | the vertical Gaussian: `vec4` taps of the horizontal pass's RGBA target, direction `( 0, 1 )` | `dof_coc_gaussian_vertical_matches_three` |
   | `m08` | the blurred near CoC into the half-resolution target | `dof_coc_blurred_matches_three` |
   | `m10` | `blur64`, the 64-tap Vogel gather | `dof_blur64_matches_three` |
   | `m11` | `blur16`, the 16-tap max filter | `dof_blur16_matches_three` |

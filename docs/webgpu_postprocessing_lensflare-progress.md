@@ -19,11 +19,11 @@ Each quad the page adds is checked against three's dump in
 
 | test | fixture |
 |---|---|
-| `rtt_matches_three` | `m24` |
-| `lensflare_matches_three` | `m25` |
-| `lensflare_gaussian_blur_horizontal_matches_three` | `m26` |
-| `lensflare_gaussian_blur_vertical_matches_three` | `m27` |
-| `lensflare_composite_matches_three` | `m29` |
+| `rtt_matches_three` | `m23` |
+| `lensflare_matches_three` | `m24` |
+| `lensflare_gaussian_blur_horizontal_matches_three` | `m25` |
+| `lensflare_gaussian_blur_vertical_matches_three` | `m26` |
+| `lensflare_composite_matches_three` | `m27` |
 
 The bloom's own passes were already gated by
 `webgpu_postprocessing_bloom_emissive`.

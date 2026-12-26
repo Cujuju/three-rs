@@ -460,18 +460,18 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ),
     ));
 
-    // webgpu_postprocessing_lensflare `m24`: `convertToTexture( bloomPass )`,
+    // webgpu_postprocessing_lensflare `m23`: `convertToTexture( bloomPass )`,
     // the `RTTNode` quad — the input sampled and written out as it is.
     let bloom_texture = rtt(texture_uv(&input(), uv()));
     let mut copy = bloom_texture.quad_material().clone();
     copy.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "rtt",
-        fixture: "webgpu_postprocessing_lensflare_m24_rtt.wgsl",
+        fixture: "webgpu_postprocessing_lensflare_m23_rtt.wgsl",
         material: copy,
     });
 
-    // …`m25`: `lensflare( bloomPass, { threshold, ghostAttenuationFactor,
+    // …`m24`: `lensflare( bloomPass, { threshold, ghostAttenuationFactor,
     // ghostSpacing } )`, the three overridden params uniforms.
     let mut params = LensflareParams::default();
     params.threshold = uniform_value(Type::F32, vec![0.5]);
@@ -482,11 +482,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     ghosts.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
         label: "lensflare",
-        fixture: "webgpu_postprocessing_lensflare_m25_lensflare.wgsl",
+        fixture: "webgpu_postprocessing_lensflare_m24_lensflare.wgsl",
         material: ghosts,
     });
 
-    // …`m26`/`m27`: `gaussianBlur( flarePass, 8 )` — the plain number `8`,
+    // …`m25`/`m26`: `gaussianBlur( flarePass, 8 )` — the plain number `8`,
     // which `vec2( directionNode )` makes the constant `vec2( 8, 8 )`, and the
     // default sigma of 4, so not the procedural_texture modules.
     let flare_blur = gaussian_blur(
@@ -498,11 +498,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     for ((label, fixture), material) in [
         (
             "lensflare_gaussian_blur_horizontal",
-            "webgpu_postprocessing_lensflare_m26_gaussian_blur_horizontal.wgsl",
+            "webgpu_postprocessing_lensflare_m25_gaussian_blur_horizontal.wgsl",
         ),
         (
             "lensflare_gaussian_blur_vertical",
-            "webgpu_postprocessing_lensflare_m27_gaussian_blur_vertical.wgsl",
+            "webgpu_postprocessing_lensflare_m26_gaussian_blur_vertical.wgsl",
         ),
     ]
     .into_iter()
@@ -517,11 +517,11 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         });
     }
 
-    // …`m29`: the `RenderPipeline`'s output, `outputPass.add( bloomPass
+    // …`m27`: the `RenderPipeline`'s output, `outputPass.add( bloomPass
     // ).add( blurPass )` under `renderOutput()` with ACES filmic.
     quads.push(quad(
         "lensflare_composite",
-        "webgpu_postprocessing_lensflare_m29_composite.wgsl",
+        "webgpu_postprocessing_lensflare_m27_composite.wgsl",
         render_output(
             texture_uv(&input(), uv())
                 .add(texture_uv(&input(), uv()))
@@ -533,10 +533,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     // webgpu_postprocessing_dof: `dof( scenePassColor, scenePassViewZ,
     // uniform( 500 ), uniform( 200 ), uniform( 10 ) )`'s quads, in draw order
     // (`m04`, the near field's `gaussianBlur( _CoCTextureNode, 1, 2 )`
-    // horizontal pass `m06` — `float` taps through the CoC texture's uv
-    // matrix, summed into a `vec4` splat — and its vertical pass `m07`, which
-    // reads the horizontal pass's RGBA target: `vec4` taps, no uv matrix, a
-    // `( 0, 1 )` direction; then `m08`, `m10`, `m11`, `m12`;
+    // horizontal pass `m05` — `float` taps of the red CoC texture, summed into
+    // a `vec4` splat — and its vertical pass `m06`, which reads the horizontal
+    // pass's RGBA target: `vec4` taps, a `( 0, 1 )` direction; both merge
+    // their taps in pairs; then `m08`, `m10`, `m11`, `m12`;
     // `m10` is the blur64 module both fields share). The viewZ is the scene pass's
     // `perspectiveDepthToViewZ( depth, near, far )`.
     let view_z = perspective_depth_to_view_z(
@@ -555,12 +555,12 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         ("dof_coc", "webgpu_postprocessing_dof_m04_coc.wgsl", 0),
         (
             "dof_coc_gaussian_horizontal",
-            "webgpu_postprocessing_dof_m06_coc_gaussian_horizontal.wgsl",
+            "webgpu_postprocessing_dof_m05_coc_gaussian_horizontal.wgsl",
             1,
         ),
         (
             "dof_coc_gaussian_vertical",
-            "webgpu_postprocessing_dof_m07_coc_gaussian_vertical.wgsl",
+            "webgpu_postprocessing_dof_m06_coc_gaussian_vertical.wgsl",
             2,
         ),
         (
