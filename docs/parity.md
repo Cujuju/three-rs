@@ -17,7 +17,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 7 | 1 | 3 | 0 | 64% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 6 | 18 | 10 | 2 | 18% |
+| materials | 36 | 8 | 18 | 8 | 2 | 24% |
 | textures | 18 | 8 | 4 | 1 | 5 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 15 | 6 | 60 | 23 | 19% |
-| **total** | **1319** | **842** | **140** | **214** | **123** | **70%** |
+| **total** | **1319** | **844** | **140** | **212** | **123** | **71%** |
 
 TSL by family:
 
@@ -337,11 +337,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 6 Present, 18 Partial, 10 Absent, 2 N.A.
+36 rows: 8 Present, 18 Partial, 8 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `ShadowMaterial` | Absent | — | — | no shadow-catcher material / ShadowMaskModel; no definition (shadow_material src/materials/node_material.rs:175 is the shadow-pass override, not this) |
+| `ShadowMaterial` | Present | MaterialKind::Shadow, MeshBasicNodeMaterial::shadow (src/materials/mod.rs:1291), ShadowNodeMaterial alias (src/materials/mod.rs:1343) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | same impl as ShadowNodeMaterial (`shadow_material` in src/materials/node_material.rs:262 is the shadow-pass override) |
 | `SpriteMaterial` | Present | MaterialKind::Sprite, MeshBasicNodeMaterial::sprite (src/materials/mod.rs:794) | tests/objects_sprite.rs, tests/renderer_sprites.rs; webgpu_sprites | same impl as SpriteNodeMaterial |
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
@@ -375,7 +375,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshMatcapNodeMaterial` | Absent | — | — | not ported |
 | `PointsNodeMaterial` | Present | PointsNodeMaterial alias (src/materials/mod.rs:1270) | tests/nodes_points_wgsl.rs, tests/nodes_compute_indirect_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | `Points` are 1 pixel in WebGPU; any other object is expanded by `size` |
 | `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:961), ::sprite (src/materials/mod.rs:794) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
-| `ShadowNodeMaterial` | Absent | — | — | no ShadowMaskModel |
+| `ShadowNodeMaterial` | Present | ShadowNodeMaterial alias (src/materials/mod.rs:1343), ::shadow (src/materials/mod.rs:1291), setup_shadow_flow (src/materials/node_material.rs:1336) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | ShadowMaskModel flow |
 | `VolumeNodeMaterial` | Absent | — | — | not ported |
 
 ## textures

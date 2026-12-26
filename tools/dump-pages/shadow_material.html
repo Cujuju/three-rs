@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - ShadowMaterial / ShadowNodeMaterial</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL of ShadowMaterial / ShadowNodeMaterial (ShadowMaskModel)
+			can be dumped across its lighting and fog cases and gated in
+			tests/nodes_shadow_material_wgsl.rs (issue #18).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs shadow_material \
+			    --html tools/dump-pages/shadow_material.html \
+			    --out target/dumps/shadow_material
+
+			Scenes rendered (one ShadowMaterial / ShadowNodeMaterial per scene):
+			  - ShadowDir: single shadow-casting DirectionalLight
+			  - ShadowMulti: AmbientLight, HemisphereLight, shadow-casting
+			    DirectionalLight / SpotLight / PointLight, plus a non-shadow
+			    DirectionalLight
+			  - ShadowFog: shadow-casting DirectionalLight with linear scene.fog
+			  - ShadowNoCast: AmbientLight + non-shadow DirectionalLight
+			  - ShadowNoReceive: shadow-casting DirectionalLight with receiveShadow = false
+			  - ShadowNoLights: no lights in the scene
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 2, 4 );
+			camera.lookAt( 0, 0, 0 );
+
+			const planeGeo = new THREE.PlaneGeometry( 4, 4 );
+			planeGeo.rotateX( - Math.PI / 2 );
+
+			// 1. Single shadow-casting directional light.
+			const sDir = new THREE.Scene();
+			const d1 = new THREE.DirectionalLight( 0xffffff, 2 );
+			d1.position.set( 2, 4, 2 );
+			d1.castShadow = true;
+			sDir.add( d1 );
+			const mDir = new THREE.ShadowMaterial( { opacity: 0.5 } );
+			mDir.name = 'ShadowDir';
+			const pDir = new THREE.Mesh( planeGeo, mDir );
+			pDir.receiveShadow = true;
+			sDir.add( pDir );
+
+			// 2. Multiple lights: ambient, hemisphere, shadow-casting dir/spot/point,
+			//    and a non-shadow directional light.
+			const sMulti = new THREE.Scene();
+			sMulti.add( new THREE.AmbientLight( 0xffffff, 0.5 ) );
+			sMulti.add( new THREE.HemisphereLight( 0xffffff, 0x444444, 0.5 ) );
+			const d2 = new THREE.DirectionalLight( 0xffffff, 2 );
+			d2.position.set( 2, 4, 2 );
+			d2.castShadow = true;
+			sMulti.add( d2 );
+			const sp2 = new THREE.SpotLight( 0xffffff, 2 );
+			sp2.position.set( - 2, 4, 2 );
+			sp2.castShadow = true;
+			sMulti.add( sp2 );
+			const pt2 = new THREE.PointLight( 0xffffff, 2 );
+			pt2.position.set( 0, 4, - 2 );
+			pt2.castShadow = true;
+			sMulti.add( pt2 );
+			const d2NoCast = new THREE.DirectionalLight( 0xffffff, 1 );
+			d2NoCast.position.set( - 3, 2, 0 );
+			d2NoCast.castShadow = false;
+			sMulti.add( d2NoCast );
+			const mMulti = new THREE.ShadowNodeMaterial( { color: 0x336699, opacity: 0.4 } );
+			mMulti.name = 'ShadowMulti';
+			const pMulti = new THREE.Mesh( planeGeo, mMulti );
+			pMulti.receiveShadow = true;
+			sMulti.add( pMulti );
+
+			// 3. Linear fog with a shadow-casting directional light.
+			const sFog = new THREE.Scene();
+			sFog.fog = new THREE.Fog( 0x4080cc, 2, 6 );
+			const d3 = new THREE.DirectionalLight( 0xffffff, 2 );
+			d3.position.set( 2, 4, 2 );
+			d3.castShadow = true;
+			sFog.add( d3 );
+			const mFog = new THREE.ShadowMaterial( { color: 0x112233, opacity: 0.6 } );
+			mFog.name = 'ShadowFog';
+			const pFog = new THREE.Mesh( planeGeo, mFog );
+			pFog.receiveShadow = true;
+			sFog.add( pFog );
+
+			// 4. Only non-shadow-casting lights.
+			const sNoCast = new THREE.Scene();
+			sNoCast.add( new THREE.AmbientLight( 0xffffff, 1 ) );
+			const d4 = new THREE.DirectionalLight( 0xffffff, 2 );
+			d4.castShadow = false;
+			sNoCast.add( d4 );
+			const mNoCast = new THREE.ShadowMaterial( { opacity: 0.5 } );
+			mNoCast.name = 'ShadowNoCast';
+			const pNoCast = new THREE.Mesh( planeGeo, mNoCast );
+			pNoCast.receiveShadow = true;
+			sNoCast.add( pNoCast );
+
+			// 5. Shadow-casting directional light with receiveShadow = false.
+			const sNoReceive = new THREE.Scene();
+			const d5 = new THREE.DirectionalLight( 0xffffff, 2 );
+			d5.castShadow = true;
+			sNoReceive.add( d5 );
+			const mNoReceive = new THREE.ShadowMaterial( { opacity: 0.5 } );
+			mNoReceive.name = 'ShadowNoReceive';
+			const pNoReceive = new THREE.Mesh( planeGeo, mNoReceive );
+			pNoReceive.receiveShadow = false;
+			sNoReceive.add( pNoReceive );
+
+			// 6. No lights at all.
+			const sNoLights = new THREE.Scene();
+			const mNoLights = new THREE.ShadowMaterial( { opacity: 0.5 } );
+			mNoLights.name = 'ShadowNoLights';
+			const pNoLights = new THREE.Mesh( planeGeo, mNoLights );
+			pNoLights.receiveShadow = true;
+			sNoLights.add( pNoLights );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.shadowMap.enabled = true;
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+				renderer.render( sDir, camera );
+				renderer.render( sMulti, camera );
+				renderer.render( sFog, camera );
+				renderer.render( sNoCast, camera );
+				renderer.render( sNoReceive, camera );
+				renderer.render( sNoLights, camera );
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

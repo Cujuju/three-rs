@@ -36,6 +36,7 @@ three-rs/renderer_polygon_offset
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
+three-rs/renderer_shadow_material
 three-rs/renderer_sprites
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes

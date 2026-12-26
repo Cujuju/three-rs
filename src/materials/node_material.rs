@@ -247,11 +247,17 @@ impl MrtContext {
 }
 
 /// `Renderer._getShadowNodes( material )` composed with
-/// `ShadowBaseNode._getShadowMaterial()`: the per-object shadow-pass material.
+/// `ShadowBaseNode._getShadowMaterial()`: the per-object **shadow-pass
+/// override** material used when rendering shadow casters into a shadow map.
 ///
-/// three.js mutates one shared `ShadowMaterial` per light in place; the port
+/// This is *not* the transparent shadow-catcher [`ShadowNodeMaterial`] (see
+/// [`MeshBasicNodeMaterial::shadow`]); three.js names the internal override
+/// material `"ShadowMaterial"` in `ShadowBaseNode._getShadowMaterial()`.
+/// three.js mutates one shared override material per light in place; the port
 /// builds a fresh material per object instead, which is the same thing because
 /// the program is keyed on the generated WGSL.
+///
+/// [`ShadowNodeMaterial`]: super::ShadowNodeMaterial
 #[doc(hidden)]
 pub fn shadow_material(source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial {
     shadow_material_for(source, crate::lights::ShadowMapType::Pcf)
@@ -706,6 +712,7 @@ fn setup_inner(
             Flow::Physical => setup_standard(material, ctx, clip_alpha, &mut fragment),
             Flow::Normal => setup_normal_flow(material, ctx, clip_alpha, &mut fragment),
             Flow::Unlit => setup_unlit_flow(material, ctx, clip_alpha, &mut fragment),
+            Flow::Shadow => setup_shadow_flow(material, ctx, clip_alpha, &mut fragment),
         }
     };
 
@@ -1310,6 +1317,130 @@ fn setup_unlit_flow(
     fragment.extend(clip_alpha);
 
     // `basicOutput = vec4( outgoingLight, diffuseColor.a ).max( 0 )`.
+    vec4_join(vec![outgoing, diffuse_color().w()]).max(float(0.0))
+}
+
+/// `ShadowNodeMaterial` / `ShadowMaterial`'s fragment flow ([`Flow::Shadow`]):
+/// `setupDiffuseColor`, `setupAmbientOcclusion`, then `LightsNode` with
+/// `ShadowMaskModel` (`src/nodes/functions/ShadowMaskModel.js`).
+///
+/// `ShadowMaskModel` initialises `shadowMask = 1.0`, multiplies in each
+/// shadow-casting direct light's shadow factor (`lightNode.shadowNode`), and
+/// in `finish()` scales `DiffuseColor.w` by `1.0 - shadowMask` and assigns
+/// `outgoingLight = DiffuseColor.xyz`. When `LightsNode` has no lights and no
+/// material lightings (or lighting is off), `NodeMaterial.setupLighting()`
+/// skips `ShadowMaskModel` and `setupOutgoingLight()` leaves `outgoingLight`
+/// at `vec3( 0 )` (or `DiffuseColor.xyz` when `material.lights` is `false`)
+/// with `DiffuseColor.w` untouched.
+#[inline(never)]
+fn setup_shadow_flow(
+    material: &MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+    clip_alpha: Vec<NodeRef>,
+    fragment: &mut Vec<NodeRef>,
+) -> NodeRef {
+    setup_diffuse_color(material, ctx, fragment);
+    let has_ao = setup_ambient_occlusion(material, ctx, fragment);
+    fragment.extend(clip_alpha);
+
+    let scene_lighting = material.lights && !ctx.lighting_disabled;
+    let has_lights_node = scene_lighting || material.lights_node.is_some();
+    let lights = if has_lights_node {
+        material_lights(material, ctx)
+    } else {
+        Vec::new()
+    };
+    let has_material_lightings = scene_lighting && has_ao;
+
+    let outgoing = if has_lights_node && (has_material_lightings || !lights.is_empty()) {
+        // `ShadowMaskModel`: `this.shadowNode = float( 1 ).toVar( 'shadowMask' )`.
+        let shadow_mask = float(1.0).to_var("shadowMask");
+        fragment.push(shadow_mask.clone());
+
+        for light in &lights {
+            match light.kind {
+                // Non-direct lights still run their `setup()` inside `LightsNode`
+                // and add to `irradiance`, though `ShadowMaskModel` ignores it.
+                LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
+                    let _ = phong::setup_light(
+                        light,
+                        material.received_shadow_position_node.as_ref(),
+                        fragment,
+                    );
+                }
+                // Direct lights: `ShadowMaskModel.direct( { lightNode } )` reads
+                // only `lightNode.shadowNode`, never `lightColor` or direction.
+                _ => {
+                    // Three keeps a light's `shadowNode` once any receiver has
+                    // built it, so its `receiveShadow = false` catcher can still
+                    // draw shadows; this one never does (`docs/nodes.md` §32.5).
+                    if let Some(map) = &light.shadow_map {
+                        // `AnalyticLightNode.setupShadow()` records `shadowNode`
+                        // before `builder.context.getShadow` wraps `colorNode`.
+                        let map = match map {
+                            phong::ShadowMap::Context { map, .. } => &**map,
+                            map => map,
+                        };
+                        let factor = phong::shadow_node(
+                            light.index,
+                            map,
+                            material.received_shadow_position_node.as_ref(),
+                            fragment,
+                        );
+                        let factor = to_float(factor);
+                        // `ShadowNode.setupShadow()` wraps `mix( 1, shadowNode,
+                        // shadowIntensity )` in `.toVar()`; a custom
+                        // `shadow.shadowNode` is used directly.
+                        let factor = match map {
+                            phong::ShadowMap::Node(_) => factor,
+                            _ => to_var(None, factor),
+                        };
+                        fragment.push(shadow_mask.clone().assign(shadow_mask.clone().mul(factor)));
+                    }
+                }
+            }
+        }
+
+        if has_material_lightings {
+            ao_lighting_node(fragment);
+        }
+
+        // `LightsNode.setup()`'s shared tail.
+        fragment.push(total_diffuse().assign(backdrop_blend(
+            material,
+            direct_diffuse().add(indirect_diffuse()),
+        )));
+        fragment.push(total_specular().assign(direct_specular().add(indirect_specular())));
+        fragment.push(outgoing_light().assign(total_diffuse().add(total_specular())));
+
+        // `ShadowMaskModel.finish()`.
+        fragment.push(
+            diffuse_color()
+                .w()
+                .assign(diffuse_color().w().mul(shadow_mask.one_minus())),
+        );
+        fragment.push(outgoing_light().assign(diffuse_color().xyz()));
+        outgoing_light()
+    } else {
+        // `NodeMaterial.setupOutgoingLight()` when `LightsNode` does not run.
+        let base = if material.lights {
+            vec3(0.0, 0.0, 0.0)
+        } else {
+            diffuse_color().xyz()
+        };
+        backdrop_blend(material, base)
+    };
+
+    // `setupLighting()`'s EMISSIVE tail: `ShadowMaterial` has no `emissive`
+    // colour, so only `emissiveNode` reaches it.
+    let outgoing = match &material.emissive_node {
+        Some(node) => {
+            fragment.push(emissive_color().assign(to_vec3(node.clone())));
+            outgoing.add(emissive_color())
+        }
+        None => outgoing,
+    };
+
     vec4_join(vec![outgoing, diffuse_color().w()]).max(float(0.0))
 }
 

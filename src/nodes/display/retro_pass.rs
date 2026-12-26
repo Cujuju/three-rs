@@ -94,7 +94,7 @@ impl RetroPassOptions {
 ///   plain `NodeMaterial`, so its retro material is a Phong one with
 ///   `lights = false` and every node copied over; that draws diffuse plus a
 ///   black emissive, which is the background's colour unchanged (`m01`).
-/// - sprite, points, fat-line and normal materials are drawn as themselves;
+/// - sprite, points, fat-line, normal and shadow materials are drawn as themselves;
 ///   three would hand them to a Phong material, which the port's flows for
 ///   those kinds cannot be.
 /// - the per-material cache and `dispose()`: the port derives the material
