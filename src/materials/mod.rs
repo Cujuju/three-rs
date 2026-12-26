@@ -228,6 +228,13 @@ pub enum MaterialKind {
     /// [`gradient_map`](MeshBasicNodeMaterial::gradient_map) (or a fixed
     /// two-step ramp without one). See `crate::materials::toon`.
     Toon,
+    /// `ShadowNodeMaterial` / `ShadowMaterial` — `ShadowMaskModel`: a
+    /// transparent shadow-catcher surface whose fragment alpha is scaled by
+    /// `1 - shadowMask`, where `shadowMask` is the product of each
+    /// shadow-casting direct light's shadow factor. Distinct from the
+    /// internal shadow-pass override built by [`shadow_material`] /
+    /// [`shadow_material_for`].
+    Shadow,
 }
 
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
@@ -1275,6 +1282,24 @@ impl MeshBasicNodeMaterial {
             ..Self::standard(color, roughness, metalness)
         }
     }
+
+    /// `new ShadowNodeMaterial()` / `new ShadowMaterial()` — a transparent
+    /// shadow-catcher surface that renders only the shadows it receives.
+    ///
+    /// Mirrors three.js' defaults: `color` black (`0x000000`), `transparent`
+    /// `true`, `opacity` `1.0`, `fog` `true`, `lights` `true`. Distinct from
+    /// [`shadow_material`] / [`shadow_material_for`], which build the
+    /// shadow pass' internal override material for shadow casters.
+    pub fn shadow() -> Self {
+        Self {
+            kind: MaterialKind::Shadow,
+            color: Color::new(0.0, 0.0, 0.0),
+            transparent: true,
+            lights: true,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
 }
 
 /// three.js' name for a `NodeMaterial` whose kind is `Phong`. The struct is
@@ -1312,6 +1337,13 @@ pub type Line2NodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for the `NodeMaterial` a `Line` / `LineSegments` draws with.
 /// It carries no state of its own — see [`MeshBasicNodeMaterial::line`].
 pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a `NodeMaterial` whose kind is
+/// [`Shadow`](MaterialKind::Shadow) (`ShadowNodeMaterial` / `ShadowMaterial`,
+/// a transparent shadow-catcher surface) — see
+/// [`MeshBasicNodeMaterial::shadow`]. Distinct from the internal shadow-pass
+/// override built by [`shadow_material`] / [`shadow_material_for`].
+pub type ShadowNodeMaterial = MeshBasicNodeMaterial;
 
 /// What [`MeshBasicNodeMaterial::texture_sampler_key`] hashes: the sampler
 /// state of every texture the material holds as a property, which is what

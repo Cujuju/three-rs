@@ -410,6 +410,9 @@ pub(crate) enum Flow {
     Physical,
     /// `MeshNormalNodeMaterial.setupDiffuseColor()`: the packed view normal.
     Normal,
+    /// `ShadowMaskModel`: `ShadowNodeMaterial` / `ShadowMaterial` shadow
+    /// catcher.
+    Shadow,
 }
 
 /// A rule only a draw can judge, because it depends on the scene or the
@@ -674,6 +677,16 @@ impl MaterialKind {
                 loud: &[EnvMap, PmremEnv],
                 draw: &[],
             },
+            MaterialKind::Shadow => KindTable {
+                flow: Flow::Shadow,
+                // `ShadowNodeMaterial` inherits `setupDiffuseColor()`,
+                // `setupAmbientOcclusion()`, `setupNormal()` (read through
+                // `normalWorld` in `ShadowNode`'s normal bias), and
+                // `setupLighting()`'s backdrop and `emissiveNode` tail.
+                reads: &[DIFFUSE, AO, NORMAL, UNLIT_EMISSIVE, BACKDROP],
+                loud: &[EnvMap, PmremEnv],
+                draw: &[],
+            },
         }
     }
 }
@@ -735,7 +748,7 @@ mod tests {
     use crate::textures::{CubeTexture, Image, Texture};
     use std::collections::{BTreeSet, HashMap};
 
-    const KINDS: [MaterialKind; 10] = [
+    const KINDS: [MaterialKind; 11] = [
         MaterialKind::Basic,
         MaterialKind::Phong,
         MaterialKind::Lambert,
@@ -746,6 +759,7 @@ mod tests {
         MaterialKind::Normal,
         MaterialKind::Line2,
         MaterialKind::Toon,
+        MaterialKind::Shadow,
     ];
 
     /// One distinct texture per field: a map field binds its own, a node
@@ -800,6 +814,7 @@ mod tests {
             MaterialKind::Physical => MeshBasicNodeMaterial::physical(white, 0.5, 0.5),
             MaterialKind::Normal => MeshBasicNodeMaterial::normal(),
             MaterialKind::Line2 => MeshBasicNodeMaterial::line2(white),
+            MaterialKind::Shadow => MeshBasicNodeMaterial::shadow(),
         }
     }
 
@@ -813,11 +828,14 @@ mod tests {
             }
             _ => Vec::new(),
         };
+        let shadow_map = (kind == MaterialKind::Shadow).then(|| {
+            crate::materials::phong::ShadowMap::Planar(crate::textures::DepthTexture::new())
+        });
         SetupContext {
             lights: vec![crate::materials::phong::LightDesc {
                 index: 0,
                 kind: crate::lights::LightKind::Directional,
-                shadow_map: None,
+                shadow_map,
             }],
             sprite: matches!(kind, MaterialKind::Sprite | MaterialKind::Points),
             vertex_color_size: 3,
