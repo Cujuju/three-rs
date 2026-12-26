@@ -3116,11 +3116,14 @@ fn dump_tsl_earth() {
 }
 
 /// `webgpu_sky`: `SkyMesh`'s `vertexNode` and `colorNode` against three's
-/// `m00` / `m01`. `tests/nodes_sky_wgsl.rs` gates the same two stages.
+/// `m03` / `m04`, and the baked cloud noise's quad, whose fragment is three's
+/// `m01`. `tests/nodes_sky_wgsl.rs` gates the same three stages.
 fn dump_sky() {
     let sky = three_rs::addons::objects::SkyMesh::new();
     let material = sky.mesh.borrow().mesh().unwrap().material.clone().unwrap();
     show("sky", &material, SetupContext::default());
+    let noise = sky.noise_texture().quad_material().clone();
+    show("sky_noise", &noise, SetupContext::default());
 }
 
 /// `webgpu_ocean`: `WaterMesh`'s material against three's `m09` / `m10`.

@@ -4,6 +4,6 @@ mod sky_mesh;
 mod water2_mesh;
 mod water_mesh;
 
-pub use sky_mesh::SkyMesh;
+pub use sky_mesh::{sky, SkyMesh, SkyNode};
 pub use water2_mesh::{Water2Mesh, Water2MeshOptions};
 pub use water_mesh::{WaterMesh, WaterMeshOptions};

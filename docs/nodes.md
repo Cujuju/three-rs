@@ -5553,17 +5553,20 @@ otherwise. This includes an explicit `Some(0)` for a single-sampled pass.
 * The full ladder keeps every pixel count. The converted examples render
   their passes from the output quad's draw.
 
-## 59. `SkyMesh`, `toVarIntent()` and `CubeCamera` (`webgpu_sky`)
+## 59. `SkyNode`, `toVarIntent()` and `CubeCamera` (`webgpu_sky`)
 
 `webgpu_sky` scales a `SkyMesh` to 450 000 and reflects it in a sphere
 through a `CubeCamera` that re-renders the scene into a 256² half-float
-`CubeRenderTarget` every frame, with the sphere hidden. `SkyMesh`
-(`addons::objects`) is `examples/jsm/objects/SkyMesh.js` node for node. Its
-`vertexNode` writes four varyings and pins the box to the far plane, and its
-`colorNode` does the Preetham in-scattering, the sun disc and, under an
-`If`, a cloud layer. The cloud layer is four octaves of gradient noise from
-three inline `Fn()`s, which the port writes as Rust functions that build the
-same nodes at each call site. `tests/nodes_sky_wgsl.rs` gates both stages
+`CubeRenderTarget` every frame, with the sphere hidden.
+`addons::objects::{SkyMesh, SkyNode}` is `examples/jsm/objects/SkyMesh.js` at
+r188, node for node. `SkyNode` is the sky's colour in a direction: the
+Preetham in-scattering, the sun disc and, under an `If`, a cloud slab. Its
+seven per-frame quantities (sun direction, sun colour, the scattering and
+extinction coefficients) are `varying()`s, so they run in the vertex stage.
+`SkyMesh` is a box whose `colorNode` is a `SkyNode` in the view direction and
+whose `vertexNode` pins it to the far plane. It dereferences to its `SkyNode`,
+since upstream copies the uniforms onto the mesh.
+`tests/nodes_sky_wgsl.rs` gates both stages, and the baked noise's fragment,
 against three's dump.
 
 ### 59.1 `Node::VarIntent`
@@ -5572,8 +5575,9 @@ against three's dump.
 in `toVarIntent()`. Three's intent var is transparent until an assignment
 targets it. Then `VarNode.generate()` takes its `nodeVar.local` branch: a
 function-scope `var nodeVarN : T = …;` written where the var is first built,
-with no entry in `// vars`. `SkyMesh`'s `Lin` is a `pow()` that the page then
-`mulAssign`s, so three's fragment has `var nodeVar0 : vec3<f32> = pow( … );`.
+with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
+the page then `mulAssign`ed, so three's fragment had `var nodeVar0 : vec3<f32>
+= pow( … );`. At r188 `Lin` is an explicit `.toVar()`.
 
 The port decides at construction, not at build. `tsl::to_var_intent()`
 builds `Node::VarIntent`, which is always the assigned form. A caller uses
@@ -5607,23 +5611,46 @@ target is tone mapped, so the cube holds linear radiance. The sphere's
 `MeshBasicNodeMaterial( { envMap } )` samples it directly (no PMREM), and the
 sphere and the sky reach ACES Filmic together on the canvas pass.
 
-### 59.4 Divergences
+### 59.4 The baked cloud noise and render-target mipmaps
+
+The clouds read gradient noise from `rtt( noise, 512, 512, { … } )`: a red
+half-float target that repeats, has a mip chain and is drawn once. Three
+things carry it:
+
+* **`RenderTarget::set_generate_mipmaps()`.** The colour texture is allocated
+  with its full chain, the attachment is a one-level view, and the chain is
+  regenerated after each render into the target, as
+  `WebGPUBackend.finishRender()` does. A bare `clear()` does not regenerate
+  it, in three or here.
+* **`RttOptions`**, the options object of `rtt()`. With `auto_update` off the
+  quad is drawn while `textureNeedsUpdate` is set: the first frame, after a
+  resize, and after `RttNode::set_needs_update()`.
+* **`RttNode::sample_level()`**, `.sample( uv ).level( n )`. A tap of a red
+  target is a `float`, `textureSampleLevel( … ).x`.
+
+The level comes from the angle one pixel covers and from the view direction,
+which upstream writes as two `uniform().onRenderUpdate()`s. The port has them
+as `UniformSource::CameraPixelAngle` and `UniformSource::CameraDirection`.
+A `CubeCamera`'s faces have a field of view of -90°, so the pixel angle is
+negative there and the `log2()` of the footprint is not a number, upstream
+and in the port alike.
+
+`tests/renderer_half_float_target.rs` checks the chain and `auto_update` on
+the GPU.
+
+### 59.5 Divergences
 
 All of these are existing §8 classes, applied in the fixture test.
 
-* **Varying names.** Upstream's four `varyingProperty()`s are unnamed, so three
-  numbers them `nodeVarying5`–`8`. The port's `varyingProperty` takes a name,
-  and `SkyMesh` passes upstream's JS identifiers (`vSunDirection`, `vSunE`,
-  `vBetaR`, `vBetaM`). The fixture test maps one set to the other.
 * **Usage-promoted temps.** Three emits `let nodeConstN` for every temp read
-  twice: the sun direction in the vertex stage, and in the fragment the view
-  direction, `cosTheta`, both phase terms, `g2`, the zenith angle, its
-  inverse, `Fex`, `L0`, the sun disc colour, the horizon fade, the
-  `floor`/`fract`/fade of each `noise()` call, and the region noise's
-  argument. The port asks for each with `to_const`, with a comment.
+  twice. The port asks for each with `to_const`.
+* **Redeclared temps.** A temp built in two sibling blocks is declared in
+  each. Three reuses the number, the port takes the next one. The fixture
+  test numbers each `let` anew on both sides.
 * **`VERTEX_` sub-builds** and **render-struct member order**, as in every
   rung. The fixture test undoes the first on three's side and compares the
   uniform structs by membership.
+
 ## 60. `LightProbeNode` and `getShIrradianceAt()` (`webgpu_lightprobe`, `webgpu_lightprobe_cubecamera`)
 
 A `LightProbe` is a light that only adds irradiance. three's

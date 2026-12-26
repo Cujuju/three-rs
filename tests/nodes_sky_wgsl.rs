@@ -1,7 +1,7 @@
 //! The WGSL gate for `webgpu_sky`: what the node system generates for
-//! `SkyMesh`'s `vertexNode` and `colorNode` against three.js' own dumps of
-//! the page at 5f610f5 (`tests/fixtures/webgpu_sky/`, verbatim output of
-//! `tools/dump-webgpu.mjs`).
+//! `SkyMesh`'s `vertexNode` and `colorNode`, and for the quad that bakes its
+//! cloud noise, against three.js' own dumps of the page at r188
+//! (`tests/fixtures/webgpu_sky/`, verbatim output of `tools/dump-webgpu.mjs`).
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
 //! is a divergence listed in `docs/nodes.md` §8:
@@ -9,16 +9,15 @@
 //! - lines that are empty or only whitespace, and the empty `// directives`
 //!   block;
 //! - the numbers in `nodeUniformN` / `nodeVarN` / `nodeVaryingN` /
-//!   `nodeConstN`, renumbered on both sides by order of first appearance;
-//! - the varyings' names: `SkyMesh` leaves its four `varyingProperty()`s
-//!   unnamed, so three numbers them, and the port's `varyingProperty` takes a
-//!   name. [`rename_varyings`] maps the port's names (upstream's JS
-//!   identifiers) to three's numbers before the comparison.
+//!   `nodeConstN` / `fnN`, renumbered on both sides by order of first
+//!   appearance. A `let` in two sibling blocks is two declarations: three
+//!   reuses the number and the port takes the next one;
+//! - three's `VERTEX_` prefix on the projected position.
 //!
 //! The vertex stage is compared from `// flow` to the `.z = .w` line that
-//! pins the box to the far plane, after [`undo_vertex_sub_build`]; the
-//! fragment from `// flow` to `DiffuseColor = …`, and its two uniform structs
-//! by membership ([`members`]).
+//! pins the box to the far plane; the fragment from `// flow` to
+//! `DiffuseColor = …`, its functions from `// codes` to `@fragment`, and its
+//! two uniform structs by membership ([`members`]).
 
 use std::collections::HashMap;
 
@@ -28,18 +27,12 @@ use three_rs::nodes::NodeBuilder;
 
 const THREE_VERTEX: &str = include_str!("fixtures/webgpu_sky/sky.vertex.wgsl");
 const THREE_FRAGMENT: &str = include_str!("fixtures/webgpu_sky/sky.fragment.wgsl");
-
-/// The varyings three numbered, in the port's names.
-fn rename_varyings(wgsl: &str) -> String {
-    wgsl.replace("vSunDirection", "nodeVarying7")
-        .replace("vSunE", "nodeVarying5")
-        .replace("vBetaR", "nodeVarying6")
-        .replace("vBetaM", "nodeVarying8")
-}
+const THREE_NOISE: &str = include_str!("fixtures/webgpu_sky/noise.fragment.wgsl");
 
 /// Apply the rules in the module comment.
 fn canonical(wgsl: &str) -> String {
-    let mut out: String = rename_varyings(wgsl)
+    let mut out: String = wgsl
+        .replace("VERTEX_", "")
         .lines()
         .filter(|line| !line.trim().is_empty())
         .filter(|line| *line != "// directives")
@@ -47,8 +40,9 @@ fn canonical(wgsl: &str) -> String {
         .join("\n");
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
-    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst"] {
+    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst", "fn"] {
         let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut count = 0;
         let mut result = String::with_capacity(out.len());
         let mut rest = out.as_str();
         while let Some(at) = rest.find(prefix) {
@@ -60,8 +54,16 @@ fn canonical(wgsl: &str) -> String {
                 rest = after;
                 continue;
             }
-            let next = seen.len();
-            let n = *seen.entry(digits.clone()).or_insert(next);
+            // A `let` declares a new name, so two sibling blocks that each
+            // declare the same temp are two of them.
+            if prefix == "nodeConst" && rest[..at].ends_with("let ") {
+                seen.insert(digits.clone(), count);
+                count += 1;
+            }
+            let n = *seen.entry(digits.clone()).or_insert_with(|| {
+                count += 1;
+                count - 1
+            });
             result.push_str(&format!("{prefix}{n}"));
             rest = &after[digits.len()..];
         }
@@ -109,7 +111,7 @@ fn assert_same(generated: &str, three: &str, what: &str) {
             b.lines().count()
         ));
     }
-    panic!("{what}: generated WGSL differs from three.js 5f610f5\n{report}\n--- port ---\n{a}\n");
+    panic!("{what}: generated WGSL differs from three.js r188\n{report}\n--- port ---\n{a}\n");
 }
 
 fn material() -> MeshBasicNodeMaterial {
@@ -124,37 +126,13 @@ fn program() -> three_rs::nodes::NodeProgram {
     NodeBuilder::new().build(&flow)
 }
 
-/// Three's `subBuild( node, 'VERTEX' )` of the position chain (§8, "`VERTEX_`
-/// sub-builds"): one more name for the projected position and a `let` before
-/// the assignment. Undone on three's side, so the rest of the stage compares
-/// line for line.
-fn undo_vertex_sub_build(three: &str) -> String {
-    let let_line = three
-        .lines()
-        .find(|l| l.trim_start().starts_with("let VERTEX_nodeConst"))
-        .expect("three's projected-position temp");
-    let (name, value) = let_line
-        .trim_start()
-        .trim_start_matches("let ")
-        .split_once(" = ")
-        .unwrap();
-    three
-        .lines()
-        .filter(|l| *l != let_line)
-        .map(|l| l.replace(name, value.trim_end_matches(';')))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("VERTEX_", "")
-}
-
-/// `vertexNode`: the four varyings and `position.z = position.w`.
+/// `vertexNode`: the seven varyings and `position.z = position.w`.
 #[test]
 fn sky_vertex_matches_three() {
     let program = program();
-    let three = undo_vertex_sub_build(THREE_VERTEX);
     assert_same(
         &section(&program.vertex_wgsl, "// flow", "v_modelViewProjection.z"),
-        &section(&three, "// flow", "v_modelViewProjection.z"),
+        &section(THREE_VERTEX, "// flow", "VERTEX_v_modelViewProjection.z"),
         "sky vertex flow",
     );
 }
@@ -185,8 +163,8 @@ fn members(wgsl: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// `colorNode`: the scattering, the sun disc behind a `bool` uniform, the
-/// `Lin` intent var, and the cloud `If` with its inlined `fbm` loop.
+/// `colorNode`: the scattering, the sun disc behind a `bool` uniform, and the
+/// cloud slab: seven nested `If`s and the four-step march.
 #[test]
 fn sky_fragment_matches_three() {
     let program = program();
@@ -201,5 +179,29 @@ fn sky_fragment_matches_three() {
         &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
         &section(THREE_FRAGMENT, "// flow", "DiffuseColor = "),
         "sky fragment flow",
+    );
+    assert_same(
+        &section(&program.fragment_wgsl, "// codes", "@fragment"),
+        &section(THREE_FRAGMENT, "// codes", "@fragment"),
+        "sky fragment functions",
+    );
+}
+
+/// `_noiseTexture`'s quad: the tiling gradient noise, written to a one-channel
+/// target.
+#[test]
+fn sky_noise_matches_three() {
+    let sky = SkyMesh::new();
+    let material = sky.noise_texture().quad_material();
+    let flow = setup(material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().with_output_components(1).build(&flow);
+    assert_same(
+        &section(
+            &program.fragment_wgsl,
+            "struct OutputStruct",
+            "return output",
+        ),
+        &section(THREE_NOISE, "struct OutputStruct", "return output"),
+        "sky noise fragment",
     );
 }
