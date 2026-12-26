@@ -26,14 +26,14 @@
 //! * Three's `saveRendererState()` list, as far as the port has the field:
 //!   `toneMapping`, `toneMappingExposure`, `outputColorSpace`, the render
 //!   target and its active mipmap level, the render-object function, the
-//!   pixel ratio, the MRT, the clear colour and alpha, `autoClear` and the
-//!   scissor test. The port has no active cube face: a cube capture draws
-//!   each face into a 2-D face target and copies it into its layer.
-//! * `PassNode.updateBefore()`'s extra fields: `autoClearColor`,
-//!   `autoClearDepth`, `opaque`, `transparent`, `lighting` (the port's
+//!   pixel ratio, the MRT, the clear colour and alpha, `autoClear`,
+//!   `autoClearColor`, `autoClearDepth`, `opaque`, `transparent` and the
+//!   scissor test. The port has no `autoClearStencil`, and no active cube
+//!   face: a cube capture draws each face into a 2-D face target and copies
+//!   it into its layer.
+//! * `PassNode.updateBefore()`'s extra fields: `lighting` (the port's
 //!   [`Renderer::lighting_enabled`] flag), the camera's layer mask, and the
 //!   renderer's context node (the port's `getShadow` and `getAO` hooks).
-//!   The port has no `autoClearStencil`.
 //! * Not the scene's state (`saveSceneState()`): the port's scene background
 //!   and override material belong to the scene, and the sites that clear
 //!   them do it on the scene.
@@ -103,14 +103,19 @@ pub(crate) struct RendererState {
 }
 
 impl RendererState {
-    /// The four lines `resetRendererState()` adds to the save:
-    /// `setMRT( null )`, `setRenderObjectFunction( null )`,
-    /// `setClearColor( 0x000000, 1 )` and `autoClear = true`.
+    /// The lines `resetRendererState()` adds to the save: `setMRT( null )`,
+    /// `setRenderObjectFunction( null )`, `setClearColor( 0x000000, 1 )`,
+    /// and `true` for `autoClear`, `autoClearColor`, `autoClearDepth`,
+    /// `opaque` and `transparent`.
     fn reset(&mut self) {
         self.mrt = None;
         self.render_objects = RenderObjects::default();
         self.clear_color = [0.0, 0.0, 0.0, 1.0];
         self.auto_clear = true;
+        self.auto_clear_color = true;
+        self.auto_clear_depth = true;
+        self.opaque = true;
+        self.transparent = true;
     }
 }
 
@@ -207,8 +212,8 @@ impl<'a, T: HoldsRendererState> RendererStateScope<'a, T> {
     }
 
     /// `resetRendererState( holder )`, restored on drop: save, then no MRT,
-    /// no render-object function, an opaque black clear colour and
-    /// `autoClear` on.
+    /// no render-object function, an opaque black clear colour, every
+    /// `autoClear*` flag on and both the opaque and transparent lists drawn.
     pub(crate) fn reset(holder: &'a mut T) -> Self {
         let scope = Self::save(holder);
         let mut reset = scope
@@ -402,11 +407,11 @@ mod tests {
         assert_same(&holder.0, &start);
     }
 
-    /// `resetRendererState()` changes exactly its four fields and keeps the
+    /// `resetRendererState()` changes exactly its own fields and keeps the
     /// rest of the outer state, the render target included; the drop puts
-    /// the four back.
+    /// them back.
     #[test]
-    fn reset_changes_its_four_fields_and_restores_them() {
+    fn reset_changes_its_own_fields_and_restores_them() {
         let start = outer();
         let mut holder = Holder(start.clone());
         {
@@ -416,6 +421,10 @@ mod tests {
             expected.render_objects = RenderObjects::default();
             expected.clear_color = [0.0, 0.0, 0.0, 1.0];
             expected.auto_clear = true;
+            expected.auto_clear_color = true;
+            expected.auto_clear_depth = true;
+            expected.opaque = true;
+            expected.transparent = true;
             assert_same(&scope.0, &expected);
         }
         assert_same(&holder.0, &start);
