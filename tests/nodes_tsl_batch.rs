@@ -22,7 +22,7 @@ use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Matrix2;
 use three_rs::nodes::builder::VertexBufferSource;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, ComputeProgram, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{ComputeFlow, ComputeProgram, Node, NodeBuilder, NodeProgram, NodeRef, Type};
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -2219,12 +2219,28 @@ fn compute_fixture(name: &str) -> String {
 /// of names that come from counters three ran for the whole page, and — for a
 /// kernel with no subgroup node — the `enable subgroups;` line and
 /// `@builtin( subgroup_size )` parameter three writes into every kernel on a
-/// device that has the feature (`strip_subgroups`).
+/// device that has the feature (`strip_subgroups`). A fixture dumped from r188
+/// also names a storage buffer `nodeUniformN` where r187 and the port write
+/// `NodeBuffer_N`.
 fn canonical_compute(wgsl: &str, strip_subgroups: bool) -> String {
-    let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
-        "// three-rs - Node System",
-    );
+    let mut out = wgsl
+        .replace(
+            "// Three.js r187dev - Node System",
+            "// three-rs - Node System",
+        )
+        .replace(
+            "// Three.js r188 - Node System",
+            "// three-rs - Node System",
+        );
+    for line in wgsl.lines().filter(|l| l.starts_with("var<storage")) {
+        let name = line.split_whitespace().rev().nth(2).unwrap_or("");
+        if let Some(n) = name.strip_prefix("nodeUniform") {
+            out = out
+                .replace(&format!("{name}Struct"), &format!("NodeBuffer_{n}Struct"))
+                .replace(&format!("{name} :"), &format!("NodeBuffer_{n} :"))
+                .replace(&format!("{name}."), &format!("NodeBuffer_{n}."));
+        }
+    }
     if strip_subgroups {
         out = out.replace("enable subgroups;\n", "");
         out = out.replace(
@@ -2727,4 +2743,157 @@ fn subgroup_size_outside_compute_is_zero() {
     ]));
     assert!(ours.contains("f32( 0u )"), "{ours}");
     assert!(!ours.contains("enable subgroups;"), "{ours}");
+}
+
+/// What each operator and math method makes of operands whose component types
+/// differ, statement by statement (`docs/nodes.md` §97).
+///
+/// The fixture is r188's kernel for `tools/dump-pages/type_promotion.html`
+/// (`node tools/dump-webgpu.mjs type_promotion --html
+/// tools/dump-pages/type_promotion.html`): one `out[ i ] += probe` per probe,
+/// in the order below. Uniform and buffer names are set aside, and `iv`, which
+/// three hoists into a `let`, is compared by the expression it stands for.
+#[test]
+fn mixed_component_types_match_three() {
+    let f = uniform_value(Type::F32, vec![1.5]);
+    let i = uniform_value(Type::I32, vec![3.0]);
+    let v = uniform_value(Type::Vec3, vec![1.0, 2.0, 3.0]);
+    let m = uniform_value(
+        Type::Mat3,
+        vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    );
+    let u = instance_index;
+    let iv = || ivec3(&i, 2.0, 3.0);
+
+    // `int( x )` / `uint( x )` of a number the port's typed `int()` cannot take.
+    let constant = |ty, value| {
+        NodeRef::new(Node::Const {
+            ty,
+            values: vec![value],
+            weak: false,
+        })
+    };
+
+    let probes: Vec<(&str, NodeRef)> = vec![
+        ("u * 2", u().mul(2.0)),
+        ("u * 2.7", u().mul(2.7)),
+        ("u * float( 2.7 )", u().mul(float(2.7))),
+        ("u - -1", u().sub(-1.0)),
+        ("i + 3e9", i.add(3e9)),
+        ("i + u", i.add(u())),
+        ("i * f", i.mul(&f)),
+        ("f * i", f.mul(&i)),
+        ("iv * f", iv().mul(&f)),
+        ("v * i", v.mul(&i)),
+        ("v + iv", v.add(iv())),
+        ("u % 4", u().modulo(4.0)),
+        ("i % u", i.modulo(u())),
+        ("i % f", i.modulo(&f)),
+        ("v % 2", v.modulo(2.0)),
+        ("u << i", u().shift_left(&i)),
+        ("i >> 2", i.shift_right(2.0)),
+        ("i & 7", i.bit_and(7.0)),
+        ("u ^ i", u().bit_xor(&i)),
+        ("~i", i.bit_not()),
+        ("m * i * v", m.mul(&i).mul(&v)),
+        ("i * m * v", i.mul(&m).mul(&v)),
+        ("m * v", m.mul(&v)),
+        ("v * m", v.mul(&m)),
+        ("u < 4", u().less_than(4.0)),
+        ("i > u", i.greater_than(u())),
+        ("u == f", u().equal(&f)),
+        (
+            "u > 0 && i < 2",
+            u().greater_than(0.0).and(i.less_than(2.0)),
+        ),
+        ("oneMinus( u )", u().one_minus()),
+        ("-i", i.negate()),
+        ("!i", i.not()),
+        ("max( i, f )", max(&i, &f)),
+        ("min( u, i )", u().min(&i)),
+        ("max( u, 1 )", u().max(1.0)),
+        ("clamp( i, 0, 10 )", i.clamp(0.0, 10.0)),
+        ("saturate( i )", i.saturate()),
+        ("saturate( v )", v.saturate()),
+        ("abs( i )", i.abs()),
+        ("sin( i )", i.sin()),
+        ("floor( iv )", iv().floor()),
+        ("sqrt( u )", u().sqrt()),
+        ("pow( u, 2 )", u().pow(2.0)),
+        ("pow( f, i )", f.pow(&i)),
+        ("mix( u, i, 0.5 )", mix(u(), &i, 0.5)),
+        ("mix( v, vec3( 1 ), i )", mix(&v, vec3(1.0, 1.0, 1.0), &i)),
+        ("step( i, u )", step(&i, u())),
+        ("smoothstep( 0, 10, i )", smoothstep(0.0, 10.0, &i)),
+        ("dot( iv, v )", dot(iv(), &v)),
+        ("cross( iv, v )", cross(iv(), &v)),
+        ("reciprocal( i )", i.reciprocal()),
+        ("difference( i, u )", i.difference(u())),
+        ("max( iv, 2 )", iv().max(2.0)),
+        ("refract( v, v, i )", refract(&v, &v, &i)),
+        ("int( 2.7 )", constant(Type::I32, 2.7)),
+        ("int( -2.7 )", constant(Type::I32, -2.7)),
+        ("uint( -1 )", constant(Type::U32, -1.0)),
+        ("uint( 2.7 )", constant(Type::U32, 2.7)),
+        ("ivec2( 1, 2 )", ivec2(1.0, 2.0)),
+        (
+            "vec3( i, 1, 2 )",
+            vec3_join(vec![i.clone(), float(1.0), float(2.0)]),
+        ),
+        ("ivec3( f, 1, 2 )", ivec3(&f, 1.0, 2.0)),
+        ("f.xyz", f.xyz()),
+        ("f.xy", f.xy()),
+        ("i.xyz", i.xyz()),
+        ("f.xyz.x", f.xyz().x()),
+        ("f.xxy.yz", f.swizzle("xxy").yz()),
+    ];
+
+    /// The right-hand side of every `out[ i ] = ( out[ i ] + … );`.
+    fn addends(wgsl: &str) -> Vec<String> {
+        wgsl.lines()
+            .filter_map(|line| line.trim().split_once("[ instanceIndex ] + "))
+            .map(|(_, addend)| addend.to_string())
+            .collect()
+    }
+
+    let theirs = compute_fixture("type_promotion")
+        .replace(
+            "nodeConst0",
+            "vec3<i32>( object.nodeUniform1, i32( 2.0 ), i32( 3.0 ) )",
+        )
+        .replace("object.nodeUniform1", "i")
+        .replace("object.nodeUniform2", "f")
+        .replace("object.nodeUniform3", "v")
+        .replace("object.nodeUniform4", "m");
+    let theirs = addends(&theirs);
+    assert_eq!(theirs.len(), probes.len(), "one statement per probe");
+
+    let out = instanced_array(64, Type::Vec4);
+    let mut report = String::new();
+    for ((name, probe), theirs) in probes.into_iter().zip(theirs) {
+        let program = kernel(
+            "type_promotion",
+            vec![out.element(instance_index()).add_assign(probe)],
+        );
+        validate(&program.wgsl, name);
+        let mut wgsl = program.wgsl.clone();
+        for member in program.wgsl.lines().map(str::trim) {
+            let Some((uniform, ty)) = member.trim_end_matches(',').split_once(" : ") else {
+                continue;
+            };
+            let short = match ty {
+                "i32" => "i",
+                "f32" => "f",
+                "vec3<f32>" => "v",
+                "mat3x3<f32>" => "m",
+                _ => continue,
+            };
+            wgsl = wgsl.replace(&format!("object.{uniform}"), short);
+        }
+        let ours = addends(&wgsl);
+        if ours != [theirs.clone()] {
+            report.push_str(&format!("{name}\n  port : {ours:?}\n  three: {theirs:?}\n"));
+        }
+    }
+    assert!(report.is_empty(), "\n{report}");
 }

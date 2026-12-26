@@ -9699,3 +9699,38 @@ It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
 under a light is untested. So are dispersion and the multi-object
 `transparentDoublePass` order (§96.3).
+
+## 97. Component types in operators and math methods
+
+r188 (#33695) settles the component type of an operator or a math method from
+all of its operands. `promoted_component_type` in `src/nodes/node.rs` is
+`NodeBuilder.getPromotedComponentType()`, and `binary()` and
+`math_input_type()` in `src/nodes/tsl.rs` are the `getNodeType()` /
+`getInputType()` rules of `OperatorNode` and `MathNode`.
+
+- The order is `bool`, `u32`, `i32`, `f32`: `u + i` is an `i32`, `i * f` an
+  `f32`, and `ivec3 * float` a `vec3`.
+- A bare number is *weak* (`Node::Const { weak: true, .. }`): it takes the
+  type of the operands beside it. `u.mul( 2.7 )` is `( u * 2u )`, while
+  `u.mul( float( 2.7 ) )` is `( f32( u ) * 2.7 )`. One that the type cannot hold
+  widens it, so `u.sub( -1.0 )` is an `i32` and `i.add( 3e9 )` an `f32`. Bare
+  numbers on their own are floats. `i32` and `u32` Rust literals are weak too.
+- `%`, shifts and bitwise operators on integers stay integers. `%` on floats
+  is `tsl_mod_*`. A shift's right operand is always `u32`.
+- `sin`, `sqrt`, `pow`, `mix`, `step`, `dot` and the others WGSL defines only
+  for floats (`FLOAT_METHODS`) take floats whatever they are given. `abs`,
+  `min`, `max`, `clamp` and `sign` promote like an operator.
+- `int( 2.7 )` is `2` and `uint( -1 )` is `0u`: integer constants truncate, and
+  unsigned ones clamp at zero.
+- A scalar's `.xyz` widens it once, `vec3<f32>( f )`, and chains from there:
+  `f.xyz.x` is `vec3<f32>( f ).x`.
+
+`mixed_component_types_match_three` in `tests/nodes_tsl_batch.rs` checks 65
+mixes against r188's own kernel for them.
+
+`renderer.contextNode` and `material.contextNode` overrides now merge
+(`NodeBuilder.mergeContext()`, #35108), the inner one winning for a node both
+replace.
+
+One difference remains: a bitwise operator whose *left* operand is a bare Rust
+integer keeps the literal's Rust type, where JS has only one kind of number.

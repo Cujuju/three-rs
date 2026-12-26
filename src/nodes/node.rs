@@ -93,6 +93,33 @@ impl Type {
         }
     }
 
+    /// `NodeBuilder.changeComponentType()`: this scalar or vector type over
+    /// `component`. A type with no components (`void`) is left alone.
+    pub(crate) fn with_component(self, component: Type) -> Type {
+        match self.components() {
+            0 => self,
+            n => Type::vector_of(component, n),
+        }
+    }
+
+    /// `NodeBuilder.getIntegerType()`: an integer type keeps itself, anything
+    /// else becomes the `i32` type of its width.
+    pub(crate) fn integer(self) -> Type {
+        match self.component_type() {
+            Type::I32 | Type::U32 => self,
+            _ => self.with_component(Type::I32),
+        }
+    }
+
+    /// `NodeBuilder.getVectorFromMatrix()`.
+    pub(crate) fn vector_from_matrix(self) -> Type {
+        match self {
+            Type::Mat2 => Type::Vec2,
+            Type::Mat3 => Type::Vec3,
+            _ => Type::Vec4,
+        }
+    }
+
     /// The vector type with `self`'s component type and `n` components.
     pub fn vector_of(component: Type, n: usize) -> Type {
         match (component, n) {
@@ -1588,6 +1615,10 @@ pub enum Node {
         ty: Type,
         /// One entry per component.
         values: Vec<f64>,
+        /// `ConstNode.isWeak`: a bare number rather than an explicit
+        /// `float()` / `int()` / …, which adopts the type of the operands
+        /// beside it.
+        weak: bool,
     },
     /// `array< f32, N >( … )` — `QuadMesh`'s `vertexNode`.
     ConstArray {
@@ -2060,6 +2091,17 @@ impl NodeRef {
         Rc::as_ptr(&self.0) as *const u8 as usize
     }
 
+    /// `ConstNode.isWeak`: the value of a bare number, which has no type of its
+    /// own to impose on the other operands.
+    pub(crate) fn weak_value(&self) -> Option<f64> {
+        match self.node() {
+            Node::Const {
+                values, weak: true, ..
+            } => Some(values[0]),
+            _ => None,
+        }
+    }
+
     /// `Node.getNodeType( builder )`.
     pub fn ty(&self) -> Type {
         match &*self.0 {
@@ -2130,8 +2172,11 @@ impl From<&NodeRef> for NodeRef {
     }
 }
 
-/// `float( x )` from a Rust number — the `From` impls are what let TSL methods
-/// take `impl Into<NodeRef>` and read like the JS.
+/// A bare number — the `From` impls are what let TSL methods take
+/// `impl Into<NodeRef>` and read like the JS. It is a *weak* constant
+/// (`ConstNode.isWeak`), whichever Rust number it was: `x.mul( 2.0 )` and
+/// `x.mul( 2 )` both follow `x`'s type, where `x.mul( float( 2 ) )` promotes an
+/// integer `x` to `float`.
 macro_rules! const_from {
     ($t:ty, $ty:expr) => {
         impl From<$t> for NodeRef {
@@ -2139,6 +2184,7 @@ macro_rules! const_from {
                 NodeRef::new(Node::Const {
                     ty: $ty,
                     values: vec![v as f64],
+                    weak: true,
                 })
             }
         }
@@ -2155,6 +2201,7 @@ impl From<bool> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Bool,
             values: vec![if v { 1.0 } else { 0.0 }],
+            weak: false,
         })
     }
 }
@@ -2164,6 +2211,7 @@ impl From<Color> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![c.r, c.g, c.b],
+            weak: false,
         })
     }
 }
@@ -2173,6 +2221,7 @@ impl From<Vector2> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec2,
             values: vec![v.x, v.y],
+            weak: false,
         })
     }
 }
@@ -2182,6 +2231,7 @@ impl From<Vector3> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![v.x, v.y, v.z],
+            weak: false,
         })
     }
 }
@@ -2191,7 +2241,45 @@ impl From<Matrix4> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Mat4,
             values: m.elements.to_vec(),
+            weak: false,
         })
+    }
+}
+
+/// `NodeBuilder.getPromotedComponentType( ...nodes )`: the component type the
+/// operands of an operator or a math method share. Explicit types promote
+/// `bool` < `uint` < `int` < `float`; a weak constant then adopts that type,
+/// truncated like any other integer constant, unless it is out of the integer
+/// type's range. Weak constants alone are `float`.
+pub(crate) fn promoted_component_type(nodes: &[&NodeRef]) -> Type {
+    let rank = |ty: Type| match ty {
+        Type::Bool => 0,
+        Type::U32 => 1,
+        Type::I32 => 2,
+        _ => 3,
+    };
+    let mut ty: Option<Type> = None;
+    let (mut has_weak, mut fits_uint, mut fits_int) = (false, true, true);
+    for node in nodes {
+        if let Some(value) = node.weak_value() {
+            let value = value.trunc();
+            has_weak = true;
+            fits_uint &= (0.0..=4294967295.0).contains(&value);
+            fits_int &= (-2147483648.0..=2147483647.0).contains(&value);
+        } else if node.ty().components() > 0 {
+            let component = node.ty().component_type();
+            if ty.is_none_or(|t| rank(component) > rank(t)) {
+                ty = Some(component);
+            }
+        }
+    }
+    match ty {
+        None => Type::F32,
+        Some(Type::Bool) if has_weak => Type::F32,
+        Some(Type::U32) if !fits_uint && fits_int => Type::I32,
+        Some(Type::U32) if !fits_uint => Type::F32,
+        Some(Type::I32) if !fits_int => Type::F32,
+        Some(ty) => ty,
     }
 }
 

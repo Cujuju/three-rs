@@ -12,7 +12,8 @@
 use std::rc::Rc;
 
 use super::{
-    binary, block, call, constant, float, join, math, rotate, shader_fn, to_const, to_var,
+    binary, block, call, constant, float, join, math, math_node, rotate, shader_fn, to_const,
+    to_var,
 };
 use super::{
     camera_position, camera_projection_matrix, camera_view_matrix, model_world_matrix,
@@ -25,39 +26,9 @@ use crate::nodes::node::{FnDef, Lazy, Node, NodeRef, Type, UniformGroup, Uniform
 // type helpers
 // ---------------------------------------------------------------------------
 
-/// `MathNode.getInputType()`: the widest operand, matrices counting as
-/// width 0, with `a` winning ties.
-fn input_type(args: &[&NodeRef]) -> Type {
-    let len = |n: Option<&&NodeRef>| match n {
-        Some(n) if !n.ty().is_matrix() => n.ty().components(),
-        _ => 0,
-    };
-    let (a, b, c) = (args.first(), args.get(1), args.get(2));
-    let (la, lb, lc) = (len(a), len(b), len(c));
-    if la > lb && la > lc {
-        a.unwrap().ty()
-    } else if lb > lc {
-        b.unwrap().ty()
-    } else if lc > la {
-        c.unwrap().ty()
-    } else {
-        a.unwrap().ty()
-    }
-}
-
-/// `NodeBuilder.getIntegerType()`: an integer type keeps itself, anything
-/// else becomes the `i32` vector of its width.
-fn integer_type(ty: Type) -> Type {
-    match ty.component_type() {
-        Type::I32 | Type::U32 => ty,
-        _ => Type::vector_of(Type::I32, ty.components()),
-    }
-}
-
 /// A one-operand `MathNode`, typed by its operand.
 fn unary(name: &'static str, x: NodeRef) -> NodeRef {
-    let ty = x.ty();
-    math(name, vec![x], ty)
+    math_node(name, vec![x])
 }
 
 /// `ConvertType( type, ...params )` from `TSLCore.js`: what `uvec3( … )`,
@@ -70,19 +41,18 @@ fn unary(name: &'static str, x: NodeRef) -> NodeRef {
 ///   already has the type.
 /// - Several nodes: a `JoinNode`.
 ///
-/// Rust has no JS-number/node distinction at the call site, so a scalar
-/// `Node::Const` stands in for a JS number. Three would join a `float( 1 )`
-/// *node* rather than fold it; nothing ported passes one, and folding is the
-/// literal three emits for the number form every example uses.
-fn convert_type(ty: Type, params: Vec<NodeRef>) -> NodeRef {
+/// A JS number is a weak constant here, and a `bool` constant is a JS boolean.
+/// A single explicit constant folds too: converting it prints the same literal.
+pub(super) fn convert_type(ty: Type, params: Vec<NodeRef>) -> NodeRef {
     let n = ty.components();
     if params.is_empty() {
         return constant(ty, vec![0.0; n]);
     }
     let all_const = params
         .iter()
-        .all(|p| matches!(p.node(), Node::Const { .. }));
-    if all_const {
+        .all(|p| matches!(p.node(), Node::Const { ty, weak, .. } if *weak || *ty == Type::Bool));
+    let folds = all_const || params.len() == 1 && matches!(params[0].node(), Node::Const { .. });
+    if folds {
         let mut values: Vec<f64> = params
             .iter()
             .flat_map(|p| match p.node() {
@@ -373,7 +343,7 @@ unary_math!(
 
 /// `determinant( m )` — `MathNode.DETERMINANT`, a `float` out of a matrix.
 pub fn determinant(m: impl Into<NodeRef>) -> NodeRef {
-    math("determinant", vec![m.into()], Type::F32)
+    math_node("determinant", vec![m.into()])
 }
 
 /// `inverse( m )` — `MathNode.INVERSE`. WGSL has no `inverse`, so
@@ -396,8 +366,7 @@ pub fn inverse(m: impl Into<NodeRef>) -> NodeRef {
 
 /// `pow( a, b )` typed by `MathNode.getInputType()`.
 fn pow_of(a: NodeRef, b: NodeRef) -> NodeRef {
-    let ty = input_type(&[&a, &b]);
-    math("pow", vec![a, b], ty)
+    math_node("pow", vec![a, b])
 }
 
 /// `pow2( x )` — `MathNode.js`: `mul( x, x )`.
@@ -441,9 +410,7 @@ pub fn face_forward(
     i: impl Into<NodeRef>,
     nref: impl Into<NodeRef>,
 ) -> NodeRef {
-    let (n, i, nref) = (n.into(), i.into(), nref.into());
-    let ty = input_type(&[&n, &i, &nref]);
-    math("faceForward", vec![n, i, nref], ty)
+    math_node("faceForward", vec![n.into(), i.into(), nref.into()])
 }
 
 /// `parabola( x, k )` — `MathUtils.js`:
@@ -554,7 +521,7 @@ pub fn inversesqrt(x: impl Into<NodeRef>) -> NodeRef {
 /// `any( x )` — `MathNode.ANY`: whether any component of a boolean vector is
 /// true. The `all` counterpart is [`super::all`].
 pub fn any(x: impl Into<NodeRef>) -> NodeRef {
-    math("any", vec![x.into()], Type::Bool)
+    math_node("any", vec![x.into()])
 }
 
 /// `transformNormalByViewMatrix( normal, viewMatrix )` — `MathNode.js`:
@@ -761,7 +728,7 @@ pub fn xor(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
 /// `bitNot( a )` — `OperatorNode( '~' )`, typed `getIntegerType( typeA )`.
 pub fn bit_not(a: impl Into<NodeRef>) -> NodeRef {
     let node = a.into();
-    let ty = integer_type(node.ty());
+    let ty = node.ty().integer();
     NodeRef::new(Node::BitNot { node, ty })
 }
 
@@ -837,19 +804,7 @@ pub fn decrement_before(a: &NodeRef) -> NodeRef {
 /// `b` widened to the input type (`uv.mod( 0.5 )` is `tsl_mod_vec2( uv,
 /// vec2<f32>( 0.5 ) )`). `mod` is a Rust keyword, hence the trailing `_`.
 pub fn mod_(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let (a, b) = (a.into(), b.into());
-    let ty = input_type(&[&a, &b]);
-    if matches!(ty.component_type(), Type::I32 | Type::U32) {
-        return binary("%", a, b);
-    }
-    let name = match ty {
-        Type::F32 => "tsl_mod_float",
-        Type::Vec2 => "tsl_mod_vec2",
-        Type::Vec3 => "tsl_mod_vec3",
-        Type::Vec4 => "tsl_mod_vec4",
-        other => panic!("three-rs: mod() of a {other:?}"),
-    };
-    math(name, vec![a, b], ty)
+    binary("%", a.into(), b.into())
 }
 
 // ---------------------------------------------------------------------------
@@ -1519,9 +1474,4 @@ impl NodeRef {
     pub fn step(&self, edge: impl Into<NodeRef>) -> NodeRef {
         super::step(edge, self)
     }
-}
-
-/// `MathNode.getInputType()` for callers elsewhere in `tsl`.
-pub(super) fn math_input_type(args: &[&NodeRef]) -> Type {
-    input_type(args)
 }

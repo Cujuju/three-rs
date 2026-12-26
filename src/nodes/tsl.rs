@@ -16,9 +16,9 @@ use std::rc::Rc;
 
 use super::builder::{current_context, push_context};
 use super::node::{
-    BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer, Lazy,
-    LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type, UniformGroup,
-    UniformNode, UniformSource, VarDef, VaryingDef,
+    promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
+    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type,
+    UniformGroup, UniformNode, UniformSource, VarDef, VaryingDef,
 };
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Matrix3};
@@ -334,7 +334,11 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
 // ---------------------------------------------------------------------------
 
 fn constant(ty: Type, values: Vec<f64>) -> NodeRef {
-    NodeRef::new(Node::Const { ty, values })
+    NodeRef::new(Node::Const {
+        ty,
+        values,
+        weak: false,
+    })
 }
 
 /// `float( x )`.
@@ -660,197 +664,230 @@ const COMPARISONS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
 /// either operand.
 const LOGICAL: [&str; 2] = ["&&", "||"];
 
-/// `OperatorNode.getNodeType()` plus the operand padding
-/// `NodeBuilder.format()` performs: `mat4 * vec3` becomes
-/// `mat4 * vec4( v, 1.0 )`.
+/// `~`, `&`, `|`, `^` and the shifts take the integer type of the *left* operand.
+const INTEGER: [&str; 5] = ["&", "|", "^", ">>", "<<"];
+
+/// `OperatorNode.getNodeType()`. The operands are converted when the node is
+/// generated (`generate_op`).
 fn binary(op: &'static str, a: NodeRef, b: NodeRef) -> NodeRef {
     let (ta, tb) = (a.ty(), b.ty());
-
-    if LOGICAL.contains(&op) {
-        return NodeRef::new(Node::Op {
-            op,
-            a,
-            b,
-            ty: Type::Bool,
-        });
-    }
-
-    if COMPARISONS.contains(&op) {
-        let n = ta.components().max(tb.components());
-        let ty = if n == 1 {
-            Type::Bool
+    let ty = if LOGICAL.contains(&op) {
+        Type::Bool
+    } else if COMPARISONS.contains(&op) {
+        match ta.components().max(tb.components()) {
+            0 | 1 => Type::Bool,
+            n => Type::vector_of(Type::Bool, n),
+        }
+    } else if INTEGER.contains(&op) {
+        ta.integer()
+    } else if ta.is_matrix() {
+        if tb.is_matrix() || tb.components() <= 1 {
+            ta
         } else {
-            Type::vector_of(Type::Bool, n)
-        };
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    // matrix * vector: the result is a vector as wide as the matrix, and a
-    // too-short vector is padded with 1.0 (`NodeBuilder.format`).
-    if ta.is_matrix() && !tb.is_matrix() && tb.components() > 1 {
-        let want = match ta {
-            Type::Mat4 => 4,
-            Type::Mat2 => 2,
-            _ => 3,
-        };
-        let ty = Type::vector_of(Type::F32, want);
-        let b = pad(b, want);
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    // vector * matrix: the row-vector form three.js uses for inverse-transpose
-    // transforms (`vec4( n, 0.0 ) * cameraViewMatrix`).
-    // A *scalar* times a matrix is not this: `OperatorNode.generate()` keeps
-    // `typeA = 'float'` and scales the matrix (`skinWeight.x * boneMat`), so it
-    // must not be padded into a row vector.
-    if tb.is_matrix() && !ta.is_matrix() && ta.components() > 1 {
-        let want = match tb {
-            Type::Mat4 => 4,
-            Type::Mat2 => 2,
-            _ => 3,
-        };
-        let ty = Type::vector_of(Type::F32, want);
-        let a = pad(a, want);
-        return NodeRef::new(Node::Op { op, a, b, ty });
-    }
-
-    let ty = if ta.is_matrix() {
-        ta
-    } else if tb.is_matrix() || tb.components() > ta.components() {
-        tb
+            ta.vector_from_matrix()
+        }
+    } else if tb.is_matrix() {
+        if ta.components() <= 1 {
+            tb
+        } else {
+            tb.vector_from_matrix()
+        }
     } else {
-        ta
+        let longer = if tb.components() > ta.components() {
+            tb
+        } else {
+            ta
+        };
+        longer.with_component(promoted_component_type(&[&a, &b]))
     };
+
+    // `getOperatorMethod()`: WGSL's `%` truncates where GLSL's `mod()` floors,
+    // so a float remainder is a polyfill; integers use the operator.
+    if op == "%" {
+        let name = match ty {
+            Type::F32 => Some("tsl_mod_float"),
+            Type::Vec2 => Some("tsl_mod_vec2"),
+            Type::Vec3 => Some("tsl_mod_vec3"),
+            Type::Vec4 => Some("tsl_mod_vec4"),
+            _ => None,
+        };
+        if let Some(name) = name {
+            return math(name, vec![a, b], ty);
+        }
+    }
 
     NodeRef::new(Node::Op { op, a, b, ty })
 }
 
-/// `NodeBuilder.format( snippet, 'vec3', 'vec4' )` — pad with 1.0.
-fn pad(node: NodeRef, want: usize) -> NodeRef {
-    let have = node.ty().components();
-    if have >= want {
-        return node;
+/// `MathNode._floatMethods`, by the names the methods have in WGSL: the ones
+/// only defined for floating-point types, whose integer operands are converted.
+const FLOAT_METHODS: [&str; 41] = [
+    "radians",
+    "degrees",
+    "exp",
+    "exp2",
+    "log",
+    "log2",
+    "sqrt",
+    "inverseSqrt",
+    "floor",
+    "ceil",
+    "normalize",
+    "fract",
+    "sin",
+    "sinh",
+    "cos",
+    "cosh",
+    "tan",
+    "tanh",
+    "asin",
+    "asinh",
+    "acos",
+    "acosh",
+    "atan",
+    "atan2",
+    "atanh",
+    "length",
+    "dpdx",
+    "- dpdy",
+    "round",
+    "trunc",
+    "fwidth",
+    "step",
+    "reflect",
+    "distance",
+    "dot",
+    "cross",
+    "pow",
+    "mix",
+    "refract",
+    "smoothstep",
+    "faceForward",
+];
+
+/// `MathNode.getInputType()`: the longest operand's width, a matrix counting as
+/// zero, over the promoted component type — `float` for [`FLOAT_METHODS`].
+pub(crate) fn math_input_type(name: &str, args: &[NodeRef]) -> Type {
+    let ty = |i: usize| args.get(i).map_or(Type::Void, |n| n.ty());
+    let len = |i: usize| match ty(i) {
+        t if t.is_matrix() => 0,
+        t => t.components(),
+    };
+    let (a, b, c) = (len(0), len(1), len(2));
+    let longest = if a > b && a > c {
+        ty(0)
+    } else if b > c {
+        ty(1)
+    } else if c > a {
+        ty(2)
+    } else {
+        ty(0)
+    };
+    if longest.is_matrix() {
+        return longest;
     }
-    let mut args = vec![node];
-    for _ in have..want - 1 {
-        args.push(float(0.0));
-    }
-    args.push(float(1.0));
-    join(Type::vector_of(Type::F32, want), args)
+    let component = if FLOAT_METHODS.contains(&name) {
+        Type::F32
+    } else {
+        promoted_component_type(&args.iter().collect::<Vec<_>>())
+    };
+    longest.with_component(component)
 }
 
+/// A `MathNode`, typed by `MathNode.getNodeType()`.
+fn math_node(name: &'static str, args: Vec<NodeRef>) -> NodeRef {
+    let ty = match name {
+        "length" | "distance" | "dot" | "determinant" => Type::F32,
+        "cross" => Type::Vec3,
+        "all" | "any" => Type::Bool,
+        _ => math_input_type(name, &args),
+    };
+    math(name, args, ty)
+}
+
+/// A node whose result type its method fixes: packing, bitcasts, polyfills.
 fn math(name: &'static str, args: Vec<NodeRef>, ty: Type) -> NodeRef {
     NodeRef::new(Node::Math { name, args, ty })
 }
 
 /// `all( x )` — whether every component of a boolean vector is true.
 pub fn all(x: impl Into<NodeRef>) -> NodeRef {
-    math("all", vec![x.into()], Type::Bool)
+    math_node("all", vec![x.into()])
 }
 
 /// `mix( a, b, t )`.
 pub fn mix(a: impl Into<NodeRef>, b: impl Into<NodeRef>, t: impl Into<NodeRef>) -> NodeRef {
-    let (a, b, t) = (a.into(), b.into(), t.into());
-    let ty = if b.ty().components() > a.ty().components() {
-        b.ty()
-    } else {
-        a.ty()
-    };
-    math("mix", vec![a, b, t], ty)
+    math_node("mix", vec![a.into(), b.into(), t.into()])
 }
 
 /// `dot( a, b )`.
 pub fn dot(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    math("dot", vec![a.into(), b.into()], Type::F32)
+    math_node("dot", vec![a.into(), b.into()])
 }
 
 /// `cross( a, b )`.
 pub fn cross(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("cross", vec![a, b.into()], ty)
+    math_node("cross", vec![a.into(), b.into()])
 }
 
 /// `refract( i, n, eta )`.
 pub fn refract(i: impl Into<NodeRef>, n: impl Into<NodeRef>, eta: impl Into<NodeRef>) -> NodeRef {
-    let i = i.into();
-    let ty = i.ty();
-    math("refract", vec![i, n.into(), eta.into()], ty)
+    math_node("refract", vec![i.into(), n.into(), eta.into()])
 }
 
 /// `ceil( x )`.
 pub fn ceil(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("ceil", vec![x], ty)
+    math_node("ceil", vec![x.into()])
 }
 
 /// `reflect( i, n )`.
 pub fn reflect(i: impl Into<NodeRef>, n: impl Into<NodeRef>) -> NodeRef {
-    let i = i.into();
-    let ty = i.ty();
-    math("reflect", vec![i, n.into()], ty)
+    math_node("reflect", vec![i.into(), n.into()])
 }
 
 /// `floor( x )`.
 pub fn floor(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("floor", vec![x], ty)
+    math_node("floor", vec![x.into()])
 }
 
 /// `fract( x )`.
 pub fn fract(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("fract", vec![x], ty)
+    math_node("fract", vec![x.into()])
 }
 
 /// `sign( x )`.
 pub fn sign(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("sign", vec![x], ty)
+    math_node("sign", vec![x.into()])
 }
 
 /// `exp2( x )`.
 pub fn exp2(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("exp2", vec![x], ty)
+    math_node("exp2", vec![x.into()])
 }
 
 /// `log2( x )` — `MathNode.LOG2`.
 pub fn log2(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("log2", vec![x], ty)
+    math_node("log2", vec![x.into()])
 }
 
 /// `log( x )` — the natural logarithm, `MathNode.LOG`.
 pub fn log(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("log", vec![x], ty)
+    math_node("log", vec![x.into()])
 }
 
 /// `exp( x )` — `MathNode.EXP`.
 pub fn exp(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("exp", vec![x], ty)
+    math_node("exp", vec![x.into()])
 }
 
 /// `min( a, b )` as a free function, to match [`max`].
 pub fn min_of(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("min", vec![a, b.into()], ty)
+    math_node("min", vec![a.into(), b.into()])
 }
 
 /// `length( v )` — a scalar out of any vector.
 pub fn length(v: impl Into<NodeRef>) -> NodeRef {
-    math("length", vec![v.into()], Type::F32)
+    math_node("length", vec![v.into()])
 }
 
 /// `a.distance( b )` — `MathNode.DISTANCE`, a scalar out of two vectors.
@@ -859,7 +896,7 @@ pub fn length(v: impl Into<NodeRef>) -> NodeRef {
 /// `screenUV.distance( 0.5 )` is `distance( uv, vec2<f32>( 0.5 ) )`, and the
 /// splat of the scalar is what the builder's `distance` arm is for.
 pub fn distance(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    math("distance", vec![a.into(), b.into()], Type::F32)
+    math_node("distance", vec![a.into(), b.into()])
 }
 
 /// `TWO_PI` — `three.js/src/nodes/math/MathUtils.js`. A `float` const node, so
@@ -936,23 +973,19 @@ pub fn rotate(position: impl Into<NodeRef>, rotation: impl Into<NodeRef>) -> Nod
 
 /// `abs( x )`.
 pub fn abs(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("abs", vec![x], ty)
+    math_node("abs", vec![x.into()])
 }
 
 /// `fwidth( x )`. `WGSLNodeBuilder`'s method table maps `dFdx`/`dFdy` but not
 /// `fwidth`, so `MathNode.FWIDTH` reaches WGSL as the builtin of the same name.
 pub fn fwidth(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("fwidth", vec![x], ty)
+    math_node("fwidth", vec![x.into()])
 }
 
-/// `x.mod( y )` on floats. WGSL has no `%` for floats the way three.js' node
-/// system means it, so `MathNode` emits a helper; see `wgsl::MOD_FLOAT_SNIPPET`.
+/// `x.mod( y )` — the same node as [`NodeRef::modulo`], which lowers to a helper
+/// on floats; see `wgsl::MOD_FLOAT_SNIPPET`.
 pub fn mod_float(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
-    math("tsl_mod_float", vec![x.into(), y.into()], Type::F32)
+    binary("%", x.into(), y.into())
 }
 
 /// `smoothstep( low, high, x )` — `MathNode.SMOOTHSTEP`, typed (and its
@@ -963,25 +996,19 @@ pub fn smoothstep(
     high: impl Into<NodeRef>,
     x: impl Into<NodeRef>,
 ) -> NodeRef {
-    let (low, high, x) = (low.into(), high.into(), x.into());
-    let ty = wrappers::math_input_type(&[&low, &high, &x]);
-    math("smoothstep", vec![low, high, x], ty)
+    math_node("smoothstep", vec![low.into(), high.into(), x.into()])
 }
 
 /// `dFdx( x )` — WGSL `dpdx`.
 pub fn dpdx(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("dpdx", vec![x], ty)
+    math_node("dpdx", vec![x.into()])
 }
 
 /// `dFdy( x )`. `WGSLNodeBuilder`'s method table maps `dFdy` to the string
 /// `'- dpdy'`, so the emitted call carries the sign flip that takes WGSL's
 /// framebuffer-down derivative back to GLSL's up convention.
 pub fn dpdy(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("- dpdy", vec![x], ty)
+    math_node("- dpdy", vec![x.into()])
 }
 
 /// Port of `three.js/src/nodes/procedural/Checker.js`. An `Fn()` with no
@@ -2051,9 +2078,7 @@ pub fn tone_mapping_exposure() -> NodeRef {
 
 /// `inverseSqrt( x )`.
 pub fn inverse_sqrt(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("inverseSqrt", vec![x], ty)
+    math_node("inverseSqrt", vec![x.into()])
 }
 
 /// `AccessorsUtils.js`' `TBNViewMatrix` — `mat3( tangentView, bitangentView,
@@ -2120,16 +2145,12 @@ fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
 
 /// `sqrt( x )`.
 pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    let ty = x.ty();
-    math("sqrt", vec![x], ty)
+    math_node("sqrt", vec![x.into()])
 }
 
 /// `max( a, b )`.
 pub fn max(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let a = a.into();
-    let ty = a.ty();
-    math("max", vec![a, b.into()], ty)
+    math_node("max", vec![a.into(), b.into()])
 }
 
 // ---------------------------------------------------------------------------
@@ -2152,13 +2173,10 @@ fn swizzle(node: NodeRef, components: &'static str) -> NodeRef {
     if components == whole(node.ty()) {
         return node;
     }
-    // `SplitNode.generate()` on a `float` / `int` / `uint`: "ignore
-    // .components if .node returns float/integer" — the scalar is built at
-    // the swizzle's own type, which `builder.format()` widens by splatting
-    // (`vec3<f32>( s )`). `.y` on a scalar is the scalar itself.
-    if node.ty().components() == 1 {
-        let ty = Type::vector_of(node.ty().component_type(), components.len());
-        return node.to(ty);
+    // `.y` on a scalar is the scalar itself; `.xyz` on one is a `SplitNode`
+    // that `generate_swizzle` splats.
+    if node.ty().components() == 1 && components.len() == 1 {
+        return node;
     }
     let ty = Type::vector_of(node.ty().component_type(), components.len());
     NodeRef::new(Node::Swizzle {
@@ -2186,8 +2204,8 @@ impl NodeRef {
     pub fn div(&self, other: impl Into<NodeRef>) -> NodeRef {
         binary("/", self.clone(), other.into())
     }
-    /// `OperatorNode( '%' )` — integer remainder. (`MathNode`'s float `mod`
-    /// is [`mod_float`], which lowers to a helper instead.)
+    /// `OperatorNode( '%' )` — `( a % b )` on integers, and the floored
+    /// `tsl_mod_*` helper on floats.
     pub fn modulo(&self, other: impl Into<NodeRef>) -> NodeRef {
         binary("%", self.clone(), other.into())
     }
@@ -2251,74 +2269,62 @@ impl NodeRef {
 
     /// `oneMinus()` — `1.0 - x`, emitted in that order.
     pub fn one_minus(&self) -> NodeRef {
-        binary("-", float(1.0), self.clone())
+        binary("-", 1.0.into(), self.clone())
     }
 
     /// `x.negate()` — `-x`.
     pub fn negate(&self) -> NodeRef {
         NodeRef::new(Node::Neg {
             node: self.clone(),
-            ty: self.ty(),
+            ty: math_input_type("negate", std::slice::from_ref(self)),
         })
     }
 
     // --- builtins ---
     /// `x.normalize()` — `MathNode.NORMALIZE`.
     pub fn normalize(&self) -> NodeRef {
-        math("normalize", vec![self.clone()], self.ty())
+        math_node("normalize", vec![self.clone()])
     }
     /// `x.cos()` — `MathNode.COS`.
     pub fn cos(&self) -> NodeRef {
-        math("cos", vec![self.clone()], self.ty())
+        math_node("cos", vec![self.clone()])
     }
     /// `x.sin()` — `MathNode.SIN`.
     pub fn sin(&self) -> NodeRef {
-        math("sin", vec![self.clone()], self.ty())
+        math_node("sin", vec![self.clone()])
     }
     /// `x.asin()` — `MathNode.ASIN`.
     pub fn asin(&self) -> NodeRef {
-        math("asin", vec![self.clone()], self.ty())
+        math_node("asin", vec![self.clone()])
     }
     /// `y.atan( x )` — `MathNode.ATAN` with two arguments, which WGSL spells
     /// `atan2( y, x )`. The receiver is the numerator, as in TSL.
     pub fn atan2(&self, x: impl Into<NodeRef>) -> NodeRef {
-        math("atan2", vec![self.clone(), x.into()], self.ty())
+        math_node("atan2", vec![self.clone(), x.into()])
     }
     /// `x.floor()` — `MathNode.FLOOR`.
     pub fn floor(&self) -> NodeRef {
-        math("floor", vec![self.clone()], self.ty())
+        math_node("floor", vec![self.clone()])
     }
     /// `x.fract()` — `MathNode.FRACT`.
     pub fn fract(&self) -> NodeRef {
-        math("fract", vec![self.clone()], self.ty())
+        math_node("fract", vec![self.clone()])
     }
     /// `x.sqrt()` — `MathNode.SQRT`.
     pub fn sqrt(&self) -> NodeRef {
-        math("sqrt", vec![self.clone()], self.ty())
+        math_node("sqrt", vec![self.clone()])
     }
     /// `x.abs()` — `MathNode.ABS`.
     pub fn abs(&self) -> NodeRef {
-        math("abs", vec![self.clone()], self.ty())
+        math_node("abs", vec![self.clone()])
     }
-    /// `saturate()` — `clamp( x, 0, 1 )`, which three.js emits with vector
-    /// bounds when `x` is a vector.
+    /// `saturate()` — `clamp( x, 0, 1 )`.
     pub fn saturate(&self) -> NodeRef {
-        let ty = self.ty();
-        let lo = if ty.components() > 1 {
-            constant(ty, vec![0.0; ty.components()])
-        } else {
-            float(0.0)
-        };
-        let hi = if ty.components() > 1 {
-            constant(ty, vec![1.0; ty.components()])
-        } else {
-            float(1.0)
-        };
-        math("clamp", vec![self.clone(), lo, hi], ty)
+        self.clamp(0.0, 1.0)
     }
     /// `x.pow( y )` — `MathNode.POW`.
     pub fn pow(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("pow", vec![self.clone(), other.into()], self.ty())
+        math_node("pow", vec![self.clone(), other.into()])
     }
     /// `pow3( x )` — `MathNode`'s `POW3` is the multiplication chain
     /// `x * x * x`, not a `pow()` call.
@@ -2337,15 +2343,15 @@ impl NodeRef {
     }
     /// `x.max( y )` — `MathNode.MAX`.
     pub fn max(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("max", vec![self.clone(), other.into()], self.ty())
+        math_node("max", vec![self.clone(), other.into()])
     }
     /// `x.min( y )` — `MathNode.MIN`.
     pub fn min(&self, other: impl Into<NodeRef>) -> NodeRef {
-        math("min", vec![self.clone(), other.into()], self.ty())
+        math_node("min", vec![self.clone(), other.into()])
     }
     /// `x.clamp( lo, hi )` — `MathNode.CLAMP`.
     pub fn clamp(&self, lo: impl Into<NodeRef>, hi: impl Into<NodeRef>) -> NodeRef {
-        math("clamp", vec![self.clone(), lo.into(), hi.into()], self.ty())
+        math_node("clamp", vec![self.clone(), lo.into(), hi.into()])
     }
     /// `a.dot( b )` — see [`dot`].
     pub fn dot(&self, other: impl Into<NodeRef>) -> NodeRef {
@@ -6424,7 +6430,7 @@ pub(crate) fn if_statement(cond: NodeRef, body: Vec<NodeRef>) -> NodeRef {
 
 /// `ivec2( x, y )`.
 pub fn ivec2(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
-    join(Type::IVec2, vec![x.into(), y.into()])
+    wrappers::convert_type(Type::IVec2, vec![x.into(), y.into()])
 }
 
 /// `textureSize( textureLoad( map ), level )` — `textureDimensions`, a
@@ -7372,14 +7378,7 @@ pub fn wgsl_select(f: NodeRef, t: NodeRef, cond: NodeRef) -> NodeRef {
 
 /// `step( edge, x )`.
 pub fn step(edge: impl Into<NodeRef>, x: impl Into<NodeRef>) -> NodeRef {
-    let (edge, x) = (edge.into(), x.into());
-    // `MathNode.getNodeType()`: the wider of the two operands.
-    let ty = if edge.ty().components() > x.ty().components() {
-        edge.ty()
-    } else {
-        x.ty()
-    };
-    math("step", vec![edge, x], ty)
+    math_node("step", vec![edge.into(), x.into()])
 }
 
 /// `uint( x )`.
@@ -7728,10 +7727,64 @@ mod tests {
         assert!(matches!(s.x().node(), Node::Const { .. }));
         assert_eq!(s.y().ty(), Type::F32);
         assert!(matches!(s.y().node(), Node::Const { .. }));
-        // `.xyz` is the float widened to a vec3 — a cast, never `s.xyz`.
-        let v = s.xyz();
-        assert_eq!(v.ty(), Type::Vec3);
-        assert!(matches!(v.node(), Node::Cast { ty: Type::Vec3, .. }));
+        // `.xyz` is a vec3, splatted when it is generated.
+        assert_eq!(s.xyz().ty(), Type::Vec3);
+        assert_eq!(s.xyz().x().ty(), Type::F32);
+    }
+
+    #[test]
+    fn operators_promote_the_component_type() {
+        let p = |name, ty| property(name, ty);
+        let (f, i, u, b) = (
+            p("f", Type::F32),
+            p("i", Type::I32),
+            p("u", Type::U32),
+            p("b", Type::Bool),
+        );
+        assert_eq!(i.mul(&f).ty(), Type::F32);
+        assert_eq!(u.add(&i).ty(), Type::I32);
+        assert_eq!(b.add(&u).ty(), Type::U32);
+        assert_eq!(p("iv", Type::IVec3).mul(&f).ty(), Type::Vec3);
+        assert_eq!(f.mul(p("uv", Type::UVec2)).ty(), Type::Vec2);
+        // An explicit `float()` promotes; a bare number does not.
+        assert_eq!(i.mul(float(2.0)).ty(), Type::F32);
+        assert_eq!(i.mul(2.5).ty(), Type::I32);
+        assert_eq!(f.mul(2).ty(), Type::F32);
+        // Unless it does not fit.
+        assert_eq!(u.add(-1.0).ty(), Type::I32);
+        assert_eq!(u.add(-3e9).ty(), Type::F32);
+        assert_eq!(i.add(3e9).ty(), Type::F32);
+        assert_eq!(u.add(3e9).ty(), Type::U32);
+        // Bare numbers alone, or with a bool, are floats.
+        assert_eq!(b.add(1).ty(), Type::F32);
+        assert_eq!(NodeRef::from(1).add(2).ty(), Type::F32);
+        // Integer operators follow the left operand.
+        assert_eq!(f.bit_and(&u).ty(), Type::I32);
+        assert_eq!(u.shift_left(&i).ty(), Type::U32);
+        // A matrix with any scalar stays the matrix.
+        assert_eq!(p("m", Type::Mat3).mul(&i).ty(), Type::Mat3);
+        assert_eq!(i.mul(p("m", Type::Mat3)).ty(), Type::Mat3);
+        assert_eq!(p("m", Type::Mat4).mul(p("v", Type::Vec3)).ty(), Type::Vec4);
+    }
+
+    #[test]
+    fn math_methods_promote_their_operands() {
+        let (f, i, u) = (
+            property("f", Type::F32),
+            property("i", Type::I32),
+            property("u", Type::U32),
+        );
+        let iv = property("iv", Type::IVec3);
+        assert_eq!(i.max(&f).ty(), Type::F32);
+        assert_eq!(u.min(&i).ty(), Type::I32);
+        assert_eq!(i.clamp(0, 10).ty(), Type::I32);
+        assert_eq!(i.max(&iv).ty(), Type::IVec3);
+        assert_eq!(iv.abs().ty(), Type::IVec3);
+        // Methods only defined for floats convert whatever they are given.
+        assert_eq!(i.sin().ty(), Type::F32);
+        assert_eq!(iv.floor().ty(), Type::Vec3);
+        assert_eq!(u.pow(2).ty(), Type::F32);
+        assert_eq!(mix(0.0, 1.0, vec3(0.0, 0.5, 1.0)).ty(), Type::Vec3);
     }
 
     #[test]

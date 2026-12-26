@@ -18,9 +18,9 @@ use crate::core::{AttributeDesc, AttributeLayout};
 
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
-    BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer,
-    Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup, UniformNode,
-    UniformSource, UpdateType, VaryingDef,
+    promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
+    InstanceBuffer, Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup,
+    UniformNode, UniformSource, UpdateType, VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
 
@@ -1919,11 +1919,34 @@ impl NodeBuilder {
         // another scalar number type is regenerated as that type's literal
         // (`_regNum = /float|u?int/`), so `state.mul( 747796405 )` on a `u32`
         // is `747796405u`, not a conversion.
-        if let Node::Const { ty, values } = node.node() {
+        if let Node::Const { ty, values, weak } = node.node() {
             let numeric = |t: Type| matches!(t, Type::F32 | Type::I32 | Type::U32);
             if numeric(*ty) && numeric(want) {
-                return wgsl::constant(want, values);
+                // An integer constant truncates before it is anything else.
+                let value = match ty {
+                    Type::I32 => values[0].trunc(),
+                    Type::U32 => values[0].max(0.0).trunc(),
+                    _ => values[0],
+                };
+                return wgsl::constant(want, &[value]);
             }
+            // A bare number is a `float` in three, whichever Rust number it
+            // was here.
+            if *weak {
+                return wgsl::convert(&wgsl::constant(Type::F32, values), Type::F32, want);
+            }
+        }
+        // `SplitNode.generate()` of a scalar ignores its components and builds
+        // the scalar as the requested type: `s.xyz` asked for as a `vec4` is
+        // `vec4<f32>( s )`.
+        match node.node() {
+            Node::Swizzle { node: inner, .. }
+                if inner.ty().components() == 1 && want != Type::Void =>
+            {
+                let inner = inner.clone();
+                return self.format(&inner, want);
+            }
+            _ => {}
         }
         let snippet = self.generate(node);
         wgsl::convert(&snippet, node.ty(), want)
@@ -1942,7 +1965,9 @@ impl NodeBuilder {
         match target.node() {
             Node::Swizzle {
                 node, components, ..
-            } if components.len() > 1 => Some((node.clone(), components)),
+            } if components.len() > 1 && node.ty().components() > 1 => {
+                Some((node.clone(), components))
+            }
             _ => None,
         }
     }
@@ -2576,49 +2601,26 @@ impl NodeBuilder {
         if let Some(snippet) = wgsl::polyfill(name) {
             self.add_code(name, snippet);
         }
-        // `mix`'s interpolant and `cross`/`reflect`'s operands keep
-        // their own types; everything else is widened to the result
-        // type, as `MathNode.generate()` does.
-        // `MathNode.getInputType()`: a method whose result is narrower
-        // than its operands widens its operands to the wider *operand*,
-        // not to the result type. `distance` returns an `f32` from two
-        // vectors, so `format( a, ty )` would swizzle them down; `dot`
-        // is the same, and `luminance( vec4 )` is the case that makes
-        // it load-bearing (`webgpu_postprocessing_difference`): three
-        // widens the `vec3` coefficients to `vec4( vec3( … ), 1.0 )`,
-        // so the alpha difference is weighted 1.0 and not dropped.
-        let input_ty = args
-            .iter()
-            .map(|a| a.ty())
-            .max_by_key(|t| t.components())
-            .unwrap_or(ty);
+        // `MathNode.generate()` builds its operands at `getInputType()`, which
+        // is not the result type where the method narrows: `distance` returns
+        // an `f32` from two vectors, and `luminance( vec4 )`
+        // (`webgpu_postprocessing_difference`) widens its `vec3` coefficients to
+        // `vec4( vec3( … ), 1.0 )`, so the alpha difference is weighted 1.0.
+        let input_ty = crate::nodes::tsl::math_input_type(name, &args);
         let parts: Vec<String> = args
             .iter()
             .enumerate()
             .map(|(i, a)| match name {
-                "distance" => self.format(a, input_ty),
-                "mix" if i == 2 => self.generate(a),
-                // `MathNode.REFRACT`: I and N take the input type, eta
-                // is built as a `float`.
+                "cross" => self.format(a, ty),
+                // A scalar interpolant and `refract`'s eta are `float`s.
+                "mix" if i == 2 && a.ty().components() == 1 => self.format(a, Type::F32),
                 "refract" if i == 2 => self.format(a, Type::F32),
-                "refract" => self.format(a, input_ty),
-                "dot" => self.format(a, input_ty),
-                "cross" | "reflect" | "normalize" | "transpose" | "tsl_inverse_mat2"
-                | "tsl_inverse_mat3" | "tsl_inverse_mat4" | "determinant" | "length" | "dpdx"
-                | "- dpdy" | "inverseSqrt" | "all" | "any" => self.generate(a),
-                // `select( f, t, cond )`'s condition is a bool, and the
-                // MaterialX helpers pass their own already-typed
-                // operands; nothing here is widened.
-                "select" | "fract" | "sqrt" | "abs" => self.generate(a),
-                // `MathNode.generate()` builds both of `step`'s
-                // operands at the input type, so a scalar edge
-                // widens: `step( vec3<f32>( 0.5 ), base )` in
-                // `blendOverlay` — WGSL has no mixed overload.
-                "step" => self.format(a, input_ty),
-                // `BitcastNode` builds its operand as it stands; the
-                // result type is the cast's, not the input's.
-                n if n.starts_with("bitcast<") => self.generate(a),
-                _ => self.format(a, ty),
+                // `OperatorNode`s that lower to a helper take the result type.
+                n if n.starts_with("tsl_mod_") || n == "tsl_xor" => self.format(a, ty),
+                // `select( f, t, cond )`'s condition is a bool, and
+                // `BitcastNode` builds its operand as it stands.
+                n if n == "select" || n.starts_with("bitcast<") => self.generate(a),
+                _ => self.format(a, input_ty),
             })
             .collect();
         format!("{name}( {} )", parts.join(", "))
@@ -2630,58 +2632,38 @@ impl NodeBuilder {
             unreachable!()
         };
         let (op, a, b, ty) = (*op, a.clone(), b.clone(), *ty);
-        // A comparison's operands are formatted to the wider
-        // *operand* type (`OperatorNode.getNodeType()`'s
-        // `typeA`/`typeB`), not to its `bool` result; the component
-        // type is the operand's, so a `u32` comparison stays `u32`.
-        let want = if ty.component_type() == Type::Bool {
-            let (ta, tb) = (a.ty(), b.ty());
-            if ta.components() > 1 {
-                ta
-            } else if tb.components() > 1 {
-                tb
-            } else if ta != tb {
-                Type::F32
-            } else {
-                ta
+        let (ta, tb) = (a.ty(), b.ty());
+        let scalar = |t: Type| t.components() == 1;
+        // `OperatorNode.generate()`'s operand types.
+        let (want_a, want_b) = match op {
+            "<" | ">" | "<=" | ">=" | "==" | "!=" => {
+                let longer = if tb.components() > ta.components() {
+                    tb
+                } else {
+                    ta
+                };
+                let ty = longer.with_component(promoted_component_type(&[&a, &b]));
+                (ty, ty)
             }
-        } else {
-            ty
+            ">>" | "<<" => (ty, tb.with_component(Type::U32)),
+            _ if ta.is_matrix() && scalar(tb) => (ta, Type::F32),
+            _ if ta.is_matrix() && !tb.is_matrix() => (ta, ta.vector_from_matrix()),
+            _ if tb.is_matrix() && scalar(ta) => (Type::F32, tb),
+            _ if tb.is_matrix() && !ta.is_matrix() => (tb.vector_from_matrix(), tb),
+            _ if ta.is_matrix() => (ta, tb),
+            _ => (ty, ty),
         };
-        // `OperatorNode.generate()`'s two matrix-and-scalar arms
-        // (`OperatorNode.js:360`). A matrix times a float is emitted
-        // with the *float first* — `( skinWeight.x * boneMat )`, not
-        // `( boneMat * skinWeight.x )` — and a float times a matrix is
-        // emitted with no enclosing parens at all. Neither operand is
-        // widened to the result type in either case. Both quirks are
-        // visible in Three's skinning dump, which multiplies the same
-        // pair both ways round in the two statements it emits.
-        if a.ty().is_matrix() && b.ty() == Type::F32 {
-            let sa = self.generate(&a);
-            let sb = self.generate(&b);
+        let sa = self.format(&a, want_a);
+        let sb = self.format(&b, want_b);
+        // A matrix times a scalar is emitted with the *scalar first*, and a
+        // scalar times a matrix with no enclosing parens at all. Both quirks
+        // are visible in three's skinning dump, which multiplies the same pair
+        // both ways round in the two statements it emits.
+        if ta.is_matrix() && scalar(tb) {
             format!("( {sb} {op} {sa} )")
-        } else if a.ty() == Type::F32 && b.ty().is_matrix() {
-            let sa = self.generate(&a);
-            let sb = self.generate(&b);
+        } else if scalar(ta) && tb.is_matrix() {
             format!("{sa} {op} {sb}")
-        } else if op == ">>" || op == "<<" {
-            // `OperatorNode`: a shift's amount is `changeComponentType(
-            // typeB, 'uint' )`, the value is the result type.
-            let sa = self.format(&a, want);
-            let amount = Type::vector_of(Type::U32, b.ty().components().max(1));
-            let sb = self.format(&b, amount);
-            format!("( {sa} {op} {sb} )")
         } else {
-            let sa = if a.ty().is_matrix() {
-                self.generate(&a)
-            } else {
-                self.format(&a, want)
-            };
-            let sb = if b.ty().is_matrix() {
-                self.generate(&b)
-            } else {
-                self.format(&b, want)
-            };
             format!("( {sa} {op} {sb} )")
         }
     }
@@ -2803,6 +2785,11 @@ impl NodeBuilder {
             unreachable!()
         };
         let (inner, components) = (inner.clone(), *components);
+        // "ignore .components if .node returns float/integer but keep the
+        // snippet's type equal to the declared node type".
+        if inner.ty().components() == 1 {
+            return self.format(&inner, node.ty());
+        }
         // `SplitNode.generate()`: `if ( componentsLength >=
         // nodeTypeLength ) … node.build( builder, type )` — a
         // component past the end of the source *expands* the source
@@ -3084,7 +3071,7 @@ impl NodeBuilder {
 
     fn generate_inner(&mut self, node: &NodeRef) -> String {
         match node.node() {
-            Node::Const { ty, values } => wgsl::constant(*ty, values),
+            Node::Const { ty, values, .. } => wgsl::constant(*ty, values),
 
             Node::ConstArray { element_ty, values } => {
                 // A vector element is one `vec2<f32>( x, y )` per
@@ -3260,9 +3247,9 @@ impl NodeBuilder {
             // `wgsl::convert`).
             Node::Cast { .. } => self.generate_cast(node),
 
-            Node::Neg { node: inner, .. } => {
-                let inner = inner.clone();
-                let snippet = self.generate(&inner);
+            Node::Neg { node: inner, ty } => {
+                let (inner, ty) = (inner.clone(), *ty);
+                let snippet = self.format(&inner, ty);
                 format!("( - {snippet} )")
             }
 
@@ -3278,11 +3265,15 @@ impl NodeBuilder {
                 let parts: Vec<String> = args
                     .iter()
                     .map(|a| {
-                        let snippet = self.generate(a);
-                        if a.ty().component_type() == want {
+                        let (snippet, from) = match a.weak_value() {
+                            // A bare number is a `float` in three.
+                            Some(value) => (wgsl::constant(Type::F32, &[value]), Type::F32),
+                            None => (self.generate(a), a.ty()),
+                        };
+                        if from.component_type() == want {
                             snippet
                         } else {
-                            format!("{}( {snippet} )", wgsl::type_name(want))
+                            wgsl::convert(&snippet, from, from.with_component(want))
                         }
                     })
                     .collect();
@@ -3434,7 +3425,7 @@ impl NodeBuilder {
 
             Node::Not { node: inner } => {
                 let inner = inner.clone();
-                let snippet = self.generate(&inner);
+                let snippet = self.format(&inner, node.ty());
                 format!("( ! {snippet} )")
             }
 
@@ -3557,9 +3548,9 @@ impl NodeBuilder {
             }
             // `OperatorNode.generate()`'s `'~'` arm: the operand is built as
             // its own type, `( ~ a )`.
-            Node::BitNot { node: inner, .. } => {
-                let inner = inner.clone();
-                let snippet = self.generate(&inner);
+            Node::BitNot { node: inner, ty } => {
+                let (inner, ty) = (inner.clone(), *ty);
+                let snippet = self.format(&inner, ty);
                 format!("( ~ {snippet} )")
             }
         }
