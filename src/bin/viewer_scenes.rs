@@ -137,4 +137,5 @@ examples! {
     web LoaderGltfIridescence, webgpu_loader_gltf_iridescence, "../../examples/webgpu_loader_gltf_iridescence.rs";
     web MaterialsTransmission, webgpu_materials_transmission, "../../examples/webgpu_materials_transmission.rs";
     viewer UpscalingTaau, webgpu_upscaling_taau, "../../examples/webgpu_upscaling_taau.rs";
+    viewer CanvasTexture, canvas_texture, "../../examples/canvas_texture.rs";
 }

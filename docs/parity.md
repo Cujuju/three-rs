@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 10 | 18 | 6 | 2 | 29% |
-| textures | 18 | 8 | 5 | 0 | 5 | 62% |
+| textures | 18 | 8 | 8 | 0 | 2 | 50% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 10 | 8 | 3 | 18 | 48% |
 | nodes | 141 | 102 | 27 | 7 | 5 | 75% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 16 | 6 | 59 | 23 | 20% |
-| **total** | **1319** | **859** | **140** | **197** | **123** | **72%** |
+| **total** | **1319** | **859** | **143** | **197** | **120** | **72%** |
 
 TSL by family:
 
@@ -380,12 +380,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 8 Present, 4 Partial, 1 Absent, 5 N.A.
+18 rows: 8 Present, 8 Partial, 0 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `VideoTexture` | N.A. | — | — | DOM video |
-| `VideoFrameTexture` | N.A. | — | — | DOM video |
+| `VideoTexture` | Partial | Texture::from_external_image (src/textures/texture.rs, wasm32) | tools/web_canvas_texture.mjs (Chrome WebGPU) | wasm32-only via `wgpu::ExternalImageSource::HTMLVideoElement` with `VideoTexture` defaults (`generate_mipmaps = false`, `MinFilter::Linear`); caller calls `set_needs_update()` (no automatic `requestVideoFrameCallback` / `update()` polling); native hosts feed frames via `Texture::set_data` or `Texture::external` |
+| `VideoFrameTexture` | Partial | Texture::from_external_image / set_external_image (src/textures/texture.rs, wasm32) | tools/web_canvas_texture.mjs (Chrome WebGPU) | wasm32-only via `wgpu::ExternalImageSource::VideoFrame` with `VideoTexture` defaults; no separate class or native WebCodecs |
 | `FramebufferTexture` | Partial | framebuffer_texture (src/nodes/display/viewport_texture.rs:53) | webgpu_backdrop (graded) | crate-private copy behind viewportSharedTexture; no public class or copyFramebufferToTexture |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs:314) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
 | `DataArrayTexture` | Partial | DataArrayTexture (src/textures/data_array_texture.rs:37) | tests/nodes_morph.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | rgba32float textureLoad only; no other formats or sampled filtering |
@@ -394,7 +394,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |
 | `CompressedCubeTexture` | Partial | Ktx2Class::CompressedCubeTexture (src/loaders/ktx2_loader.rs:115) | tests/ktx2_loader.rs | parsed only; into_texture errors, no upload path (docs/nodes.md:2990) |
 | `CubeTexture` | Present | CubeTexture (src/textures/cube_texture.rs:109) | webgpu_cubemap_mix, webgpu_materials_envmaps |  |
-| `CanvasTexture` | N.A. | — | — | DOM canvas; no definition (FlakesTexture builds a Texture) |
+| `CanvasTexture` | Partial | Texture::new + Texture::set_data (all targets); Texture::from_external_image (wasm32, src/textures/texture.rs) | tests/renderer_canvas_texture.rs, examples/canvas_texture.rs (ungraded), tools/web_canvas_texture.mjs (Chrome WebGPU) | no separate wrapper class (`Texture::new` matches `CanvasTexture` defaults; browser `<canvas>` / `OffscreenCanvas` upload via `GPUQueue.copyExternalImageToTexture` on wasm32) |
 | `HTMLTexture` | N.A. | — | — | DOM element |
 | `DepthTexture` | Present | DepthTexture (src/textures/depth_texture.rs:89) | tests/nodes_shadow_filters.rs; webgpu_depth_texture |  |
 | `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:33) | webgpu_shadowmap_pointlight | internal point-shadow use |

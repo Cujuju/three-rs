@@ -662,7 +662,9 @@ struct MaterialStates {
 /// Only fields that change the `wgpu::TextureDescriptor` or uploaded bytes
 /// belong here (`format` already carries sRGB; `flip_y` is ignored on block
 /// formats and array mipmaps; `generate_mipmaps` is reflected in
-/// `mip_level_count` when `!has_mipmaps`).
+/// `mip_level_count` when `!has_mipmaps`; `placeholder` is `true` only for
+/// an unready/failed browser external image bound to a 1×1 fallback texture
+/// on `wasm32`, and always `false` natively).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Texture2DKey {
     content_id: usize,
@@ -673,10 +675,11 @@ struct Texture2DKey {
     flip_y: bool,
     has_mipmaps: bool,
     mip_level_count: u32,
+    placeholder: bool,
 }
 
 impl Texture2DKey {
-    fn of(texture: &Texture) -> Self {
+    fn of(texture: &Texture, placeholder: bool) -> Self {
         let mip_level_count = texture.mip_level_count();
         let inner = texture.borrow();
         let has_mipmaps = !inner.mipmaps.is_empty();
@@ -692,6 +695,7 @@ impl Texture2DKey {
             flip_y,
             has_mipmaps,
             mip_level_count,
+            placeholder,
         }
     }
 
@@ -721,6 +725,18 @@ struct Texture2DEntry {
     /// last built, so the next *sampled* binding regenerates it first.
     needs_mipmap: bool,
     owner: TextureOwner,
+}
+
+impl Texture2DEntry {
+    /// Keeps showing the last upload when a browser image source cannot be
+    /// copied at `version`, with `texture`'s size matching what is on the GPU.
+    fn keep_upload(&mut self, texture: &Texture, version: u32) -> wgpu::Texture {
+        self.version = version;
+        let mut inner = texture.borrow_mut_inner();
+        inner.width = self.upload.key.width;
+        inner.height = self.upload.key.height;
+        self.upload.gpu.clone()
+    }
 }
 
 /// One uploaded `CubeTexture`, swept like a [`Texture2DEntry`].
@@ -6577,14 +6593,22 @@ impl Renderer {
         gpu
     }
 
-    fn write_texture_2d(&mut self, gpu: &wgpu::Texture, texture: &Texture, key: Texture2DKey) {
-        self.upload_texture_2d(gpu, texture);
+    fn write_texture_2d(
+        &mut self,
+        gpu: &wgpu::Texture,
+        texture: &Texture,
+        key: Texture2DKey,
+    ) -> bool {
+        if !self.upload_texture_2d(gpu, texture) {
+            return false;
+        }
         // `Textures.updateTexture()` generates only when `texture.mipmaps` is
         // empty: page-supplied levels are uploaded as they are.
         if key.mip_level_count > 1 && !key.has_mipmaps {
             self.generate_mipmaps(gpu, key.format, key.mip_level_count, 1);
         }
         self.info.build.textures_uploaded += 1;
+        true
     }
 
     fn ensure_texture_2d(&mut self, texture: &Texture) -> wgpu::Texture {
@@ -6602,13 +6626,38 @@ impl Renderer {
             }
         }
 
-        let key = Texture2DKey::of(texture);
+        let external_state = texture.external_image_state();
+        let is_external_image = external_state.is_some();
+        let placeholder = match external_state {
+            Some(Some((width, height))) => {
+                let mut inner = texture.borrow_mut_inner();
+                inner.width = width;
+                inner.height = height;
+                false
+            }
+            Some(None) => {
+                // Keep an existing upload (last frame or earlier placeholder)
+                // when a source is unready (seeking video, incomplete image,
+                // 0x0 canvas, closed VideoFrame).
+                if let Some(entry) = self.textures_2d.get_mut(&id) {
+                    return entry.keep_upload(texture, version);
+                }
+                let mut inner = texture.borrow_mut_inner();
+                inner.width = 1;
+                inner.height = 1;
+                true
+            }
+            None => false,
+        };
+
+        let key = Texture2DKey::of(texture, placeholder);
         let storage = texture.is_storage();
-        let has_cpu_data = {
+        let has_upload_data = is_external_image || {
             let inner = texture.borrow();
             inner.data.is_some() || !inner.mipmaps.is_empty()
         };
-        let should_upload = !storage || has_cpu_data;
+        let publish = !storage && !placeholder && !is_external_image;
+        let should_upload = (!storage || has_upload_data) && !placeholder;
 
         // (0) Entry's own upload already has `key`: rewrite it in place (shared
         // or not) so `set_needs_update()` always uploads, and publish if the
@@ -6617,11 +6666,13 @@ impl Renderer {
             if entry.upload.key == key {
                 let upload = entry.upload.clone();
                 entry.version = version;
-                if should_upload {
-                    entry.needs_mipmap = false;
-                    self.write_texture_2d(&upload.gpu, texture, key);
+                if should_upload && self.write_texture_2d(&upload.gpu, texture, key) {
+                    self.textures_2d
+                        .get_mut(&id)
+                        .expect("three-rs: entry was just found")
+                        .needs_mipmap = false;
                 }
-                if !storage
+                if publish
                     && !self
                         .texture_2d_uploads
                         .get(&key)
@@ -6634,7 +6685,7 @@ impl Renderer {
         }
 
         // (1) Live upload under `key`: reuse it.
-        if !storage {
+        if publish {
             if let Some(upload) = self.texture_2d_uploads.get(&key).and_then(Weak::upgrade) {
                 return self.bind_texture_2d(texture, upload, version);
             }
@@ -6646,30 +6697,48 @@ impl Renderer {
             if Rc::strong_count(&entry.upload) == 1 && entry.upload.key.same_descriptor(key) {
                 let upload = entry.upload.clone();
                 entry.version = version;
-                if should_upload {
-                    entry.needs_mipmap = false;
-                    self.write_texture_2d(&upload.gpu, texture, key);
+                let copied = !should_upload || self.write_texture_2d(&upload.gpu, texture, key);
+                if copied {
+                    self.unpublish_upload(&upload);
+                    drop(upload);
+                    let entry = self
+                        .textures_2d
+                        .get_mut(&id)
+                        .expect("three-rs: entry was just found");
+                    if should_upload {
+                        entry.needs_mipmap = false;
+                    }
+                    Rc::get_mut(&mut entry.upload)
+                        .expect("three-rs: upload is unshared")
+                        .key = key;
+                    if publish {
+                        self.texture_2d_uploads
+                            .insert(key, Rc::downgrade(&entry.upload));
+                    }
+                    return entry.upload.gpu.clone();
                 }
-                self.unpublish_upload(&upload);
-                drop(upload);
-                let entry = self
-                    .textures_2d
-                    .get_mut(&id)
-                    .expect("three-rs: entry was just found");
-                Rc::get_mut(&mut entry.upload)
-                    .expect("three-rs: upload is unshared")
-                    .key = key;
-                if !storage {
-                    self.texture_2d_uploads
-                        .insert(key, Rc::downgrade(&entry.upload));
-                }
-                return entry.upload.gpu.clone();
+                return upload.gpu.clone();
             }
         }
 
-        // (3) Create a new upload.
-        let upload = self.create_texture_2d_upload(texture, key, !storage, should_upload);
-        self.bind_texture_2d(texture, upload, version)
+        // (3) Create a new upload. If a browser external-image copy fails, keep
+        // any earlier upload (restoring its dimensions) or bind a 1×1 placeholder.
+        if let Some(upload) = self.create_texture_2d_upload(texture, key, publish, should_upload) {
+            return self.bind_texture_2d(texture, upload, version);
+        }
+        if let Some(entry) = self.textures_2d.get_mut(&id) {
+            return entry.keep_upload(texture, version);
+        }
+        {
+            let mut inner = texture.borrow_mut_inner();
+            inner.width = 1;
+            inner.height = 1;
+        }
+        let placeholder_key = Texture2DKey::of(texture, true);
+        let fallback = self
+            .create_texture_2d_upload(texture, placeholder_key, false, false)
+            .expect("three-rs: placeholder creation does not upload");
+        self.bind_texture_2d(texture, fallback, version)
     }
 
     fn create_texture_2d_upload(
@@ -6678,7 +6747,7 @@ impl Renderer {
         key: Texture2DKey,
         publish: bool,
         should_upload: bool,
-    ) -> Rc<Texture2DUpload> {
+    ) -> Option<Rc<Texture2DUpload>> {
         let (width, height) = (key.width, key.height);
         let format = key.format;
         let mip_level_count = key.mip_level_count;
@@ -6749,7 +6818,9 @@ impl Renderer {
         });
 
         if should_upload {
-            self.write_texture_2d(&gpu, texture, key);
+            if !self.write_texture_2d(&gpu, texture, key) {
+                return None;
+            }
         } else {
             self.info.build.textures_uploaded += 1;
         }
@@ -6759,7 +6830,7 @@ impl Renderer {
             self.texture_2d_uploads.insert(key, Rc::downgrade(&upload));
         }
         self.live_textures_2d += 1;
-        upload
+        Some(upload)
     }
 
     fn copy_gpu_texture(&self, src: &wgpu::Texture) -> wgpu::Texture {
@@ -6839,12 +6910,29 @@ impl Renderer {
     /// The `copyExternalImageToTexture` half of `Textures.updateTexture()`:
     /// mip 0 of `texture`'s image into `gpu`, with `flipY` applied. Shared by
     /// the first upload and every later `needsUpdate` one, so the two cannot
-    /// disagree about the row order or the stride.
-    fn upload_texture_2d(&self, gpu: &wgpu::Texture, texture: &Texture) {
+    /// disagree about the row order or the stride. Returns `false` only when a
+    /// browser external-image copy throws a JS exception (logged once).
+    fn upload_texture_2d(&self, gpu: &wgpu::Texture, texture: &Texture) -> bool {
         let (width, height) = texture.size();
         let format = texture.format();
 
         let inner = texture.borrow();
+
+        #[cfg(target_arch = "wasm32")]
+        if let Some(source) = inner.external_image.as_ref() {
+            if let Err(err) = try_copy_external_image_to_texture(
+                &self.queue,
+                gpu,
+                source,
+                (width, height),
+                inner.flip_y,
+                inner.premultiply_alpha,
+            ) {
+                warn_external_image_copy_failed(texture.id(), &err);
+                return false;
+            }
+            return true;
+        }
 
         // Levels the texture brings with it are written as stored —
         // `_copyCompressedBufferToTexture` for a block format ("can't flip
@@ -6856,7 +6944,7 @@ impl Renderer {
         if !inner.mipmaps.is_empty() && as_stored {
             drop(inner);
             self.upload_mipmaps(gpu, texture);
-            return;
+            return true;
         }
 
         // `WebGPUTextureUtils.updateTexture()`: with `texture.mipmaps` set,
@@ -6874,7 +6962,7 @@ impl Renderer {
                     inner.flip_y,
                 );
             }
-            return;
+            return true;
         }
 
         let data = inner
@@ -6882,6 +6970,7 @@ impl Renderer {
             .as_ref()
             .expect("three-rs: the texture has no image data");
         self.write_texture_level(gpu, format, 0, width, height, data, inner.flip_y);
+        true
     }
 
     /// One level of [`upload_texture_2d`](Self::upload_texture_2d).
@@ -9438,6 +9527,90 @@ fn has_material_env_map(material: &MeshBasicNodeMaterial) -> bool {
         | materials::MaterialKind::Lambert
         | materials::MaterialKind::Phong => material.env_map.is_some(),
         _ => false,
+    }
+}
+
+/// Calls `GPUQueue.copyExternalImageToTexture` directly through JS reflection
+/// so JS exceptions (e.g. no-context, cross-origin tainted, or
+/// offscreen-transferred canvases) return `Err` instead of panicking inside
+/// `wgpu::Queue::copy_external_image_to_texture`.
+#[cfg(target_arch = "wasm32")]
+fn try_copy_external_image_to_texture(
+    queue: &wgpu::Queue,
+    gpu: &wgpu::Texture,
+    source: &wgpu::ExternalImageSource,
+    (width, height): (u32, u32),
+    flip_y: bool,
+    premultiply_alpha: bool,
+) -> Result<(), js_sys::wasm_bindgen::JsValue> {
+    use js_sys::wasm_bindgen::{JsCast, JsValue};
+
+    let js_queue: &JsValue = queue
+        .as_webgpu()
+        .expect("three-rs: wasm32 renderer uses the WebGPU backend")
+        .as_ref();
+    let js_texture: &JsValue = gpu
+        .as_webgpu()
+        .expect("three-rs: wasm32 texture uses the WebGPU backend")
+        .as_ref();
+
+    let copy_fn: js_sys::Function =
+        js_sys::Reflect::get(js_queue, &JsValue::from_str("copyExternalImageToTexture"))?
+            .dyn_into()?;
+
+    let src_obj = js_sys::Object::new();
+    let source_js: &js_sys::Object = source;
+    js_sys::Reflect::set(&src_obj, &JsValue::from_str("source"), source_js.as_ref())?;
+    js_sys::Reflect::set(
+        &src_obj,
+        &JsValue::from_str("flipY"),
+        &JsValue::from_bool(flip_y),
+    )?;
+
+    let dst_obj = js_sys::Object::new();
+    js_sys::Reflect::set(&dst_obj, &JsValue::from_str("texture"), js_texture)?;
+    js_sys::Reflect::set(
+        &dst_obj,
+        &JsValue::from_str("premultipliedAlpha"),
+        &JsValue::from_bool(premultiply_alpha),
+    )?;
+
+    let size_obj = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &size_obj,
+        &JsValue::from_str("width"),
+        &JsValue::from(width),
+    )?;
+    js_sys::Reflect::set(
+        &size_obj,
+        &JsValue::from_str("height"),
+        &JsValue::from(height),
+    )?;
+
+    copy_fn.call3(js_queue, &src_obj, &dst_obj, &size_obj)?;
+    Ok(())
+}
+
+/// Logs a failed browser external-image copy to `console.warn` once per
+/// texture version.
+#[cfg(target_arch = "wasm32")]
+fn warn_external_image_copy_failed(texture_id: usize, err: &js_sys::wasm_bindgen::JsValue) {
+    use js_sys::wasm_bindgen::{JsCast, JsValue};
+
+    let msg = err
+        .as_string()
+        .or_else(|| {
+            err.dyn_ref::<js_sys::Object>()
+                .map(|obj| String::from(obj.to_string()))
+        })
+        .unwrap_or_else(|| format!("{err:?}"));
+    let text = format!("three-rs: texture {texture_id}: copyExternalImageToTexture failed: {msg}");
+    if let Ok(console) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("console")) {
+        if let Ok(warn) = js_sys::Reflect::get(&console, &JsValue::from_str("warn")) {
+            if let Ok(func) = warn.dyn_into::<js_sys::Function>() {
+                let _ = func.call1(&console, &JsValue::from_str(&text));
+            }
+        }
     }
 }
 

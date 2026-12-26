@@ -8,6 +8,14 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
+  documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
+  `Texture::set_data`, matching `CanvasTexture`'s defaults) with
+  `examples/canvas_texture.rs`, and adds `wasm32`-only
+  `Texture::from_external_image` / `set_external_image` over
+  `wgpu::ExternalImageSource` (`HTMLCanvasElement`, `OffscreenCanvas`,
+  `HTMLVideoElement`, `ImageBitmap`, `HTMLImageElement`, `ImageData`,
+  `VideoFrame`) via WebGPU's `copyExternalImageToTexture`.
 - **Dashed lines (`LineDashedNodeMaterial` and dashed `Line2NodeMaterial`)** (#14):
   adds `MaterialKind::LineDashed`, `MeshBasicNodeMaterial::line_dashed()`,
   dash scalar and node override fields (`scale`, `dash_size`, `gap_size`,

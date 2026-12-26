@@ -107,10 +107,12 @@ and batching, render targets (MSAA, MRT, mip levels, red formats),
 line topology, viewport / scissor / `clearDepth` / `autoClear`, occlusion
 queries, `copyTextureToTexture` and pixel and storage-buffer readback.
 Compute with indirect dispatch and indirect draws, storage textures
-(2D and 3D) and storage buffers. The texture family: `Texture`,
-`DataTexture`, `Data3DTexture`, `CubeTexture`, `DepthTexture` and
-compressed 2D and array textures uploaded from KTX2 (compressed cube and 3D
-textures parse but do not upload). Velocity as an MRT output, with three's
+(2D and 3D) and storage buffers. The texture family: `Texture` (including live CPU updates via `set_data`,
+caller-owned GPU handles via `Texture::external`, and `wasm32` browser
+canvas/video/frame sources via `Texture::from_external_image`), `DataTexture`,
+`Data3DTexture`, `CubeTexture`, `DepthTexture` and compressed 2D and array
+textures uploaded from KTX2 (compressed cube and 3D textures parse but do not
+upload). Velocity as an MRT output, with three's
 previous-frame matrices, under temporal anti-aliasing and motion blur;
 weighted blended order-independent transparency on per-attachment blend
 modes; a `PassNode` that draws at a fraction of the canvas and swaps each
