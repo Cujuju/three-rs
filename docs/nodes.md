@@ -3196,11 +3196,12 @@ adds the `r` wrap.
 `float`, which the builder writes as a `.x` on the sample, as three does.
 `normal( uv )` is `Texture3DNode.normal()`: the central difference over six
 taps at `±0.01`, emitted as three emits it — six nested `If`s, each tap a
-var, and a normalised difference. Three has a second path for an
-unfilterable volume (`textureLoad` against `textureDimensions`, no sampler);
-no page on the ladder samples a `NearestFilter` volume, so the builder asserts
-instead of porting it. A sampler-less `textureSampleLevel` would be a shader
-compile error, not a wrong picture, so the assertion is the honest failure.
+var, and a normalised difference. An unfilterable volume (`NearestFilter` both
+ways, or a 32-bit float one) is `TextureKind::FloatData3D`: no sampler, and a
+`textureLoad` at `tsl_coord_…_3d( uv )` scaled by `textureDimensions`, as
+three's `generateTextureLod()` writes it. `LightProbeGridVoxelBaker`'s trace
+is the page that samples one, and
+`tests/nodes_light_probe_grid_voxel_baker_wgsl.rs` holds its WGSL to three's.
 
 `webgpu_volume_perlin` sets `LinearFilter` on both filters, which makes it
 filterable: `texture_3d<f32>` with a filtering sampler.
@@ -3257,8 +3258,7 @@ way (`trunc` then `rem_euclid( 256 )`).
   for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
   are other issues. The storage-3D path has a WGSL and naga test but no
   graded frame until that rung lands.
-* **The unfilterable 3-D sample** (§31.3) and **`RenderTarget3D`** and
-  **KTX2** volumes, the last two out of the issue's scope.
+* **KTX2** volumes, out of the issue's scope.
 
 ## 32. Shadow filters, `filterNode` / `shadowNode`, and VSM (`webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`)
 
@@ -5779,7 +5779,7 @@ the third is an invisible mesh. `tests/nodes_light_probe.rs` checks that a
 probe leaves a material's WGSL as it was without one.
 
 `get_sh_irradiance_at` stays, because r188 still has `getShIrradianceAt()` for
-`LightProbeGrid`, which is not ported. It is Ramamoorthi and Hanrahan's
+`LightProbeGrid` (`src/lights/light_probe_grid_node.rs`). It is Ramamoorthi and Hanrahan's
 quadratic form, and the constants include the cosine lobe, so the sum is
 irradiance rather than radiance. Each product is built in three's order and its
 `2.0 * k` constants are folded the way JavaScript folds them, so the WGSL

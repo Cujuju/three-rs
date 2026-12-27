@@ -251,6 +251,9 @@ pub enum TextureKind {
     /// `texture_3d<f32>` — a filterable `Data3DTexture` / `Storage3DTexture`
     /// read through `texture3D()`, with a sampler beside it.
     Float3D,
+    /// `texture_3d<f32>` for an unfilterable (`NearestFilter`) `Data3DTexture`:
+    /// no sampler, every tap a `textureLoad`.
+    FloatData3D,
     /// `texture_storage_2d<format, access>` / `texture_storage_3d<…>` — a
     /// `StorageTextureNode`. No sampler: `WGSLNodeBuilder` only adds one for
     /// a texture node that is *not* a storage texture node.
@@ -279,7 +282,7 @@ impl TextureKind {
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
             TextureKind::DepthCube => "texture_depth_cube",
-            TextureKind::Float3D => "texture_3d<f32>",
+            TextureKind::Float3D | TextureKind::FloatData3D => "texture_3d<f32>",
             TextureKind::Storage { .. } => {
                 panic!("three-rs: a storage texture's type depends on the stage; use declaration()")
             }
@@ -325,6 +328,7 @@ impl TextureKind {
                 | TextureKind::DepthMultisampled2D
                 | TextureKind::Float2DArray
                 | TextureKind::FloatData2D
+                | TextureKind::FloatData3D
                 | TextureKind::Uint2D
                 | TextureKind::Storage { .. }
         )
@@ -373,9 +377,47 @@ pub(crate) fn wrap_function_2d(
     wrap_s: Wrapping,
     wrap_t: Wrapping,
 ) -> (String, Vec<(&'static str, &'static str)>, String) {
-    // `wrapNames` and `addWrapSnippet()`.
-    let axis = |wrap: Wrapping| {
-        match wrap {
+    let (s_name, s_fn, s_code) = wrap_axis(wrap_s);
+    let (t_name, t_fn, t_code) = wrap_axis(wrap_t);
+    let name = format!("tsl_coord_{s_name}S_{t_name}T_2d");
+    let mut includes = vec![(s_fn, s_code)];
+    if t_fn != s_fn {
+        includes.push((t_fn, t_code));
+    }
+    let code = format!(
+        "fn {name}( coord : vec2f ) -> vec2f {{\n\n\treturn vec2f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y )\n\t);\n\n}}\n"
+    );
+    (name, includes, code)
+}
+
+/// [`wrap_function_2d`] for a 3D texture, which wraps the third axis too.
+///
+/// The name says only S and T, as three's does, although the body depends on
+/// R: two volumes that differ in `wrapR` alone would share one function.
+pub(crate) fn wrap_function_3d(
+    wrap_s: Wrapping,
+    wrap_t: Wrapping,
+    wrap_r: Wrapping,
+) -> (String, Vec<(&'static str, &'static str)>, String) {
+    let (s_name, s_fn, s_code) = wrap_axis(wrap_s);
+    let (t_name, t_fn, t_code) = wrap_axis(wrap_t);
+    let (_, r_fn, r_code) = wrap_axis(wrap_r);
+    let name = format!("tsl_coord_{s_name}S_{t_name}T_3d");
+    let mut includes = vec![(s_fn, s_code)];
+    for include in [(t_fn, t_code), (r_fn, r_code)] {
+        if !includes.contains(&include) {
+            includes.push(include);
+        }
+    }
+    let code = format!(
+        "fn {name}( coord : vec3f ) -> vec3f {{\n\n\treturn vec3f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y ),\n\t\t{r_fn}( coord.z )\n\t);\n\n}}\n"
+    );
+    (name, includes, code)
+}
+
+/// `wrapNames` and `addWrapSnippet()`: one axis of a wrap function.
+fn wrap_axis(wrap: Wrapping) -> (&'static str, &'static str, &'static str) {
+    match wrap {
         Wrapping::Repeat => (
             "repeat",
             "tsl_repeatWrapping_float",
@@ -392,18 +434,6 @@ pub(crate) fn wrap_function_2d(
             "fn tsl_mirrorWrapping_float( coord: f32 ) -> f32 { let mirrored = fract( coord * 0.5 ) * 2.0; return 1.0 - abs( 1.0 - mirrored ); }",
         ),
     }
-    };
-    let (s_name, s_fn, s_code) = axis(wrap_s);
-    let (t_name, t_fn, t_code) = axis(wrap_t);
-    let name = format!("tsl_coord_{s_name}S_{t_name}T_2d");
-    let mut includes = vec![(s_fn, s_code)];
-    if t_fn != s_fn {
-        includes.push((t_fn, t_code));
-    }
-    let code = format!(
-        "fn {name}( coord : vec2f ) -> vec2f {{\n\n\treturn vec2f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y )\n\t);\n\n}}\n"
-    );
-    (name, includes, code)
 }
 
 /// `WGSLNodeBuilder`'s `wgslPolyfill` entry for a `tsl_*` method name, if
@@ -473,6 +503,21 @@ pub(crate) fn texture_load_level(
     format!(
         "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
          vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
+         u32( {level} ) )"
+    )
+}
+
+/// [`texture_load_level`] for a 3D texture.
+pub(crate) fn texture_load_level_3d(
+    texture: &str,
+    wrap: &str,
+    uv: &str,
+    dims: &str,
+    level: &str,
+) -> String {
+    format!(
+        "textureLoad( {texture}, vec3<u32>( clamp( floor( {wrap}( {uv} ) * \
+         vec3<f32>( {dims} ) ), vec3<f32>( 0 ), vec3<f32>( {dims} - vec3<u32>( 1, 1, 1 ) ) ) ), \
          u32( {level} ) )"
     )
 }

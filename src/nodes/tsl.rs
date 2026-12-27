@@ -5436,10 +5436,6 @@ fn texture_3d_type(volume: &crate::textures::Data3DTexture) -> Type {
 /// false )`: the texel at integer `coord` of mip 0, a `textureLoad`. The
 /// node is typed by the volume's format as three's is (a `RedFormat` volume
 /// is a `float` node, so its var holds `textureLoad( … ).x`).
-///
-/// The volume must still be filterable (`LinearFilter`): the binding of a
-/// `NearestFilter` volume, sampler-less in three, is not ported (see
-/// [`texture_3d`]).
 pub fn texture_3d_load(volume: &crate::textures::Data3DTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture3D(volume.clone()),
