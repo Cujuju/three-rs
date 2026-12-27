@@ -234,8 +234,12 @@ impl SamplerKey {
             // A depth texture is read with `textureLoad`; the one sampler it
             // ever gets is `textureGather`'s `non-filtering` one
             // (`generateTextureGather()`), which `updateSampler()` builds
-            // from the texture's `NearestFilter`s and clamped wrapping.
-            TextureSource::Depth(_) => Self {
+            // from the texture's `NearestFilter`s and clamped wrapping. A
+            // shadow map read without `.compare()` gets the same one, whatever
+            // its filters: a depth texture is never filtered by a plain sampler.
+            TextureSource::Depth(_)
+            | TextureSource::DepthRead(_)
+            | TextureSource::CubeDepthRead(_) => Self {
                 address: [clamp; 3],
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,

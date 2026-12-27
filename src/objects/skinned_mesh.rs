@@ -82,6 +82,7 @@ impl SkinnedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
             skeleton: None,
             bind_mode: BindMode::Attached,

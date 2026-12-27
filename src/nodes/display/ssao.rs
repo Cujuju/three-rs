@@ -360,9 +360,11 @@ impl NodeUpdate for SsaoState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
             let outer_ao = renderer.context_ao.take();
             let outer_specular = renderer.context_indirect_specular.take();
+            let outer_diffuse = renderer.context_indirect_diffuse.take();
             renderer.update_before_node(&pass);
             renderer.context_ao = outer_ao;
             renderer.context_indirect_specular = outer_specular;
+            renderer.context_indirect_diffuse = outer_diffuse;
         }
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.

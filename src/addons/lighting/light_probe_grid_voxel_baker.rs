@@ -49,7 +49,7 @@ use crate::nodes::tsl::{
 use crate::nodes::NodeRef;
 use crate::objects::{QuadMesh, Scene};
 use crate::renderer::{CubeRenderTarget, RenderTarget, RenderTargetOptions, Renderer};
-use crate::textures::{Data3DTexture, Texture, TextureFilter, TextureType, Wrapping};
+use crate::textures::{Data3DTexture, Texture, TextureFilter, TextureType};
 
 use super::LightProbeGrid;
 
@@ -1088,7 +1088,7 @@ impl LightProbeGridVoxelBaker {
             }
             let object = object.borrow();
             // `object.isSkyMesh`
-            if !object.is_mesh() || object.object_type == SkyMesh::OBJECT_TYPE {
+            if !object.is_mesh() || object.payload.mesh().is_some_and(|mesh| mesh.is_sky_mesh) {
                 return;
             }
             let Some(geometry) = object.geometry() else {
@@ -1593,24 +1593,7 @@ impl ImageSampler {
 
     /// `sampleTexture( tex, sampler, uv, target )`: the color and the alpha.
     fn sample(&self, uv: &Vector2) -> (Color, f64) {
-        // `tex.transformUv( uv )`
-        let mut uv = *uv;
-        uv.apply_matrix3(&self.texture.matrix());
-        let inner = self.texture.borrow();
-        let wrap = |x: f64, wrapping: Wrapping| {
-            if (0.0..=1.0).contains(&x) {
-                return x;
-            }
-            match wrapping {
-                Wrapping::Repeat => x - x.floor(),
-                Wrapping::MirroredRepeat if (x.floor() % 2.0).abs() == 1.0 => x.ceil() - x,
-                Wrapping::MirroredRepeat => x - x.floor(),
-                Wrapping::ClampToEdge => x.clamp(0.0, 1.0),
-            }
-        };
-        let u = wrap(uv.x, inner.wrap_s);
-        let v = wrap(uv.y, inner.wrap_t);
-        let v = if inner.flip_y { 1.0 - v } else { v };
+        let Vector2 { x: u, y: v } = self.texture.transform_uv(*uv);
 
         let texel =
             |x: f64, count: usize| (x * count as f64).floor().clamp(0.0, count as f64 - 1.0);

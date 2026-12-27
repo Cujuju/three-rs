@@ -21,7 +21,8 @@ use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
     InstanceBuffer, Interpolation, Node, NodeRef, Origin, SampleMode, TextureReference,
-    TextureSource, Type, UniformGroup, UniformNode, UniformSource, UpdateType, VarDef, VaryingDef,
+    TextureRole, TextureSource, Type, UniformGroup, UniformNode, UniformSource, UpdateType, VarDef,
+    VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
 
@@ -483,7 +484,7 @@ impl NodeProgram {
 
 /// `TextureNode.getUniformHash()`: the texture's id, whether the binding is a
 /// storage one, and the node itself when it does not merge.
-type TextureKey = (usize, bool, Option<TextureReference>);
+type TextureKey = (usize, TextureRole, Option<TextureReference>);
 
 /// What [`NodeCache`] keys its data on: what three.js' `getDataFromNode()`
 /// is handed.
@@ -1220,6 +1221,7 @@ impl NodeBuilder {
                     SampleMode::Level(l)
                     | SampleMode::Bias(l)
                     | SampleMode::LoadLayer(l)
+                    | SampleMode::LoadTexelLevel(l)
                     | SampleMode::SampleLayer(l)
                     | SampleMode::Compare(l) => v.push(l.clone()),
                     SampleMode::Grad(x, y) => {
@@ -1653,6 +1655,8 @@ impl NodeBuilder {
             | TextureSource::PreviousBones
             | TextureSource::SkeletonBones(_) => (source.id(), TextureKind::FloatData2D),
             TextureSource::CubeDepth(t) => (t.id(), TextureKind::DepthCube),
+            TextureSource::DepthRead(t) => (t.id(), TextureKind::DepthRead2D),
+            TextureSource::CubeDepthRead(t) => (t.id(), TextureKind::DepthReadCube),
             TextureSource::Texture3D(t) => {
                 if t.is_unfilterable() {
                     (t.id(), TextureKind::FloatData3D)
@@ -1668,7 +1672,7 @@ impl NodeBuilder {
                     dim3: false,
                 },
             ),
-            TextureSource::Storage3D(t, access) => (
+            TextureSource::Storage3D(t, access, _) => (
                 t.id(),
                 TextureKind::Storage {
                     format: t.format(),
@@ -1677,7 +1681,7 @@ impl NodeBuilder {
                 },
             ),
         };
-        let key = (key, source.is_storage_binding(), reference);
+        let key = (key, source.role(), reference);
 
         if let Some((name, kind, slots)) = self.texture_names.get(&key).cloned() {
             let g = self.groups.entry(UniformGroup::Object).or_default();
@@ -1725,7 +1729,7 @@ impl NodeBuilder {
         let TextureSource::Depth(t) = &**source else {
             return;
         };
-        let key = (t.id(), source.is_storage_binding(), None);
+        let key = (t.id(), source.role(), None);
         let Some((name, kind, mut slots)) = self.texture_names.get(&key).cloned() else {
             return;
         };
@@ -2509,6 +2513,17 @@ impl NodeBuilder {
                     _ => snippet,
                 }
             }
+            // `levelNode.build( builder, 'float' )` inside
+            // `generateTextureLoad()`'s `u32( … )`.
+            SampleMode::LoadTexelLevel(level) => {
+                let slevel = self.generate(&level);
+                let snippet = format!("textureLoad( {name}, {suv}, u32( {slevel} ) )");
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
+                }
+            }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad => {
@@ -3235,6 +3250,8 @@ impl NodeBuilder {
                 let parts: Vec<String> = args.iter().map(|a| self.generate(a)).collect();
                 format!("{coord_ty}( {} )", parts.join(", "))
             }
+            // `builder.format()` returns a snippet of the asked type as it is.
+            _ if coord.ty() == if dim3 { Type::UVec3 } else { Type::UVec2 } => scoord,
             _ => format!("{coord_ty}( {scoord} )"),
         };
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));
@@ -4583,14 +4600,7 @@ impl NodeBuilder {
                 }
                 // `WGSLNodeBuilder.getStorageAccess()`: `read_write` in the
                 // compute stage and forced to `read` everywhere else.
-                let read_only = matches!(
-                    source,
-                    BufferSource::StorageData {
-                        read_only: true,
-                        ..
-                    }
-                );
-                let access = if visibility.compute && !read_only {
+                let access = if visibility.compute && !source.is_read_only() {
                     "read_write"
                 } else {
                     "read"
@@ -4603,7 +4613,9 @@ impl NodeBuilder {
                         layout.name
                     )),
                     // A runtime-sized array — no element count.
-                    BufferSource::Storage | BufferSource::StorageData { .. } => out.push_str(&format!(
+                    BufferSource::Storage
+                    | BufferSource::ReadOnlyStorage
+                    | BufferSource::StorageData { .. } => out.push_str(&format!(
                         "\nstruct {name}Struct {{\n\tvalue : array< {element} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n"
                     )),
                     // `bufferNode.isAtomic ? `atomic<${ bufferType }>``.
@@ -4661,11 +4673,11 @@ impl NodeBuilder {
     /// The name of the texture whose texture or sampler binding is slot
     /// `binding` of the object group.
     fn texture_name(&self, source: &TextureSource, binding: usize) -> String {
-        let (id, storage) = (source.id(), source.is_storage_binding());
+        let (id, role) = (source.id(), source.role());
         self.texture_names
             .iter()
-            .find(|((key_id, key_storage, _), (_, _, slots))| {
-                (*key_id, *key_storage) == (id, storage) && slots.contains(&binding)
+            .find(|((key_id, key_role, _), (_, _, slots))| {
+                (*key_id, *key_role) == (id, role) && slots.contains(&binding)
             })
             .map(|(_, (name, _, _))| name.clone())
             .expect("three-rs: a texture binding is declared under the name it was given")

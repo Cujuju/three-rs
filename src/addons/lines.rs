@@ -428,6 +428,7 @@ impl LineSegments2 {
             morph_target_influences: Vec::new(),
             line_segments: Some(LineSegments2State::default()),
             count: None,
+            is_sky_mesh: false,
         });
         object.into_node()
     }

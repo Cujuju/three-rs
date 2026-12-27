@@ -36,3 +36,4 @@ pub mod text_geometry;
 pub mod textures;
 pub mod utils;
 pub mod voronoi_noise;
+pub mod vxgi;

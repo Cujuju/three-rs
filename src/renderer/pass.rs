@@ -134,6 +134,7 @@ pub struct PassState {
     /// `PassNode.contextNode`'s `getIndirectSpecular`, from
     /// `builtinIndirectSpecularContext( node )`.
     context_indirect_specular: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `indirectDiffuse`, from
     /// `this.scene` / `this.camera`.
     scene: RefCell<Option<(SceneRef, CameraRef)>>,
 }
@@ -451,8 +452,9 @@ impl PassNode {
     /// `node` is a `vec4`: irradiance in RGB, added as is and not occluded,
     /// and coverage in alpha. A material takes `irradiance * ao * ( 1 - a ) +
     /// rgb` and shades the sum with its diffuse BRDF. The screen-space global
-    /// illumination of [`ssgi`](crate::nodes::display::ssgi()) is the source
-    /// it exists for:
+    /// illumination of [`ssgi`](crate::nodes::display::ssgi()) and the voxel
+    /// cone tracing of [`vxgi`](crate::addons::vxgi) are the sources it exists
+    /// for:
     ///
     /// ```js
     /// beautyPass.contextNode = builtinIndirectDiffuseContext( vec4(

@@ -496,6 +496,10 @@ mod webgpu_materials_video;
 #[allow(dead_code)]
 mod webgpu_video_frame;
 
+#[path = "../../examples/webgpu_vxgi.rs"]
+#[allow(dead_code)]
+mod webgpu_vxgi;
+
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
@@ -7124,6 +7128,58 @@ fn webgpu_video_frame() {
     );
 }
 
+/// The Cornell box lit by voxel cone tracing: the scene is voxelized, lit
+/// through its point light's cube shadow map and bounced once in compute, the
+/// `vxgi()` quad gathers three cones per pixel from the G-buffer, and the
+/// materials take that as their indirect diffuse light. The gather is noisy,
+/// the noise is a function of the pixel alone, and one frame of TRAA leaves it
+/// in, so the picture is dithered as three's is.
+#[test]
+fn webgpu_vxgi() {
+    let name = "webgpu_vxgi";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_vxgi::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_vxgi::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_vxgi::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The rung whose pixels prove the least.
 ///
 /// Three's own frame is black apart from the particle cloud, which at 400x250
@@ -8386,6 +8442,12 @@ fn steady_frame_builds_nothing() {
     // The mirror's and the framebuffer copy's targets are sized on the first
     // frame; the flow's advance is a uniform.
     rung!(webgpu_water);
+    // The volume is voxelized and lit on the first frame only. TRAA's history
+    // and resolve swap as TAAU's do (`webgpu_upscaling_taau` below), and its
+    // previous depth is resized after the first resolve: three views and two
+    // bind groups on frame two, one bind group on frame three, and nothing on
+    // frames four and five.
+    rung!(webgpu_vxgi, 0, 3, webgpu_vxgi::init(), ["", "", "", ""]);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
     rung!(webgpu_refraction);

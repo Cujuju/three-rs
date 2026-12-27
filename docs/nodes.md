@@ -9848,3 +9848,44 @@ irradiance, so it has no `dotNL`: that is what lights the side facing away.
 `directDiffuse` statements of the page's directional and two point lights with
 three's text, generated numbers aside. The page also needed `FbxLoader`, graded
 against three's loader in `tests/loaders_fbx.rs`.
+
+## 100. `webgpu_vxgi`: voxel cone tracing
+
+`src/addons/vxgi` is `examples/jsm/lighting/vxgi/`. The collector flattens the
+scene's triangles on the CPU, fourteen kernels build and light a voxel grid, and
+`vxgi()` is a full-screen pass that gathers cones from it.
+`docs/webgpu_vxgi-progress.md` has the measurements.
+
+### 100.1 `builtinIndirectDiffuseContext`
+
+The scene pass takes the gathered light as §69.4 describes: `node.rgb` is
+indirect irradiance and `1 - node.a` the visibility left for the material's
+other indirect light. The renderer carries the node in the programs' key, so a
+scene drawn by two passes has a program for each.
+
+### 100.2 Storage textures and arrays
+
+- A storage texture can be bound at one mip level. The kernels write level *n*
+  while they sample level *n - 1*.
+- `texture_3d_load_level` is `texture3DLoad( value, coord, level )`.
+- A storage array can be bound `read`, and a kernel that only reads one does.
+- `textureStore` leaves its coordinate alone if it already has the type WGSL
+  wants, and casts it otherwise.
+- A kernel can read a `uniformArray`. It is bound as a uniform buffer.
+- `shadow_map_depth` and `cube_shadow_map_depth` read a light's shadow map as
+  a number, with no comparison sampler. `shadow.map` is set when the renderer
+  has drawn it.
+
+### 100.3 Differences
+
+- A texture node keeps the texture it was made with. Where three repoints
+  `opacityNode.value` at a new grid, `VxgiVolume::generation()` moves and
+  `VxgiNode` builds its material again.
+- The quad's material does not take over the shared context of the material
+  that reads it.
+- `renderer.reversedDepthBuffer` is not an option of this renderer, so only
+  the forward depth comparisons are ported.
+- `maxLights` stops at the eight slots of the light array.
+- The browser scales a texture to 64x64 to look triangle colours up in, with a
+  filter of its own. The port averages the area under each texel. No graded
+  page has a textured triangle in its volume.

@@ -8,7 +8,7 @@ use crate::core::{Layers, Object3D};
 use crate::materials::{DepthFunc, Side};
 use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
-use crate::nodes::{BindingDesc, BufferSource, NodeProgram, Type, UniformMember, UniformSource};
+use crate::nodes::{BindingDesc, NodeProgram, Type, UniformMember, UniformSource};
 
 /// Everything about a pass that the pipeline has to bake in, beyond the shader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -339,9 +339,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                 // why the page asks for `maxStorageBuffersInVertexStage: 1`.
                 ty: match source {
                     // `.toReadOnly()` is `read` in a kernel too.
-                    BufferSource::StorageData {
-                        read_only: true, ..
-                    } => wgpu::BufferBindingType::Storage { read_only: true },
+                    source if source.is_read_only() => {
+                        wgpu::BufferBindingType::Storage { read_only: true }
+                    }
                     source if source.is_storage() => wgpu::BufferBindingType::Storage {
                         read_only: !visibility.compute,
                     },
@@ -402,11 +402,15 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     TextureKind::Depth2D
                     | TextureKind::DepthMultisampled2D
                     | TextureKind::DepthCompare2D
-                    | TextureKind::DepthCube => wgpu::TextureSampleType::Depth,
+                    | TextureKind::DepthCube
+                    | TextureKind::DepthRead2D
+                    | TextureKind::DepthReadCube => wgpu::TextureSampleType::Depth,
                     _ => wgpu::TextureSampleType::Float { filterable: true },
                 },
                 view_dimension: match kind {
-                    TextureKind::Cube | TextureKind::DepthCube => wgpu::TextureViewDimension::Cube,
+                    TextureKind::Cube | TextureKind::DepthCube | TextureKind::DepthReadCube => {
+                        wgpu::TextureViewDimension::Cube
+                    }
                     TextureKind::Float2DArray | TextureKind::Sampled2DArray => {
                         wgpu::TextureViewDimension::D2Array
                     }
@@ -425,7 +429,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
             binding,
             visibility: visibility.stages(),
             ty: wgpu::BindingType::Sampler(match kind {
-                TextureKind::Depth2D => wgpu::SamplerBindingType::NonFiltering,
+                TextureKind::Depth2D | TextureKind::DepthRead2D | TextureKind::DepthReadCube => {
+                    wgpu::SamplerBindingType::NonFiltering
+                }
                 TextureKind::DepthCompare2D | TextureKind::DepthCube => {
                     wgpu::SamplerBindingType::Comparison
                 }

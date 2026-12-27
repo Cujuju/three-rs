@@ -153,4 +153,5 @@ examples! {
     viewer CubemapAdjustments, webgpu_cubemap_adjustments, "../../examples/webgpu_cubemap_adjustments.rs";
     viewer CubemapDynamic, webgpu_cubemap_dynamic, "../../examples/webgpu_cubemap_dynamic.rs";
     viewer MaterialsEnvmapsGroundprojected, webgpu_materials_envmaps_groundprojected, "../../examples/webgpu_materials_envmaps_groundprojected.rs";
+    viewer Vxgi, webgpu_vxgi, "../../examples/webgpu_vxgi.rs";
 }
