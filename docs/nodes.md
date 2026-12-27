@@ -3124,10 +3124,9 @@ Issue #166. Two texture kinds and the node plumbing around them:
   `Storage3DTexture`. They share a type because a `Storage3DTexture` *is* a
   3-D texture with `isStorageTexture` set, and the renderer path is the same.
 
-`webgpu_compute_texture` grades the 2-D storage path and
-`webgpu_volume_perlin` the sampled 3-D path. `Storage3DTexture` has no graded
-rung (§31.7); `tests/nodes_texture_wgsl.rs` builds a kernel that writes one
-and a material that samples it, and validates both modules with naga.
+`webgpu_compute_texture` grades the 2-D storage path, `webgpu_volume_perlin`
+the sampled 3-D path, and `webgpu_compute_texture_3d` a `Storage3DTexture`
+that a kernel writes and a material samples.
 
 ### 31.1 A storage binding is a different binding
 
@@ -3260,11 +3259,6 @@ GPU's `sin()`); the port's frame is three's here, pixel for pixel.
 
 ### 31.7 What was left out
 
-* **`webgpu_compute_texture_3d`.** It writes a `Storage3DTexture` from a
-  kernel, which is here and tested (§31), but it also needs `CanvasTexture`
-  for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
-  are other issues. The storage-3D path has a WGSL and naga test but no
-  graded frame until that rung lands.
 * **The unfilterable 3-D sample** (§31.3) and **`RenderTarget3D`** and
   **KTX2** volumes, the last two out of the issue's scope.
 
@@ -5579,6 +5573,11 @@ the loop by running its `update()` on the spot, so `nodeFrame.update()` has
 counted once before the first callback.
 `time` and `deltaTime` advance once per frame, as three's do. Under the
 pinned clock of the e2e harness they stay 0.
+
+A page whose kernel reads `time` before the first render calls
+`Renderer::update_frame()` (three's `updateFrame( deltaTime )`) at the top of
+its `animate()`: it closes the open frame and starts the next, and the renders
+that follow belong to it. `webgpu_compute_texture_3d` is one.
 
 `renderId` is a counter that never resets, taken at the start of every
 render and put back when a nested render returns. `info` resets only at the
