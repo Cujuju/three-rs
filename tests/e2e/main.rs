@@ -388,6 +388,9 @@ mod webgpu_mrt;
 #[path = "../../examples/webgpu_loader_gltf.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf;
+#[path = "../../examples/webgpu_performance.rs"]
+#[allow(dead_code)]
+mod webgpu_performance;
 
 #[path = "../../examples/webgpu_loader_gltf_sheen.rs"]
 #[allow(dead_code)]
@@ -4198,6 +4201,51 @@ fn webgpu_loader_gltf() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_loader_gltf::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `Object3D.static` over a whole glTF scene: every mesh of the dungeon is
+/// refreshed on its first draw and on no other. The frame is lit by the
+/// environment alone.
+#[test]
+fn webgpu_performance() {
+    let name = "webgpu_performance";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_performance::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_performance::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_performance::animate, |app| {
         app.renderer.device()
     });
 }
@@ -10573,6 +10621,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_lines_fat_raycasting);
     rung!(webgpu_lines_fat_wireframe);
     rung!(webgpu_loader_gltf);
+    // Static meshes: from the second frame on, only the render group's
+    // uniforms are written.
+    rung!(webgpu_performance);
     rung!(webgpu_loader_gltf_sheen);
     rung!(webgpu_mrt);
     rung!(webgpu_custom_fog_background);
