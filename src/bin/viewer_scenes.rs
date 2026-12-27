@@ -136,4 +136,5 @@ examples! {
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer ComputeBirds, webgpu_compute_birds, "../../examples/webgpu_compute_birds.rs";
+    viewer ComputeGeometry, webgpu_compute_geometry, "../../examples/webgpu_compute_geometry.rs";
 }

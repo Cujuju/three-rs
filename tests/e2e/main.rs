@@ -428,6 +428,9 @@ mod webgpu_morphtargets_face;
 #[path = "../../examples/webgpu_compute_birds.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_birds;
+#[path = "../../examples/webgpu_compute_geometry.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_geometry;
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
@@ -6263,6 +6266,56 @@ fn webgpu_compute_birds() {
     });
 }
 
+/// A head of springs, moved by the material's `geometryNode` and drawn from
+/// the storage buffer it writes.
+///
+/// There is no pointer in this frame, so the springs are at rest: the frame
+/// says that the kernels ran before the draw and that the draw read their
+/// buffer, and `tests/renderer_compute_geometry.rs` says what a pinch does. See
+/// `docs/webgpu_compute_geometry-progress.md`.
+#[test]
+fn webgpu_compute_geometry() {
+    let name = "webgpu_compute_geometry";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_geometry::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_geometry::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_geometry::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The rung whose pixels prove the least.
 ///
 /// Three's own frame is black apart from the particle cloud, which at 400x250
@@ -7195,6 +7248,7 @@ fn steady_frame_builds_nothing() {
     // matrices texture every `animateMeshes()`; three.js uploads the same two.
     rung!(webgpu_mesh_batch, 2);
     rung!(webgpu_compute_birds);
+    rung!(webgpu_compute_geometry);
     rung!(webgpu_compute_points);
     rung!(webgpu_lines_fat);
     rung!(webgpu_lines_fat_raycasting);
