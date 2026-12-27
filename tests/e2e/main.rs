@@ -293,6 +293,14 @@ mod webgpu_postprocessing_pixel;
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssr_mirror;
 
+#[path = "../../examples/webgpu_postprocessing_ssr_stochastic.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_stochastic;
+
+#[path = "../../examples/webgpu_postprocessing_ssr_animation.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_animation;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -1869,6 +1877,110 @@ fn webgpu_postprocessing_ssr_mirror() {
         name,
         &mut app,
         webgpu_postprocessing_ssr_mirror::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The Warkarma dungeon through the whole denoised SSR chain: pre-pass,
+/// stochastic rays, temporal reprojection, recurrent denoise, then the beauty
+/// shading the result, graded, TRAA and RCAS.
+///
+/// The rays trace the previous frame, which the graded one does not have: its
+/// environment specular is black, as three's is before the reprojection is
+/// set up. `tests/ssr_pages_frames.rs` gates the reflection itself. See
+/// `docs/webgpu_postprocessing_ssr_stochastic-progress.md`.
+#[test]
+fn webgpu_postprocessing_ssr_stochastic() {
+    let name = "webgpu_postprocessing_ssr_stochastic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_stochastic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_stochastic::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_stochastic::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Turning spheres on a polished floor, through `ssr_stochastic`'s chain with
+/// TRAA alone behind it. The clock is pinned, so the graded frame is `time =
+/// 0`; `tests/ssr_pages_frames.rs` gates the reflection. See
+/// `docs/webgpu_postprocessing_ssr_animation-progress.md`.
+#[test]
+fn webgpu_postprocessing_ssr_animation() {
+    let name = "webgpu_postprocessing_ssr_animation";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_animation::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_animation::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_animation::animate,
         |app| app.renderer.device(),
     );
 }
@@ -7204,6 +7316,25 @@ fn steady_frame_builds_nothing() {
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
     // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
+    // The denoised chain alternates three pairs: the pre-pass's depth, TRAA's
+    // history, and the reprojection's own history for the denoiser's, which
+    // is first read on frame two, by the program that frame builds. Frame
+    // three binds two pairings neither of the first two had. Frame four must
+    // create nothing.
+    rung!(
+        webgpu_postprocessing_ssr_stochastic,
+        0,
+        3,
+        webgpu_postprocessing_ssr_stochastic::init(),
+        ["", "", ""]
+    );
+    rung!(
+        webgpu_postprocessing_ssr_animation,
+        0,
+        3,
+        webgpu_postprocessing_ssr_animation::init(),
+        ["", "", ""]
+    );
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `Reprojection.update()` does. The history and the resolve also swap
