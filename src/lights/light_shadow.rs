@@ -158,6 +158,13 @@ pub struct LightShadow {
     /// `this.shadowNode` — a node used as the light's whole shadow factor
     /// instead of a `ShadowNode`; no shadow map is rendered for the light.
     pub shadow_node: Option<NodeRef>,
+    /// `this.autoUpdate`: whether every render redraws the shadow map. With
+    /// `false` the map, and [`matrix`](Self::matrix) with it, keep their last
+    /// state until [`needs_update`](Self::needs_update) asks for one redraw.
+    pub auto_update: bool,
+    /// `this.needsUpdate`: redraw the shadow map at the next render. The
+    /// renderer clears it once it has.
+    pub needs_update: bool,
     /// `this.map.depthTexture` of a point light's shadow — the
     /// `CubeDepthTexture` the renderer draws the six faces into. Made on first
     /// ask, by [`LightShadow::point_depth_texture`] or by the renderer's first
@@ -185,6 +192,8 @@ impl Clone for LightShadow {
             aspect: self.aspect,
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
+            auto_update: self.auto_update,
+            needs_update: self.needs_update,
             point_depth_texture: None,
         }
     }
@@ -227,6 +236,8 @@ impl LightShadow {
             aspect: 1.0,
             filter_node: None,
             shadow_node: None,
+            auto_update: true,
+            needs_update: false,
             point_depth_texture: None,
         }
     }

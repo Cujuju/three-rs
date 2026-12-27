@@ -936,6 +936,16 @@ impl ClearOps {
     }
 }
 
+/// What a shadow map was drawn for: the light, `shadow.mapSize`,
+/// `renderer.shadowMap.type` and `renderer.shadowMap.transmitted`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ShadowMapKey {
+    light: u32,
+    map_size: (u32, u32),
+    shadow_type: ShadowMapType,
+    transmitted: bool,
+}
+
 /// `ShadowNode`'s VSM state for one light: the two `RGFormat` /
 /// `HalfFloatType` blur targets and the quad materials that fill them. Built
 /// once, like three's, so the materials keep their ids and the programs stay
@@ -1361,6 +1371,9 @@ pub struct Renderer {
     /// light's index in the render list — `light.shadow.map` in three.js. Filled
     /// by the shadow pass, before any material setup reads it.
     shadow_maps: HashMap<usize, ShadowMap>,
+    /// What each entry of `shadow_maps` was last drawn for. A map kept by
+    /// `LightShadow::auto_update = false` is stale once any of it changes.
+    shadow_map_keys: HashMap<usize, ShadowMapKey>,
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
     /// once.
@@ -1738,6 +1751,7 @@ impl Renderer {
             shadow_map_transmitted: false,
             vsm_passes: HashMap::new(),
             shadow_maps: HashMap::new(),
+            shadow_map_keys: HashMap::new(),
             shadow_targets: HashMap::new(),
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
@@ -3149,6 +3163,10 @@ impl Renderer {
                 continue;
             }
 
+            if !self.shadow_needs_update(index, node, shadow_type) {
+                continue;
+            }
+
             // `PointShadowNode.renderShadow()` — six faces into a cube map.
             let is_point = {
                 let object = node.borrow();
@@ -3457,6 +3475,41 @@ impl Renderer {
             };
             self.shadow_maps.insert(index, shadow_map);
         }
+    }
+
+    /// `ShadowBaseNode.updateBefore()`: whether the light at `index` redraws
+    /// its shadow map in this render, `shadow.needsUpdate ||
+    /// shadow.autoUpdate`, clearing `needsUpdate`.
+    ///
+    /// Three's `ShadowNode.setupShadow()` sets `needsUpdate` when it makes a
+    /// shadow map. The port's maps are keyed by the light's index in the
+    /// render list, so the first map of a light is recognised by its
+    /// `ShadowMapKey` instead: a map drawn for another light, size or filter
+    /// type is drawn again whatever the flags say.
+    fn shadow_needs_update(
+        &mut self,
+        index: usize,
+        node: &ObjectRef,
+        shadow_type: ShadowMapType,
+    ) -> bool {
+        let mut object = node.borrow_mut();
+        let light_id = object.id;
+        if !object.cast_shadow {
+            return false;
+        }
+        let Some(shadow) = object.light_mut().and_then(|light| light.shadow.as_mut()) else {
+            return false;
+        };
+        let key = ShadowMapKey {
+            light: light_id,
+            map_size: (shadow.map_size.x as u32, shadow.map_size.y as u32),
+            shadow_type,
+            transmitted: self.shadow_map_transmitted,
+        };
+        let is_new = self.shadow_map_keys.insert(index, key) != Some(key);
+        let needs_update = is_new || shadow.auto_update || shadow.needs_update;
+        shadow.needs_update = false;
+        needs_update
     }
 
     /// `ShadowNode.vsmPass( renderer )`: the vertical blur of the shadow
