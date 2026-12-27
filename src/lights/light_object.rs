@@ -489,7 +489,8 @@ impl DirectionalLight {
 /// `class RectAreaLight extends Light` — a rectangle that emits evenly from
 /// its face towards local −z.
 ///
-/// Only `MeshStandardNodeMaterial` and `MeshPhysicalNodeMaterial` are lit by
+/// Only `MeshStandardNodeMaterial`, `MeshPhysicalNodeMaterial` and
+/// [`VolumeNodeMaterial`](crate::materials::volume::VolumeNodeMaterial) are lit by
 /// one (and a custom [`LightingModel`](crate::materials::lighting_model::LightingModel) that
 /// implements `direct_rect_area`), it casts no shadow, and the lookup tables
 /// have to be handed over first with

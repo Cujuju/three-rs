@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use three_rs::lights::LightKind;
+use three_rs::lights::{LightKind, LtcPair};
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use three_rs::materials::{
     setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
@@ -33,6 +33,10 @@ mod webgpu_volume_fire;
 #[path = "../examples/webgpu_volume_lighting.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
+
+#[path = "../examples/webgpu_volume_lighting_rectarea.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_rectarea;
 
 use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
 
@@ -281,6 +285,56 @@ fn volume_lighting_fragment_matches_three() {
         &section(three, "// flow", "output.color"),
         "volume_lighting fragment flow",
     );
+}
+
+/// `VolumetricLightingModel.directRectArea()` for each of the page's three
+/// `RectAreaLight`s, and `LTC_Evaluate_Volume` with the functions it calls.
+#[test]
+fn volume_lighting_rectarea_fragment_matches_three() {
+    let noise = webgpu_volume_lighting_rectarea::create_texture_3d();
+    let (volume, _) =
+        webgpu_volume_lighting_rectarea::volumetric_material(&noise, &DepthTexture::new());
+    let rect_area = |index| LightDesc {
+        index,
+        kind: LightKind::RectArea,
+        shadow_map: None,
+        color_node: None,
+        projection: None,
+        ies_map: None,
+        probe_grid: None,
+    };
+    let ctx = SetupContext {
+        lights: (0..3).map(rect_area).collect(),
+        ltc: Some(LtcPair {
+            ltc_1: Texture::new(4, 4, None),
+            ltc_2: Texture::new(4, 4, None),
+        }),
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&volume, &ctx, None));
+    let three = include_str!("fixtures/volume/lighting_rectarea.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_lighting_rectarea fragment");
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "output.color"),
+        &section(three, "// flow", "output.color"),
+        "volume_lighting_rectarea fragment flow",
+    );
+    for (what, from) in [
+        (
+            "LTC_EdgeVectorFormFactor",
+            "( v1 : vec3<f32>, v2 : vec3<f32> )",
+        ),
+        ("LTC_ClippedSphereFormFactor", "( f : vec3<f32> )"),
+        ("LTC_Evaluate_Volume", "( P : vec3<f32>, p0 : vec3<f32>"),
+    ] {
+        let body = |wgsl: &str| {
+            let (_, rest) = wgsl.split_once(from).expect(what);
+            let (_, rest) = rest.split_once('{').expect(what);
+            let (body, _) = rest.split_once("\n}").expect(what);
+            format!("{{\n{body}\n}}")
+        };
+        assert_same(&body(&program.fragment_wgsl), &body(three), what);
+    }
 }
 
 /// `webgpu_volume_lighting`'s fill, by the checksum `tests/nodes_texture_wgsl.rs`
