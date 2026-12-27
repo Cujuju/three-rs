@@ -2240,7 +2240,7 @@ impl NodeBuilder {
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
         self.declare_var(None, ty);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let sa = self.format(&a, ty);
         let sb = self.format(&b, ty);
         let select = format!("select( {sb}, {sa}, {scond} )");
@@ -3081,7 +3081,7 @@ impl NodeBuilder {
             self.cache_put(CacheKey::node(node), result.clone());
             return result;
         }
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
@@ -3164,7 +3164,7 @@ impl NodeBuilder {
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
         self.generate_captured_in(node);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
         // `ConditionalNode.generate()`: with neither arm left the condition
