@@ -38,6 +38,7 @@ three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
 three-rs/renderer_instancing_morph
+three-rs/renderer_linked_particles
 three-rs/renderer_lines
 three-rs/renderer_material_map
 three-rs/renderer_mrt

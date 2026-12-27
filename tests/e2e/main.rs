@@ -640,6 +640,9 @@ mod webgpu_tsl_interoperability;
 #[path = "../../examples/webgpu_tsl_vfx_flames.rs"]
 #[allow(dead_code)]
 mod webgpu_tsl_vfx_flames;
+#[path = "../../examples/webgpu_tsl_vfx_linkedparticles.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_vfx_linkedparticles;
 
 #[path = "../../examples/webgpu_tsl_raging_sea.rs"]
 #[allow(dead_code)]
@@ -8699,6 +8702,65 @@ fn webgpu_compute_cloth() {
     });
 }
 
+/// Particles spawned where the pointer is, each joined to its two nearest by
+/// quads a compute pass lays, under bloom.
+///
+/// Ignored: three.js r188 itself scores 25246 of 100000 pixels (25.246%)
+/// against its own `webgpu_tsl_vfx_linkedparticles.jpg` on this machine. The
+/// page is on three's own e2e exception list ("Black screen"), and its
+/// screenshot shows a trail of linked particles. The harness's clock stands at
+/// 0, where no particle has a link or a colour yet. The port's frame is
+/// compared with three's own frame here in
+/// `docs/webgpu_tsl_vfx_linkedparticles-progress.md`, the shaders in
+/// `tests/nodes_linked_particles_wgsl.rs` and the particles after 60 frames in
+/// `tests/renderer_linked_particles.rs`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_vfx_linkedparticles() {
+    let name = "webgpu_tsl_vfx_linkedparticles";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_vfx_linkedparticles::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_vfx_linkedparticles::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_vfx_linkedparticles::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// A head of springs, moved by the material's `geometryNode` and drawn from
 /// the storage buffer it writes.
 ///
@@ -10627,6 +10689,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_mesh_batch, 2);
     rung!(webgpu_compute_birds);
     rung!(webgpu_compute_cloth);
+    rung!(webgpu_tsl_vfx_linkedparticles);
     rung!(webgpu_compute_geometry);
     rung!(webgpu_compute_points);
     rung!(webgpu_lines_fat);
