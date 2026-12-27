@@ -157,3 +157,54 @@ fn a_fragment_node_takes_no_mrt_as_in_three() {
     let three = include_str!("fixtures/mrt_gaps/fragment_node.fragment.wgsl");
     assert_eq!(outputs(&ours), outputs(three), "{ours}");
 }
+
+/// `webgpu_postprocessing_sss`'s pre-pass: an MRT into a target of one or two
+/// channels. The target's format types the MRT's members and not `Output`,
+/// which `output` reads as a `vec4` whatever the target is.
+#[test]
+fn an_mrt_into_a_narrow_target_types_only_its_members() {
+    use wgpu::naga;
+
+    for (channels, ty) in [(1, "f32"), (2, "vec2<f32>")] {
+        for (reads_output, node) in [
+            (true, mrt(vec![("output", output_property())])),
+            (false, mrt(vec![("output", uv())])),
+        ] {
+            let target =
+                RenderTarget::new_with_options(16, 16, RenderTargetOptions::default()).unwrap();
+            match channels {
+                1 => target.set_red_format(),
+                _ => target.set_rg_format(),
+            }
+            target.set_texture_name(0, "output");
+            let ctx = SetupContext {
+                mrt: Some(MrtContext::for_target(Some(node), &target)),
+                ..SetupContext::default()
+            };
+            let flow = three_rs::materials::setup(&MeshBasicNodeMaterial::new(), &ctx, None);
+            let wgsl = NodeBuilder::new()
+                .with_output_components(channels)
+                .build(&flow)
+                .fragment_wgsl;
+
+            let what = format!("{channels} channels, reads output: {reads_output}\n{wgsl}");
+            assert!(
+                wgsl.contains(&format!("@location( 0 ) m0 : {ty}")),
+                "{what}"
+            );
+            assert_eq!(
+                wgsl.contains("var<private> Output : vec4<f32>;"),
+                reads_output,
+                "{what}"
+            );
+            let module = naga::front::wgsl::parse_str(&wgsl)
+                .unwrap_or_else(|e| panic!("{}\n{what}", e.emit_to_string(&wgsl)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{e:?}\n{what}"));
+        }
+    }
+}
