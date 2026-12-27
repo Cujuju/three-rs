@@ -191,6 +191,17 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Texture copies and storage mipmaps read the uploaded GPU texture** (#57):
+  `copy_texture_to_texture` and storage-texture mipmap generation now use the
+  uploaded `wgpu::Texture`'s real dimensions, format, mip count and
+  `RENDER_ATTACHMENT` usage instead of CPU-side settings, fixing panics when
+  copying from a resized source without `set_needs_update()`, copying into a
+  texture with manual mipmaps while `generate_mipmaps` is on, or mutating a
+  storage texture's size or mipmap flag without `set_needs_update()`. A copy
+  with no explicit region now uses the uploaded source size (so shrinking a
+  source without `set_needs_update()` into a smaller destination panics naming
+  `set_needs_update()` instead of copying a top-left crop), and incompatible
+  unflagged resizes or format changes likewise name `set_needs_update()`.
 - **Shadows honour `position_node` and `cast_shadow_position_node`** (#46):
   `shadow_material_for` now forwards `cast_shadow_position_node ?? position_node`
   to the shadow pass (`Renderer._getShadowNodes()`), adds

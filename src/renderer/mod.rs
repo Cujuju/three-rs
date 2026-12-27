@@ -6669,8 +6669,22 @@ impl Renderer {
                 (texture.id(), gpu, dimension)
             }
             TextureSource::Storage(texture, _) => {
-                assert!(matches!(kind, TextureKind::Storage { dim3: false, .. }));
+                let TextureKind::Storage {
+                    format,
+                    dim3: false,
+                    ..
+                } = kind
+                else {
+                    unreachable!("three-rs: 2D storage binding has a 2D storage TextureKind");
+                };
                 let gpu = self.ensure_texture_2d(texture);
+                if gpu.format() != format && texture.format() == format {
+                    panic!(
+                        "three-rs: storage texture format {format:?} disagrees with uploaded GPU \
+                         format {:?}; call set_needs_update() after changing the format",
+                        gpu.format(),
+                    );
+                }
                 // `if ( binding.store === true ) textureData.needsMipmap = true`.
                 if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
                     entry.needs_mipmap = true;
@@ -6797,19 +6811,18 @@ impl Renderer {
     /// `generateMipmaps = true`, so the mips the kernel's `textureStore` left
     /// stale are rebuilt from mip 0 before the first draw that samples them.
     fn update_storage_mipmaps(&mut self, texture: &Texture) {
-        if !texture.is_storage() {
+        if !texture.is_storage() || !texture.borrow().generate_mipmaps {
             return;
         }
-        let mips = texture.mip_level_count();
         let Some(entry) = self.textures_2d.get_mut(&texture.id()) else {
             return;
         };
-        if !entry.needs_mipmap || mips <= 1 {
+        if !entry.needs_mipmap {
             return;
         }
         entry.needs_mipmap = false;
         let gpu = entry.upload.gpu.clone();
-        self.generate_mipmaps(&gpu, texture.format(), mips, 1);
+        self.generate_mipmaps(&gpu);
     }
 
     /// `WebGPUTextureUtils.createTexture()` + `updateTexture()` for a
@@ -7107,20 +7120,13 @@ impl Renderer {
         gpu
     }
 
-    fn write_texture_2d(
-        &mut self,
-        gpu: &wgpu::Texture,
-        texture: &Texture,
-        key: Texture2DKey,
-    ) -> bool {
+    fn write_texture_2d(&mut self, gpu: &wgpu::Texture, texture: &Texture) -> bool {
         if !self.upload_texture_2d(gpu, texture) {
             return false;
         }
-        // `Textures.updateTexture()` generates only when `texture.mipmaps` is
-        // empty: page-supplied levels are uploaded as they are.
-        if key.mip_level_count > 1 && !key.has_mipmaps {
-            self.generate_mipmaps(gpu, key.format, key.mip_level_count, 1);
-        }
+        // `create_texture_2d_upload` omits `RENDER_ATTACHMENT` when manual
+        // mipmaps are supplied, so `generate_mipmaps` skips them automatically.
+        self.generate_mipmaps(gpu);
         self.info.build.textures_uploaded += 1;
         true
     }
@@ -7180,7 +7186,7 @@ impl Renderer {
             if entry.upload.key == key {
                 let upload = entry.upload.clone();
                 entry.version = version;
-                if should_upload && self.write_texture_2d(&upload.gpu, texture, key) {
+                if should_upload && self.write_texture_2d(&upload.gpu, texture) {
                     self.textures_2d
                         .get_mut(&id)
                         .expect("three-rs: entry was just found")
@@ -7211,7 +7217,7 @@ impl Renderer {
             if Rc::strong_count(&entry.upload) == 1 && entry.upload.key.same_descriptor(key) {
                 let upload = entry.upload.clone();
                 entry.version = version;
-                let copied = !should_upload || self.write_texture_2d(&upload.gpu, texture, key);
+                let copied = !should_upload || self.write_texture_2d(&upload.gpu, texture);
                 if copied {
                     self.unpublish_upload(&upload);
                     drop(upload);
@@ -7332,7 +7338,7 @@ impl Renderer {
         });
 
         if should_upload {
-            if !self.write_texture_2d(&gpu, texture, key) {
+            if !self.write_texture_2d(&gpu, texture) {
                 return None;
             }
         } else {
@@ -7598,15 +7604,12 @@ impl Renderer {
     /// Both textures go through `updateTexture()` first, so a `needsUpdate`
     /// on either (a data texture whose bytes were just rewritten) is uploaded
     /// before the copy reads or writes it. The region defaults to the whole
-    /// source image and the position to the destination's origin; both are in
-    /// the GPU texture's texel rows, which is after any `flipY` the uploads
-    /// applied, exactly as in three. The copy is submitted on its own command
-    /// encoder, and a destination that carries a mip chain has it regenerated
-    /// (`generateMipmaps && mipmapsAutoUpdate`; the port has no
-    /// `mipmapsAutoUpdate`, so it is always on).
-    ///
-    /// Only 2-D textures the renderer uploads are supported: a render
-    /// target's colour texture has no image to size the default region from.
+    /// uploaded source GPU texture and the position to the destination's
+    /// origin; both are in the GPU texture's texel rows, which is after any
+    /// `flipY` the uploads applied, exactly as in three. The copy is submitted
+    /// on its own command encoder, and a destination that carries a generated
+    /// mip chain has it regenerated (manual mipmaps supplied via
+    /// [`Texture::set_mipmaps`] are kept as-is).
     pub fn copy_texture_to_texture(
         &mut self,
         src_texture: &Texture,
@@ -7617,8 +7620,10 @@ impl Renderer {
         let source = self.ensure_texture_2d(src_texture);
         let destination = self.ensure_copy_destination(dst_texture);
 
+        let (src_gpu_w, src_gpu_h) = (source.width(), source.height());
+        let (dst_gpu_w, dst_gpu_h) = (destination.width(), destination.height());
         let (mut src_x, mut src_y) = (0, 0);
-        let (mut src_width, mut src_height) = src_texture.size();
+        let (mut src_width, mut src_height) = (src_gpu_w, src_gpu_h);
         if let Some(region) = src_region {
             src_x = region.min.x as u32;
             src_y = region.min.y as u32;
@@ -7626,6 +7631,64 @@ impl Renderer {
             src_height = (region.max.y - region.min.y) as u32;
         }
         let (dst_x, dst_y) = dst_position.map_or((0, 0), |p| (p.x as u32, p.y as u32));
+
+        let src_cpu = src_texture.size();
+        let dst_cpu = dst_texture.size();
+        let src_end_x = src_x as u64 + src_width as u64;
+        let src_end_y = src_y as u64 + src_height as u64;
+        if (src_end_x > src_gpu_w as u64 || src_end_y > src_gpu_h as u64)
+            && src_cpu != (src_gpu_w, src_gpu_h)
+            && src_end_x <= src_cpu.0 as u64
+            && src_end_y <= src_cpu.1 as u64
+        {
+            panic!(
+                "three-rs: copy_texture_to_texture source region ({src_x}..{src_end_x}, \
+                 {src_y}..{src_end_y}) exceeds uploaded GPU texture {src_gpu_w}x{src_gpu_h} \
+                 (CPU size is {}x{}; call set_needs_update() after resizing)",
+                src_cpu.0, src_cpu.1,
+            );
+        }
+        let dst_end_x = dst_x as u64 + src_width as u64;
+        let dst_end_y = dst_y as u64 + src_height as u64;
+        if dst_end_x > dst_gpu_w as u64 || dst_end_y > dst_gpu_h as u64 {
+            if dst_cpu != (dst_gpu_w, dst_gpu_h)
+                && dst_end_x <= dst_cpu.0 as u64
+                && dst_end_y <= dst_cpu.1 as u64
+            {
+                panic!(
+                    "three-rs: copy_texture_to_texture destination region ({dst_x}..{dst_end_x}, \
+                     {dst_y}..{dst_end_y}) exceeds uploaded GPU texture {dst_gpu_w}x{dst_gpu_h} \
+                     (CPU size is {}x{}; call set_needs_update() after resizing)",
+                    dst_cpu.0, dst_cpu.1,
+                );
+            }
+            if src_region.is_none()
+                && src_cpu != (src_gpu_w, src_gpu_h)
+                && dst_x as u64 + src_cpu.0 as u64 <= dst_gpu_w as u64
+                && dst_y as u64 + src_cpu.1 as u64 <= dst_gpu_h as u64
+            {
+                panic!(
+                    "three-rs: copy_texture_to_texture source GPU texture {src_gpu_w}x{src_gpu_h} \
+                     exceeds destination {dst_gpu_w}x{dst_gpu_h} (source CPU size is {}x{}; \
+                     call set_needs_update() after resizing)",
+                    src_cpu.0, src_cpu.1,
+                );
+            }
+        }
+        if source.format().remove_srgb_suffix() != destination.format().remove_srgb_suffix()
+            && (src_texture.format() != source.format()
+                || dst_texture.format() != destination.format())
+        {
+            panic!(
+                "three-rs: copy_texture_to_texture uploaded GPU formats {:?} and {:?} are \
+                 incompatible (CPU formats are {:?} and {:?}; call set_needs_update() after \
+                 changing the format)",
+                source.format(),
+                destination.format(),
+                src_texture.format(),
+                dst_texture.format(),
+            );
+        }
 
         let mut encoder = self
             .device
@@ -7665,9 +7728,11 @@ impl Renderer {
         );
         self.queue.submit([encoder.finish()]);
 
-        let mips = destination.mip_level_count();
-        if mips > 1 && dst_texture.borrow().generate_mipmaps {
-            self.generate_mipmaps(&destination, destination.format(), mips, 1);
+        // `generate_mipmaps` checks the uploaded GPU texture's mip count and
+        // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are
+        // skipped even when the flag is on.
+        if dst_texture.borrow().generate_mipmaps {
+            self.generate_mipmaps(&destination);
         }
     }
 
@@ -7685,10 +7750,9 @@ impl Renderer {
     /// and the destination must be a
     /// [copy destination](RenderTarget::set_copy_destination).
     pub(crate) fn copy_render_texture(&mut self, source: &Texture, destination: &Texture) {
-        let size = source.size();
         let source = source.with_gpu(|gpu| gpu.clone());
         let destination = destination.with_gpu(|gpu| gpu.clone());
-        self.copy_whole_texture(&source, &destination, size, "three-rs texture copy");
+        self.copy_whole_texture(&source, &destination, "three-rs texture copy");
     }
 
     /// `renderer.copyTextureToTexture( depthTexture, depthTexture )`: the
@@ -7702,15 +7766,13 @@ impl Renderer {
         let (Some(source), Some(destination)) = (source, destination) else {
             return;
         };
-        let size = (source.width(), source.height());
-        self.copy_whole_texture(&source, &destination, size, "three-rs depth copy");
+        self.copy_whole_texture(&source, &destination, "three-rs depth copy");
     }
 
     fn copy_whole_texture(
         &mut self,
         source: &wgpu::Texture,
         destination: &wgpu::Texture,
-        (width, height): (u32, u32),
         label: &'static str,
     ) {
         let mut encoder = self
@@ -7720,8 +7782,8 @@ impl Renderer {
             source.as_image_copy(),
             destination.as_image_copy(),
             wgpu::Extent3d {
-                width,
-                height,
+                width: source.width(),
+                height: source.height(),
                 depth_or_array_layers: 1,
             },
         );
@@ -7745,8 +7807,8 @@ impl Renderer {
         mip: u32,
     ) {
         let destination = self.ensure_cube_texture(cube);
-        let (width, height) = source.size();
         let source = source.texture().with_gpu(|gpu| gpu.clone());
+        let (width, height) = (source.width(), source.height());
 
         let mut encoder = self
             .device
@@ -7784,10 +7846,7 @@ impl Renderer {
     /// restoring `mipmapsAutoUpdate` before its last face.
     pub(crate) fn generate_cube_mipmaps(&mut self, cube: &CubeTexture) {
         let gpu = self.ensure_cube_texture(cube);
-        let count = gpu.mip_level_count();
-        if count > 1 {
-            self.generate_mipmaps(&gpu, cube.gpu_format(), count, 6);
-        }
+        self.generate_mipmaps(&gpu);
     }
 
     /// `Textures.updateTexture()` for a `CubeTexture`: one 2D texture with six
@@ -7863,8 +7922,8 @@ impl Renderer {
         // A render target's mips are rendered or generated after its faces
         // are drawn, never at allocation: there is nothing in level 0 yet.
         let is_render_target = texture.inner().borrow().images[0].data.is_empty();
-        if mip_level_count > 1 && !has_mipmaps && !is_render_target {
-            self.generate_mipmaps(&gpu, format, mip_level_count, 6);
+        if !has_mipmaps && !is_render_target {
+            self.generate_mipmaps(&gpu);
         }
 
         texture.inner().borrow_mut().gpu = Some(gpu.clone());
@@ -7886,13 +7945,17 @@ impl Renderer {
     /// box downsample of each layer on its own, because `getTransferPipeline()`
     /// falls back to the `'2d-array'` entry point when the GPU texture reports
     /// no `textureBindingViewDimension`.
-    fn generate_mipmaps(
-        &mut self,
-        texture: &wgpu::Texture,
-        format: wgpu::TextureFormat,
-        mip_level_count: u32,
-        layers: u32,
-    ) {
+    fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
+        let mip_level_count = texture.mip_level_count();
+        if mip_level_count <= 1
+            || !texture
+                .usage()
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        {
+            return;
+        }
+        let format = texture.format();
+        let layers = texture.depth_or_array_layers();
         if !self.mipmap_pipelines.contains_key(&format) {
             let pipeline = create_mipmap_pipeline(&self.device, &self.mipmap_shader, format);
             self.mipmap_pipelines.insert(format, pipeline);
@@ -9145,11 +9208,7 @@ impl Renderer {
             },
         );
         self.queue.submit(Some(encoder.finish()));
-        let format = gpu.format();
-        let mips = gpu.mip_level_count();
-        if mips > 1 {
-            self.generate_mipmaps(&gpu, format, mips, 1);
-        }
+        self.generate_mipmaps(&gpu);
     }
 
     /// `Renderer._getFrameBufferTarget()`.
