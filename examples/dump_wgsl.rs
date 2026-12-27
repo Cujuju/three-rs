@@ -226,6 +226,7 @@ fn main() {
             orthographic: false,
             ambient_occlusion: None,
             indirect_specular: None,
+            indirect_diffuse: None,
             clipping: None,
         },
     );

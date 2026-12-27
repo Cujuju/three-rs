@@ -134,6 +134,10 @@ pub struct SetupContext {
     /// which every non-transparent material drawn by that pass multiplies into
     /// its `AmbientOcclusion`. See [`AoContext`].
     pub ambient_occlusion: Option<AoContext>,
+    /// `builder.context.indirectDiffuse` — the pass's
+    /// `builtinIndirectDiffuseContext( node )`. See
+    /// [`IndirectDiffuseContext`].
+    pub indirect_diffuse: Option<IndirectDiffuseContext>,
     /// `builder.context.getIndirectSpecular` — the pass's
     /// `builtinIndirectSpecularContext( node )`. See
     /// [`IndirectSpecularContext`].
@@ -186,6 +190,42 @@ pub struct AoContext {
 impl std::hash::Hash for AoContext {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.node.key().hash(state);
+    }
+}
+
+/// `builtinIndirectDiffuseContext( diffuseNode )` — the `indirectDiffuse`
+/// value a pass puts in the renderer's context node: irradiance in RGB and
+/// coverage in alpha.
+///
+/// ```js
+/// getIndirectDiffuseNode = ( { context, material } ) =>
+///     context.indirectDiffuse && material.transparent !== true
+///         ? context.indirectDiffuse.toVar() : null;
+/// ```
+///
+/// Only the node travels, keyed on its identity in the program's cache key,
+/// as with [`AoContext`]. The Phong, Toon and physical lighting models read
+/// it; `BasicLightingModel` does not.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct IndirectDiffuseContext {
+    pub node: NodeRef,
+}
+
+impl std::hash::Hash for IndirectDiffuseContext {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.node.key().hash(state);
+    }
+}
+
+impl SetupContext {
+    /// `getIndirectDiffuseNode( builder )`: the source as a `toVar()`, or
+    /// `None` without one and for a `transparent` material.
+    fn indirect_diffuse_node(&self, material: &MeshBasicNodeMaterial) -> Option<NodeRef> {
+        self.indirect_diffuse
+            .as_ref()
+            .filter(|_| !material.transparent)
+            .map(|source| to_var(None, source.node.clone()))
     }
 }
 
@@ -1528,12 +1568,18 @@ fn setup_phong(
         }
 
         // The tail every lit material shares: `PhongLightingModel.indirect()`
-        // occludes the irradiance before the BRDF.
+        // occludes the irradiance before the BRDF, and lays the pass's
+        // `builtinIndirectDiffuseContext()` over the result.
+        let source = ctx.indirect_diffuse_node(material);
+        let diffuse_irradiance = physical::apply_indirect_coverage(
+            irradiance().mul(ambient_occlusion()),
+            source.as_ref(),
+        );
         fragment.push(
             indirect_diffuse().assign(
                 vec4_join(vec![indirect_diffuse(), float(1.0)])
                     .add(
-                        vec4_join(vec![irradiance().mul(ambient_occlusion()), float(1.0)])
+                        vec4_join(vec![diffuse_irradiance, float(1.0)])
                             .mul(diffuse_color().mul(phong::RECIPROCAL_PI)),
                     )
                     .xyz(),
@@ -1970,7 +2016,7 @@ fn setup_standard(
             ao_lighting_node(fragment);
         }
         // `PhysicalLightingModel.indirect()`.
-        model.indirect_diffuse(fragment);
+        model.indirect_diffuse(ctx.indirect_diffuse_node(material).as_ref(), fragment);
         // `builtinIndirectSpecularContext`'s `getIndirectSpecular`: a
         // transparent material keeps its environment alone.
         let source = ctx
@@ -2178,6 +2224,87 @@ mod tests {
         // fresh node allocated after `ao` was dropped can reuse it.
         assert_ne!(with, hasher.hash_one(lit(Some(ao_context()))));
         drop(ao);
+    }
+
+    /// `webgpu_postprocessing_ssgi`'s context: the GI scaled to irradiance,
+    /// with one minus the AO as its coverage.
+    fn indirect_diffuse_context() -> IndirectDiffuseContext {
+        let gi = RenderTarget::new(16, 16);
+        let ao = RenderTarget::new(16, 16);
+        IndirectDiffuseContext {
+            node: vec4_join(vec![
+                texture_uv(&gi.texture(), screen_uv())
+                    .rgb()
+                    .mul(float(std::f64::consts::PI)),
+                texture_uv(&ao.texture(), screen_uv()).x().one_minus(),
+            ]),
+        }
+    }
+
+    fn bounced(indirect_diffuse: Option<IndirectDiffuseContext>) -> SetupContext {
+        SetupContext {
+            indirect_diffuse,
+            ..lit(None)
+        }
+    }
+
+    /// `applyIndirectCoverage( irradiance, source )` goes in after the
+    /// occlusion and ahead of the diffuse BRDF, in every lighting model that
+    /// reads the context.
+    #[test]
+    fn builtin_indirect_diffuse_context_covers_the_irradiance() {
+        // `… * ( 1 - source.a ) + source.rgb`.
+        const COVERED: &str = ".w ) ) ) + nodeVar";
+        let source = indirect_diffuse_context();
+        let mut sheen = MeshBasicNodeMaterial::physical(Color::from_hex(0xe0d8d0), 0.9, 0.0);
+        sheen.sheen = 1.0;
+        let color = Color::from_hex(0xe0d8d0);
+        for (material, taps) in [
+            (standard(), 1),
+            (sheen, 2),
+            (MeshBasicNodeMaterial::phong(color), 1),
+            (MeshBasicNodeMaterial::lambert(color), 1),
+            (MeshBasicNodeMaterial::toon(color, None), 1),
+        ] {
+            let kind = material.kind;
+            let wgsl = fragment(&material, &bounced(Some(source.clone())));
+            let covered = wgsl.matches(COVERED).count();
+            assert_eq!(covered, taps, "{kind:?}\n{wgsl}");
+            assert!(
+                !fragment(&material, &bounced(None)).contains(COVERED),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// `BasicLightingModel` never reads it, and a `transparent` material is
+    /// skipped.
+    #[test]
+    fn builtin_indirect_diffuse_context_skips_basic_and_transparent_materials() {
+        let source = indirect_diffuse_context();
+        let mut transparent = standard();
+        transparent.transparent = true;
+        for material in [MeshBasicNodeMaterial::new(), transparent] {
+            assert_eq!(
+                fragment(&material, &bounced(Some(source.clone()))),
+                fragment(&material, &bounced(None))
+            );
+        }
+    }
+
+    #[test]
+    fn builtin_indirect_diffuse_context_is_part_of_the_cache_key() {
+        use std::hash::{BuildHasher, RandomState};
+        let hasher = RandomState::new();
+        let source = indirect_diffuse_context();
+        let with = hasher.hash_one(bounced(Some(source.clone())));
+        assert_eq!(with, hasher.hash_one(bounced(Some(source.clone()))));
+        assert_ne!(with, hasher.hash_one(bounced(None)));
+        assert_ne!(
+            with,
+            hasher.hash_one(bounced(Some(indirect_diffuse_context())))
+        );
+        drop(source);
     }
 
     /// A `vec4` source over a 2D colour target, read at `screenUV`.

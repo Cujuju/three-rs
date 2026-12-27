@@ -6849,9 +6849,8 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 `nodes::display::ssgi` builds the same graph. `tests/nodes_display_wgsl.rs`
 gates it against three's dump of the page: the SSGI fragment body and its two
 helper functions, `spatialOffsets` and `GTAOFastAcos`. It also gates the
-page's composite (`convertToTexture`) and its TRAA resolve over that
-composite. The last two are from the page as it was before r188, which the
-example still follows (§69.3). The graph needed no new node: the quad's
+page's reprojected beauty (the `rtt()` SSGI samples), the coverage statements
+of its beauty pass and its TRAA resolve. The graph needed no new node: the quad's
 `fragment_node` is `output_struct( result.w, result.xyz )` (§66), so the fragment stage's `OutputType` has an
 `f32` and a `vec3<f32>` member rather than two widened `vec4`s.
 
@@ -6917,12 +6916,26 @@ quad discards.
 - `dispose()`. The target and quad are freed when the last `Rc` drops.
 - `contextNode = context( builder.getSharedContext() )` on the quad's
   material.
-- The page's GUI. Its settings (two slices, eight steps) are set in code.
+- The page's GUI. Its settings are set in code, and its output views are the
+  example's `update_postprocessing()`.
 
-- r188's page. It feeds last frame's beauty back through
-  `reprojectedBeauty()` for multiple bounces and applies the result in the
-  beauty pass with `builtinIndirectDiffuseContext()`. The port has neither,
-  so the example keeps the earlier page's one-bounce composite.
+### 69.4 `builtinIndirectDiffuseContext( node )`
+
+r188's pages do not composite the GI over the picture. They draw a pre-pass
+for the depth, normals and velocity, run SSGI over the *previous* frame's
+beauty (`rtt( reprojectedBeauty( beautyPass, prePass ) )`), and give the
+beauty pass a context whose node is `vec4( gi * PI, 1 - ao )`. A lit material
+shades that light with its own BRDF, so each frame adds a bounce. The alpha is
+a coverage: `irradiance` is multiplied by its complement before the rgb is
+added, so the GI replaces the scene's ambient light where SSGI measured it.
+
+`PassNode::set_context_indirect_diffuse()` is `pass.contextNode =
+builtinIndirectDiffuseContext( node )`, and `clear_context_indirect_diffuse()`
+sets it back to `null`. The renderer hands the node to every material of the
+pass as `SetupContext::indirect_diffuse`. `ssgi_beauty_matches_three` compares
+both statements with three's for the two pages. The order of the two factors of
+the multi-bounce AO inside them (`x * ao` for three's `ao * x`) is the port's
+own from before, and the fingerprint does not see it.
 
 ## 70. TSL sweep 4: the utils batch
 
@@ -9294,8 +9307,9 @@ it uncovers starts a new one. In texture space nothing crosses between two
 surfaces, and the empty column is filled. Four r188 pages use the node
 (`webgpu_baking_lightmap`, `webgpu_postprocessing_ssr_animation`,
 `webgpu_postprocessing_ssgi_ballpool` and
-`webgpu_postprocessing_ssr_stochastic`). None is ported yet, so the node has
-no rung.
+`webgpu_postprocessing_ssr_stochastic`). The ball pool is ported and matches
+three's own frames to the pixel, but three fails its own reference for it, so
+its rung is ignored.
 
 ## 93. `SSAONode` and `depthAwareBlur` (`webgpu_postprocessing_ao`, SSAO mode)
 

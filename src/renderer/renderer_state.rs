@@ -94,6 +94,7 @@ pub(crate) struct RendererState {
     camera_layers: Option<Layers>,
     context_shadow: Option<ShadowContext>,
     context_ao: Option<NodeRef>,
+    context_indirect_diffuse: Option<NodeRef>,
     context_indirect_specular: Option<NodeRef>,
     render_objects: RenderObjects,
     tone_mapping: ToneMapping,
@@ -146,6 +147,7 @@ impl HoldsRendererState for Renderer {
             camera_layers: self.camera_layers,
             context_shadow: self.context_shadow.clone(),
             context_ao: self.context_ao.clone(),
+            context_indirect_diffuse: self.context_indirect_diffuse.clone(),
             context_indirect_specular: self.context_indirect_specular.clone(),
             render_objects: RenderObjects {
                 toon_outline: self.toon_outline.clone(),
@@ -176,6 +178,7 @@ impl HoldsRendererState for Renderer {
         self.camera_layers = state.camera_layers;
         self.context_shadow = state.context_shadow;
         self.context_ao = state.context_ao;
+        self.context_indirect_diffuse = state.context_indirect_diffuse;
         self.context_indirect_specular = state.context_indirect_specular;
         self.toon_outline = state.render_objects.toon_outline;
         self.render_object_function = state.render_objects.function;
@@ -317,6 +320,7 @@ mod tests {
             camera_layers: None,
             context_shadow: None,
             context_ao: None,
+            context_indirect_diffuse: None,
             context_indirect_specular: None,
             render_objects: RenderObjects::default(),
             tone_mapping: ToneMapping::None,
@@ -345,6 +349,7 @@ mod tests {
             camera_layers: Some(Layers::default()),
             context_shadow: None,
             context_ao: Some(crate::nodes::tsl::float(1.0)),
+            context_indirect_diffuse: Some(crate::nodes::tsl::float(0.25)),
             context_indirect_specular: Some(crate::nodes::tsl::float(0.5)),
             render_objects: RenderObjects {
                 oit: Some(OitRenderObjects::Accumulate),
@@ -377,6 +382,11 @@ mod tests {
             a.context_ao.as_ref().map(NodeRef::key),
             b.context_ao.as_ref().map(NodeRef::key),
             "context ao"
+        );
+        assert_eq!(
+            a.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            b.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            "context indirect diffuse"
         );
         assert_eq!(
             a.context_indirect_specular.as_ref().map(NodeRef::key),
