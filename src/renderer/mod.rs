@@ -4978,6 +4978,7 @@ impl Renderer {
                 material_specular_intensity: item.material.specular_intensity,
                 material_specular_color: item.material.specular_color,
                 material_sheen: item.material.sheen,
+                material_retroreflectivity: item.material.retroreflectivity,
                 material_sheen_color: item.material.sheen_color,
                 material_sheen_roughness: item.material.sheen_roughness,
                 material_iridescence: item.material.iridescence,

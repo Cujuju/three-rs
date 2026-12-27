@@ -197,4 +197,5 @@ examples! {
     web Postprocessing, webgpu_postprocessing, "../../examples/webgpu_postprocessing.rs";
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
+    web MaterialsRetroreflection, webgpu_materials_retroreflection, "../../examples/webgpu_materials_retroreflection.rs";
 }

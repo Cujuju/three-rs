@@ -7684,7 +7684,7 @@ not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
 - `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize`, `dispersion` and `retroreflectivity` are `PropertyNode`s, named
+  `gapSize` and `dispersion` are `PropertyNode`s, named
   fragment vars that three's physical or line material assigns. In the port
   each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
@@ -7707,8 +7707,9 @@ The features they wait on:
   `instanceDistanceEnd` attributes.
 - **`dispersion` and `materialDispersion`.** They need a dispersion field and
   the dispersion loop in `getIBLVolumeRefraction`.
-- **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
-  and the retroreflective lobe in `PhysicalLightingModel.direct()`.
+
+`retroreflectivity` and `materialRetroreflectivity` came with
+`webgpu_materials_retroreflection` (§104).
 
 ### 78.1 The BRDF and LTC functions are standalone
 
@@ -10114,3 +10115,25 @@ not have.
 `depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
 is linear under an orthographic camera, which is decided when the program is
 built, as in `ViewportDepthNode.setup()`.
+
+## 104. `webgpu_materials_retroreflection`: a lobe that points back
+
+`retroreflectivity` (and `retroreflectivityNode`) blends the physical
+material's specular lobe with one aimed at the viewer:
+
+- **Each light** evaluates `BRDF_GGX` twice, the second time with
+  `viewDirection: reflect( -positionViewDirection, normalView )`, whose half
+  vector meets the normal when the light is at the eye. The two are mixed by
+  `Retroreflectivity`, and so are their Fresnel terms, which decide what is
+  left for the diffuse lobe. `brdf_ggx_on` takes the view direction for this.
+- **The environment** is read a second time along the view direction instead of
+  its reflection, bent towards the normal by `roughness⁴` as the first read is.
+
+`tests/nodes_display_wgsl.rs` compares the page's bands with three's dump.
+
+### 104.1 A reflector that only a closure holds
+
+`hashBlur( reflection )` keeps the reflector in a closure until the material is
+first built. The registry of reflectors dropped one whose default texture no
+graph held, so the page's floor lost its reflector while the night environment
+was being drawn, before the floor was. `ReflectorNode` holds the texture now.

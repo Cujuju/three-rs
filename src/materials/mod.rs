@@ -561,6 +561,11 @@ pub struct MeshBasicNodeMaterial {
     pub sheen_color: Color,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     pub sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`, in `[0, 1]`: how far the
+    /// specular lobe is turned back towards the viewer. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useRetroreflection`, which builds a second
+    /// GGX lobe about the reflected view direction and blends by it.
+    pub retroreflectivity: f64,
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
@@ -763,6 +768,10 @@ pub struct MeshBasicNodeMaterial {
     /// `clearcoat` is, as `useClearcoat` is `clearcoat > 0 || clearcoatNode
     /// !== null`.
     pub clearcoat_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.retroreflectivityNode`, replacing the
+    /// `materialRetroreflectivity` uniform. Setting it turns the lobe on
+    /// whatever `retroreflectivity` is.
+    pub retroreflectivity_node: Option<NodeRef>,
     /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
     /// [`clearcoat_node`](Self::clearcoat_node).
     pub clearcoat_roughness_node: Option<NodeRef>,
@@ -944,6 +953,7 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
             anisotropy_map: None,
+            retroreflectivity: 0.0,
             iridescence: 0.0,
             iridescence_ior: 1.3,
             iridescence_thickness_minimum: 100.0,
@@ -989,6 +999,7 @@ impl Default for MeshBasicNodeMaterial {
             thickness_power_node: None,
             thickness_scale_node: None,
             clearcoat_node: None,
+            retroreflectivity_node: None,
             clearcoat_roughness_node: None,
             subclass: None,
             depth_node: None,

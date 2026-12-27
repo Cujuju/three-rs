@@ -175,8 +175,8 @@ thread_local! {
 }
 
 impl ReflectorBase {
-    /// Whether anything outside this reflector — a material graph, a built
-    /// program's bindings — still holds its default texture.
+    /// Whether anything outside this reflector — a [`ReflectorNode`], a
+    /// material graph, a built program's bindings — still holds its default texture.
     fn is_sampled(&self) -> bool {
         let texture = self.default_render_target.texture();
         // This clone, the render target's own handle, and `value` when it is
@@ -215,6 +215,10 @@ pub struct ReflectorNode {
     /// `uvNode` — `screenUV.flipX()` until the page reassigns it.
     pub uv_node: NodeRef,
     reflector: Reflector,
+    /// The default texture, held so that [`prune`] keeps the reflector while
+    /// this node is only in a closure that has yet to sample it, as in
+    /// `hashBlur( reflection )` before the material's first build.
+    texture: Texture,
 }
 
 impl ReflectorNode {
@@ -270,7 +274,7 @@ impl ReflectorNode {
     }
 
     fn default_texture(&self) -> Texture {
-        self.reflector.0.borrow().default_render_target.texture()
+        self.texture.clone()
     }
 }
 
@@ -318,6 +322,7 @@ pub fn reflector(parameters: ReflectorParameters) -> ReflectorNode {
         default_render_target.set_depth_texture(DepthTexture::new());
     }
     let value = default_render_target.texture();
+    let texture = value.clone();
     let texture_id = value.id();
 
     let base = Rc::new(RefCell::new(ReflectorBase {
@@ -350,5 +355,6 @@ pub fn reflector(parameters: ReflectorParameters) -> ReflectorNode {
     ReflectorNode {
         uv_node: DEFAULT_UV.with(|uv| uv.clone()),
         reflector: Reflector(base),
+        texture,
     }
 }

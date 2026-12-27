@@ -1958,7 +1958,7 @@ fn setup_standard(
 
     // `MeshPhysicalNodeMaterial.setupVariants()`, after
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
-    // iridescence, then anisotropy.
+    // retroreflection, iridescence, then anisotropy.
     //
     // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
     // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
@@ -2008,6 +2008,18 @@ fn setup_standard(
     if use_sheen {
         fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
         fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+    }
+
+    // RETROREFLECTION, gated on `useRetroreflection` — `this.retroreflectivity
+    // > 0 || this.retroreflectivityNode !== null`.
+    let use_retroreflection = table.reads(Field::Retroreflectivity)
+        && (material.retroreflectivity > 0.0 || material.retroreflectivity_node.is_some());
+    if use_retroreflection {
+        let value = match &material.retroreflectivity_node {
+            Some(node) => node.to_float(),
+            None => material_retroreflectivity(),
+        };
+        fragment.push(retroreflectivity().assign(value));
     }
 
     // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
@@ -2149,6 +2161,7 @@ fn setup_standard(
             use_diffuse_roughness,
             use_iridescence,
             use_anisotropy,
+            use_retroreflection,
             opaque_frame,
             fragment,
         );
@@ -2168,7 +2181,13 @@ fn setup_standard(
         // `EnvironmentNode` is a lighting node, so it adds to `radiance` and
         // `irradiance` after the scene's lights and before `indirect()`.
         if let Some(environment) = environment {
-            environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
+            environment::setup(
+                environment,
+                use_anisotropy,
+                use_clearcoat,
+                use_retroreflection,
+                fragment,
+            );
         }
         light_map_irradiance(material, fragment);
         // `AONode( context.ambientOcclusion )`, the last entry

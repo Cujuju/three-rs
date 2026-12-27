@@ -82,6 +82,7 @@ pub(crate) enum Field {
     Sheen,
     SheenColor,
     SheenRoughness,
+    Retroreflectivity,
     DiffuseRoughness,
     Ior,
     SpecularIntensity,
@@ -130,12 +131,13 @@ pub(crate) enum Field {
     ThicknessScaleNode,
     ClearcoatNode,
     ClearcoatRoughnessNode,
+    RetroreflectivityNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 87] = {
+    pub(crate) const ALL: [Field; 89] = {
         use Field::*;
         [
             Color,
@@ -180,6 +182,7 @@ impl Field {
             Sheen,
             SheenColor,
             SheenRoughness,
+            Retroreflectivity,
             DiffuseRoughness,
             Ior,
             SpecularIntensity,
@@ -225,6 +228,7 @@ impl Field {
             ThicknessScaleNode,
             ClearcoatNode,
             ClearcoatRoughnessNode,
+            RetroreflectivityNode,
         ]
     };
 
@@ -274,6 +278,7 @@ impl Field {
             Sheen => "sheen",
             SheenColor => "sheenColor",
             SheenRoughness => "sheenRoughness",
+            Retroreflectivity => "retroreflectivity",
             DiffuseRoughness => "diffuseRoughness",
             Ior => "ior",
             SpecularIntensity => "specularIntensity",
@@ -319,6 +324,7 @@ impl Field {
             ThicknessScaleNode => "thicknessScaleNode",
             ClearcoatNode => "clearcoatNode",
             ClearcoatRoughnessNode => "clearcoatRoughnessNode",
+            RetroreflectivityNode => "retroreflectivityNode",
         }
     }
 
@@ -373,6 +379,7 @@ impl Field {
             ThicknessScaleNode => m.thickness_scale_node.is_some(),
             ClearcoatNode => m.clearcoat_node.is_some(),
             ClearcoatRoughnessNode => m.clearcoat_roughness_node.is_some(),
+            RetroreflectivityNode => m.retroreflectivity_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -395,6 +402,7 @@ impl Field {
             | Sheen
             | SheenColor
             | SheenRoughness
+            | Retroreflectivity
             | DiffuseRoughness
             | Ior
             | SpecularIntensity
@@ -589,6 +597,8 @@ const PHYSICAL: &[Field] = &[
     Sheen,
     SheenColor,
     SheenRoughness,
+    Retroreflectivity,
+    RetroreflectivityNode,
     Iridescence,
     IridescenceIor,
     IridescenceThicknessMinimum,
@@ -1022,6 +1032,7 @@ mod tests {
             Sheen => m.sheen = 1.0,
             SheenColor => m.sheen_color = c,
             SheenRoughness => m.sheen_roughness = 0.5,
+            Retroreflectivity => m.retroreflectivity = 0.5,
             DiffuseRoughness => m.diffuse_roughness = 0.5,
             Ior => m.ior = 1.2,
             SpecularIntensity => m.specular_intensity = 0.5,
@@ -1069,6 +1080,7 @@ mod tests {
             ClearcoatRoughnessNode => {
                 m.clearcoat_roughness_node = t.node(field).map(|n| n.x());
             }
+            RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
         }
     }
 
@@ -1103,6 +1115,7 @@ mod tests {
             Sheen => Probe::Uniform(&[U::MaterialSheen]),
             SheenColor => Probe::Uniform(&[U::MaterialSheenColor]),
             SheenRoughness => Probe::Uniform(&[U::MaterialSheenRoughness]),
+            Retroreflectivity => Probe::Uniform(&[U::MaterialRetroreflectivity]),
             DiffuseRoughness => Probe::Uniform(&[U::MaterialDiffuseRoughness]),
             Ior => Probe::Uniform(&[U::MaterialIor]),
             SpecularIntensity => Probe::Uniform(&[U::MaterialSpecularIntensity]),
