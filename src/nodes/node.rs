@@ -2167,10 +2167,11 @@ pub enum Node {
     Discard,
     /// `return value;` inside an emitted `fn` — what an `If( cond, () => {
     /// return x; } )` in a `Fn()` body compiles to (`neutralToneMapping`'s
-    /// early out).
+    /// early out). With no value it is `Return()`, a bare `return;`, which can
+    /// also end a compute kernel early.
     Return {
         /// The returned value.
-        value: NodeRef,
+        value: Option<NodeRef>,
     },
     /// `x.not()` — `( ! x )`. A `bool`, or a `bvecN` for an `N`-vector
     /// operand (`OperatorNode.getNodeType()`'s `'!'` arm).

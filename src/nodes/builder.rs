@@ -1339,7 +1339,7 @@ impl NodeBuilder {
             Node::TextureStore { coord, value, .. } => vec![coord.clone(), value.clone()],
             Node::TextureSize { level, .. } => vec![level.clone()],
             Node::VaryingProperty { .. } => vec![],
-            Node::Return { value } => vec![value.clone()],
+            Node::Return { value } => value.iter().cloned().collect(),
             Node::Not { node } | Node::BitNot { node, .. } => vec![node.clone()],
             Node::StructMember { .. } | Node::Workgroup(_) | Node::Barrier { .. } => vec![],
             // `Node.analyze()` over `nodeProperties`: what `setup` returned.
@@ -2166,7 +2166,8 @@ impl NodeBuilder {
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
         self.declare_var(None, ty);
-        let scond = self.generate(&cond);
+        let bool_ty = Type::vector_of(Type::Bool, cond.ty().components());
+        let scond = self.format(&cond, bool_ty);
         let sa = self.format(&a, ty);
         let sb = self.format(&b, ty);
         let select = format!("select( {sb}, {sa}, {scond} )");
@@ -3007,7 +3008,7 @@ impl NodeBuilder {
             self.cache_put(CacheKey::node(node), result.clone());
             return result;
         }
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
@@ -3090,7 +3091,7 @@ impl NodeBuilder {
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
         self.generate_captured_in(node);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
         // `ConditionalNode.generate()`: with neither arm left the condition
@@ -3233,7 +3234,7 @@ impl NodeBuilder {
         // initialiser, then the condition, then the block.
         self.generate_statements(&pre);
         let name = self.generate(&result);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         if self.all_dead(&body) {
             self.cache_put(CacheKey::node(node), name.clone());
@@ -3713,11 +3714,16 @@ impl NodeBuilder {
             }
 
             // `return value;` — only legal inside an emitted `fn`, which is
-            // the only place Three's `Fn()` bodies put one.
+            // the only place Three's `Fn()` bodies put one. `Return()`, a bare
+            // `return;`, ends a kernel's `main` too.
             Node::Return { value } => {
-                let value = value.clone();
-                let snippet = self.generate(&value);
-                self.emit(format!("return {snippet};"));
+                match value.clone() {
+                    Some(value) => {
+                        let snippet = self.generate(&value);
+                        self.emit(format!("return {snippet};"));
+                    }
+                    None => self.emit("return;".to_string()),
+                }
                 String::new()
             }
 
@@ -3879,10 +3885,15 @@ impl NodeBuilder {
     /// The end of an `If` / `Else` arm. `ConditionalNode.generate()` closes
     /// an arm with `tab + '\t' + snippet + '\n\n'`, where `snippet` is what
     /// the arm's callback returned: `return x;` when it returned a value (the
-    /// port's trailing [`Node::Return`]) and nothing at all when it returned
-    /// nothing — which still leaves that tab-indented line, empty.
+    /// port's trailing [`Node::Return`] with a value) and nothing at all when it
+    /// returned nothing — which still leaves that tab-indented line, empty.
+    /// `Return()` is a statement on the stack, so an arm that ends in one
+    /// returned nothing.
     fn if_arm_tail(&mut self, arm: &[NodeRef]) {
-        if !matches!(arm.last().map(|n| n.node()), Some(Node::Return { .. })) {
+        if !matches!(
+            arm.last().map(|n| n.node()),
+            Some(Node::Return { value: Some(_) })
+        ) {
             self.emit_blank_tab();
         }
     }

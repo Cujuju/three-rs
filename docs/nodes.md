@@ -10114,3 +10114,16 @@ not have.
 `depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
 is linear under an orthographic camera, which is decided when the program is
 built, as in `ViewportDepthNode.setup()`.
+
+## 104. `Return()` and conditions that are not a `bool`
+
+`return_void()` is three's `Return()`: a bare `return;`. In a kernel it ends the
+invocation, after the count guard three writes first. `return_statement( value )`
+is still what an arm that returns a value compiles to. Both are `Node::Return`,
+whose `value` is an `Option`.
+
+`ConditionalNode.generate()` builds its condition as a `bool`, so `If( isFixed,
+… )` on a `uint` is `if ( bool( … ) )`. `If`, `IfVar` and `select()` do the same.
+A `select()` over a uniform flow takes a `bvecN` where the condition is a vector.
+
+`tests/nodes_compute_cloth_wgsl.rs` compares both with three's kernel.
