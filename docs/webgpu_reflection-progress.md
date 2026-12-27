@@ -42,6 +42,7 @@ box at the origin and the tree cast no shadow: 2522 pixels.
 
 ## Left out
 
-- `material.castShadowPositionNode` and a caster's `depthNode`, which the same
-  branch of `Renderer.renderObject()` also carries over.
+- A caster's `depthNode`, which the same branch of `Renderer.renderObject()` also
+  carries over. (`material.castShadowPositionNode`, from that branch too, is
+  `cast_shadow_position_node`.)
 - The page's `Inspector` and its resize handler.

@@ -1,6 +1,6 @@
 # three.js → three-rs parity
 
-This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, the TSL exports and `examples/jsm` addons, 1340 rows — against three-rs at 842c41e0. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
+This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, the TSL exports and `examples/jsm` addons, 1340 rows — against three-rs at 7abfa26d. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
 
 ## Summary
 
@@ -13,21 +13,21 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | animation | 14 | 13 | 1 | 0 | 0 | 93% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
-| objects | 14 | 12 | 0 | 1 | 1 | 92% |
+| objects | 14 | 13 | 0 | 0 | 1 | 100% |
 | lights | 11 | 10 | 0 | 0 | 1 | 100% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 12 | 17 | 5 | 2 | 35% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
-| renderers | 41 | 11 | 7 | 5 | 18 | 48% |
-| nodes | 142 | 106 | 25 | 5 | 6 | 78% |
-| tsl | 702 | 582 | 54 | 41 | 25 | 86% |
+| renderers | 41 | 12 | 7 | 4 | 18 | 52% |
+| nodes | 142 | 106 | 26 | 4 | 6 | 78% |
+| tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 11 | 5 | 57 | 0 | 15% |
+| addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 20 | 7 | 58 | 22 | 24% |
-| **total** | **1340** | **897** | **136** | **192** | **115** | **73%** |
+| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
+| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
 
 TSL by family:
 
@@ -37,20 +37,20 @@ TSL by family:
 | operators | 66 | 51 | 1 | 2 | 12 |
 | conditionals/flow | 12 | 9 | 1 | 2 | 0 |
 | textures | 23 | 17 | 2 | 4 | 0 |
-| lighting/material | 122 | 100 | 9 | 13 | 0 |
+| lighting/material | 122 | 104 | 10 | 8 | 0 |
 | accessors | 99 | 81 | 9 | 8 | 1 |
 | display/postprocessing | 81 | 70 | 6 | 5 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
-| utils | 87 | 52 | 17 | 6 | 12 |
+| utils | 87 | 55 | 17 | 3 | 12 |
 
-Graded examples: 146 (the rows of the README's graded table). 33 more are ported but `#[ignore]`d because three.js fails its own reference on this machine; a row whose only check is one of those is Partial, except where its symbol is also gated by a test named in the row.
+Graded examples: 165 (the rows of the README's graded table). 46 more are ported but `#[ignore]`d because three.js fails its own reference on this machine; a row whose only check is one of those is Partial, except where its symbol is also gated by a test named in the row.
 
 ### Pages
 
-three ships 254 `webgpu_*` pages at r188. The README headline counts graded pages out of the gradeable ones, and the two tables below are what takes a page out of that denominator or keeps it out of the graded count (#293). A page is **N.A.** when no frame of it can be diffed against three's reference on a headless, session-less, media-less grading machine; the pieces of an N.A. page that are portable are judged as rows above, and the page itself is not a port target. A page is **ignored** when it is ported and its e2e test exists but is `#[ignore]`d because three.js itself fails its own reference screenshot on the grading machine (Intel Iris Xe, Mesa 25.3, Vulkan), so a pass or fail of the port says nothing. Of the 17 pages #293 lists, 14 are N.A. The other three are gradeable: `webgpu_sandbox` is an ordinary scene and is graded; `webgpu_video_frame` is graded, now that the port decodes video, though its graded frame is black (the plane is removed when the video ends) and its rung checks the decoded frames separately; and `webgpu_video_panorama` is not ported. three's harness waits for a page's videos and shows their first frame, so the panorama's reference can be compared, but its `pano.mp4` is H.264 Main profile and `pano.webm` is not H.264, and the port decodes Constrained Baseline only. 33 pages are ignored, and `webgpu_postprocessing_ao` and `webgpu_postprocessing_traa` are ported with no e2e test, because three excepts them from its own e2e. 146 of the 240 gradeable pages are graded.
+three ships 254 `webgpu_*` pages at r188. The README headline counts graded pages out of the gradeable ones, and the two tables below are what takes a page out of that denominator or keeps it out of the graded count (#293). A page is **N.A.** when no frame of it can be diffed against three's reference on a headless, session-less, media-less grading machine; the pieces of an N.A. page that are portable are judged as rows above, and the page itself is not a port target. A page is **ignored** when it is ported and its e2e test exists but is `#[ignore]`d because three.js itself fails its own reference screenshot on the grading machine (Intel Iris Xe, Mesa 25.3, Vulkan), so a pass or fail of the port says nothing. Of the 17 pages #293 lists, 12 are N.A. The other five are gradeable and graded: `webgpu_sandbox` is an ordinary scene; `webgpu_video_frame` has a black frame (the plane is removed when the video ends), so its rung checks the decoded frames separately; `webgpu_video_panorama` shows the first frame of its `pano.webm`, the source it names first and the one Chrome plays, which the port decodes as VP8 (its `pano.mp4` is H.264 Main profile, which the port does not decode); and `webgpu_performance` and `webgpu_performance_renderbundle` are benchmarks whose frames are ordinary scenes that come out the same each time, so the frame is compared and the time they measure is not. 46 pages are ignored, and `webgpu_postprocessing_ao` and `webgpu_postprocessing_traa` are ported with no e2e test, because three excepts them from its own e2e. 165 of the 242 gradeable pages are graded.
 
-Three's own `test/e2e/puppeteer.js` still screenshots 11 of the 14 (it excepts only `webgpu_tsl_editor`, `webgpu_tsl_graph` and `webgpu_compute_audio`), so most have a reference JPEG; the third column says what that JPEG is a picture of and why diffing the port against it would not verify the page.
+Three's own `test/e2e/puppeteer.js` still screenshots 9 of the 12 (it excepts only `webgpu_tsl_editor`, `webgpu_tsl_graph` and `webgpu_compute_audio`), so most have a reference JPEG; the third column says what that JPEG is a picture of and why diffing the port against it would not verify the page.
 
 | page | verdict | why | what three's reference shows | portable pieces |
 |---|---|---|---|---|
@@ -62,8 +62,6 @@ Three's own `test/e2e/puppeteer.js` still screenshots 11 of the 14 (it excepts o
 | `webgpu_tsl_transpiler` | N.A. | a Monaco editor page: GLSL in, TSL out, no renderer frame | the editor page | the transpiler addon has no row yet |
 | `webgpu_tsl_graph` | N.A. | an `Inspector` TSL-graph panel (`three/addons/inspector`) over a glTF scene, with the panel in the viewport; three excepts it | not graded by three | the scene itself is the ordinary glTF + HDR path the graded loader pages cover; the inspector is DOM |
 | `webgpu_test_memory` | N.A. | a leak test: every frame creates, renders and disposes random spheres and lights, and the point is `renderer.info.memory` after N frames, not any one frame | one frame of random spheres | the `Renderer` row's `info` counters |
-| `webgpu_performance` | N.A. | a frame-time benchmark of `compileAsync` over many materials; the frame is a normal scene but what the page measures is wall-clock | the scene after compilation | `compileAsync` belongs to the `Renderer` row; the materials are graded elsewhere |
-| `webgpu_performance_renderbundle` | N.A. | a benchmark of `BundleGroup` render bundles against plain draws over thousands of random meshes, measured in ms per frame; the frame is the same either way, so a diff would verify the random scene, not the bundle | the random mesh cloud, in one of the two modes | the `BundleGroup` row (Absent) |
 | `webgpu_compile_async` | N.A. | a wall-clock comparison of `compileAsync` against synchronous compilation, written to the DOM on a `setTimeout`; the frame is a plain scene | the scene after compilation | `compileAsync` belongs to the `Renderer` row |
 | `webgpu_multiple_canvas` | N.A. | one renderer drawing into a scrolled list of `<canvas>` elements through `CanvasTarget` and `renderer.setCanvasTarget()`; the output is DOM layout, and each canvas is a separate swap chain | the list of per-canvas views at their page positions | the `CanvasTarget` row (Partial: private) |
 | `webgpu_multiple_elements` | N.A. | one page-sized renderer with `setScissor`/`setViewport` per `<div>` from `getBoundingClientRect`; the output is DOM layout | the scrolled list of per-element views | `setScissor`/`setViewport` are exercised by `webgpu_camera` (ignored, below) |
@@ -106,6 +104,19 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `webgpu_postprocessing_ssgi` | 8843 | 8843 | identical (0) | the reference is a settled picture; the harness takes the first frame. `webgpu_postprocessing_ssgi_settled` in tests/e2e/main.rs compares the settled one and passes | local frame |
 | `webgpu_postprocessing_ssgi_ballpool` | 72684 | 72684 | identical (0) | the reference shows the balls settled on the floor; the frozen clock leaves them where they were created | local frame |
 | `webgpu_postprocessing_ssr_mirror` | 5388 | 5368 | identical (0) | the reference predates the page: it was taken before SSR moved into the materials | a new reference from three |
+| `webgpu_camera_logarithmicdepthbuffer` | 1085 | 1919 | 2 of 400000 pixels outside the captions | the captions are HTML in the machine's own fonts, which the port does not draw | local frame outside the captions |
+| `webgpu_compute_cloth` | 99468 | 99461 | within 2 of 255 | three lists the page in its own e2e exceptions; the reference shows the cloth draped over the ball, and the harness takes the first frame | local frame |
+| `webgpu_compute_particles_fluid` | 39897 | 39840 | within 2 of 255 | three lists the page in its own e2e exceptions; the reference is a fluid that has run for a while | local frame |
+| `webgpu_compute_sort_bitonic` | 23288 | 32 | identical (0) at the same step | three lists the page in its own e2e exceptions; the step on screen depends on the machine: three is at step 27 here, the reference and the rung at step 26 | compare at a fixed step |
+| `webgpu_loader_texture_ktx2` | 2078 | 3676 | the canvases are identical (tests/loader_texture_ktx2_frames.rs) | the headings and labels are HTML in the machine's own fonts, which the port does not draw | compare the canvases |
+| `webgpu_materials_envmaps_bpcem` | 2678 | 2683 | within 2 of 255 | three does not match its own reference here; why is not known | local frame |
+| `webgpu_materials_node_instance` | 143 | 143 | identical (0) | three does not match its own reference here; why is not known | local frame |
+| `webgpu_materialx_noise` | 154 | 154 | identical (0) | three does not match its own reference here; why is not known | local frame |
+| `webgpu_reversed_depth_buffer` | 1329 | 2590 | identical (0) outside the captions | the captions are HTML in the machine's own fonts, which the port does not draw | local frame outside the captions |
+| `webgpu_tsl_compute_attractors_particles` | 1960 | 1960 | 2 of 400000 pixels | three does not match its own reference here; why is not known | local frame |
+| `webgpu_tsl_noise_smoothing` | 30358 | 29974 | identical (0) outside two captions | the reference averages many frames, and the harness takes the first | local frame outside the captions |
+| `webgpu_tsl_vfx_linkedparticles` | 25246 | 25246 | identical (0) | three lists the page in its own e2e exceptions; the reference shows a trail of particles, and the harness takes the first frame | local frame |
+| `webgpu_volume_lighting_rectarea` | 912 | 912 | identical (0) | the tile edges of a floor made of triangles 2000 units wide differ between the reference's machine and this one | local frame |
 
 ## math
 
@@ -125,7 +136,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Cylindrical` | Present | Cylindrical (src/math/cylindrical.rs:7) | tests/math_cylindrical.rs |  |
 | `Plane` | Present | Plane (src/math/plane.rs:9) | tests/math_plane.rs |  |
 | `Frustum` | Present | Frustum (src/math/frustum.rs:9) | tests/math_frustum.rs |  |
-| `FrustumArray` | Partial | crate-private ProjectCamera.sub_frustums (src/renderer/render_list.rs:145,156) | webgpu_camera_array | behaviour inlined in culling; no public type |
+| `FrustumArray` | Partial | crate-private ProjectCamera.sub_frustums (src/renderer/render_list.rs:193,204) | webgpu_camera_array | behaviour inlined in culling; no public type |
 | `Sphere` | Present | Sphere (src/math/sphere.rs:9) | tests/math_sphere.rs |  |
 | `Ray` | Present | Ray (src/math/ray.rs:8) | tests/math_ray.rs |  |
 | `Matrix4` | Present | Matrix4 (src/math/matrix4.rs:24) | tests/math_matrix4.rs |  |
@@ -149,7 +160,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `Float32BufferAttribute` | Present | BufferAttribute::new, f32 storage (src/core/buffer_geometry.rs:325) | tests/core_buffer_attribute.rs | BufferAttribute is the Float32 case |
+| `Float32BufferAttribute` | Present | BufferAttribute::new, f32 storage (src/core/buffer_geometry.rs:331) | tests/core_buffer_attribute.rs | BufferAttribute is the Float32 case |
 | `Float16BufferAttribute` | Present | BufferAttribute::float16 (src/core/buffer_attribute.rs:1201) | tests/core_buffer_attribute.rs, tests/core_vertex_format.rs | takes numbers and stores the half-float bits |
 | `Uint32BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1119), `BufferAttribute::uint32` | tests/core_buffer_attribute.rs, tests/nodes_typed_attributes.rs |  |
 | `Int32BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1119), `BufferAttribute::int32` | tests/core_buffer_attribute.rs, tests/nodes_typed_attributes.rs |  |
@@ -161,17 +172,17 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BufferAttribute` | Present | BufferAttribute (src/core/buffer_geometry.rs) | tests/core_buffer_attribute.rs | no usage/normalized/typed arrays |
 | `RenderTarget` | Present | RenderTarget (src/renderer/render_target.rs:233) | webgpu_rtt, webgpu_multiple_rendertargets |  |
 | `RenderTarget3D` | Present | RenderTarget::new_3d (src/renderer/render_target.rs:314) | tests/renderer_render_target_layers.rs, tests/nodes_render_target_layers_wgsl.rs; webgpu_rendertarget_2d-array_3d (ungraded: three.js fails its own reference here) | a constructor, not a type; `Renderer::set_render_target_layer()` is the third argument of `setRenderTarget()` |
-| `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:572) is the node counterpart |
+| `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:616) is the node counterpart |
 | `UniformsGroup` | N.A. | — | — | WebGL-only |
-| `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:234,267) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs | a field on BufferGeometry, not a type |
+| `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:234,272) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs | a field on BufferGeometry, not a type |
 | `BufferGeometry` | Present | BufferGeometry (src/core/buffer_geometry.rs:234) | tests/core_buffer_geometry.rs |  |
 | `InterleavedBufferAttribute` | Present | BufferAttribute::interleaved (src/core/buffer_attribute.rs:1224) | tests/core_interleaved_buffer_attribute.rs, tests/renderer_typed_attributes.rs | a view over an `InterleavedBuffer`, not a type |
-| `InstancedInterleavedBuffer` | Partial | nodes::node::InstanceBuffer item_size stride (src/nodes/node.rs:1060,1070) | tests/nodes_instanced_attributes.rs, webgpu_lines_fat | node-level only (instance matrix, Line2); no geometry-level type |
+| `InstancedInterleavedBuffer` | Partial | nodes::node::InstanceBuffer item_size stride (src/nodes/node.rs:1130,1140,1051) | tests/nodes_instanced_attributes.rs, webgpu_lines_fat | node-level only (instance matrix, Line2); no geometry-level type |
 | `InterleavedBuffer` | Present | InterleavedBuffer (src/core/buffer_attribute.rs:798) | tests/core_interleaved_buffer.rs, tests/renderer_typed_attributes.rs |  |
 | `InstancedBufferAttribute` | Present | BufferAttribute::new_instanced (src/core/buffer_geometry.rs) + objects::InstancedBufferAttribute (src/objects/instanced_mesh.rs:35) | webgpu_struct_drawindirect, webgpu_instance_mesh |  |
 | `GLBufferAttribute` | N.A. | — | — | WebGL-only |
-| `Object3D` | Present | Object3D (src/core/object3d.rs:49) + scene-graph ObjectRef (src/core/object_ref.rs:28) | tests/core_object3d.rs | toJSON/clone/copy QUnit cases skipped |
-| `Raycaster` | Present | Raycaster (src/core/raycaster.rs:179) | tests/core_raycaster.rs; webgpu_lines_fat_raycasting | no reversed-depth cases |
+| `Object3D` | Present | Object3D (src/core/object3d.rs:49) + scene-graph ObjectRef (src/core/object_ref.rs:28) | tests/core_object3d.rs; tests/renderer_static.rs (`is_static`) | toJSON/clone/copy QUnit cases skipped |
+| `Raycaster` | Present | Raycaster (src/core/raycaster.rs:179) | tests/core_raycaster.rs; webgpu_lines_fat_raycasting |  |
 | `Layers` | Present | Layers (src/core/layers.rs:12) | tests/core_layers.rs; webgpu_layers |  |
 | `EventDispatcher` | Partial | typed per dispatcher: SceneEvent + ObjectRef::add_event_listener (src/core/events.rs) | tests/core_event_dispatcher.rs, tests/core_object3d.rs | no string-keyed dispatcher by design (docs/api.md decision 12); the mixer's `loop`/`finished` are a drained `MixerEvent` queue (#326); the controls' `change` is not dispatched (#153) |
 | `Clock` | Absent | — | — | deprecated r183; Timer ported instead |
@@ -267,7 +278,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `OrthographicCamera` | Present | OrthographicCamera (src/cameras/orthographic_camera.rs:15) | tests/cameras_orthographic_camera.rs; webgpu_compute_points |  |
 | `CubeCamera` | Present | CubeCamera (src/cameras/cube_camera.rs:27) | webgpu_sky, webgpu_cubemap_dynamic (graded); tests/renderer_cube_camera.rs | renders the six faces into a CubeRenderTarget, mips via generate_cube_mipmaps |
 | `ArrayCamera` | Present | ArrayCamera (src/cameras/array_camera.rs:21) | webgpu_camera_array; tests/cameras_array_camera.rs, tests/renderer_array_camera.rs, tests/nodes_array_camera_wgsl.rs |  |
-| `Camera` | Present | RenderCamera trait (src/cameras/mod.rs:79) | tests/cameras_perspective_camera.rs, tests/core_raycaster.rs | base is a sealed trait; no reversedDepth |
+| `Camera` | Present | RenderCamera trait (src/cameras/mod.rs:79) | tests/cameras_perspective_camera.rs, tests/core_raycaster.rs; tests/renderer_depth_buffers.rs (`reversed_depth()`) | base is a sealed trait |
 
 ## scenes
 
@@ -281,18 +292,18 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## objects
 
-14 rows: 12 Present, 0 Partial, 1 Absent, 1 N.A..
+14 rows: 13 Present, 0 Partial, 0 Absent, 1 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `Sprite` | Present | Sprite (src/objects/sprite.rs:53) | tests/objects_sprite.rs; webgpu_sprites |  |
-| `LOD` | Absent | — | — | not ported (docs/scene-graph.md); comment only: src/core/raycaster.rs |
+| `LOD` | Present | Lod (src/objects/lod.rs:42) | webgpu_lod_transition (graded) |  |
 | `SkinnedMesh` | Present | SkinnedMesh (src/objects/skinned_mesh.rs:29) | tests/objects_skinned_mesh.rs; webgpu_skinning, webgpu_skinning_instancing |  |
 | `Skeleton` | Present | Skeleton (src/objects/skeleton.rs:12) | tests/objects_skinned_mesh.rs; webgpu_skinning |  |
 | `Bone` | Present | Bone (src/objects/bone.rs:10) | tests/objects_skinned_mesh.rs; webgpu_skinning |  |
 | `Mesh` | Present | Mesh (src/objects/mesh.rs:17) | tests/objects_mesh.rs |  |
 | `InstancedMesh` | Present | InstancedMesh (src/objects/instanced_mesh.rs:201) | tests/objects_instanced_mesh.rs, tests/renderer_instancing_morph.rs; webgpu_instance_mesh |  |
-| `BatchedMesh` | Present | BatchedMesh (src/objects/batched_mesh.rs:128) | tests/objects_batched_mesh.rs, tests/renderer_batched_mesh.rs; webgpu_mesh_batch |  |
+| `BatchedMesh` | Present | BatchedMesh (src/objects/batched_mesh.rs:130) | tests/objects_batched_mesh.rs, tests/renderer_batched_mesh.rs; webgpu_mesh_batch |  |
 | `LineSegments` | Present | LineSegments (src/objects/line.rs:248) | tests/objects_line_segments.rs |  |
 | `LineLoop` | N.A. | — | — | WebGPU-unsupported; deliberately absent: docs/scene-graph.md, docs/lines-progress.md |
 | `Line` | Present | Line (src/objects/line.rs:25) | tests/objects_line.rs |  |
@@ -308,13 +319,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 |---|---|---|---|---|
 | `SpotLight` | Present | SpotLight (src/lights/light_object.rs:427) | webgpu_lights_spotlight, webgpu_volume_lighting, webgpu_shadowmap (graded); tests/nodes_light_projection_wgsl.rs | `map` and `colorNode` are `LightObject::map` and `LightObject::color_node` |
 | `PointLight` | Present | PointLight (src/lights/light_object.rs:385) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
-| `RectAreaLight` | Present | RectAreaLight (src/lights/light_object.rs:497) | tests/rect_area_light.rs; webgpu_lights_rectarealight (ungraded: three.js fails its own reference here) | not read by `VolumeNodeMaterial` |
+| `RectAreaLight` | Present | RectAreaLight (src/lights/light_object.rs:498) | tests/rect_area_light.rs; webgpu_lights_rectarealight (ungraded: three.js fails its own reference here); webgpu_volume_lighting_rectarea (ungraded), tests/nodes_volume_wgsl.rs (in a volume) |  |
 | `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:407) | webgpu_lights_physical |  |
 | `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:472) | webgpu_shadowmap, webgpu_fog_height |  |
 | `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:369) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
 | `Light` | Present | Light (src/lights/light.rs:10) + LightObject/LightKind (src/lights/light_object.rs:126,124,24) | webgpu_lights_phong |  |
-| `LightShadow` | Present | LightShadow (src/lights/light_shadow.rs:136) | webgpu_shadowmap, webgpu_shadowmap_vsm, webgpu_shadowmap_pointlight; tests/renderer_shadow_update.rs | no mapType/biasNode |
-| `LightProbe` | N.A. | — | — | removed from the renderer at r188; three keeps a deprecated class that lights nothing, and so does the port (LightProbe (src/lights/light_object.rs:544)) |
+| `LightShadow` | Present | LightShadow (src/lights/light_shadow.rs:145) | webgpu_shadowmap, webgpu_shadowmap_vsm, webgpu_shadowmap_pointlight; tests/renderer_shadow_update.rs | no biasNode |
+| `LightProbe` | N.A. | — | — | removed from the renderer at r188; three keeps a deprecated class that lights nothing, and so does the port (LightProbe (src/lights/light_object.rs:545)) |
 | `IESSpotLight` | Present | IesSpotLight (src/lights/ies_spot_light.rs:26) | webgpu_lights_ies_spotlight (graded) | not ported |
 | `ProjectorLight` | Present | ProjectorLight (src/lights/light_object.rs:450) | webgpu_lights_projector (graded); tests/nodes_light_projection_wgsl.rs | not ported |
 
@@ -356,42 +367,42 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `ShadowMaterial` | Present | ShadowNodeMaterial alias: `MaterialKind::Shadow` (src/materials/mod.rs) | webgpu_shadow_contact, tests/renderer_shadow_mask.rs | no maskShadowNode |
-| `SpriteMaterial` | Present | MaterialKind::Sprite, MeshBasicNodeMaterial::sprite (src/materials/mod.rs:1200) | tests/objects_sprite.rs, tests/renderer_sprites.rs; webgpu_sprites | same impl as SpriteNodeMaterial |
+| `ShadowMaterial` | Present | ShadowNodeMaterial alias: `MaterialKind::Shadow` (src/materials/mod.rs) | webgpu_shadow_contact, tests/renderer_shadow_mask.rs |  |
+| `SpriteMaterial` | Present | MaterialKind::Sprite, MeshBasicNodeMaterial::sprite (src/materials/mod.rs:1326) | tests/objects_sprite.rs, tests/renderer_sprites.rs; webgpu_sprites | same impl as SpriteNodeMaterial |
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
-| `PointsMaterial` | Partial | MaterialKind::Points, ::points (src/materials/mod.rs:1218) | tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | no size scalar (materialPointSize) or attenuated sprite-size branch (node_material.rs:880) |
-| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:12) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps, anisotropic direct BRDF |
-| `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1372) | webgpu_lights_physical, webgpu_loader_gltf | no per-material envMapIntensity/Rotation; raw envMap ignored (needs pmrem_env) |
-| `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:11) | webgpu_lights_phong, webgpu_shadowmap | envMap ignored (docs/api.md §7) |
-| `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:13) | webgpu_materials_toon (graded) |  |
-| `MeshNormalMaterial` | Partial | MaterialKind::Normal, ::normal (src/materials/mod.rs:1284) | webgpu_materials | no normalMapType |
-| `MeshLambertMaterial` | Partial | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1330) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs | envMap ignored |
+| `PointsMaterial` | Partial | MaterialKind::Points, ::points (src/materials/mod.rs:1344) | tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | no size scalar (materialPointSize) or attenuated sprite-size branch (node_material.rs:880) |
+| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:13) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection | no sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1498) | webgpu_lights_physical, webgpu_loader_gltf | no per-material envMapIntensity/Rotation; raw envMap ignored (needs pmrem_env) |
+| `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:12) | webgpu_lights_phong, webgpu_shadowmap | envMap ignored (docs/api.md §7) |
+| `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:14) | webgpu_materials_toon (graded) |  |
+| `MeshNormalMaterial` | Partial | MaterialKind::Normal, ::normal (src/materials/mod.rs:1410) | webgpu_materials | no normalMapType |
+| `MeshLambertMaterial` | Partial | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1456) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs | envMap ignored |
 | `MeshDepthMaterial` | Absent | — | — | not ported |
 | `MeshDistanceMaterial` | Absent | — | — | not ported |
-| `MeshBasicMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:304), MaterialKind::Basic | webgpu_materials_basic, webgpu_materials | no combine |
+| `MeshBasicMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:314), MaterialKind::Basic | webgpu_materials_basic, webgpu_materials | no combine |
 | `MeshMatcapMaterial` | Present | `MaterialKind::Matcap` (src/materials/mod.rs) | webgpu_materials_matcap (ungraded: three.js fails its own reference here) | not ported |
 | `LineDashedMaterial` | Absent | — | — | not ported; comment only: src/objects/line.rs |
-| `LineBasicMaterial` | Present | ::line (src/materials/mod.rs:1246), LineBasicNodeMaterial alias (src/materials/mod.rs:1246,1441) | tests/renderer_lines.rs, tests/renderer_vertex_colors.rs; webgpu_modifier_curve | same impl as LineBasicNodeMaterial |
-| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:304) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite) | no polygonOffset, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
+| `LineBasicMaterial` | Present | ::line (src/materials/mod.rs:1372), LineBasicNodeMaterial alias (src/materials/mod.rs:1372,1571) | tests/renderer_lines.rs, tests/renderer_vertex_colors.rs; webgpu_modifier_curve | same impl as LineBasicNodeMaterial |
+| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:314) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite) | no polygonOffset, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
 | `NodeMaterialObserver` | Absent | — | — | no change detection; set_needs_update + per-frame uniform upload instead |
-| `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:304,7), setup (src/materials/node_material.rs:291,634) | tests/nodes_*_wgsl.rs, webgpu_materials | no envNode, aoNode, receivedShadowNode, castShadowPositionNode |
-| `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:1441), ::line (src/materials/mod.rs:1441,1246) | tests/renderer_lines.rs; webgpu_modifier_curve |  |
+| `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:314,7), setup (src/materials/node_material.rs:312,673) | tests/nodes_*_wgsl.rs, webgpu_materials | no aoNode, receivedShadowNode |
+| `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:1571), ::line (src/materials/mod.rs:1571,1372) | tests/renderer_lines.rs; webgpu_modifier_curve |  |
 | `LineDashedNodeMaterial` | Absent | — | — | not ported; comment only: src/objects/line.rs |
-| `Line2NodeMaterial` | Partial | Line2NodeMaterial alias (src/materials/mod.rs:1437), src/materials/line2.rs | tests/nodes_line2_layout.rs; webgpu_lines_fat, webgpu_lines_fat_raycasting | dashes not ported (line2.rs:23) |
-| `MeshNormalNodeMaterial` | Partial | MeshNormalNodeMaterial alias (src/materials/mod.rs:1429) | webgpu_materials | no normalMapType |
-| `MeshBasicNodeMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:304) | webgpu_materials_basic, webgpu_materials | no combine |
-| `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:1402) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs | envMap ignored |
-| `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:1398), src/materials/phong.rs | webgpu_lights_phong | envMap ignored (docs/api.md §7) |
-| `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:1418), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred | no per-material envMapIntensity/Rotation |
-| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:1421), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `Line2NodeMaterial` | Partial | Line2NodeMaterial alias (src/materials/mod.rs:1567), src/materials/line2.rs | tests/nodes_line2_layout.rs; webgpu_lines_fat, webgpu_lines_fat_raycasting | dashes not ported (line2.rs:23) |
+| `MeshNormalNodeMaterial` | Partial | MeshNormalNodeMaterial alias (src/materials/mod.rs:1559) | webgpu_materials | no normalMapType |
+| `MeshBasicNodeMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:314) | webgpu_materials_basic, webgpu_materials | no combine |
+| `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:1528) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs | envMap ignored |
+| `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:1524), src/materials/phong.rs | webgpu_lights_phong | envMap ignored (docs/api.md §7) |
+| `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:1544), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred | no per-material envMapIntensity/Rotation |
+| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:1547), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection | no sheen/diffuseRoughness maps, anisotropic direct BRDF |
 | `MeshSSSNodeMaterial` | Present | MeshSSSNodeMaterial (src/materials/physical.rs) | webgpu_materials_sss (graded) | docs/nodes.md §99 |
-| `MeshToonNodeMaterial` | Present | MeshToonNodeMaterial alias (src/materials/mod.rs:1406), src/materials/toon.rs | webgpu_materials_toon (graded) |  |
+| `MeshToonNodeMaterial` | Present | MeshToonNodeMaterial alias (src/materials/mod.rs:1532), src/materials/toon.rs | webgpu_materials_toon (graded) |  |
 | `MeshMatcapNodeMaterial` | Present | `MaterialKind::Matcap` (src/materials/mod.rs) | webgpu_materials_matcap (ungraded) | not ported |
-| `PointsNodeMaterial` | Partial | PointsNodeMaterial alias (src/materials/mod.rs:1415) | tests/nodes_compute_indirect_wgsl.rs; webgpu_instance_points, webgpu_compute_points | no materialPointSize scalar; attenuated sprite-size branch not ported |
-| `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:1413), ::sprite (src/materials/mod.rs:1413,1200) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
-| `ShadowNodeMaterial` | Present | `MaterialKind::Shadow` (src/materials/mod.rs) | tests/renderer_shadow_mask.rs | no maskShadowNode |
-| `VolumeNodeMaterial` | Present | VolumeNodeMaterial (src/materials/volume.rs:51) | webgpu_volume_lighting (graded); tests/nodes_volume_wgsl.rs | no RectAreaLight in a volume |
+| `PointsNodeMaterial` | Partial | PointsNodeMaterial alias (src/materials/mod.rs:1541) | tests/nodes_compute_indirect_wgsl.rs; webgpu_instance_points, webgpu_compute_points | no materialPointSize scalar; attenuated sprite-size branch not ported |
+| `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:1539), ::sprite (src/materials/mod.rs:1539,1326) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
+| `ShadowNodeMaterial` | Present | `MaterialKind::Shadow` (src/materials/mod.rs) | tests/renderer_shadow_mask.rs |  |
+| `VolumeNodeMaterial` | Present | VolumeNodeMaterial (src/materials/volume.rs:49) | webgpu_volume_lighting, webgpu_volume_caustics (graded); tests/nodes_volume_wgsl.rs |  |
 
 ## textures
 
@@ -399,7 +410,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `VideoTexture` | Present | VideoTexture (src/textures/video_texture.rs:29) | webgpu_materials_video (graded); tests/video_decode.rs | over `media::*`, which decodes H.264 Constrained Baseline in MP4 and no other codec |
+| `VideoTexture` | Present | VideoTexture (src/textures/video_texture.rs:29) | webgpu_materials_video (graded); tests/video_decode.rs; webgpu_video_panorama (graded) | over `media::*`, which decodes H.264 Constrained Baseline in MP4 and VP8 in WebM and no other codec |
 | `VideoFrameTexture` | Present | VideoFrameTexture (src/textures/video_texture.rs:78) | webgpu_video_frame (graded); tests/video_decode.rs | DOM video |
 | `FramebufferTexture` | Partial | framebuffer_texture (src/nodes/display/viewport_texture.rs:54) | webgpu_backdrop (graded) | crate-private copy behind viewportSharedTexture; no public class or copyFramebufferToTexture |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
@@ -411,8 +422,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CubeTexture` | Present | CubeTexture (src/textures/cube_texture.rs:113) | webgpu_cubemap_mix, webgpu_materials_envmaps |  |
 | `CanvasTexture` | N.A. | — | — | DOM canvas; no definition (FlakesTexture builds a Texture) |
 | `HTMLTexture` | N.A. | — | — | DOM element |
-| `DepthTexture` | Present | DepthTexture (src/textures/depth_texture.rs:123) | tests/nodes_shadow_filters.rs; webgpu_depth_texture |  |
-| `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:33) | webgpu_shadowmap_pointlight | internal point-shadow use |
+| `DepthTexture` | Present | DepthTexture (src/textures/depth_texture.rs:125) | tests/nodes_shadow_filters.rs; webgpu_depth_texture |  |
+| `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:34) | webgpu_shadowmap_pointlight | internal point-shadow use |
 | `ExternalTexture` | Partial | Texture::external (src/textures/texture.rs:285) | tests/renderer_external_device.rs | constructor on Texture; no graded/oracle check |
 | `Texture` | Present | Texture (src/textures/texture.rs:156) | tests/renderer_textures.rs; webgpu_textures_2d, webgpu_materials_texture_manualmipmap | no QUnit port |
 | `TextureSource` | Absent | — | — | no shared source; clone_texture re-uploads; comment only: src/textures/texture.rs (nodes::TextureSource is unrelated) |
@@ -447,7 +458,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## renderers
 
-41 rows: 11 Present, 7 Partial, 5 Absent, 18 N.A..
+41 rows: 12 Present, 7 Partial, 4 Absent, 18 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -462,154 +473,154 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `UniformsUtils` | N.A. | — | — | WebGL-only |
 | `ShaderChunk` | N.A. | — | — | WebGL-only |
 | `WebGLUtils` | N.A. | — | — | WebGL-only |
-| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1144) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
-| `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:1144) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
+| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
+| `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:1231) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; comment only: src/renderer/mod.rs |
-| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1144) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
+| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
-| `Lighting` | Partial | Renderer.lighting_enabled (src/renderer/mod.rs:1144,1219) | webgpu_deferred, webgpu_lights_selective | flag only; no swappable Lighting object (TiledLighting) |
-| `BundleGroup` | Absent | — | — | not ported; comment only: docs/scene-graph.md |
+| `Lighting` | Partial | Renderer.lighting (src/renderer/mod.rs:1313), lighting_enabled | webgpu_deferred, webgpu_lights_selective; tests/renderer_dynamic_lighting.rs, webgpu_lights_dynamic (graded) | `Renderer::lighting` takes a `DynamicLighting` and nothing else: no TiledLighting or ClusteredLighting |
+| `BundleGroup` | Present | BundleGroup (src/objects/bundle_group.rs:21) | tests/renderer_bundle.rs; webgpu_performance_renderbundle (graded) | a replayed draw is still resolved on the CPU; below a ClippingGroup the list is walked every frame; ArrayCamera and stencil-reference draws are encoded one by one |
 | `QuadMesh` | Present | QuadMesh (src/objects/quad_mesh.rs:12), Renderer::render_quad | webgpu_rtt, webgpu_deferred, webgpu_depth_texture |  |
 | `PMREMGenerator` | Present | PmremGenerator (src/renderer/pmrem.rs:148) | tests/pmrem.rs, tests/pmrem_scene.rs, tests/pmrem_equirect.rs; webgpu_pmrem_test, webgpu_pmrem_scene |  |
 | `RenderPipeline` | Present | RenderPipeline (src/renderer/render_pipeline.rs:31) | tests/renderer_pipeline_hooks.rs; webgpu_postprocessing_bloom |  |
 | `DirectRenderPipeline` | Present | DirectRenderPipeline (src/renderer/direct_render_pipeline.rs:37) | webgpu_postprocessing_direct |  |
 | `PostProcessing` | N.A. | — | — | deprecated alias; comment only: src/renderer/render_pipeline.rs |
-| `ReadbackBuffer` | Partial | Renderer::read_storage_buffer (src/renderer/mod.rs:5823) | tests/renderer_compute_points.rs | synchronous one-shot read; no reusable ReadbackBuffer object |
+| `ReadbackBuffer` | Partial | Renderer::read_storage_buffer (src/renderer/mod.rs:6372) | tests/renderer_compute_points.rs | synchronous one-shot read; no reusable ReadbackBuffer object |
 | `CubeRenderTarget` | Present | CubeRenderTarget (src/renderer/cube_render_target.rs:70) | webgpu_sky, webgpu_cubemap_dynamic (graded); tests/renderer_cube_camera.rs | layered cube target for CubeCamera plus from_equirectangular_texture |
-| `StorageTexture` | Present | Texture::storage (src/textures/texture.rs:248), tsl::storage_texture (src/nodes/tsl.rs:6114,4783,5013) | webgpu_compute_texture |  |
+| `StorageTexture` | Present | Texture::storage (src/textures/texture.rs:248), tsl::storage_texture (src/nodes/tsl.rs:6302,4956,5186) | webgpu_compute_texture |  |
 | `Storage3DTexture` | Present | Data3DTexture::storage (src/textures/data3d_texture.rs:117) | webgpu_compute_texture_3d (graded); tests/compute_texture_3d_frames.rs, tests/nodes_texture_wgsl.rs |  |
 | `StorageArrayTexture` | Absent | — | — | not ported |
-| `StorageBufferAttribute` | Partial | StorageArray via tsl::storage_data (src/nodes/tsl.rs:5947,6066) | webgpu_compute_points | no attribute class; storage buffer is a node-side StorageArray |
-| `StorageInstancedBufferAttribute` | Partial | StorageArray via tsl::instanced_array / storage_data (src/nodes/tsl.rs:5947,5953,6066) | webgpu_instance_points, webgpu_particles | no attribute class; storage buffer is a node-side StorageArray |
+| `StorageBufferAttribute` | Partial | StorageArray via tsl::storage_data (src/nodes/tsl.rs:6135,6254) | webgpu_compute_points | no attribute class; storage buffer is a node-side StorageArray |
+| `StorageInstancedBufferAttribute` | Partial | StorageArray via tsl::instanced_array / storage_data (src/nodes/tsl.rs:6135,6141,6254) | webgpu_instance_points, webgpu_particles | no attribute class; storage buffer is a node-side StorageArray |
 | `IndirectStorageBufferAttribute` | Present | IndirectStorageBufferAttribute (src/core/indirect_storage_buffer_attribute.rs:22) | tests/renderer_compute_indirect.rs; webgpu_struct_drawindirect |  |
 | `InspectorBase` | Absent | — | — | not ported |
-| `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:243) | tests/renderer_viewport.rs | private; one canvas per renderer, no setCanvasTarget |
+| `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:270) | tests/renderer_viewport.rs | private; one canvas per renderer, no setCanvasTarget |
 | `BlendMode` | Present | BlendMode (src/materials/blending.rs:170), MrtNode::set_blend_mode (src/nodes/mrt.rs:139) | tests/renderer_blending.rs, webgpu_oit (CustomBlending One/One and Zero/OneMinusSrcColor per MRT attachment) | copy()/clone() are Rust's Copy |
 | `GLSLNodeBuilder` | N.A. | — | — | WebGL-only |
 | `BasicNodeLibrary` | N.A. | — | — | static dispatch |
 | `StandardNodeLibrary` | N.A. | — | — | static dispatch |
-| `WGSLNodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:853) | tests/nodes_*_wgsl.rs vs three dumps |  |
+| `WGSLNodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:926) | tests/nodes_*_wgsl.rs vs three dumps |  |
 | `StandardDrawingPipeline` | Absent | — | — | new at r188, the seam the meshlet pipelines replace |
 | `GPUTimer` | Absent | — | — | new at r188 |
 
 ## nodes
 
-142 rows: 106 Present, 25 Partial, 5 Absent, 6 N.A..
+142 rows: 106 Present, 26 Partial, 4 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `NodeShaderStage` | Partial | Stage (src/nodes/builder.rs:57, pub(crate)) | all *_wgsl gates | crate-private; users cannot name it |
+| `NodeShaderStage` | Partial | Stage (src/nodes/builder.rs:74, pub(crate)) | all *_wgsl gates | crate-private; users cannot name it |
 | `NodeUpdateType` | Present | NodeUpdateType (src/nodes/frame.rs:30) | tests/nodes_frame.rs |  |
 | `NodeType` | Present | Type (src/nodes/node.rs:22) | all *_wgsl gates |  |
-| `NodeAccess` | Present | StorageAccess (src/nodes/node.rs:1221) | webgpu_compute_texture |  |
-| `ArrayNode` | Partial | const_array / Node::ConstArray (src/nodes/tsl.rs:406) | webgpu_depth_texture; webgpu_postprocessing_godrays (graded, vec2 elements via const_array_of) | float or vector literals only; no array(type,count) or arrays of nodes |
+| `NodeAccess` | Present | StorageAccess (src/nodes/node.rs:1291) | webgpu_compute_texture |  |
+| `ArrayNode` | Partial | const_array / Node::ConstArray (src/nodes/tsl.rs:419) | webgpu_depth_texture; webgpu_postprocessing_godrays (graded, vec2 elements via const_array_of) | float or vector literals only; no array(type,count) or arrays of nodes |
 | `AssignNode` | Present | Node::Assign (src/nodes/node.rs) | webgpu_compute_points |  |
-| `AttributeNode` | Present | Node::Attribute (src/nodes/node.rs), attribute (src/nodes/tsl.rs:463) | all *_wgsl gates |  |
+| `AttributeNode` | Present | Node::Attribute (src/nodes/node.rs), attribute (src/nodes/tsl.rs:476) | all *_wgsl gates |  |
 | `BypassNode` | Present | bypass (src/nodes/tsl/utils.rs:68) | tests/nodes_tsl_batch.rs | a statement-then-value `Node::Block` |
 | `ConstNode` | Present | Node::Const (src/nodes/node.rs) | all *_wgsl gates |  |
-| `ContextNode` | Present | Node::Context (src/nodes/node.rs), context (src/nodes/tsl.rs:181) | tests/nodes_custom.rs |  |
+| `ContextNode` | Present | Node::Context (src/nodes/node.rs), context (src/nodes/tsl.rs:185) | tests/nodes_custom.rs |  |
 | `IndexNode` | Present | Builtin::VertexIndex/InstanceIndex/InvocationLocalIndex/SubgroupIndex/InvocationSubgroupIndex (src/nodes/node.rs) | webgpu_compute_points, tests/nodes_tsl_batch.rs | drawIndex is WebGL-only (three's WGSL builder returns `null`); the subgroup indices are compute only (docs/nodes.md §84.2) |
 | `InputNode` | Present | Node::Const/Uniform (src/nodes/node.rs) | all *_wgsl gates | role only (no base class) |
 | `InspectorNode` | N.A. | — | — | DOM inspector |
-| `IsolateNode` | Present | Node::Isolate (src/nodes/node.rs), isolate (src/nodes/tsl.rs:211) | tests/nodes_custom.rs |  |
-| `LightingModel` | Partial | trait LightingModel (src/materials/lighting_model.rs:160) | webgpu_lights_custom (ungraded) | no directRectArea/ambientOcclusion; only ungraded example |
+| `IsolateNode` | Present | Node::Isolate (src/nodes/node.rs), isolate (src/nodes/tsl.rs:215) | tests/nodes_custom.rs |  |
+| `LightingModel` | Partial | trait LightingModel (src/materials/lighting_model.rs:194) | webgpu_lights_custom (ungraded); webgpu_volume_lighting (graded, through VolumetricLightingModel) | no ambientOcclusion; a model of the user's own is only in the ungraded example |
 | `MRTNode` | Present | MrtNode (src/nodes/mrt.rs:72) | tests/renderer_mrt.rs, webgpu_mrt, webgpu_oit | setBlendMode takes a full BlendMode; setClearColor/getClearColor per attachment (src/nodes/mrt.rs) |
-| `Node` | Present | NodeRef / enum Node (src/nodes/node.rs:2321,1842) | all *_wgsl gates | name clashes with core::Node #250 |
-| `NodeAttribute` | Present | AttributeSlot (src/nodes/builder.rs:191) | all *_wgsl gates |  |
-| `NodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:853) | all *_wgsl gates |  |
-| `NodeCache` | Present | NodeCache (src/nodes/builder.rs:532) | all *_wgsl gates | r187 nodeConstN sharing not followed #156 |
-| `NodeCode` | Present | CodeDef / StageState.codes (src/nodes/code.rs:34, src/nodes/builder.rs:803) | webgpu_tsl_interoperability |  |
+| `Node` | Present | NodeRef / enum Node (src/nodes/node.rs:2404,1912) | all *_wgsl gates | name clashes with core::Node #250 |
+| `NodeAttribute` | Present | AttributeSlot (src/nodes/builder.rs:208) | all *_wgsl gates |  |
+| `NodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:926) | all *_wgsl gates |  |
+| `NodeCache` | Present | NodeCache (src/nodes/builder.rs:550) | all *_wgsl gates | r187 nodeConstN sharing not followed #156 |
+| `NodeCode` | Present | CodeDef / StageState.codes (src/nodes/code.rs:34, src/nodes/builder.rs:876) | webgpu_tsl_interoperability |  |
 | `NodeError` | N.A. | — | — | JS diagnostics |
-| `NodeFrame` | Present | NodeFrame (src/nodes/node.rs:610), frame.rs | tests/nodes_frame.rs | some passes not yet on NodeFrame #210 |
+| `NodeFrame` | Present | NodeFrame (src/nodes/node.rs:619), frame.rs | tests/nodes_frame.rs | some passes not yet on NodeFrame #210 |
 | `NodeFunctionInput` | Present | CodeDef.params (src/nodes/code.rs:34) | webgpu_tsl_interoperability |  |
-| `NodeUniform` | Present | UniformMember (src/nodes/builder.rs:117) | all *_wgsl gates |  |
-| `NodeVar` | Present | VarDef (src/nodes/node.rs:1456) | all *_wgsl gates |  |
-| `NodeVarying` | Present | VaryingDef (src/nodes/node.rs:1577) | tests/nodes_wgsl_varying.rs |  |
+| `NodeUniform` | Present | UniformMember (src/nodes/builder.rs:134) | all *_wgsl gates |  |
+| `NodeVar` | Present | VarDef (src/nodes/node.rs:1526) | all *_wgsl gates |  |
+| `NodeVarying` | Present | VaryingDef (src/nodes/node.rs:1647) | tests/nodes_wgsl_varying.rs |  |
 | `OutputStructNode` | Present | MrtNode output struct (src/nodes/mrt.rs:72) | tests/renderer_mrt.rs |  |
-| `OverrideContextNode` | Partial | OverrideNodes / with_override_nodes (src/nodes/tsl.rs:81,109) | webgpu_deferred | fixed to positionView/positionViewDirection/normalView |
+| `OverrideContextNode` | Partial | OverrideNodes / with_override_nodes (src/nodes/tsl.rs:85,113) | webgpu_deferred | fixed to positionView/positionViewDirection/normalView |
 | `ParameterNode` | Present | Node::Param (src/nodes/node.rs) | webgpu_tsl_interoperability |  |
-| `PropertyNode` | Present | Node::Property (src/nodes/node.rs), property (src/nodes/tsl.rs:728) | all *_wgsl gates |  |
+| `PropertyNode` | Present | Node::Property (src/nodes/node.rs), property (src/nodes/tsl.rs:772) | all *_wgsl gates |  |
 | `StackNode` | Present | Node::Block (src/nodes/node.rs) + builder stacks | all *_wgsl gates |  |
 | `StackTrace` | N.A. | — | — | JS diagnostics |
 | `StructNode` | Absent | — | — | no struct value constructor; struct_type only declares storage layouts |
-| `StructTypeNode` | Present | struct_type (src/nodes/tsl.rs:6315) | webgpu_struct_drawindirect |  |
-| `SubBuildNode` | Present | in_sub_build (src/nodes/tsl.rs:221) | webgpu_materials |  |
-| `TempNode` | Partial | increase_usage (src/nodes/builder.rs:1162) | all *_wgsl gates | r187 let nodeConstN temp rule not followed #156 |
+| `StructTypeNode` | Present | struct_type (src/nodes/tsl.rs:6557) | webgpu_struct_drawindirect |  |
+| `SubBuildNode` | Present | in_sub_build (src/nodes/tsl.rs:225) | webgpu_materials |  |
+| `TempNode` | Partial | increase_usage (src/nodes/builder.rs:1242) | all *_wgsl gates | r187 let nodeConstN temp rule not followed #156 |
 | `UniformGroupNode` | Present | UniformGroup (src/nodes/node.rs:157) | all *_wgsl gates |  |
-| `UniformNode` | Present | UniformNode (src/nodes/node.rs:761), uniform (src/nodes/tsl.rs:572) | all *_wgsl gates, tests/nodes_tsl_batch.rs | `setName()`/`label()` rename in place through `NodeRef::set_name`/`label` |
-| `VarNode` | Present | Node::Var/Let (src/nodes/node.rs), to_var (src/nodes/tsl.rs:588) | all *_wgsl gates |  |
-| `VaryingNode` | Present | Node::Varying (src/nodes/node.rs), to_varying (src/nodes/tsl.rs:686) | tests/nodes_wgsl_varying.rs |  |
-| `BufferAttributeNode` | Partial | instanced_buffer_attribute (src/nodes/tsl.rs:7210), to_attribute (3758) | tests/nodes_instanced_attributes.rs | no plain/dynamic bufferAttribute() |
-| `BufferNode` | Present | BufferNode (src/nodes/node.rs:1079) | webgpu_skinning |  |
-| `BuiltinNode` | Partial | enum Builtin (src/nodes/node.rs:1359) | tests/nodes_compute_wgsl.rs | closed enum; no generic builtin(name) |
+| `UniformNode` | Present | UniformNode (src/nodes/node.rs:772), uniform (src/nodes/tsl.rs:616) | all *_wgsl gates, tests/nodes_tsl_batch.rs | `setName()`/`label()` rename in place through `NodeRef::set_name`/`label` |
+| `VarNode` | Present | Node::Var/Let (src/nodes/node.rs), to_var (src/nodes/tsl.rs:632) | all *_wgsl gates |  |
+| `VaryingNode` | Present | Node::Varying (src/nodes/node.rs), to_varying (src/nodes/tsl.rs:730) | tests/nodes_wgsl_varying.rs |  |
+| `BufferAttributeNode` | Partial | instanced_buffer_attribute (src/nodes/tsl.rs:7596), to_attribute (3758) | tests/nodes_instanced_attributes.rs | no plain/dynamic bufferAttribute() |
+| `BufferNode` | Present | BufferNode (src/nodes/node.rs:1149) | webgpu_skinning |  |
+| `BuiltinNode` | Partial | enum Builtin (src/nodes/node.rs:1429) | tests/nodes_compute_wgsl.rs | closed enum; no generic builtin(name) |
 | `ClippingNode` | Present | clipping, clipping_alpha, hardware_clipping (src/nodes/clipping.rs:192,234,146) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | all three modes; the plane buffers' binding numbers differ (docs/nodes.md §8) |
-| `CubeTextureNode` | Present | cube_texture (src/nodes/tsl.rs:5773) | webgpu_materials_envmaps |  |
+| `CubeTextureNode` | Present | cube_texture (src/nodes/tsl.rs:5961) | webgpu_materials_envmaps |  |
 | `MaterialNode` | Partial | material_color etc. (src/nodes/tsl.rs) | webgpu_lights_physical | no dash accessors; `material_metalness_value()` / `material_roughness_value()` are the map-resolved values (docs/nodes.md §89.2) |
-| `MaterialReferenceNode` | Partial | UniformSource::Material* (src/nodes/node.rs) | webgpu_lights_physical | fixed sources; no materialReference(name) |
+| `MaterialReferenceNode` | Partial | material_reference (src/nodes/tsl.rs:600); UniformSource::Material* (src/nodes/node.rs) | webgpu_lights_physical; tests/renderer_program_cache.rs, webgpu_materials_node_instance (ungraded) | the type is given, not inferred; no `material` argument, array or texture types |
 | `ModelNode` | Partial | model_world_matrix etc. (src/nodes/tsl.rs) | all *_wgsl gates | no modelPosition/Scale/Direction/ViewPosition/Radius |
-| `Object3DNode` | Partial | object_world_matrix (src/nodes/tsl.rs:6274) | webgpu_skinning_points | only objectWorldMatrix |
+| `Object3DNode` | Partial | object_world_matrix (src/nodes/tsl.rs:6514) | webgpu_skinning_points | only objectWorldMatrix |
 | `PointUVNode` | N.A. | — | — | GLSL-only |
 | `ReferenceBaseNode` | Absent | — | — | no reference() |
-| `ReferenceNode` | Partial | user_data (src/nodes/tsl.rs:553) | webgpu_sprites | no reference()/referenceBuffer() |
-| `RendererReferenceNode` | Partial | tone_mapping_exposure (src/nodes/tsl.rs:2305) | tests/nodes_custom.rs | fixed exposure only; no rendererReference(name) |
-| `StorageBufferNode` | Present | instanced_array (src/nodes/tsl.rs:5953) | webgpu_compute_points, webgpu_particles |  |
-| `StorageTexture3DNode` | Present | storage_texture_3d (src/nodes/tsl.rs:5030) | tests/nodes_texture_wgsl.rs, tests/nodes_tsl_batch.rs |  |
-| `StorageTextureNode` | Present | StorageTextureNode (src/nodes/tsl.rs:5008) | webgpu_compute_texture |  |
-| `Texture3DNode` | Present | Texture3DNode (src/nodes/tsl.rs:4892) | webgpu_volume_perlin, tests/nodes_texture_wgsl.rs |  |
-| `TextureNode` | Present | Node::Texture (src/nodes/node.rs), texture (src/nodes/tsl.rs:4783) | all *_wgsl gates |  |
-| `TextureSizeNode` | Present | Node::TextureSize (src/nodes/node.rs), texture_size (src/nodes/tsl.rs:7068) | tests/nodes_display_wgsl.rs, webgpu_mrt |  |
-| `UniformArrayNode` | Partial | UniformArray (src/nodes/tsl.rs:6542) | webgpu_postprocessing_bloom, webgpu_postprocessing_fxaa | f32/vec3 elements only |
-| `UserDataNode` | Present | user_data (src/nodes/tsl.rs:553) | webgpu_sprites |  |
+| `ReferenceNode` | Partial | user_data (src/nodes/tsl.rs:566) | webgpu_sprites | no reference()/referenceBuffer() |
+| `RendererReferenceNode` | Partial | tone_mapping_exposure (src/nodes/tsl.rs:2426) | tests/nodes_custom.rs | fixed exposure only; no rendererReference(name) |
+| `StorageBufferNode` | Present | instanced_array (src/nodes/tsl.rs:6141) | webgpu_compute_points, webgpu_particles |  |
+| `StorageTexture3DNode` | Present | storage_texture_3d (src/nodes/tsl.rs:5203) | tests/nodes_texture_wgsl.rs, tests/nodes_tsl_batch.rs |  |
+| `StorageTextureNode` | Present | StorageTextureNode (src/nodes/tsl.rs:5181) | webgpu_compute_texture |  |
+| `Texture3DNode` | Present | Texture3DNode (src/nodes/tsl.rs:5065) | webgpu_volume_perlin, tests/nodes_texture_wgsl.rs |  |
+| `TextureNode` | Present | Node::Texture (src/nodes/node.rs), texture (src/nodes/tsl.rs:4956) | all *_wgsl gates |  |
+| `TextureSizeNode` | Present | Node::TextureSize (src/nodes/node.rs), texture_size (src/nodes/tsl.rs:7454) | tests/nodes_display_wgsl.rs, webgpu_mrt |  |
+| `UniformArrayNode` | Partial | UniformArray (src/nodes/tsl.rs:6882) | webgpu_postprocessing_bloom, webgpu_postprocessing_fxaa | f32, vec2 and vec3 elements only |
+| `UserDataNode` | Present | user_data (src/nodes/tsl.rs:566) | webgpu_sprites |  |
 | `VelocityNode` | Present | velocity (src/nodes/velocity.rs:67) | webgpu_postprocessing_motion_blur (graded); tests/velocity_frames.rs | previous model, camera and bone matrices tracked per frame; issue 163 closed |
-| `VertexColorNode` | Present | vertex_color (src/nodes/tsl.rs:2921) | webgpu_lines_fat, tests/renderer_vertex_colors.rs | no white fallback (deliberate, docs/nodes.md s8) |
+| `VertexColorNode` | Present | vertex_color (src/nodes/tsl.rs:3045) | webgpu_lines_fat, tests/renderer_vertex_colors.rs | no white fallback (deliberate, docs/nodes.md s8) |
 | `CodeNode` | Present | Node::Code (src/nodes/node.rs), wgsl_fn (src/nodes/code.rs:62) | webgpu_tsl_interoperability |  |
 | `ExpressionNode` | Present | Node::Expression (src/nodes/node.rs), expression (src/nodes/tsl/utils.rs:271,200) | tests/nodes_tsl_batch.rs | `discard`/`return`/`break` keep their own variants |
-| `FunctionCallNode` | Present | Node::CodeCall (src/nodes/node.rs), call_wgsl (src/nodes/tsl.rs:7258) | webgpu_tsl_interoperability |  |
-| `FunctionNode` | Present | emit_code_fn (src/nodes/builder.rs:4010) | webgpu_tsl_interoperability |  |
-| `BumpMapNode` | Present | bump_map (src/nodes/tsl.rs:5213) | webgpu_tsl_earth, webgpu_lights_physical |  |
-| `ColorSpaceNode` | Partial | srgb_to_working (src/nodes/tsl.rs:7779), render_output | tests/nodes_custom.rs | sRGB/linear only; no convertColorSpace or Display-P3 |
+| `FunctionCallNode` | Present | Node::CodeCall (src/nodes/node.rs), call_wgsl (src/nodes/tsl.rs:7644) | webgpu_tsl_interoperability |  |
+| `FunctionNode` | Present | emit_code_fn (src/nodes/builder.rs:4190) | webgpu_tsl_interoperability |  |
+| `BumpMapNode` | Present | bump_map (src/nodes/tsl.rs:5401) | webgpu_tsl_earth, webgpu_lights_physical |  |
+| `ColorSpaceNode` | Partial | srgb_to_working (src/nodes/tsl.rs:8165), render_output | tests/nodes_custom.rs | sRGB/linear only; no convertColorSpace or Display-P3 |
 | `FrontFacingNode` | Present | front_facing / Builtin::FrontFacing (src/nodes/tsl.rs) | webgpu_loader_gltf_compressed |  |
-| `NormalMapNode` | Partial | normal_map (src/nodes/tsl.rs:2352) | webgpu_lights_phong, webgpu_clearcoat | tangent space only; no object-space normal map |
+| `NormalMapNode` | Partial | normal_map (src/nodes/tsl.rs:2473) | webgpu_lights_phong, webgpu_clearcoat | tangent space only; no object-space normal map |
 | `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:157,55) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render) | `.context( { getUV } )` is the narrow `sample()` (#352) |
-| `RenderOutputNode` | Present | render_output (src/materials/node_material.rs:1303) | tests/nodes_custom.rs |  |
-| `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1390) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
+| `RenderOutputNode` | Present | render_output (src/materials/node_material.rs:1370) | tests/nodes_custom.rs |  |
+| `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
 | `ToonOutlinePassNode` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:41) | webgpu_materials_toon; tests/toon_outline_frames.rs |  |
-| `ViewportDepthNode` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1110) | webgpu_depth_texture, webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |
+| `ViewportDepthNode` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1155) | webgpu_depth_texture, webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |
 | `ViewportDepthTextureNode` | Present | viewport_depth_texture (src/nodes/display/viewport_texture.rs:174) | webgpu_backdrop_water (graded); tests/renderer_viewport_depth.rs |  |
 | `ViewportSharedTextureNode` | Present | ViewportTextureNode, Framebuffer::Shared (src/nodes/display/viewport_texture.rs:71) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
 | `ViewportTextureNode` | Present | ViewportTextureNode (src/nodes/display/viewport_texture.rs:71) | webgpu_backdrop (graded) | one node type behind viewportTexture, viewportSharedTexture and viewportDepthTexture; transmission's viewportOpaqueMipTexture stays separate |
-| `RangeNode` | Present | range (src/nodes/tsl.rs:6994) | tests/nodes_range.rs; webgpu_instance_mesh, webgpu_particles |  |
+| `RangeNode` | Present | range (src/nodes/tsl.rs:7380) | tests/nodes_range.rs; webgpu_instance_mesh, webgpu_particles |  |
 | `AtomicFunctionNode` | Present | Node::Atomic (src/nodes/node.rs), atomic_add (src/nodes/tsl.rs) | webgpu_struct_drawindirect, tests/nodes_compute_wgsl.rs |  |
-| `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:6520,6531) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
+| `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:6860,6871) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
 | `ComputeBuiltinNode` | Present | Builtin::WorkgroupId/LocalId/GlobalId/NumWorkgroups/SubgroupSize (src/nodes/node.rs) | tests/nodes_compute_wgsl.rs, tests/nodes_tsl_batch.rs |  |
-| `ComputeNode` | Present | compute_node (src/nodes/tsl.rs:6192) | webgpu_compute_points |  |
+| `ComputeNode` | Present | compute_node (src/nodes/tsl.rs:6432) | webgpu_compute_points |  |
 | `SubgroupFunctionNode` | Partial | Node::Subgroup (src/nodes/node.rs), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | every method ported and its WGSL gated; naga 30 cannot run `subgroupElect` or a non-`u32` broadcast/shuffle id (docs/nodes.md §84.4) |
-| `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs), workgroup_array (src/nodes/tsl.rs:6490) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:1028) | webgpu_materials_toon |  |
-| `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:580) | webgpu_lights_phong |  |
+| `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs), workgroup_array (src/nodes/tsl.rs:6830) | tests/nodes_compute_indirect_wgsl.rs |  |
+| `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:1052) | webgpu_materials_toon |  |
+| `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:581) | webgpu_lights_phong |  |
 | `AONode` | Present | `material_ao` (src/materials/node_material.rs) | webgpu_loader_gltf (graded); tests/nodes_display_wgsl.rs | every lit kind |
 | `BasicEnvironmentNode` | Partial | env_map on MeshBasic (src/materials/environment.rs) | webgpu_materials_envmaps | MeshBasic only; env_map loud on Phong/Lambert |
 | `BasicLightMapNode` | Present | `light_map` in src/materials/node_material.rs | tests/nodes_display_wgsl.rs; webgpu_materials_lightmap (graded) | no lightMap |
-| `DirectionalLightNode` | Present | setup_light Directional arm (src/materials/phong.rs:580) | webgpu_shadowmap |  |
-| `EnvironmentNode` | Present | EnvironmentNode (src/materials/environment.rs:95) | webgpu_pmrem_scene |  |
-| `HemisphereLightNode` | Present | setup_light Hemisphere arm (src/materials/phong.rs:580) | webgpu_lights_physical |  |
+| `DirectionalLightNode` | Present | setup_light Directional arm (src/materials/phong.rs:581) | webgpu_shadowmap |  |
+| `EnvironmentNode` | Present | EnvironmentNode (src/materials/environment.rs:96) | webgpu_pmrem_scene |  |
+| `HemisphereLightNode` | Present | setup_light Hemisphere arm (src/materials/phong.rs:581) | webgpu_lights_physical |  |
 | `IESSpotLightNode` | Present | IesMap (src/lights/ies_spot_light.rs) | webgpu_lights_ies_spotlight (graded) | no IES lights |
 | `IrradianceNode` | Present | `light_map` in src/materials/node_material.rs | webgpu_materials_lightmap (graded) | no lightMap |
 | `LightingContextNode` | Present | lighting context (src/materials/node_material.rs) | webgpu_lights_physical | role only |
-| `LightingNode` | Present | setup_light / lights_node (src/materials/phong.rs:580) | webgpu_lights_phong | base role only |
+| `LightingNode` | Present | setup_light / lights_node (src/materials/phong.rs:581) | webgpu_lights_phong | base role only |
 | `LightProbeNode` | N.A. | — | — | three keeps a deprecated node that lights nothing at r188 |
-| `LightsNode` | Present | lights_node (src/materials/lighting_model.rs:247) | webgpu_lights_physical |  |
-| `PointLightNode` | Present | setup_light Point arm (src/materials/phong.rs:580) | webgpu_lights_physical |  |
-| `PointShadowNode` | Present | point_shadow (src/lights/point_shadow.rs:223) | webgpu_shadowmap_pointlight |  |
+| `LightsNode` | Present | lights_node (src/materials/lighting_model.rs:281) | webgpu_lights_physical |  |
+| `PointLightNode` | Present | setup_light Point arm (src/materials/phong.rs:581) | webgpu_lights_physical |  |
+| `PointShadowNode` | Present | point_shadow (src/lights/point_shadow.rs:262) | webgpu_shadowmap_pointlight |  |
 | `ProjectorLightNode` | Present | LightKind::Projector (src/lights/light_object.rs) | webgpu_lights_projector (graded); tests/nodes_light_projection_wgsl.rs | no ProjectorLight |
-| `RectAreaLightNode` | Present | RectAreaLightNode (src/lights/rect_area_light_node.rs:66) | tests/rect_area_light.rs; webgpu_lights_rectarealight (ungraded) | no RectAreaLight |
+| `RectAreaLightNode` | Present | RectAreaLightNode (src/lights/rect_area_light_node.rs:66) | tests/rect_area_light.rs; webgpu_lights_rectarealight (ungraded) |  |
 | `ShadowBaseNode` | Present | ShadowBaseNode (src/lights/shadow_base_node.rs:105) | webgpu_shadowmap_csm, webgpu_shadowmap_array (graded); tests/nodes_csm_wgsl.rs, tests/nodes_tile_shadow_wgsl.rs | docs/nodes.md §102 |
-| `ShadowNode` | Present | shadow_node (src/materials/phong.rs:441), shadow_filter.rs | webgpu_shadowmap, tests/nodes_shadow_filters.rs |  |
-| `SpotLightNode` | Present | setup_light Spot arm (src/materials/phong.rs:580) | webgpu_shadowmap, webgpu_shadowmap_vsm |  |
+| `ShadowNode` | Present | shadow_node (src/materials/phong.rs:442), shadow_filter.rs | webgpu_shadowmap, tests/nodes_shadow_filters.rs |  |
+| `SpotLightNode` | Present | setup_light Spot arm (src/materials/phong.rs:581) | webgpu_shadowmap, webgpu_shadowmap_vsm |  |
 | `BitcastNode` | Present | bitcast / float_bits_to_int (src/nodes/tsl/wrappers.rs:790,811) | tests/nodes_tsl_batch.rs |  |
 | `BitcountNode` | Present | count_one_bits (src/nodes/tsl/wrappers.rs:1518) | tests/nodes_tsl_batch.rs |  |
-| `ConditionalNode` | Present | Node::Select/IfVar (src/nodes/node.rs), select (src/nodes/tsl.rs:2724) | webgpu_compute_points |  |
+| `ConditionalNode` | Present | Node::Select/IfVar (src/nodes/node.rs), select (src/nodes/tsl.rs:2848) | webgpu_compute_points |  |
 | `MathNode` | Present | Node::Math (src/nodes/node.rs) | all *_wgsl gates |  |
 | `OperatorNode` | Present | Node::Op (src/nodes/node.rs) | all *_wgsl gates |  |
 | `PackFloatNode` | Present | pack_snorm_2x16 … unpack_unorm_4x8 (src/nodes/tsl/wrappers.rs:657,710), generate_packing (src/nodes/builder.rs) | tests/nodes_tsl_batch.rs |  |
@@ -617,30 +628,30 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `UnpackFloatNode` | Present | unpack_snorm_2x16 … unpack_unorm_4x8 (src/nodes/tsl/wrappers.rs:686,710), generate_packing (src/nodes/builder.rs) | tests/nodes_tsl_batch.rs |  |
 | `GLSLNodeParser` | N.A. | — | — | GLSL-only |
 | `PMREMNode` | Present | pmrem_texture (src/nodes/pmrem_node.rs:181) | tests/pmrem*.rs, webgpu_pmrem_scene |  |
-| `ArrayElementNode` | Present | Node::Element (src/nodes/node.rs), element (src/nodes/tsl.rs:2690) | webgpu_compute_points |  |
+| `ArrayElementNode` | Present | Node::Element (src/nodes/node.rs), element (src/nodes/tsl.rs:2811) | webgpu_compute_points |  |
 | `ConvertNode` | Present | Node::Cast (src/nodes/node.rs), convert_type (src/nodes/tsl/wrappers.rs:46) | all *_wgsl gates |  |
 | `CubeMapNode` | Present | from_equirectangular_texture (src/renderer/cube_render_target.rs:121) | webgpu_materials_envmaps |  |
 | `DebugNode` | Present | Node::Debug (src/nodes/node.rs), debug (src/nodes/tsl/utils.rs:271,212) | tests/nodes_tsl_batch.rs |  |
 | `EventNode` | Partial | EventNode / on_*_update (src/nodes/tsl/utils.rs:350), on_before_render (src/renderer/render_pipeline.rs:89) | tests/nodes_frame.rs, tests/renderer_pipeline_hooks.rs | callbacks get the Renderer, not the NodeFrame; the render-pipeline events are pipeline methods |
-| `FlipNode` | Present | flip_y (src/nodes/tsl.rs:2748) | webgpu_materials |  |
+| `FlipNode` | Present | flip_y (src/nodes/tsl.rs:2872) | webgpu_materials |  |
 | `FunctionOverloadingNode` | Partial | by_position (src/nodes/materialx/mx_noise.rs:786) | tests/nodes_mx_noise.rs | internal MaterialX use only; no overloadingFn() |
-| `JoinNode` | Present | Node::Join (src/nodes/node.rs), vec4 (src/nodes/tsl.rs:381) | all *_wgsl gates |  |
-| `LoopNode` | Present | Node::Loop (src/nodes/node.rs), loop_index (src/nodes/tsl.rs:7030) | webgpu_volume_perlin, webgpu_tsl_raging_sea |  |
-| `MaxMipLevelNode` | Present | max_mip_level (src/nodes/tsl.rs:5489) | tests/nodes_tsl_batch.rs | a live object uniform, read when the buffer is written |
-| `MemberNode` | Present | Node::StructMember (src/nodes/node.rs:962), .get (src/nodes/tsl.rs:6414) | webgpu_struct_drawindirect |  |
-| `ReflectorNode` | Present | ReflectorNode (src/nodes/reflector_node.rs:214) | webgpu_mirror, webgpu_ocean; tests/nodes_water_wgsl.rs (Water2Mesh) |  |
-| `RotateNode` | Present | rotate (src/nodes/tsl.rs:999) | tests/nodes_tsl_batch.rs, webgpu_layers |  |
+| `JoinNode` | Present | Node::Join (src/nodes/node.rs), vec4 (src/nodes/tsl.rs:394) | all *_wgsl gates |  |
+| `LoopNode` | Present | Node::Loop (src/nodes/node.rs), loop_index (src/nodes/tsl.rs:7416) | webgpu_volume_perlin, webgpu_tsl_raging_sea |  |
+| `MaxMipLevelNode` | Present | max_mip_level (src/nodes/tsl.rs:5677) | tests/nodes_tsl_batch.rs | a live object uniform, read when the buffer is written |
+| `MemberNode` | Present | Node::StructMember (src/nodes/node.rs:1002), .get (src/nodes/tsl.rs:6656) | webgpu_struct_drawindirect |  |
+| `ReflectorNode` | Present | ReflectorNode (src/nodes/reflector_node.rs:246) | webgpu_mirror, webgpu_ocean; tests/nodes_water_wgsl.rs (Water2Mesh); webgpu_volume_aurora (graded; `virtual_camera`) |  |
+| `RotateNode` | Present | rotate (src/nodes/tsl.rs:1043) | tests/nodes_tsl_batch.rs, webgpu_layers |  |
 | `RTTNode` | Present | rtt (src/nodes/display/rtt.rs:126) | webgpu_procedural_texture |  |
 | `SampleNode` | Partial | SampleNode, sample (src/nodes/tsl/utils.rs:233,266) | tests/nodes_tsl_batch.rs | `convert_to_texture` draws it into an RTT where three returns it unchanged (docs/nodes.md §70.4) |
-| `SetNode` | Partial | set_z (src/nodes/tsl.rs:2672) | webgpu_depth_texture | only .set_z; no general set() |
+| `SetNode` | Partial | set_z (src/nodes/tsl.rs:2793) | webgpu_depth_texture | only .set_z; no general set() |
 | `SplitNode` | Present | Node::Swizzle (src/nodes/node.rs) | all *_wgsl gates | a whole-vector swizzle collapses into its node at construction, except `saturation()`'s shared `.rgb`, whose suffix the builder drops as `SplitNode.generate()` does (docs/nodes.md §89.2) |
-| `PhongLightingModel` | Present | brdf_blinn_phong (src/materials/phong.rs:146) | webgpu_lights_phong |  |
-| `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:1258) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | no dispersion; r188's multi-scattering ambient, docs/nodes.md §95 for iridescence |
-| `NodeUtils` | Present | align_of/size_of (src/nodes/wgsl.rs:592,602), CacheKey (src/nodes/builder.rs:375,501) | all *_wgsl gates | role only |
+| `PhongLightingModel` | Present | brdf_blinn_phong (src/materials/phong.rs:147) | webgpu_lights_phong |  |
+| `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:1347) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor); tests/nodes_transmission_wgsl.rs (dispersion_loop_matches_three), tests/nodes_display_wgsl.rs (retroreflective_bands_match_three) | r188's multi-scattering ambient, docs/nodes.md §95 for iridescence |
+| `NodeUtils` | Present | align_of/size_of (src/nodes/wgsl.rs:593,603), CacheKey (src/nodes/builder.rs:393,519) | all *_wgsl gates | role only |
 | `DeferredNode` | Absent | — | — | new at r188 |
-| `NodeMaterialInstance` | Absent | — | — | new at r188; `webgpu_materials_node_instance` |
+| `NodeMaterialInstance` | Partial | NodeMaterialInstance (src/materials/mod.rs:1555, src/materials/node_material_instance.rs) | tests/renderer_program_cache.rs, tests/nodes_material_instance_wgsl.rs; webgpu_materials_node_instance (ungraded) | new at r188; node fields of an instance are overwritten rather than read-only, and instances with different textures build separately |
 | `ReferenceAttributeNode` | Absent | — | — | new at r188 |
-| `StorageStructNode` | Partial | storage_struct (src/nodes/tsl.rs:6383) | webgpu_struct_drawindirect (graded) | new at r188; one struct per binding |
+| `StorageStructNode` | Partial | storage_struct (src/nodes/tsl.rs:6625) | webgpu_struct_drawindirect (graded) | new at r188; one struct per binding |
 
 ## addons/controls
 
@@ -662,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 11 Present, 5 Partial, 57 Absent, 0 N.A..
+73 rows: 12 Present, 5 Partial, 56 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -678,14 +689,14 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FontLoader` | Present | FontLoader, Font (src/loaders/font_loader.rs:14) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `GCodeLoader` | Absent | — | — |  |
 | `GLTFGaussianSplatLoaderExtension` | Absent | — | — |  |
-| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:533) | tests/gltf_loader.rs, gltf_draco.rs, gltf_meshopt.rs; webgpu_loader_gltf | no cameras, KHR_lights_punctual, CUBICSPLINE (linearised), AVIF, primitive modes/dedup, dispersion/instancing exts. KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:443,2160; tests/gltf_loader.rs coffee_mug_unlit_material) |
+| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:537) | tests/gltf_loader.rs, gltf_draco.rs, gltf_meshopt.rs; webgpu_loader_gltf | no cameras, KHR_lights_punctual, CUBICSPLINE (linearised), AVIF, primitive modes/dedup, instancing ext. KHR_materials_dispersion: tests/gltf_loader.rs dispersion_test_materials, webgpu_loader_gltf_dispersion; KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:447,2168; tests/gltf_loader.rs coffee_mug_unlit_material) |
 | `GaussianSplatPLYLoader` | Absent | — | — |  |
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:38) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
 | `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:31) | tests/loaders_ies.rs; webgpu_lights_ies_spotlight (graded) |  |
 | `KMZLoader` | Absent | — | — |  |
 | `KSPLATLoader` | Absent | — | — |  |
-| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:106) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | cube/3D results parse but into_texture refuses them (no renderer path) |
+| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:106) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed; tests/loader_texture_ktx2_frames.rs | cube/3D results parse but into_texture refuses them (no renderer path) |
 | `KTXLoader` | Absent | — | — |  |
 | `LDrawLoader` | Absent | — | — |  |
 | `LUT3dlLoader` | Present | Lut3dlLoader (src/loaders/lut_3dl_loader.rs:51) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut | synchronous load(); setType() refuses types other than UnsignedByte/Float |
@@ -725,7 +736,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LWO3Parser` | Absent | — | — |  |
 | `MaterialXArchive` | Absent | — | — |  |
 | `MaterialXDocument` | Absent | — | — |  |
-| `MaterialXHextile` | Absent | — | — |  |
+| `MaterialXHextile` | Present | mx_hextile_coord, mx_hextile_compute_blend_weights (src/nodes/materialx/mx_hextile.rs:143,103) | tests/nodes_materialx_noise_wgsl.rs | the `ddx`/`ddy` the coordinate carries are not compared |
 | `MaterialXInterfaceValidation` | Absent | — | — |  |
 | `MaterialXLog` | Absent | — | — |  |
 | `MaterialXNodeInterfaceRegistry` | Absent | — | — |  |
@@ -760,7 +771,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LUTPass` | N.A. | — | — | WebGL composer; LUTPass -> Lut3DNode lut3D(): Present; lut_3d (src/nodes/display/lut_3d.rs:17); webgpu_postprocessing_3dlut |
 | `MaskPass` | N.A. | — | — | WebGL composer; MaskPass -> pass().a mix pattern: Present; PassNode (src/renderer/pass.rs:55); webgpu_postprocessing_masking |
 | `OutlinePass` | N.A. | — | — | WebGL composer; OutlinePass -> OutlineNode outline(): Present; outline (src/nodes/display/outline.rs:105); webgpu_postprocessing_outline |
-| `OutputPass` | N.A. | — | — | WebGL composer; OutputPass -> renderOutput() (core): Present; render_output (src/materials/node_material.rs:1303); webgpu_postprocessing_bloom_emissive |
+| `OutputPass` | N.A. | — | — | WebGL composer; OutputPass -> renderOutput() (core): Present; render_output (src/materials/node_material.rs:1370); webgpu_postprocessing_bloom_emissive |
 | `Pass` | N.A. | — | — | WebGL composer; Pass -> PassNode/TempNode (core): Present; PassNode (src/renderer/pass.rs:55); webgpu_postprocessing_masking |
 | `RenderPass` | N.A. | — | — | WebGL composer; RenderPass -> pass(scene,camera) (core): Present; pass (src/renderer/pass.rs:157); webgpu_postprocessing_masking |
 | `RenderPixelatedPass` | N.A. | — | — | WebGL composer; RenderPixelatedPass -> PixelationPassNode pixelationPass(): Present; pixelation_pass (src/nodes/display/pixelation_pass.rs:35); tests/nodes_display_wgsl.rs; webgpu_postprocessing_pixel (ported, ungraded) |
@@ -773,14 +784,14 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 20 Present, 7 Partial, 58 Absent, 22 N.A..
+107 rows: 27 Present, 7 Partial, 51 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `BoxLineGeometry` | Absent | — | — |  |
+| `BoxLineGeometry` | Present | box_line_geometry (src/geometries/box_line.rs:13) | tests/geometries_edges.rs |  |
 | `ConvexGeometry` | Absent | — | — |  |
 | `DecalGeometry` | Absent | — | — |  |
-| `LoftGeometry` | Absent | — | — |  |
+| `LoftGeometry` | Present | loft_geometry (src/addons/loft_geometry.rs:110) | tests/addons_loft_geometry.rs; webgpu_geometry_loft (graded) | no `geometry.parameters` |
 | `ParametricFunctions` | Absent | — | — |  |
 | `ParametricGeometry` | Absent | — | — |  |
 | `RoundedBoxGeometry` | Present | rounded_box_geometry (src/geometries/rounded_box.rs:98) | tests/geometry/rounded_box.rs (bit-exact) |  |
@@ -788,7 +799,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TextGeometry` | Present | text_geometry, TextGeometryOptions (src/addons/text_geometry.rs:51) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `Line2` | N.A. | — | — | WebGL-only; LineMaterial GLSL pairing, webgpu/Line2 is the port; counterpart addons::lines::Line2 (src/addons/lines.rs:438) |
 | `LineGeometry` | Partial | addons::lines::LineGeometry (src/addons/lines.rs:231) | tests/nodes_line2_layout.rs; webgpu_lines_fat | no setFromPoints, fromLine |
-| `LineMaterial` | N.A. | — | — | GLSL-only; Line2NodeMaterial is the WebGPU counterpart (dashes not ported); counterpart Line2NodeMaterial (src/materials/mod.rs:1437) |
+| `LineMaterial` | N.A. | — | — | GLSL-only; Line2NodeMaterial is the WebGPU counterpart (dashes not ported); counterpart Line2NodeMaterial (src/materials/mod.rs:1567) |
 | `LineSegments2` | N.A. | — | — | WebGL-only; webgpu/LineSegments2 is the port; counterpart addons::lines::LineSegments2 (src/addons/lines.rs:368) |
 | `LineSegmentsGeometry` | Partial | addons::lines::LineSegmentsGeometry (src/addons/lines.rs:35) | tests/addons_lines_raycast.rs; webgpu_lines_fat_raycasting | no fromMesh/fromLineSegments, applyMatrix4, toJSON |
 | `Wireframe` | N.A. | — | — | WebGL-only; no WebGPU Wireframe either |
@@ -798,17 +809,17 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Wireframe` | Present | Wireframe (src/addons/lines.rs:319) | webgpu_lines_fat_wireframe (graded) |  |
 | `GaussianSplat` | Absent | — | — |  |
 | `GroundedSkybox` | Partial | get_ground_projected_normal (src/addons/grounded_skybox.rs:22) | webgpu_materials_envmaps_groundprojected (graded) | the TSL function; the mesh class is absent |
-| `Lensflare` | N.A. | — | — | WebGL-only; LensflareMesh counterpart Absent |
-| `LensflareMesh` | Absent | — | — |  |
+| `Lensflare` | N.A. | — | — | WebGL-only; its counterpart is `LensflareMesh` |
+| `LensflareMesh` | Present | LensflareMesh (src/addons/objects/lensflare_mesh.rs:102) | tests/lensflare_frames.rs; webgpu_lensflares (graded) |  |
 | `MarchingCubes` | Absent | — | — |  |
-| `Reflector` | N.A. | — | — | WebGL-only; TSL reflector() Present; counterpart reflector() / ReflectorNode (src/nodes/reflector_node.rs:222,214); webgpu_mirror |
+| `Reflector` | N.A. | — | — | WebGL-only; TSL reflector() Present; counterpart reflector() / ReflectorNode (src/nodes/reflector_node.rs:258,246); webgpu_mirror |
 | `ShadowMesh` | Absent | — | — |  |
 | `Sky` | N.A. | — | — | WebGL-only; SkyMesh is the WebGPU counterpart (Present) |
 | `SkyMesh` | Present | SkyMesh (src/addons/objects/sky_mesh.rs:1091) | webgpu_sky (graded); tests/nodes_sky_wgsl.rs |  |
 | `Water` | N.A. | — | — | WebGL-only; WaterMesh is the WebGPU counterpart (Present) |
 | `Water2Mesh` | Present | Water2Mesh, Water2MeshOptions (src/addons/objects/water2_mesh.rs:127) | webgpu_water (graded); tests/nodes_water_wgsl.rs (both flow branches against three's dumps); tests/water2_frames.rs | the graph and mirror are made at construction, the target still added at first build (docs/nodes.md §83); normal maps required; maps not swappable; no isWater |
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:102) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
-| `BufferGeometryUtils` | Partial | remap_attribute (src/addons/utils/buffer_geometry_utils.rs:20) | tests/addons_unwrap_uvs.rs (through `unwrap_uvs`) | `remapAttribute()` only |
+| `BufferGeometryUtils` | Partial | remap_attribute, merge_vertices (src/addons/utils/buffer_geometry_utils.rs:22,96) | tests/addons_unwrap_uvs.rs (through `unwrap_uvs`); webgpu_compute_particles_fluid (ungraded) | `remapAttribute()` and `mergeVertices()` only |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Absent | — | — |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
@@ -876,13 +887,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorEnvironment` | Absent | — | — |  |
 | `DebugEnvironment` | Absent | — | — |  |
 | `RoomEnvironment` | Present | RoomEnvironment (src/environments/room_environment.rs:38) | tests/room_environment.rs; webgpu_postprocessing_sobel |  |
-| `unwrapUVs` | Present | unwrap_uvs (src/addons/utils/unwrap_uvs.rs:185) | tests/addons_unwrap_uvs.rs | new at r188 |
-| `GutterFillGenerator` | Absent | — | — | new at r188 |
-| `SeamStitchGenerator` | Absent | — | — | new at r188 |
-| `ImpostorAtlas` | Absent | — | — | new at r188 |
+| `unwrapUVs` | Present | unwrap_uvs (src/addons/utils/unwrap_uvs.rs:185) | tests/addons_unwrap_uvs.rs; webgpu_unwrap (graded) | new at r188 |
+| `GutterFillGenerator` | Present | GutterFillGenerator (src/addons/utils/gutter_fill_generator.rs:60) | tests/baking_pipeline.rs, tests/baking_pipeline_wgsl.rs | new at r188 |
+| `SeamStitchGenerator` | Present | SeamStitchGenerator (src/addons/utils/seam_stitch_generator.rs:79) | tests/addons_baking_seams.rs, tests/baking_pipeline_wgsl.rs | new at r188 |
+| `ImpostorAtlas` | Present | ImpostorAtlas (src/addons/utils/impostor_atlas.rs:179) | tests/impostor_frames.rs; webgpu_lod_transition (graded) | new at r188; no `screenRadius` or `shadowScreenRadius` |
 | `MeshletGeometryUtils` | Absent | — | — | new at r188 |
 | `LoadingScreen` | Absent | — | — | new at r188 |
-| `Impostor` | Absent | — | — | new at r188 |
+| `Impostor` | Present | Impostor (src/addons/objects/impostor.rs:41) | tests/impostor_frames.rs; webgpu_lod_transition (graded) | new at r188 |
 | `Reprojection` | Partial | src/nodes/display/reprojection.rs | webgpu_postprocessing_ssr_stochastic (graded) | new at r188; crate-private |
 
 ### Supplementary: `examples/jsm/tsl/display/*.js`
@@ -929,14 +940,14 @@ These 49 files are absent from raw.csv (the extraction skipped `tsl/display`) an
 | `SobelOperatorNode.js` | Present | sobel; webgpu_postprocessing_sobel |
 | `SSAAPassNode.js` | Present | SsaaPassNode (src/renderer/ssaa_pass.rs:130); webgpu_postprocessing_ssaa |
 | `SSAONode.js` | Present | ssao/SsaoNode (src/nodes/display/ssao.rs:55,66); tests/nodes_display_wgsl.rs (ssao and ssao_blur gates, tools/dump-pages/ssao.html m03 and m04), tests/ssao_frames.rs; webgpu_postprocessing_ao's SSAO mode (ungraded); RGBA8 targets in place of RedFormat, log depth and dispose() are not ported |
-| `SSGINode.js` | Present | ssgi/SsgiNode (src/nodes/display/ssgi.rs:89,99); tests/nodes_display_wgsl.rs (SSGI body, spatialOffsets, GTAOFastAcos, the page's composite and TRAA resolve gates), tests/ssgi_frames.rs; webgpu_postprocessing_ssgi, _ballpool (ported, ungraded: three.js fails its own reference on this machine). An arbitrary `normalNode`, `normalNode = null` (getNormalFromDepth), log depth, the `SSGI.AO` name, `contextNode` and `dispose()` are not ported |
+| `SSGINode.js` | Present | ssgi/SsgiNode (src/nodes/display/ssgi.rs:90,100); tests/nodes_display_wgsl.rs (SSGI body, spatialOffsets, GTAOFastAcos, the page's composite and TRAA resolve gates), tests/ssgi_frames.rs; webgpu_postprocessing_ssgi, _ballpool (ported, ungraded: three.js fails its own reference on this machine). An arbitrary `normalNode`, `normalNode = null` (getNormalFromDepth), log depth, the `SSGI.AO` name, `contextNode` and `dispose()` are not ported |
 | `SSRNode.js` | Present | ssr/SsrNode (src/nodes/display/ssr.rs); tests/nodes_display_wgsl.rs, tests/ssr_stochastic_frames.rs, tests/ssr_pages_frames.rs, tests/ssr_mirror_frames.rs; webgpu_postprocessing_ssr_stochastic, _ssr_animation (graded), _ssr_mirror (ported, ungraded) |
 | `SSSNode.js` | Partial | sss/SssNode (src/nodes/display/sss.rs:100,109); tests/nodes_display_wgsl.rs (SSS quad and ground shadow-context gates), tests/sss_frames.rs; webgpu_postprocessing_sss (graded). No orthographic camera, no logarithmic depth, no `RedFormat` target |
 | `StereoCompositePassNode.js` | Present | CompositeState (crate-private base of the two composite passes); tests/stereo_frames.rs; no `contextNode`, partial renderer-state save |
 | `StereoPassNode.js` | Present | stereo_pass/StereoPassNode; tests/stereo_frames.rs; webgpu_display_stereo (graded) |
-| `TAAUNode.js` | Present | taau/TaauNode (src/nodes/display/taau.rs:90,100), with the `TAAUtils.js` helpers it shares with TRAANode in src/nodes/display/taa_utils.rs; tests/nodes_display_wgsl.rs (taau_seed, taau_resolve, taau_clip_aabb and taau_flicker_reduction gates, webgpu_upscaling_taau m36 and m38), tests/taau_frames.rs; webgpu_upscaling_taau (ported, ungraded: three.js fails its own reference on this machine). Orthographic cameras, log and reversed depth, an RTT beauty input and a non-global velocity are not ported |
+| `TAAUNode.js` | Present | taau/TaauNode (src/nodes/display/taau.rs:90,100), with the `TAAUtils.js` helpers it shares with TRAANode in src/nodes/display/taa_utils.rs; tests/nodes_display_wgsl.rs (taau_seed, taau_resolve, taau_clip_aabb and taau_flicker_reduction gates, webgpu_upscaling_taau m36 and m38), tests/taau_frames.rs; webgpu_upscaling_taau (ported, ungraded: three.js fails its own reference on this machine). Orthographic cameras, logarithmic depth, an RTT beauty input and a non-global velocity are not ported |
 | `TemporalReprojectNode.js` | Present | temporal_reproject/TemporalReprojectNode (src/nodes/display/temporal_reproject.rs:140,152); tests/nodes_display_wgsl.rs (temporal_reproject seed, resolve, resolve_specular and layout-fn gates), tests/temporal_reproject_frames.rs; webgpu_postprocessing_ssr_stochastic, _ssr_animation (graded); orthographic cameras and log depth are not ported |
-| `TRAANode.js` | Present | traa/TraaNode; tests/nodes_display_wgsl.rs (resolve, subpixel correction, clip AABB, flicker reduction gates), tests/traa_frames.rs; webgpu_postprocessing_traa (ported, ungraded: three's own e2e exception list) |
+| `TRAANode.js` | Present | traa/TraaNode; tests/nodes_display_wgsl.rs (resolve, subpixel correction, clip AABB, flicker reduction gates), tests/traa_frames.rs; webgpu_volume_lighting_traa (graded); webgpu_postprocessing_traa (ported, ungraded: three's own e2e exception list) |
 | `ReprojectedBeautyNode.js` | Present | reprojected_beauty (src/nodes/display/reprojected_beauty.rs:36); new at r188; tests/ssr_pages_frames.rs |
 | `lensDirt.js` | Absent | new at r188 |
 | `TransitionNode.js` | Present | transition; webgpu_postprocessing_transition |
@@ -947,19 +958,25 @@ Files in directories the rows above do not cover, ported on the way to a page. N
 
 | file | status | three-rs port and check |
 |---|---|---|
-| `csm/CSMShadowNode.js`, `CSMFrustum.js`, `CSMHelper.js` | Present | CsmShadowNode (src/addons/csm/csm_shadow_node.rs:125); tests/nodes_csm_wgsl.rs; webgpu_shadowmap_csm (graded) |
+| `csm/CSMShadowNode.js`, `CSMFrustum.js`, `CSMHelper.js` | Present | CsmShadowNode (src/addons/csm/csm_shadow_node.rs:127); tests/nodes_csm_wgsl.rs; webgpu_shadowmap_csm (graded) |
 | `tsl/shadows/TileShadowNode.js` | Present | TileShadowNode (src/addons/shadows/tile_shadow_node.rs:68); tests/nodes_tile_shadow_wgsl.rs; webgpu_shadowmap_array (graded) |
-| `lights/SunLight.js` | Present | SunLight (src/lights/light_object.rs:518); tests/lights_sun_light.rs, tests/renderer_sun_light.rs |
+| `lights/SunLight.js` | Present | SunLight (src/lights/light_object.rs:519); tests/lights_sun_light.rs, tests/renderer_sun_light.rs; webgpu_lights_sunlight (graded) |
 | `lighting/LightProbeGrid.js`, `LightProbeGridVoxelBaker.js` | Present | LightProbeGrid (src/addons/lighting/light_probe_grid.rs:26); tests/nodes_light_probe_grid_wgsl.rs, tests/lightprobes_frames.rs; webgpu_lightprobes, webgpu_lightprobes_complex (graded) |
 | `lighting/vxgi/VXGINode.js`, `VXGIConeTracer.js`, `VXGISceneCollector.js`, `VXGIVolume.js` | Present | VxgiNode (src/addons/vxgi/node.rs:72); tests/nodes_vxgi_wgsl.rs, tests/vxgi_frames.rs; webgpu_vxgi (graded) |
 | `materials/WoodNodeMaterial.js` | Present | WoodNodeMaterial (src/addons/materials/wood_node_material.rs:703); tests/nodes_wood_wgsl.rs; webgpu_tsl_wood (graded) |
 | `generators/ForestGenerator.js`, `TerrainGenerator.js`, `TreeGenerator.js` | Present | TreeGenerator (src/addons/generators/tree_generator.rs:129); tests/addons_generators.rs |
 | `generators/CityGenerator.js` | Absent | `webgpu_generator_city` |
-| `gpgpu/BitonicSort.js` | Absent | `webgpu_compute_sort_bitonic` |
-| `lighting/ClusteredLighting.js`, `DynamicLighting.js` | Absent | `webgpu_lights_clustered*`, `webgpu_lights_dynamic` |
-| `lighting/LightMapper.js`, `RayTracedRadiosity.js` | Absent | new at r188; `webgpu_baking_lightmap` |
-| `gpgpu/PrefixSum.js` | Absent | new at r188; `webgpu_compute_prefix_sum` |
+| `gpgpu/BitonicSort.js` | Present | BitonicSort (src/addons/gpgpu/bitonic_sort.rs:145); tests/nodes_bitonic_sort_wgsl.rs, tests/bitonic_sort_frames.rs; webgpu_compute_sort_bitonic (ported, ungraded: three's own e2e exception list) |
+| `lighting/ClusteredLighting.js` | Absent | `webgpu_lights_clustered`, `webgpu_lights_clustered_city` |
+| `lighting/DynamicLighting.js`, `tsl/lighting/DynamicLightsNode.js` and its data nodes | Present | DynamicLighting (src/addons/lighting/dynamic_lighting.rs:74); tests/renderer_dynamic_lighting.rs; webgpu_lights_dynamic (graded) |
+| `lighting/LightMapper.js` | Partial | LightMapper (src/addons/lighting/light_mapper.rs:101); new at r188; tests/baking_pipeline.rs, tests/baking_pipeline_wgsl.rs, tests/addons_baking_seams.rs; direct lights cast no shadows into the map |
+| `lighting/RayTracedRadiosity.js` | Absent | new at r188; `webgpu_baking_lightmap`; it traces rays with `three-mesh-bvh`, which is not ported |
+| `gpgpu/PrefixSum.js` | Present | PrefixSum (src/addons/gpgpu/prefix_sum.rs:81); new at r188; tests/nodes_prefix_sum_wgsl.rs, tests/prefix_sum_frames.rs; webgpu_compute_prefix_sum (graded) |
 | `pipelines/MeshletDrawingPipeline.js`, `VisibilityBufferDrawingPipeline.js` | Absent | new at r188; the `webgpu_meshlets*` pages |
+| `math/Halton.js` | Present | halton (src/addons/halton.rs:9); webgpu_volume_lighting_traa (graded) |
+| `tsl/utils/HierarchicalHashedWeyl.js` | Present | hierarchical_hashed_weyl (src/nodes/tsl/hierarchical_hashed_weyl.rs:45); tests/nodes_tsl_noise_wgsl.rs; the form that binds its table is not compared |
+| `tsl/utils/ImpostorUtils.js` | Present | impostor_blend_linear, impostor_blend_dither (src/addons/utils/impostor_utils.rs:65,29); tests/impostor_frames.rs |
+| `inspector/extensions/color-grading/` | Partial | ColorGrading (src/addons/inspector/color_grading/mod.rs:258); tests/addons_color_grading.rs, tests/color_grading_frames.rs; webgpu_color_grading (graded); no panel, PNG strip export, `applyColorTransform` or version 2 JSON |
 
 ## TSL
 
@@ -1009,25 +1026,25 @@ Partial: `bitcast`.
 | `INFINITY` | Present | infinity (src/nodes/tsl/wrappers.rs:234) | tests/nodes_tsl_batch.rs |  |
 | `PI` | Present | pi (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `PI2` | Present | pi2 (src/nodes/tsl/wrappers.rs:218) | tests/nodes_tsl_batch.rs |  |
-| `TWO_PI` | Present | two_pi (src/nodes/tsl.rs:979) | webgpu_compute_points (graded) |  |
+| `TWO_PI` | Present | two_pi (src/nodes/tsl.rs:1023) | webgpu_compute_points (graded) |  |
 | `HALF_PI` | Present | half_pi (src/nodes/tsl/wrappers.rs:223) | tests/nodes_tsl_batch.rs |  |
-| `all` | Present | all (src/nodes/tsl.rs:889) | tests/nodes_tsl_batch.rs |  |
+| `all` | Present | all (src/nodes/tsl.rs:933) | tests/nodes_tsl_batch.rs |  |
 | `any` | Present | any (src/nodes/tsl/wrappers.rs:576) | tests/nodes_tsl_batch.rs |  |
 | `radians` | Present | radians (src/nodes/tsl/wrappers.rs:1441) | tests/nodes_tsl_batch.rs |  |
 | `degrees` | Present | degrees (src/nodes/tsl/wrappers.rs:1437) | tests/nodes_tsl_batch.rs |  |
-| `exp` | Present | exp (src/nodes/tsl.rs:954) | tests/nodes_fog.rs, webgpu_skinning_points (graded) |  |
-| `exp2` | Present | exp2 (src/nodes/tsl.rs:939) | examples/dump_wgsl.rs (manual WGSL diff) |  |
-| `log` | Present | log (src/nodes/tsl.rs:949) | tests/nodes_frame.rs |  |
-| `log2` | Present | log2 (src/nodes/tsl.rs:944) | tests/pmrem.rs |  |
-| `sqrt` | Present | sqrt (src/nodes/tsl.rs:2382) | webgpu_compute_texture (graded) |  |
-| `inverseSqrt` | Present | inverse_sqrt (src/nodes/tsl.rs:2315) | indirect: used by src/nodes/pmrem_utils.rs |  |
-| `floor` | Present | floor (src/nodes/tsl.rs:924) | tests/nodes_compute_indirect_wgsl.rs, webgpu_instance_uniform (graded) |  |
-| `ceil` | Present | ceil (src/nodes/tsl.rs:914) | indirect: used by src/nodes/alpha_hash.rs |  |
-| `normalize` | Present | .normalize() (src/nodes/tsl.rs:2526) | webgpu_deferred (graded) |  |
-| `fract` | Present | fract (src/nodes/tsl.rs:929) | tests/nodes_tsl_batch.rs, webgpu_tsl_interoperability (graded) |  |
-| `sin` | Present | .sin() (src/nodes/tsl.rs:2534) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
+| `exp` | Present | exp (src/nodes/tsl.rs:998) | tests/nodes_fog.rs, webgpu_skinning_points (graded) |  |
+| `exp2` | Present | exp2 (src/nodes/tsl.rs:983) | examples/dump_wgsl.rs (manual WGSL diff) |  |
+| `log` | Present | log (src/nodes/tsl.rs:993) | tests/nodes_frame.rs |  |
+| `log2` | Present | log2 (src/nodes/tsl.rs:988) | tests/pmrem.rs |  |
+| `sqrt` | Present | sqrt (src/nodes/tsl.rs:2503) | webgpu_compute_texture (graded) |  |
+| `inverseSqrt` | Present | inverse_sqrt (src/nodes/tsl.rs:2436) | indirect: used by src/nodes/pmrem_utils.rs |  |
+| `floor` | Present | floor (src/nodes/tsl.rs:968) | tests/nodes_compute_indirect_wgsl.rs, webgpu_instance_uniform (graded) |  |
+| `ceil` | Present | ceil (src/nodes/tsl.rs:958) | indirect: used by src/nodes/alpha_hash.rs |  |
+| `normalize` | Present | .normalize() (src/nodes/tsl.rs:2647) | webgpu_deferred (graded) |  |
+| `fract` | Present | fract (src/nodes/tsl.rs:973) | tests/nodes_tsl_batch.rs, webgpu_tsl_interoperability (graded) |  |
+| `sin` | Present | .sin() (src/nodes/tsl.rs:2655) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
 | `sinh` | Present | sinh (src/nodes/tsl/wrappers.rs:1405) | tests/nodes_tsl_batch.rs |  |
-| `cos` | Present | .cos() (src/nodes/tsl.rs:2530) | tests/nodes_custom.rs, webgpu_clearcoat (graded) |  |
+| `cos` | Present | .cos() (src/nodes/tsl.rs:2651) | tests/nodes_custom.rs, webgpu_clearcoat (graded) |  |
 | `cosh` | Present | cosh (src/nodes/tsl/wrappers.rs:1409) | tests/nodes_tsl_batch.rs |  |
 | `tan` | Present | tan (src/nodes/tsl/wrappers.rs:1401) | tests/nodes_tsl_batch.rs, webgpu_loader_gltf (graded) |  |
 | `tanh` | Present | tanh (src/nodes/tsl/wrappers.rs:1413) | tests/nodes_tsl_batch.rs |  |
@@ -1037,55 +1054,55 @@ Partial: `bitcast`.
 | `acosh` | Present | acosh (src/nodes/tsl/wrappers.rs:1421) | tests/nodes_tsl_batch.rs |  |
 | `atan` | Present | atan (src/nodes/tsl/wrappers.rs:1393) | tests/nodes_tsl_batch.rs, webgpu_pmrem_test (graded) |  |
 | `atanh` | Present | atanh (src/nodes/tsl/wrappers.rs:1425) | tests/nodes_tsl_batch.rs |  |
-| `abs` | Present | abs (src/nodes/tsl.rs:1050) | tests/nodes_range.rs, webgpu_compute_points (graded) |  |
-| `sign` | Present | sign (src/nodes/tsl.rs:934) | webgpu_tsl_vfx_flames (graded) |  |
-| `length` | Present | length (src/nodes/tsl.rs:964) | tests/scene_webgpu_materials.rs, webgpu_compute_points (graded) |  |
-| `negate` | Present | .negate() (src/nodes/tsl.rs:2517) | tests/scene_webgpu_materials.rs, webgpu_compute_points (graded) |  |
-| `oneMinus` | Present | .one_minus() (src/nodes/tsl.rs:2512) | webgpu_deferred (graded) |  |
-| `dFdx` | Present | dpdx (src/nodes/tsl.rs:1078) | indirect: used by src/nodes/alpha_hash.rs |  |
-| `dFdy` | Present | dpdy (src/nodes/tsl.rs:1085) | indirect: used by src/nodes/alpha_hash.rs |  |
+| `abs` | Present | abs (src/nodes/tsl.rs:1094) | tests/nodes_range.rs, webgpu_compute_points (graded) |  |
+| `sign` | Present | sign (src/nodes/tsl.rs:978) | webgpu_tsl_vfx_flames (graded) |  |
+| `length` | Present | length (src/nodes/tsl.rs:1008) | tests/scene_webgpu_materials.rs, webgpu_compute_points (graded) |  |
+| `negate` | Present | .negate() (src/nodes/tsl.rs:2638) | tests/scene_webgpu_materials.rs, webgpu_compute_points (graded) |  |
+| `oneMinus` | Present | .one_minus() (src/nodes/tsl.rs:2633) | webgpu_deferred (graded) |  |
+| `dFdx` | Present | dpdx (src/nodes/tsl.rs:1122) | indirect: used by src/nodes/alpha_hash.rs |  |
+| `dFdy` | Present | dpdy (src/nodes/tsl.rs:1129) | indirect: used by src/nodes/alpha_hash.rs |  |
 | `round` | Present | round (src/nodes/tsl/wrappers.rs:1429) | tests/nodes_tsl_batch.rs, webgpu_instance_points (graded) |  |
-| `reciprocal` | Present | .reciprocal() (src/nodes/tsl.rs:2577) | indirect: used by src/materials/physical.rs |  |
+| `reciprocal` | Present | .reciprocal() (src/nodes/tsl.rs:2698) | indirect: used by src/materials/physical.rs |  |
 | `trunc` | Present | trunc (src/nodes/tsl/wrappers.rs:1433) | tests/nodes_tsl_batch.rs, webgpu_volume_perlin (graded) |  |
-| `fwidth` | Present | fwidth (src/nodes/tsl.rs:1056) | indirect: used by sdf-text/src/batched_text.rs |  |
+| `fwidth` | Present | fwidth (src/nodes/tsl.rs:1100) | indirect: used by sdf-text/src/batched_text.rs |  |
 | `transpose` | Present | transpose (src/nodes/tsl/wrappers.rs:1453) | tests/nodes_tsl_batch.rs |  |
 | `determinant` | Present | determinant (src/nodes/tsl/wrappers.rs:345) | tests/nodes_tsl_batch.rs |  |
 | `inverse` | Present | inverse (src/nodes/tsl/wrappers.rs:352) | tests/nodes_tsl_batch.rs |  |
-| `min` | Present | min_of (src/nodes/tsl.rs:959) | indirect: used by src/nodes/pmrem_utils.rs |  |
-| `max` | Present | max (src/nodes/tsl.rs:2393) | tests/nodes_instanced_attributes.rs, webgpu_compute_points (graded) |  |
-| `step` | Present | step (src/nodes/tsl.rs:8095) | tests/nodes_display_wgsl.rs, webgpu_mrt (graded) |  |
-| `reflect` | Present | reflect (src/nodes/tsl.rs:919) | indirect: used by src/materials/environment.rs |  |
-| `distance` | Present | distance (src/nodes/tsl.rs:973) | webgpu_layers (graded) |  |
+| `min` | Present | min_of (src/nodes/tsl.rs:1003) | indirect: used by src/nodes/pmrem_utils.rs |  |
+| `max` | Present | max (src/nodes/tsl.rs:2514) | tests/nodes_instanced_attributes.rs, webgpu_compute_points (graded) |  |
+| `step` | Present | step (src/nodes/tsl.rs:8487) | tests/nodes_display_wgsl.rs, webgpu_mrt (graded) |  |
+| `reflect` | Present | reflect (src/nodes/tsl.rs:963) | indirect: used by src/materials/environment.rs |  |
+| `distance` | Present | distance (src/nodes/tsl.rs:1017) | webgpu_layers (graded) |  |
 | `difference` | Present | difference (src/nodes/tsl/wrappers.rs:390) | tests/nodes_tsl_batch.rs |  |
-| `dot` | Present | dot (src/nodes/tsl.rs:899) | tests/nodes_dot_widening.rs, webgpu_materials (graded) |  |
-| `cross` | Present | cross (src/nodes/tsl.rs:904) | webgpu_struct_drawindirect (graded) |  |
-| `pow` | Present | .pow() (src/nodes/tsl.rs:2567) | webgpu_instance_mesh (graded) |  |
+| `dot` | Present | dot (src/nodes/tsl.rs:943) | tests/nodes_dot_widening.rs, webgpu_materials (graded) |  |
+| `cross` | Present | cross (src/nodes/tsl.rs:948) | webgpu_struct_drawindirect (graded) |  |
+| `pow` | Present | .pow() (src/nodes/tsl.rs:2688) | webgpu_instance_mesh (graded) |  |
 | `pow2` | Present | pow2 (src/nodes/tsl/wrappers.rs:373) | tests/nodes_tsl_batch.rs |  |
-| `pow3` | Present | .pow3() (src/nodes/tsl.rs:2572) | tests/nodes_tsl_batch.rs, webgpu_tsl_galaxy (graded) |  |
+| `pow3` | Present | .pow3() (src/nodes/tsl.rs:2693) | tests/nodes_tsl_batch.rs, webgpu_tsl_galaxy (graded) |  |
 | `pow4` | Present | pow4 (src/nodes/tsl/wrappers.rs:384) | tests/nodes_tsl_batch.rs |  |
-| `transformDirection` | Present | transform_direction (src/nodes/tsl.rs:8118) | webgpu_tsl_raging_sea (graded) |  |
+| `transformDirection` | Present | transform_direction (src/nodes/tsl.rs:8510) | webgpu_tsl_raging_sea (graded) |  |
 | `transformNormalByViewMatrix` | Present | transform_normal_by_view_matrix (src/nodes/tsl/wrappers.rs:584) | tests/nodes_tsl_batch.rs |  |
 | `transformNormalByInverseViewMatrix` | Present | transform_normal_by_inverse_view_matrix (src/nodes/tsl/wrappers.rs:634) | tests/nodes_tsl_batch.rs |  |
 | `cbrt` | Present | cbrt (src/nodes/tsl/wrappers.rs:396) | tests/nodes_tsl_batch.rs |  |
 | `lengthSq` | Present | length_sq (src/nodes/tsl/wrappers.rs:402) | tests/nodes_tsl_batch.rs |  |
-| `mix` | Present | mix (src/nodes/tsl.rs:894) | tests/nodes_custom.rs, webgpu_cubemap_mix (graded) |  |
-| `clamp` | Present | .clamp() (src/nodes/tsl.rs:2594) | webgpu_particles (graded) |  |
-| `saturate` | Present | .saturate() (src/nodes/tsl.rs:2563) | tests/renderer_sprites.rs, webgpu_shadowmap (graded) |  |
-| `refract` | Present | refract (src/nodes/tsl.rs:909) | indirect: used by src/materials/transmission.rs |  |
-| `smoothstep` | Present | smoothstep (src/nodes/tsl.rs:1069) | tests/nodes_custom.rs, webgpu_tsl_earth (graded) |  |
+| `mix` | Present | mix (src/nodes/tsl.rs:938) | tests/nodes_custom.rs, webgpu_cubemap_mix (graded) |  |
+| `clamp` | Present | .clamp() (src/nodes/tsl.rs:2715) | webgpu_particles (graded) |  |
+| `saturate` | Present | .saturate() (src/nodes/tsl.rs:2684) | tests/renderer_sprites.rs, webgpu_shadowmap (graded) |  |
+| `refract` | Present | refract (src/nodes/tsl.rs:953) | indirect: used by src/materials/transmission.rs |  |
+| `smoothstep` | Present | smoothstep (src/nodes/tsl.rs:1113) | tests/nodes_custom.rs, webgpu_tsl_earth (graded) |  |
 | `faceForward` | Present | face_forward (src/nodes/tsl/wrappers.rs:408) | tests/nodes_tsl_batch.rs |  |
 | `rand` | Present | rand (src/nodes/tsl/wrappers.rs:900) | tests/nodes_tsl_batch.rs |  |
-| `mixElement` | Present | NodeRef::mix (src/nodes/tsl.rs:894) | webgpu_cubemap_mix (graded) | method form |
+| `mixElement` | Present | NodeRef::mix (src/nodes/tsl.rs:938) | webgpu_cubemap_mix (graded) | method form |
 | `smoothstepElement` | Present | NodeRef::smoothstep (src/nodes/tsl/wrappers.rs:1560) | tests/nodes_tsl_batch.rs | method form |
 | `stepElement` | Present | NodeRef::step (src/nodes/tsl/wrappers.rs:1564) | tests/nodes_tsl_batch.rs | method form |
 | `faceforward` | Present | faceforward (src/nodes/tsl/wrappers.rs:559) | tests/nodes_tsl_batch.rs | deprecated alias of faceForward |
 | `inversesqrt` | Present | inversesqrt (src/nodes/tsl/wrappers.rs:570) | tests/nodes_tsl_batch.rs | deprecated alias of inverseSqrt |
-| `checker` | Present | checker (src/nodes/tsl.rs:1092) | webgpu_lights_phong (graded) |  |
-| `shapeCircle` | Present | shape_circle (src/nodes/tsl.rs:6291) | webgpu_instance_points (graded) |  |
+| `checker` | Present | checker (src/nodes/tsl.rs:1136) | webgpu_lights_phong (graded) |  |
+| `shapeCircle` | Present | shape_circle (src/nodes/tsl.rs:6531) | webgpu_instance_points (graded) |  |
 
 ### operators
 
-51 of 54 applicable present (1 Partial, 2 Absent, 14 N.A.).
+51 of 54 applicable present (1 Partial, 2 Absent, 12 N.A.).
 
 Missing (Absent): `Switch`, `Stack`.
 
@@ -1093,7 +1110,7 @@ Partial: `mat4`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `assign` | Present | .assign() (src/nodes/tsl.rs:2822) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
+| `assign` | Present | .assign() (src/nodes/tsl.rs:2946) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
 | `addMethodChaining` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `defined` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `getConstNodeType` | N.A. | — | — | JS metaprogramming; TSLCore.js |
@@ -1104,57 +1121,57 @@ Partial: `mat4`.
 | `nodeProxy` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `nodeImmutable` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `nodeProxyConstructor` | N.A. | — | — | JS metaprogramming; TSLCore.js |
-| `Fn` | Present | shader_fn (src/nodes/tsl.rs:7288) | tests/nodes_mx_library.rs |  |
+| `Fn` | Present | shader_fn (src/nodes/tsl.rs:7674) | tests/nodes_mx_library.rs |  |
 | `setCurrentStack` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `getCurrentStack` | N.A. | — | — | JS metaprogramming; TSLCore.js |
-| `If` | Present | if_else (src/nodes/tsl.rs:8047) | webgpu_texturegather (graded) |  |
+| `If` | Present | if_else (src/nodes/tsl.rs:8433) | webgpu_texturegather (graded) | a condition that is not a bool is converted, as in three |
 | `Switch` | Absent | — | — | comment only: src/animation/animation_action.rs (false positive) |
-| `Stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:7867 |
+| `Stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:8253 |
 | `color` | Present | color (src/nodes/tsl/wrappers.rs:82) | tests/nodes_tsl_batch.rs | takes hex only |
-| `float` | Present | float (src/nodes/tsl.rs:350) | tests/nodes_custom.rs, webgpu_compute_texture (graded) |  |
-| `int` | Present | int (src/nodes/tsl.rs:355) | tests/nodes_mx_library.rs, webgpu_shadowmap (graded) |  |
-| `uint` | Present | uint (src/nodes/tsl.rs:8100) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_texture (graded) |  |
-| `bool` | Present | boolean (src/nodes/tsl.rs:360) | webgpu_volume_perlin (graded) |  |
-| `vec2` | Present | vec2 (src/nodes/tsl.rs:365), vec2_join (:308) | tests/nodes_custom.rs |  |
-| `ivec2` | Present | ivec2 (src/nodes/tsl.rs:7062) | webgpu_texturegather (graded) |  |
+| `float` | Present | float (src/nodes/tsl.rs:363) | tests/nodes_custom.rs, webgpu_compute_texture (graded) |  |
+| `int` | Present | int (src/nodes/tsl.rs:368) | tests/nodes_mx_library.rs, webgpu_shadowmap (graded) |  |
+| `uint` | Present | uint (src/nodes/tsl.rs:8492) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_texture (graded) |  |
+| `bool` | Present | boolean (src/nodes/tsl.rs:373) | webgpu_volume_perlin (graded) |  |
+| `vec2` | Present | vec2 (src/nodes/tsl.rs:378), vec2_join (:308) | tests/nodes_custom.rs |  |
+| `ivec2` | Present | ivec2 (src/nodes/tsl.rs:7448) | webgpu_texturegather (graded) |  |
 | `uvec2` | Present | uvec2 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `bvec2` | Present | bvec2 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
-| `vec3` | Present | vec3 (src/nodes/tsl.rs:370), vec3_join (:313) | tests/nodes_custom.rs |  |
+| `vec3` | Present | vec3 (src/nodes/tsl.rs:383), vec3_join (:313) | tests/nodes_custom.rs |  |
 | `ivec3` | Present | ivec3 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `uvec3` | Present | uvec3 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `bvec3` | Present | bvec3 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
-| `vec4` | Present | vec4 (src/nodes/tsl.rs:381), vec4_join (:318) | tests/nodes_custom.rs |  |
+| `vec4` | Present | vec4 (src/nodes/tsl.rs:394), vec4_join (:318) | tests/nodes_custom.rs |  |
 | `ivec4` | Present | ivec4 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `uvec4` | Present | uvec4 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `bvec4` | Present | bvec4 (src/nodes/tsl/wrappers.rs) | tests/nodes_tsl_batch.rs |  |
 | `mat2` | Present | mat2 (src/nodes/tsl/wrappers.rs:177) | tests/nodes_tsl_batch.rs |  |
 | `mat3` | Present | mat3 (src/nodes/tsl/wrappers.rs:182) | indirect: used by src/nodes/display/sobel.rs |  |
 | `mat4` | Partial | mat4 (src/nodes/tsl/wrappers.rs:187) | webgpu_multisampled_renderbuffers (#[ignore]d) | no graded or test check |
-| `element` | Present | StorageArray::element (src/nodes/tsl.rs:2690) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
+| `element` | Present | StorageArray::element (src/nodes/tsl.rs:2811) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
 | `convert` | Present | NodeRef::to(Type) (src/nodes/tsl.rs) | tests/nodes_custom.rs | method form |
 | `split` | Present | NodeRef::swizzle (src/nodes/tsl.rs) | tests/nodes_custom.rs | method form |
-| `array` | Present | const_array (src/nodes/tsl.rs:406) | indirect: used by src/nodes/display/bloom.rs |  |
-| `add` | Present | .add() (src/nodes/tsl.rs:2433) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
-| `sub` | Present | .sub() (src/nodes/tsl.rs:2437) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
-| `mul` | Present | .mul() (src/nodes/tsl.rs:2441) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
-| `div` | Present | .div() (src/nodes/tsl.rs:2445) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
+| `array` | Present | const_array (src/nodes/tsl.rs:419) | indirect: used by src/nodes/display/bloom.rs |  |
+| `add` | Present | .add() (src/nodes/tsl.rs:2554) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
+| `sub` | Present | .sub() (src/nodes/tsl.rs:2558) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
+| `mul` | Present | .mul() (src/nodes/tsl.rs:2562) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
+| `div` | Present | .div() (src/nodes/tsl.rs:2566) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
 | `mod` | Present | mod_ (src/nodes/tsl/wrappers.rs:859) | tests/nodes_tsl_batch.rs, webgpu_tsl_halftone (graded) |  |
-| `equal` | Present | .equal() (src/nodes/tsl.rs:2454) | webgpu_tsl_interoperability (graded) |  |
-| `notEqual` | Present | .not_equal() (src/nodes/tsl.rs:2458) | indirect: used by src/nodes/morph.rs |  |
-| `lessThan` | Present | .less_than() (src/nodes/tsl.rs:2474) | tests/nodes_tsl_batch.rs, webgpu_texturegrad (graded) |  |
-| `greaterThan` | Present | .greater_than() (src/nodes/tsl.rs:2466) | tests/nodes_mx_noise.rs, webgpu_shadowmap (graded) |  |
-| `lessThanEqual` | Present | .less_than_equal() (src/nodes/tsl.rs:2462) | webgpu_compute_points (graded) |  |
-| `greaterThanEqual` | Present | .greater_than_equal() (src/nodes/tsl.rs:2470) | webgpu_compute_points (graded) |  |
-| `and` | Present | .and() (src/nodes/tsl.rs:2478) | tests/nodes_frame.rs, webgpu_texturegrad (graded) |  |
+| `equal` | Present | .equal() (src/nodes/tsl.rs:2575) | webgpu_tsl_interoperability (graded) |  |
+| `notEqual` | Present | .not_equal() (src/nodes/tsl.rs:2579) | indirect: used by src/nodes/morph.rs |  |
+| `lessThan` | Present | .less_than() (src/nodes/tsl.rs:2595) | tests/nodes_tsl_batch.rs, webgpu_texturegrad (graded) |  |
+| `greaterThan` | Present | .greater_than() (src/nodes/tsl.rs:2587) | tests/nodes_mx_noise.rs, webgpu_shadowmap (graded) |  |
+| `lessThanEqual` | Present | .less_than_equal() (src/nodes/tsl.rs:2583) | webgpu_compute_points (graded) |  |
+| `greaterThanEqual` | Present | .greater_than_equal() (src/nodes/tsl.rs:2591) | webgpu_compute_points (graded) |  |
+| `and` | Present | .and() (src/nodes/tsl.rs:2599) | tests/nodes_frame.rs, webgpu_texturegrad (graded) |  |
 | `or` | Present | .or() (src/nodes/tsl.rs) | tests/e2e/main.rs |  |
-| `not` | Present | .not() (src/nodes/tsl.rs:2486) | tests/nodes_compute_wgsl.rs, webgpu_tsl_angular_slicing (graded) |  |
+| `not` | Present | .not() (src/nodes/tsl.rs:2607) | tests/nodes_compute_wgsl.rs, webgpu_tsl_angular_slicing (graded) |  |
 | `xor` | Present | xor (src/nodes/tsl/wrappers.rs:777) | tests/nodes_tsl_batch.rs |  |
-| `bitAnd` | Present | .bit_and() (src/nodes/tsl.rs:2499) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `bitAnd` | Present | .bit_and() (src/nodes/tsl.rs:2620) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
 | `bitNot` | Present | bit_not (src/nodes/tsl/wrappers.rs:782) | tests/nodes_tsl_batch.rs |  |
-| `bitOr` | Present | .bit_or() (src/nodes/tsl.rs:2503) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
-| `bitXor` | Present | .bit_xor() (src/nodes/tsl.rs:2507) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
-| `shiftLeft` | Present | .shift_left() (src/nodes/tsl.rs:2491) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
-| `shiftRight` | Present | .shift_right() (src/nodes/tsl.rs:2495) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `bitOr` | Present | .bit_or() (src/nodes/tsl.rs:2624) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `bitXor` | Present | .bit_xor() (src/nodes/tsl.rs:2628) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `shiftLeft` | Present | .shift_left() (src/nodes/tsl.rs:2612) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `shiftRight` | Present | .shift_right() (src/nodes/tsl.rs:2616) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
 | `incrementBefore` | Present | increment_before (src/nodes/tsl/wrappers.rs:845) | tests/nodes_tsl_batch.rs |  |
 | `decrementBefore` | Present | decrement_before (src/nodes/tsl/wrappers.rs:850) | tests/nodes_tsl_batch.rs |  |
 | `increment` | Present | increment (src/nodes/tsl/wrappers.rs:832) | tests/nodes_tsl_batch.rs |  |
@@ -1162,74 +1179,74 @@ Partial: `mat4`.
 
 ### conditionals/flow
 
-9 of 13 applicable present (1 Partial, 3 Absent, 0 N.A.).
+9 of 12 applicable present (1 Partial, 2 Absent, 0 N.A.).
 
-Missing (Absent): `parameter`, `stack`, `Continue`, `VarIntent`.
+Missing (Absent): `parameter`, `stack`.
 
 Partial: `overloadingFn`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `parameter` | Absent | — | — | Fn parameters are Rust closures |
-| `stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:7867 |
+| `stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:8253 |
 | `overloadingFn` | Partial | by_position (src/nodes/materialx/mx_noise.rs:786, internal) | — | internal dispatch in MaterialX only |
-| `Loop` | Present | loop_n (src/nodes/tsl.rs:7872) | webgpu_volume_perlin (graded) |  |
-| `Continue` | Present | continue_loop (src/nodes/tsl.rs:8033) | tests/nodes_display_wgsl.rs |  |
-| `Break` | Present | break_loop (src/nodes/tsl.rs:8028) | webgpu_volume_perlin (graded) |  |
-| `call` | Present | call (src/nodes/tsl.rs:7326) | tests/nodes_custom.rs |  |
-| `select` | Present | wgsl_select (src/nodes/tsl.rs:8089) | webgpu_volume_perlin (graded) |  |
-| `Var` | Present | NodeRef::to_var (src/nodes/tsl.rs:588) | tests/nodes_custom.rs | method form |
-| `Const` | Present | NodeRef::to_const (src/nodes/tsl.rs:632) | tests/nodes_custom.rs | method form |
-| `Discard` | Present | discard (src/nodes/tsl.rs:8077) | webgpu_deferred (graded) |  |
-| `Return` | Present | return_statement (src/nodes/tsl.rs:8072) | tests/nodes_custom.rs |  |
+| `Loop` | Present | loop_n (src/nodes/tsl.rs:8258) | webgpu_volume_perlin (graded) |  |
+| `Continue` | Present | continue_loop (src/nodes/tsl.rs:8419) | tests/nodes_display_wgsl.rs |  |
+| `Break` | Present | break_loop (src/nodes/tsl.rs:8414) | webgpu_volume_perlin (graded) |  |
+| `call` | Present | call (src/nodes/tsl.rs:7712) | tests/nodes_custom.rs |  |
+| `select` | Present | wgsl_select (src/nodes/tsl.rs:8481) | webgpu_volume_perlin (graded) | a condition that is not a bool is converted, as in three |
+| `Var` | Present | NodeRef::to_var (src/nodes/tsl.rs:632) | tests/nodes_custom.rs | method form |
+| `Const` | Present | NodeRef::to_const (src/nodes/tsl.rs:676) | tests/nodes_custom.rs | method form |
+| `Discard` | Present | discard (src/nodes/tsl.rs:8469) | webgpu_deferred (graded) |  |
+| `Return` | Present | return_statement, return_void (src/nodes/tsl.rs:8458,8464) | tests/nodes_custom.rs; webgpu_compute_cloth, webgpu_compute_particles_fluid (ungraded; `return_void()`) |  |
 
 ### textures
 
-17 of 23 applicable present (1 Partial, 5 Absent, 0 N.A.).
+17 of 23 applicable present (2 Partial, 4 Absent, 0 N.A.).
 
-Missing (Absent): `cubeTextureBase`, `uniformCubeTexture`, `uniformTexture`, `sampler`, `samplerComparison`.
+Missing (Absent): `cubeTextureBase`, `uniformCubeTexture`, `sampler`, `samplerComparison`.
 
-Partial: `textureLoad`.
+Partial: `uniformTexture`, `textureLoad`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `equirectUV` | Present | equirect_uv (src/nodes/tsl.rs:5433) | webgpu_equirectangular (graded) |  |
-| `equirectDirection` | Present | equirect_direction (src/nodes/tsl.rs:5451) | tests/nodes_tsl_batch.rs |  |
-| `matcapUV` | Present | matcap_uv (src/nodes/tsl.rs:5470) | tests/nodes_tsl_batch.rs |  |
-| `maxMipLevel` | Present | max_mip_level (src/nodes/tsl.rs:5489) | tests/nodes_tsl_batch.rs | takes the Texture, not a texture node |
-| `spritesheetUV` | Present | spritesheet_uv (src/nodes/tsl.rs:5506) | tests/nodes_tsl_batch.rs |  |
-| `triplanarTextures` | Present | triplanar_textures (src/nodes/tsl.rs:5528) | tests/nodes_tsl_batch.rs | takes Textures, not texture nodes |
-| `triplanarTexture` | Present | triplanar_texture (src/nodes/tsl.rs:5194) | webgpu_materials (graded) |  |
+| `equirectUV` | Present | equirect_uv (src/nodes/tsl.rs:5621) | webgpu_equirectangular (graded) |  |
+| `equirectDirection` | Present | equirect_direction (src/nodes/tsl.rs:5639) | tests/nodes_tsl_batch.rs |  |
+| `matcapUV` | Present | matcap_uv (src/nodes/tsl.rs:5658) | tests/nodes_tsl_batch.rs |  |
+| `maxMipLevel` | Present | max_mip_level (src/nodes/tsl.rs:5677) | tests/nodes_tsl_batch.rs | takes the Texture, not a texture node |
+| `spritesheetUV` | Present | spritesheet_uv (src/nodes/tsl.rs:5694) | tests/nodes_tsl_batch.rs |  |
+| `triplanarTextures` | Present | triplanar_textures (src/nodes/tsl.rs:5716) | tests/nodes_tsl_batch.rs | takes Textures, not texture nodes |
+| `triplanarTexture` | Present | triplanar_texture (src/nodes/tsl.rs:5382) | webgpu_materials (graded) |  |
 | `cubeTextureBase` | Absent | — | — |  |
-| `cubeTexture` | Present | cube_texture (src/nodes/tsl.rs:5773) | tests/renderer_textures.rs, webgpu_instance_uniform (graded) |  |
+| `cubeTexture` | Present | cube_texture (src/nodes/tsl.rs:5961) | tests/renderer_textures.rs, webgpu_instance_uniform (graded) |  |
 | `uniformCubeTexture` | Absent | — | — |  |
-| `textureBicubicLevel` | Present | texture_bicubic_level (src/nodes/tsl.rs:5568) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
-| `textureBicubic` | Present | texture_bicubic (src/nodes/tsl.rs:5559) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
-| `texture` | Present | texture (src/nodes/tsl.rs:4783) | tests/nodes_texture_wgsl.rs, webgpu_materials (graded) |  |
-| `uniformTexture` | Partial | uniform_texture (src/nodes/tsl.rs:4790) | — | no gate or graded example calls it |
-| `textureLoad` | Partial | texture_load_texel (src/nodes/tsl.rs:7080), texture_load_array (:4331) | webgpu_mesh_batch (graded) | DataTexture/DataArrayTexture only; no general texture(map).load() |
-| `textureLevel` | Present | texture_level (src/nodes/tsl.rs:5377) | webgpu_equirectangular (graded) |  |
+| `textureBicubicLevel` | Present | texture_bicubic_level (src/nodes/tsl.rs:5756) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
+| `textureBicubic` | Present | texture_bicubic (src/nodes/tsl.rs:5747) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
+| `texture` | Present | texture (src/nodes/tsl.rs:4956) | tests/nodes_texture_wgsl.rs, webgpu_materials (graded) |  |
+| `uniformTexture` | Partial | uniform_texture (src/nodes/tsl.rs:4963) | — | no gate or graded example calls it |
+| `textureLoad` | Partial | texture_load_texel (src/nodes/tsl.rs:7466), texture_load_array (:4331) | webgpu_mesh_batch (graded) | DataTexture/DataArrayTexture only; no general texture(map).load() |
+| `textureLevel` | Present | texture_level (src/nodes/tsl.rs:5565) | webgpu_equirectangular (graded) |  |
 | `sampler` | Absent | — | — | comment only: src/error.rs |
 | `samplerComparison` | Absent | — | — | comment only: src/nodes/builder.rs |
-| `textureSize` | Present | texture_size (src/nodes/tsl.rs:7068) | indirect: used by src/nodes/display/box_blur.rs |  |
-| `texture3D` | Present | texture_3d (src/nodes/tsl.rs:4898) | tests/nodes_texture_wgsl.rs, webgpu_volume_perlin (graded) |  |
-| `texture3DLoad` | Present | texture_3d_load (src/nodes/tsl.rs:5654) | tests/nodes_tsl_batch.rs | filterable volumes only, as texture3D; mip 0 only, no level argument |
-| `texture3DLevel` | Present | texture_3d_level (src/nodes/tsl.rs:5693) | tests/nodes_tsl_batch.rs |  |
+| `textureSize` | Present | texture_size (src/nodes/tsl.rs:7454) | indirect: used by src/nodes/display/box_blur.rs |  |
+| `texture3D` | Present | texture_3d (src/nodes/tsl.rs:5071) | tests/nodes_texture_wgsl.rs, webgpu_volume_perlin (graded) |  |
+| `texture3DLoad` | Present | texture_3d_load (src/nodes/tsl.rs:5842) | tests/nodes_tsl_batch.rs | filterable volumes only, as texture3D; mip 0 only, no level argument |
+| `texture3DLevel` | Present | texture_3d_level (src/nodes/tsl.rs:5881) | tests/nodes_tsl_batch.rs |  |
 | `pmremTexture` | Present | PmremEnvironment::new (src/nodes/pmrem_node.rs:67) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
 
 ### lighting/material
 
-100 of 121 applicable present (8 Partial, 13 Absent, 0 N.A.).
+104 of 122 applicable present (10 Partial, 8 Absent, 0 N.A.).
 
-Missing (Absent): `dashSize`, `gapSize`, `dispersion`, `retroreflectivity`, `materialLineScale`, `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`, `materialDispersion`, `materialRetroreflectivity`, `materialReference`, `lightingContext`, `shadow`.
+Missing (Absent): `dashSize`, `gapSize`, `materialLineScale`, `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`, `lightingContext`, `shadow`.
 
-Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `DFGLUT`, `EnvironmentBRDF`, `V_GGX_SmithCorrelated`.
+Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `DFGLUT`, `EnvironmentBRDF`, `V_GGX_SmithCorrelated`, `EnvironmentBRDF_MultiScattering`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `property` | Present | property (src/nodes/tsl.rs:728) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
-| `varyingProperty` | Present | varying_property (src/nodes/tsl.rs:7131) | tests/nodes_wgsl_varying.rs, webgpu_struct_drawindirect (graded) |  |
-| `diffuseColor` | Present | diffuse_color (src/nodes/tsl.rs:4324) | webgpu_deferred (graded) |  |
+| `property` | Present | property (src/nodes/tsl.rs:772) | indirect: used by src/nodes/materialx/mx_noise.rs |  |
+| `varyingProperty` | Present | varying_property (src/nodes/tsl.rs:7517) | tests/nodes_wgsl_varying.rs, webgpu_struct_drawindirect (graded) |  |
+| `diffuseColor` | Present | diffuse_color (src/nodes/tsl.rs:4483) | webgpu_deferred (graded) |  |
 | `diffuseContribution` | Present | diffuse_contribution (src/nodes/tsl.rs) | indirect: used by src/materials/physical.rs |  |
 | `diffuseRoughness` | Present | diffuse_roughness (src/nodes/tsl.rs) | webgpu_loader_gltf_diffuse_roughness (graded) |  |
 | `emissive` | Present | emissive_color (src/nodes/tsl.rs) | webgpu_mrt (graded) |  |
@@ -1259,8 +1276,8 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `thickness` | Present | thickness (src/nodes/tsl.rs) | webgpu_loader_gltf_transmission (graded, thicknessTexture); webgpu_materials_transmission (graded, at the default 0) |  |
 | `attenuationDistance` | Partial | attenuation_distance (src/nodes/tsl.rs) | webgpu_materials_transmission (graded, at the default) | no graded page sets a finite attenuation distance |
 | `attenuationColor` | Present | attenuation_color (src/nodes/tsl.rs) | webgpu_shadowmap_opacity (graded) |  |
-| `dispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs |
-| `retroreflectivity` | Absent | — | — | needs a retroreflectivity material field and the retroreflective lobe of PhysicalLightingModel.direct() (three r188 PhysicalLightingModel.js:674) |
+| `dispersion` | Present | dispersion (src/nodes/tsl.rs) | tests/nodes_transmission_wgsl.rs (dispersion_loop_matches_three); webgpu_loader_gltf_dispersion (graded) |  |
+| `retroreflectivity` | Present | retroreflectivity (src/nodes/tsl.rs) | tests/nodes_display_wgsl.rs (retroreflective_bands_match_three); webgpu_materials_retroreflection (graded) |  |
 | `ambientOcclusion` | Present | ambient_occlusion (src/nodes/tsl.rs) | indirect: used by src/materials/physical.rs |  |
 | `materialAlphaTest` | Present | material_alpha_test (src/nodes/tsl.rs) | tests/nodes_display_wgsl.rs (gltf_transmission_gold_leaf_alpha_test_matches_three); webgpu_loader_gltf_transmission (graded) |  |
 | `materialColor` | Present | material_color (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
@@ -1268,76 +1285,76 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `materialEmissive` | Present | material_emissive (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
 | `materialOpacity` | Present | material_opacity (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
 | `materialSpecular` | Present | material_specular (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
-| `materialSpecularIntensity` | Present | material_specular_intensity (src/nodes/tsl.rs:2028) | indirect: used by src/renderer/mod.rs |  |
-| `materialSpecularColor` | Present | material_specular_color (src/nodes/tsl.rs:2038) | indirect: used by src/renderer/mod.rs |  |
-| `materialSpecularStrength` | Present | material_specular_strength (src/nodes/tsl.rs:3245) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
+| `materialSpecularIntensity` | Present | material_specular_intensity (src/nodes/tsl.rs:2128) | indirect: used by src/renderer/mod.rs |  |
+| `materialSpecularColor` | Present | material_specular_color (src/nodes/tsl.rs:2138) | indirect: used by src/renderer/mod.rs |  |
+| `materialSpecularStrength` | Present | material_specular_strength (src/nodes/tsl.rs:3370) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
 | `materialReflectivity` | Present | material_reflectivity (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
-| `materialRoughness` | Present | material_roughness (src/nodes/tsl.rs:2228); with its map, material_roughness_value | indirect: used by src/renderer/mod.rs; tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | the uniform alone is material_roughness; the map-resolved node three's name stands for is material_roughness_value (docs/nodes.md §89.2) |
-| `materialDiffuseRoughness` | Present | material_diffuse_roughness (src/nodes/tsl.rs:2126) | indirect: used by src/renderer/mod.rs |  |
-| `materialMetalness` | Present | material_metalness (src/nodes/tsl.rs:2007); with its map, material_metalness_value | indirect: used by src/renderer/mod.rs; tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | the uniform alone is material_metalness; the map-resolved node three's name stands for is material_metalness_value (docs/nodes.md §89.2) |
-| `materialNormal` | Present | material_normal (src/nodes/tsl.rs:3212) | tests/nodes_tsl_batch.rs (material_defaults_match, material_normal_maps_match, material_normal_map_matches, material_normal_bump_matches, material_normal_flat_matches) | takes the material and reads its side and flatShading, not a tangent attribute; built outside the NORMAL sub-build, as in a fragmentNode (docs/nodes.md §68.4) |
-| `materialClearcoat` | Present | material_clearcoat (src/nodes/tsl.rs:2149) | indirect: used by src/renderer/mod.rs |  |
-| `materialClearcoatRoughness` | Present | material_clearcoat_roughness (src/nodes/tsl.rs:2159) | indirect: used by src/renderer/mod.rs |  |
-| `materialClearcoatNormal` | Present | material_clearcoat_normal (src/nodes/tsl.rs:3233) | tests/nodes_tsl_batch.rs (material_defaults_match, material_normal_maps_match, material_normal_flat_matches) | takes the material and reads its side and flatShading (docs/nodes.md §68.4) |
+| `materialRoughness` | Present | material_roughness (src/nodes/tsl.rs:2349); with its map, material_roughness_value | indirect: used by src/renderer/mod.rs; tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | the uniform alone is material_roughness; the map-resolved node three's name stands for is material_roughness_value (docs/nodes.md §89.2) |
+| `materialDiffuseRoughness` | Present | material_diffuse_roughness (src/nodes/tsl.rs:2247) | indirect: used by src/renderer/mod.rs |  |
+| `materialMetalness` | Present | material_metalness (src/nodes/tsl.rs:2107); with its map, material_metalness_value | indirect: used by src/renderer/mod.rs; tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | the uniform alone is material_metalness; the map-resolved node three's name stands for is material_metalness_value (docs/nodes.md §89.2) |
+| `materialNormal` | Present | material_normal (src/nodes/tsl.rs:3337) | tests/nodes_tsl_batch.rs (material_defaults_match, material_normal_maps_match, material_normal_map_matches, material_normal_bump_matches, material_normal_flat_matches) | takes the material and reads its side and flatShading, not a tangent attribute; built outside the NORMAL sub-build, as in a fragmentNode (docs/nodes.md §68.4) |
+| `materialClearcoat` | Present | material_clearcoat (src/nodes/tsl.rs:2270) | indirect: used by src/renderer/mod.rs |  |
+| `materialClearcoatRoughness` | Present | material_clearcoat_roughness (src/nodes/tsl.rs:2280) | indirect: used by src/renderer/mod.rs |  |
+| `materialClearcoatNormal` | Present | material_clearcoat_normal (src/nodes/tsl.rs:3358) | tests/nodes_tsl_batch.rs (material_defaults_match, material_normal_maps_match, material_normal_flat_matches) | takes the material and reads its side and flatShading (docs/nodes.md §68.4) |
 | `materialRotation` | Present | material_rotation (src/nodes/tsl.rs) | indirect: used by src/renderer/mod.rs |  |
-| `materialSheen` | Present | material_sheen (src/nodes/tsl.rs:2051) | indirect: used by src/renderer/mod.rs |  |
-| `materialSheenRoughness` | Present | material_sheen_roughness (src/nodes/tsl.rs:2071) | indirect: used by src/renderer/mod.rs |  |
+| `materialSheen` | Present | material_sheen (src/nodes/tsl.rs:2151) | indirect: used by src/renderer/mod.rs |  |
+| `materialSheenRoughness` | Present | material_sheen_roughness (src/nodes/tsl.rs:2171) | indirect: used by src/renderer/mod.rs |  |
 | `materialAnisotropy` | Present | material_anisotropy (src/nodes/tsl/lighting.rs:39) | tests/nodes_tsl_batch.rs (material_anisotropy_matches, material_anisotropy_map_matches); webgpu_loader_gltf_anisotropy (graded) | takes the material; the physical setup reads its vector from it |
-| `materialIridescence` | Present | material_iridescence (src/nodes/tsl.rs:2083) | webgpu_loader_gltf_iridescence (graded) | no map branch, as in three |
-| `materialIridescenceIOR` | Present | material_iridescence_ior (src/nodes/tsl.rs:2093) | webgpu_loader_gltf_iridescence (graded) |  |
-| `materialIridescenceThickness` | Present | material_iridescence_thickness_max / _min (src/nodes/tsl.rs:2104), mapped in src/materials/node_material.rs | webgpu_loader_gltf_iridescence (graded); tests/nodes_display_wgsl.rs (gltf_iridescence_lamp_matches_three) | the range is two f32 uniforms, as three's two `reference`s |
-| `materialTransmission` | Present | material_transmission (src/nodes/tsl.rs:2169) | indirect: used by src/renderer/mod.rs |  |
-| `materialThickness` | Present | material_thickness (src/nodes/tsl.rs:2179) | indirect: used by src/renderer/mod.rs |  |
-| `materialIOR` | Present | material_ior (src/nodes/tsl.rs:2018) | indirect: used by src/renderer/mod.rs |  |
-| `materialAttenuationDistance` | Present | material_attenuation_distance (src/nodes/tsl.rs:2189) | indirect: used by src/renderer/mod.rs |  |
-| `materialAttenuationColor` | Present | material_attenuation_color (src/nodes/tsl.rs:2199) | indirect: used by src/renderer/mod.rs |  |
+| `materialIridescence` | Present | material_iridescence (src/nodes/tsl.rs:2183) | webgpu_loader_gltf_iridescence (graded) | no map branch, as in three |
+| `materialIridescenceIOR` | Present | material_iridescence_ior (src/nodes/tsl.rs:2193) | webgpu_loader_gltf_iridescence (graded) |  |
+| `materialIridescenceThickness` | Present | material_iridescence_thickness_max / _min (src/nodes/tsl.rs:2204), mapped in src/materials/node_material.rs | webgpu_loader_gltf_iridescence (graded); tests/nodes_display_wgsl.rs (gltf_iridescence_lamp_matches_three) | the range is two f32 uniforms, as three's two `reference`s |
+| `materialTransmission` | Present | material_transmission (src/nodes/tsl.rs:2290) | indirect: used by src/renderer/mod.rs |  |
+| `materialThickness` | Present | material_thickness (src/nodes/tsl.rs:2300) | indirect: used by src/renderer/mod.rs |  |
+| `materialIOR` | Present | material_ior (src/nodes/tsl.rs:2118) | indirect: used by src/renderer/mod.rs |  |
+| `materialAttenuationDistance` | Present | material_attenuation_distance (src/nodes/tsl.rs:2310) | indirect: used by src/renderer/mod.rs |  |
+| `materialAttenuationColor` | Present | material_attenuation_color (src/nodes/tsl.rs:2320) | indirect: used by src/renderer/mod.rs |  |
 | `materialLineScale` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs) |
 | `materialLineDashSize` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs) |
 | `materialLineGapSize` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs) |
 | `materialLineWidth` | Present | material_line_width (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `materialLineDashOffset` | Absent | — | — | needs LineDashedNodeMaterial and its lineDistance attribute (docs/lines-progress.md), or the useDash branch of Line2 and its instanceDistanceStart / instanceDistanceEnd attributes (src/materials/line2.rs) |
 | `materialPointSize` | Present | material_point_size (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (material_point_size_matches) | the points flow sizes by sizeNode, not this uniform |
-| `materialDispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs |
-| `materialRetroreflectivity` | Absent | — | — | needs a retroreflectivity material field and the retroreflective lobe of PhysicalLightingModel.direct() (three r188 PhysicalLightingModel.js:674) |
-| `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:3254) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies lightMap |
-| `materialAO` | Present | material_ao (src/nodes/tsl.rs:3265) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
-| `materialAnisotropyVector` | Present | material_anisotropy_vector (src/nodes/tsl.rs:2139) | indirect: used by src/materials/node_material.rs |  |
+| `materialDispersion` | Present | material_dispersion (src/nodes/tsl.rs:2225) | tests/nodes_transmission_wgsl.rs (dispersion_loop_matches_three); webgpu_loader_gltf_dispersion (graded) |  |
+| `materialRetroreflectivity` | Present | material_retroreflectivity (src/nodes/tsl.rs:2236) | tests/nodes_display_wgsl.rs (retroreflective_bands_match_three); webgpu_materials_retroreflection (graded) |  |
+| `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:3379) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies lightMap |
+| `materialAO` | Present | material_ao (src/nodes/tsl.rs:3390) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
+| `materialAnisotropyVector` | Present | material_anisotropy_vector (src/nodes/tsl.rs:2260) | indirect: used by src/materials/node_material.rs |  |
 | `materialRefractionRatio` | Present | material_refraction_ratio (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (reflect_refract_match), tests/nodes_accessor_uniforms.rs | `MeshBasicNodeMaterial::refraction_ratio`: 0.98 for Basic, Lambert and Phong, 0 for the other constructors (docs/nodes.md §67.3) |
 | `materialEnvIntensity` | Present | material_env_intensity (src/nodes/tsl.rs) | indirect: used by src/renderer/programs.rs |  |
 | `materialEnvRotation` | Present | material_env_rotation (src/nodes/tsl.rs) | webgpu_instance_uniform (graded) |  |
-| `materialReference` | Absent | — | — | comment only: src/materials/toon.rs |
-| `rangeFogFactor` | Present | range_fog_factor_with_view_z (src/nodes/tsl.rs:1629) | tests/nodes_custom.rs |  |
-| `densityFogFactor` | Present | density_fog_factor (src/nodes/tsl.rs:1648) | indirect: used by src/objects/fog.rs |  |
-| `exponentialHeightFogFactor` | Present | exponential_height_fog_factor (src/nodes/tsl.rs:1679) | webgpu_fog_height (graded) |  |
-| `fog` | Present | fog (src/nodes/tsl.rs:1706) | tests/nodes_custom.rs, webgpu_fog_height (graded) |  |
-| `lightShadowMatrix` | Present | shadow_matrix (src/nodes/tsl.rs:1849) | tests/nodes_tsl_batch.rs (light_projection_uv_matches); src/renderer/mod.rs unit tests (shadow_matrix_follows_a_light_that_casts_no_shadow, shadow_matrix_refresh_depends_on_the_shadow_being_rendered) | one node per light; refreshed for a light whose shadow is not rendered (docs/nodes.md §68.1–68.2) |
-| `lightProjectionUV` | Present | light_projection_uv (src/nodes/tsl.rs:1874) | tests/nodes_tsl_batch.rs (light_projection_uv_matches) | the light by index; position explicit |
-| `lightPosition` | Present | light_world_position (src/nodes/tsl.rs:1786) | webgpu_lights_phong (graded) |  |
-| `lightTargetPosition` | Present | light_target_position (src/nodes/tsl.rs:1796) | indirect: used by src/nodes/tsl.rs |  |
-| `lightViewPosition` | Present | light_view_position (src/nodes/tsl.rs:1764) | indirect: used by src/materials/phong.rs |  |
-| `lightTargetDirection` | Present | light_target_direction (src/nodes/tsl.rs:8126) | indirect: used by src/materials/phong.rs |  |
-| `lights` | Partial | lights (src/nodes/tsl/lighting.rs:490) | webgpu_lights_selective (graded) | light indices for MeshBasicNodeMaterial::lights_node (src/materials/mod.rs:407), not a LightsNode a graph can use |
+| `materialReference` | Partial | material_reference (src/nodes/tsl.rs:600) | tests/renderer_program_cache.rs; webgpu_materials_node_instance (ungraded) | no `material` argument, array or texture types |
+| `rangeFogFactor` | Present | range_fog_factor_with_view_z (src/nodes/tsl.rs:1727) | tests/nodes_custom.rs |  |
+| `densityFogFactor` | Present | density_fog_factor (src/nodes/tsl.rs:1746) | indirect: used by src/objects/fog.rs |  |
+| `exponentialHeightFogFactor` | Present | exponential_height_fog_factor (src/nodes/tsl.rs:1777) | webgpu_fog_height (graded) |  |
+| `fog` | Present | fog (src/nodes/tsl.rs:1804) | tests/nodes_custom.rs, webgpu_fog_height (graded) |  |
+| `lightShadowMatrix` | Present | shadow_matrix (src/nodes/tsl.rs:1947) | tests/nodes_tsl_batch.rs (light_projection_uv_matches); src/renderer/mod.rs unit tests (shadow_matrix_follows_a_light_that_casts_no_shadow, shadow_matrix_refresh_depends_on_the_shadow_being_rendered) | one node per light; refreshed for a light whose shadow is not rendered (docs/nodes.md §68.1–68.2) |
+| `lightProjectionUV` | Present | light_projection_uv (src/nodes/tsl.rs:1972) | tests/nodes_tsl_batch.rs (light_projection_uv_matches) | the light by index; position explicit |
+| `lightPosition` | Present | light_world_position (src/nodes/tsl.rs:1884) | webgpu_lights_phong (graded) |  |
+| `lightTargetPosition` | Present | light_target_position (src/nodes/tsl.rs:1894) | indirect: used by src/nodes/tsl.rs |  |
+| `lightViewPosition` | Present | light_view_position (src/nodes/tsl.rs:1862) | indirect: used by src/materials/phong.rs |  |
+| `lightTargetDirection` | Present | light_target_direction (src/nodes/tsl.rs:8518) | indirect: used by src/materials/phong.rs |  |
+| `lights` | Partial | lights (src/nodes/tsl/lighting.rs:490) | webgpu_lights_selective (graded) | light indices for MeshBasicNodeMaterial::lights_node (src/materials/mod.rs:424), not a LightsNode a graph can use |
 | `lightingContext` | Absent | — | — | Not ported: no context node to wrap with. The port drives a LightingModel from the material flow (MeshBasicNodeMaterial::lighting_model, lighting_model::lights_node) |
 | `shadowPositionWorld` | Present | shadow_position_world (src/nodes/tsl.rs) | indirect: used by src/lights/point_shadow.rs |  |
-| `BasicPointShadowFilter` | Present | basic_point_shadow_filter (src/lights/point_shadow.rs:118) | indirect: used by src/lights/shadow_filter.rs |  |
-| `PointShadowFilter` | Present | point_shadow_filter (src/lights/point_shadow.rs:134) | indirect: used by src/lights/shadow_filter.rs |  |
-| `pointShadow` | Partial | point_shadow (src/lights/point_shadow.rs:223, pub(crate)) | webgpu_shadowmap_pointlight graded via renderer | internal only |
-| `directPointLight` | Present | direct_point_light (src/nodes/tsl.rs:1888) | tests/nodes_tsl_batch.rs (direct_point_light_matches) | returns the (lightDirection, lightColor) pair |
-| `getDistanceAttenuation` | Present | distance_attenuation (src/materials/phong.rs:35) | indirect: used by src/materials/phong.rs |  |
-| `shadow` | Absent | — | — | Not ported: needs node-owned shadow maps. Three's ShadowNode renders its own map in updateBefore; the port's are owned by the renderer per light (ShadowMap, src/materials/phong.rs:163) |
-| `BasicShadowFilter` | Present | basic_shadow_filter (src/lights/shadow_filter.rs:205) | indirect: used by src/lights/mod.rs |  |
-| `PCFShadowFilter` | Present | pcf_shadow_filter (src/lights/shadow_filter.rs:213) | indirect: used by src/lights/mod.rs |  |
-| `VSMShadowFilter` | Present | vsm_shadow_filter (src/lights/shadow_filter.rs:246) | indirect: used by src/lights/mod.rs |  |
-| `BRDF_EON` | Present | brdf_eon (src/materials/physical.rs:428) | indirect: used by src/materials/physical.rs |  |
-| `EON_DirectionalAlbedo` | Present | eon_directional_albedo (src/materials/physical.rs:382) | indirect: used by src/materials/physical.rs |  |
+| `BasicPointShadowFilter` | Present | basic_point_shadow_filter (src/lights/point_shadow.rs:166) | indirect: used by src/lights/shadow_filter.rs |  |
+| `PointShadowFilter` | Present | point_shadow_filter (src/lights/point_shadow.rs:182) | indirect: used by src/lights/shadow_filter.rs |  |
+| `pointShadow` | Partial | point_shadow (src/lights/point_shadow.rs:262, pub(crate)) | webgpu_shadowmap_pointlight graded via renderer | internal only |
+| `directPointLight` | Present | direct_point_light (src/nodes/tsl.rs:1986) | tests/nodes_tsl_batch.rs (direct_point_light_matches) | returns the (lightDirection, lightColor) pair |
+| `getDistanceAttenuation` | Present | distance_attenuation (src/materials/phong.rs:36) | indirect: used by src/materials/phong.rs |  |
+| `shadow` | Absent | — | — | Not ported: needs node-owned shadow maps. Three's ShadowNode renders its own map in updateBefore; the port's are owned by the renderer per light (ShadowMap, src/materials/phong.rs:164) |
+| `BasicShadowFilter` | Present | basic_shadow_filter (src/lights/shadow_filter.rs:206) | indirect: used by src/lights/mod.rs |  |
+| `PCFShadowFilter` | Present | pcf_shadow_filter (src/lights/shadow_filter.rs:214) | indirect: used by src/lights/mod.rs |  |
+| `VSMShadowFilter` | Present | vsm_shadow_filter (src/lights/shadow_filter.rs:247) | indirect: used by src/lights/mod.rs |  |
+| `BRDF_EON` | Present | brdf_eon (src/materials/physical.rs:435) | indirect: used by src/materials/physical.rs |  |
+| `EON_DirectionalAlbedo` | Present | eon_directional_albedo (src/materials/physical.rs:389) | indirect: used by src/materials/physical.rs |  |
 | `BRDF_GGX` | Partial | brdf_ggx (src/materials/physical.rs:129) | webgpu_clearcoat (graded) | anisotropic branch missing; the iridescence branch is ported but no graded page reaches it (docs/nodes.md §95.2) |
-| `BRDF_Lambert` | Present | brdf_lambert (src/materials/phong.rs:122) | indirect: used by src/materials/toon.rs |  |
-| `BRDF_Sheen` | Present | brdf_sheen (src/materials/physical.rs:242) | indirect: used by src/materials/physical.rs |  |
+| `BRDF_Lambert` | Present | brdf_lambert (src/materials/phong.rs:123) | indirect: used by src/materials/toon.rs |  |
+| `BRDF_Sheen` | Present | brdf_sheen (src/materials/physical.rs:249) | indirect: used by src/materials/physical.rs |  |
 | `D_GGX` | Partial | d_ggx (src/materials/physical.rs:106) | — | internal only (not public) |
 | `D_GGX_Anisotropic` | Present | d_ggx_anisotropic (src/nodes/tsl/lighting.rs:69) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) | standalone: BRDF_GGX's anisotropic branch is not wired (docs/nodes.md §26.5) |
 | `DFGLUT` | Partial | dfg_lut (src/materials/dfg_lut.rs:47) | — | internal only (not public) |
 | `EnvironmentBRDF` | Partial | environment_brdf (src/materials/physical.rs) | webgpu_postprocessing_ssr_stochastic, webgpu_postprocessing_ssr_animation | internal only (not public) |
-| `F_Schlick` | Present | f_schlick (src/materials/phong.rs:128) | indirect: used by src/materials/physical.rs |  |
+| `F_Schlick` | Present | f_schlick (src/materials/phong.rs:129) | indirect: used by src/materials/physical.rs |  |
 | `Schlick_to_F0` | Present | schlick_to_f0 (src/nodes/tsl/lighting.rs:188) | tests/nodes_tsl_batch.rs (schlick_to_f0_matches) | PhysicalLightingModel.start()'s iridescence block calls it; webgpu_loader_gltf_iridescence (graded) |
 | `V_GGX_SmithCorrelated` | Partial | v_ggx_smith_correlated (src/materials/physical.rs:67) | — | internal only (not public) |
 | `V_GGX_SmithCorrelated_Anisotropic` | Present | v_ggx_smith_correlated_anisotropic (src/nodes/tsl/lighting.rs:122) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) | standalone: BRDF_GGX's anisotropic branch is not wired (docs/nodes.md §26.5) |
@@ -1345,39 +1362,39 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `LTC_Evaluate_Volume` | Present | ltc_evaluate_volume (src/nodes/tsl/lighting.rs:429) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md) |
 | `LTC_Uv` | Present | ltc_uv (src/nodes/tsl/lighting.rs:221) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md) |
 | `getGeometryRoughness` | Present | geometry_roughness (src/materials/physical.rs:39) | indirect: used by src/materials/physical.rs |  |
-| `getParallaxCorrectNormal` | Present | get_parallax_correct_normal (src/nodes/tsl.rs:1360) | tests/nodes_tsl_batch.rs (parallax_correct_normal_matches) |  |
+| `getParallaxCorrectNormal` | Present | get_parallax_correct_normal (src/nodes/tsl.rs:1434) | tests/nodes_tsl_batch.rs (parallax_correct_normal_matches) |  |
 | `getRoughness` | Present | get_roughness (src/materials/physical.rs:55) | indirect: used by src/materials/node_material.rs |  |
-| `getShIrradianceAt` | Present | get_sh_irradiance_at (src/nodes/tsl.rs:6694) | tests/nodes_light_probe.rs | still a TSL export at r188 |
-| `EnvironmentBRDF_MultiScattering` | Partial | environment_brdf_multi_scattering (src/materials/physical.rs:485) | webgpu_postprocessing_ssr_stochastic | new at r188; internal only (not public) |
+| `getShIrradianceAt` | Present | get_sh_irradiance_at (src/nodes/tsl.rs:7080) | tests/nodes_light_probe.rs | still a TSL export at r188 |
+| `EnvironmentBRDF_MultiScattering` | Partial | environment_brdf_multi_scattering (src/materials/physical.rs:492) | webgpu_postprocessing_ssr_stochastic | new at r188; internal only (not public) |
 
 ### accessors
 
-79 of 94 applicable present (8 Partial, 7 Absent, 1 N.A.).
+81 of 98 applicable present (9 Partial, 8 Absent, 1 N.A.).
 
-Missing (Absent): `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute`, `buffer`, `cameraIndex`, `rendererReference`, `reference`.
+Missing (Absent): `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute`, `buffer`, `cameraIndex`, `rendererReference`, `reference`, `referenceAttribute`.
 
-Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `referenceBuffer`.
+Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `referenceBuffer`, `textureMatrix`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `bufferAttribute` | Absent | — | — | comment only: src/core/buffer_geometry.rs |
 | `dynamicBufferAttribute` | Absent | — | — |  |
-| `instancedBufferAttribute` | Present | instanced_buffer_attribute (src/nodes/tsl.rs:7210) | indirect: instanced_data_attribute (src/nodes/tsl.rs) is built on it |  |
+| `instancedBufferAttribute` | Present | instanced_buffer_attribute (src/nodes/tsl.rs:7596) | indirect: instanced_data_attribute (src/nodes/tsl.rs) is built on it |  |
 | `instancedDynamicBufferAttribute` | Absent | — | — |  |
-| `TBNViewMatrix` | Present | tbn_view_matrix (src/nodes/tsl.rs:2323) | indirect: used by src/materials/node_material.rs |  |
-| `parallaxDirection` | Present | parallax_direction (src/nodes/tsl.rs:4207) | tests/nodes_tsl_batch.rs (parallax_matches) |  |
-| `parallaxUV` | Present | parallax_uv (src/nodes/tsl.rs:4217) | tests/nodes_tsl_batch.rs (parallax_matches) | returns a vec3, as three's does |
-| `bentNormalView` | Present | bent_normal_view (src/nodes/tsl.rs:4661) | indirect: used by src/materials/environment.rs |  |
-| `uniformArray` | Present | uniform_array_f32 (src/nodes/tsl.rs:6583) | indirect: used by src/nodes/display/fxaa.rs |  |
-| `bitangentGeometry` | Present | bitangent_geometry (src/nodes/tsl.rs:4152) | tests/nodes_tsl_batch.rs (bitangent_geometry_matches) | three `.once( [ 'NORMAL' ] )`s `getBitangent`, so every bitangent in one shader shares the first one built; the port builds each from its own normal and tangent |
-| `bitangentLocal` | Present | bitangent_local (src/nodes/tsl.rs:4170) | tests/nodes_tsl_batch.rs (bitangent_local_matches) | see bitangentGeometry |
-| `bitangentView` | Present | bitangent_view (src/nodes/tsl.rs:4076) | indirect: used by src/nodes/tsl.rs |  |
-| `bitangentWorld` | Present | bitangent_world (src/nodes/tsl.rs:4188) | tests/nodes_tsl_batch.rs (bitangent_world_matches) | see bitangentGeometry |
+| `TBNViewMatrix` | Present | tbn_view_matrix (src/nodes/tsl.rs:2444) | indirect: used by src/materials/node_material.rs |  |
+| `parallaxDirection` | Present | parallax_direction (src/nodes/tsl.rs:4366) | tests/nodes_tsl_batch.rs (parallax_matches) |  |
+| `parallaxUV` | Present | parallax_uv (src/nodes/tsl.rs:4376) | tests/nodes_tsl_batch.rs (parallax_matches) | returns a vec3, as three's does |
+| `bentNormalView` | Present | bent_normal_view (src/nodes/tsl.rs:4834) | indirect: used by src/materials/environment.rs |  |
+| `uniformArray` | Present | uniform_array_f32, uniform_array_vec2, uniform_array_vec3 (src/nodes/tsl.rs:6923,6907,6890) | indirect: used by src/nodes/display/fxaa.rs |  |
+| `bitangentGeometry` | Present | bitangent_geometry (src/nodes/tsl.rs:4311) | tests/nodes_tsl_batch.rs (bitangent_geometry_matches) | three `.once( [ 'NORMAL' ] )`s `getBitangent`, so every bitangent in one shader shares the first one built; the port builds each from its own normal and tangent |
+| `bitangentLocal` | Present | bitangent_local (src/nodes/tsl.rs:4329) | tests/nodes_tsl_batch.rs (bitangent_local_matches) | see bitangentGeometry |
+| `bitangentView` | Present | bitangent_view (src/nodes/tsl.rs:4235) | indirect: used by src/nodes/tsl.rs |  |
+| `bitangentWorld` | Present | bitangent_world (src/nodes/tsl.rs:4347) | tests/nodes_tsl_batch.rs (bitangent_world_matches) | see bitangentGeometry |
 | `clipping` | Present | clipping (src/nodes/clipping.rs:192, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `clippingAlpha` | Present | clipping_alpha (src/nodes/clipping.rs:234, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `hardwareClipping` | Present | hardware_clipping (src/nodes/clipping.rs:146, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupHardwareClipping() from a `ClippingGroup`, as in three; not public |
-| `tangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4017, internal) | — | internal only |
-| `bitangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4017, internal) | — | internal only |
+| `tangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4176, internal) | — | internal only |
+| `bitangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4176, internal) | — | internal only |
 | `buffer` | Absent | — | — |  |
 | `builtin` | Partial | Builtin enum (src/nodes/node.rs) | — | closed enum; no arbitrary builtin(name) |
 | `cameraIndex` | Absent | — | — | UniformGroup::CameraIndex only (internal) |
@@ -1389,9 +1406,9 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `cameraWorldMatrix` | Present | camera_world_matrix (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `cameraNormalMatrix` | Present | camera_normal_matrix (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) | identity, as WebGPURenderer writes it; no ArrayCamera element |
 | `cameraPosition` | Present | camera_position (src/nodes/tsl.rs) | webgpu_tsl_earth (graded) |  |
-| `cameraViewport` | Partial | camera_viewport (src/materials/transmission.rs:164, internal) | — | internal only |
-| `vertexColor` | Present | vertex_color (src/nodes/tsl.rs:2921) | webgpu_loader_gltf_transmission (graded, COLOR_0 vec4) |  |
-| `instanceColor` | Present | instance_color (src/nodes/tsl.rs:6864) | examples/dump_wgsl.rs (manual WGSL diff) |  |
+| `cameraViewport` | Partial | camera_viewport (src/materials/transmission.rs:163, internal) | — | internal only |
+| `vertexColor` | Present | vertex_color (src/nodes/tsl.rs:3045) | webgpu_loader_gltf_transmission (graded, COLOR_0 vec4) |  |
+| `instanceColor` | Present | instance_color (src/nodes/tsl.rs:7250) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `instance` | Partial | renderer builds instancing (src/renderer/mod.rs) | — | internal only; no public instance() node |
 | `instancedMesh` | Partial | renderer builds instancing (src/renderer/mod.rs) | — | internal only; graded via webgpu_instance_uniform |
 | `batchColor` | Present | batch_color (src/nodes/batch.rs:37) | indirect: used by src/materials/node_material.rs |  |
@@ -1408,41 +1425,41 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `modelNormalMatrix` | Present | model_normal_matrix (src/nodes/tsl.rs) | webgpu_tsl_raging_sea (graded) |  |
 | `modelWorldMatrixInverse` | Present | model_world_matrix_inverse (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `modelViewMatrix` | Present | model_view_matrix (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
-| `mediumpModelViewMatrix` | Present | mediump_model_view_matrix (src/nodes/tsl.rs:3537) | tests/nodes_tsl_batch.rs (model_view_precision_matches) | a fresh product per call (the port counts uses across both stages) |
+| `mediumpModelViewMatrix` | Present | mediump_model_view_matrix (src/nodes/tsl.rs:3662) | tests/nodes_tsl_batch.rs (model_view_precision_matches) | a fresh product per call (the port counts uses across both stages) |
 | `highpModelViewMatrix` | Present | highp_model_view_matrix (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (model_view_precision_matches) | no ArrayCamera element |
 | `highpModelNormalViewMatrix` | Present | highp_model_normal_view_matrix (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (model_view_precision_matches) | no ArrayCamera element |
-| `modelViewProjection` | Present | model_view_projection (src/nodes/tsl.rs:4265) | indirect: used by src/materials/node_material.rs |  |
+| `modelViewProjection` | Present | model_view_projection (src/nodes/tsl.rs:4424) | indirect: used by src/materials/node_material.rs |  |
 | `normalGeometry` | Present | normal_geometry (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
 | `normalLocal` | Present | normal_local (src/nodes/tsl.rs) | webgpu_materials (graded) |  |
 | `normalFlat` | Present | normal_flat (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
-| `normalViewGeometry` | Present | normal_view_geometry (src/nodes/tsl.rs:3839) | indirect: used by src/materials/physical.rs |  |
+| `normalViewGeometry` | Present | normal_view_geometry (src/nodes/tsl.rs:3964) | indirect: used by src/materials/physical.rs |  |
 | `normalWorldGeometry` | Present | normal_world_geometry (src/nodes/tsl.rs) | webgpu_pmrem_cubemap (graded) |  |
-| `normalView` | Present | normal_view (src/nodes/tsl.rs:3906) | webgpu_deferred (graded) |  |
-| `normalWorld` | Present | normal_world (src/nodes/tsl.rs:4234) | tests/renderer_textures.rs, webgpu_instance_mesh (graded) |  |
-| `clearcoatNormalView` | Present | clearcoat_normal_view (src/nodes/tsl.rs:4639) | indirect: used by src/materials/environment.rs |  |
+| `normalView` | Present | normal_view (src/nodes/tsl.rs:4033) | webgpu_deferred (graded) |  |
+| `normalWorld` | Present | normal_world (src/nodes/tsl.rs:4393) | tests/renderer_textures.rs, webgpu_instance_mesh (graded) |  |
+| `clearcoatNormalView` | Present | clearcoat_normal_view (src/nodes/tsl.rs:4812) | indirect: used by src/materials/environment.rs |  |
 | `transformNormal` | Present | transform_normal (src/nodes/tsl/wrappers.rs:599) | tests/nodes_tsl_batch.rs (transform_normal_matches) | also `NodeRef::transform_normal` |
 | `transformNormalToView` | Present | transform_normal_to_view (src/nodes/tsl/wrappers.rs:617) | tests/nodes_tsl_batch.rs (transform_normal_to_view_matches; webgpu_tsl_raging_sea (graded)) | reads `modelNormalViewMatrix` from the context at construction |
-| `objectDirection` | Present | object_direction (src/nodes/tsl.rs:6217) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef`; refreshes the world matrix and negates for a camera, as getWorldDirection() |
-| `objectWorldMatrix` | Present | object_world_matrix (src/nodes/tsl.rs:6274) | webgpu_skinning_points (graded) |  |
-| `objectPosition` | Present | object_position (src/nodes/tsl.rs:6234) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
-| `objectScale` | Present | object_scale (src/nodes/tsl.rs:6243) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
-| `objectViewPosition` | Present | object_view_position (src/nodes/tsl.rs:6252) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
-| `objectRadius` | Present | object_radius (src/nodes/tsl.rs:6263) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef`; the drawn object's geometry, the target's matrixWorld, as three |
+| `objectDirection` | Present | object_direction (src/nodes/tsl.rs:6457) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef`; refreshes the world matrix and negates for a camera, as getWorldDirection() |
+| `objectWorldMatrix` | Present | object_world_matrix (src/nodes/tsl.rs:6514) | webgpu_skinning_points (graded) |  |
+| `objectPosition` | Present | object_position (src/nodes/tsl.rs:6474) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
+| `objectScale` | Present | object_scale (src/nodes/tsl.rs:6483) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
+| `objectViewPosition` | Present | object_view_position (src/nodes/tsl.rs:6492) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef` |
+| `objectRadius` | Present | object_radius (src/nodes/tsl.rs:6503) | tests/nodes_tsl_batch.rs (object_scopes_match) | takes `&ObjectRef`; the drawn object's geometry, the target's matrixWorld, as three |
 | `pointUV` | N.A. | — | — | GLSL-only; PointUVNode.js |
-| `clipSpace` | Present | clip_space (src/nodes/tsl.rs:3638) | tests/nodes_tsl_batch.rs (clip_space_matches) | fragment stage only; reads the `clipSpace` build-context key (docs/nodes.md §67) |
+| `clipSpace` | Present | clip_space (src/nodes/tsl.rs:3763) | tests/nodes_tsl_batch.rs (clip_space_matches) | fragment stage only; reads the `clipSpace` build-context key (docs/nodes.md §67) |
 | `positionGeometry` | Present | position_geometry (src/nodes/tsl.rs) | webgpu_deferred (graded) |  |
 | `positionLocal` | Present | position_local (src/nodes/tsl.rs) | tests/nodes_mx_library.rs, webgpu_layers (graded) |  |
 | `positionPrevious` | Present | position_previous (src/nodes/tsl.rs) | webgpu_postprocessing_motion_blur (graded); tests/velocity_frames.rs | skinning reassigns it under last frame's bones when the MRT has a velocity output |
 | `positionWorld` | Present | position_world (src/nodes/tsl.rs) | webgpu_materials (graded) |  |
 | `positionWorldDirection` | Present | position_world_direction (src/nodes/tsl.rs) | webgpu_equirectangular (graded) |  |
-| `positionView` | Present | position_view (src/nodes/tsl.rs:3695) | webgpu_deferred (graded) |  |
-| `positionViewDirection` | Present | position_view_direction (src/nodes/tsl.rs:3793) | webgpu_deferred (graded); webgpu_postprocessing_pixel (orthographic, ungraded) |  |
+| `positionView` | Present | position_view (src/nodes/tsl.rs:3820) | webgpu_deferred (graded) |  |
+| `positionViewDirection` | Present | position_view_direction (src/nodes/tsl.rs:3918) | webgpu_deferred (graded); webgpu_postprocessing_pixel (orthographic, ungraded) |  |
 | `reference` | Absent | — | — | uniform_object / uniform_settable / user_data cover the use; shadow_normal_bias hit is a false positive |
 | `referenceBuffer` | Partial | bone_matrices (src/nodes/skinning.rs, internal) | — | internal only; skinning |
-| `reflectView` | Present | reflect_view (src/nodes/tsl.rs:4271) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
-| `refractView` | Present | refract_view (src/nodes/tsl.rs:4282) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
-| `reflectVector` | Present | reflect_vector (src/nodes/tsl.rs:4297) | webgpu_instance_uniform (graded) |  |
-| `refractVector` | Present | refract_vector (src/nodes/tsl.rs:4310) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
+| `reflectView` | Present | reflect_view (src/nodes/tsl.rs:4430) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
+| `refractView` | Present | refract_view (src/nodes/tsl.rs:4441) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
+| `reflectVector` | Present | reflect_vector (src/nodes/tsl.rs:4456) | webgpu_instance_uniform (graded) |  |
+| `refractVector` | Present | refract_vector (src/nodes/tsl.rs:4469) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
 | `skinning` | Present | skinning (src/nodes/skinning.rs:109) | webgpu_skinning_points (graded) |  |
 | `computeSkinning` | Present | compute_skinning (src/nodes/skinning.rs:204) | webgpu_skinning_points (graded) |  |
 | `backgroundBlurriness` | Present | background_blurriness (src/nodes/tsl.rs) | webgpu_loader_gltf_anisotropy (graded) |  |
@@ -1450,64 +1467,64 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `backgroundRotation` | Present | background_rotation (src/nodes/tsl.rs) | indirect: used by src/renderer/programs.rs |  |
 | `tangentGeometry` | Present | tangent_geometry (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (bitangent_geometry_matches) |  |
 | `tangentLocal` | Present | tangent_local (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (bitangent_local_matches) |  |
-| `tangentView` | Present | tangent_view (src/nodes/tsl.rs:4071) | indirect: used by src/nodes/tsl.rs |  |
-| `tangentWorld` | Present | tangent_world (src/nodes/tsl.rs:4116) | tests/nodes_tsl_batch.rs (tangent_world_matches, bitangent_world_matches) |  |
+| `tangentView` | Present | tangent_view (src/nodes/tsl.rs:4230) | indirect: used by src/nodes/tsl.rs |  |
+| `tangentWorld` | Present | tangent_world (src/nodes/tsl.rs:4275) | tests/nodes_tsl_batch.rs (tangent_world_matches, bitangent_world_matches) |  |
 | `uv` | Present | uv (src/nodes/tsl.rs) | tests/nodes_custom.rs, webgpu_tsl_earth (graded) |  |
-| `userData` | Present | user_data (src/nodes/tsl.rs:553) | webgpu_sprites (graded) |  |
+| `userData` | Present | user_data (src/nodes/tsl.rs:566) | webgpu_sprites (graded) |  |
 | `velocity` | Present | velocity (src/nodes/velocity.rs:67) | webgpu_postprocessing_motion_blur (graded); tests/velocity_frames.rs | issue 163 closed |
 | `morphColor` | Present | morph_color (src/nodes/morph.rs) | tests/nodes_display_wgsl.rs | new at r188 |
 | `referenceAttribute` | Absent | — | — | new at r188 |
-| `textureMatrix` | Partial | texture_matrix (src/nodes/tsl.rs:4702) | — | new at r188; no gate or graded example calls it by name |
+| `textureMatrix` | Partial | texture_matrix (src/nodes/tsl.rs:4875) | — | new at r188; no gate or graded example calls it by name |
 | `velocityViewZ` | Present | velocity_view_z (src/nodes/velocity.rs:129) | webgpu_postprocessing_ssr_stochastic (graded) | new at r188 |
 
 ### display/postprocessing
 
-62 of 75 applicable present (7 Partial, 6 Absent, 0 N.A.).
+70 of 81 applicable present (6 Partial, 5 Absent, 0 N.A.).
 
-Missing (Absent): `getScreenPositionFromClip`, `workingToColorSpace`, `convertColorSpace`, `viewportMipTexture`, `viewportOpaqueMipTexture`, `depth`.
+Missing (Absent): `workingToColorSpace`, `convertColorSpace`, `viewportMipTexture`, `viewportOpaqueMipTexture`, `workingLuminanceCoefficients`.
 
-Partial: `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `viewportDepthTexture`, `linearDepth`, `viewportLinearDepth`, `passTexture`.
+Partial: `getScreenPositionFromClip`, `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `passTexture`, `projectionDepth`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `outputStruct` | Present | output_struct (src/nodes/tsl.rs:723) | tests/nodes_display_wgsl.rs (`dof_coc_matches_three`) |  |
+| `outputStruct` | Present | output_struct (src/nodes/tsl.rs:767) | tests/nodes_display_wgsl.rs (`dof_coc_matches_three`) |  |
 | `mrt` | Present | mrt (src/nodes/mrt.rs:87) | tests/renderer_mrt.rs, webgpu_deferred (graded) |  |
 | `viewportSafeUV` | Present | viewport_safe_uv (src/nodes/display/viewport_texture.rs:201) | webgpu_backdrop (graded); tests/nodes_water_wgsl.rs (Water2Mesh) |  |
-| `reflector` | Present | reflector (src/nodes/reflector_node.rs:222) | webgpu_mirror, webgpu_ocean (graded); tests/nodes_water_wgsl.rs (Water2Mesh) |  |
+| `reflector` | Present | reflector (src/nodes/reflector_node.rs:258) | webgpu_mirror, webgpu_ocean (graded); tests/nodes_water_wgsl.rs (Water2Mesh) |  |
 | `rtt` | Present | rtt (src/nodes/display/rtt.rs:126) | webgpu_postprocessing_anamorphic (graded) |  |
 | `convertToTexture` | Present | convert_to_texture (src/nodes/display/rtt.rs:144) | webgpu_postprocessing_ca (graded) | a SampleNode is not passed through; see the `SampleNode` row |
-| `getViewPosition` | Present | get_view_position (src/nodes/tsl.rs:1139) | indirect: used by src/nodes/display/traa.rs (tests/nodes_display_wgsl.rs traa gates) |  |
-| `getScreenPosition` | Present | get_screen_position (src/nodes/tsl.rs:1182) | tests/nodes_tsl_batch.rs (screen_position_matches) |  |
-| `getScreenPositionFromClip` | Partial | get_screen_position_from_clip (src/nodes/tsl.rs:1155) | webgpu_postprocessing_ssgi (ungraded); tests/gtao_frames.rs, tests/ssao_frames.rs | reached through the GTAO and SSAO addons; not tested by name |
-| `getNormalFromDepth` | Present | get_normal_from_depth (src/nodes/tsl.rs:1303) | tests/nodes_tsl_batch.rs (normal_from_depth_matches) | takes the DepthTexture |
-| `interleavedGradientNoise` | Present | interleaved_gradient_noise (src/nodes/tsl.rs:8166) | indirect: used by src/nodes/display/radial_blur.rs |  |
-| `vogelDiskSample` | Present | vogel_disk_sample (src/nodes/tsl.rs:8182) | indirect: used by src/lights/point_shadow.rs |  |
+| `getViewPosition` | Present | get_view_position (src/nodes/tsl.rs:1191) | indirect: used by src/nodes/display/traa.rs (tests/nodes_display_wgsl.rs traa gates) |  |
+| `getScreenPosition` | Present | get_screen_position (src/nodes/tsl.rs:1234) | tests/nodes_tsl_batch.rs (screen_position_matches) |  |
+| `getScreenPositionFromClip` | Partial | get_screen_position_from_clip (src/nodes/tsl.rs:1207) | webgpu_postprocessing_ssgi (ungraded); tests/gtao_frames.rs, tests/ssao_frames.rs | reached through the GTAO and SSAO addons; not tested by name |
+| `getNormalFromDepth` | Present | get_normal_from_depth (src/nodes/tsl.rs:1377) | tests/nodes_tsl_batch.rs (normal_from_depth_matches) | takes the DepthTexture |
+| `interleavedGradientNoise` | Present | interleaved_gradient_noise (src/nodes/tsl.rs:8558) | indirect: used by src/nodes/display/radial_blur.rs |  |
+| `vogelDiskSample` | Present | vogel_disk_sample (src/nodes/tsl.rs:8574) | indirect: used by src/lights/point_shadow.rs |  |
 | `workingToColorSpace` | Absent | — | — | CPU-side ColorManagement only; comment only: src/math/color_management.rs |
-| `colorSpaceToWorking` | Partial | srgb_to_working (src/nodes/tsl.rs:7779) | — | sRGB source only; no test calls it |
+| `colorSpaceToWorking` | Partial | srgb_to_working (src/nodes/tsl.rs:8165) | — | sRGB source only; no test calls it |
 | `convertColorSpace` | Absent | — | — | CPU-side ColorManagement only |
-| `toneMapping` | Present | tone_mapping_node (src/materials/node_material.rs:1390) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
-| `toneMappingExposure` | Present | tone_mapping_exposure (src/nodes/tsl.rs:2305) | webgpu_clearcoat (graded) |  |
-| `renderOutput` | Present | render_output (src/materials/node_material.rs:1303) | tests/nodes_custom.rs, webgpu_mrt (graded) |  |
-| `blendBurn` | Present | blend_burn (src/nodes/tsl.rs:7488) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
-| `blendDodge` | Present | blend_dodge (src/nodes/tsl.rs:7513) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
-| `blendScreen` | Present | blend_screen (src/nodes/tsl.rs:7533) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
-| `blendOverlay` | Present | blend_overlay (src/nodes/tsl.rs:7460) | webgpu_backdrop (graded) |  |
-| `blendColor` | Present | blend_color (src/nodes/tsl.rs:7554) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
-| `bumpMap` | Present | bump_map_with (src/nodes/tsl.rs:5230) | webgpu_tsl_earth (graded) |  |
-| `grayscale` | Present | grayscale (src/nodes/tsl.rs:7428) | webgpu_backdrop, webgpu_tsl_vfx_flames (graded) |  |
-| `saturation` | Present | saturation (src/nodes/tsl.rs:7360) | webgpu_postprocessing_difference (graded); tests/nodes_display_wgsl.rs (ssr_denoise_page_grading) | its two `color.rgb` reads share one swizzle, as three's swizzle cache does (docs/nodes.md §89.2) |
-| `vibrance` | Present | vibrance (src/nodes/tsl.rs:7583) | tests/nodes_tsl_batch.rs (vibrance_matches) |  |
-| `hue` | Present | hue (src/nodes/tsl.rs:7399) | webgpu_postprocessing_bloom_selective (graded) |  |
-| `luminance` | Present | luminance (src/nodes/tsl.rs:7338) | tests/nodes_dot_widening.rs, webgpu_postprocessing_difference (graded) |  |
-| `cdl` | Present | cdl (src/nodes/tsl.rs:7609) | tests/nodes_tsl_batch.rs (cdl_matches) | every argument explicit; three's defaults are slope/power 1, offset 0, saturation 1, Rec. 709 luminance |
-| `posterize` | Present | posterize (src/nodes/tsl.rs:7452) | webgpu_backdrop (graded) |  |
+| `toneMapping` | Present | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
+| `toneMappingExposure` | Present | tone_mapping_exposure (src/nodes/tsl.rs:2426) | webgpu_clearcoat (graded) |  |
+| `renderOutput` | Present | render_output (src/materials/node_material.rs:1370) | tests/nodes_custom.rs, webgpu_mrt (graded) |  |
+| `blendBurn` | Present | blend_burn (src/nodes/tsl.rs:7874) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
+| `blendDodge` | Present | blend_dodge (src/nodes/tsl.rs:7899) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
+| `blendScreen` | Present | blend_screen (src/nodes/tsl.rs:7919) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
+| `blendOverlay` | Present | blend_overlay (src/nodes/tsl.rs:7846) | webgpu_backdrop (graded) |  |
+| `blendColor` | Present | blend_color (src/nodes/tsl.rs:7940) | tests/nodes_tsl_batch.rs (blend_modes_match) |  |
+| `bumpMap` | Present | bump_map_with (src/nodes/tsl.rs:5418) | webgpu_tsl_earth (graded) |  |
+| `grayscale` | Present | grayscale (src/nodes/tsl.rs:7814) | webgpu_backdrop, webgpu_tsl_vfx_flames (graded) |  |
+| `saturation` | Present | saturation (src/nodes/tsl.rs:7746) | webgpu_postprocessing_difference (graded); tests/nodes_display_wgsl.rs (ssr_denoise_page_grading) | its two `color.rgb` reads share one swizzle, as three's swizzle cache does (docs/nodes.md §89.2) |
+| `vibrance` | Present | vibrance (src/nodes/tsl.rs:7969) | tests/nodes_tsl_batch.rs (vibrance_matches) |  |
+| `hue` | Present | hue (src/nodes/tsl.rs:7785) | webgpu_postprocessing_bloom_selective (graded) |  |
+| `luminance` | Present | luminance (src/nodes/tsl.rs:7724) | tests/nodes_dot_widening.rs, webgpu_postprocessing_difference (graded) |  |
+| `cdl` | Present | cdl (src/nodes/tsl.rs:7995) | tests/nodes_tsl_batch.rs (cdl_matches) | every argument explicit; three's defaults are slope/power 1, offset 0, saturation 1, Rec. 709 luminance |
+| `posterize` | Present | posterize (src/nodes/tsl.rs:7838) | webgpu_backdrop (graded) |  |
 | `frontFacing` | Present | front_facing (src/nodes/tsl.rs) | webgpu_tsl_angular_slicing (graded) |  |
 | `faceDirection` | Present | face_direction (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
-| `negateOnBackSide` | Partial | negate_on_back_side (src/nodes/tsl.rs:277, internal) | — | internal only |
-| `directionToFaceDirection` | Present | direction_to_face_direction (src/nodes/tsl.rs:293) | tests/nodes_tsl_batch.rs (direction_to_face_direction_matches, direction_to_face_direction_single_sided_matches) | takes the material side, which three reads from the builder (docs/nodes.md §68.3) |
-| `normalMap` | Present | normal_map_scaled (src/nodes/tsl.rs:2366) | indirect: used by src/materials/node_material.rs |  |
-| `premultiplyAlpha` | Present | premultiply_alpha (src/nodes/tsl.rs:7831) | indirect: used by src/nodes/display/gaussian_blur.rs |  |
-| `unpremultiplyAlpha` | Present | unpremultiply_alpha (src/nodes/tsl.rs:7845) | examples/dump_wgsl.rs (manual WGSL diff) |  |
+| `negateOnBackSide` | Partial | negate_on_back_side (src/nodes/tsl.rs:290, internal) | — | internal only |
+| `directionToFaceDirection` | Present | direction_to_face_direction (src/nodes/tsl.rs:306) | tests/nodes_tsl_batch.rs (direction_to_face_direction_matches, direction_to_face_direction_single_sided_matches) | takes the material side, which three reads from the builder (docs/nodes.md §68.3) |
+| `normalMap` | Present | normal_map_scaled (src/nodes/tsl.rs:2487) | indirect: used by src/materials/node_material.rs |  |
+| `premultiplyAlpha` | Present | premultiply_alpha (src/nodes/tsl.rs:8217) | indirect: used by src/nodes/display/gaussian_blur.rs |  |
+| `unpremultiplyAlpha` | Present | unpremultiply_alpha (src/nodes/tsl.rs:8231) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `screenDPR` | Present | screen_dpr (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `screenUV` | Present | screen_uv (src/nodes/tsl.rs) | webgpu_layers (graded) |  |
 | `screenSize` | Present | screen_size (src/nodes/tsl.rs), the viewport_size uniform | tests/nodes_tsl_batch.rs (viewport_coords_match); tests/nodes_display_wgsl.rs (webgpu_postprocessing_retro m10: bayerDither, scanlines) | the same node as viewportSize; they differ only under a viewport smaller than the target |
@@ -1521,64 +1538,64 @@ Partial: `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `viewport
 | `viewportOpaqueMipTexture` | Absent | — | — | issue 169; transmission uses two internal renderer textures, the opaque frame and a back-side copy, each copied at its first read (docs/nodes.md §96.3); comment only: src/materials/node_material.rs |
 | `viewportSharedTexture` | Present | viewport_shared_texture (src/nodes/display/viewport_texture.rs:133) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
 | `viewportDepthTexture` | Present | viewport_depth_texture (src/nodes/display/viewport_texture.rs:174) | webgpu_backdrop_water (graded); tests/renderer_viewport_depth.rs |  |
-| `viewZToOrthographicDepth` | Present | view_z_to_orthographic_depth (src/nodes/tsl.rs:1390) | tests/nodes_tsl_batch.rs (depth_pass_matches) | through PassNode::linear_depth_node |
-| `viewZToReversedOrthographicDepth` | Present | view_z_to_reversed_orthographic_depth (src/nodes/tsl.rs:1402) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
-| `orthographicDepthToViewZ` | Present | orthographic_depth_to_view_z (src/nodes/tsl.rs:1413) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
-| `viewZToPerspectiveDepth` | Present | view_z_to_perspective_depth (src/nodes/tsl.rs:1124) | indirect: used by src/nodes/display/traa.rs (tests/nodes_display_wgsl.rs traa gates) |  |
-| `viewZToReversedPerspectiveDepth` | Present | view_z_to_reversed_perspective_depth (src/nodes/tsl.rs:1425) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
-| `perspectiveDepthToViewZ` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1110) | indirect: used by src/renderer/pass.rs |  |
-| `viewZToLogarithmicDepth` | Present | view_z_to_logarithmic_depth (src/nodes/tsl.rs:1439) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
-| `logarithmicDepthToViewZ` | Present | logarithmic_depth_to_view_z (src/nodes/tsl.rs:1453) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
+| `viewZToOrthographicDepth` | Present | view_z_to_orthographic_depth (src/nodes/tsl.rs:1464) | tests/nodes_tsl_batch.rs (depth_pass_matches) | through PassNode::linear_depth_node |
+| `viewZToReversedOrthographicDepth` | Present | view_z_to_reversed_orthographic_depth (src/nodes/tsl.rs:1476) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
+| `orthographicDepthToViewZ` | Present | orthographic_depth_to_view_z (src/nodes/tsl.rs:1488) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
+| `viewZToPerspectiveDepth` | Present | view_z_to_perspective_depth (src/nodes/tsl.rs:1176) | indirect: used by src/nodes/display/traa.rs (tests/nodes_display_wgsl.rs traa gates) |  |
+| `viewZToReversedPerspectiveDepth` | Present | view_z_to_reversed_perspective_depth (src/nodes/tsl.rs:1507) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
+| `perspectiveDepthToViewZ` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1155) | indirect: used by src/renderer/pass.rs |  |
+| `viewZToLogarithmicDepth` | Present | view_z_to_logarithmic_depth (src/nodes/tsl.rs:1521) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
+| `logarithmicDepthToViewZ` | Present | logarithmic_depth_to_view_z (src/nodes/tsl.rs:1535) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
 | `depth` | Present | `depth` (src/nodes/tsl.rs) | webgpu_shadow_contact (graded) |  |
-| `linearDepth` | Present | linear_depth, linear_depth_of (src/nodes/tsl.rs:1483,1554) | webgpu_backdrop_water, webgpu_reflection (graded); tests/nodes_tsl_batch.rs |  |
+| `linearDepth` | Present | linear_depth, linear_depth_of (src/nodes/tsl.rs:1565,1652) | webgpu_backdrop_water, webgpu_reflection (graded); tests/nodes_tsl_batch.rs |  |
 | `viewportLinearDepth` | Present | viewport_linear_depth (src/nodes/display/viewport_texture.rs:194) | webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |
 | `toonOutlinePass` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:41) | webgpu_materials_toon (graded) |  |
 | `pass` | Present | pass (src/renderer/pass.rs:157) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
 | `passTexture` | Partial | PassNode::texture_node (src/renderer/pass.rs:608) | webgpu_mrt (graded) | method form; no free passTexture(pass, texture) |
 | `depthPass` | Present | depth_pass (src/renderer/pass.rs:167), PassNode::linear_depth_node | tests/nodes_tsl_batch.rs (depth_pass_matches) | no options argument (docs/nodes.md §68.5) |
-| `sRGBTransferEOTF` | Present | srgb_transfer_eotf (src/nodes/tsl.rs:7757) | indirect: used by src/nodes/tsl.rs |  |
-| `sRGBTransferOETF` | Present | srgb_transfer_oetf (src/nodes/tsl.rs:7682) | indirect: used by src/materials/node_material.rs |  |
-| `linearToneMapping` | Present | linear_tone_mapping (src/nodes/tsl.rs:7704) | indirect: used by src/materials/node_material.rs |  |
-| `reinhardToneMapping` | Present | reinhard_tone_mapping (src/nodes/tsl.rs:7790) | indirect: used by src/materials/node_material.rs |  |
-| `cineonToneMapping` | Present | cineon_tone_mapping (src/nodes/tsl.rs:7726) | tests/nodes_tsl_batch.rs (cineon_tone_mapping_matches) |  |
-| `acesFilmicToneMapping` | Present | aces_filmic_tone_mapping (src/nodes/tsl.rs:8238) | indirect: used by src/materials/node_material.rs |  |
-| `agxToneMapping` | Present | agx_tone_mapping (src/nodes/tsl.rs:8310) | indirect: used by src/materials/node_material.rs |  |
-| `neutralToneMapping` | Present | neutral_tone_mapping (src/nodes/tsl.rs:8400) | indirect: used by src/materials/node_material.rs |  |
-| `depthToViewZ` | Present | depth_to_view_z (src/nodes/tsl.rs:1508) | tests/nodes_tsl_batch.rs | new at r188 |
-| `getScreenPositionAndDepth` | Present | get_screen_position_and_depth (src/nodes/tsl.rs:1219) | tests/nodes_tsl_batch.rs | new at r188 |
-| `isBackgroundDepth` | Present | is_background_depth (src/nodes/tsl.rs:1255) | tests/nodes_tsl_batch.rs | new at r188 |
-| `isDepthInFront` | Present | is_depth_in_front (src/nodes/tsl.rs:1263) | tests/nodes_tsl_batch.rs | new at r188 |
-| `projectionDepth` | Partial | projection_depth (src/nodes/tsl.rs:1492) | — | new at r188; no gate or graded example reads it |
-| `dither` | Present | dither (src/nodes/tsl.rs:7818) | tests/nodes_display_wgsl.rs | new at r188 |
+| `sRGBTransferEOTF` | Present | srgb_transfer_eotf (src/nodes/tsl.rs:8143) | indirect: used by src/nodes/tsl.rs |  |
+| `sRGBTransferOETF` | Present | srgb_transfer_oetf (src/nodes/tsl.rs:8068) | indirect: used by src/materials/node_material.rs |  |
+| `linearToneMapping` | Present | linear_tone_mapping (src/nodes/tsl.rs:8090) | indirect: used by src/materials/node_material.rs |  |
+| `reinhardToneMapping` | Present | reinhard_tone_mapping (src/nodes/tsl.rs:8176) | indirect: used by src/materials/node_material.rs |  |
+| `cineonToneMapping` | Present | cineon_tone_mapping (src/nodes/tsl.rs:8112) | tests/nodes_tsl_batch.rs (cineon_tone_mapping_matches) |  |
+| `acesFilmicToneMapping` | Present | aces_filmic_tone_mapping (src/nodes/tsl.rs:8630) | indirect: used by src/materials/node_material.rs |  |
+| `agxToneMapping` | Present | agx_tone_mapping (src/nodes/tsl.rs:8702) | indirect: used by src/materials/node_material.rs |  |
+| `neutralToneMapping` | Present | neutral_tone_mapping (src/nodes/tsl.rs:8792) | indirect: used by src/materials/node_material.rs |  |
+| `depthToViewZ` | Present | depth_to_view_z (src/nodes/tsl.rs:1599) | tests/nodes_tsl_batch.rs | new at r188 |
+| `getScreenPositionAndDepth` | Present | get_screen_position_and_depth (src/nodes/tsl.rs:1271) | tests/nodes_tsl_batch.rs | new at r188 |
+| `isBackgroundDepth` | Present | is_background_depth (src/nodes/tsl.rs:1306) | tests/nodes_tsl_batch.rs | new at r188 |
+| `isDepthInFront` | Present | is_depth_in_front (src/nodes/tsl.rs:1331) | tests/nodes_tsl_batch.rs | new at r188 |
+| `projectionDepth` | Partial | projection_depth (src/nodes/tsl.rs:1573) | — | new at r188; no gate or graded example reads it |
+| `dither` | Present | dither (src/nodes/tsl.rs:8204) | tests/nodes_display_wgsl.rs | new at r188 |
 | `workingLuminanceCoefficients` | Absent | — | — | new at r188; the coefficients are a constant in the port |
 
 ### compute/storage
 
-46 of 53 applicable present (7 Partial, 0 Absent, 0 N.A.).
+46 of 54 applicable present (8 Partial, 0 Absent, 0 N.A.).
 
-Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroadcast`, `subgroupShuffle`, `quadBroadcast`.
+Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroadcast`, `subgroupShuffle`, `quadBroadcast`, `storageStruct`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `computeKernel` | Present | ComputeFlow::workgroup_size (src/nodes/builder.rs:289) | tests/nodes_compute_indirect_wgsl.rs | field on ComputeFlow |
-| `compute` | Present | ComputeFlow (src/nodes/builder.rs:277), Renderer::compute (src/renderer/mod.rs:5577) | webgpu_compute_texture (graded) | struct, not .compute(count) |
-| `attributeArray` | Present | attribute_array (src/nodes/tsl.rs:5972) | tests/nodes_tsl_batch.rs | `toAttribute()` steps per vertex; its `@location` is first-use order (docs/nodes.md §8, §84.7) |
-| `instancedArray` | Present | instanced_array (src/nodes/tsl.rs:5953) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
-| `storage` | Present | storage_struct (src/nodes/tsl.rs:6383) | webgpu_struct_drawindirect (graded) |  |
-| `storageTexture3D` | Present | storage_texture_3d (src/nodes/tsl.rs:5030) | tests/nodes_tsl_batch.rs | one-argument form, as `storageTexture`; coordinate and value go to `textureStore` |
-| `storageTexture` | Present | storage_texture (src/nodes/tsl.rs:5013) | webgpu_compute_texture (graded) |  |
-| `textureStore` | Present | texture_store (src/nodes/tsl.rs:5102) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
+| `computeKernel` | Present | ComputeFlow::workgroup_size (src/nodes/builder.rs:307) | tests/nodes_compute_indirect_wgsl.rs | field on ComputeFlow |
+| `compute` | Present | ComputeFlow (src/nodes/builder.rs:294), Renderer::compute (src/renderer/mod.rs:6086) | webgpu_compute_texture (graded) | struct, not .compute(count) |
+| `attributeArray` | Present | attribute_array (src/nodes/tsl.rs:6160) | tests/nodes_tsl_batch.rs | `toAttribute()` steps per vertex; its `@location` is first-use order (docs/nodes.md §8, §84.7) |
+| `instancedArray` | Present | instanced_array (src/nodes/tsl.rs:6141) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
+| `storage` | Present | storage_struct (src/nodes/tsl.rs:6625) | webgpu_struct_drawindirect (graded) |  |
+| `storageTexture3D` | Present | storage_texture_3d (src/nodes/tsl.rs:5203) | tests/nodes_tsl_batch.rs | one-argument form, as `storageTexture`; coordinate and value go to `textureStore` |
+| `storageTexture` | Present | storage_texture (src/nodes/tsl.rs:5186) | webgpu_compute_texture (graded) |  |
+| `textureStore` | Present | texture_store (src/nodes/tsl.rs:5290) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
 | `numWorkgroups` | Present | num_workgroups (src/nodes/tsl.rs) | indirect: used by src/nodes/builder.rs |  |
 | `workgroupId` | Present | workgroup_id (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `globalId` | Partial | global_id (src/nodes/tsl.rs) | — | no test or example calls it |
 | `localId` | Partial | local_id (src/nodes/tsl.rs) | — | no test or example calls it |
 | `subgroupSize` | Present | subgroup_size (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | declared only in a kernel that uses subgroups (docs/nodes.md §8, §84.2) |
-| `workgroupBarrier` | Present | workgroup_barrier (src/nodes/tsl.rs:6520) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `storageBarrier` | Partial | storage_barrier (src/nodes/tsl.rs:6525) | — | no test or example calls it |
-| `textureBarrier` | Present | texture_barrier (src/nodes/tsl.rs:6531) | tests/nodes_tsl_batch.rs |  |
-| `workgroupArray` | Present | workgroup_array (src/nodes/tsl.rs:6490) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `atomicFunc` | Present | atomic_func (src/nodes/tsl.rs:6435) | tests/nodes_tsl_batch.rs |  |
-| `atomicLoad` | Present | atomic_load (src/nodes/tsl.rs:6481) | tests/nodes_compute_indirect_wgsl.rs |  |
+| `workgroupBarrier` | Present | workgroup_barrier (src/nodes/tsl.rs:6860) | tests/nodes_compute_indirect_wgsl.rs |  |
+| `storageBarrier` | Partial | storage_barrier (src/nodes/tsl.rs:6865) | — | no test or example calls it |
+| `textureBarrier` | Present | texture_barrier (src/nodes/tsl.rs:6871) | tests/nodes_tsl_batch.rs |  |
+| `workgroupArray` | Present | workgroup_array (src/nodes/tsl.rs:6830) | tests/nodes_compute_indirect_wgsl.rs |  |
+| `atomicFunc` | Present | atomic_func (src/nodes/tsl.rs:6775) | tests/nodes_tsl_batch.rs |  |
+| `atomicLoad` | Present | atomic_load (src/nodes/tsl.rs:6821) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `atomicStore` | Present | atomic_store (src/nodes/tsl.rs) | webgpu_struct_drawindirect (graded) |  |
 | `atomicAdd` | Present | atomic_add (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `atomicSub` | Present | atomic_sub (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
@@ -1613,7 +1630,7 @@ Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroa
 | `subgroupShuffleDown` | Present | subgroup_shuffle_down (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
 | `quadBroadcast` | Partial | quad_broadcast (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs (naga only) | three cannot build it (`setParameterLength( 1 )`, SubgroupFunctionNode.js:591, then `generate()` throws on the missing id), so no fixture; the port takes the id WGSL needs, with `subgroupBroadcast`'s `u32`-only gap |
 | `atomicExchange` | Present | atomic_exchange (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs | new at r188 |
-| `storageStruct` | Partial | storage_struct (src/nodes/tsl.rs:6383) | webgpu_struct_drawindirect (graded) | new at r188; one struct per binding |
+| `storageStruct` | Partial | storage_struct (src/nodes/tsl.rs:6625) | webgpu_struct_drawindirect (graded) | new at r188; one struct per binding |
 
 ### materialx
 
@@ -1677,65 +1694,65 @@ Partial: none.
 
 ### utils
 
-47 of 67 applicable present (16 Partial, 4 Absent, 10 N.A.).
+55 of 75 applicable present (17 Partial, 3 Absent, 12 N.A.).
 
-Missing (Absent): `builtinGIContext`, `uniformGroup`, `sharedUniformGroup`, `frameGroup`.
+Missing (Absent): `uniformGroup`, `sharedUniformGroup`, `frameGroup`.
 
-Partial: `NodeShaderStage`, `cache`, `overrideNode`, `overrideNodes`, `sample`, `OnObjectUpdate`, `OnMaterialUpdate`, `OnFrameUpdate`, `OnAfterObjectUpdate`, `OnBeforeObjectUpdate`, `OnBeforeMaterialUpdate`, `OnBeforeFrameUpdate`, `OnBeforeRenderPipeline`, `OnAfterRenderPipeline`, `replaceDefaultUV`, `subBuild`.
+Partial: `NodeShaderStage`, `cache`, `overrideNode`, `overrideNodes`, `replaceDefaultUV`, `sample`, `OnObjectUpdate`, `OnMaterialUpdate`, `OnFrameUpdate`, `OnAfterObjectUpdate`, `OnBeforeObjectUpdate`, `OnBeforeMaterialUpdate`, `OnBeforeFrameUpdate`, `OnBeforeRenderPipeline`, `OnAfterRenderPipeline`, `subBuild`, `builtinIndirectSpecularContext`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `NodeShaderStage` | Partial | Stage (src/nodes/builder.rs:57, pub(crate)) | — | internal only |
+| `NodeShaderStage` | Partial | Stage (src/nodes/builder.rs:74, pub(crate)) | — | internal only |
 | `NodeUpdateType` | Present | NodeUpdateType (src/nodes/frame.rs:30) | tests/nodes_frame.rs |  |
 | `NodeType` | Present | Type enum (src/nodes/node.rs:22) | tests/nodes_custom.rs | closed enum, not strings |
-| `NodeAccess` | Present | StorageAccess (src/nodes/node.rs:1221) | tests/nodes_compute_indirect_wgsl.rs | renamed |
+| `NodeAccess` | Present | StorageAccess (src/nodes/node.rs:1291) | tests/nodes_compute_indirect_wgsl.rs | renamed |
 | `defaultShaderStages` | N.A. | — | — | JS metadata constant (`[ 'fragment', 'vertex' ]`); the port's stages are the closed `Stage` enum |
 | `defaultBuildStages` | N.A. | — | — | JS metadata constant; the port's stages are the closed `Stage` enum |
 | `shaderStages` | N.A. | — | — | JS metadata constant; the port's stages are the closed `Stage` enum |
 | `vectorComponents` | N.A. | — | — | JS metadata constant (`[ 'x', 'y', 'z', 'w' ]`); swizzles are typed methods |
-| `attribute` | Present | attribute (src/nodes/tsl.rs:463) | tests/nodes_wgsl_varying.rs, webgpu_struct_drawindirect (graded) |  |
+| `attribute` | Present | attribute (src/nodes/tsl.rs:476) | tests/nodes_wgsl_varying.rs, webgpu_struct_drawindirect (graded) |  |
 | `bypass` | Present | bypass, NodeRef::bypass (src/nodes/tsl/utils.rs:68) | tests/nodes_tsl_batch.rs |  |
-| `isolate` | Present | isolate (src/nodes/tsl.rs:211) | tests/nodes_custom.rs |  |
-| `cache` | Partial | NodeBuilder::cache (src/nodes/builder.rs:1458) | — | internal only (not public) |
-| `context` | Present | context (src/nodes/tsl.rs:181) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
+| `isolate` | Present | isolate (src/nodes/tsl.rs:215) | tests/nodes_custom.rs |  |
+| `cache` | Partial | NodeBuilder::cache (src/nodes/builder.rs:1540) | — | internal only (not public) |
+| `context` | Present | context (src/nodes/tsl.rs:185) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
 | `uniformFlow` | Present | uniform_flow, NodeRef::uniform_flow (src/nodes/tsl/utils.rs:34) | tests/nodes_tsl_batch.rs, tests/nodes_mx_library.rs | context key read by `select()`; MaterialX's `mx_select`/`mx_negate_if` use it |
 | `setName` | Present | set_name, NodeRef::set_name (src/nodes/tsl/utils.rs:49) | tests/nodes_tsl_batch.rs | the free function is the context key read by `uniform()`; the method renames a uniform in place, as `UniformNode.setName()` does; the key is not read by instanced attributes (docs/nodes.md §70.1) |
 | `builtinShadowContext` | Present | PassNode::set_context_shadow (src/renderer/pass.rs:426), ShadowMap::Context | tests/nodes_display_wgsl.rs (sss_shadow_context_matches_three), tests/sss_frames.rs; webgpu_postprocessing_sss (ungraded) | the pass multiplies the shadow node into one light's colour, after its shadow-map factor, wherever that light's shadow map applies; a pass's context, not a general context node |
 | `builtinAOContext` | Present | PassNode::set_context_ao (src/renderer/pass.rs), SetupContext::ambient_occlusion | tests/gtao_frames.rs; webgpu_postprocessing_ao (ungraded) | the pass multiplies the occlusion into every non-transparent material it draws; Basic, Lambert, Phong, Toon, Standard and Physical read it |
 | `label` | Present | label, NodeRef::label (src/nodes/tsl/utils.rs:56) | tests/nodes_tsl_batch.rs | deprecated (r179) alias of setName, with its two forms; `#[deprecated]` here too |
-| `overrideNode` | Partial | override_node (src/nodes/tsl.rs:135) | — | internal only (not public) |
-| `overrideNodes` | Partial | OverrideNodes (src/nodes/tsl.rs:81), Material::context_overrides | webgpu_deferred | a struct of the three accessors the ladder overrides, not an arbitrary node map |
+| `overrideNode` | Partial | override_node (src/nodes/tsl.rs:139) | — | internal only (not public) |
+| `overrideNodes` | Partial | OverrideNodes (src/nodes/tsl.rs:85), Material::context_overrides | webgpu_deferred | a struct of the three accessors the ladder overrides, not an arbitrary node map |
 | `vertexIndex` | Present | vertex_index (src/nodes/tsl.rs) | indirect: used by src/nodes/morph.rs |  |
 | `instanceIndex` | Present | instance_index (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
 | `subgroupIndex` | Present | subgroup_index (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs | compute only (docs/nodes.md §84.2); enables subgroups |
 | `invocationSubgroupIndex` | Present | invocation_subgroup_index (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs | as `subgroupIndex` |
 | `invocationLocalIndex` | Present | invocation_local_index (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `drawIndex` | N.A. | — | — | WebGL-only: three's `WGSLNodeBuilder.getDrawIndex()` returns `null` |
-| `struct` | Present | struct_type (src/nodes/tsl.rs:6315) | webgpu_struct_drawindirect (graded) |  |
+| `struct` | Present | struct_type, instanced_struct_array (src/nodes/tsl.rs:6557,6677) | webgpu_struct_drawindirect (graded) |  |
 | `uniformGroup` | Absent | — | — | UniformGroup is a closed enum mapped onto fixed bind groups; named user groups need renderer bind-group work |
 | `sharedUniformGroup` | Absent | — | — | as `uniformGroup`; only the internal `cameraIndex` shared group exists (UniformGroup::CameraIndex) |
 | `frameGroup` | Absent | — | — | as `uniformGroup`: no per-frame bind group; frame values live in the render group |
 | `renderGroup` | Present | UniformGroup::Render (src/nodes/node.rs) | tests/nodes_tsl_batch.rs, tests/nodes_fog.rs | an enum variant passed to `uniform()`, not a node |
 | `objectGroup` | Present | UniformGroup::Object (src/nodes/node.rs) | tests/nodes_tsl_batch.rs | an enum variant passed to `uniform()`, not a node |
-| `uniform` | Present | uniform_value (src/nodes/tsl.rs:478) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
+| `uniform` | Present | uniform_value (src/nodes/tsl.rs:491) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
 | `varying` | Present | NodeRef::to_varying (src/nodes/tsl.rs) | tests/nodes_wgsl_varying.rs | method form |
 | `vertexStage` | Present | vertex_stage, NodeRef::to_vertex_stage (src/nodes/tsl/utils.rs:74,494) | tests/nodes_tsl_batch.rs |  |
-| `oscSine` | Present | osc_sine (src/nodes/tsl.rs:7673) | tests/nodes_tsl_batch.rs, webgpu_cubemap_mix (graded) |  |
+| `oscSine` | Present | osc_sine (src/nodes/tsl.rs:8059) | tests/nodes_tsl_batch.rs, webgpu_cubemap_mix (graded) |  |
 | `oscSquare` | Present | osc_square (src/nodes/tsl/wrappers.rs:1026) | tests/nodes_tsl_batch.rs |  |
 | `oscTriangle` | Present | osc_triangle (src/nodes/tsl/wrappers.rs:1021) | tests/nodes_tsl_batch.rs |  |
 | `oscSawtooth` | Present | osc_sawtooth (src/nodes/tsl/wrappers.rs:1031) | tests/nodes_tsl_batch.rs |  |
-| `packNormalToRGB` | Present | pack_normal_to_rgb (src/nodes/tsl.rs:7785) | webgpu_mesh_batch (graded) |  |
+| `packNormalToRGB` | Present | pack_normal_to_rgb (src/nodes/tsl.rs:8171) | webgpu_mesh_batch (graded) |  |
 | `unpackRGBToNormal` | Present | unpack_rgb_to_normal (src/nodes/tsl/utils.rs:99) | tests/nodes_tsl_batch.rs | gated against the `colorToDirection` dump, which calls it |
 | `unpackNormal` | Present | unpack_normal (src/nodes/tsl/utils.rs:84) | tests/nodes_tsl_batch.rs |  |
 | `directionToColor` | Present | direction_to_color (src/nodes/tsl/utils.rs:93) | tests/nodes_tsl_batch.rs | deprecated r185 alias of packNormalToRGB; `#[deprecated]` here too |
 | `colorToDirection` | Present | color_to_direction (src/nodes/tsl/utils.rs:106) | tests/nodes_tsl_batch.rs | deprecated r185 alias of unpackRGBToNormal; `#[deprecated]` here too |
 | `remap` | Present | remap (src/nodes/tsl/wrappers.rs:1113) | tests/nodes_tsl_batch.rs, webgpu_tsl_earth (graded) |  |
 | `remapClamp` | Present | remap_clamp (src/nodes/tsl/wrappers.rs:1132) | tests/nodes_tsl_batch.rs, webgpu_tsl_halftone (graded) |  |
-| `replaceDefaultUV` | Partial | replace_default_uv (src/nodes/tsl.rs:201) | tests/nodes_display_wgsl.rs (webgpu_postprocessing_retro m08) | takes the uv, not a callback of the texture node; only taps built inside it read it (texture(), RetroPassNode's texture), not a pass( … ) tap already made |
+| `replaceDefaultUV` | Partial | replace_default_uv (src/nodes/tsl.rs:205) | tests/nodes_display_wgsl.rs (webgpu_postprocessing_retro m08) | takes the uv, not a callback of the texture node; only taps built inside it read it (texture(), RetroPassNode's texture), not a pass( … ) tap already made |
 | `rotateUV` | Present | rotate_uv (src/nodes/tsl/wrappers.rs:1038) | tests/nodes_tsl_batch.rs |  |
 | `spherizeUV` | Present | spherize_uv (src/nodes/tsl/wrappers.rs:1073) | tests/nodes_tsl_batch.rs, webgpu_tsl_vfx_flames (graded) |  |
 | `billboarding` | Present | billboarding (src/nodes/tsl/wrappers.rs:1239) | webgpu_tsl_vfx_flames (graded) |  |
-| `rotate` | Present | rotate (src/nodes/tsl.rs:999) | webgpu_layers (graded) |  |
+| `rotate` | Present | rotate (src/nodes/tsl.rs:1043) | webgpu_layers (graded) |  |
 | `time` | Present | time (src/nodes/tsl.rs) | tests/nodes_custom.rs, webgpu_cubemap_mix (graded) |  |
 | `deltaTime` | Present | delta_time (src/nodes/tsl/wrappers.rs:1170) | tests/nodes_tsl_batch.rs |  |
 | `frameId` | Present | frame_id (src/nodes/tsl/wrappers.rs:1186) | tests/nodes_frame.rs |  |
@@ -1751,42 +1768,40 @@ Partial: `NodeShaderStage`, `cache`, `overrideNode`, `overrideNodes`, `sample`, 
 | `OnAfterRenderPipeline` | Partial | RenderPipeline::on_after_render (src/renderer/render_pipeline.rs:96) | tests/renderer_pipeline_hooks.rs | as `OnBeforeRenderPipeline` |
 | `expression` | Present | expression (src/nodes/tsl/utils.rs:200), Node::Expression | tests/nodes_tsl_batch.rs |  |
 | `debug` | Present | debug, NodeRef::debug (src/nodes/tsl/utils.rs:212), DebugCallback | tests/nodes_tsl_batch.rs | no callback logs to stderr in three's format; the callback gets stage, flow and snippet; no `.toStack()`, so a debug fires only if its result is read |
-| `subBuild` | Partial | in_sub_build (src/nodes/tsl.rs:221) | — | internal only (not public) |
+| `subBuild` | Partial | in_sub_build (src/nodes/tsl.rs:225) | — | internal only (not public) |
 | `inspect` | N.A. | — | — | DOM inspector; InspectorNode.js |
 | `addNodeElement` | N.A. | — | — | removed API: three's export only warns |
-| `code` | Present | code (src/nodes/tsl.rs:7245) | tests/nodes_custom.rs, webgpu_materials (graded) |  |
+| `code` | Present | code (src/nodes/tsl.rs:7631) | tests/nodes_custom.rs, webgpu_materials (graded) |  |
 | `js` | N.A. | — | — | JS codegen; CodeNode.js |
 | `wgsl` | Present | wgsl (src/nodes/tsl/utils.rs:312) | tests/nodes_tsl_batch.rs | raw code for a wgslFn's includes |
 | `glsl` | N.A. | — | — | WebGL-only; CodeNode.js |
 | `glslFn` | N.A. | — | — | WebGL-only; FunctionNode.js |
 | `wgslFn` | Present | wgsl_fn (src/nodes/code.rs:62) | tests/nodes_wgsl_varying.rs, webgpu_materials (graded) |  |
-| `range` | Present | range (src/nodes/tsl.rs:6994) | tests/nodes_range.rs |  |
+| `range` | Present | range (src/nodes/tsl.rs:7380) | tests/nodes_range.rs |  |
 | `builtinIndirectDiffuseContext` | Present | PassNode::set_context_indirect_diffuse (src/renderer/pass.rs:475) | webgpu_vxgi (graded) | new at r188, in place of builtinGIContext |
 | `builtinIndirectSpecularContext` | Partial | PassNode::set_context_indirect_specular (src/renderer/pass.rs:501) | — | new at r188; no gate or graded example sets it from outside the VXGI addon |
-| `lodDither` | Absent | — | — | new at r188; `webgpu_lod_transition` |
-| `lodTransition` | Absent | — | — | new at r188; `webgpu_lod_transition` |
-| `lodTransitionState` | Absent | — | — | new at r188; `webgpu_lod_transition` |
+| `lodDither` | Present | lod_dither (src/nodes/tsl/lod_transition.rs:65) | webgpu_lod_transition (graded) | new at r188 |
+| `lodTransition` | Present | lod_transition (src/nodes/tsl/lod_transition.rs:55) | webgpu_lod_transition (graded) | new at r188 |
+| `lodTransitionState` | Present | lod_transition_state (src/nodes/tsl/lod_transition.rs:12) | webgpu_lod_transition (graded) | new at r188 |
 | `nodeObjectAssignable` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `nodeProxyAssignable` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `orthonormalBasis` | Present | orthonormal_basis (src/nodes/tsl/wrappers.rs:510) | tests/nodes_tsl_batch.rs | new at r188 |
-| `safeHalfFloat` | Present | safe_half_float (src/nodes/tsl.rs:1283) | tests/nodes_tsl_batch.rs | new at r188 |
+| `safeHalfFloat` | Present | safe_half_float (src/nodes/tsl.rs:1357) | tests/nodes_tsl_batch.rs | new at r188 |
 | `packNormalToOctahedral` | Present | pack_normal_to_octahedral (src/nodes/tsl/utils.rs:114) | webgpu_postprocessing_ssr_stochastic (graded) | new at r188 |
 | `unpackOctahedralToNormal` | Present | unpack_octahedral_to_normal (src/nodes/tsl/utils.rs:152) | webgpu_postprocessing_ssr_stochastic (graded) | new at r188 |
 
 ## What this matrix says about the next work
 
-Every graded example passes, so graded examples cannot rank the gaps. The ranking below uses need instead: how many of the 59 gradeable r188 pages that are not ported import each absent piece, counted by grep over `examples/webgpu_*.html`. A page usually needs more than one of them.
+Every graded example passes, so graded examples cannot rank the gaps. The ranking below uses need instead: how many of the 29 gradeable r188 pages that are not ported import each absent piece, counted by grep over `examples/webgpu_*.html`. A page usually needs more than one of them.
 
 1. **The meshlet pipelines** (9 pages import `MeshletDrawingPipeline`, 5 of them `VisibilityBufferDrawingPipeline` too). New at r188 and Absent. The largest group of pages behind one addon.
-2. **`ImpostorAtlas`** (3 pages) and **`ClusteredLighting`** (2), then one page each for `LightMapper`, `PrefixSum`, `BitonicSort`, Gaussian splats, and the VDB, MaterialX and JPEG XL loaders.
-3. **Pages whose main addon is already here.** `FirstPersonControls` (7), `ImprovedNoise` (7), `SkyMesh` (7), `BloomNode` (7), `TRAANode` (4) and `LightProbeGrid` (3) are Present, so what is left on those pages is mostly the page itself.
+2. **`ClusteredLighting`**, **`CityGenerator`**, **`SkeletonUtils`** and **`PointerLockControls`** (2 pages each), then one page each for Gaussian splats, the VDB, MaterialX and JPEG XL loaders, `SkyscraperGenerator`, `Sculptor` and the ShaderToy transpiler. Three pages need a library from outside three: `three-mesh-bvh` for `webgpu_baking_vertex` and (through `RayTracedRadiosity`) `webgpu_baking_lightmap`, and `three-gpu-pathtracer` as well for `webgpu_renderer_pathtracer`.
+3. **Pages whose main addon is already here.** `FirstPersonControls` (6), `SkyMesh` (6), `BloomNode` (4), `ImprovedNoise` (3), `TRAANode` (3), `LightProbeGrid` (3) and `ImpostorAtlas` (2) are Present, so what is left on those pages is mostly the page itself or an addon named above.
 4. **EventDispatcher** (issues 153, 159). 10 of the 254 pages subscribe to `change`, `finished`, `start` or `end`. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` (#159), and `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), so chaining clips works; `OrbitControls` still fires nothing.
 
-18 of the 59 pages also import `LoadingScreen`, a DOM overlay a port leaves out.
+16 of the 29 pages also import `LoadingScreen`, a DOM overlay a port leaves out.
 
 **Runners-up, and why they rank lower:**
-- `compileAsync` (12 pages call it) and `BundleGroup` (3). Both change when work happens and not the picture, so a graded frame does not need them.
-- `dispersion` (2 pages), and logarithmic and reversed depth (2 pages).
-- Video beyond H.264 Constrained Baseline: `webgpu_video_panorama` only.
-- The TSL long tail: 41 absent `three/tsl` names. They port cheaply in batches against WGSL dump gates.
+- `compileAsync` (7 pages call it). It changes when work happens and not the picture, so a graded frame does not need it.
+- The TSL long tail: 33 absent `three/tsl` names. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r188 page needs the lights, but arbitrary glTF assets from users will.

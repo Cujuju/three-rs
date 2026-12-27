@@ -486,7 +486,6 @@ recorded and what is still looked at.
 
 Still missing:
 
-- No `LOD` arm in `project_object`.
 - No multi-material meshes: a mesh holds one material, so the
   `geometry.groups` arm that picks `material[ group.materialIndex ]` is absent.
 - Sprite fog reads the mesh `positionView` rather than the sprite's billboarded

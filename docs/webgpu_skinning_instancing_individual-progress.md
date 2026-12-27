@@ -45,5 +45,4 @@ rung is unchanged at 7 pixels.
 
 ## What is not ported
 
-- `castShadowPositionNode` and `maskShadowNode`, which this page does not set.
 - `renderer.inspector` draws nothing into the canvas.
