@@ -479,7 +479,7 @@ struct Renderable {
     /// as the reflector left it when the item came up in the render list:
     /// (the reflector's default texture id, the texture to bind instead). See
     /// `nodes::reflector_node` and `docs/nodes.md` §55.
-    texture_overrides: Vec<(usize, Texture)>,
+    texture_overrides: Vec<(usize, TextureSource)>,
     /// `renderObject.group` — the `geometry.groups` entry of a multi-material
     /// mesh's render item, whose `start` / `count` `getDrawParameters()`
     /// intersects with `geometry.drawRange`. `None` for every other draw.
@@ -1220,7 +1220,7 @@ pub struct Renderer {
     /// The draw being bound's reflector textures; see
     /// [`Renderable::texture_overrides`]. Empty outside `draw()`'s binding
     /// build.
-    texture_overrides: Vec<(usize, Texture)>,
+    texture_overrides: Vec<(usize, TextureSource)>,
     /// The same for [`Renderable::bone_textures`].
     bone_textures: BoneTextures,
     /// `ReflectorNode.js`' module-level `_inReflector`.
@@ -2375,7 +2375,7 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool)> = render_list
+        let light_descs: Vec<(LightKind, bool, Option<crate::nodes::NodeRef>)> = render_list
             .lights
             .iter()
             .map(|node| {
@@ -2383,7 +2383,11 @@ impl Renderer {
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (light.kind, object.cast_shadow && light.shadow.is_some())
+                (
+                    light.kind,
+                    object.cast_shadow && light.shadow.is_some(),
+                    light.color_node.clone(),
+                )
             })
             .collect();
 
@@ -2776,9 +2780,10 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts))| LightDesc {
+                        .map(|(index, (kind, casts, color_node))| LightDesc {
                             index,
                             kind: *kind,
+                            color_node: color_node.clone(),
                             shadow_map: (*casts
                                 && object.receive_shadow
                                 && self.shadow_map_enabled)
@@ -6386,11 +6391,14 @@ impl Renderer {
     /// never drawn (`webgpu_skinning_points` hides it) still pose its skin.
     fn texture_override(&mut self, source: &TextureSource) -> Option<TextureSource> {
         match source {
-            TextureSource::Texture2D(texture) if !self.texture_overrides.is_empty() => self
-                .texture_overrides
-                .iter()
-                .find(|(id, _)| *id == texture.id())
-                .map(|(_, value)| TextureSource::Texture2D(value.clone())),
+            TextureSource::Texture2D(_) | TextureSource::Depth(_)
+                if !self.texture_overrides.is_empty() =>
+            {
+                self.texture_overrides
+                    .iter()
+                    .find(|(id, _)| *id == source.id())
+                    .map(|(_, value)| value.clone())
+            }
             TextureSource::Bones => Some(TextureSource::Data(
                 self.bone_textures
                     .current

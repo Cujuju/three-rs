@@ -9,6 +9,7 @@
 use super::{Light, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
+use crate::nodes::NodeRef;
 use crate::objects::Payload;
 use crate::utils::warn_once;
 
@@ -48,6 +49,13 @@ pub struct LightObject {
     pub angle: f64,
     /// `SpotLight.penumbra`.
     pub penumbra: f64,
+    /// `light.colorNode` — replaces the light's `color * intensity` uniform,
+    /// before the shadow and the distance and cone attenuation multiply it
+    /// (`AnalyticLightNode`'s constructor). `None` keeps the uniform.
+    ///
+    /// Not read for a `SpotLight`, whose `colorNode` is a function of the
+    /// light-space coordinate and is not ported.
+    pub color_node: Option<NodeRef>,
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
@@ -77,6 +85,7 @@ impl Clone for LightObject {
             decay: self.decay,
             angle: self.angle,
             penumbra: self.penumbra,
+            color_node: self.color_node.clone(),
             ground_color: self.ground_color,
             sh: self.sh,
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
@@ -95,6 +104,7 @@ impl LightObject {
             decay: 2.0,
             angle: std::f64::consts::FRAC_PI_3,
             penumbra: 0.0,
+            color_node: None,
             ground_color: Color::new(0.0, 0.0, 0.0),
             sh: SphericalHarmonics3::default(),
             target: None,

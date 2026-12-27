@@ -21,7 +21,7 @@ use crate::math::{CoordinateSystem, Matrix4, Plane, Vector3, Vector4};
 use crate::nodes::reflector_node::{self, Reflector};
 use crate::nodes::{BindingDesc, TextureSource};
 use crate::objects::Scene;
-use crate::textures::TextureType;
+use crate::textures::{DepthTexture, MinFilter, TextureType};
 
 use super::{RenderTarget, RenderTargetOptions, Renderable, Renderer};
 
@@ -60,11 +60,11 @@ impl Renderer {
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {
-                    source: TextureSource::Texture2D(texture),
+                    source: source @ (TextureSource::Texture2D(_) | TextureSource::Depth(_)),
                     ..
                 } = desc
                 {
-                    if let Some(reflector) = reflector_node::lookup(texture.id()) {
+                    if let Some(reflector) = reflector_node::lookup(source.id()) {
                         if !reflectors.iter().any(|r| r.key() == reflector.key()) {
                             reflectors.push(reflector);
                         }
@@ -89,10 +89,7 @@ impl Renderer {
                 }
             }
 
-            item.texture_overrides = reflectors
-                .iter()
-                .map(|reflector| (reflector.default_texture_id(), reflector.value()))
-                .collect();
+            item.texture_overrides = reflectors.iter().flat_map(Reflector::overrides).collect();
         }
     }
 
@@ -129,8 +126,20 @@ impl Renderer {
         camera: &dyn RenderCamera,
         object: &ObjectRef,
     ) {
-        if !reflector.borrow().bounces && self.in_reflector {
-            return;
+        if !reflector.borrow().bounces {
+            if self.in_reflector {
+                return;
+            }
+            // `updateBeforeType` is `FRAME` without bounces: once per camera
+            // and frame, however many renders the frame has.
+            let frame = self.node_frame.frame_id;
+            let previous = reflector
+                .borrow_mut()
+                .updated_frames
+                .insert(camera_id(camera), frame);
+            if previous == Some(frame) {
+                return;
+            }
         }
 
         self.in_reflector = true;
@@ -161,11 +170,12 @@ impl Renderer {
         let virtual_camera_id = virtual_camera.node.borrow().id;
         let render_target = {
             let mut base = reflector.borrow_mut();
-            let samples = base.samples;
+            let (samples, generate_mipmaps, depth) =
+                (base.samples, base.generate_mipmaps, base.depth);
             base.render_targets
                 .entry(virtual_camera_id)
                 .or_insert_with(|| {
-                    RenderTarget::new_with_options(
+                    let render_target = RenderTarget::new_with_options(
                         1,
                         1,
                         RenderTargetOptions {
@@ -174,7 +184,17 @@ impl Renderer {
                             ..RenderTargetOptions::default()
                         },
                     )
-                    .expect("three-rs: HalfFloatType is a colour type")
+                    .expect("three-rs: HalfFloatType is a colour type");
+                    if generate_mipmaps {
+                        render_target
+                            .texture()
+                            .set_min_filter(MinFilter::LinearMipmapLinear);
+                        render_target.set_generate_mipmaps(true);
+                    }
+                    if depth {
+                        render_target.set_depth_texture(DepthTexture::new());
+                    }
+                    render_target
                 })
                 .clone()
         };
@@ -292,7 +312,13 @@ impl Renderer {
 
         //
 
-        reflector.borrow_mut().value = render_target.texture();
+        {
+            let mut base = reflector.borrow_mut();
+            base.value = render_target.texture();
+            if base.depth {
+                base.depth_value = render_target.depth_texture();
+            }
+        }
 
         set_material_visible(object, false);
 

@@ -344,11 +344,13 @@ fn main() {
             instance_color: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Hemisphere,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Point,
                     shadow_map: None,
@@ -405,11 +407,13 @@ fn main() {
             instance_color: true,
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
                 })
                 .chain(std::iter::once(LightDesc {
+                    color_node: None,
                     index: 3,
                     kind: LightKind::Ambient,
                     shadow_map: None,
@@ -569,11 +573,13 @@ fn main() {
         output: Some(direct_hook.clone()),
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
@@ -727,11 +733,13 @@ fn main() {
         let lit = SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Point,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
@@ -806,6 +814,7 @@ fn main() {
     let four = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 kind: LightKind::Point,
                 shadow_map: None,
@@ -844,11 +853,13 @@ fn main() {
     let bulb_lights = |shadow: Option<ShadowMap>| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Point,
                 shadow_map: shadow,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Hemisphere,
                 shadow_map: None,
@@ -943,11 +954,13 @@ fn main() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Point,
                     shadow_map: None,
@@ -997,16 +1010,19 @@ fn main() {
     let lit = |shadows: bool| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Spot,
                 shadow_map: shadows.then(|| ShadowMap::Planar(spot_map.clone())),
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 kind: LightKind::Directional,
                 shadow_map: shadows.then(|| ShadowMap::Planar(dir_map.clone())),
@@ -1129,11 +1145,13 @@ fn main() {
     let vsm_lit = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Spot,
                 shadow_map: Some(ShadowMap::Filtered {
@@ -1142,6 +1160,7 @@ fn main() {
                 }),
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 kind: LightKind::Directional,
                 shadow_map: Some(ShadowMap::Filtered {
@@ -1162,11 +1181,13 @@ fn main() {
     let two_points = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Point,
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
@@ -1174,6 +1195,7 @@ fn main() {
                 ))),
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 kind: LightKind::Point,
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
@@ -1416,11 +1438,13 @@ fn main() {
             skin: Some(three_rs::nodes::skinning::SkinEntry { previous: false }),
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Point,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
@@ -1751,6 +1775,7 @@ fn main() {
         &lit,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
@@ -2131,6 +2156,7 @@ fn main() {
         &webgpu_tsl_raging_sea::raging_sea_material(),
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
@@ -2158,6 +2184,7 @@ fn dump_refraction() {
         SetupContext {
             lights: (0..4)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
@@ -2175,6 +2202,7 @@ fn dump_refraction() {
 fn dump_backdrop() {
     let spot = || SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Spot,
             shadow_map: None,
@@ -2204,11 +2232,13 @@ fn dump_modifier_curve() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Directional,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
@@ -2264,6 +2294,7 @@ fn dump_instance_path() {
 fn dump_deferred() {
     let eight_points: Vec<LightDesc> = (0..8)
         .map(|index| LightDesc {
+            color_node: None,
             index,
             kind: LightKind::Point,
             shadow_map: None,
@@ -2403,6 +2434,7 @@ fn dump_chromatic_aberration() {
 fn dump_room_environment() {
     let point = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Point,
             shadow_map: None,
@@ -2451,6 +2483,7 @@ fn dump_room_environment() {
     let clearcoat_ctx = || SetupContext {
         environment: Some(Environment::Pmrem(environment.handle())),
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Point,
             shadow_map: None,
@@ -2487,11 +2520,13 @@ fn dump_room_environment() {
     let occlusion_ctx = || SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
@@ -2506,11 +2541,13 @@ fn dump_room_environment() {
     let toon_ctx = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Point,
                 shadow_map: None,
@@ -2640,6 +2677,7 @@ fn dump_room_environment() {
         SetupContext {
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
@@ -2677,11 +2715,13 @@ fn dump_camera_array() {
             array_cameras: 36,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Directional,
                     shadow_map: Some(ShadowMap::Planar(map)),
@@ -2701,6 +2741,7 @@ fn dump_camera_array() {
 fn dump_scene_fog() {
     let lit = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Directional,
             shadow_map: None,
@@ -2740,11 +2781,13 @@ fn dump_scene_fog() {
             instanced: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Directional,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
@@ -2784,11 +2827,13 @@ fn dump_shadowmap_opacity() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     kind: LightKind::Directional,
                     shadow_map: Some(ShadowMap::Transmitted {
@@ -2820,6 +2865,7 @@ fn dump_shadowmap_opacity() {
     let mirror_ctx = || SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 kind: LightKind::Point,
                 shadow_map: None,
@@ -3057,11 +3103,13 @@ fn dump_tsl_halftone() {
     let lights = || {
         vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
@@ -3120,6 +3168,7 @@ fn dump_tsl_earth() {
         &globe,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,

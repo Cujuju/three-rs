@@ -178,7 +178,7 @@ impl std::hash::Hash for ShadowMap {
 ///
 /// `Hash` is the light's share of the render object's dynamic cache key
 /// (`RenderObject.getDynamicCacheKey()` → `lightsNode.getCacheKey()`).
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct LightDesc {
     /// The light's index in the renderer's light list, which is what every
@@ -188,6 +188,30 @@ pub struct LightDesc {
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
     pub shadow_map: Option<ShadowMap>,
+    /// `light.colorNode`.
+    pub color_node: Option<NodeRef>,
+}
+
+/// The colour node counts by identity, as [`ShadowMap::Node`] does:
+/// `LightsNode.customCacheKey()` hashes `light.colorNode.getCacheKey()`.
+impl std::hash::Hash for LightDesc {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.index.hash(state);
+        self.kind.hash(state);
+        self.shadow_map.hash(state);
+        self.color_node.as_ref().map(NodeRef::key).hash(state);
+    }
+}
+
+impl LightDesc {
+    /// `AnalyticLightNode.colorNode`: `( light && light.colorNode ) ||
+    /// uniform( this.color )`. `SpotLightNode` puts the uniform back.
+    fn color(&self) -> NodeRef {
+        match &self.color_node {
+            Some(node) if self.kind != LightKind::Spot => node.clone(),
+            _ => light_color_intensity(self.index),
+        }
+    }
 }
 
 /// `ShadowBaseNode.setupShadowPosition()` (a statement, pushed here) followed
@@ -245,38 +269,36 @@ pub(crate) fn radiance_at(light: &LightDesc) -> Option<RadianceAt> {
         // "A uniform environment reflects its irradiance / PI at any
         // roughness."
         LightKind::Ambient => {
-            let radiance = light_color_intensity(index).div(std::f64::consts::PI);
+            let radiance = light.color().div(std::f64::consts::PI);
             Some(Box::new(move |_, _| radiance.clone()))
         }
-        LightKind::Hemisphere => Some(Box::new(move |direction, roughness_value| {
-            let light_direction = light_world_position(index).normalize();
+        LightKind::Hemisphere => {
+            let sky_color = light.color();
+            Some(Box::new(move |direction, roughness_value| {
+                let light_direction = light_world_position(index).normalize();
 
-            // GGX prefiltering of a sharp sky/ground horizon: a Student-t
-            // marginal at low roughness, cosine irradiance at roughness 1.
-            let alpha = roughness_value.clone().mul(roughness_value);
-            let t = alpha.clone().mul(2.0).div(alpha.add(1.0));
-            let dot_rl = direction.dot(light_direction);
+                // GGX prefiltering of a sharp sky/ground horizon: a Student-t
+                // marginal at low roughness, cosine irradiance at roughness 1.
+                let alpha = roughness_value.clone().mul(roughness_value);
+                let t = alpha.clone().mul(2.0).div(alpha.add(1.0));
+                let dot_rl = direction.dot(light_direction);
 
-            // Box filtered over the pixel footprint, so the horizon does not
-            // alias on smooth surfaces.
-            let pixel_half_width =
-                length(vec2_join(vec![dpdx(dot_rl.clone()), dpdy(dot_rl.clone())])).mul(0.5);
-            let lobe_width2 = t
-                .clone()
-                .mul(t)
-                .mul(dot_rl.clone().mul(dot_rl.clone()).one_minus());
-            let bound = |edge: NodeRef| edge.clone().mul(edge).add(lobe_width2.clone()).sqrt();
-            let upper = bound(dot_rl.clone().add(pixel_half_width.clone()));
-            let lower = bound(dot_rl.clone().sub(pixel_half_width));
-            let weight = dot_rl.div(upper.add(lower).max(2e-4)).add(0.5).saturate();
+                // Box filtered over the pixel footprint, so the horizon does not
+                // alias on smooth surfaces.
+                let pixel_half_width =
+                    length(vec2_join(vec![dpdx(dot_rl.clone()), dpdy(dot_rl.clone())])).mul(0.5);
+                let lobe_width2 = t
+                    .clone()
+                    .mul(t)
+                    .mul(dot_rl.clone().mul(dot_rl.clone()).one_minus());
+                let bound = |edge: NodeRef| edge.clone().mul(edge).add(lobe_width2.clone()).sqrt();
+                let upper = bound(dot_rl.clone().add(pixel_half_width.clone()));
+                let lower = bound(dot_rl.clone().sub(pixel_half_width));
+                let weight = dot_rl.div(upper.add(lower).max(2e-4)).add(0.5).saturate();
 
-            mix(
-                light_ground_color(index),
-                light_color_intensity(index),
-                weight,
-            )
-            .div(std::f64::consts::PI)
-        })),
+                mix(light_ground_color(index), sky_color.clone(), weight).div(std::f64::consts::PI)
+            }))
+        }
         _ => None,
     }
 }
@@ -296,7 +318,7 @@ pub(crate) fn setup_light(
     match light.kind {
         // `AmbientLightNode.setup()` — `irradiance += lightColor`.
         LightKind::Ambient => {
-            out.push(irradiance().assign(irradiance().add(light_color_intensity(index))));
+            out.push(irradiance().assign(irradiance().add(light.color())));
             return None;
         }
         // `HemisphereLightNode.setup()`: a sky/ground mix by the world
@@ -307,7 +329,7 @@ pub(crate) fn setup_light(
             let hemi_diffuse_weight = dot_nl.mul(0.5).add(0.5);
             let value = mix(
                 light_ground_color(index),
-                light_color_intensity(index),
+                light.color(),
                 hemi_diffuse_weight,
             );
             out.push(irradiance().assign(irradiance().add(value)));
@@ -325,7 +347,7 @@ pub(crate) fn setup_light(
 
     // `AnalyticLightNode.setupShadow()`'s `colorNode = colorNode.mul( shadow )`
     // — before the light's own attenuation.
-    let mut color = light_color_intensity(index);
+    let mut color = light.color();
     if let Some(map) = &light.shadow_map {
         let (map, context) = match map {
             ShadowMap::Context { map, shadow } => (&**map, Some(shadow)),

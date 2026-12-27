@@ -463,6 +463,7 @@ fn refraction_backdrop_matches_three() {
     let ctx = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 kind: LightKind::Point,
                 shadow_map: None,
@@ -701,11 +702,13 @@ fn sss_shadow_context_matches_three() {
     let ctx = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Hemisphere,
                 shadow_map: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: Some(ShadowMap::Context {
@@ -800,6 +803,7 @@ fn lit_accumulators_are_zeroed_once() {
     use three_rs::{Color, MeshPhongNodeMaterial};
 
     let light = |index, kind| LightDesc {
+        color_node: None,
         index,
         kind,
         shadow_map: None,
@@ -1419,6 +1423,7 @@ fn oit_lights() -> Vec<LightDesc> {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             index,
             kind,
             shadow_map: None,
@@ -1659,6 +1664,7 @@ fn ssr_denoise_page_floor_matches_three() {
         PmremEnvironment::from_equirectangular(&three_rs::Texture::new(2, 1, Some(vec![0; 8])));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Directional,
             shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
@@ -2008,6 +2014,7 @@ fn portal_lights() -> Vec<LightDesc> {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             index,
             kind,
             shadow_map: None,

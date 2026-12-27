@@ -128,6 +128,7 @@ fn assert_same(generated: &str, three: &str, to: &str) {
 /// `shadow` is set, and `backLight`.
 fn build(material: &MeshBasicNodeMaterial, shadow: bool) -> NodeProgram {
     let light = |index, shadow_map| LightDesc {
+        color_node: None,
         index,
         kind: LightKind::Directional,
         shadow_map,

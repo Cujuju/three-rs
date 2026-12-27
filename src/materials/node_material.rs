@@ -2028,6 +2028,7 @@ mod tests {
     fn lit(ambient_occlusion: Option<AoContext>) -> SetupContext {
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,

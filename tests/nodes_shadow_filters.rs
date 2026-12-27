@@ -30,6 +30,7 @@ fn fragment(material: &MeshBasicNodeMaterial, ctx: SetupContext, components: u32
 fn spot(shadow_map: ShadowMap) -> SetupContext {
     SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Spot,
             shadow_map: Some(shadow_map),
@@ -131,6 +132,7 @@ fn vsm_reads_the_moments_as_a_vec2() {
 fn point(filter: ShadowFilter) -> String {
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             kind: LightKind::Point,
             shadow_map: Some(ShadowMap::Filtered {
