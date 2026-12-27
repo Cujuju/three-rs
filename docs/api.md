@@ -558,7 +558,10 @@ the closure's argument types.
   unless the hook installed a replacement. The geometry and material are on
   that node's payload. The renderer is `&Renderer`, not `&mut`: the hook runs
   inside a render, and the port records a pass's draws only after every
-  before-hook of the pass has run, so a hook cannot draw or start a render.
+  before-hook of the pass has run, so a hook cannot start a render. Inside the
+  crate a before-hook can queue draws and framebuffer copies to go ahead of
+  its own object, in order: `Renderer::render_object` and
+  `copy_framebuffer_to_texture_at`, which are what `LensflareMesh` needs.
 - `Scene::on_before_render` / `on_after_render` are a `SceneRenderHook`:
   `Fn(&Renderer, &Scene, &dyn RenderCamera, Option<&RenderTarget>)`, three's
   `( renderer, scene, camera, renderTarget )`. The target is the one the

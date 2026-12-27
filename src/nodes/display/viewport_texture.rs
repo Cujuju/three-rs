@@ -49,10 +49,10 @@ thread_local! {
     static SHARED_DEPTHBUFFER: RefCell<Option<DepthTexture>> = const { RefCell::new(None) };
 }
 
-/// `new FramebufferTexture()`: no image, no mipmaps, `NearestFilter` both
+/// `new FramebufferTexture( width, height )`: no image, no mipmaps, `NearestFilter` both
 /// ways, and the renderer owns the GPU texture.
-fn framebuffer_texture() -> Texture {
-    let texture = Texture::render_target(1, 1, wgpu::TextureFormat::Rgba8Unorm);
+pub(crate) fn framebuffer_texture(width: u32, height: u32) -> Texture {
+    let texture = Texture::render_target(width, height, wgpu::TextureFormat::Rgba8Unorm);
     texture.set_min_filter(MinFilter::Nearest);
     texture.set_mag_filter(TextureFilter::Nearest);
     texture
@@ -139,7 +139,7 @@ pub fn viewport_shared_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
     let texture = SHARED_FRAMEBUFFER.with(|shared| {
         shared
             .borrow_mut()
-            .get_or_insert_with(framebuffer_texture)
+            .get_or_insert_with(|| framebuffer_texture(1, 1))
             .clone()
     });
     custom(ViewportTextureNode {
@@ -160,7 +160,7 @@ pub fn viewport_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
     // `defaultFramebuffer.minFilter = LinearMipmapLinearFilter`; the mag
     // filter stays `NearestFilter`, so the texture is filterable and binds a
     // sampler.
-    let texture = framebuffer_texture();
+    let texture = framebuffer_texture(1, 1);
     texture.set_min_filter(MinFilter::LinearMipmapLinear);
     custom(ViewportTextureNode {
         name: "ViewportTextureNode",

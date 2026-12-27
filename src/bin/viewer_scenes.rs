@@ -198,4 +198,5 @@ examples! {
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
+    viewer Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
 }

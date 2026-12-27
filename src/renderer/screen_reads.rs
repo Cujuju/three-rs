@@ -84,6 +84,9 @@ pub(super) enum FramebufferCopy {
     OpaqueFrame(Texture),
     /// The colour attachment into this texture.
     Color(wgpu::Texture),
+    /// The part of the colour attachment at this origin that this texture
+    /// covers: `copyFramebufferToTexture( framebufferTexture, rectangle )`.
+    ColorAt(wgpu::Texture, [u32; 2]),
     /// The depth attachment into this texture.
     Depth(wgpu::Texture),
 }
@@ -117,12 +120,49 @@ impl Renderer {
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
         };
 
+        let gpu = self.framebuffer_destination(texture, width, height, format);
+        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+            reads
+                .copies
+                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
+        }
+    }
+
+    /// `renderer.copyFramebufferToTexture( framebufferTexture, position )`:
+    /// the part of the colour attachment that `texture` covers with its top
+    /// left corner at `x`, `y`, copied before the draw being built. `texture`
+    /// keeps its size. A copy that would leave the attachment, which WebGPU
+    /// rejects, is not made.
+    pub(super) fn copy_framebuffer_region(&mut self, texture: &Texture, x: u32, y: u32) {
+        let Some(reads) = &self.screen_reads else {
+            return;
+        };
+        let (width, height) = texture.size();
+        let inside = x + width <= reads.width && y + height <= reads.height;
+        let (format, copy) = (reads.color_format, reads.color && inside);
+        let gpu = self.framebuffer_destination(texture, width, height, format);
+        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+            reads
+                .copies
+                .push((reads.draw_index, FramebufferCopy::ColorAt(gpu, [x, y])));
+        }
+    }
+
+    /// The GPU texture of a colour copy's destination, which is made again
+    /// when the one `texture` has is of another size, format or renderer.
+    fn framebuffer_destination(
+        &mut self,
+        texture: &Texture,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::Texture {
         let current = texture
             .has_gpu()
             .then(|| texture.with_gpu(|gpu| gpu.clone()))
             .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
             .filter(|gpu| self.screen_read_textures.owns((false, texture.id()), gpu));
-        let gpu = match current {
+        match current {
             Some(gpu) => gpu,
             None => {
                 let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -151,12 +191,6 @@ impl Renderer {
                 );
                 gpu
             }
-        };
-
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
         }
     }
 
@@ -251,6 +285,19 @@ impl Renderer {
             let (source, destination) = match copy {
                 FramebufferCopy::OpaqueFrame(texture) => {
                     opaque_frames.push(texture.clone());
+                    continue;
+                }
+                FramebufferCopy::ColorAt(destination, [x, y]) => {
+                    if let Some(source) = target.color_texture.as_ref() {
+                        encoder.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                origin: wgpu::Origin3d { x: *x, y: *y, z: 0 },
+                                ..source.as_image_copy()
+                            },
+                            destination.as_image_copy(),
+                            destination.size(),
+                        );
+                    }
                     continue;
                 }
                 FramebufferCopy::Color(destination) => (target.color_texture.as_ref(), destination),

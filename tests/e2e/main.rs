@@ -746,6 +746,10 @@ mod webgpu_texturegrad;
 #[allow(dead_code)]
 mod webgpu_color_grading;
 
+#[path = "../../examples/webgpu_lensflares.rs"]
+#[allow(dead_code)]
+mod webgpu_lensflares;
+
 #[path = "../../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -1871,6 +1875,52 @@ fn webgpu_color_grading() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_color_grading::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Three thousand boxes in fog, and three lights with a flare each: one in
+/// view, whose five elements draw over the frame, and two out of it. Each
+/// flare in view also copies 16x16 pixels of the frame twice, inside the
+/// scene pass, and puts them back.
+#[test]
+fn webgpu_lensflares() {
+    let name = "webgpu_lensflares";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lensflares::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lensflares::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lensflares::animate, |app| {
         app.renderer.device()
     });
 }
@@ -10810,6 +10860,8 @@ fn steady_frame_builds_nothing() {
     // The table is made, exported and parsed in `init()`; a frame only finds
     // that no parameter has changed.
     rung!(webgpu_color_grading);
+    // The flare's three pipelines are built by the frame's first queued draw.
+    rung!(webgpu_lensflares);
     // An empty selection: `OutlineNode.updateBefore()` returns before its
     // first draw every frame, so only the scene pass and the output build.
     rung!(webgpu_postprocessing_outline);
