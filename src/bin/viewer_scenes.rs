@@ -80,6 +80,7 @@ examples! {
     web ShadowmapVsm, webgpu_shadowmap_vsm, "../../examples/webgpu_shadowmap_vsm.rs";
     web ShadowmapPointlight, webgpu_shadowmap_pointlight, "../../examples/webgpu_shadowmap_pointlight.rs";
     viewer LightsSpotlight, webgpu_lights_spotlight, "../../examples/webgpu_lights_spotlight.rs";
+    viewer LightsPointlights, webgpu_lights_pointlights, "../../examples/webgpu_lights_pointlights.rs";
     web StructDrawindirect, webgpu_struct_drawindirect, "../../examples/webgpu_struct_drawindirect.rs";
     web Particles, webgpu_particles, "../../examples/webgpu_particles.rs";
     web Clearcoat, webgpu_clearcoat, "../../examples/webgpu_clearcoat.rs";
