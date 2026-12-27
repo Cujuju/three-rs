@@ -6921,8 +6921,8 @@ quad discards.
 
 - r188's page. It feeds last frame's beauty back through
   `reprojectedBeauty()` for multiple bounces and applies the result in the
-  beauty pass with `builtinIndirectDiffuseContext()`. The port has neither,
-  so the example keeps the earlier page's one-bounce composite.
+  beauty pass with `builtinIndirectDiffuseContext()`. The port has the
+  second (§99.1) and not the first, so the example keeps the earlier page's one-bounce composite.
 
 ## 70. TSL sweep 4: the utils batch
 
@@ -9781,3 +9781,46 @@ assigns, since the two arms then run together.
 
 `While()` has no counterpart in the port, so three's `dead code keeps loop
 condition` case is not in the tests.
+
+## 99. `webgpu_vxgi`: voxel cone tracing
+
+`src/addons/vxgi` is `examples/jsm/lighting/vxgi/`. The collector flattens the
+scene's triangles on the CPU, fourteen kernels build and light a voxel grid, and
+`vxgi()` is a full-screen pass that gathers cones from it.
+`docs/webgpu_vxgi-progress.md` has the measurements.
+
+### 99.1 `builtinIndirectDiffuseContext`
+
+`PassNode::set_context_indirect_diffuse(node)` is
+`scenePass.contextNode = builtinIndirectDiffuseContext( node )`. Every lit
+material in the pass takes `node.rgb` as indirect irradiance and `1 - node.a` as
+the visibility left for its other indirect light. The renderer carries the node
+in the programs' key, so a scene drawn by two passes has a program for each.
+`clear_context_indirect_diffuse()` is `contextNode = null`.
+
+### 99.2 Storage textures and arrays
+
+- A storage texture can be bound at one mip level. The kernels write level *n*
+  while they sample level *n - 1*.
+- `texture_3d_load_level` is `texture3DLoad( value, coord, level )`.
+- A storage array can be bound `read`, and a kernel that only reads one does.
+- `textureStore` leaves its coordinate alone if it already has the type WGSL
+  wants, and casts it otherwise.
+- A kernel can read a `uniformArray`. It is bound as a uniform buffer.
+- `shadow_map_depth` and `cube_shadow_map_depth` read a light's shadow map as
+  a number, with no comparison sampler. `shadow.map` is set when the renderer
+  has drawn it.
+
+### 99.3 Differences
+
+- A texture node keeps the texture it was made with. Where three repoints
+  `opacityNode.value` at a new grid, `VxgiVolume::generation()` moves and
+  `VxgiNode` builds its material again.
+- The quad's material does not take over the shared context of the material
+  that reads it.
+- `renderer.reversedDepthBuffer` is not an option of this renderer, so only
+  the forward depth comparisons are ported.
+- `maxLights` stops at the eight slots of the light array.
+- The browser scales a texture to 64x64 to look triangle colours up in, with a
+  filter of its own. The port averages the area under each texel. No graded
+  page has a textured triangle in its volume.

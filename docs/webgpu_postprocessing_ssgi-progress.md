@@ -77,8 +77,8 @@ grade against itself would claim more than it shows.
   with `* 2 - 1` itself);
 - three's `normalNode = null` path, which rebuilds normals from depth;
 - logarithmic depth;
-- r188's multi-bounce page pipeline, which needs `reprojectedBeauty()` and
-  `builtinIndirectDiffuseContext()`;
+- r188's multi-bounce page pipeline, which needs `reprojectedBeauty()`
+  (`builtinIndirectDiffuseContext()` is ported, `docs/nodes.md` §99.1);
 - `setup()` returning the AO node as a value, `dispose()`, and the
   material's `contextNode = context( builder.getSharedContext() )`.
 
