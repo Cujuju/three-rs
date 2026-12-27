@@ -285,15 +285,21 @@ impl Data3DTexture {
     }
 
     /// `WGSLNodeBuilder.isUnfilterable()` for this texture: `NearestFilter` on
-    /// both filters (the `Data3DTexture` default), or a format the GPU cannot
-    /// filter.
+    /// both filters (the `Data3DTexture` default), or `isUnfilterableFormat()`:
+    /// an integer format, or a 32-bit float one on a device without
+    /// `float32-filterable`.
     pub(crate) fn is_unfilterable(&self) -> bool {
         let inner = self.0.borrow();
         let nearest =
             inner.mag_filter == TextureFilter::Nearest && inner.min_filter == MinFilter::Nearest;
+        let features = if crate::nodes::builder::float32_filterable() {
+            wgpu::Features::FLOAT32_FILTERABLE
+        } else {
+            wgpu::Features::empty()
+        };
         nearest
             || !matches!(
-                inner.format.sample_type(None, None),
+                inner.format.sample_type(None, Some(features)),
                 Some(wgpu::TextureSampleType::Float { filterable: true })
             )
     }

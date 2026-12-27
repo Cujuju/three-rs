@@ -1830,6 +1830,7 @@ impl Renderer {
         crate::nodes::builder::set_uniform_buffer_limit(
             device.limits().max_uniform_buffer_binding_size as usize,
         );
+        crate::nodes::builder::set_float32_filterable(float32_filterable);
 
         let mipmap_shader = MipmapShader::new(&device);
         let clip_distances = device.features().contains(wgpu::Features::CLIP_DISTANCES);

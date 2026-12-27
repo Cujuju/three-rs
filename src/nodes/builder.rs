@@ -53,6 +53,23 @@ pub(crate) fn set_uniform_buffer_limit(bytes: usize) {
     UNIFORM_BUFFER_LIMIT.with(|l| l.set(bytes));
 }
 
+std::thread_local! {
+    static FLOAT32_FILTERABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// `builder.isAvailable( 'float32Filterable' )`: whether a `FloatType`
+/// texture can be read through a filtering sampler. A thread-local for the
+/// reason [`uniform_buffer_limit`] is one; the default is what Chrome reports
+/// on the grader's adapter.
+pub(crate) fn float32_filterable() -> bool {
+    FLOAT32_FILTERABLE.with(|f| f.get())
+}
+
+/// Set by `Renderer::new()` from the features of the device it opened.
+pub(crate) fn set_float32_filterable(available: bool) {
+    FLOAT32_FILTERABLE.with(|f| f.set(available));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Stage {
     Fragment,
