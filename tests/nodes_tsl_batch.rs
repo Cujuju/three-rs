@@ -1711,7 +1711,8 @@ fn material_normal_flat_matches() {
     );
 }
 
-/// The two maps only an accessor reads are warned about, not failed on.
+/// `specularMap`, which only an accessor reads, is warned about and not failed
+/// on; `lightMap` is applied.
 #[test]
 fn accessor_only_maps_pass_check_supported() {
     let map = filterable_map();
