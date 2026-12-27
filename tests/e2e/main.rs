@@ -2584,11 +2584,9 @@ fn webgpu_portal() {
 /// three.js r188 took the page off its e2e exception list. three's own frame
 /// is 44 of 100000 pixels (0.044%) off its reference on this machine.
 ///
-/// With the TRAA resolve left out, the port's canvas and three's are the same
-/// bytes at 800x500, for the SSS texture alone and for the scene pass with it.
-/// With it the rung fails at 287 pixels (0.287%) for as long as `TraaNode`
-/// jitters its first frame: three's registers its jitter callback too late
-/// for that frame. An unjittered first frame measures 44.
+/// The port's is the same 44. With the TRAA resolve left out, its canvas and
+/// three's are the same bytes at 800x500, for the SSS texture alone and for
+/// the scene pass with it.
 #[test]
 fn webgpu_postprocessing_sss() {
     let name = "webgpu_postprocessing_sss";
@@ -7095,13 +7093,32 @@ fn steady_frame_builds_nothing() {
     // them either.
     rung!(webgpu_postprocessing_bloom_emissive);
     // The velocity history is per object and per camera, filled on the first
-    // frame; the steady frames roll it over and build nothing.
-    rung!(webgpu_postprocessing_motion_blur);
-    rung!(webgpu_postprocessing_sss);
-    rung!(webgpu_portal);
+    // frame; the steady frames roll it over and build nothing. The skeleton's
+    // `boneTexture` and `previousBoneTexture` are marked `needsUpdate` on every
+    // object update, moving or not: three.js r188 writes the same two 20×20
+    // textures on every frame of this page.
+    rung!(webgpu_postprocessing_motion_blur, 2);
+    // The TRAA's `Reprojection` and its history and resolve swap, settling as
+    // `webgpu_upscaling_taau`'s below do: frame two makes the views and bind
+    // groups of the swapped targets and the resized previous depth, and frame
+    // three the one bind group that pairs the first history with that depth.
+    // three.js creates bind groups on its frames two and three as well, and
+    // nothing on its fourth.
+    rung!(
+        webgpu_postprocessing_sss,
+        0,
+        3,
+        webgpu_postprocessing_sss::init(),
+        ["", "", ""]
+    );
+    // One `boneTexture` a skeleton. three.js writes one a frame here, since
+    // `gltf.scene.clone()` keeps the skeleton of its source; the port loads
+    // the model twice instead (#300), so it has two.
+    rung!(webgpu_portal, 2);
     // The PMREM is built in `init()`; the steady frames are the scene pass,
-    // the box-blurred mix and the FXAA quad.
-    rung!(webgpu_postprocessing_dof_basic);
+    // the box-blurred mix and the FXAA quad. The one upload is the model's
+    // `boneTexture`, as in three.js.
+    rung!(webgpu_postprocessing_dof_basic, 1);
     // The node's six targets are sized on the first frame; the steady frames
     // are the scene pass, its nine quads and the output blit.
     rung!(webgpu_postprocessing_dof);
@@ -7131,8 +7148,10 @@ fn steady_frame_builds_nothing() {
     // too and the steady frames are the scene pass and the output blit.
     rung!(webgpu_furnace_test);
     rung!(webgpu_pmrem_scene);
-    rung!(webgpu_skinning);
-    rung!(webgpu_skinning_points);
+    // `Skeleton.update()` marks the `boneTexture` dirty every frame; three.js
+    // writes the one texture a frame on both pages too.
+    rung!(webgpu_skinning, 1);
+    rung!(webgpu_skinning_points, 1);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its
     // matrices texture every `animateMeshes()`; three.js uploads the same two.
@@ -7190,7 +7209,8 @@ fn steady_frame_builds_nothing() {
     // see each texture handle over its other allocation and makes the views
     // and bind groups that pairing needs. Frame three must create nothing.
     rung!(webgpu_postprocessing_afterimage, 0, 2);
-    rung!(webgpu_tsl_halftone);
+    // The `boneTexture`, once a frame as in three.js.
+    rung!(webgpu_tsl_halftone, 1);
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);
     rung!(webgpu_ocean);
@@ -7212,15 +7232,18 @@ fn steady_frame_builds_nothing() {
     // their views and the resolve's and the sharpen's bind groups. Frame
     // three is back on frame one's history, now with the resized depth, a
     // pairing that needs one more bind group. Frame four must create nothing.
+    // The two uploads are the current and the previous `boneTexture`, which
+    // three.js writes every frame too.
     rung!(
         webgpu_upscaling_taau,
-        0,
+        2,
         3,
         webgpu_upscaling_taau::init(),
         ["", "", ""]
     );
-    rung!(webgpu_upscaling_fsr1);
-    rung!(webgpu_backdrop);
+    // The `boneTexture` on both pages, once a frame as in three.js.
+    rung!(webgpu_upscaling_fsr1, 1);
+    rung!(webgpu_backdrop, 1);
     rung!(webgpu_oit);
     rung!(webgpu_multiple_rendertargets);
     rung!(webgpu_multiple_rendertargets_readback);

@@ -13,14 +13,14 @@ What the rung needs of the first frame, all of it three's:
   bakes it into its shader.
 - **No TRAA jitter.** `TRAANode.setup()` registers the callback that jitters
   the camera while the pipeline builds in its first render, too late for that
-  frame. **The port's `TraaNode` still jitters it, and the rung fails at 287
-  pixels (0.287%) until that is fixed.**
+  frame. The port's `TraaNode` leaves its first frame unjittered too.
 
 Measured stage by stage against three's canvas at 800x500, with the page's
 `outputNode` changed in both: the SSS texture alone, the scene pass without
-the shadow context and the scene pass with it are byte-identical. The whole
-page, tried with the first-frame jitter off, is 44 pixels off the reference, as
-many as three is.
+the shadow context and the scene pass with it are byte-identical. **The whole
+page is 44 pixels (0.044%) off the reference, as many as three is, and the rung
+passes.** No frame after the first uploads a texture, in the port
+or in three, and both create nothing from the fourth frame on.
 
 ## The shaders
 
