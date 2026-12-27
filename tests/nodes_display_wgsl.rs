@@ -3406,3 +3406,181 @@ fn sun_light_matches_three() {
         assert_eq!(order(&ours), order(&three), "{name}\n{ours}");
     }
 }
+
+/// `webgpu_lights_sunlight`'s ground: `SunShadowNode`'s two cascades under the
+/// sky's PMREM and the scene's linear fog.
+#[test]
+fn sun_light_under_an_environment_matches_three() {
+    use three_rs::lights::{ShadowFilter, ShadowMapType};
+    use three_rs::materials::environment::Environment;
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::textures::DepthTexture;
+
+    let texel = three_rs::textures::Image {
+        width: 1,
+        height: 1,
+        data: vec![255; 4],
+    };
+    let environment = three_rs::nodes::pmrem_node::PmremEnvironment::new(
+        &three_rs::textures::CubeTexture::new(vec![texel; 6]),
+    );
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            color_node: None,
+            index: 0,
+            kind: LightKind::Sun,
+            shadow_map: Some(ShadowMap::Sun {
+                map: DepthTexture::new(),
+                filter: ShadowFilter::of(ShadowMapType::Pcf, None),
+            }),
+        }],
+        environment: Some(Environment::Pmrem(environment.handle())),
+        ..SetupContext::default()
+    };
+    let fog = three_rs::SceneFog::Linear(three_rs::Fog::new(
+        three_rs::Color::from_hex(0xd9a273),
+        500.0,
+        4000.0,
+    ))
+    .node();
+    let ground = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xa39f8e), 1.0, 0.0);
+    let ours = NodeBuilder::new()
+        .build(&setup(&ground, &ctx, Some(&fog)))
+        .fragment_wgsl;
+    let three = fixture("webgpu_lights_sunlight_m15_ground.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{ours}"
+    );
+}
+
+/// The fragment stage of `material` in a scene whose `DynamicLighting` batches
+/// the lights of `batched`, `(kind, most)` in the order they were first seen.
+fn dynamically_lit(
+    material: &three_rs::materials::MeshBasicNodeMaterial,
+    lights: Vec<LightDesc>,
+    batched: &[(LightKind, usize)],
+) -> String {
+    use three_rs::addons::lighting::LightDataNode;
+    let ctx = SetupContext {
+        lights,
+        light_data: batched
+            .iter()
+            .map(|&(kind, max_count)| std::rc::Rc::new(LightDataNode::new(kind, max_count)))
+            .collect(),
+        ..SetupContext::default()
+    };
+    NodeBuilder::new()
+        .build(&setup(material, &ctx, None))
+        .fragment_wgsl
+}
+
+/// `webgpu_lights_dynamic`'s meshes: the ambient light's sum and the loop over
+/// the point lights.
+#[test]
+fn dynamic_point_lights_match_three() {
+    let material = three_rs::materials::MeshBasicNodeMaterial::standard(
+        three_rs::Color::from_hex(0x804020),
+        0.5,
+        0.5,
+    );
+    let ours = dynamically_lit(
+        &material,
+        Vec::new(),
+        &[(LightKind::Ambient, 0), (LightKind::Point, 16)],
+    );
+    let three = fixture("webgpu_lights_dynamic_m03_fragment.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{ours}"
+    );
+    assert_eq!(
+        ours.matches("array< vec4<f32>, 16 >").count(),
+        3,
+        "\n{ours}"
+    );
+}
+
+/// Each batched kind under each lighting model, against
+/// `tools/dump-pages/dynamic_lights.html`: a hemisphere and a spot light after
+/// a light with a node of its own, then directional, ambient and point lights.
+#[test]
+fn dynamic_lights_match_three_in_every_lighting_model() {
+    use three_rs::materials::MeshBasicNodeMaterial;
+    let color = three_rs::Color::from_hex(0xc0a080);
+    let mut physical = MeshBasicNodeMaterial::physical(color, 0.4, 0.0);
+    physical.clearcoat = 1.0;
+    physical.clearcoat_roughness = 0.2;
+    let materials = [
+        ("physical", physical, "m03", "m12"),
+        (
+            "standard",
+            MeshBasicNodeMaterial::standard(color, 0.4, 0.5),
+            "m05",
+            "m14",
+        ),
+        (
+            "toon",
+            MeshBasicNodeMaterial::toon(color, None),
+            "m07",
+            "m16",
+        ),
+        ("phong", MeshBasicNodeMaterial::phong(color), "m09", "m18"),
+        (
+            "lambert",
+            MeshBasicNodeMaterial::lambert(color),
+            "m10",
+            "m19",
+        ),
+    ];
+    for (name, material, top, bottom) in &materials {
+        let own = LightDesc {
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            color_node: None,
+            index: 0,
+            kind: LightKind::Point,
+            shadow_map: None,
+        };
+        let scenes = [
+            (
+                top,
+                vec![own],
+                &[(LightKind::Hemisphere, 4), (LightKind::Spot, 16)][..],
+            ),
+            (
+                bottom,
+                Vec::new(),
+                &[
+                    (LightKind::Directional, 3),
+                    (LightKind::Ambient, 0),
+                    (LightKind::Point, 2),
+                ][..],
+            ),
+        ];
+        for (module, lights, batched) in scenes {
+            let ours = dynamically_lit(material, lights, batched);
+            let mut three = fixture(&format!("dynamic_lights_{module}_{name}.wgsl"));
+            // `getGradientIrradiance()`'s `fwidth( coord ) * 0.5` is one
+            // variable here and written out at both its uses by three.
+            for i in 0..4 {
+                three = three.replace(
+                    &format!("0.7 + ( fwidth( nodeConst{i} ) * vec2<f32>( 0.5 ) ).x"),
+                    "0.7 + fw.x",
+                );
+            }
+            assert_eq!(
+                fingerprint(&ours, Region::Body),
+                fingerprint(&three, Region::Body),
+                "{module} {name}\n{ours}"
+            );
+        }
+    }
+}

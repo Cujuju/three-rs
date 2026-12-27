@@ -2070,8 +2070,10 @@ pub(crate) fn shadow_cascade_matrix(index: usize, cascade: usize) -> NodeRef {
 
 /// `SunShadowNode`'s `uniform( 'vec4' ).onRenderUpdate( () =>
 /// shadow._cascadeData[ i ] )`: the cascade's `( begin, end, fade start )`
-/// view depths.
-pub(crate) fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
+/// view depths. A page reaches the same values with `reference( '_cascadeData',
+/// 'vec4', sunLight.shadow ).element( cascade )`; here `index` names the light,
+/// its place among the visible lights of the scene being drawn.
+pub fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
     uniform(
         UniformSource::ShadowCascadeData(index, cascade),
         Type::Vec4,
@@ -6780,7 +6782,7 @@ pub fn texture_barrier() -> NodeRef {
 /// Held by the caller like a [`StorageArray`], because its identity is the
 /// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
 /// the *same* `nodeUniformN` binding.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct UniformArray(Rc<BufferNode>);
 
 /// `uniformArray( [ Vector3, … ] )`.
@@ -6874,6 +6876,16 @@ impl UniformArray {
         .xyz()
     }
 
+    /// The fourth component of `.element( i )` on a `Vector4` array —
+    /// `nodeUniformN.value[ i ].w`, the index a node (a loop's `i`).
+    pub(crate) fn element_w(&self, index: NodeRef) -> NodeRef {
+        NodeRef::new(Node::BufferElement {
+            buffer: self.0.clone(),
+            index,
+        })
+        .w()
+    }
+
     /// `.element( i )` on a float array — `nodeUniformN.value[ i ].x`, the
     /// index a node (a loop's `i`, or a `u32` constant).
     pub fn element_x(&self, index: NodeRef) -> NodeRef {
@@ -6934,6 +6946,23 @@ pub(crate) fn uniform_array_render(
             name,
             value: crate::nodes::node::LiveValue::new(read),
         },
+        element_ty: Type::Vec4,
+        count,
+        name: Default::default(),
+    }))
+}
+
+/// `uniformArray( values ).setGroup( renderGroup )` over one of the arrays of a
+/// [`LightDataNode`](crate::addons::lighting::LightDataNode), which each pass
+/// fills with its own lights.
+pub(crate) fn uniform_array_light_data(
+    kind: crate::lights::LightKind,
+    field: crate::addons::lighting::LightDataField,
+    count: usize,
+) -> UniformArray {
+    UniformArray(Rc::new(BufferNode {
+        id: crate::nodes::node::BufferId::next(),
+        source: BufferSource::LightData(kind, field),
         element_ty: Type::Vec4,
         count,
         name: Default::default(),

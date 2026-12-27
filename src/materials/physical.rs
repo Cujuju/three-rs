@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use super::dfg_lut::dfg_lut;
 use super::environment::reflect_vector_of_roughness;
-use super::phong::{self, LightDesc};
+use super::phong::{self, DirectTarget, LightDesc};
 use super::transmission;
 use super::{MaterialKind, MeshBasicNodeMaterial};
 use crate::lights::LtcPair;
@@ -632,7 +632,13 @@ impl Sss {
     }
 
     /// `SSSLightingModel.direct()`, short of its `super.direct()`.
-    fn direct(&self, light_direction: NodeRef, light_color: NodeRef, out: &mut Vec<NodeRef>) {
+    fn direct(
+        &self,
+        light_direction: NodeRef,
+        light_color: NodeRef,
+        direct_diffuse: &NodeRef,
+        out: &mut Vec<NodeRef>,
+    ) {
         let scattering_half = light_direction
             .add(normal_view().mul(self.distortion.clone()))
             .normalize();
@@ -646,8 +652,8 @@ impl Sss {
             .add(self.ambient.clone())
             .mul(self.color.clone())
             .xyz();
-        out.push(direct_diffuse().assign(
-            direct_diffuse().add(scattering_illu.mul(self.attenuation.clone().mul(light_color))),
+        out.push(direct_diffuse.assign(
+            direct_diffuse.add(scattering_illu.mul(self.attenuation.clone().mul(light_color))),
         ));
     }
 }
@@ -722,9 +728,13 @@ impl Physical {
 
         // `Ess` — the energy of the single-scattering lobe in a white furnace.
         let ess = dfg.x().add(dfg.y());
-        let multi_scattering_compensation = specular_color_blended()
-            .mul(ess.reciprocal().sub(1.0))
-            .add(1.0);
+        let multi_scattering_compensation = to_const(
+            Some("multiScatteringCompensation"),
+            specular_color_blended()
+                .mul(ess.reciprocal().sub(1.0))
+                .add(1.0),
+        );
+        out.push(multi_scattering_compensation.clone());
 
         let total_scattering_dielectric = to_var(
             Some("totalScatteringDielectric"),
@@ -929,8 +939,28 @@ impl Physical {
 
     /// `PhysicalLightingModel.direct( { lightDirection, lightColor } )`.
     pub fn direct(&self, light_direction: NodeRef, light_color: NodeRef, out: &mut Vec<NodeRef>) {
+        self.direct_to(light_direction, light_color, &DirectTarget::default(), out);
+    }
+
+    /// [`direct`](Self::direct) with a `reflectedLight` of the caller's.
+    pub(crate) fn direct_to(
+        &self,
+        light_direction: NodeRef,
+        light_color: NodeRef,
+        reflected_light: &DirectTarget,
+        out: &mut Vec<NodeRef>,
+    ) {
+        let DirectTarget {
+            diffuse: direct_diffuse,
+            specular: direct_specular,
+        } = reflected_light;
         if let Some(sss) = &self.sss {
-            sss.direct(light_direction.clone(), light_color.clone(), out);
+            sss.direct(
+                light_direction.clone(),
+                light_color.clone(),
+                direct_diffuse,
+                out,
+            );
         }
 
         let dot_nl = normal_view().dot(light_direction.clone()).clamp(0.0, 1.0);
@@ -1018,13 +1048,13 @@ impl Physical {
         );
 
         out.push(
-            direct_diffuse().assign(
-                direct_diffuse().add(irradiance.clone().mul(diffuse_brdf).mul(f.one_minus())),
+            direct_diffuse.assign(
+                direct_diffuse.add(irradiance.clone().mul(diffuse_brdf).mul(f.one_minus())),
             ),
         );
         out.push(
-            direct_specular().assign(
-                direct_specular().add(
+            direct_specular.assign(
+                direct_specular.add(
                     irradiance
                         .mul(specular_brdf)
                         .mul(self.multi_scattering_compensation.clone()),

@@ -185,6 +185,8 @@ examples! {
     web SkinningInstancing, webgpu_skinning_instancing, "../../examples/webgpu_skinning_instancing.rs";
     viewer SkinningInstancingIndividual, webgpu_skinning_instancing_individual, "../../examples/webgpu_skinning_instancing_individual.rs";
     viewer InstancingMorph, webgpu_instancing_morph, "../../examples/webgpu_instancing_morph.rs";
+    viewer LightsSunlight, webgpu_lights_sunlight, "../../examples/webgpu_lights_sunlight.rs";
+    viewer LightsDynamic, webgpu_lights_dynamic, "../../examples/webgpu_lights_dynamic.rs";
     viewer Hdr, webgpu_hdr, "../../examples/webgpu_hdr.rs";
     web ParticlesSoft, webgpu_particles_soft, "../../examples/webgpu_particles_soft.rs";
     web MrtMask, webgpu_mrt_mask, "../../examples/webgpu_mrt_mask.rs";

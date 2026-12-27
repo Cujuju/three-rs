@@ -211,6 +211,7 @@ fn main() {
             instance: Some(InstanceEntry::new(1000, 3, false, false)),
             instanced: true,
             instance_color: false,
+            light_data: Vec::new(),
             lights: Vec::new(),
             ltc: None,
             morph: None,
