@@ -595,6 +595,17 @@ pub struct MeshBasicNodeMaterial {
     /// The port assigns `positionNode` first and then the instance transform.
     /// `SpriteNodeMaterial` reads it a second time in `setupPositionView()`.
     pub position_node: Option<NodeRef>,
+    /// `NodeMaterial.geometryNode` — logic that modifies the geometry's data
+    /// once or per animation step, built in the vertex stage ahead of the clip
+    /// position and otherwise unread. It is usually a compute kernel, whose
+    /// [`ComputeFlow`](crate::nodes::ComputeFlow) converts with `.into()`: the
+    /// renderer dispatches it once per frame before the pass that draws with
+    /// the material (`docs/nodes.md` §99.3).
+    ///
+    /// Three takes an `Fn` and runs it with the builder's `geometry` and
+    /// `object` when the material is first built. Here the caller builds the
+    /// node, with the mesh in hand.
+    pub geometry_node: Option<NodeRef>,
     /// `SpriteNodeMaterial.scaleNode` / `.rotationNode`.
     pub scale_node: Option<NodeRef>,
     /// `SpriteNodeMaterial.rotationNode` — replaces the `materialRotation`
@@ -841,6 +852,7 @@ impl Default for MeshBasicNodeMaterial {
             attenuation_color: Color::new(1.0, 1.0, 1.0),
             normal_node: None,
             position_node: None,
+            geometry_node: None,
             reflectivity: 1.0,
             refraction_ratio: 0.98,
             env_map: None,

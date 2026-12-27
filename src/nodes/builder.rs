@@ -1076,8 +1076,9 @@ impl NodeBuilder {
         // else, so it neither counts nor is counted.
         if let Node::Compute { flow, output } = node.node() {
             self.add_update_node(UpdateNode::new(flow.clone()));
-            let output = output.clone();
-            self.analyze(&output);
+            if let Some(output) = output.clone() {
+                self.analyze(&output);
+            }
             return;
         }
         // `ShaderCallNodeInternal.build()` in the analyze stage is
@@ -1203,7 +1204,7 @@ impl NodeBuilder {
             | Node::Builtin(_)
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
-            Node::Compute { output, .. } => vec![output.clone()],
+            Node::Compute { output, .. } => output.iter().cloned().collect(),
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
             Node::Assignable(v) => vec![v.value.clone()],
@@ -2001,10 +2002,12 @@ impl NodeBuilder {
             return self.generate(&element);
         }
         // `ComputeNode.generate()` outside the compute stage:
-        // `outputComputeNode.build( builder, output )`.
+        // `outputComputeNode.build( builder, output )`, or nothing.
         if let Node::Compute { output, .. } = node.node() {
-            let output = output.clone();
-            return self.generate(&output);
+            return match output.clone() {
+                Some(output) => self.generate(&output),
+                None => String::new(),
+            };
         }
         if let Some(name) = self.cache_get(CacheKey::node(node)) {
             return name;

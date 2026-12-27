@@ -5937,7 +5937,7 @@ impl StorageArray {
 pub fn compute_node(flow: crate::nodes::ComputeFlow, output: NodeRef) -> NodeRef {
     NodeRef::new(Node::Compute {
         flow: Rc::new(flow),
-        output,
+        output: Some(output),
     })
 }
 

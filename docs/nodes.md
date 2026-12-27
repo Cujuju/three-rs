@@ -9782,7 +9782,7 @@ assigns, since the two arms then run together.
 `While()` has no counterpart in the port, so three's `dead code keeps loop
 condition` case is not in the tests.
 
-## 99. `webgpu_compute_birds`: `positionView` under a `vertexNode`, and named storage
+## 99. The r188 compute pages: `positionView` under a `vertexNode`, named storage, and `geometryNode`
 
 ### 99.1 `positionView`
 
@@ -9810,3 +9810,23 @@ geometry sits, not by where the storage buffer put it.
 binding take the name. The name is on the node, as three's is, so an array and
 its `to_atomic()` view share it; do not use both views of a named array in one
 shader, where the port declares each as a binding.
+
+### 99.3 `geometryNode`
+
+`NodeMaterial.setup()` ends its vertex stage with
+`outputNode = outputNode.bypass( this.geometryNode )`: the node is built as a
+statement after the hardware clipping loop and before the clip position, and
+nothing reads it. `MeshBasicNodeMaterial::geometry_node` is that statement, last
+in `MaterialFlow::vertex_statements`.
+
+`webgpu_compute_geometry` puts a `ComputeNode` there whose `Fn` returns nothing.
+Outside the compute stage it generates nothing, so the material's WGSL is the
+same with it and without it; what it adds is its `updateBefore()`, which
+dispatches the kernel once per frame ahead of the pass. `Node::Compute`'s
+`output` is an `Option` for this, and a `ComputeFlow` converts into the node:
+`material.geometry_node = Some( update.into() )`.
+
+Three's `geometryNode` is an `Fn` that runs with the builder's `geometry` and
+`object`, once for each object it is built for. The port's is a node the caller
+has already built, with the mesh in hand; a material shared by two meshes needs a
+clone, with its own node, for each.
