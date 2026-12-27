@@ -49,6 +49,9 @@ mod webgpu_skinning_instancing;
 #[path = "../examples/webgpu_skinning_instancing_individual.rs"]
 #[allow(dead_code)]
 mod webgpu_skinning_instancing_individual;
+#[path = "../examples/webgpu_unwrap.rs"]
+#[allow(dead_code)]
+mod webgpu_unwrap;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -2911,6 +2914,45 @@ fn a_mapped_basic_material_matches_three() {
             "\n{ours}"
         );
     }
+}
+
+/// `webgpu_unwrap`'s texel density view: singular values of the `uv1`
+/// gradients over the surface. The colour is three's statement for statement.
+/// Past it three runs `BasicLightingModel`, whose sums nothing reads; see
+/// `check_portal_plane`.
+#[test]
+fn the_unwrap_density_material_matches_three() {
+    let uniform =
+        |value| three_rs::nodes::tsl::uniform_settable(three_rs::nodes::Type::F32, vec![value]).0;
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    material.side = three_rs::materials::Side::Double;
+    material.color_node = Some(webgpu_unwrap::density_color(
+        &uniform(2048.0),
+        &uniform(1.0),
+    ));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    assert_eq!(
+        fingerprint(&program.vertex_wgsl, Region::Vertex),
+        fingerprint(&fixture("webgpu_unwrap_density.vert.wgsl"), Region::Vertex),
+        "\n{}",
+        program.vertex_wgsl
+    );
+    // Three keeps a temporary in a `let`, the port in a `var`.
+    let three = fixture("webgpu_unwrap_density.frag.wgsl")
+        .replace("let nodeConst", "nodeVar")
+        .replace("nodeConst", "nodeVar")
+        .replace("nodeVarying4", "nodeVarying0");
+    let color = |wgsl: &str| -> Vec<String> {
+        wgsl.lines()
+            .skip_while(|line| line.trim() != "// code")
+            .take_while(|line| !line.contains("directDiffuse =") && !line.contains("// result"))
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .collect()
+    };
+    let statements = color(&three);
+    assert_eq!(statements.len(), 1 + 16 + 3);
+    assert_eq!(color(&program.fragment_wgsl), statements);
 }
 
 /// webgpu_baking_shadowmap's `ProgressiveLightMap`: the plane that blurs the

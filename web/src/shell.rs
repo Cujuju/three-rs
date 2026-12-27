@@ -378,6 +378,7 @@ Textures2dArray, webgpu_textures_2d_array, "../../examples/webgpu_textures_2d-ar
 Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
 TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
 TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
+Unwrap, webgpu_unwrap, "../../examples/webgpu_unwrap.rs";
 VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
 VideoPanorama, webgpu_video_panorama, "../../examples/webgpu_video_panorama.rs";
 VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
