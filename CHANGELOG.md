@@ -68,6 +68,9 @@ existing ports follow r188, and 59 more pages are ported.
   `LightProbeGridVoxelBaker` (`addons::lighting`), and voxel cone tracing
   (`addons::vxgi`). `PassNode::set_context_indirect_diffuse` and
   `set_context_indirect_specular` replace a pass's indirect light.
+  In a browser the probe bake fails: it draws into the layers of a 3D
+  texture, and wgpu 30.0.1's web backend does not pass the depth slice on.
+  `tools/web_gate.skip` lists the two graded pages that need it.
 - **Materials.** `VolumeNodeMaterial`, `MeshMatcapNodeMaterial`,
   `MeshSSSNodeMaterial`, `ShadowNodeMaterial` and `WoodNodeMaterial`.
   Displacement maps, `shadow_side`, `geometry_node`, `clearcoat_node` and
