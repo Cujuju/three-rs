@@ -5122,6 +5122,38 @@ impl Renderer {
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
+    /// Replace the contents of a float storage array: writing
+    /// `StorageBufferAttribute.array` and setting `needsUpdate = true`, which
+    /// has `WebGPUAttributeUtils.updateAttribute()` upload the whole array
+    /// before the next pass that binds it.
+    ///
+    /// The write lands ahead of every pass submitted after this call, and a
+    /// kernel or a material that already uses the array sees it without
+    /// rebuilding. `values` are the array's components in element order, as
+    /// `storage_f32()` takes them.
+    ///
+    /// # Panics
+    ///
+    /// If `values` is not `count * itemSize` long, or the array does not hold
+    /// tightly packed floats (a `vec3` element is padded to four).
+    pub fn write_storage_buffer(&mut self, array: &StorageArray, values: &[f32]) {
+        let element_ty = array.element_ty();
+        let components = element_ty.components();
+        assert!(
+            element_ty.component_type() == Type::F32
+                && storage_stride(element_ty) == components * 4,
+            "three-rs: write_storage_buffer takes a tightly packed float array, not {element_ty:?}"
+        );
+        assert_eq!(
+            values.len(),
+            array.count() * components,
+            "three-rs: write_storage_buffer replaces the whole array"
+        );
+        let bytes: &[u8] = bytemuck::cast_slice(values);
+        let buffer = self.storage_buffer(array.id().get(), bytes.len() as u64, None);
+        self.queue.write_buffer(&buffer.gpu, 0, bytes);
+    }
+
     /// Copy a whole GPU buffer into a `MAP_READ` staging buffer and map it —
     /// `getArrayBufferAsync()`, blocking.
     fn read_buffer(&mut self, buffer: &wgpu::Buffer) -> Result<Vec<u8>, Error> {
