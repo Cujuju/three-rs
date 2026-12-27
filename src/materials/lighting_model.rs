@@ -22,8 +22,8 @@
 
 use std::fmt::Debug;
 
-use super::phong::{self, LightDesc, RectAreaLightData};
-use crate::lights::LtcPair;
+use super::phong::{self, LightDesc, RayPosition, RectAreaLightData};
+use crate::lights::{LightKind, LtcPair};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
 
@@ -66,6 +66,8 @@ pub struct DirectLightData {
     /// The light's colour times its intensity, shadow and distance / cone
     /// attenuation.
     pub light_color: NodeRef,
+    /// Which light this is: `lightNode.light`'s class.
+    pub light_kind: LightKind,
     /// `lightNode.shadowNode` — the light's shadow factor on its own, which
     /// `light_color` already includes. `None` where the light casts no shadow
     /// or the object receives none.
@@ -98,6 +100,9 @@ pub struct LightingBuilder<'a> {
     lights: &'a [LightDesc],
     ltc: Option<&'a LtcPair>,
     received_shadow_position: Option<&'a NodeRef>,
+    /// `builder.context`'s `positionWorld`, `positionView` and `shadowFilter`,
+    /// while `VolumetricLightingModel` has them set.
+    pub(crate) ray: Option<RayPosition>,
 }
 
 impl LightingBuilder<'_> {
@@ -122,19 +127,23 @@ impl LightingBuilder<'_> {
                 model.direct_rect_area(&data, self);
                 continue;
             }
-            let Some((light_direction, light_color, shadow_node)) =
-                phong::setup_light_node(light, self.received_shadow_position, &mut self.stack)
-            else {
+            let Some(direct) = phong::setup_light_at(
+                light,
+                self.received_shadow_position,
+                self.ray.as_ref(),
+                &mut self.stack,
+            ) else {
                 if let Some(radiance_at) = phong::radiance_at(light) {
                     model.indirect_radiance(&radiance_at, self);
                 }
                 continue;
             };
             let data = DirectLightData {
-                light_direction,
-                light_color,
-                shadow_node,
+                light_direction: direct.direction,
+                light_color: direct.color,
                 reflected_light: self.reflected_light.clone(),
+                light_kind: light.kind,
+                shadow_node: direct.shadow,
             };
             model.direct(&data, self);
         }
@@ -183,6 +192,13 @@ pub trait LightingModel: Debug {
 
     /// `indirect( builder )`.
     fn indirect(&self, _builder: &mut LightingBuilder) {}
+
+    /// Whether `finish()` leaves light that is already multiplied by the
+    /// coverage, so that a material with `premultipliedAlpha` returns it as it
+    /// is. three has this as `VolumeNodeMaterial.setupPremultipliedAlpha()`.
+    fn returns_premultiplied_light(&self) -> bool {
+        false
+    }
 }
 
 /// Port of `three.js/src/nodes/functions/ShadowMaskModel.js`, the model of
@@ -242,6 +258,7 @@ pub(crate) fn lights_node(
         lights,
         ltc,
         received_shadow_position,
+        ray: None,
     };
 
     model.start(&mut builder);

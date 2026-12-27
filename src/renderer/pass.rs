@@ -102,7 +102,8 @@ pub struct PassState {
     auto_clear_depth: bool,
     /// `PassNode.options.samples` — `None` follows `renderer.samples`.
     samples: Option<u32>,
-    /// Whether the depth attachment is this pass's own. A pass handed another
+    /// Whether the depth attachment is this pass's own; `false` too for a pass
+    /// that has none. A pass handed another
     /// pass's depth texture must not resize it — the owner already did, and
     /// `set_size` on a shared handle would drop the contents this pass exists
     /// to read.
@@ -188,6 +189,12 @@ pub struct PassOptions {
     pub min_filter: TextureFilter,
     /// `options.magFilter` — the pass's colour texture's magnification filter.
     pub mag_filter: TextureFilter,
+    /// `options.depthBuffer` — `false` gives the pass no depth attachment, so
+    /// nothing it draws is depth-tested, and no `'depth'` texture. For a pass
+    /// that tests against another pass's depth in its materials, as
+    /// `webgpu_volume_lighting`'s does. [`depth_texture`](Self::depth_texture)
+    /// is not used then.
+    pub depth_buffer: bool,
     /// `options.depthTexture` — `depthTexture = options.depthTexture || new
     /// DepthTexture()`. A pass given another pass's depth attachment renders
     /// *into* it, which is how `webgpu_deferred`'s transparent pass depth-tests
@@ -221,6 +228,7 @@ impl Default for PassOptions {
         Self {
             min_filter: TextureFilter::Linear,
             mag_filter: TextureFilter::Linear,
+            depth_buffer: true,
             depth_texture: None,
             auto_clear_depth: true,
             samples: None,
@@ -261,7 +269,7 @@ impl PassNode {
                 // A `None` pass is single-sampled until its first build or
                 // render reads the renderer's count (`sync_samples`).
                 samples: pass_sample_count(options.samples.unwrap_or(0)),
-                depth_buffer: true,
+                depth_buffer: options.depth_buffer,
                 min_filter: options.min_filter,
                 mag_filter: options.mag_filter,
             },
@@ -269,8 +277,9 @@ impl PassNode {
         .expect("three-rs: PassNode's render target is a HalfFloat colour type");
         // `renderTarget.texture.name = 'output'`.
         render_target.set_texture_name(0, OUTPUT_ATTACHMENT);
-        let owns_depth_texture =
-            render_target.attach_depth_texture(options.depth_texture.unwrap_or_default());
+        // `if ( this.scope === PassNode.DEPTH || options.depthBuffer !== false )`
+        let owns_depth_texture = options.depth_buffer
+            && render_target.attach_depth_texture(options.depth_texture.unwrap_or_default());
 
         // `getTextureNode()`'s node — the `PassTextureNode` — and the
         // `PassNode` that wraps it. Both are `TempNode`s, which is why a pass
@@ -502,11 +511,12 @@ impl PassNode {
     ///
     /// Three seeds `_textures[ 'depth' ]` in the constructor when the target
     /// has a depth buffer and throws from `getTexture()` for any other pass;
-    /// here the target always has one, so this is infallible.
+    /// here only a pass made with [`PassOptions::depth_buffer`] `false` has
+    /// none, and this panics for it.
     pub fn depth_texture(&self) -> DepthTexture {
         self.render_target
             .depth_texture()
-            .expect("three-rs: a PassNode's render target always carries a DepthTexture")
+            .expect("three-rs: a pass made with `depth_buffer: false` has no depth texture")
     }
 
     /// `passNode.getViewZNode( name )` — the depth attachment read back as a
@@ -1047,6 +1057,25 @@ mod tests {
         pass.0.sync_before_build(4);
         assert!(depth.is_multisample());
         assert!(crate::nodes::frame::texture_update(depth.id()).is_some());
+    }
+
+    /// `options.depthBuffer: false`: no depth attachment, given or fresh, and
+    /// neither the build-time sync nor the shared-depth check trips over it.
+    #[test]
+    fn a_pass_without_a_depth_buffer_has_no_depth_texture() {
+        let given = DepthTexture::new();
+        for depth_texture in [None, Some(given.clone())] {
+            let pass = PassNode::new_with_options(PassOptions {
+                depth_buffer: false,
+                depth_texture,
+                ..PassOptions::default()
+            });
+            pass.0.sync_before_build(4);
+            pass.0.check_shared_depth();
+            assert!(!pass.render_target().depth_buffer());
+            assert!(pass.render_target().depth_texture().is_none());
+        }
+        assert!(crate::nodes::frame::texture_update(given.id()).is_none());
     }
 
     /// A pass given `owner`'s depth texture, synced against a 4× renderer.

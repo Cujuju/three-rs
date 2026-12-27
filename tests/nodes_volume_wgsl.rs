@@ -1,0 +1,456 @@
+//! `VolumeNodeMaterial`'s WGSL against three.js r188's, node by node.
+//!
+//! The fixtures under `tests/fixtures/volume/` are three's own shaders, dumped
+//! from the pages at the e2e frame by `tools/dump-webgpu.mjs`.
+//!
+//! The two generators differ in which subexpressions they name: three writes
+//! `let nodeConstN` where the port assigns a `nodeVarN`, repeats a
+//! declaration in each branch that reads it, and assigns
+//! `shadowPositionWorld` once per read. So [`canonical`] puts every
+//! intermediate name back into the expression that reads it, and what is
+//! compared is the full expression of each statement that is left: the
+//! accumulators, the values an `if` chooses, the control flow and the output.
+//! Only the point at which an intermediate is evaluated is not compared.
+
+use std::collections::{HashMap, HashSet};
+
+use three_rs::lights::LightKind;
+use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
+use three_rs::materials::{
+    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
+};
+use three_rs::nodes::display::curl_noise;
+use three_rs::nodes::node::SettableValue;
+use three_rs::nodes::tsl::*;
+use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
+use three_rs::textures::{CubeDepthTexture, DepthTexture};
+use three_rs::{Color, Texture};
+
+#[path = "../examples/webgpu_volume_fire.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_fire;
+
+#[path = "../examples/webgpu_volume_lighting.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting;
+
+use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
+
+/// `X = value;`, `let X = value;` or `var X : T = value;`, for a plain name.
+fn assignment(line: &str) -> Option<(&str, &str)> {
+    let declared = line.strip_prefix("var ");
+    let line = declared
+        .or_else(|| line.strip_prefix("let "))
+        .unwrap_or(line);
+    let (mut name, value) = line.strip_suffix(';')?.split_once(" = ")?;
+    if declared.is_some() {
+        name = name.split_once(" : ")?.0;
+    }
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        .then_some((name, value))
+}
+
+/// Replace every identifier of `text` that is not a member access.
+fn map_names(text: &str, mut f: impl FnMut(&str) -> Option<String>) -> String {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_name) {
+        out.push_str(&rest[..start]);
+        let len = rest[start..]
+            .find(|c| !is_name(c))
+            .unwrap_or(rest.len() - start);
+        let name = &rest[start..start + len];
+        match (!out.ends_with('.')).then(|| f(name)).flatten() {
+            Some(new) => out.push_str(&new),
+            None => out.push_str(name),
+        }
+        rest = &rest[start + len..];
+    }
+    out + rest
+}
+
+/// The names that stay: those assigned from themselves, assigned both in and
+/// out of a loop, or read outside the block of the last assignment before.
+fn stateful(lines: &[&str]) -> HashSet<String> {
+    let mut kept = HashSet::new();
+    let mut blocks: Vec<(usize, bool)> = vec![(0, false)];
+    let mut opened = 0;
+    let mut last: HashMap<String, (usize, bool)> = HashMap::new();
+    for line in lines {
+        if line.starts_with('}') {
+            blocks.pop();
+        }
+        let assigned = assignment(line);
+        map_names(assigned.map_or(*line, |(_, value)| value), |name| {
+            if let Some((block, _)) = last.get(name) {
+                if !blocks.iter().any(|(id, _)| id == block)
+                    || assigned.is_some_and(|a| a.0 == name)
+                {
+                    kept.insert(name.to_string());
+                }
+            } else if assigned.is_some_and(|a| a.0 == name) {
+                kept.insert(name.to_string());
+            }
+            None
+        });
+        if let Some((name, _)) = assigned {
+            let here = *blocks.last().unwrap();
+            if last.get(name).is_some_and(|(_, looped)| *looped != here.1) {
+                kept.insert(name.to_string());
+            }
+            last.insert(name.to_string(), here);
+        }
+        if line.ends_with('{') {
+            opened += 1;
+            let looped = line.starts_with("for") || blocks.last().unwrap().1;
+            blocks.push((opened, looped));
+        }
+    }
+    kept
+}
+
+/// Apply the rule in the module comment, then number what is left in order of
+/// appearance.
+fn canonical(wgsl: &str) -> String {
+    let lines: Vec<&str> = wgsl
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        // `var X : T;` says nothing its assignments do not.
+        .filter(|line| !line.starts_with("var ") || line.contains(" = "))
+        .collect();
+    let kept = stateful(&lines);
+    let mut values: HashMap<String, String> = HashMap::new();
+    let mut out = Vec::new();
+    for line in &lines {
+        match assignment(line) {
+            Some((name, value)) => {
+                let value = map_names(value, |n| values.get(n).cloned());
+                if kept.contains(name) {
+                    out.push(format!("{name} = {value};"));
+                } else {
+                    values.insert(name.to_string(), value);
+                }
+            }
+            None => out.push(map_names(line, |n| values.get(n).cloned())),
+        }
+    }
+
+    let mut seen: HashMap<String, String> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let numbered = |name: &str, prefix: &str| {
+        name.strip_prefix(prefix)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+    };
+    let mut rename = |name: &str| {
+        let kind = if numbered(name, "nodeUniform") {
+            "u"
+        } else if numbered(name, "fn") {
+            "fn"
+        } else if kept.contains(name)
+            && (name.starts_with("nodeVar")
+                || name.ends_with("ingLight")
+                || name.ends_with("RayLight"))
+            && name != "outgoingLight"
+        {
+            "v"
+        } else {
+            return None;
+        };
+        Some(
+            seen.entry(name.to_string())
+                .or_insert_with(|| {
+                    let n = counts.entry(kind).or_default();
+                    *n += 1;
+                    format!("{kind}{}", *n - 1)
+                })
+                .clone(),
+        )
+    };
+    out.iter()
+        .map(|line| {
+            // `render.nodeUniformN` and `nodeUniformN_sampler` hold a number too.
+            let line = line
+                .replace(".nodeUniform", ". nodeUniform")
+                .replace("_sampler", " _sampler");
+            map_names(&line, &mut rename)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The lines of `wgsl` from the one starting with `from` up to and including
+/// the first one after it starting with `to`.
+fn section(wgsl: &str, from: &str, to: &str) -> String {
+    let lines: Vec<&str> = wgsl.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with(from))
+        .unwrap_or_else(|| panic!("no line starting {from:?}"));
+    let end = start
+        + lines[start..]
+            .iter()
+            .position(|l| l.trim_start().starts_with(to))
+            .unwrap_or_else(|| panic!("no line starting {to:?} after {from:?}"));
+    lines[start..=end].join("\n")
+}
+
+#[track_caller]
+fn assert_same(generated: &str, three: &str, what: &str) {
+    let (a, b) = (canonical(generated), canonical(three));
+    if a == b {
+        return;
+    }
+    let mut report = String::new();
+    for (i, (left, right)) in a.lines().zip(b.lines()).enumerate() {
+        if left != right {
+            let same = left.bytes().zip(right.bytes()).take_while(|(a, b)| a == b);
+            let from = same.count().saturating_sub(60);
+            let near = |line: &str| line.chars().skip(from).take(200).collect::<String>();
+            report.push_str(&format!(
+                "line {} from {from}:\n  port : {}\n  three: {}\n",
+                i + 1,
+                near(left),
+                near(right)
+            ));
+        }
+    }
+    if a.lines().count() != b.lines().count() {
+        report.push_str(&format!(
+            "line counts differ: port {} three {}\n",
+            a.lines().count(),
+            b.lines().count()
+        ));
+    }
+    panic!("{what}: generated WGSL differs from three.js\n{report}");
+}
+
+/// Parse and validate a generated module the way wgpu will, so a binding or
+/// builtin the generator gets wrong fails here rather than at pipeline
+/// creation.
+fn validate(wgsl: &str, what: &str) {
+    use wgpu::naga;
+    let module = naga::front::wgsl::parse_str(wgsl)
+        .unwrap_or_else(|e| panic!("{what}: {}\n{wgsl}", e.emit_to_string(wgsl)));
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap_or_else(|e| panic!("{what}: {e:?}\n{wgsl}"));
+}
+
+fn lighting_context() -> SetupContext {
+    SetupContext {
+        lights: vec![
+            LightDesc {
+                index: 0,
+                kind: LightKind::Point,
+                shadow_map: Some(ShadowMap::Cube(CubeDepthTexture::new(512))),
+                color_node: None,
+                projection: None,
+                ies_map: None,
+                probe_grid: None,
+            },
+            LightDesc {
+                index: 1,
+                kind: LightKind::Spot,
+                shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
+                color_node: None,
+                projection: Some(LightProjection::Map(Texture::new(4, 4, None))),
+                ies_map: None,
+                probe_grid: None,
+            },
+        ],
+        ..SetupContext::default()
+    }
+}
+
+#[test]
+fn volume_lighting_fragment_matches_three() {
+    let noise = webgpu_volume_lighting::create_texture_3d();
+    let (volume, _) = webgpu_volume_lighting::volumetric_material(&noise, &DepthTexture::new());
+    let flow = setup(&volume, &lighting_context(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/volume/lighting.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_lighting fragment");
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "output.color"),
+        &section(three, "// flow", "output.color"),
+        "volume_lighting fragment flow",
+    );
+}
+
+/// `webgpu_volume_lighting`'s fill, by the checksum `tests/nodes_texture_wgsl.rs`
+/// uses: `( sum * 31 + byte ) >>> 0`, from the page's loop run under Node
+/// against r188's `ImprovedNoise.js`.
+#[test]
+fn volume_lighting_data_matches_three() {
+    let data = webgpu_volume_lighting::volume_data();
+    let checksum = data.iter().fold(0u32, |sum, &b| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(b))
+    });
+    assert_eq!(checksum, 2_916_720_150);
+}
+
+#[test]
+fn volume_fire_curl_noise_matches_three() {
+    let flow = webgpu_volume_fire::compute_curl_noise(&Uniforms::default(), &Fields::default());
+    let wgsl = NodeBuilder::new().build_compute(&flow).wgsl;
+    let three = include_str!("fixtures/volume/fire_curl_noise.compute.wgsl");
+    validate(&wgsl, "fire curl noise");
+    for (what, from) in [
+        ("permute", "( x : vec4<f32> ) -> vec4<f32> {"),
+        ("snoise", "( v : vec3<f32> ) -> f32 {"),
+        ("snoiseVec3", "( x : vec3<f32> ) -> vec3<f32> {"),
+    ] {
+        let body = |wgsl: &str| {
+            let (_, rest) = wgsl.split_once(from).expect(what);
+            section(&format!("{{\n{rest}"), "{", "}")
+        };
+        assert_same(&body(&wgsl), &body(three), what);
+    }
+    // The port casts a held coordinate to the type it already has.
+    let store = |wgsl: &str| wgsl.replace("vec3<u32>( nodeConst0 )", "nodeConst0");
+    assert_same(
+        &section(&store(&wgsl), "if ( instanceIndex", "textureStore"),
+        &section(three, "if ( instanceIndex", "textureStore"),
+        "fire curl noise main",
+    );
+}
+
+/// `curlNoise` itself is what the page writes out by hand, for its own `e`.
+#[test]
+fn curl_noise_is_valid_wgsl() {
+    let out = storage_f32(&[0.0; 3], Type::Vec3);
+    let noise = curl_noise(vec3(0.1, 0.2, 0.3));
+    let flow = ComputeFlow::new(vec![out.element(instance_index()).assign(noise)], 1);
+    validate(
+        &NodeBuilder::new().build_compute(&flow).wgsl,
+        "curlNoise in a kernel",
+    );
+}
+
+/// The page's two lights, the fire's own and then the key light, with the
+/// transmitted shadow map of the latter if the material receives shadows.
+fn fire_context(uniforms: &Uniforms) -> SetupContext {
+    SetupContext {
+        lights: vec![
+            LightDesc {
+                index: 0,
+                kind: LightKind::Point,
+                shadow_map: None,
+                color_node: Some(webgpu_volume_fire::point_light_color(uniforms)),
+                projection: None,
+                ies_map: None,
+                probe_grid: None,
+            },
+            LightDesc {
+                index: 1,
+                kind: LightKind::Spot,
+                shadow_map: Some(ShadowMap::Transmitted {
+                    map: Box::new(ShadowMap::Planar(DepthTexture::new())),
+                    color: Texture::new(4, 4, None),
+                }),
+                color_node: None,
+                projection: None,
+                ies_map: None,
+                probe_grid: None,
+            },
+        ],
+        ..SetupContext::default()
+    }
+}
+
+/// Put a transmitted shadow's terms side by side: three carries the light's
+/// colour through them as a `vec4` and takes `.xyz` at the end, the port takes
+/// it from the shadow (`docs/nodes.md` section 43). On the statements that
+/// read one, widths and the brackets they add are left out.
+fn without_transmitted_width(wgsl: &str) -> String {
+    canonical(wgsl)
+        .lines()
+        .map(|line| {
+            if !line.contains("mix( vec4<f32>( 1.0") {
+                return line.to_string();
+            }
+            line.replace("vec4<f32>( 1.0, 1.0, 1.0, 1.0 )", "1.0")
+                .replace("vec4<f32>", "")
+                .replace("vec3<f32>", "")
+                .replace(".xyz", "")
+                .replace(", 1.0 )", " )")
+                .replace(['(', ')', ' '], "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Compare the flow up to the first line starting with `to`.
+fn assert_fire_fragment(
+    material: &MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+    three: &str,
+    to: &str,
+) {
+    let flow = setup(material, ctx, None);
+    let wgsl = NodeBuilder::new().build(&flow).fragment_wgsl;
+    validate(&wgsl, "volume_fire fragment");
+    assert_same(
+        &without_transmitted_width(&section(&wgsl, "// flow", to)),
+        &without_transmitted_width(&section(three, "// flow", to)),
+        "volume_fire fragment flow",
+    );
+}
+
+/// Both states of the ping-pong, which read different textures through the
+/// same graph.
+#[test]
+fn volume_fire_fragments_match_three() {
+    let (uniforms, fields) = (Uniforms::default(), Fields::default());
+    let steps = SettableValue::new(vec![16.0]);
+    for current in [0, 1] {
+        let materials = VolumeMaterials::new(&uniforms, &fields, current, &steps);
+        assert_fire_fragment(
+            &materials.volumetric,
+            &fire_context(&uniforms),
+            include_str!("fixtures/volume/fire.fragment.wgsl"),
+            "output.color",
+        );
+        // `VolumeNodeMaterial` has no `colorNode`; the port's is the black
+        // that a missing `color` reads as, whose alpha of 1 the shadow pass
+        // would multiply in.
+        let mut shadow = materials.shadow;
+        shadow.color_node = None;
+        assert_fire_fragment(
+            &shadow_material(&shadow),
+            &SetupContext::default(),
+            include_str!("fixtures/volume/fire_shadow.fragment.wgsl"),
+            "output.color",
+        );
+    }
+}
+
+/// The surfaces the fire lights: the other branch of the light's `colorNode`,
+/// up to the diffuse term that reads it. What follows is the standard
+/// material's own, which other fixtures cover.
+#[test]
+fn volume_fire_surfaces_match_three() {
+    const POINT_LIGHT: &str = "directDiffuse = ( directDiffuse";
+    let uniforms = Uniforms::default();
+    let floor = MeshStandardNodeMaterial::standard(Color::from_hex(0x111115), 0.8, 0.0);
+    assert_fire_fragment(
+        &floor,
+        &fire_context(&uniforms),
+        include_str!("fixtures/volume/fire_floor.fragment.wgsl"),
+        POINT_LIGHT,
+    );
+    let mut teapot = MeshStandardNodeMaterial::standard(Color::from_hex(0x000000), 1.0, 1.0);
+    teapot.emissive_node = Some(webgpu_volume_fire::teapot_emissive(&uniforms));
+    assert_fire_fragment(
+        &teapot,
+        &fire_context(&uniforms),
+        include_str!("fixtures/volume/fire_teapot.fragment.wgsl"),
+        POINT_LIGHT,
+    );
+}

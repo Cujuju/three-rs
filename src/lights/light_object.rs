@@ -48,7 +48,15 @@ pub enum LightKind {
     Sun,
 }
 
-/// `light.colorNode`, in the two forms three.js gives it.
+/// `builder` as a [`LightColorNode::Build`] function sees it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LightColorContext {
+    /// `builder.material.isVolumeNodeMaterial`: the light is being set up for
+    /// a step of a volume's ray and not for a surface.
+    pub is_volume_node_material: bool,
+}
+
+/// `light.colorNode`, in the forms three.js gives it.
 ///
 /// A program is keyed on the node's or the function's identity, so keep one
 /// and clone it.
@@ -62,6 +70,9 @@ pub enum LightColorNode {
     /// (a `vec3`, its `xy` in `[0, 1]` across the light's frustum) to the node
     /// its colour is multiplied by. Only spot and projector lights read it.
     Function(Rc<dyn Fn(NodeRef) -> NodeRef>),
+    /// `Fn( ( builder ) => { … } )()`: a [`Node`](Self::Node) that reads the
+    /// material being built. The function runs once for each material.
+    Build(Rc<dyn Fn(&LightColorContext) -> NodeRef>),
 }
 
 impl LightColorNode {
@@ -70,11 +81,17 @@ impl LightColorNode {
         Self::Function(Rc::new(color_node))
     }
 
+    /// Wraps a `Fn` of the builder, [`LightColorNode::Build`].
+    pub fn from_builder(color_node: impl Fn(&LightColorContext) -> NodeRef + 'static) -> Self {
+        Self::Build(Rc::new(color_node))
+    }
+
     /// `colorNode( lightCoord )`.
-    pub fn call(&self, light_coord: NodeRef) -> NodeRef {
+    pub fn call(&self, light_coord: NodeRef, context: &LightColorContext) -> NodeRef {
         match self {
             Self::Node(node) => node.clone(),
             Self::Function(function) => function(light_coord),
+            Self::Build(build) => build(context),
         }
     }
 }
@@ -97,6 +114,7 @@ impl std::hash::Hash for LightColorNode {
         match self {
             Self::Node(node) => node.key().hash(state),
             Self::Function(function) => (Rc::as_ptr(function) as *const () as usize).hash(state),
+            Self::Build(build) => (Rc::as_ptr(build) as *const () as usize).hash(state),
         }
     }
 }

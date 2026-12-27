@@ -425,6 +425,11 @@ pub struct NodeProgram {
     /// the kind of pass it was built for, and so the only kind it can be drawn
     /// in. `None` when nothing in it depends on the pass's sample count.
     pub(crate) framebuffer_depth: Option<bool>,
+    /// The lights whose shadow matrix the program reads without having their
+    /// `ShadowNode`: a `SpotLight.map` on an object that receives no shadow.
+    /// Such a draw can come before the matrix is this frame's; see
+    /// `Renderer::early_shadow_matrices`.
+    pub(crate) projects_without_shadow: Vec<usize>,
 }
 
 impl NodeProgram {
@@ -4596,6 +4601,23 @@ impl NodeBuilder {
             _ => false,
         });
 
+        let uniform_sources = || {
+            groups.iter().flatten().flat_map(|binding| match binding {
+                BindingDesc::Uniforms { members, .. } => members.as_slice(),
+                _ => &[],
+            })
+        };
+        let projects_without_shadow = uniform_sources()
+            .filter_map(|member| match member.source {
+                UniformSource::ShadowMatrix(light) => Some(light),
+                _ => None,
+            })
+            .filter(|light| {
+                !uniform_sources()
+                    .any(|member| member.source == UniformSource::ShadowIntensity(*light))
+            })
+            .collect();
+
         NodeProgram {
             vertex_wgsl,
             fragment_wgsl,
@@ -4611,6 +4633,7 @@ impl NodeBuilder {
             framebuffer_depth: self
                 .reads_framebuffer_depth
                 .then_some(self.framebuffer_multisampled),
+            projects_without_shadow,
         }
     }
 

@@ -189,4 +189,7 @@ examples! {
     viewer Textures2dArray, webgpu_textures_2d_array, "../../examples/webgpu_textures_2d-array.rs", "webgpu_textures_2d-array";
     viewer WebgpuRendertarget2dArray3d, webgpu_rendertarget_2d_array_3d, "../../examples/webgpu_rendertarget_2d-array_3d.rs", "webgpu_rendertarget_2d-array_3d";
     viewer WebgpuCentroidSampling, webgpu_centroid_sampling, "../../examples/webgpu_centroid_sampling.rs";
+    viewer VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
+    viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
+    viewer VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
 }

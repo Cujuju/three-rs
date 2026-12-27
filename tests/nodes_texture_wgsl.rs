@@ -3,7 +3,7 @@
 //! `webgpu_volume_perlin`'s raymarch — and since, for `webgpu_texturegrad`'s
 //! gradient taps and `webgpu_textures_2d-array`'s layer — against three.js' own dumps of the same
 //! pages (`tests/fixtures/textures/`, verbatim output of
-//! `tools/dump-webgpu.mjs`: `volume_perlin` and `textures_2d_array` at r188, where `hitBox` is a
+//! `tools/dump-webgpu.mjs`: `volume_perlin`, `volume_cloud` and `textures_2d_array` at r188, where `hitBox` is a
 //! function, the others at 5f610f5).
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
@@ -52,6 +52,9 @@ mod texturegrad;
 #[path = "../examples/webgpu_textures_2d-array.rs"]
 #[allow(dead_code)]
 mod textures_2d_array;
+#[path = "../examples/webgpu_volume_cloud.rs"]
+#[allow(dead_code)]
+mod volume_cloud;
 #[path = "../examples/webgpu_volume_perlin.rs"]
 #[allow(dead_code)]
 mod volume_perlin;
@@ -349,6 +352,31 @@ fn volume_perlin_fragment_matches_three() {
     assert_eq!((ours.len(), theirs.len()), (1, 1));
 }
 
+/// `transparentRaymarchingTexture`: the density tap with its `smoothstep`
+/// written back over it, the two shading taps, the under-compositing into the
+/// `vec4` the loop exits on, and `setRGB()` on the way out. The two `0.25`
+/// uniforms are distinct members.
+#[test]
+fn volume_cloud_fragment_matches_three() {
+    let texture = volume_cloud::volume_texture();
+    let (material, _) = volume_cloud::material(&texture);
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/volume_cloud.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_cloud fragment");
+
+    assert_same(
+        &section(&program.fragment_wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "volume_cloud fragment uniforms",
+    );
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
+        &section(three, "// flow", "DiffuseColor = "),
+        "volume_cloud fragment flow",
+    );
+}
+
 /// `RaymarchingBox`'s two varyings: the camera in the box's local space and
 /// the direction to the vertex from it. Three's dump puts the first through a
 /// `let` before the varying write (§8, "Property-assignment temps"); the
@@ -387,6 +415,18 @@ fn volume_data_matches_three() {
         sum.wrapping_mul(31).wrapping_add(u32::from(b))
     });
     assert_eq!(checksum, 2_534_957_684);
+}
+
+/// The same checksum over `webgpu_volume_cloud`'s fill, from the page's loop
+/// run under Node against r188's `ImprovedNoise.js` and `Vector3.js`.
+#[test]
+fn cloud_volume_data_matches_three() {
+    let data = volume_cloud::volume_data();
+    assert_eq!(data.len(), 128 * 128 * 128);
+    let checksum = data.iter().fold(0u32, |sum, &b| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(b))
+    });
+    assert_eq!(checksum, 2_649_864_333);
 }
 
 /// Parse and validate a generated module the way wgpu will, so a binding or

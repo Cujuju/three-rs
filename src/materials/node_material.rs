@@ -887,7 +887,13 @@ fn setup_inner(
     // and before the output assignment. The SSAA accumulation quad is the one
     // caller — its dump is `output.color = fn0( fn1( … ) )` with `fn0` the
     // premultiply and `fn1` `unpremultiplyAlpha` from its own fragment node.
-    let output = if material.premultiplied_alpha {
+    // `VolumeNodeMaterial.setupPremultipliedAlpha()` returns its output
+    // unchanged.
+    let premultiplied_light = material
+        .lighting_model
+        .as_ref()
+        .is_some_and(|model| model.returns_premultiplied_light());
+    let output = if material.premultiplied_alpha && !premultiplied_light {
         premultiply_alpha(output)
     } else {
         output

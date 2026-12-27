@@ -18,8 +18,8 @@ pub(crate) use light_object::light_probe_grid;
 #[allow(deprecated)] // still exported, as three.js r188 still exports it
 pub use light_object::LightProbe;
 pub use light_object::{
-    AmbientLight, DirectionalLight, HemisphereLight, LightColorNode, LightKind, LightObject,
-    PointLight, ProjectorLight, RectAreaLight, SpotLight, SunLight,
+    AmbientLight, DirectionalLight, HemisphereLight, LightColorContext, LightColorNode, LightKind,
+    LightObject, PointLight, ProjectorLight, RectAreaLight, SpotLight, SunLight,
 };
 pub(crate) use light_probe_grid_node::LightProbeGridState;
 pub use light_probe_grid_node::{evaluate_grid_irradiance, LightProbeGridNode, ATLAS_PADDING};
