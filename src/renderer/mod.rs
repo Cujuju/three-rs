@@ -1291,7 +1291,7 @@ pub struct Renderer {
     /// cached view never keeps a dropped texture's memory past the next
     /// render; see [`ViewEntry`]. The `bool`
     /// is the storage-binding view, one mip, of the same texture.
-    views: HashMap<(usize, Option<wgpu::TextureViewDimension>, bool), Vec<ViewEntry>>,
+    views: HashMap<(usize, Option<wgpu::TextureViewDimension>, Option<u32>), Vec<ViewEntry>>,
     /// Samplers, by descriptor, for the renderer's life; see [`SamplerKey`].
     samplers: HashMap<SamplerKey, Serial<wgpu::Sampler>>,
     /// Bind groups, by layout and the serials of what they bind; see
@@ -6170,6 +6170,7 @@ impl Renderer {
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
+            | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage
             | BufferSource::Struct { .. }
             | BufferSource::StorageData { .. } => {
@@ -6270,11 +6271,11 @@ impl Renderer {
     ) -> Serial<wgpu::TextureView> {
         let overridden = self.texture_override(source);
         let source = overridden.as_ref().unwrap_or(source);
-        // A storage binding views mip 0 alone — `WebGPUBindingUtils`
+        // A storage binding views one mip alone — `WebGPUBindingUtils`
         // `createBindGroup()` gives a storage texture `mipLevelCount: 1` at
-        // `binding.mipLevel`, which is 0 on every page the port grades — and
-        // is a different view from the sampled one of the same texture.
-        let storage = source.is_storage_binding();
+        // `binding.mipLevel` — and is a different view from the sampled one of
+        // the same texture, which spans the chain.
+        let storage = source.is_storage_binding().then(|| source.storage_level());
         let (id, gpu, dimension) = match source {
             TextureSource::Texture2D(texture) => {
                 let gpu = self.ensure_texture_2d(texture);
@@ -6296,11 +6297,13 @@ impl Renderer {
                 }
                 (texture.id(), gpu, None)
             }
-            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => {
+            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => {
                 let gpu = self.ensure_data3d_texture(data);
                 (data.id(), gpu, Some(wgpu::TextureViewDimension::D3))
             }
-            TextureSource::Depth(depth) | TextureSource::ShadowMap(depth) => {
+            TextureSource::Depth(depth)
+            | TextureSource::ShadowMap(depth)
+            | TextureSource::DepthRead(depth) => {
                 let gpu = depth
                     .inner()
                     .borrow()
@@ -6331,7 +6334,7 @@ impl Renderer {
                 let gpu = self.ensure_cube_texture(cube);
                 (cube.id(), gpu, Some(wgpu::TextureViewDimension::Cube))
             }
-            TextureSource::CubeDepth(cube) => {
+            TextureSource::CubeDepth(cube) | TextureSource::CubeDepthRead(cube) => {
                 let gpu = cube
                     .inner()
                     .borrow()
@@ -6368,7 +6371,8 @@ impl Renderer {
         let view = gpu.create_view(&wgpu::TextureViewDescriptor {
             dimension,
             aspect,
-            mip_level_count: storage.then_some(1),
+            base_mip_level: storage.unwrap_or(0),
+            mip_level_count: storage.map(|_| 1),
             ..Default::default()
         });
         let view = self.serial(view);
@@ -6461,9 +6465,10 @@ impl Renderer {
     /// `WebGPUTextureUtils.createTexture()` + `updateTexture()` for a
     /// `Data3DTexture` (`is3DTexture`, `dimension: '3d'`), or for a
     /// `Storage3DTexture`, which is created empty with `STORAGE_BINDING` and
-    /// written by a kernel. One mip either way: `Data3DTexture` leaves
-    /// `generateMipmaps` false, `Storage3DTexture` sets `mipmapsAutoUpdate =
-    /// false`, and three's mipmap pass does not draw into 3-D textures.
+    /// written by a kernel. One mip unless a storage texture asks for the chain
+    /// ([`Data3DTexture::set_generate_mipmaps`]), which its kernels then fill
+    /// level by level: `Storage3DTexture` sets `mipmapsAutoUpdate = false`, and
+    /// three's mipmap pass does not draw into 3-D textures.
     fn ensure_data3d_texture(&mut self, texture: &Data3DTexture) -> wgpu::Texture {
         let (width, height, depth) = texture.size();
         let format = texture.format();
@@ -6481,7 +6486,7 @@ impl Renderer {
                     height,
                     depth_or_array_layers: depth,
                 },
-                mip_level_count: 1,
+                mip_level_count: texture.mip_level_count(),
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D3,
                 format,

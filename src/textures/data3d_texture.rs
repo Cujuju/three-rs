@@ -49,6 +49,9 @@ pub struct Data3DTextureInner {
     /// `texture.isStorageTexture` — created with `STORAGE_BINDING` and bound
     /// as `texture_storage_3d` by `storageTexture()` / `textureStore()`.
     pub is_storage: bool,
+    /// `texture.generateMipmaps` — see
+    /// [`set_generate_mipmaps`](Data3DTexture::set_generate_mipmaps).
+    pub generate_mipmaps: bool,
     /// `texture.version`, bumped by `needsUpdate = true`.
     pub version: u32,
     uploaded: u32,
@@ -103,10 +106,10 @@ impl Data3DTexture {
     /// [`set_format`](Self::set_format) says otherwise (`texture.type =
     /// HalfFloatType` is `rgba16float`), `LinearFilter` on both filters.
     ///
-    /// `mipmapsAutoUpdate = false` and every read three makes of one goes
-    /// through `texture3D( t, null, 0 )`, i.e. level 0, so the port allocates
-    /// the one level that is ever written or read rather than the full chain
-    /// three allocates and leaves empty.
+    /// `mipmapsAutoUpdate = false`, so three allocates the full chain and leaves
+    /// all but level 0 empty unless kernels write them. The port allocates level
+    /// 0 alone until [`set_generate_mipmaps`](Self::set_generate_mipmaps) asks
+    /// for the rest.
     pub fn storage(width: u32, height: u32, depth: u32) -> Self {
         let texture = Self::with(
             None,
@@ -145,6 +148,7 @@ impl Data3DTexture {
                 wrap_t: Wrapping::ClampToEdge,
                 wrap_r: Wrapping::ClampToEdge,
                 is_storage,
+                generate_mipmaps: false,
                 version: 1,
                 uploaded: 0,
                 gpu: None,
@@ -195,6 +199,41 @@ impl Data3DTexture {
     /// `texture.isStorageTexture`.
     pub fn is_storage(&self) -> bool {
         self.0.borrow().is_storage
+    }
+
+    /// `texture.generateMipmaps = true` on a storage texture: the GPU texture
+    /// gets every level down to one texel (`Textures.getMipLevels()`), for
+    /// kernels to write through
+    /// [`StorageTextureNode::set_mip_level`](crate::nodes::tsl::StorageTextureNode::set_mip_level).
+    /// Nothing else fills them.
+    ///
+    /// # Panics
+    ///
+    /// For a texture with CPU data, whose mips three does not draw either, or
+    /// once the texture is on the GPU.
+    pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.is_storage,
+            "three-rs: only a Data3DTexture::storage() can have mipmaps"
+        );
+        assert!(
+            inner.gpu.is_none(),
+            "three-rs: the mip chain of a Data3DTexture is fixed once it is on the GPU"
+        );
+        inner.generate_mipmaps = generate_mipmaps;
+    }
+
+    /// `Textures.getMipLevels( texture, width, height )`:
+    /// `floor( log2( max( width, height ) ) ) + 1` with `generateMipmaps`, 1
+    /// without. The depth is not in it, as it is not in three's.
+    pub fn mip_level_count(&self) -> u32 {
+        let inner = self.0.borrow();
+        if inner.generate_mipmaps {
+            inner.width.max(inner.height).max(1).ilog2() + 1
+        } else {
+            1
+        }
     }
 
     /// `texture.minFilter = value`.
@@ -303,6 +342,7 @@ impl std::fmt::Debug for Data3DTextureInner {
             .field("wrap_t", &self.wrap_t)
             .field("wrap_r", &self.wrap_r)
             .field("is_storage", &self.is_storage)
+            .field("generate_mipmaps", &self.generate_mipmaps)
             .field("gpu", &self.gpu)
             .finish()
     }
@@ -350,6 +390,16 @@ mod tests {
         assert!(!texture.is_unfilterable());
         assert!(texture.borrow().data.is_none());
         assert_eq!(texture.format(), wgpu::TextureFormat::Rgba8Unorm);
+    }
+
+    /// `Textures.getMipLevels()`: 72 x 56 x 72 is `VXGI.Opacity` on
+    /// `webgpu_vxgi`, seven levels in three's own `createTexture()`.
+    #[test]
+    fn the_mip_chain_follows_width_and_height() {
+        let texture = Data3DTexture::storage(72, 56, 72);
+        assert_eq!(texture.mip_level_count(), 1);
+        texture.set_generate_mipmaps(true);
+        assert_eq!(texture.mip_level_count(), 7);
     }
 
     #[test]

@@ -812,6 +812,9 @@ pub enum BufferSource {
     /// `WGSLNodeBuilder.getStorageAccess()` emits a runtime-sized array; the
     /// `count` on the [`BufferNode`] is only what the renderer allocates.
     Storage,
+    /// `storage( attribute, type ).toReadOnly()` over the same kind of buffer:
+    /// `var<storage, read>` in a kernel too.
+    ReadOnlyStorage,
     /// `instancedArray( count, 'uint' ).toAtomic()` — [`BufferSource::Storage`]
     /// whose elements are declared `atomic< T >`
     /// (`WGSLNodeBuilder.getUniforms()`'s `bufferNode.isAtomic` arm), so the
@@ -858,9 +861,23 @@ impl BufferSource {
         matches!(
             self,
             BufferSource::Storage
+                | BufferSource::ReadOnlyStorage
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+        )
+    }
+
+    /// `.toReadOnly()` — `var<storage, read>` in the compute stage, where a
+    /// storage buffer is `read_write` otherwise.
+    pub(crate) fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            BufferSource::ReadOnlyStorage
+                | BufferSource::StorageData {
+                    read_only: true,
+                    ..
+                }
         )
     }
 
@@ -1068,8 +1085,17 @@ pub enum TextureSource {
     /// `storageTexture( StorageTexture )` — a `texture_storage_2d<format,
     /// access>`, what `textureStore()` writes and `.load()` reads.
     Storage(Texture, StorageAccess),
-    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`.
-    Storage3D(Data3DTexture, StorageAccess),
+    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`, one mip
+    /// level of it (`StorageTextureNode.mipLevel`).
+    Storage3D(Data3DTexture, StorageAccess, u32),
+    /// `texture( depthTexture, uv )` with no `.compare()` of a map that has a
+    /// `compareFunction` — a shadow map read for its depth. The function makes
+    /// it filterable to `WGSLNodeBuilder.isUnfilterable()`, so unlike
+    /// [`Depth`](Self::Depth) it is sampled, through a `non-filtering` sampler.
+    DepthRead(DepthTexture),
+    /// `cubeTexture( cubeDepthTexture, direction )` with no `.compare()` — the
+    /// same read of a point light's shadow map.
+    CubeDepthRead(CubeDepthTexture),
     /// `texture( skeleton.boneTexture )`, whose `value` `Skinning.js`' object
     /// update sets to the drawn object's skeleton's: the renderer resolves it
     /// for each draw, so skeletons share a program.
@@ -1086,12 +1112,14 @@ impl TextureSource {
     pub(crate) fn id(&self) -> usize {
         match self {
             TextureSource::Texture2D(t) | TextureSource::Storage(t, _) => t.id(),
-            TextureSource::Depth(t) | TextureSource::ShadowMap(t) => t.id(),
+            TextureSource::Depth(t) | TextureSource::ShadowMap(t) | TextureSource::DepthRead(t) => {
+                t.id()
+            }
             TextureSource::Cube(t) => t.id(),
             TextureSource::DataArray(t) => t.id(),
             TextureSource::Data(t) => t.id(),
-            TextureSource::CubeDepth(t) => t.id(),
-            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, _) => t.id(),
+            TextureSource::CubeDepth(t) | TextureSource::CubeDepthRead(t) => t.id(),
+            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, ..) => t.id(),
             // A `TextureId` counts up from the bottom and an address is
             // never this high, so neither is ever another texture's.
             TextureSource::Bones => usize::MAX,
@@ -1102,16 +1130,53 @@ impl TextureSource {
         }
     }
 
-    /// Bound as a storage texture rather than a sampled one. A texture a
-    /// kernel stores into and a material samples is two bindings of one
-    /// texture, so the builder keys its binding names on this as well as on
-    /// [`id`](Self::id).
+    /// Bound as a storage texture rather than a sampled one.
     pub(crate) fn is_storage_binding(&self) -> bool {
         matches!(
             self,
             TextureSource::Storage(..) | TextureSource::Storage3D(..)
         )
     }
+
+    /// The mip level a storage binding views — `binding.mipLevel`, 0 but for a
+    /// [`Storage3D`](Self::Storage3D) that names another.
+    pub(crate) fn storage_level(&self) -> u32 {
+        match self {
+            TextureSource::Storage3D(_, _, level) => *level,
+            _ => 0,
+        }
+    }
+
+    /// How the texture is bound; see [`TextureRole`].
+    pub(crate) fn role(&self) -> TextureRole {
+        match self {
+            TextureSource::Storage(..) => TextureRole::Storage,
+            TextureSource::Storage3D(_, access, level) => {
+                TextureRole::StorageLevel(*access, *level)
+            }
+            TextureSource::DepthRead(_) | TextureSource::CubeDepthRead(_) => TextureRole::DepthRead,
+            _ => TextureRole::Sampled,
+        }
+    }
+}
+
+/// What a program binds a texture as. A texture a kernel stores into and a
+/// material samples is two bindings of one texture, and so are two mip levels
+/// of one, so the builder keys its binding names on this as well as on the
+/// texture's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TextureRole {
+    /// A sampled (or loaded) `texture_*`.
+    Sampled,
+    /// A shadow map read for its depth, beside the comparison read of it.
+    DepthRead,
+    /// `texture_storage_2d`: one binding per texture, whatever the access, as
+    /// `TextureNode.getUniformHash()` has it.
+    Storage,
+    /// `texture_storage_3d`: one per access and level, as `VXGIVolume`'s
+    /// `MipStorageTexture3DNode.getUniformHash()` has it, so a kernel can read
+    /// one level while it writes the next.
+    StorageLevel(StorageAccess, u32),
 }
 
 /// `NodeAccess` for a `StorageTextureNode` — the `access` of its
@@ -1170,12 +1235,14 @@ impl TextureSource {
     pub(crate) fn owner(&self) -> crate::textures::TextureOwner {
         match self {
             TextureSource::Texture2D(texture) => texture.owner(),
-            TextureSource::Depth(depth) | TextureSource::ShadowMap(depth) => depth.owner(),
+            TextureSource::Depth(depth)
+            | TextureSource::ShadowMap(depth)
+            | TextureSource::DepthRead(depth) => depth.owner(),
             TextureSource::Cube(cube) => cube.owner(),
             TextureSource::DataArray(data) => data.owner(),
             TextureSource::Data(data) => data.owner(),
-            TextureSource::CubeDepth(cube) => cube.owner(),
-            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => data.owner(),
+            TextureSource::CubeDepth(cube) | TextureSource::CubeDepthRead(cube) => cube.owner(),
+            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
             TextureSource::Bones
             | TextureSource::PreviousBones
@@ -2510,6 +2577,7 @@ impl std::hash::Hash for BufferSource {
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
+            | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage => {}
         }
     }
@@ -2542,22 +2610,25 @@ impl std::hash::Hash for TextureSource {
             // per draw. Neither the image data nor the `gpu` handle either —
             // the key must not move when the texture is uploaded.
             TextureSource::Texture2D(texture) => texture.id().hash(state),
-            TextureSource::Depth(texture) | TextureSource::ShadowMap(texture) => {
-                texture.id().hash(state)
-            }
+            TextureSource::Depth(texture)
+            | TextureSource::ShadowMap(texture)
+            | TextureSource::DepthRead(texture) => texture.id().hash(state),
             TextureSource::Cube(texture) => texture.id().hash(state),
             TextureSource::DataArray(texture) => texture.id().hash(state),
             TextureSource::Data(texture) => texture.id().hash(state),
-            TextureSource::CubeDepth(texture) => texture.id().hash(state),
+            TextureSource::CubeDepth(texture) | TextureSource::CubeDepthRead(texture) => {
+                texture.id().hash(state)
+            }
             TextureSource::Texture3D(texture) => texture.id().hash(state),
             // The access is part of the declaration, so it is part of the key.
             TextureSource::Storage(texture, access) => {
                 texture.id().hash(state);
                 access.hash(state);
             }
-            TextureSource::Storage3D(texture, access) => {
+            TextureSource::Storage3D(texture, access, level) => {
                 texture.id().hash(state);
                 access.hash(state);
+                level.hash(state);
             }
             TextureSource::Bones | TextureSource::PreviousBones => {}
             TextureSource::SkeletonBones(skeleton) => skeleton.address().hash(state),
@@ -2574,6 +2645,7 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
             BufferSource::Storage => f.write_str("Storage"),
+            BufferSource::ReadOnlyStorage => f.write_str("ReadOnlyStorage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),
             BufferSource::Struct { layout, init } => f
                 .debug_struct("Struct")

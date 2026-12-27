@@ -248,6 +248,12 @@ pub enum TextureKind {
     Cube,
     /// `texture_depth_cube` — a `CubeDepthTexture` read with `textureSample`.
     DepthCube,
+    /// `texture_depth_2d` with a plain, `non-filtering` sampler — a shadow map
+    /// sampled for its depth rather than compared
+    /// ([`TextureSource::DepthRead`](crate::nodes::node::TextureSource::DepthRead)).
+    DepthRead2D,
+    /// `texture_depth_cube` with the same sampler — a point light's shadow map.
+    DepthReadCube,
     /// `texture_3d<f32>` — a filterable `Data3DTexture` / `Storage3DTexture`
     /// read through `texture3D()`, with a sampler beside it.
     Float3D,
@@ -275,10 +281,12 @@ impl TextureKind {
             TextureKind::Float2DArray | TextureKind::Sampled2DArray => "texture_2d_array<f32>",
             TextureKind::FloatData2D => "texture_2d<f32>",
             TextureKind::Uint2D => "texture_2d<u32>",
-            TextureKind::Depth2D | TextureKind::DepthCompare2D => "texture_depth_2d",
+            TextureKind::Depth2D | TextureKind::DepthCompare2D | TextureKind::DepthRead2D => {
+                "texture_depth_2d"
+            }
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
-            TextureKind::DepthCube => "texture_depth_cube",
+            TextureKind::DepthCube | TextureKind::DepthReadCube => "texture_depth_cube",
             TextureKind::Float3D => "texture_3d<f32>",
             TextureKind::Storage { .. } => {
                 panic!("three-rs: a storage texture's type depends on the stage; use declaration()")

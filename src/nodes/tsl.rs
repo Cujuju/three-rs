@@ -4834,6 +4834,7 @@ pub fn storage_texture_3d(texture: &crate::textures::Data3DTexture) -> StorageTe
         source: Rc::new(TextureSource::Storage3D(
             texture.clone(),
             crate::nodes::node::StorageAccess::WriteOnly,
+            0,
         )),
     }
 }
@@ -4843,11 +4844,40 @@ impl StorageTextureNode {
     pub fn set_access(self, access: crate::nodes::node::StorageAccess) -> Self {
         let source = match &*self.source {
             TextureSource::Storage(t, _) => TextureSource::Storage(t.clone(), access),
-            TextureSource::Storage3D(t, _) => TextureSource::Storage3D(t.clone(), access),
+            TextureSource::Storage3D(t, _, level) => {
+                TextureSource::Storage3D(t.clone(), access, *level)
+            }
             _ => unreachable!("three-rs: a StorageTextureNode holds a storage source"),
         };
         Self {
             source: Rc::new(source),
+        }
+    }
+
+    /// `.setMipLevel( level )` — the level the binding views, of a
+    /// [`Data3DTexture`](crate::textures::Data3DTexture) that
+    /// [has a chain](crate::textures::Data3DTexture::set_generate_mipmaps).
+    ///
+    /// Each access and level is a binding of its own, so one kernel can load
+    /// level `n - 1` while it stores level `n`. Three shares one binding per
+    /// texture unless the node overrides `getUniformHash()`, as `VXGIVolume`'s
+    /// `MipStorageTexture3DNode` does; that override is what this is.
+    ///
+    /// # Panics
+    ///
+    /// For a 2-D storage texture (no page binds a level of one), or past the
+    /// end of the chain.
+    pub fn set_mip_level(self, level: u32) -> Self {
+        let TextureSource::Storage3D(texture, access, _) = &*self.source else {
+            panic!("three-rs: set_mip_level() is ported for a 3-D storage texture");
+        };
+        assert!(
+            level < texture.mip_level_count(),
+            "three-rs: mip level {level} of a storage texture with {}",
+            texture.mip_level_count()
+        );
+        Self {
+            source: Rc::new(TextureSource::Storage3D(texture.clone(), *access, level)),
         }
     }
 
@@ -5528,6 +5558,34 @@ pub fn cube_depth_texture_compare(map: &CubeDepthTexture, dir: NodeRef, dp: Node
     )
 }
 
+/// `texture( shadow.map.depthTexture, uv )` with no `.compare()` — the depth a
+/// shadow map holds, for a shader that makes the comparison itself.
+///
+/// The map's `compareFunction` makes it filterable to
+/// `WGSLNodeBuilder.isUnfilterable()`, so three samples it, through a
+/// `non-filtering` sampler, where [`depth_texture_sample`] is a `textureLoad`.
+pub fn shadow_map_depth(map: &DepthTexture, coord: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::DepthRead(map.clone()),
+        coord,
+        SampleMode::Sample,
+        Type::F32,
+    )
+}
+
+/// `cubeTexture( shadow.map.depthTexture, direction )` with no `.compare()` —
+/// [`shadow_map_depth`] of a point light's map, with the X flip
+/// [`cube_depth_texture_compare`] has.
+pub fn cube_shadow_map_depth(map: &CubeDepthTexture, dir: NodeRef) -> NodeRef {
+    let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
+    texture_node(
+        TextureSource::CubeDepthRead(map.clone()),
+        dir,
+        SampleMode::Sample,
+        Type::F32,
+    )
+}
+
 /// `cubeTexture( map ).sample( dir ).level( lod )`.
 pub fn cube_texture_level(map: &CubeTexture, dir: NodeRef, level: NodeRef) -> NodeRef {
     let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
@@ -5839,7 +5897,8 @@ impl StorageArray {
                 init: init.clone(),
                 read_only: true,
             },
-            _ => panic!("three-rs: to_read_only() is ported for storage over a CPU array"),
+            BufferSource::Storage | BufferSource::ReadOnlyStorage => BufferSource::ReadOnlyStorage,
+            _ => panic!("three-rs: to_read_only() of an atomic or a struct buffer is not ported"),
         };
         StorageArray {
             buffer: Rc::new(BufferNode {
