@@ -1781,20 +1781,29 @@ fn setup_standard(
         fragment.push(diffuse_roughness().assign(material_diffuse_roughness().clamp(0.0, 1.0)));
     }
 
-    let use_clearcoat = table.reads(Field::Clearcoat) && material.clearcoat > 0.0;
+    let use_clearcoat = table.reads(Field::Clearcoat)
+        && (material.clearcoat > 0.0 || material.clearcoat_node.is_some());
     let use_anisotropy = table.reads(Field::Anisotropy) && material.anisotropy > 0.0;
 
     if use_clearcoat {
         // `MaterialNode.CLEARCOAT` / `.CLEARCOAT_ROUGHNESS`: the factor
         // times the map's red channel, the roughness times its green one.
-        let clearcoat_value = match &material.clearcoat_map {
-            Some(map) => material_clearcoat().mul(material_texture("clearcoatMap", map).x()),
-            None => material_clearcoat(),
+        // `clearcoatNode` / `clearcoatRoughnessNode` replace either.
+        let clearcoat_value = match (&material.clearcoat_node, &material.clearcoat_map) {
+            (Some(node), _) => node.to_float(),
+            (None, Some(map)) => {
+                material_clearcoat().mul(material_texture("clearcoatMap", map).x())
+            }
+            (None, None) => material_clearcoat(),
         };
-        let clearcoat_roughness_value = match &material.clearcoat_roughness_map {
-            Some(map) => material_clearcoat_roughness()
+        let clearcoat_roughness_value = match (
+            &material.clearcoat_roughness_node,
+            &material.clearcoat_roughness_map,
+        ) {
+            (Some(node), _) => node.to_float(),
+            (None, Some(map)) => material_clearcoat_roughness()
                 .mul(material_texture("clearcoatRoughnessMap", map).y()),
-            None => material_clearcoat_roughness(),
+            (None, None) => material_clearcoat_roughness(),
         };
         fragment.push(clearcoat().assign(clearcoat_value));
         fragment.push(clearcoat_roughness().assign(physical::get_roughness(

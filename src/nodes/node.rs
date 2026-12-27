@@ -596,6 +596,10 @@ pub(crate) type ObjectUpdateFn = dyn Fn(&NodeFrame) -> Vec<f64>;
 pub struct NodeFrame<'a> {
     /// `frame.object` — the render object about to be drawn.
     pub object: &'a crate::core::Object3D,
+    /// `frame.material` — the material about to be drawn, which in a shadow
+    /// pass is the pass' override material. `None` where the port draws with
+    /// no material of an application's.
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
     /// `renderContextData.occluded` for the current render context: the ids of
     /// the objects whose last resolved occlusion query drew no samples. `None`
     /// until a query has resolved, as three's is `undefined`.

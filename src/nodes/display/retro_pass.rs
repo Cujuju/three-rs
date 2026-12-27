@@ -296,6 +296,8 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.backdrop_alpha_node,
         &m.metalness_node,
         &m.roughness_node,
+        &m.clearcoat_node,
+        &m.clearcoat_roughness_node,
         &m.depth_node,
     ]
     .iter()
