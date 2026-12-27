@@ -5,8 +5,13 @@
 //! `Float32Array`s for the attributes, and the `Uint16Array` or `Uint32Array`
 //! three picked for the index.
 
+#[path = "../examples/webgpu_custom_fog_scattering.rs"]
+#[allow(dead_code)]
+mod webgpu_custom_fog_scattering;
+
 use three_rs::addons::generators::{
     ForestGenerator, ForestGeneratorParameters, TerrainGenerator, TerrainGeneratorParameters,
+    TreeGenerator,
 };
 use three_rs::core::Index;
 use three_rs::BufferGeometry;
@@ -72,7 +77,7 @@ fn the_custom_fog_terrain_and_forest_match_three() {
     let instances = mesh.payload.instanced_mesh().unwrap();
     let tree = &instances.mesh.geometry;
     assert_eq!(instances.count, 500_000);
-    assert_eq!(floats(&instances.instance_matrix.array()), 0xdf52cc8b);
+    assert_eq!(floats(instances.instance_matrix.array()), 0xdf52cc8b);
     assert_eq!(attribute(tree, "position"), (12, 0xab167ea7));
     assert_eq!(attribute(tree, "normal"), (12, 0xbbdd0631));
     assert_eq!(attribute(tree, "ao"), (12, 0x7f1ad831));
@@ -139,11 +144,57 @@ fn other_parameters_match_three() {
     let instances = mesh.payload.instanced_mesh().unwrap();
     let tree = &instances.mesh.geometry;
     assert_eq!(instances.count, 300);
-    assert_eq!(floats(&instances.instance_matrix.array()), 0x6de13d26);
+    assert_eq!(floats(instances.instance_matrix.array()), 0x6de13d26);
     assert_eq!(attribute(tree, "position"), (92, 0x68d08376));
     assert_eq!(attribute(tree, "normal"), (92, 0x923b5175));
     assert_eq!(attribute(tree, "ao"), (92, 0x085df68d));
     assert_eq!(attribute(tree, "cull"), (300, 0x26eb5261));
     assert_eq!(attribute(tree, "region"), (300, 0x2e3771cd));
     assert_eq!(index(tree), (540, 0xc6730d82));
+}
+
+#[test]
+fn the_default_tree_matches_three() {
+    let tree = TreeGenerator::new(None).build();
+    let tree = tree.borrow();
+    assert_eq!(tree.name, "Tree");
+    let geometry = &tree.payload.mesh().unwrap().geometry;
+    assert_eq!(attribute(geometry, "position"), (4155, 0x80da6712));
+    assert_eq!(attribute(geometry, "normal"), (4155, 0xec8608a4));
+    assert_eq!(index(geometry), (18756, 0xa6dafba3));
+}
+
+/// `webgpu_custom_fog_scattering`'s ten variants, whose per-level lists are
+/// shorter than its five levels.
+#[test]
+fn the_custom_fog_scattering_trees_match_three() {
+    // Vertices, position, normal, indices, index.
+    let three = [
+        (3296, 0xda4da2fe, 0x87bc6419, 15114, 0xc0d1eee7),
+        (3761, 0x841bea37, 0xea2ac220, 17244, 0x7df83ea8),
+        (4311, 0xa8430139, 0xf84e774b, 19884, 0x6abf46af),
+        (3315, 0xce87531e, 0xa40ee6fd, 15228, 0x3a25132a),
+        (3868, 0x8ff5cc77, 0xe6c0c0d0, 17886, 0xaf48e357),
+        (4371, 0x07e5a71a, 0x873a67e7, 20244, 0x000d96cb),
+        (3445, 0xe5cf7294, 0x8814d1f4, 16008, 0x727a8480),
+        (3924, 0xcb990ef8, 0xb8406432, 18222, 0xb2d4597e),
+        (4395, 0xa2eb1943, 0x4586fbff, 20388, 0x6229793b),
+        (3444, 0x419b8a3d, 0x9e8e9451, 16002, 0xcb2bc295),
+    ];
+    for (v, (vertices, position, normal, indices, hash)) in three.into_iter().enumerate() {
+        let mut generator = TreeGenerator::new(None);
+        generator.parameters = webgpu_custom_fog_scattering::tree_parameters(v);
+        let geometry = generator.build_geometry();
+        assert_eq!(
+            attribute(&geometry, "position"),
+            (vertices, position),
+            "tree {v}"
+        );
+        assert_eq!(
+            attribute(&geometry, "normal"),
+            (vertices, normal),
+            "tree {v}"
+        );
+        assert_eq!(index(&geometry), (indices, hash), "tree {v}");
+    }
 }

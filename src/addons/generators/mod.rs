@@ -3,11 +3,13 @@
 
 mod forest_generator;
 mod terrain_generator;
+mod tree_generator;
 
 pub use forest_generator::{
     create_forest_material, ForestGenerator, ForestGeneratorParameters, ForestTerrain,
 };
 pub use terrain_generator::{TerrainGenerator, TerrainGeneratorParameters};
+pub use tree_generator::{create_tree_material, TreeGenerator, TreeGeneratorParameters};
 
 use crate::math::math_utils::SeededRandom;
 use crate::nodes::tsl::{dpdx, dpdy, normal_view, position_view, sign};
