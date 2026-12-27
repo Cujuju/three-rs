@@ -289,6 +289,10 @@ mod webgpu_postprocessing_smaa;
 #[allow(dead_code)]
 mod webgpu_postprocessing_pixel;
 
+#[path = "../../examples/webgpu_baking_shadowmap.rs"]
+#[allow(dead_code)]
+mod webgpu_baking_shadowmap;
+
 #[path = "../../examples/webgpu_postprocessing_ssr_mirror.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssr_mirror;
@@ -1813,6 +1817,63 @@ fn webgpu_postprocessing_retro() {
         webgpu_postprocessing_retro::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// A model on a floor, lit by nothing but a light map that builds up as four
+/// shadow-casting lights jump around.
+///
+/// Ignored: three.js itself scores 46249 of 100000 pixels (46.2%) against its
+/// own `webgpu_baking_shadowmap.jpg` on this machine, over the 0.1% limit, and
+/// lists the page in its e2e suite's exceptions ("Need more time to render").
+/// The port scores the same 46249. The graded frame is the first, whose light
+/// map holds one sample at a weight of 1/200. Time alone does not reach the
+/// screenshot: after 300 frames both score 43800, and the settled picture is
+/// darker than it. Against three's own
+/// frames here the port differs in 0 pixels on frames 1, 3, 12 and 300.
+/// `tests/baking_shadowmap_frames.rs` gates the light map itself. See
+/// `docs/webgpu_baking_shadowmap-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_baking_shadowmap() {
+    let name = "webgpu_baking_shadowmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_baking_shadowmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_baking_shadowmap::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_baking_shadowmap::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// The steampunk camera on a mirror disc, reflecting the previous frame.
@@ -7201,6 +7262,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_mirror);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
+    // The two light maps swap each frame, so the second frame is the first to
+    // read the one and draw the other.
+    rung!(webgpu_baking_shadowmap, 0, 2);
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
     // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
