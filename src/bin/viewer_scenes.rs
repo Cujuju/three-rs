@@ -199,4 +199,5 @@ examples! {
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
     viewer Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
+    viewer LodTransition, webgpu_lod_transition, "../../examples/webgpu_lod_transition.rs";
 }

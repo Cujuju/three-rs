@@ -750,6 +750,10 @@ mod webgpu_color_grading;
 #[allow(dead_code)]
 mod webgpu_lensflares;
 
+#[path = "../../examples/webgpu_lod_transition.rs"]
+#[allow(dead_code)]
+mod webgpu_lod_transition;
+
 #[path = "../../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -1921,6 +1925,52 @@ fn webgpu_lensflares() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_lensflares::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// 625 statues, each an `LOD` of the statue and an `Impostor` that crossfade
+/// under complementary dither masks: 24 statues, 52 in transition and 549
+/// impostors. The impostors' atlas is baked inside the frame, through MRT, and
+/// both levels cast shadows.
+#[test]
+fn webgpu_lod_transition() {
+    let name = "webgpu_lod_transition";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lod_transition::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lod_transition::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lod_transition::animate, |app| {
         app.renderer.device()
     });
 }
@@ -10862,6 +10912,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_color_grading);
     // The flare's three pipelines are built by the frame's first queued draw.
     rung!(webgpu_lensflares);
+    // The atlas is baked in the first frame that draws an impostor.
+    rung!(webgpu_lod_transition);
     // An empty selection: `OutlineNode.updateBefore()` returns before its
     // first draw every frame, so only the scene pass and the output build.
     rung!(webgpu_postprocessing_outline);
