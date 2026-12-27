@@ -28,6 +28,7 @@ mod vector4;
 pub use box2::Box2;
 pub use box3::Box3;
 pub use color::{Color, Hsl};
+pub(crate) use color_management::Transfer;
 pub use color_management::{ColorManagement, ColorSpace};
 pub use cylindrical::Cylindrical;
 pub use euler::{Euler, EulerOrder};

@@ -46,8 +46,8 @@ pub const REC709_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2126, 0.7152, 0.0722];
 /// that set, and the one type all four take.
 ///
 /// `ColorManagement` defines the two spaces three.js registers by default:
-/// linear sRGB (the working space) and sRGB. Display P3 and the other spaces
-/// in `addons/math/ColorSpaces.js` are not ported, which is why the enum is
+/// linear sRGB (the working space) and sRGB. Of the spaces in
+/// `addons/math/ColorSpaces.js` only `extended-srgb` is ported, which is why the enum is
 /// `#[non_exhaustive]`. The KTX2 loader reports what a file declares in its
 /// own [`Ktx2ColorSpace`](crate::loaders::Ktx2ColorSpace), which does have P3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +62,15 @@ pub enum ColorSpace {
     /// `LinearSRGBColorSpace` (`'srgb-linear'`): Rec. 709 primaries, linear
     /// transfer. `ColorManagement.workingColorSpace`.
     LinearSrgb,
+    /// `ExtendedSRGBColorSpace` (`'extended-srgb'`) of
+    /// `addons/math/ColorSpaces.js`: `ExtendedSRGBColorSpaceImpl` spreads
+    /// sRGB's own entry and changes only `outputColorSpaceConfig`, so it
+    /// converts exactly as [`Srgb`](Self::Srgb) does. A page names it with a
+    /// half-float canvas
+    /// ([`RendererParameters::output_type`](crate::RendererParameters::output_type))
+    /// for output past 1. three.js needs `ColorManagement.define()` first;
+    /// here it is always defined.
+    ExtendedSrgb,
 }
 
 impl ColorSpace {
@@ -69,7 +78,7 @@ impl ColorSpace {
     /// `LinearTransfer` as `ColorManagement.getTransfer()` does.
     pub(crate) fn transfer(self) -> Transfer {
         match self {
-            ColorSpace::Srgb => Transfer::Srgb,
+            ColorSpace::Srgb | ColorSpace::ExtendedSrgb => Transfer::Srgb,
             ColorSpace::LinearSrgb | ColorSpace::NoColorSpace => Transfer::Linear,
         }
     }

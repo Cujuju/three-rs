@@ -199,6 +199,10 @@ mod webgpu_postprocessing_transition;
 #[allow(dead_code)]
 mod webgpu_postprocessing_sobel;
 
+#[path = "../../examples/webgpu_hdr.rs"]
+#[allow(dead_code)]
+mod webgpu_hdr;
+
 #[path = "../../examples/webgpu_postprocessing_afterimage.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_afterimage;
@@ -1705,6 +1709,57 @@ fn webgpu_postprocessing_outline() {
         webgpu_postprocessing_outline::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// A soft brush above white, on a half-float canvas in extended sRGB.
+///
+/// Ignored: three.js itself scores 3593 of 100000 pixels (3.6%) against its
+/// own `webgpu_hdr.jpg` on this machine, over the 0.1% limit. The canvas is
+/// white in both, and the text in the picture is the page's `#no-hdr` notice,
+/// a DOM element the browser lays out in the machine's own font. The port has
+/// no DOM, so its white frame scores 11200. What the page draws is gated by
+/// `tests/hdr_canvas_frames.rs` instead. See `docs/webgpu_hdr-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_hdr() {
+    let name = "webgpu_hdr";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_hdr::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_hdr::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_hdr::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// 50000 additive sprites spiralling on a sphere through one scene pass and
@@ -7190,6 +7245,8 @@ fn steady_frame_builds_nothing() {
     // see each texture handle over its other allocation and makes the views
     // and bind groups that pairing needs. Frame three must create nothing.
     rung!(webgpu_postprocessing_afterimage, 0, 2);
+    // The same swap.
+    rung!(webgpu_hdr, 0, 2);
     rung!(webgpu_tsl_halftone);
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);

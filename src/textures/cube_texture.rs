@@ -9,7 +9,7 @@ use std::cell::Ref;
 
 use super::texture::MinFilter;
 use super::{TextureFilter, TextureId, TextureType};
-use crate::math::ColorSpace;
+use crate::math::{ColorSpace, Transfer};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -300,11 +300,9 @@ impl CubeTexture {
     pub fn gpu_format(&self) -> wgpu::TextureFormat {
         match self.texture_type() {
             TextureType::HalfFloat => wgpu::TextureFormat::Rgba16Float,
-            _ => match self.color_space() {
-                ColorSpace::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
-                ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => {
-                    wgpu::TextureFormat::Rgba8Unorm
-                }
+            _ => match self.color_space().transfer() {
+                Transfer::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+                Transfer::Linear => wgpu::TextureFormat::Rgba8Unorm,
             },
         }
     }

@@ -22,6 +22,9 @@
 
 #[path = "display/materials.rs"]
 mod materials;
+#[path = "../examples/webgpu_hdr.rs"]
+#[allow(dead_code)]
+mod webgpu_hdr;
 #[path = "../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -647,6 +650,25 @@ fn outline_composite_matches_three() {
 #[test]
 fn outline_output_matches_three() {
     check("outline_output", Region::Body);
+}
+
+/// Not a display node: `webgpu_hdr`'s brush, whose float `colorNode` becomes
+/// all four channels of `DiffuseColor`, so the alpha the additive blend scales
+/// by is `intensity * a * a`.
+#[test]
+fn hdr_brush_matches_three() {
+    let uniform = |name, value| {
+        three_rs::nodes::tsl::uniform_value(three_rs::nodes::Type::F32, vec![value]).set_name(name)
+    };
+    let material = webgpu_hdr::brush_material(
+        uniform("intensity", 4.0),
+        uniform("hardness", 0.4),
+        uniform("radius", 0.5),
+    );
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ours = fingerprint(&program.fragment_wgsl, Region::Body);
+    let three = fingerprint(&fixture("webgpu_hdr_m01_brush.wgsl"), Region::Body);
+    assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
 }
 
 /// The one vertex-stage gate: webgpu_postprocessing_3dlut's smoke
