@@ -440,7 +440,10 @@ impl DrawRule {
                 let direct_light = setup.lights.iter().any(|light| {
                     matches!(
                         light.kind,
-                        LightKind::Point | LightKind::Spot | LightKind::Directional
+                        LightKind::Point
+                            | LightKind::Spot
+                            | LightKind::Projector
+                            | LightKind::Directional
                     )
                 });
                 if material.anisotropy > 0.0 && direct_light && material.lights {

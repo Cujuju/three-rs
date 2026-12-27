@@ -177,7 +177,7 @@ pub use helpers::{CameraHelper, GridHelper};
 pub use lights::LightProbe;
 pub use lights::{
     AmbientLight, DirectionalLight, HemisphereLight, Light, LightKind, LightObject, LightShadow,
-    PointLight, ShadowCamera, SpotLight,
+    PointLight, ProjectorLight, ShadowCamera, SpotLight,
 };
 pub use loaders::{
     BufferGeometryLoader, CubeTextureLoader, HdrCubeTextureLoader, HdrLoader, Ktx2Loader,

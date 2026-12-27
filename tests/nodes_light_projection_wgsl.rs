@@ -1,5 +1,5 @@
-//! What a spot light projects: the lit fragment modules of
-//! `webgpu_lights_spotlight` against three.js r188's own dump of the page
+//! What a spot light and a projector light project: the lit fragment modules of
+//! `webgpu_lights_spotlight` and `webgpu_lights_projector` against three.js r188's own dump of the page
 //! (`tests/fixtures/nodes_lights/`, copied verbatim from
 //! `tools/dump-webgpu.mjs` output).
 //!
@@ -13,6 +13,8 @@
 use three_rs::lights::{LightColorNode, LightKind};
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use three_rs::materials::{setup, SetupContext};
+use three_rs::nodes::materialx::mx_worley_noise_float;
+use three_rs::nodes::tsl::{color, time};
 use three_rs::nodes::{NodeBuilder, NodeRef};
 use three_rs::textures::DepthTexture;
 use three_rs::{Color, MeshPhongNodeMaterial, Texture};
@@ -175,6 +177,45 @@ fn a_spot_light_map_matches_three() {
         &lit_fragment(LightKind::Spot, Some(map)),
         "webgpu_lights_spotlight_m03_lit.wgsl",
     );
+}
+
+/// The body of `sdBox`, the one function of a `p` and a `b`. The port declares
+/// its temporary ahead of the assignment.
+fn sd_box(wgsl: &str) -> Vec<String> {
+    let body = wgsl
+        .split_once("( p : vec2<f32>, b : vec2<f32> ) -> f32 {")
+        .expect("sdBox")
+        .1;
+    body.lines()
+        .map(str::trim)
+        .take_while(|line| *line != "}")
+        .filter(|line| !line.is_empty() && !line.starts_with("var "))
+        .map(|line| anonymous(line.strip_prefix("let ").unwrap_or(line)))
+        .collect()
+}
+
+/// `ProjectorLight`: its attenuation, ahead of the shadow, and the page's
+/// `causticEffect` as its `colorNode`.
+#[test]
+fn a_projector_light_matches_three() {
+    let caustic_effect = LightColorNode::new(|projector_uv: NodeRef| {
+        mx_worley_noise_float(projector_uv.mul(10.0).add(time()), 1.0, 0)
+            .pow(2.0)
+            .mul(color(0x5abcd8))
+            .mul(2.0)
+    });
+    let three = "webgpu_lights_projector_m03_lit.wgsl";
+    let wgsl = lit_fragment(
+        LightKind::Projector,
+        Some(LightProjection::ColorNode(caustic_effect)),
+    );
+    assert_matches(&wgsl, three);
+
+    let lines = light_lines(&wgsl);
+    let at = |text: &str| lines.iter().position(|line| line.contains(text));
+    let attenuation = at("acos( u )").expect("the comparison covers the attenuation");
+    assert!(attenuation < at("textureSampleCompare(").unwrap());
+    assert_eq!(sd_box(&wgsl), sd_box(&fixture(three)));
 }
 
 /// `SpotLight.colorNode` is called with the projected coordinate, and a

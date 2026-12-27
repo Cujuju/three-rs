@@ -3178,12 +3178,9 @@ impl Renderer {
                     let light = object
                         .light_mut()
                         .expect("three-rs: the light list only holds lights");
-                    let (kind, angle, distance) = (light.kind, light.angle, light.distance);
                     let target_position = light.target_world_position();
+                    light.update_spot_shadow_projection();
                     light.shadow.as_mut().map(|shadow| {
-                        if kind == LightKind::Spot {
-                            shadow.update_spot_projection(angle, distance);
-                        }
                         shadow.camera.update_projection_matrix();
                         shadow.update_matrices(light_position, target_position);
                         (
@@ -9031,13 +9028,9 @@ fn gather_light_state(
         .expect("three-rs: the light list only holds lights");
 
     if !shadow_rendered {
-        let (kind, angle, distance) = (light.kind, light.angle, light.distance);
         let target_position = light.target_world_position();
+        light.update_spot_shadow_projection();
         if let Some(shadow) = light.shadow.as_deref_mut() {
-            // `SpotLightShadow.updateMatrices()`'s projection half.
-            if kind == LightKind::Spot {
-                shadow.update_spot_projection(angle, distance);
-            }
             shadow.update_matrices(world_position, target_position);
         }
     }
