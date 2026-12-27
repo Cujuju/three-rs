@@ -34,13 +34,14 @@ pub(crate) fn type_name(ty: Type) -> &'static str {
     }
 }
 
-/// A number as three.js writes it — `TSLBase.js`' `toFloat( value )`:
-/// `Number.isInteger( value ) ? value + '.0' : String( value )`.
+/// A number as three.js writes it — `NodeBuilder.js`' `_toFloat( value )`:
+/// `value + ( value % 1 ? '' : '.0' )`, or in exponential notation
+/// `String( value )` without its `+`: `1e30`, not `1e+30`.
 pub(crate) fn number(v: f64) -> String {
     if v == v.trunc() && v.abs() < 1e21 {
         format!("{:.1}", v)
     } else {
-        js_to_string(v)
+        js_to_string(v).replace('+', "")
     }
 }
 

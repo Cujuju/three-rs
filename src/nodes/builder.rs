@@ -3765,6 +3765,14 @@ impl NodeBuilder {
             Node::TextureSize { texture, level } => {
                 let (texture, level) = (texture.clone(), level.clone());
                 let (name, _kind) = self.texture_slots(&texture, None);
+                // `textureNode.isStorageTexture ? … : …`: a storage view has
+                // one level, and WGSL has no overload that takes one.
+                if matches!(
+                    &*texture,
+                    TextureSource::Storage(..) | TextureSource::Storage3D(..)
+                ) {
+                    return format!("textureDimensions( {name} )");
+                }
                 let slevel = self.generate(&level);
                 wgsl::texture_size(&name, &slevel)
             }
@@ -4652,8 +4660,13 @@ impl NodeBuilder {
             self.analyze(node);
         }
         self.stage = Stage::Vertex;
+        // The model-view-projection is read by the stack and by its own
+        // varying; a material's `vertexNode` by the stack alone, so
+        // `vec4( position.xy, 0, 1 )` is written where it is used.
         self.analyze(&flow.position);
-        self.analyze(&flow.position);
+        if !flow.has_vertex_node {
+            self.analyze(&flow.position);
+        }
         self.analyze_statements(&flow.vertex_statements);
         self.analyze_pending();
         self.declare_captured();

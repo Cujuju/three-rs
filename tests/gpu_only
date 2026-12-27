@@ -10,6 +10,7 @@
 
 three-rs/ao_modes_frames
 three-rs/background_blur
+three-rs/baking_pipeline              compared with three's frame from real hardware, with no pixel off; not measured on lavapipe
 three-rs/baking_shadowmap_frames
 three-rs/baking_lightprobes_frames
 three-rs/lightprobes_frames

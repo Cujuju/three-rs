@@ -1211,6 +1211,17 @@ impl Rect {
     }
 }
 
+/// `ComputeNode`'s `dispatchSize`, by where the workgroup counts come from.
+#[derive(Clone, Copy)]
+enum DispatchSize<'a> {
+    /// `compute( count )`: enough workgroups for the flow's own count.
+    Count,
+    /// `compute( [ x, y, z ] )`.
+    Workgroups([u32; 3]),
+    /// `compute( indirectStorageBufferAttribute )`.
+    Indirect(&'a crate::core::IndirectStorageBufferAttribute),
+}
+
 /// three.js' `WebGPURenderer`.
 ///
 /// Owns the device and queue, the scene's program and texture caches, and the
@@ -1770,15 +1781,6 @@ pub fn adopt_device(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Q
     ADOPTED_DEVICE.with(|slot| *slot.borrow_mut() = Some((adapter, device, queue)));
 }
 
-/// `renderer.compute()`'s `dispatchSize`.
-#[derive(Clone, Copy)]
-enum DispatchSize<'a> {
-    /// `null`: sized to fit the kernel's own count.
-    Count,
-    Workgroups([u32; 3]),
-    Indirect(&'a crate::core::IndirectStorageBufferAttribute),
-}
-
 impl Renderer {
     /// `new WebGPURenderer( parameters )`, plus the `init()` three.js does
     /// lazily: picking an adapter and creating a device, either of which the
@@ -1884,10 +1886,14 @@ impl Renderer {
         // `DEPTH32FLOAT_STENCIL8` is WebGPU's `depth32float-stencil8`, the
         // format of a reversed depth buffer with a stencil.
         //
+        // `FLOAT32_BLENDABLE` is WebGPU's `float32-blendable`, which
+        // `LightMapper` sums its samples with (and checks for).
+        //
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
         let wanted = wgpu::Features::FLOAT32_FILTERABLE
+            | wgpu::Features::FLOAT32_BLENDABLE
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | wgpu::Features::DEPTH32FLOAT_STENCIL8
