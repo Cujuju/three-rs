@@ -751,9 +751,19 @@ precompiled it. A state stays live while fresh or while any compile owner is
 alive; drawing an item removes only that item's own owner, leaving other scenes
 sharing a background, output quad, or VSM material pinned. A fresh material
 keeps every variant, so a pass or a light compiled for later stays warm while
-its scene renders without it.
+its scene renders without it. Renderer-owned materials shared across unrelated
+scenes (the background skybox, canvas output quad, and fallback default
+material) track `last_used` and compile owners per variant instead of across
+the whole material, so drawing one scene's background or output quad does not
+keep another dropped scene's variant cached while live compiled variants stay
+pinned. Background-node and environment-node variants also carry a weak handle
+to the node itself, so replacing and dropping a scene's background before its
+first draw evicts that variant even while the scene stays alive; a variant on
+`output_material`, `default_material`, or a background whose node is still held
+alive stays pinned if compiled and never drawn until its compiling owner drops.
 
-A program owns the passes it samples only while its material is fresh, which is
+A program owns the passes it samples only while its material (or shared variant)
+is fresh, which is
 what keeps a pass updating after its `PassNode` handle is dropped, as before.
 Precompiled and stale programs refer to them weakly. Otherwise a scene whose
 material samples a pass over that same scene would never be released: the pass

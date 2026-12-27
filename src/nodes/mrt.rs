@@ -16,6 +16,7 @@
 //! decides nothing. A name with no matching attachment is dropped — three.js's
 //! "ignore if the output exists in the MRT but has never been used".
 
+use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -41,7 +42,10 @@ pub(crate) enum MrtValue {
     Node(NodeRef),
     /// A value rebuilt per material, standing in for a three.js node object
     /// whose `setup()` reads the builder's material.
-    Deferred(Rc<dyn Fn() -> NodeRef>),
+    Deferred {
+        id: usize,
+        build: Rc<dyn Fn() -> NodeRef>,
+    },
 }
 
 impl MrtValue {
@@ -49,7 +53,7 @@ impl MrtValue {
     fn resolve(&self) -> NodeRef {
         match self {
             MrtValue::Node(node) => node.clone(),
-            MrtValue::Deferred(build) => build(),
+            MrtValue::Deferred { build, .. } => build(),
         }
     }
 }
@@ -58,7 +62,7 @@ impl std::fmt::Debug for MrtValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MrtValue::Node(node) => node.fmt(f),
-            MrtValue::Deferred(_) => f.write_str("Deferred"),
+            MrtValue::Deferred { .. } => f.write_str("Deferred"),
         }
     }
 }
@@ -108,7 +112,21 @@ impl MrtNode {
         name: N,
         build: impl Fn() -> NodeRef + 'static,
     ) {
-        self.set_value(name, MrtValue::Deferred(Rc::new(build)));
+        thread_local! {
+            static DEFERRED_ID: Cell<usize> = const { Cell::new(1) };
+        }
+        let id = DEFERRED_ID.with(|cell| {
+            let next = cell.get();
+            cell.set(next + 1);
+            next
+        });
+        self.set_value(
+            name,
+            MrtValue::Deferred {
+                id,
+                build: Rc::new(build),
+            },
+        );
     }
 
     fn set_value<N: Into<String>>(&mut self, name: N, value: MrtValue) {
@@ -293,13 +311,10 @@ impl Hash for MrtNode {
             name.hash(state);
             match value {
                 MrtValue::Node(node) => node.key().hash(state),
-                // The closure's identity, not its result: resolving it here
-                // would build nodes outside any material's setup, which is the
-                // very thing it exists to avoid. Two passes with distinct
-                // `set_deferred` calls therefore key distinct programs even if
-                // the closures would agree — and the *material* state the
-                // closure reads is already in the key by other fields.
-                MrtValue::Deferred(build) => Rc::as_ptr(build).cast::<()>().hash(state),
+                // Monotonic id, never the closure's address: dropping and
+                // replacing a deferred output must not collide with a cached
+                // program whose allocation was reused.
+                MrtValue::Deferred { id, .. } => id.hash(state),
             }
         }
     }

@@ -414,6 +414,10 @@ struct Renderable {
     /// mesh's render item, whose `start` / `count` `getDrawParameters()`
     /// intersects with `geometry.drawRange`. `None` for every other draw.
     group: Option<Group>,
+    /// Weak handle to the background node or environment node this item's
+    /// shared-material variant was built for, so a dropped replacement evicts
+    /// even while a long-lived scene keeps compiling new backgrounds.
+    variant_owner: Option<VariantOwner>,
 }
 
 /// Batch textures and sub-draws for `object`. `sub_draws` is `None` for
@@ -633,11 +637,9 @@ struct ComputePipelineEntry {
 ///
 /// three.js keys its compute pipelines on the `ComputeNode` through a
 /// `WeakMap`, so an entry dies with its kernel. The key here is the
-/// statements' addresses ([`compute_flow_key`]); the `Weak`s are what make
-/// that safe without keeping the kernel alive. A `Weak` keeps its node's
-/// allocation (not the node) reserved, so no new node can be given a cached
-/// address while the entry exists, and a lookup checks the entry's nodes are
-/// the flow's own besides.
+/// statements' `NodeRef::key()` ids ([`compute_flow_key`]); the `Weak`s let
+/// the cache sweep dead kernels without keeping them alive and verify exact
+/// statement identity against hash collisions (`ComputeEntry::is_for`).
 struct ComputeEntry {
     statements: Vec<Weak<crate::nodes::node::Node>>,
     program: Rc<crate::nodes::ComputeProgram>,
@@ -677,11 +679,39 @@ impl ComputeEntry {
     }
 }
 
+/// Weak handle to the asset behind a shared-material background variant.
+/// Once dropped, its never-reused id can never be queried again.
+#[derive(Clone)]
+enum VariantOwner {
+    Node(Weak<crate::nodes::node::Node>),
+    Environment(
+        Weak<dyn Fn(crate::nodes::NodeRef, crate::nodes::NodeRef) -> crate::nodes::NodeRef>,
+    ),
+}
+
+impl VariantOwner {
+    fn is_alive(&self) -> bool {
+        match self {
+            VariantOwner::Node(w) => w.strong_count() > 0,
+            VariantOwner::Environment(w) => w.strong_count() > 0,
+        }
+    }
+}
+
 /// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
 struct CachedProgram {
     program: Rc<NodeProgram>,
+    /// `Renderer::node_frame.frame_id` when this variant was last drawn.
+    /// Used when `MaterialStates::evict_per_variant` is set.
+    last_used: u64,
+    /// Owners that precompiled this specific variant and have not yet drawn
+    /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
+    compile_owners: HashMap<usize, WeakObjectRef>,
+    /// Weak handle to the background node or environment node behind this
+    /// variant; once dropped, the variant can never hit again and is evicted.
+    variant_owner: Option<VariantOwner>,
     /// Whether `program` owns the passes behind its textures: set by a draw,
-    /// cleared when the material goes stale. A program from
+    /// cleared when the material (or variant) goes stale. A program from
     /// [`Renderer::compile`] starts without them.
     holds_passes: bool,
 }
@@ -694,13 +724,20 @@ struct CachedProgram {
 struct MaterialStates {
     version: u32,
     /// `Renderer::node_frame.frame_id` when this material was last drawn.
-    /// Kept at the material level, so drawing one variant keeps them all.
+    /// Kept at the material level for user materials, so drawing one variant
+    /// keeps them all.
     last_used: u64,
-    /// The objects (or scenes/lights for renderer-owned materials) whose
-    /// [`Renderer::compile`] call precompiled this material and have not yet
-    /// drawn it, by address. While one is alive, [`Renderer::sweep_caches`]
-    /// retains the state past [`CACHE_GRACE_FRAMES`]; drawing an owner removes
-    /// only that owner.
+    /// Whether eviction and compile-owner pins are tracked per variant
+    /// (`CachedProgram`) rather than across the whole material. True for
+    /// renderer-owned materials shared across scenes (`background_material`,
+    /// `output_material`, `default_material`), so drawing one scene's variant
+    /// does not keep another dropped scene's variant cached (issue #62).
+    evict_per_variant: bool,
+    /// For material-level states (`!evict_per_variant`): the objects (or
+    /// lights) whose [`Renderer::compile`] call precompiled this material and
+    /// have not yet drawn it, by address. While one is alive,
+    /// [`Renderer::sweep_caches`] retains the state past [`CACHE_GRACE_FRAMES`];
+    /// drawing an owner removes only that owner.
     compile_owners: HashMap<usize, WeakObjectRef>,
     /// Keyed by the dynamic half of the cache key — the hash of the item's
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
@@ -2179,12 +2216,17 @@ impl Renderer {
     /// light for renderer-owned materials) draws with that material or is
     /// dropped, so loading frames between `compile()` and `render()` do not
     /// evict them. After that the normal four-frame grace window applies to
-    /// the material as a whole (`docs/api.md` decision 13): while it is being
-    /// drawn, variants compiled for later, such as a pass or a light that is
-    /// still off, stay warm too. Until a material is drawn, a [`PassNode`] it
-    /// samples lives only as long as the caller's handle. Dropped, undrawn
-    /// scenes are released once rendering resumes, since `compile()` itself
-    /// does not run the cache sweep.
+    /// the material as a whole for user materials and VSM blur materials
+    /// (`docs/api.md` decision 13): while it is being drawn, variants compiled
+    /// for later, such as a pass or a light that is still off, stay warm too.
+    /// Renderer-owned materials shared across unrelated scenes (background,
+    /// canvas output quad, and default material) apply the grace window and
+    /// compile pins per variant instead, and drop background-node /
+    /// environment-node variants once the node itself is dropped. Until a
+    /// material (or shared variant) is drawn, a [`PassNode`] it samples lives
+    /// only as long as the caller's handle. Dropped, undrawn scenes are
+    /// released once rendering resumes, since `compile()` itself does not run
+    /// the cache sweep.
     ///
     /// Leaves no trace the next frame can observe: canvas and render-target
     /// pixels, [`info`](Self::info) render/build/compute counts,
@@ -2316,26 +2358,40 @@ impl Renderer {
             Some(Background::CubeTexture(background)) => Some((
                 materials::background_color_node(&background),
                 hash_of(&("cube", background.id())),
+                None,
             )),
             // A background node is keyed by identity, as every other node in
             // a material is (`NodeRef::key()`); the scene holds it, so it is
             // the same node every frame.
-            Some(Background::Node(node)) => Some((
-                hash_of(&("node", node.key())),
-                materials::background_node_color_node(node),
-            ))
-            .map(|(variant, color_node)| (color_node, variant)),
+            Some(Background::Node(node)) => {
+                let variant = hash_of(&("node", node.key()));
+                let owner = VariantOwner::Node(Rc::downgrade(node.as_rc()));
+                Some((
+                    materials::background_node_color_node(node),
+                    variant,
+                    Some(owner),
+                ))
+            }
             // The PMREM cube, keyed by the texture it is read through — the
             // handle is a cheap clone of the environment's `CubeTexture`, so its
             // id is stable across frames.
             Some(Background::Pmrem(pmrem)) => {
                 let variant = hash_of(&("pmrem", pmrem.texture.id()));
-                Some((materials::background_pmrem_color_node(&pmrem), variant))
+                Some((
+                    materials::background_pmrem_color_node(&pmrem),
+                    variant,
+                    None,
+                ))
             }
             // Keyed by the node's identity, as `Background::Node` is.
             Some(Background::EnvironmentNode(node)) => {
                 let variant = hash_of(&("environment node", &node));
-                Some((materials::background_environment_color_node(&node), variant))
+                let owner = VariantOwner::Environment(node.owner());
+                Some((
+                    materials::background_environment_color_node(&node),
+                    variant,
+                    Some(owner),
+                ))
             }
             _ => None,
         };
@@ -2343,7 +2399,7 @@ impl Renderer {
         // so `if ( this.opaque === true )` gates it along with everything else
         // in that list. `webgpu_deferred`'s transparent pass is the case that
         // shows it: no skybox behind the planes.
-        if let Some((color_node, variant)) = background.filter(|_| self.opaque) {
+        if let Some((color_node, variant, variant_owner)) = background.filter(|_| self.opaque) {
             let mut key = MaterialKey::of(&self.background_material).variant(variant);
             let mut material = self.background_material.clone();
             material.color_node = Some(color_node);
@@ -2395,6 +2451,7 @@ impl Renderer {
                 sub_draws: None,
                 texture_overrides: Vec::new(),
                 group: None,
+                variant_owner,
             });
         }
 
@@ -2780,6 +2837,7 @@ impl Renderer {
                 // `MeshStandardNodeMaterial` in an environment scene and in the
                 // real scene — already gets two programs.
                 key,
+                variant_owner: None,
                 setup: SetupContext {
                     array_cameras: camera.sub_cameras().len(),
                     orthographic: camera.is_orthographic_camera(),
@@ -3378,6 +3436,7 @@ impl Renderer {
                     geometry: geometry.clone(),
                     material: shadow_material,
                     key: shadow_key,
+                    variant_owner: None,
                     setup: SetupContext {
                         // A shadow camera is never an `ArrayCamera`; a
                         // directional light's is an `OrthographicCamera`.
@@ -3630,6 +3689,7 @@ impl Renderer {
                     texture_overrides: Vec::new(),
                     group: None,
                     object_center: Vector2::new(0.5, 0.5),
+                    variant_owner: None,
                 }];
                 match mode {
                     PassMode::Draw => {
@@ -3862,6 +3922,7 @@ impl Renderer {
                     geometry: geometry.clone(),
                     material: shadow_material,
                     key: shadow_key,
+                    variant_owner: None,
                     setup: SetupContext {
                         // A shadow camera is never an `ArrayCamera`; a point light's
                         // six are `PerspectiveCamera`s.
@@ -4083,6 +4144,7 @@ impl Renderer {
             geometry: self.quad_geometry(),
             material,
             key,
+            variant_owner: None,
             // `QuadMesh` draws through its own
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
@@ -5052,6 +5114,7 @@ impl Renderer {
             geometry: self.quad_geometry(),
             material,
             key,
+            variant_owner: None,
             // `QuadMesh` draws through its own
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
@@ -5897,6 +5960,14 @@ impl Renderer {
 
     // -- bindings --------------------------------------------------------
 
+    /// Whether a material's cached variants are shared across unrelated scenes
+    /// and therefore evicted per variant rather than per material (issue #62).
+    fn evicts_per_variant(&self, material_id: usize) -> bool {
+        material_id == self.background_material.id.get()
+            || material_id == self.output_material.id.get()
+            || material_id == self.default_material.id.get()
+    }
+
     /// `Bindings.getForRender()`: one bind group per declared group, with every
     /// binding resolved from the descriptor the node builder emitted.
     /// `NodeManager.getForRender( renderObject )` over
@@ -5936,6 +6007,7 @@ impl Renderer {
             item.material.texture_sampler_key(),
         ));
 
+        let evict_per_variant = self.evicts_per_variant(item.key.id);
         let frames = self.node_frame.frame_id;
         let states = self
             .node_builder_states
@@ -5943,6 +6015,7 @@ impl Renderer {
             .or_insert_with(|| MaterialStates {
                 version: item.key.version,
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
+                evict_per_variant,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
             });
@@ -5958,20 +6031,37 @@ impl Renderer {
             states.compile_owners.clear();
             states.version = item.key.version;
         }
-        match mode {
-            PassMode::Draw => {
-                states.last_used = frames;
-                if let Some(owner) = owner {
-                    states.compile_owners.remove(&owner.address());
+        if !states.evict_per_variant {
+            match mode {
+                PassMode::Draw => {
+                    states.last_used = frames;
+                    if let Some(owner) = owner {
+                        states.compile_owners.remove(&owner.address());
+                    }
                 }
-            }
-            PassMode::Compile => {
-                if let Some(owner) = owner {
-                    states.compile_owners.insert(owner.address(), owner.clone());
+                PassMode::Compile => {
+                    if let Some(owner) = owner {
+                        states.compile_owners.insert(owner.address(), owner.clone());
+                    }
                 }
             }
         }
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+            if states.evict_per_variant {
+                match mode {
+                    PassMode::Draw => {
+                        entry.last_used = frames;
+                        if let Some(owner) = owner {
+                            entry.compile_owners.remove(&owner.address());
+                        }
+                    }
+                    PassMode::Compile => {
+                        if let Some(owner) = owner {
+                            entry.compile_owners.insert(owner.address(), owner.clone());
+                        }
+                    }
+                }
+            }
             if mode == PassMode::Draw && !entry.holds_passes {
                 entry.holds_passes = true;
                 entry.program.hold_registered_updates();
@@ -6015,10 +6105,19 @@ impl Renderer {
                     last_named: frames,
                 });
         }
+        let mut compile_owners = HashMap::new();
+        if states.evict_per_variant && mode == PassMode::Compile {
+            if let Some(owner) = owner {
+                compile_owners.insert(owner.address(), owner.clone());
+            }
+        }
         states.by_dynamic_key.insert(
             dynamic_key,
             CachedProgram {
                 program: node.clone(),
+                last_used: if mode == PassMode::Draw { frames } else { 0 },
+                compile_owners,
+                variant_owner: item.variant_owner.clone(),
                 holds_passes: mode == PassMode::Draw,
             },
         );
@@ -8712,8 +8811,35 @@ impl Renderer {
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
         self.node_builder_states.retain(|_, states| {
-            states.compile_owners.retain(|_, owner| owner.is_alive());
+            if states.evict_per_variant {
+                states.by_dynamic_key.retain(|_, entry| {
+                    if entry
+                        .variant_owner
+                        .as_ref()
+                        .is_some_and(|owner| !owner.is_alive())
+                    {
+                        if std::mem::take(&mut entry.holds_passes) {
+                            entry.program.release_registered_updates();
+                        }
+                        return false;
+                    }
+                    if entry.last_used >= cutoff {
+                        entry.compile_owners.retain(|_, owner| owner.is_alive());
+                        return true;
+                    }
+                    // A pass over an owner's own scene would keep that owner,
+                    // and so this variant, alive for good.
+                    if std::mem::take(&mut entry.holds_passes) {
+                        entry.program.release_registered_updates();
+                    }
+                    entry.compile_owners.retain(|_, owner| owner.is_alive());
+                    !entry.compile_owners.is_empty()
+                });
+                return !states.by_dynamic_key.is_empty();
+            }
+
             if states.last_used >= cutoff {
+                states.compile_owners.retain(|_, owner| owner.is_alive());
                 return true;
             }
             // A pass over an owner's own scene would keep that owner, and so
@@ -8723,6 +8849,7 @@ impl Renderer {
                     entry.program.release_registered_updates();
                 }
             }
+            states.compile_owners.retain(|_, owner| owner.is_alive());
             !states.compile_owners.is_empty()
         });
         self.buffers.retain(|_, entry| entry.last_used >= cutoff);
@@ -9952,10 +10079,8 @@ fn storage_stride(element_ty: Type) -> usize {
 /// identity is enough because a `ComputeFlow` is built once and then called
 /// every frame — the same shape as the material path keying on `MaterialKey`.
 ///
-/// Identity is an address, so it is only unique while the node's allocation
-/// is — which is why a `compute_programs` entry holds a `Weak` on each
-/// statement, which keeps the allocation reserved without keeping the node
-/// alive, and is a hit only when those `Weak`s point at the flow's own nodes
+/// Each `compute_programs` entry also holds a `Weak` on every statement node
+/// so dead kernels can be swept and hash collisions rejected
 /// (`ComputeEntry::is_for`). A flow whose nodes are dropped leaves a dead
 /// entry, which the next sweep removes.
 fn compute_flow_key(flow: &ComputeFlow) -> u64 {

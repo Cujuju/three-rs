@@ -107,6 +107,12 @@ impl EnvironmentNode {
         }
     }
 
+    /// Weak handle to the backing closure so the renderer can evict a
+    /// background variant once its `EnvironmentNode` has been dropped.
+    pub(crate) fn owner(&self) -> std::rc::Weak<dyn Fn(NodeRef, NodeRef) -> NodeRef> {
+        std::rc::Rc::downgrade(&self.build)
+    }
+
     /// The graph read along `uv` at roughness `level`.
     pub fn sample(&self, uv: NodeRef, level: NodeRef) -> NodeRef {
         (self.build)(uv, level)
