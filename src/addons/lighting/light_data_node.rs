@@ -78,7 +78,12 @@ impl LightDataField {
         camera_view: &Matrix4,
     ) -> Vec<f32> {
         let mut data = vec![0.0; max_count * 4];
-        for (out, light) in data.chunks_exact_mut(4).zip(batch(kind, lights)) {
+        for (out, light) in data
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(batch(kind, lights))
+        {
             for (out, v) in out.iter_mut().zip(self.element(kind, light, camera_view)) {
                 *out = v as f32;
             }
