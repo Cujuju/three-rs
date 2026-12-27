@@ -202,5 +202,5 @@ pub use renderer::{
 };
 pub use textures::{
     CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,
-    TextureType,
+    TextureType, VideoFrameTexture, VideoTexture,
 };
