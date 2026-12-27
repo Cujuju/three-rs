@@ -10883,7 +10883,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_storage_buffer);
     // Two quads and two blurs alternate, one of each per target.
     rung!(webgpu_tsl_noise_smoothing, 0, 2);
-    rung!(webgpu_tsl_occlusion_dither);
+    // Xbot walks: `Skeleton.update()` marks its `boneTexture` dirty every
+    // frame, and three.js writes the same one.
+    rung!(webgpu_tsl_occlusion_dither, 1);
     rung!(webgpu_centroid_sampling);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
