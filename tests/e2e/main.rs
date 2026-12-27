@@ -561,6 +561,9 @@ mod webgpu_clipping;
 #[path = "../../examples/webgpu_clipping_stencil.rs"]
 #[allow(dead_code)]
 mod webgpu_clipping_stencil;
+#[path = "../../examples/webgpu_storage_buffer.rs"]
+#[allow(dead_code)]
+mod webgpu_storage_buffer;
 
 /// The two clipping rungs' pixel tests.
 mod clipping;
@@ -6961,6 +6964,54 @@ fn webgpu_postprocessing_lensflare() {
     );
 }
 
+/// Not graded: three.js itself scores 0.818% (818 pixels) against its own
+/// `webgpu_storage_buffer.jpg` on this machine, over the 0.1% limit, and lists
+/// the page in `test/e2e/puppeteer.js`' exceptions. See
+/// `docs/webgpu_storage_buffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_storage_buffer() {
+    let name = "webgpu_storage_buffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_storage_buffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_storage_buffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_storage_buffer::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -7246,6 +7297,7 @@ fn steady_frame_builds_nothing() {
     // Two transmission copies a frame, at the first back-side and the first
     // front-side draw: both textures exist from frame one.
     rung!(webgpu_materials_transmission);
+    rung!(webgpu_storage_buffer);
 }
 
 // ---------------------------------------------------------------------------
