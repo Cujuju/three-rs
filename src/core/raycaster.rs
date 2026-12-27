@@ -319,7 +319,10 @@ impl ObjectRef {
         let mut object = self.borrow_mut();
         let matrix_world = object.matrix_world;
         match &mut object.payload {
-            Payload::None | Payload::Light(_) | Payload::ClippingGroup(_) => {}
+            Payload::None
+            | Payload::Light(_)
+            | Payload::ClippingGroup(_)
+            | Payload::BundleGroup(_) => {}
             Payload::Mesh(mesh) => {
                 if mesh.line_segments.is_some() {
                     crate::addons::lines::raycast(mesh, &matrix_world, self, raycaster, intersects);
