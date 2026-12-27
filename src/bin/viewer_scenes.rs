@@ -177,6 +177,7 @@ examples! {
     web TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
     viewer TslVfxTornado, webgpu_tsl_vfx_tornado, "../../examples/webgpu_tsl_vfx_tornado.rs";
     viewer TslComputeAttractorsParticles, webgpu_tsl_compute_attractors_particles, "../../examples/webgpu_tsl_compute_attractors_particles.rs";
+    viewer MaterialsNodeInstance, webgpu_materials_node_instance, "../../examples/webgpu_materials_node_instance.rs";
     web SkinningInstancing, webgpu_skinning_instancing, "../../examples/webgpu_skinning_instancing.rs";
     viewer SkinningInstancingIndividual, webgpu_skinning_instancing_individual, "../../examples/webgpu_skinning_instancing_individual.rs";
     viewer InstancingMorph, webgpu_instancing_morph, "../../examples/webgpu_instancing_morph.rs";

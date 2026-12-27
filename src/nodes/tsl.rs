@@ -566,6 +566,37 @@ pub fn user_data(name: &str, ty: Type) -> NodeRef {
     })
 }
 
+/// `materialReference( name, type )` — `MaterialReferenceNode`: an object-group
+/// `uniform()` whose value is that property of the material being drawn, read
+/// again before every draw. It is how the materials made with
+/// [`MeshBasicNodeMaterial::instance`] give one shared graph their own values.
+///
+/// `name` is an entry of the material's
+/// [`properties`](crate::materials::MeshBasicNodeMaterial::properties)
+/// (`myColor`), `userData.` and an entry of its
+/// [`user_data`](crate::materials::MeshBasicNodeMaterial::user_data)
+/// (`userData.phase`), or a number or colour of the material itself by three's
+/// name for it (`emissiveIntensity`). A missing one reads as zero, as
+/// [`user_data`]'s does. In a shadow pass the material being drawn is the
+/// shadow's, in three too.
+///
+/// Three can leave `type` out and take it from the value; here it is given.
+/// Three's `material` argument and its array and texture types are not ported.
+///
+/// [`MeshBasicNodeMaterial::instance`]: crate::materials::MeshBasicNodeMaterial::instance
+pub fn material_reference(name: &str, ty: Type) -> NodeRef {
+    let name = name.to_owned();
+    let length = ty.components();
+    uniform_frame(ty, move |frame| {
+        let value = frame
+            .material
+            .and_then(|material| material.reference(&name));
+        let mut values = value.map_or_else(Vec::new, |value| value.components());
+        values.resize(length, 0.0);
+        values
+    })
+}
+
 /// `uniform( value, type )` — the low-level constructor every uniform
 /// accessor in this module builds on; `source` says where the renderer reads
 /// the value from.

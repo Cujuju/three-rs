@@ -388,6 +388,7 @@ pub fn shadow_material_for(
     source: &MeshBasicNodeMaterial,
     shadow_type: crate::lights::ShadowMapType,
 ) -> MeshBasicNodeMaterial {
+    let source = &*source.with_synced_nodes();
     let mut material = MeshBasicNodeMaterial::new();
     material.name = "ShadowMaterial";
     material.blending = Blending::No;

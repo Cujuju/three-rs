@@ -535,16 +535,24 @@ struct Renderable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct MaterialKey {
     id: usize,
+    /// The id the built programs are kept under, which is `id` for all but a
+    /// `NodeMaterialInstance`: there it is the node material's, while `id`
+    /// keeps each instance's uniforms apart.
+    program: usize,
     version: u32,
     variant: u64,
+    /// `MeshBasicNodeMaterial::instance_key`.
+    instance: u64,
 }
 
 impl MaterialKey {
     fn of(material: &MeshBasicNodeMaterial) -> Self {
         Self {
             id: material.id.get(),
-            version: material.version,
+            program: material.program_id(),
+            version: material.program_version(),
             variant: 0,
+            instance: material.instance_key(),
         }
     }
 
@@ -595,6 +603,8 @@ fn override_material(
     side_variant: u64,
 ) -> (MeshBasicNodeMaterial, MaterialKey) {
     let mut material = base.clone();
+    let source_key = MaterialKey::of(source);
+    let source = &*source.with_synced_nodes();
     if source.position_node.is_some() {
         material.position_node = source.position_node.clone();
     }
@@ -606,7 +616,7 @@ fn override_material(
     // Sources that bring nothing of their own share one key.
     let brings =
         source.position_node.is_some() || source.alpha_test > 0.0 || source.alpha_map.is_some();
-    let source = brings.then(|| (source.id.get(), source.version));
+    let source = brings.then_some((source_key.program, source_key.version, source_key.instance));
     let variant = hash_of(&(VARIANT_OVERRIDE, source, side_variant));
     (material, MaterialKey::of(base).variant(variant))
 }
@@ -743,14 +753,16 @@ impl OutlineSelection {
         original: Option<&MeshBasicNodeMaterial>,
         side_variant: u64,
     ) -> (Cow<'a, MeshBasicNodeMaterial>, MaterialKey) {
-        match original.filter(|original| original.position_node.is_some()) {
+        let synced = original.map(MeshBasicNodeMaterial::with_synced_nodes);
+        let position_node = synced.as_ref().and_then(|m| m.position_node.as_ref());
+        match original.zip(position_node) {
             None => (
                 Cow::Borrowed(base),
                 MaterialKey::of(base).variant(side_variant),
             ),
-            Some(original) => {
+            Some((original, position_node)) => {
                 let mut material = base.clone();
-                material.position_node = original.position_node.clone();
+                material.position_node = Some(position_node.clone());
                 let variant = hash_of(&(VARIANT_OUTLINE_PASS, base.id.get(), side_variant));
                 (
                     Cow::Owned(material),
@@ -1330,8 +1342,9 @@ pub struct Renderer {
     /// [`Renderer::sweep_programs`].
     programs: HashMap<u64, ProgramEntry>,
     /// `NodeManager.nodeBuilderCache`: a material's built `NodeProgram`s, by
-    /// `material.id`. A steady frame is served from here without touching the
-    /// node builder; see `node_builder_state()`. Aged out by
+    /// `material.id`, or by its node material's for a `NodeMaterialInstance`.
+    /// A steady frame is served from here without touching the node builder;
+    /// see `node_builder_state()`. Aged out by
     /// [`CACHE_GRACE_FRAMES`], a contract consumers rely on (`docs/api.md`
     /// decision 13).
     node_builder_states: HashMap<usize, MaterialStates>,
@@ -2994,6 +3007,7 @@ impl Renderer {
                 ),
             };
             let mut material = material.into_owned();
+            material.sync_nodes();
             if let Some(side) = side {
                 material.side = side;
             }
@@ -4585,6 +4599,7 @@ impl Renderer {
     fn draw_quad_mesh(&mut self, quad: &QuadMesh) {
         let key = MaterialKey::of(&quad.material).variant(VARIANT_QUAD);
         let mut material = quad.material.clone();
+        material.sync_nodes();
         material.vertex_node = Some(materials::quad_vertex_node());
         // A quad without a `fragmentNode` takes the MRT branch as a mesh does.
         let mrt = self
@@ -6466,6 +6481,7 @@ impl Renderer {
         // change after the first draw rebuilds (issue #276).
         let dynamic_key = hash_of(&(
             item.key.variant,
+            item.key.instance,
             &item.setup,
             &item.fog,
             output_components,
@@ -6476,7 +6492,7 @@ impl Renderer {
         let frames = self.node_frame.frame_id;
         let states = self
             .node_builder_states
-            .entry(item.key.id)
+            .entry(item.key.program)
             .or_insert_with(|| MaterialStates {
                 version: item.key.version,
                 last_used: frames,

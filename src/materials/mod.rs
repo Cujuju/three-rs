@@ -8,6 +8,7 @@ pub(crate) mod fields;
 pub mod lighting_model;
 pub(crate) mod line2;
 mod node_material;
+mod node_material_instance;
 pub mod phong;
 pub mod physical;
 pub(crate) mod toon;
@@ -24,6 +25,7 @@ pub use node_material::{
 };
 
 pub use blending::{BlendEquation, BlendFactor, BlendMode, Blending};
+pub use node_material_instance::{MaterialValue, NodeMaterialRef};
 
 use std::cell::Cell;
 
@@ -875,6 +877,16 @@ pub struct MeshBasicNodeMaterial {
     /// `Background`'s material samples the cube map through the background
     /// uniforms rather than an env map.
     pub name: &'static str,
+    /// `NodeMaterialInstance.nodeMaterial`: the node material whose shader
+    /// this one draws with. Set by [`instance`](Self::instance).
+    pub node_material: Option<NodeMaterialRef>,
+    /// The properties an application adds to a material (`material.myColor =
+    /// …`), which
+    /// [`material_reference`](crate::nodes::tsl::material_reference) reads by
+    /// name.
+    pub properties: std::collections::BTreeMap<String, MaterialValue>,
+    /// `Material.userData`, narrowed to what a uniform can hold.
+    pub user_data: std::collections::BTreeMap<String, MaterialValue>,
 }
 
 impl Default for MeshBasicNodeMaterial {
@@ -1028,6 +1040,9 @@ impl Default for MeshBasicNodeMaterial {
             stencil_z_fail: StencilOp::Keep,
             stencil_z_pass: StencilOp::Keep,
             name: "",
+            node_material: None,
+            properties: Default::default(),
+            user_data: Default::default(),
         }
     }
 }
@@ -1106,8 +1121,13 @@ impl MeshBasicNodeMaterial {
     /// `version` so the next frame builds the program afresh. Call it after
     /// changing anything the program depends on — the struct docs list what
     /// does and does not.
+    ///
+    /// Does nothing on an [`instance`](Self::instance): call it on the node
+    /// material, for all of its instances.
     pub fn set_needs_update(&mut self) {
-        self.version += 1;
+        if self.node_material.is_none() {
+            self.version += 1;
+        }
     }
 
     /// The sampler half of `RenderObject.getMaterialCacheKey()` on the WebGPU
@@ -1183,7 +1203,14 @@ impl MeshBasicNodeMaterial {
     /// transmission > 0 || backdropNode` — a material that reads the frame
     /// has to be drawn after it.
     pub(crate) fn in_transparent_list(&self) -> bool {
-        self.transparent || self.transmission > 0.0 || self.backdrop_node.is_some()
+        self.transparent || self.transmission > 0.0 || self.has_backdrop_node()
+    }
+
+    fn has_backdrop_node(&self) -> bool {
+        match &self.node_material {
+            Some(node_material) => node_material.borrow().backdrop_node.is_some(),
+            None => self.backdrop_node.is_some(),
+        }
     }
 
     /// `NodeBuilder.isOpaque()` — `transparent === false && blending ===
@@ -1423,6 +1450,10 @@ pub type MeshPhysicalNodeMaterial = MeshBasicNodeMaterial;
 /// itself: [`MeshBasicNodeMaterial::physical`] with
 /// [`thickness_color_node`](MeshBasicNodeMaterial::thickness_color_node) set.
 pub type MeshSSSNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a material that draws with another node material's
+/// shader — see [`MeshBasicNodeMaterial::instance`].
+pub type NodeMaterialInstance = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Normal` — see
 /// [`MeshBasicNodeMaterial::normal`].
