@@ -145,6 +145,7 @@ pub mod lights;
 pub mod loaders;
 pub mod materials;
 pub mod math;
+pub mod media;
 pub mod nodes;
 pub mod objects;
 pub mod renderer;
@@ -201,5 +202,5 @@ pub use renderer::{
 };
 pub use textures::{
     CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,
-    TextureType,
+    TextureType, VideoFrameTexture, VideoTexture,
 };

@@ -6707,7 +6707,15 @@ impl Renderer {
         // allocation, its view and every bind group built from it survive,
         // which is what makes a per-frame texture — a screencast frame, an shm
         // client buffer — cost one upload instead of a rebuild.
-        if let Some(cached) = self.textures_2d.get(&id) {
+        //
+        // An image of another size (`VideoFrameTexture.setFrame()`, whose first
+        // frame replaces an empty image) does not fit that allocation, so it
+        // gets its own below; the view and bind groups follow it.
+        if let Some(cached) = self
+            .textures_2d
+            .get(&id)
+            .filter(|cached| (cached.gpu.width(), cached.gpu.height()) == texture.size())
+        {
             if cached.version == version {
                 return cached.gpu.clone();
             }

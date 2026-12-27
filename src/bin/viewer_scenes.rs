@@ -139,4 +139,6 @@ examples! {
     viewer PostprocessingSsrAnimation, webgpu_postprocessing_ssr_animation, "../../examples/webgpu_postprocessing_ssr_animation.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer PostprocessingSsgiBallpool, webgpu_postprocessing_ssgi_ballpool, "../../examples/webgpu_postprocessing_ssgi_ballpool.rs";
+    viewer MaterialsVideo, webgpu_materials_video, "../../examples/webgpu_materials_video.rs";
+    viewer VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
 }
