@@ -24,6 +24,7 @@ three-rs/renderer_array_camera
 three-rs/renderer_array_texture
 three-rs/renderer_blending
 three-rs/renderer_compute_birds
+three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
 three-rs/renderer_centroid_sampling
 three-rs/renderer_compute_indirect
