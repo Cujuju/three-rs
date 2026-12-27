@@ -147,4 +147,7 @@ examples! {
     viewer BakingLightprobes, webgpu_baking_lightprobes, "../../examples/webgpu_baking_lightprobes.rs";
     web Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
     web LightprobesComplex, webgpu_lightprobes_complex, "../../examples/webgpu_lightprobes_complex.rs";
+    viewer ComputeParticles, webgpu_compute_particles, "../../examples/webgpu_compute_particles.rs";
+    viewer ComputeParticlesRain, webgpu_compute_particles_rain, "../../examples/webgpu_compute_particles_rain.rs";
+    viewer ComputeParticlesSnow, webgpu_compute_particles_snow, "../../examples/webgpu_compute_particles_snow.rs";
 }
