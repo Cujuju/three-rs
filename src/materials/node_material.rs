@@ -1307,8 +1307,19 @@ fn setup_normal_flow(
     vec4_join(vec![diffuse_color().xyz(), diffuse_color().w()]).max(float(0.0))
 }
 
+/// `MeshMatcapNodeMaterial.setupVariants()` — `diffuseColor.rgb.mulAssign(
+/// matcapColor.rgb )`, the matcap read at `matcapUV` through the texture's own
+/// matrix. Without a matcap, `vec3( mix( 0.2, 0.8, uv.y ) )`.
+fn setup_matcap(material: &MeshBasicNodeMaterial) -> NodeRef {
+    let color = match &material.matcap {
+        Some(matcap) => material_texture_with_uv("matcap", matcap, matcap_uv()).xyz(),
+        None => vec3_join(vec![mix(float(0.2), float(0.8), matcap_uv().y())]),
+    };
+    diffuse_color().xyz().mul_assign(color)
+}
+
 /// The fragment flow of a kind with no lighting model of its own
-/// ([`Flow::Unlit`]): Basic, Sprite, Points and Line2.
+/// ([`Flow::Unlit`]): Basic, Matcap, Sprite, Points and Line2.
 #[inline(never)]
 fn setup_unlit_flow(
     material: &MeshBasicNodeMaterial,
@@ -1322,6 +1333,9 @@ fn setup_unlit_flow(
     // in three) then reads it, through `BasicLightingModel.indirect()`.
     let has_ao = setup_ambient_occlusion(material, ctx, fragment);
     let basic_ao = has_ao && material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
+    if material.kind == MaterialKind::Matcap {
+        fragment.push(setup_matcap(material));
+    }
     // Only `MeshBasicNodeMaterial.setupEnvironment()` wraps the env map in
     // a `BasicEnvironmentNode`. `SpriteNodeMaterial`, `PointsNodeMaterial`
     // and `Line2NodeMaterial` also reach this flow but override no

@@ -2203,3 +2203,52 @@ fn previous_morph_matches_three() {
         "\n{ours}"
     );
 }
+
+/// `MeshMatcapNodeMaterial` on `webgpu_materials_matcap`'s head: the picture
+/// is read once, at `matcapUV` of the normal-mapped normal through the
+/// texture's matrix, and multiplied into the diffuse colour. The page has no
+/// lights and the material asks for none.
+#[test]
+fn materials_matcap_matches_three() {
+    use three_rs::Texture;
+
+    let mut material = three_rs::materials::MeshMatcapNodeMaterial::matcap(
+        three_rs::Color::new(1.0, 1.0, 1.0),
+        Some(Texture::new(1, 1, Some(vec![255; 4]))),
+    );
+    material.normal_map = Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ours = &program.fragment_wgsl;
+    let three = &fixture("materials_matcap_fragment.wgsl");
+
+    assert_eq!(
+        fingerprint(ours, Region::Body),
+        fingerprint(three, Region::Body),
+        "\n{ours}"
+    );
+    for statement in ["matcapUV =", "matcapUV, 1.0", "DiffuseColor.xyz * "] {
+        assert_eq!(
+            fingerprint(ours, Region::Statement(statement)),
+            fingerprint(three, Region::Statement(statement)),
+            "\n{ours}"
+        );
+    }
+    // The order the multiply has to sit in: after the normal map, before the
+    // output.
+    let at = |wgsl: &str, text: &str| wgsl.rfind(text).unwrap_or_else(|| panic!("no {text}"));
+    for wgsl in [ours, three] {
+        assert!(at(wgsl, "normalView =") < at(wgsl, "matcapUV ="));
+        assert!(at(wgsl, "matcapUV =") < at(wgsl, "DiffuseColor.x ="));
+        assert!(at(wgsl, "DiffuseColor.z =") < at(wgsl, "output.color ="));
+    }
+
+    // Without a matcap, `vec3( mix( 0.2, 0.8, uv.y ) )`.
+    material.matcap = None;
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ramp = "vec3<f32>( mix( 0.2, 0.8, matcapUV.y ) )";
+    assert!(
+        program.fragment_wgsl.contains(ramp),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}

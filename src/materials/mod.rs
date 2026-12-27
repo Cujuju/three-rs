@@ -228,6 +228,10 @@ pub enum MaterialKind {
     /// [`gradient_map`](MeshBasicNodeMaterial::gradient_map) (or a fixed
     /// two-step ramp without one). See `crate::materials::toon`.
     Toon,
+    /// `MeshMatcapNodeMaterial` — no lights: `setupVariants()` multiplies the
+    /// diffuse colour by [`matcap`](MeshBasicNodeMaterial::matcap) read at the
+    /// view-space normal, and the material's `lights` stays false.
+    Matcap,
 }
 
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
@@ -439,6 +443,10 @@ pub struct MeshBasicNodeMaterial {
     /// the direct light's `dotNL * 0.5 + 0.5` through. Read by the `Toon`
     /// kind only.
     pub gradient_map: Option<Texture>,
+    /// `MeshMatcapMaterial.matcap` — the picture of a lit sphere the colour is
+    /// multiplied by, read at `matcapUV`. Without one the multiplier is a
+    /// vertical grey ramp. Read by the `Matcap` kind only.
+    pub matcap: Option<Texture>,
     /// `MeshStandardMaterial.aoMap` / `.aoMapIntensity` — `materialAO`,
     /// `tex.r.sub( 1 ).mul( aoMapIntensity ).add( 1 )`, assigned to the
     /// `AmbientOcclusion` property by `NodeMaterial.setupAmbientOcclusion()`.
@@ -799,6 +807,7 @@ impl Default for MeshBasicNodeMaterial {
             metalness_map: None,
             emissive_map: None,
             gradient_map: None,
+            matcap: None,
             ao_map: None,
             ao_map_intensity: 1.0,
             light_map: None,
@@ -1222,6 +1231,20 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new MeshMatcapNodeMaterial( { color, matcap } )`.
+    ///
+    /// `lights` stays false, as `NodeMaterial`'s own default does: the shading
+    /// is all in the picture.
+    pub fn matcap(color: Color, matcap: Option<Texture>) -> Self {
+        Self {
+            kind: MaterialKind::Matcap,
+            color,
+            matcap,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshStandardNodeMaterial( { color, roughness, metalness } )`.
     pub fn standard(color: Color, roughness: f64, metalness: f64) -> Self {
         Self {
@@ -1258,6 +1281,10 @@ pub type MeshLambertNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Toon` — see
 /// [`MeshBasicNodeMaterial::toon`].
 pub type MeshToonNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a `NodeMaterial` whose kind is `Matcap` — see
+/// [`MeshBasicNodeMaterial::matcap`].
+pub type MeshMatcapNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Sprite`.
 pub type SpriteNodeMaterial = MeshBasicNodeMaterial;
@@ -1341,6 +1368,7 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.metalness_map,
             &m.emissive_map,
             &m.gradient_map,
+            &m.matcap,
             &m.ao_map,
             &m.light_map,
             &m.specular_map,

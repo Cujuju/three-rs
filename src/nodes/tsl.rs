@@ -4659,6 +4659,22 @@ pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_reference_uv(map, None, coord, sample_mode_for(map))
 }
 
+/// `materialReference( property, 'texture' ).context( { getUV: () => coord } )`
+/// — a [`material_texture`] at a coordinate the context supplies, still
+/// through the texture's own matrix (see [`texture_with_uv`]).
+pub(crate) fn material_texture_with_uv(
+    property: &'static str,
+    map: &Texture,
+    coord: NodeRef,
+) -> NodeRef {
+    texture_reference_uv(
+        map,
+        Some(TextureReference::Material(property)),
+        coord,
+        sample_mode_for(map),
+    )
+}
+
 /// `materialReference( property, 'texture' ).context( { getUV: () => coord,
 /// getTextureLevel: () => level } )` — a [`material_texture`] at a coordinate
 /// and a mip level the context supplies, for a tap that may sit in

@@ -180,12 +180,12 @@ pub use lights::{
     PointLight, ShadowCamera, SpotLight,
 };
 pub use loaders::{
-    BufferGeometryLoader, CubeTextureLoader, HdrCubeTextureLoader, HdrLoader, Ktx2Loader,
-    TextureLoader,
+    BufferGeometryLoader, CubeTextureLoader, ExrLoader, HdrCubeTextureLoader, HdrLoader,
+    Ktx2Loader, TextureLoader,
 };
 pub use materials::{
     Line2NodeMaterial, LineBasicNodeMaterial, MaterialKind, MeshBasicNodeMaterial,
-    MeshLambertNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
+    MeshLambertNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
     MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial, PointsNodeMaterial,
     SpriteNodeMaterial, ToneMapping,
 };
