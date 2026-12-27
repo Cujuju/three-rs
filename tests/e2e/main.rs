@@ -401,6 +401,10 @@ mod webgpu_baking_lightprobes;
 #[allow(dead_code)]
 mod webgpu_lightprobes;
 
+#[path = "../../examples/webgpu_lightprobes_complex.rs"]
+#[allow(dead_code)]
+mod webgpu_lightprobes_complex;
+
 #[path = "../../examples/webgpu_camera.rs"]
 #[allow(dead_code)]
 mod webgpu_camera;
@@ -6698,6 +6702,51 @@ fn webgpu_shadowmap_pointlight() {
     );
 }
 
+/// Two furnished rooms with a doorway between them, each with a
+/// `LightProbeGrid` of its own, the two baked in turns so that each bounce
+/// sees the other room.
+#[test]
+fn webgpu_lightprobes_complex() {
+    let name = "webgpu_lightprobes_complex";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lightprobes_complex::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lightprobes_complex::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lightprobes_complex::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// A Cornell box whose indirect light is a `LightProbeGrid` of 6×6×6 probes,
 /// baked three bounces deep before the first frame.
 #[test]
@@ -7232,6 +7281,7 @@ fn steady_frame_builds_nothing() {
         ["", "", "", "", "", "", "", ""]
     );
     rung!(webgpu_lightprobes);
+    rung!(webgpu_lightprobes_complex);
     rung!(webgpu_tsl_galaxy);
     rung!(webgpu_tsl_interoperability);
     rung!(webgpu_tsl_vfx_flames);

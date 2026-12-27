@@ -341,6 +341,7 @@ ClippingStencil, webgpu_clipping_stencil, "../../examples/webgpu_clipping_stenci
 LoaderGltfIridescence, webgpu_loader_gltf_iridescence, "../../examples/webgpu_loader_gltf_iridescence.rs";
 MaterialsTransmission, webgpu_materials_transmission, "../../examples/webgpu_materials_transmission.rs";
 Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
+LightprobesComplex, webgpu_lightprobes_complex, "../../examples/webgpu_lightprobes_complex.rs";
 }
 
 /// Where an example's assets come from: three.js at the commit this port is

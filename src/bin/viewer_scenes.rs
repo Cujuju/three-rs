@@ -137,4 +137,5 @@ examples! {
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer BakingLightprobes, webgpu_baking_lightprobes, "../../examples/webgpu_baking_lightprobes.rs";
     web Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
+    web LightprobesComplex, webgpu_lightprobes_complex, "../../examples/webgpu_lightprobes_complex.rs";
 }

@@ -368,6 +368,9 @@ mod webgpu_instance_sprites;
 #[path = "webgpu_lightprobes.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_lightprobes;
+#[path = "webgpu_lightprobes_complex.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_lightprobes_complex;
 #[path = "webgpu_skinning_points.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_skinning_points;
@@ -619,6 +622,9 @@ const GRADED: &[(&str, fn())] = &[
     }),
     ("webgpu_portal", || drop(webgpu_portal::init())),
     ("webgpu_lightprobes", || drop(webgpu_lightprobes::init())),
+    ("webgpu_lightprobes_complex", || {
+        drop(webgpu_lightprobes_complex::init())
+    }),
 ];
 
 // Read the viewer table without compiling its include_str! calls. This
