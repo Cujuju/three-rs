@@ -191,6 +191,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **`BatchedMesh` with no visible instances draws nothing** (#58): distinguish
+  non-batched draws (`None`) from empty batched draws (`Some(vec![])`) across
+  the main pass, planar and point shadow passes, `info()` draw counts and
+  `Renderer::compile`, matching three.js `WebGPUBackend._draw()`.
 - **glTF out-of-range node-tree indices and cycles return `Err` instead of
   panicking** (#49): `GltfLoader` now validates `node.children`, `scene.nodes`,
   `node.mesh`, `node.skin`, `skin.joints` and animation `target.node` indices
