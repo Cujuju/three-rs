@@ -440,6 +440,9 @@ mod webgpu_lights_physical;
 #[path = "../../examples/webgpu_lights_pointlights.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_pointlights;
+#[path = "../../examples/webgpu_lights_projector.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_projector;
 #[path = "../../examples/webgpu_lights_spotlight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_spotlight;
@@ -6685,6 +6688,50 @@ fn webgpu_lights_spotlight() {
     });
 }
 
+/// `webgpu_lights_projector`: `ProjectorLight` with a `colorNode`, over Lucy.
+/// See `docs/webgpu_lights_projector-progress.md`.
+#[test]
+fn webgpu_lights_projector() {
+    let name = "webgpu_lights_projector";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_projector::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_projector::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_projector::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// `webgpu_lights_pointlights`: two point lights pushing a head's triangles out.
 ///
 /// Ignored: three.js itself scores 208 of 100000 pixels (0.208%) against its
@@ -7224,6 +7271,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_shadowmap_pointlight);
     rung!(webgpu_lights_spotlight);
     rung!(webgpu_lights_pointlights);
+    rung!(webgpu_lights_projector);
     rung!(webgpu_lights_physical);
     // The PMREM is built once, before the first frame; `update` is idempotent,
     // so the steady frames neither render nor upload anything for it.
