@@ -1,6 +1,6 @@
 //! Port of `three.js/examples/jsm/lighting/LightProbeGrid.js`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::core::ObjectRef;
@@ -9,6 +9,8 @@ use crate::lights::{light_probe_grid, LightProbeGridNode, LightProbeGridState, A
 use crate::math::{Box3, Vector3};
 use crate::renderer::RenderTarget3D;
 use crate::textures::{Data3DTexture, TextureType};
+
+use super::light_probe_grid_bake::BakeResources;
 
 /// `class LightProbeGrid extends Light` — a 3D grid of L2 spherical harmonic
 /// irradiance probes, whose nine coefficients per probe are packed into one
@@ -21,15 +23,25 @@ use crate::textures::{Data3DTexture, TextureType};
 /// `width`, `height`, `depth` and `resolution` are fixed at construction, as
 /// they are in three.js where the atlas is only ever allocated once.
 #[derive(Clone, Debug)]
-pub struct LightProbeGrid(Rc<Inner>);
+pub struct LightProbeGrid(pub(super) Rc<Inner>);
 
-#[derive(Debug)]
-struct Inner {
+pub(super) struct Inner {
     object: ObjectRef,
     size: Vector3,
-    state: Rc<LightProbeGridState>,
+    pub(super) state: Rc<LightProbeGridState>,
     node: LightProbeGridNode,
     render_target: RenderTarget3D,
+    pub(super) bake: RefCell<BakeResources>,
+}
+
+/// The grid's own fields; what a bake keeps is scratch.
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LightProbeGrid")
+            .field("size", &self.size)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LightProbeGrid {
@@ -77,6 +89,7 @@ impl LightProbeGrid {
             state,
             node,
             render_target,
+            bake: RefCell::default(),
         }));
         grid.update_bounding_box();
         Ok(grid)

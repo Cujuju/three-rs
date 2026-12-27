@@ -2286,6 +2286,12 @@ pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
     math_node("sqrt", vec![x.into()])
 }
 
+/// `atan( x )` — `MathNode.ATAN` with one argument; [`NodeRef::atan2`] is the
+/// one with two.
+pub fn atan(x: impl Into<NodeRef>) -> NodeRef {
+    math_node("atan", vec![x.into()])
+}
+
 /// `max( a, b )`.
 pub fn max(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
     math_node("max", vec![a.into(), b.into()])
