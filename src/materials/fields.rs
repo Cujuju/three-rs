@@ -472,6 +472,7 @@ impl DrawRule {
                             | LightKind::Spot
                             | LightKind::Projector
                             | LightKind::Directional
+                            | LightKind::Sun
                     )
                 });
                 if material.anisotropy > 0.0 && direct_light && material.lights {

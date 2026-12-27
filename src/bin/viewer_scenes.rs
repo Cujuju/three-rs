@@ -176,4 +176,7 @@ examples! {
     viewer TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
     viewer TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
     viewer TslVfxTornado, webgpu_tsl_vfx_tornado, "../../examples/webgpu_tsl_vfx_tornado.rs";
+    viewer SkinningInstancing, webgpu_skinning_instancing, "../../examples/webgpu_skinning_instancing.rs";
+    viewer SkinningInstancingIndividual, webgpu_skinning_instancing_individual, "../../examples/webgpu_skinning_instancing_individual.rs";
+    viewer InstancingMorph, webgpu_instancing_morph, "../../examples/webgpu_instancing_morph.rs";
 }

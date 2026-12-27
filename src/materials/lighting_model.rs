@@ -66,6 +66,10 @@ pub struct DirectLightData {
     /// The light's colour times its intensity, shadow and distance / cone
     /// attenuation.
     pub light_color: NodeRef,
+    /// `lightNode.shadowNode` — the light's shadow factor on its own, which
+    /// `light_color` already includes. `None` where the light casts no shadow
+    /// or the object receives none.
+    pub shadow_node: Option<NodeRef>,
     /// The accumulators this light's contribution is added to.
     pub reflected_light: ReflectedLight,
 }
@@ -118,8 +122,8 @@ impl LightingBuilder<'_> {
                 model.direct_rect_area(&data, self);
                 continue;
             }
-            let Some((light_direction, light_color)) =
-                phong::setup_light(light, self.received_shadow_position, &mut self.stack)
+            let Some((light_direction, light_color, shadow_node)) =
+                phong::setup_light_node(light, self.received_shadow_position, &mut self.stack)
             else {
                 if let Some(radiance_at) = phong::radiance_at(light) {
                     model.indirect_radiance(&radiance_at, self);
@@ -129,6 +133,7 @@ impl LightingBuilder<'_> {
             let data = DirectLightData {
                 light_direction,
                 light_color,
+                shadow_node,
                 reflected_light: self.reflected_light.clone(),
             };
             model.direct(&data, self);
@@ -178,6 +183,44 @@ pub trait LightingModel: Debug {
 
     /// `indirect( builder )`.
     fn indirect(&self, _builder: &mut LightingBuilder) {}
+}
+
+/// Port of `three.js/src/nodes/functions/ShadowMaskModel.js`, the model of
+/// [`ShadowNodeMaterial`](super::ShadowNodeMaterial): the product of the
+/// lights' shadow factors, whatever their colour, intensity or attenuation,
+/// is what the surface lets through.
+#[derive(Debug)]
+pub struct ShadowMaskModel {
+    /// `float( 1 ).toVar( 'shadowMask' )`.
+    shadow_node: NodeRef,
+}
+
+impl ShadowMaskModel {
+    /// `new ShadowMaskModel()`.
+    pub fn new() -> Self {
+        Self {
+            shadow_node: float(1.0).to_var("shadowMask"),
+        }
+    }
+}
+
+impl Default for ShadowMaskModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LightingModel for ShadowMaskModel {
+    fn direct(&self, data: &DirectLightData, builder: &mut LightingBuilder) {
+        if let Some(shadow_node) = &data.shadow_node {
+            builder.push(self.shadow_node.mul_assign(shadow_node.clone()));
+        }
+    }
+
+    fn finish(&self, builder: &mut LightingBuilder) {
+        builder.push(diffuse_color().w().mul_assign(self.shadow_node.one_minus()));
+        builder.push(outgoing_light().assign(diffuse_color().xyz()));
+    }
 }
 
 /// `LightsNode.setup()` with a `lightingModel` in the context: `start()`,

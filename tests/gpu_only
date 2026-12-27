@@ -33,6 +33,7 @@ three-rs/renderer_external_device
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
+three-rs/renderer_instancing_morph
 three-rs/renderer_lines
 three-rs/renderer_material_map
 three-rs/renderer_mrt
@@ -44,8 +45,11 @@ three-rs/renderer_procedural_terrain
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
+three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
+three-rs/renderer_skinning_instancing_individual
 three-rs/renderer_sprites
+three-rs/renderer_sun_light
 three-rs/renderer_textures
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes

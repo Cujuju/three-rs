@@ -1,6 +1,7 @@
 //! The `Payload::Light` half of every light: what `AmbientLight`,
 //! `PointLight`, `SpotLight`, `ProjectorLight`, `DirectionalLight`,
-//! `HemisphereLight`, `RectAreaLight` and `LightProbe` add to `Object3D`.
+//! `HemisphereLight`, `RectAreaLight`, `LightProbe` and `SunLight` add to
+//! `Object3D`.
 //!
 //! One struct covers them all because the renderer's light list is uniform —
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
@@ -42,6 +43,9 @@ pub enum LightKind {
     /// `LightProbeGrid` — a grid of L2 irradiance probes in a 3-D atlas, a
     /// light like any other as far as `LightsNode` is concerned.
     ProbeGrid,
+    /// `SunLight` — a directional light with no target, whose shadow is
+    /// cascaded over the view frustum.
+    Sun,
 }
 
 /// `light.colorNode`, in the two forms three.js gives it.
@@ -483,6 +487,28 @@ impl RectAreaLight {
         light.width = width;
         light.height = height;
         into_node("RectAreaLight", light)
+    }
+}
+
+/// Port of `three.js/examples/jsm/lights/SunLight.js` — `class SunLight
+/// extends Light`: a light at infinity, like a [`DirectionalLight`] that has
+/// no target and always shines from its position towards the origin. Its shadow
+/// needs no fitting: two cascades follow the view camera.
+///
+/// `shadow.camera`'s `near` and `far` are the only planes of it the cascades
+/// read; `far` is how far from the camera shadows are drawn.
+pub struct SunLight;
+
+impl SunLight {
+    /// `new SunLight( color, intensity )` — a `SunLightShadow`, and
+    /// `this.position.copy( Object3D.DEFAULT_UP )`.
+    #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
+    pub fn new(color: Color, intensity: f64) -> ObjectRef {
+        let mut light = LightObject::base(LightKind::Sun, color, intensity);
+        light.shadow = Some(Box::new(LightShadow::sun()));
+        let node = into_node("SunLight", light);
+        node.borrow_mut().position.set(0.0, 1.0, 0.0);
+        node
     }
 }
 

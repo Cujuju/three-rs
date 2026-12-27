@@ -1288,6 +1288,27 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new ShadowNodeMaterial( { color, opacity } )` — `ShadowMaterial` under
+    /// `WebGPURenderer`: transparent but for the shadows that fall on it. Its
+    /// one override is `setupLightingModel()`, a
+    /// [`ShadowMaskModel`](lighting_model::ShadowMaskModel), so it is a
+    /// `lighting_model` rather than a [`MaterialKind`].
+    ///
+    /// The mesh needs `receive_shadow`, and a light in the scene a shadow:
+    /// with lights but no shadows it draws nothing, and with no lights at all
+    /// it is plain `color` at `opacity`, as in three.
+    pub fn shadow(color: Color, opacity: f64) -> Self {
+        Self {
+            color,
+            opacity,
+            lights: true,
+            transparent: true,
+            lighting_model: Some(std::rc::Rc::new(lighting_model::ShadowMaskModel::new())),
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshPhongNodeMaterial( { color } )`. `NodeMaterial.lights` is true
     /// for every lit material, which is what puts the `LightsNode` flow in the
     /// fragment stage.
@@ -1405,6 +1426,10 @@ pub type MeshSSSNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Normal` — see
 /// [`MeshBasicNodeMaterial::normal`].
 pub type MeshNormalNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for the shadow catcher — see
+/// [`MeshBasicNodeMaterial::shadow`].
+pub type ShadowNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Line2` — see
 /// [`MeshBasicNodeMaterial::line2`] and [`crate::addons::lines`].

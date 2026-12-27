@@ -9,6 +9,7 @@ mod light_shadow;
 pub(crate) mod point_shadow;
 mod rect_area_light_node;
 mod shadow_filter;
+mod sun_light_shadow;
 
 pub use ies_spot_light::{IesMap, IesSpotLight};
 pub use light::Light;
@@ -17,7 +18,7 @@ pub(crate) use light_object::light_probe_grid;
 pub use light_object::LightProbe;
 pub use light_object::{
     AmbientLight, DirectionalLight, HemisphereLight, LightColorNode, LightKind, LightObject,
-    PointLight, ProjectorLight, RectAreaLight, SpotLight,
+    PointLight, ProjectorLight, RectAreaLight, SpotLight, SunLight,
 };
 pub(crate) use light_probe_grid_node::LightProbeGridState;
 pub use light_probe_grid_node::{evaluate_grid_irradiance, LightProbeGridNode, ATLAS_PADDING};
@@ -30,3 +31,5 @@ pub use shadow_filter::{
     vsm_shadow_filter, ShadowFilter, ShadowFilterFn, ShadowFilterInputs, ShadowFilterMap,
     ShadowMapType,
 };
+pub use sun_light_shadow::SunCascades;
+pub(crate) use sun_light_shadow::CASCADE_COUNT;

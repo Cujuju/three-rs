@@ -517,6 +517,18 @@ mod webgpu_compute_particles_snow;
 #[allow(dead_code)]
 mod webgpu_morphtargets_face;
 
+#[path = "../../examples/webgpu_skinning_instancing.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing;
+
+#[path = "../../examples/webgpu_skinning_instancing_individual.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing_individual;
+
+#[path = "../../examples/webgpu_instancing_morph.rs"]
+#[allow(dead_code)]
+mod webgpu_instancing_morph;
+
 #[path = "../../examples/webgpu_materials_video.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_video;
@@ -8218,6 +8230,176 @@ fn webgpu_compute_geometry() {
     });
 }
 
+/// Thirty Michelles drawn from one `SkinnedMesh` with an `instanceMatrix`:
+/// one skeleton poses them all and the instance places each, under two point
+/// lights, blurred by a `gaussianBlur()` whose direction is the pass's own
+/// linear depth. The clip is at its first keyframe and `oscSine( 0 )` is zero,
+/// so the `range()` colours are generated but weighted out of the frame;
+/// `skinned_instances_match_three` in `tests/nodes_display_wgsl.rs` covers
+/// them.
+#[test]
+fn webgpu_skinning_instancing() {
+    let name = "webgpu_skinning_instancing";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_skinning_instancing::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_skinning_instancing::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_skinning_instancing::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Thirty Michelles, each at its own time of the clip and with its own build,
+/// skinned by one compute kernel from per-instance bone matrices and drawn by
+/// an ordinary `Mesh` with a `count`, whose shadows fall on a `ShadowMaterial`.
+///
+/// Not graded: three.js itself scores 0.140% (140 pixels) against its own
+/// `webgpu_skinning_instancing_individual.jpg` on this machine, over the 0.1%
+/// limit, and the port's frame is pixel-identical to three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 0 differing pixels), so it
+/// scores the same 140. See
+/// `docs/webgpu_skinning_instancing_individual-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_skinning_instancing_individual() {
+    let name = "webgpu_skinning_instancing_individual";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_skinning_instancing_individual::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_skinning_instancing_individual::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_skinning_instancing_individual::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// 1024 horses, one `InstancedMesh`, each at its own time of one morph clip
+/// through its row of `morphTexture`, under a `SunLight` whose two shadow
+/// cascades follow the camera.
+///
+/// Not graded: three.js itself scores 1.891% (1891 pixels) against its own
+/// `webgpu_instancing_morph.jpg` on this machine, over the 0.1%
+/// limit, and the port's frame is pixel-identical to three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 0 differing pixels), so it
+/// scores the same 1891.
+/// See `docs/webgpu_instancing_morph-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_instancing_morph() {
+    let name = "webgpu_instancing_morph";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_instancing_morph::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_instancing_morph::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_instancing_morph::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The rung whose pixels prove the least.
 ///
 /// Three's own frame is black apart from the particle cloud, which at 400x250
@@ -9704,6 +9886,11 @@ fn steady_frame_builds_nothing() {
     // writes the one texture a frame on both pages too.
     rung!(webgpu_skinning, 1);
     rung!(webgpu_skinning_points, 1);
+    // `Skeleton.update()` sets `boneTexture.needsUpdate` every frame, moved or
+    // not; three.js uploads the same one.
+    rung!(webgpu_skinning_instancing, 1);
+    rung!(webgpu_skinning_instancing_individual);
+    rung!(webgpu_instancing_morph);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its
     // matrices texture every `animateMeshes()`; three.js uploads the same two.

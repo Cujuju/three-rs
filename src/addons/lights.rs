@@ -1,6 +1,6 @@
-//! Ports of `three.js/examples/jsm/lights/`: `RectAreaLightTexturesLib.js`,
-//! and `LightProbeGenerator.js`, which r188 reduced to stubs when it removed
-//! `LightProbe` from the renderers.
+//! Ports of `three.js/examples/jsm/lights/`: [`SunLight`],
+//! `RectAreaLightTexturesLib.js`, and `LightProbeGenerator.js`, which r188
+//! reduced to stubs when it removed `LightProbe` from the renderers.
 
 use crate::core::ObjectRef;
 use crate::error::Error;
@@ -12,6 +12,8 @@ use crate::math::SphericalHarmonics3;
 use crate::renderer::Renderer;
 use crate::textures::{CubeTexture, MinFilter, Texture};
 use crate::utils::warn_once;
+
+pub use crate::lights::SunLight;
 
 /// `class LightProbeGenerator`. It used to project an environment cube onto
 /// spherical harmonics; since three.js r188 both methods warn and return an

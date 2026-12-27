@@ -5,6 +5,7 @@
 //! descriptors the node builder produced — there is nothing per-material here.
 
 use crate::core::{Layers, Object3D};
+use crate::lights::CASCADE_COUNT;
 use crate::materials::{DepthFunc, Side};
 use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
@@ -489,10 +490,14 @@ pub struct LightState {
     pub shadow_radius: f64,
     /// `light.shadow.blurSamples` (VSM).
     pub shadow_blur_samples: f64,
-    /// `light.shadow.mapSize`.
+    /// `light.shadow.mapSize`, or the whole atlas of a `SunLight`.
     pub shadow_map_size: Vector2,
     /// `light.shadow.intensity`.
     pub shadow_intensity: f64,
+    /// `SunLightShadow.getMatrix( i )`.
+    pub shadow_cascade_matrices: [Matrix4; CASCADE_COUNT],
+    /// `SunLightShadow._cascadeData[ i ]`.
+    pub shadow_cascade_data: [Vector4; CASCADE_COUNT],
 }
 
 impl Default for LightState {
@@ -518,6 +523,8 @@ impl Default for LightState {
             shadow_blur_samples: 8.0,
             shadow_map_size: Vector2::new(512.0, 512.0),
             shadow_intensity: 1.0,
+            shadow_cascade_matrices: [Matrix4::identity(); CASCADE_COUNT],
+            shadow_cascade_data: [Vector4::new(0.0, 0.0, 0.0, 0.0); CASCADE_COUNT],
         }
     }
 }
@@ -1175,6 +1182,14 @@ impl UniformContext<'_> {
                     vec![s.x as f32, s.y as f32]
                 }
                 UniformSource::ShadowIntensity(i) => vec![self.lights[*i].shadow_intensity as f32],
+                UniformSource::ShadowCascadeMatrix(i, cascade) => self.lights[*i]
+                    .shadow_cascade_matrices[*cascade]
+                    .to_f32_array()
+                    .to_vec(),
+                UniformSource::ShadowCascadeData(i, cascade) => {
+                    let d = self.lights[*i].shadow_cascade_data[*cascade];
+                    vec![d.x as f32, d.y as f32, d.z as f32, d.w as f32]
+                }
                 UniformSource::ToneMappingExposure => vec![self.tone_mapping_exposure as f32],
                 UniformSource::Value(values) => values.iter().map(|&v| v as f32).collect(),
                 // Read per draw, so `sampleWeight.value = …` between two

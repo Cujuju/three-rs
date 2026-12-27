@@ -126,9 +126,15 @@ impl Payload {
         }
     }
 
-    /// `object.isInstancedMesh`.
+    /// `object.isInstancedMesh` — true for a [`SkinnedMesh`] with an
+    /// [`instance_matrix`](SkinnedMesh::instance_matrix) too, which is what a
+    /// three.js page sets the flag by hand for.
     pub fn is_instanced_mesh(&self) -> bool {
-        matches!(self, Payload::InstancedMesh(_))
+        match self {
+            Payload::InstancedMesh(_) => true,
+            Payload::SkinnedMesh(skin) => skin.instance_matrix.is_some(),
+            _ => false,
+        }
     }
 
     /// `object.isLine` — true for a `LineSegments` too, exactly as in three.js
@@ -416,14 +422,17 @@ impl Payload {
             // An instanced geometry's `instanceCount` (a `LineSegments2`'s
             // segment count) wins over this; the renderer reads it first.
             Payload::Mesh(mesh) => mesh.count.unwrap_or(1) as u32,
+            Payload::SkinnedMesh(skin) => skin.mesh.count.unwrap_or(1) as u32,
             _ => 1,
         }
     }
 
-    /// `InstancedMesh.instanceMatrix`, `None` for a plain mesh.
+    /// `InstancedMesh.instanceMatrix`, or the one set on a `SkinnedMesh`;
+    /// `None` for a plain mesh.
     pub fn instance_matrix(&self) -> Option<&InstancedBufferAttribute> {
         match self {
             Payload::InstancedMesh(instanced) => Some(&instanced.instance_matrix),
+            Payload::SkinnedMesh(skin) => skin.instance_matrix.as_ref(),
             _ => None,
         }
     }

@@ -34,6 +34,12 @@ mod webgpu_postprocessing_3dlut;
 #[path = "../examples/webgpu_refraction.rs"]
 #[allow(dead_code)]
 mod webgpu_refraction;
+#[path = "../examples/webgpu_skinning_instancing.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing;
+#[path = "../examples/webgpu_skinning_instancing_individual.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing_individual;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -2461,6 +2467,106 @@ fn morph_normals_match_three() {
     assert!(head(&ours) && head(&three), "\n{ours}");
 }
 
+/// `webgpu_skinning_instancing`'s Michelles: `skinning( object )` and then
+/// `instancedMesh( object )` in one vertex stage, for the position and the
+/// normal, and a fragment stage whose colour and metalness are both mixed
+/// towards a `range()` of the instance.
+#[test]
+fn skinned_instances_match_three() {
+    use three_rs::nodes::skinning::SkinEntry;
+    use three_rs::nodes::tsl::InstanceEntry;
+
+    let ctx = SetupContext {
+        skin: Some(SkinEntry { previous: false }),
+        // `position`, `normal`, `skinIndex` and `skinWeight`.
+        instance: Some(InstanceEntry::new(
+            webgpu_skinning_instancing::INSTANCE_COUNT,
+            4,
+            false,
+            false,
+        )),
+        instanced: true,
+        lights: (0..2)
+            .map(|index| LightDesc {
+                projection: None,
+                probe_grid: None,
+                ies_map: None,
+                color_node: None,
+                index,
+                kind: LightKind::Point,
+                shadow_map: None,
+            })
+            .collect(),
+        ..SetupContext::default()
+    };
+    let material = webgpu_skinning_instancing::material();
+    let ours = NodeBuilder::new().build(&setup(&material, &ctx, None));
+
+    let vertex = &ours.vertex_wgsl;
+    let three = fixture("webgpu_skinning_instancing_m00_skin.wgsl");
+    // `setupPosition()` alone: past it the port writes `v_positionView` out
+    // twice, once for each stage that reads it, where three reads it back.
+    let positioned = |wgsl: &str| {
+        let main = region(wgsl, Region::Vertex);
+        let end = main.find("varyings.").expect("a varying");
+        format!("@vertex\n{}\nreturn varyings;", &main[..end])
+    };
+    assert_eq!(
+        fingerprint(&positioned(vertex), Region::Vertex),
+        fingerprint(&positioned(&three), Region::Vertex),
+        "\n{vertex}"
+    );
+    // The bones first, the instance second.
+    for wgsl in [vertex, &three] {
+        let main = region(wgsl, Region::Vertex);
+        let skinned = main.rfind("skinWeight").expect("the skinned normal");
+        let instanced = main
+            .find("vec4<f32>( positionLocal, 1.0 ) ).xyz;")
+            .expect("the instanced position");
+        assert!(skinned < instanced, "\n{main}");
+    }
+
+    let fragment = &ours.fragment_wgsl;
+    let three = fixture("webgpu_skinning_instancing_m01_skin.wgsl");
+    assert_eq!(
+        fingerprint(fragment, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{fragment}"
+    );
+}
+
+/// The same page's `gaussianBlur()` with the pass's own linear depth as its
+/// direction: the depth attachment of a multisampled pass, read with
+/// `textureLoad` in both passes of the blur.
+#[test]
+fn depth_directed_gaussian_blur_matches_three() {
+    use std::{cell::RefCell, rc::Rc};
+    use three_rs::{pass, PerspectiveCamera, Scene};
+
+    let scene_pass = pass(
+        Rc::new(RefCell::new(Scene::new())),
+        Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.6, 0.01, 40.0))),
+    );
+    // `PassNode.setup()`: `renderTarget.samples = renderer.samples`, 4 here.
+    scene_pass.depth_texture().set_multisample(true);
+    let blur = webgpu_skinning_instancing::blur(&scene_pass);
+    for (material, name) in blur.quad_materials().into_iter().zip([
+        "webgpu_skinning_instancing_m05_gaussian_blur_horizontal.wgsl",
+        "webgpu_skinning_instancing_m06_gaussian_blur_vertical.wgsl",
+    ]) {
+        let mut material = material.clone();
+        material.vertex_node = Some(three_rs::materials::quad_vertex_node());
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &SetupContext::default(), None))
+            .fragment_wgsl;
+        assert_eq!(
+            fingerprint(&ours, Region::Body),
+            fingerprint(&fixture(name), Region::Body),
+            "{name}\n{ours}"
+        );
+    }
+}
+
 /// `webgpu_postprocessing_motion_blur`'s morphing boxes: with a `velocity` in
 /// the MRT, `positionPrevious` is morphed in the same loop with last frame's
 /// base and influences.
@@ -2845,4 +2951,278 @@ fn materials_lightmap_matches_three() {
         !ours.contains("vec4<f32>( 1.0, 1.0, 1.0, 0.0 )"),
         "\n{ours}"
     );
+}
+
+/// The lights of `webgpu_skinning_instancing_individual`: the hemisphere, the
+/// key light, whose shadow `receives` says the object takes, and the rim.
+fn individual_lights(receives: bool) -> Vec<LightDesc> {
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::textures::DepthTexture;
+
+    [
+        LightKind::Hemisphere,
+        LightKind::Directional,
+        LightKind::Directional,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, kind)| LightDesc {
+        projection: None,
+        probe_grid: None,
+        ies_map: None,
+        color_node: None,
+        index,
+        kind,
+        shadow_map: (index == 1 && receives).then(|| ShadowMap::Planar(DepthTexture::new())),
+    })
+    .collect()
+}
+
+/// `ShadowMaterial` under `ShadowMaskModel`: the key light's shadow factor and
+/// nothing of any light's colour or direction, then the mask over the alpha.
+#[test]
+fn shadow_mask_matches_three() {
+    let ctx = SetupContext {
+        lights: individual_lights(true),
+        ..SetupContext::default()
+    };
+    let material =
+        three_rs::materials::ShadowNodeMaterial::shadow(three_rs::Color::from_hex(0x5d6568), 0.3);
+    let ours = NodeBuilder::new()
+        .build(&setup(&material, &ctx, None))
+        .fragment_wgsl;
+    let three = fixture("webgpu_skinning_instancing_individual_m21_shadow_mask.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{ours}"
+    );
+}
+
+/// The same page's crowd: the kernel that skins every vertex of every
+/// instance, and the vertex stages that read what it wrote, in the main pass
+/// (position and normal) and the shadow pass (position).
+#[test]
+fn computed_instanced_skinning_matches_three() {
+    let crowd = webgpu_skinning_instancing_individual::Crowd::load(&three_rs::Scene::new());
+
+    // A compute `main()` past the count test, delimited as a vertex one is.
+    let body = |wgsl: &str| {
+        let main = &wgsl[wgsl.find("fn main(").expect("a compute main")..];
+        let main = &main[main.find("{ return; }").expect("the count's early return")..];
+        format!("@vertex\n// code\n{main}\nreturn varyings;")
+    };
+    let ours = NodeBuilder::new().build_compute(&crowd.skinning).wgsl;
+    let three = fixture("webgpu_skinning_instancing_individual_m13_compute.wgsl");
+    assert_eq!(
+        fingerprint(&body(&ours), Region::Vertex),
+        fingerprint(&body(&three), Region::Vertex),
+        "\n{ours}"
+    );
+    for wgsl in [&ours, &three] {
+        assert!(wgsl.contains("Compute Instanced Skinning"), "\n{wgsl}");
+        // Every input is read-only; the output alone is written.
+        assert_eq!(wgsl.matches("var<storage, read_write>").count(), 1);
+        assert_eq!(wgsl.matches("var<storage, read>").count(), 6);
+    }
+
+    let mesh = crowd.mesh.borrow();
+    let material = mesh.mesh().unwrap().material.as_ref().unwrap();
+    for (material, lights, name) in [
+        (
+            material.clone(),
+            individual_lights(false),
+            "m16_vertex_body",
+        ),
+        (
+            three_rs::materials::shadow_material(material),
+            Vec::new(),
+            "m18_vertex_shadow",
+        ),
+    ] {
+        let ctx = SetupContext {
+            lights,
+            ..SetupContext::default()
+        };
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &ctx, None))
+            .vertex_wgsl;
+        let three = fixture(&format!(
+            "webgpu_skinning_instancing_individual_{name}.wgsl"
+        ));
+        assert_eq!(
+            fingerprint(&ours, Region::Vertex),
+            fingerprint(&three, Region::Vertex),
+            "{name}\n{ours}"
+        );
+    }
+}
+
+/// `webgpu_instancing_morph`'s horse, a position and its 15 targets, with the
+/// influences of each instance in a row of `texture`.
+fn instanced_morph_context(texture: &three_rs::textures::Texture) -> SetupContext {
+    use three_rs::core::BufferAttribute;
+    use three_rs::nodes::tsl::InstanceEntry;
+
+    let vertices = 796;
+    let zeros = || BufferAttribute::new(vec![0f32; vertices * 3], 3);
+    let mut geometry = three_rs::core::BufferGeometry::new();
+    geometry.set_attribute("position", zeros());
+    geometry.set_morph_attribute("position", vec![zeros(); 15]);
+    geometry.morph_targets_relative = true;
+    let mut morph = three_rs::nodes::morph::get_entry(&std::rc::Rc::new(geometry)).unwrap();
+    morph.morph_texture = Some(texture.clone());
+    SetupContext {
+        morph: Some(morph),
+        instance: Some(InstanceEntry::new(1024, 1, true, false)),
+        instanced: true,
+        instance_color: true,
+        geometry_missing_normal: true,
+        ..SetupContext::default()
+    }
+}
+
+/// The two vertex stages `webgpu_instancing_morph`'s horses have, in the scene
+/// pass and in the shadow pass: the base influence and each target's read from
+/// `morphTexture` at `( column, instanceIndex )`, then the instance matrix.
+#[test]
+fn instanced_morph_matches_three() {
+    let texture = three_rs::textures::Texture::data_r32float(16, 1024, &vec![0.0; 16 * 1024]);
+    let ctx = instanced_morph_context(&texture);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::standard(
+        three_rs::Color::from_hex(0xffffff),
+        1.0,
+        0.0,
+    );
+    material.flat_shading = true;
+    let lit = SetupContext {
+        lights: vec![LightDesc {
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            color_node: None,
+            index: 0,
+            kind: LightKind::Hemisphere,
+            shadow_map: None,
+        }],
+        ..ctx.clone()
+    };
+    for (material, ctx, name) in [
+        (material.clone(), lit, "m00_vertex_horse"),
+        (
+            three_rs::materials::shadow_material(&material),
+            ctx,
+            "m02_vertex_shadow",
+        ),
+    ] {
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        let ours = program.vertex_wgsl;
+        let three = fixture(&format!("webgpu_instancing_morph_{name}.wgsl"));
+        assert_eq!(
+            fingerprint(&ours, Region::Vertex),
+            fingerprint(&three, Region::Vertex),
+            "{name}\n{ours}"
+        );
+        if name == "m02_vertex_shadow" {
+            // The instance's colour reaches even the black of a caster.
+            let three = fixture("webgpu_instancing_morph_m03_fragment_shadow.wgsl");
+            assert_eq!(
+                fingerprint(&program.fragment_wgsl, Region::Body),
+                fingerprint(&three, Region::Body),
+                "{}",
+                program.fragment_wgsl
+            );
+        }
+    }
+}
+
+/// `webgpu_instancing_morph`'s two lit fragment stages. The horses take no
+/// shadow: `SunLightNode`'s direction is its position's, with no target. The
+/// ground's sun is shadowed by `SunShadowNode`: both cascades of one atlas,
+/// far one first, each behind its own depth test and blended over the last.
+#[test]
+fn sun_light_matches_three() {
+    use three_rs::lights::{ShadowFilter, ShadowMapType};
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::textures::DepthTexture;
+
+    let lights = |shadow_map| {
+        vec![
+            LightDesc {
+                projection: None,
+                probe_grid: None,
+                ies_map: None,
+                color_node: None,
+                index: 0,
+                kind: LightKind::Sun,
+                shadow_map,
+            },
+            LightDesc {
+                projection: None,
+                probe_grid: None,
+                ies_map: None,
+                color_node: None,
+                index: 1,
+                kind: LightKind::Hemisphere,
+                shadow_map: None,
+            },
+        ]
+    };
+    let fog = three_rs::SceneFog::Linear(three_rs::Fog::new(
+        three_rs::Color::from_hex(0x99ddff),
+        5000.0,
+        10000.0,
+    ))
+    .node();
+    let texture = three_rs::textures::Texture::data_r32float(16, 1024, &vec![0.0; 16 * 1024]);
+    let mut horse = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xffffff), 1.0, 0.0);
+    horse.flat_shading = true;
+    let ground = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0x669933), 1.0, 0.0);
+    let atlas = ShadowMap::Sun {
+        map: DepthTexture::new(),
+        filter: ShadowFilter::of(ShadowMapType::Pcf, None),
+    };
+    for (material, ctx, name) in [
+        (
+            horse,
+            SetupContext {
+                lights: lights(None),
+                ..instanced_morph_context(&texture)
+            },
+            "m01_fragment_horse",
+        ),
+        (
+            ground,
+            SetupContext {
+                lights: lights(Some(atlas)),
+                ..SetupContext::default()
+            },
+            "m05_fragment_ground",
+        ),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &ctx, Some(&fog)))
+            .fragment_wgsl;
+        let three = fixture(&format!("webgpu_instancing_morph_{name}.wgsl"));
+        // The port's hemisphere light normalises its direction once for the
+        // irradiance and once for the radiance; three shares one node.
+        let mut expected = fingerprint(&three, Region::Body);
+        *expected.calls.get_mut("normalize").unwrap() += 1;
+        assert_eq!(fingerprint(&ours, Region::Body), expected, "{name}\n{ours}");
+        // The fingerprint has no order: each cascade is read before the next,
+        // from the far one's depths to the near one's, and only then mixed.
+        let order = |wgsl: &str| {
+            let body = region(wgsl, Region::Body);
+            let mut at: Vec<(usize, &str)> = ["shadowValue = 1.0", "if (", "smoothstep("]
+                .iter()
+                .flat_map(|what| body.match_indices(what))
+                .collect();
+            at.sort();
+            at.into_iter()
+                .map(|(_, what)| what.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&ours), order(&three), "{name}\n{ours}");
+    }
 }
