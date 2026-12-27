@@ -766,6 +766,10 @@ mod webgpu_clipping;
 #[allow(dead_code)]
 mod webgpu_tsl_noise_smoothing;
 
+#[path = "../../examples/webgpu_tsl_occlusion_dither.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_occlusion_dither;
+
 #[path = "../../examples/webgpu_centroid_sampling.rs"]
 #[allow(dead_code)]
 mod webgpu_centroid_sampling;
@@ -10339,6 +10343,55 @@ fn webgpu_tsl_noise_smoothing() {
     });
 }
 
+/// Walls dithered away between the camera and a character, with their shadows
+/// kept whole (`maskShadowNode`). The Bayer matrix is still loading on the
+/// graded frame, so what is inside the cone is cut in full.
+#[test]
+fn webgpu_tsl_occlusion_dither() {
+    let name = "webgpu_tsl_occlusion_dither";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_occlusion_dither::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_occlusion_dither::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_occlusion_dither::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// The same hundred squares without and with multisampling, their uvs ending on
 /// the edge of an atlas tile.
 ///
@@ -10830,6 +10883,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_storage_buffer);
     // Two quads and two blurs alternate, one of each per target.
     rung!(webgpu_tsl_noise_smoothing, 0, 2);
+    rung!(webgpu_tsl_occlusion_dither);
     rung!(webgpu_centroid_sampling);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
