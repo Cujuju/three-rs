@@ -16,10 +16,13 @@
 //! compared as a set, as in `tests/nodes_compute_reduce_wgsl.rs`.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use three_rs::addons::utils::GutterFillGenerator;
+use three_rs::addons::utils::{GutterFillGenerator, SeamStitchGenerator};
+use three_rs::geometries::sphere_geometry;
 use three_rs::materials::{setup, SetupContext};
 use three_rs::nodes::{ComputeFlow, NodeBuilder};
+use three_rs::objects::Mesh;
 use three_rs::{MeshBasicNodeMaterial, Texture};
 
 macro_rules! three {
@@ -83,6 +86,7 @@ fn code(wgsl: &str) -> (String, Vec<String>) {
         wgsl[at..]
             .find("\n@compute")
             .or_else(|| wgsl[at..].find("\n@fragment"))
+            .or_else(|| wgsl[at..].find("\n@vertex"))
             .expect("an entry point"),
     );
     for line in functions.lines().filter(|l| !l.trim().is_empty()) {
@@ -150,6 +154,45 @@ fn check_fragment(material: &MeshBasicNodeMaterial, three: &str, what: &str) {
     let flow = setup(material, &SetupContext::default(), None);
     let program = NodeBuilder::new().build(&flow);
     assert_same(&program.fragment_wgsl, three, what);
+}
+
+#[track_caller]
+fn check_vertex(material: &MeshBasicNodeMaterial, three: &str, what: &str) {
+    let flow = setup(material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    assert_same(&program.vertex_wgsl, three, what);
+}
+
+/// A sphere, whose own `uv` has a seam from pole to pole.
+#[test]
+fn seam_stitch_matches_three() {
+    let sphere = Mesh::new(
+        Rc::new(sphere_geometry(1.0, 32, 16)),
+        MeshBasicNodeMaterial::new(),
+    );
+    let mut generator = SeamStitchGenerator::new();
+    generator.channel = 0;
+    generator.set_geometry(&sphere);
+    generator.prepare(&Texture::new(200, 200, None));
+    let passes = generator.passes().expect("the sphere has a seam");
+    for (flow, three, what) in [
+        (passes[0], three!("seam_initialize.compute"), "initialize"),
+        (passes[1], three!("seam_limit.compute"), "limit"),
+        (passes[2], three!("seam_residual.compute"), "residual"),
+        (passes[3], three!("seam_solve.compute"), "solve"),
+    ] {
+        check(flow, three, &format!("seam stitch {what}"));
+    }
+    check_fragment(
+        generator.copy_material(),
+        three!("seam_copy.fragment"),
+        "seam copy",
+    );
+    let points = generator.points().expect("the sphere has a seam");
+    let points = points.borrow();
+    let material = points.material().expect("points have a material");
+    check_vertex(material, three!("seam_points.vertex"), "seam points");
+    check_fragment(material, three!("seam_points.fragment"), "seam points");
 }
 
 /// A 200 texel map: levels of 100, 50, 25, 12, 6, 3 and 1 texels. The first

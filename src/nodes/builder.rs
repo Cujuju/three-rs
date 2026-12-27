@@ -4478,8 +4478,13 @@ impl NodeBuilder {
             self.analyze(node);
         }
         self.stage = Stage::Vertex;
+        // The model-view-projection is read by the stack and by its own
+        // varying; a material's `vertexNode` by the stack alone, so
+        // `vec4( position.xy, 0, 1 )` is written where it is used.
         self.analyze(&flow.position);
-        self.analyze(&flow.position);
+        if !flow.has_vertex_node {
+            self.analyze(&flow.position);
+        }
         self.analyze_statements(&flow.vertex_statements);
         self.analyze_pending();
         self.declare_captured();
