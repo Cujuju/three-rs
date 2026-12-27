@@ -48,7 +48,7 @@ is about 2.4 times brighter in linear light. Why was not established.
 | `uv1`, the lights' move to the internal scene, objects without uvs | `src/addons/misc/progressive_light_map_gpu.rs` |
 | `potpack` against the module three vendors, run under node | `src/addons/libs/potpack.rs` |
 | the model's edges loading as `LineSegments` | `tests/gltf_loader.rs` |
-| no build or upload from the third frame on (the second is the first to draw the other map) | the steady-frame strip of `tests/e2e/main.rs` |
+| no build or upload from the third frame on (the second is the first to draw the other map) | `tests/baking_shadowmap_frames.rs`; also listed in the steady-frame strip of `tests/e2e/main.rs`, which today stops at an earlier page |
 
 ## Divergences
 
