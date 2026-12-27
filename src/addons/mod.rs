@@ -24,6 +24,7 @@ pub mod demuxer_mp4;
 pub mod generators;
 pub mod geometry_utils;
 pub mod grounded_skybox;
+pub mod halton;
 pub mod helpers;
 pub mod improved_noise;
 pub mod libs;

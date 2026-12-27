@@ -193,4 +193,5 @@ examples! {
     viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
     viewer VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
     viewer VolumeLightingRectarea, webgpu_volume_lighting_rectarea, "../../examples/webgpu_volume_lighting_rectarea.rs";
+    viewer VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
 }

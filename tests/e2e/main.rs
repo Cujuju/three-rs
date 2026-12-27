@@ -678,6 +678,10 @@ mod webgpu_volume_lighting;
 #[allow(dead_code)]
 mod webgpu_volume_lighting_rectarea;
 
+#[path = "../../examples/webgpu_volume_lighting_traa.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_traa;
+
 #[path = "../../examples/webgpu_struct_drawindirect.rs"]
 #[allow(dead_code)]
 mod webgpu_struct_drawindirect;
@@ -6452,6 +6456,56 @@ fn webgpu_volume_lighting_rectarea() {
     );
 }
 
+/// Fog drawn among the other objects of an `output` + `velocity` MRT pass,
+/// marched to the depth of a pre pass of the opaque ones, and resolved by
+/// `traa()` over that same depth. The graded frame is the history's first,
+/// so it is the noisy march unblended. See
+/// `docs/webgpu_volume_lighting_traa-progress.md`.
+#[test]
+fn webgpu_volume_lighting_traa() {
+    let name = "webgpu_volume_lighting_traa";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting_traa::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting_traa::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_volume_lighting_traa::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -10687,6 +10741,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_volume_lighting, 0, 2);
     // The same `bayer16`.
     rung!(webgpu_volume_lighting_rectarea, 0, 2);
+    rung!(webgpu_volume_lighting_traa);
     rung!(webgpu_compute_texture);
     // The two directions alternate, and so does the plane's map: frame two is
     // the first to run the second kernel and to sample `ping`.

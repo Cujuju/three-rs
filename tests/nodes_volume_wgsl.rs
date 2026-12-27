@@ -17,12 +17,14 @@ use std::collections::{HashMap, HashSet};
 use three_rs::lights::{LightKind, LtcPair};
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use three_rs::materials::{
-    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
+    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, MrtContext,
+    SetupContext,
 };
 use three_rs::nodes::display::curl_noise;
 use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
+use three_rs::nodes::velocity::velocity;
+use three_rs::nodes::{mrt, ComputeFlow, NodeBuilder, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
 use three_rs::{Color, Texture};
 
@@ -37,6 +39,10 @@ mod webgpu_volume_lighting;
 #[path = "../examples/webgpu_volume_lighting_rectarea.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting_rectarea;
+
+#[path = "../examples/webgpu_volume_lighting_traa.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_traa;
 
 use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
 
@@ -335,6 +341,35 @@ fn volume_lighting_rectarea_fragment_matches_three() {
         };
         assert_same(&body(&program.fragment_wgsl), &body(three), what);
     }
+}
+
+/// A volume in an `output` + `velocity` pass, and the page's jittered start:
+/// interleaved gradient noise at a pixel the frame moves.
+#[test]
+fn volume_lighting_traa_fragment_matches_three() {
+    let noise = webgpu_volume_lighting_traa::create_texture_3d();
+    let (volume, _) =
+        webgpu_volume_lighting_traa::volumetric_material(&noise, &DepthTexture::new());
+    let ctx = SetupContext {
+        mrt: Some(MrtContext {
+            node: Some(mrt(vec![
+                ("output", output_property()),
+                ("velocity", velocity()),
+            ])),
+            attachments: vec!["output".to_string(), "velocity".to_string()],
+            // `velocityTexture.format = RGFormat`
+            output_types: vec![Type::Vec4, Type::Vec2],
+        }),
+        ..lighting_context()
+    };
+    let program = NodeBuilder::new().build(&setup(&volume, &ctx, None));
+    let three = include_str!("fixtures/volume/lighting_traa.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_lighting_traa fragment");
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "output.m1"),
+        &section(three, "// flow", "output.m1"),
+        "volume_lighting_traa fragment flow",
+    );
 }
 
 /// `webgpu_volume_lighting`'s fill, by the checksum `tests/nodes_texture_wgsl.rs`
