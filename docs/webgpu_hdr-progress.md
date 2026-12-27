@@ -13,7 +13,7 @@ What the page does draw is graded against three's canvas instead:
 `tools/hdr_canvas_reference.mjs` copies the page's `rgba16float` canvas after
 each of four frames, moving the brush with the page's own `onPointerMove()`,
 and `tests/hdr_canvas_frames.rs` compares every tenth texel of every tenth
-row. On Intel Iris Xe (Mesa 25.3.6, wgpu on Vulkan) all 64000 values are equal
+row. On Intel Iris Xe (Mesa 25.3.6, wgpu on Vulkan) all 32000 values are equal
 to the bit, up to 2.73.
 
 ## What was added
