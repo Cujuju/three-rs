@@ -888,6 +888,7 @@ mod tests {
                 index: 0,
                 kind: crate::lights::LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             sprite: matches!(kind, MaterialKind::Sprite | MaterialKind::Points),
             vertex_color_size: 3,

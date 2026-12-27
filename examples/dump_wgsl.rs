@@ -348,11 +348,13 @@ fn main() {
                     index: 0,
                     kind: LightKind::Hemisphere,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -409,11 +411,13 @@ fn main() {
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .chain(std::iter::once(LightDesc {
                     index: 3,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 }))
                 .collect(),
             ..SetupContext::default()
@@ -573,11 +577,13 @@ fn main() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -731,11 +737,13 @@ fn main() {
                     index: 0,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             // `COLOR_0` is a `VEC4` on every one of the file's primitives, so
@@ -810,6 +818,7 @@ fn main() {
                 index,
                 kind: LightKind::Point,
                 shadow_map: None,
+                probe_grid: None,
             })
             .collect(),
         ..SetupContext::default()
@@ -848,11 +857,13 @@ fn main() {
                 index: 0,
                 kind: LightKind::Point,
                 shadow_map: shadow,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Hemisphere,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -947,11 +958,13 @@ fn main() {
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             morph: three_rs::nodes::morph::get_entry(&geometry),
@@ -1001,16 +1014,19 @@ fn main() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Spot,
                 shadow_map: shadows.then(|| ShadowMap::Planar(spot_map.clone())),
+                probe_grid: None,
             },
             LightDesc {
                 index: 2,
                 kind: LightKind::Directional,
                 shadow_map: shadows.then(|| ShadowMap::Planar(dir_map.clone())),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1133,6 +1149,7 @@ fn main() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
@@ -1141,6 +1158,7 @@ fn main() {
                     map: ShadowFilterMap::Moments(vsm_horizontal.clone()),
                     filter: ShadowFilter::Vsm,
                 }),
+                probe_grid: None,
             },
             LightDesc {
                 index: 2,
@@ -1149,6 +1167,7 @@ fn main() {
                     map: ShadowFilterMap::Moments(vsm_dir_moments.clone()),
                     filter: ShadowFilter::Vsm,
                 }),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1166,6 +1185,7 @@ fn main() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
@@ -1173,6 +1193,7 @@ fn main() {
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
+                probe_grid: None,
             },
             LightDesc {
                 index: 2,
@@ -1180,6 +1201,7 @@ fn main() {
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1420,11 +1442,13 @@ fn main() {
                     index: 0,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -1755,6 +1779,7 @@ fn main() {
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },
@@ -2135,6 +2160,7 @@ fn main() {
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },
@@ -2162,6 +2188,7 @@ fn dump_refraction() {
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .collect(),
             ..SetupContext::default()
@@ -2179,6 +2206,7 @@ fn dump_backdrop() {
             index: 0,
             kind: LightKind::Spot,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2208,11 +2236,13 @@ fn dump_modifier_curve() {
                     index: 0,
                     kind: LightKind::Directional,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2268,6 +2298,7 @@ fn dump_deferred() {
             index,
             kind: LightKind::Point,
             shadow_map: None,
+            probe_grid: None,
         })
         .collect();
 
@@ -2407,6 +2438,7 @@ fn dump_room_environment() {
             index: 0,
             kind: LightKind::Point,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2455,6 +2487,7 @@ fn dump_room_environment() {
             index: 0,
             kind: LightKind::Point,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2491,11 +2524,13 @@ fn dump_room_environment() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -2510,11 +2545,13 @@ fn dump_room_environment() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Point,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -2644,6 +2681,7 @@ fn dump_room_environment() {
                     index,
                     kind: LightKind::Point,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .collect(),
             ..SetupContext::default()
@@ -2681,11 +2719,13 @@ fn dump_camera_array() {
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Directional,
                     shadow_map: Some(ShadowMap::Planar(map)),
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2705,6 +2745,7 @@ fn dump_scene_fog() {
             index: 0,
             kind: LightKind::Directional,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2744,11 +2785,13 @@ fn dump_scene_fog() {
                     index: 0,
                     kind: LightKind::Directional,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2788,6 +2831,7 @@ fn dump_shadowmap_opacity() {
                     index: 0,
                     kind: LightKind::Ambient,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
                     index: 1,
@@ -2796,6 +2840,7 @@ fn dump_shadowmap_opacity() {
                         map: Box::new(ShadowMap::Planar(DepthTexture::new())),
                         color: colour,
                     }),
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2824,6 +2869,7 @@ fn dump_shadowmap_opacity() {
                 index,
                 kind: LightKind::Point,
                 shadow_map: None,
+                probe_grid: None,
             })
             .collect(),
         ..SetupContext::default()
@@ -3061,11 +3107,13 @@ fn dump_tsl_halftone() {
                 index: 0,
                 kind: LightKind::Ambient,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             },
         ]
     };
@@ -3124,6 +3172,7 @@ fn dump_tsl_earth() {
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },

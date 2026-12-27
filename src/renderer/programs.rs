@@ -392,7 +392,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     // feature. It is only ever `textureLoad`ed, so declaring it
                     // non-filterable costs nothing and keeps the feature set to
                     // the WebGPU baseline three.js targets.
-                    TextureKind::Float2DArray | TextureKind::FloatData2D => {
+                    TextureKind::Float2DArray
+                    | TextureKind::FloatData2D
+                    | TextureKind::FloatData3D => {
                         wgpu::TextureSampleType::Float { filterable: false }
                     }
                     // `r32uint` — `BatchedMesh._indirectTexture`.
@@ -408,7 +410,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     TextureKind::Float2DArray | TextureKind::Sampled2DArray => {
                         wgpu::TextureViewDimension::D2Array
                     }
-                    TextureKind::Float3D => wgpu::TextureViewDimension::D3,
+                    TextureKind::Float3D | TextureKind::FloatData3D => {
+                        wgpu::TextureViewDimension::D3
+                    }
                     _ => wgpu::TextureViewDimension::D2,
                 },
                 multisampled: matches!(kind, TextureKind::DepthMultisampled2D),

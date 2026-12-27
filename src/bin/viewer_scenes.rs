@@ -142,4 +142,7 @@ examples! {
     viewer PostprocessingSsgiBallpool, webgpu_postprocessing_ssgi_ballpool, "../../examples/webgpu_postprocessing_ssgi_ballpool.rs";
     viewer MaterialsVideo, webgpu_materials_video, "../../examples/webgpu_materials_video.rs";
     viewer VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
+    viewer BakingLightprobes, webgpu_baking_lightprobes, "../../examples/webgpu_baking_lightprobes.rs";
+    web Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
+    web LightprobesComplex, webgpu_lightprobes_complex, "../../examples/webgpu_lightprobes_complex.rs";
 }

@@ -704,6 +704,10 @@ pub struct MeshBasicNodeMaterial {
     pub context_node: Option<crate::nodes::ContextValue>,
     /// `Material.side` — which face(s) are drawn.
     pub side: Side,
+    /// `Material.shadowSide` — which face(s) cast shadows. `None`, the
+    /// default, casts from the faces `side` does not draw, or with a VSM
+    /// shadow map from the ones it does.
+    pub shadow_side: Option<Side>,
     /// `Material.visible` — `_projectObject()` skips an object whose material is
     /// not visible.
     pub visible: bool,
@@ -903,6 +907,7 @@ impl Default for MeshBasicNodeMaterial {
             backdrop_alpha_node: None,
             mrt_node: None,
             side: Side::Front,
+            shadow_side: None,
             visible: true,
             transparent: false,
             force_single_pass: false,

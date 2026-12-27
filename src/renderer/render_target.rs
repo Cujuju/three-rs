@@ -6,7 +6,9 @@ use std::rc::Rc;
 use super::DEPTH_ATTACHMENT;
 use crate::error::Error;
 use crate::math::Vector4;
-use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
+use crate::textures::{
+    Data3DTexture, DepthTexture, MinFilter, Texture, TextureFilter, TextureType,
+};
 
 /// `getTextureType( texture )` (`src/nodes/core/NodeUtils.js`), which
 /// `NodeBuilder.getOutputType( index )` returns for a target's attachment:
@@ -170,6 +172,10 @@ pub(crate) struct RenderTargetInner {
     /// The colour texture's mip level count — see
     /// [`RenderTarget::set_mip_level_count`].
     pub mip_level_count: u32,
+    /// The volume behind `texture` when this is a [`RenderTarget3D`]'s target:
+    /// both handles share one GPU object, and a pass draws into the slice
+    /// `Renderer::set_render_target_3d` names.
+    pub volume: Option<Data3DTexture>,
 }
 
 impl RenderTargetInner {
@@ -251,6 +257,7 @@ impl RenderTarget {
             depth_initialized: false,
             copy_destination: false,
             mip_level_count: 1,
+            volume: None,
         }))))
     }
 
@@ -791,6 +798,74 @@ impl RenderTarget {
 
     pub(crate) fn inner(&self) -> &RefCell<RenderTargetInner> {
         &self.0
+    }
+}
+
+/// `new RenderTarget3D( width, height, depth, options )`
+/// (`src/core/RenderTarget3D.js`): a render target whose `texture` is a
+/// [`Data3DTexture`] that is drawn into one depth slice at a time.
+///
+/// [`Renderer::set_render_target_3d`](super::Renderer::set_render_target_3d)
+/// is `renderer.setRenderTarget( target, activeCubeFace = slice )`. The target
+/// is colour-only and single-sampled, which is how `LightProbeGrid` makes its
+/// atlas; `WebGPUBackend` has no 3-D depth attachment either.
+#[derive(Clone, Debug)]
+pub struct RenderTarget3D {
+    target: RenderTarget,
+    texture: Data3DTexture,
+    depth: u32,
+}
+
+impl RenderTarget3D {
+    /// `new RenderTarget3D( width, height, depth, { type, depthBuffer: false
+    /// } )`, with `LinearFilter` on both filters as `RenderTarget` defaults
+    /// to.
+    pub fn new(
+        width: u32,
+        height: u32,
+        depth: u32,
+        texture_type: TextureType,
+    ) -> Result<Self, Error> {
+        let target = RenderTarget::new_with_options(
+            width,
+            height,
+            RenderTargetOptions {
+                texture_type,
+                depth_buffer: false,
+                ..Default::default()
+            },
+        )?;
+        let texture =
+            Data3DTexture::render_target(width, height, depth, texture_type.color_gpu_format());
+        target.0.borrow_mut().volume = Some(texture.clone());
+        Ok(Self {
+            target,
+            texture,
+            depth,
+        })
+    }
+
+    /// `renderTarget.texture`.
+    pub fn texture(&self) -> Data3DTexture {
+        self.texture.clone()
+    }
+
+    /// `( renderTarget.width, renderTarget.height, renderTarget.depth )`.
+    pub fn size(&self) -> (u32, u32, u32) {
+        let (width, height) = self.target.size();
+        (width, height, self.depth)
+    }
+
+    /// `renderTarget.viewport.set( x, y, width, height )`.
+    pub fn set_viewport(&self, x: f64, y: f64, width: f64, height: f64) {
+        self.target.set_viewport(x, y, width, height);
+    }
+
+    /// `renderTarget.dispose()`; see [`RenderTarget::dispose`].
+    pub fn dispose(self) {}
+
+    pub(crate) fn target(&self) -> &RenderTarget {
+        &self.target
     }
 }
 

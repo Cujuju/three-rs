@@ -377,8 +377,7 @@ pub fn shadow_material(source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial 
 /// ```
 ///
 /// — VSM draws the faces the material itself draws, where every other type
-/// draws the opposite ones. (The port has no `material.shadowSide`; it is
-/// always `null` on the ladder.)
+/// draws the opposite ones.
 #[doc(hidden)]
 pub fn shadow_material_for(
     source: &MeshBasicNodeMaterial,
@@ -393,13 +392,14 @@ pub fn shadow_material_for(
     // of a front-sided material, which is where the shadow pipelines'
     // `frontFace: cw` comes from.
     material.transparent = source.transparent;
-    material.side = match (shadow_type.resolved(), source.side) {
+    let default_side = || match (shadow_type.resolved(), source.side) {
         (crate::lights::ShadowMapType::Vsm, side) => side,
         (_, Side::Front) => Side::Back,
         (_, Side::Back) => Side::Front,
         // `_shadowSide = { [ DoubleSide ]: DoubleSide }`.
         (_, Side::Double) => Side::Double,
     };
+    material.side = source.shadow_side.unwrap_or_else(default_side);
 
     // `shadowRGB = vec3( 0 )`, `shadowAlpha = float( 1 )` — or the
     // `castShadowNode`'s `.rgb` / `.a` — and the source material's own colour
@@ -1581,6 +1581,8 @@ fn setup_phong(
             ao_lighting_node(fragment);
         }
 
+        phong::light_probe_irradiance_add(&lights, fragment);
+
         // The tail every lit material shares: `PhongLightingModel.indirect()`
         // occludes the irradiance before the BRDF, and lays the pass's
         // `builtinIndirectDiffuseContext()` over the result.
@@ -2054,6 +2056,7 @@ fn setup_standard(
         if has_ao {
             ao_lighting_node(fragment);
         }
+        phong::light_probe_irradiance_add(&lights, fragment);
         // `PhysicalLightingModel.indirect()`.
         model.indirect_diffuse(ctx.indirect_diffuse_node(material).as_ref(), fragment);
         // `builtinIndirectSpecularContext`'s `getIndirectSpecular`: a
@@ -2114,6 +2117,7 @@ mod tests {
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ambient_occlusion,
             ..SetupContext::default()

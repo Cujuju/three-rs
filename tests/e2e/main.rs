@@ -413,6 +413,18 @@ mod webgpu_clearcoat;
 #[allow(dead_code)]
 mod webgpu_layers;
 
+#[path = "../../examples/webgpu_baking_lightprobes.rs"]
+#[allow(dead_code)]
+mod webgpu_baking_lightprobes;
+
+#[path = "../../examples/webgpu_lightprobes.rs"]
+#[allow(dead_code)]
+mod webgpu_lightprobes;
+
+#[path = "../../examples/webgpu_lightprobes_complex.rs"]
+#[allow(dead_code)]
+mod webgpu_lightprobes_complex;
+
 #[path = "../../examples/webgpu_camera.rs"]
 #[allow(dead_code)]
 mod webgpu_camera;
@@ -1900,6 +1912,61 @@ fn webgpu_baking_shadowmap() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_baking_shadowmap::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A torus knot in a room lit only by the probes `LightProbeGridVoxelBaker`
+/// bakes over the page's first twenty frames.
+///
+/// Ignored: three.js itself scores 24025 of 100000 pixels (24%) against its
+/// own `webgpu_baking_lightprobes.jpg` on this machine, and lists the page in
+/// its e2e suite's exceptions. The screenshot is a finished bake in random
+/// colors; the suite's frame is the first, before anything is baked. The port
+/// scores 23705, as three does with its progress bar hidden. Against three's
+/// own frames here the port is pixel-identical at 800×500, on the first frame
+/// and on the finished bake. `tests/baking_lightprobes_frames.rs` gates the
+/// bake. See `docs/webgpu_baking_lightprobes-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_baking_lightprobes() {
+    let name = "webgpu_baking_lightprobes";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_baking_lightprobes::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_baking_lightprobes::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_baking_lightprobes::animate, |app| {
         app.renderer.device()
     });
 }
@@ -7163,6 +7230,95 @@ fn webgpu_shadowmap_pointlight() {
     );
 }
 
+/// Two furnished rooms with a doorway between them, each with a
+/// `LightProbeGrid` of its own, the two baked in turns so that each bounce
+/// sees the other room.
+#[test]
+fn webgpu_lightprobes_complex() {
+    let name = "webgpu_lightprobes_complex";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lightprobes_complex::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lightprobes_complex::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lightprobes_complex::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A Cornell box whose indirect light is a `LightProbeGrid` of 6×6×6 probes,
+/// baked three bounces deep before the first frame.
+#[test]
+fn webgpu_lightprobes() {
+    let name = "webgpu_lightprobes";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lightprobes::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lightprobes::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lightprobes::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 #[test]
 fn webgpu_lights_physical() {
     let name = "webgpu_lights_physical";
@@ -7667,6 +7823,17 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_materials_video);
     // A decoded frame per rendered one, each uploaded once.
     rung!(webgpu_video_frame, 1);
+    // The bake is steady from its fifth frame: the fourth packs the first pass
+    // into the grid, and the fifth is the first to trace against those probes.
+    rung!(
+        webgpu_baking_lightprobes,
+        0,
+        4,
+        webgpu_baking_lightprobes::init(),
+        ["", "", "", "", "", "", "", ""]
+    );
+    rung!(webgpu_lightprobes);
+    rung!(webgpu_lightprobes_complex);
     rung!(webgpu_tsl_galaxy);
     rung!(webgpu_tsl_interoperability);
     rung!(webgpu_tsl_vfx_flames);

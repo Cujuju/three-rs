@@ -12,8 +12,8 @@
 use std::rc::Rc;
 
 use crate::lights::{
-    point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
-    ShadowFilterMap,
+    point_shadow, point_shadow_filtered, LightKind, LightProbeGridNode, ShadowFilter,
+    ShadowFilterInputs, ShadowFilterMap,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
@@ -188,6 +188,8 @@ pub struct LightDesc {
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
     pub shadow_map: Option<ShadowMap>,
+    /// The node of a [`LightKind::ProbeGrid`].
+    pub probe_grid: Option<LightProbeGridNode>,
 }
 
 /// `ShadowBaseNode.setupShadowPosition()` (a statement, pushed here) followed
@@ -320,6 +322,16 @@ pub(crate) fn setup_light(
             warn_once("LightsNode.setupNodeLights: Light node not found for LightProbe");
             return None;
         }
+        // `LightProbeGridNode.setup()`: what it settles on reaches
+        // `irradiance` in `light_probe_irradiance_add()`.
+        LightKind::ProbeGrid => {
+            light
+                .probe_grid
+                .as_ref()
+                .expect("three-rs: a light probe grid carries its node")
+                .setup(out);
+            return None;
+        }
         _ => {}
     }
 
@@ -340,7 +352,7 @@ pub(crate) fn setup_light(
     }
 
     Some(match light.kind {
-        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
+        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe | LightKind::ProbeGrid => {
             unreachable!("three-rs: returned above")
         }
         LightKind::Point => {
@@ -370,6 +382,18 @@ pub(crate) fn setup_light(
         }
         LightKind::Directional => (light_target_direction(index), color),
     })
+}
+
+/// `LightsNode.setupLights()`'s last statement, after every light node, the
+/// environment and `AONode` included: "Add light probe irradiance once to the
+/// lighting context" when a grid was among them.
+pub(crate) fn light_probe_irradiance_add(lights: &[LightDesc], out: &mut Vec<NodeRef>) {
+    if lights
+        .iter()
+        .any(|light| light.kind == LightKind::ProbeGrid)
+    {
+        out.push(irradiance().assign(irradiance().add(light_probe_irradiance())));
+    }
 }
 
 /// `ShadowNode.setupShadowCoord()` + `setupShadowFilter()` + the

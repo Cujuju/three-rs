@@ -1733,6 +1733,14 @@ pub enum Node {
         /// The array's contents, one entry per component of each element.
         values: Vec<f64>,
     },
+    /// `array( [ … ] )` of computed elements — `ArrayNode`, a `TempNode`: read
+    /// more than once, it is held in one `let`.
+    Array {
+        /// The array's element type.
+        element_ty: Type,
+        /// One node per element.
+        elements: Vec<NodeRef>,
+    },
     /// The same literal array held in a `var<private> nodeVarN : array< T, N >`
     /// rather than written out at each use — three.js' `TempNode` promotion of
     /// an `array()` that the flow reads more than once, which `BloomNode`'s
@@ -2219,7 +2227,7 @@ impl NodeRef {
     pub fn ty(&self) -> Type {
         match &*self.0 {
             Node::Const { ty, .. } => *ty,
-            Node::ConstArray { element_ty, .. } => *element_ty,
+            Node::ConstArray { element_ty, .. } | Node::Array { element_ty, .. } => *element_ty,
             Node::ArrayVar { element_ty, .. } => *element_ty,
             Node::Uniform(u) => u.ty,
             Node::BufferElement { buffer, .. } => buffer.element_ty,

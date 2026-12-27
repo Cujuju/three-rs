@@ -11,6 +11,8 @@
 three-rs/ao_modes_frames
 three-rs/background_blur
 three-rs/baking_shadowmap_frames
+three-rs/baking_lightprobes_frames
+three-rs/lightprobes_frames
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/oit_frames
@@ -37,6 +39,7 @@ three-rs/renderer_points
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
+three-rs/renderer_shadow_update
 three-rs/renderer_sprites
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes

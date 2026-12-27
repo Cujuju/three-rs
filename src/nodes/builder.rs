@@ -1212,6 +1212,7 @@ impl NodeBuilder {
             Node::Cast { node, .. } => vec![node.clone()],
             Node::Neg { node, .. } => vec![node.clone()],
             Node::Join { args, .. } => args.clone(),
+            Node::Array { elements, .. } => elements.clone(),
             Node::Element { node, index, .. } => vec![node.clone(), index.clone()],
             Node::Texture { uv, mode, .. } => {
                 let mut v = vec![uv.clone()];
@@ -1653,16 +1654,11 @@ impl NodeBuilder {
             | TextureSource::SkeletonBones(_) => (source.id(), TextureKind::FloatData2D),
             TextureSource::CubeDepth(t) => (t.id(), TextureKind::DepthCube),
             TextureSource::Texture3D(t) => {
-                // The unfilterable 3D path (`textureLoad` against
-                // `textureDimensions`) is not ported: no page on the ladder
-                // samples a `NearestFilter` volume, and a sampler-less
-                // `textureSampleLevel` would be a compile error, not pixels.
-                assert!(
-                    !t.is_unfilterable(),
-                    "three-rs: texture3D() of an unfilterable (NearestFilter) \
-                     Data3DTexture is not ported; set LinearFilter on both filters"
-                );
-                (t.id(), TextureKind::Float3D)
+                if t.is_unfilterable() {
+                    (t.id(), TextureKind::FloatData3D)
+                } else {
+                    (t.id(), TextureKind::Float3D)
+                }
             }
             TextureSource::Storage(t, access) => (
                 t.id(),
@@ -1768,7 +1764,13 @@ impl NodeBuilder {
                 crate::textures::Wrapping::ClampToEdge,
             ),
         };
-        let (wrap_fn, includes, code) = wgsl::wrap_function_2d(wrap_s, wrap_t);
+        let (wrap_fn, includes, code) = match texture {
+            TextureSource::Texture3D(t) => {
+                let t = t.borrow();
+                wgsl::wrap_function_3d(t.wrap_s, t.wrap_t, t.wrap_r)
+            }
+            _ => wgsl::wrap_function_2d(wrap_s, wrap_t),
+        };
         for (include, include_code) in includes {
             self.add_code(include, include_code);
         }
@@ -1973,9 +1975,11 @@ impl NodeBuilder {
             // `negate()` is `MathNode.NEGATE`, so it is shared like any
             // other math node (`GodraysNode`'s ray-plane `t`, read three
             // times).
-            Node::Op { .. } | Node::Math { .. } | Node::Neg { .. } | Node::Join { .. } => {
-                self.usage_of(node) > 1
-            }
+            Node::Op { .. }
+            | Node::Math { .. }
+            | Node::Neg { .. }
+            | Node::Join { .. }
+            | Node::Array { .. } => self.usage_of(node) > 1,
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
             Node::Call { def, .. } if def.layout => {
@@ -2009,7 +2013,18 @@ impl NodeBuilder {
         self.debug_assert_analyzed(node);
         if self.needs_var(node) {
             let snippet = self.generate_inner(node);
-            let name = self.declare_var(None, node.ty());
+            let name = match node.node() {
+                // `ty()` is an array's *element* type.
+                Node::Array {
+                    element_ty,
+                    elements,
+                } => {
+                    let element = wgsl::type_name(*element_ty);
+                    let ty = format!("array< {element}, {} >", elements.len());
+                    self.declare_var_typed(None, ty)
+                }
+                _ => self.declare_var(None, node.ty()),
+            };
             self.emit(format!("{name} = {snippet};"));
             self.cache_put(CacheKey::node(node), name.clone());
             return name;
@@ -2335,6 +2350,11 @@ impl NodeBuilder {
             _ => s,
         };
         let snippet = match mode {
+            // `generateTexture()` of an unfilterable volume: the same load at
+            // level 0, in any stage.
+            SampleMode::Sample if kind == TextureKind::FloatData3D => {
+                self.generate_texture_lod(&texture, &name, kind, &suv, &crate::nodes::tsl::int(0))
+            }
             // `_generateTextureSample()`: outside the fragment stage
             // there are no implicit derivatives, so a plain sample is
             // `generateTextureSampleLevel()` at a literal level `0`.
@@ -2427,6 +2447,14 @@ impl NodeBuilder {
                     && matches!(*texture, TextureSource::Texture2D(_)) =>
             {
                 self.generate_texture_lod(&texture, &name, kind, &suv, &level)
+            }
+            SampleMode::Level(level) if kind == TextureKind::FloatData3D => {
+                let snippet = self.generate_texture_lod(&texture, &name, kind, &suv, &level);
+                if node.ty().components() == 1 {
+                    format!("{snippet}.x")
+                } else {
+                    snippet
+                }
             }
             // A 2-D map's `float` is narrowed below, with its other modes.
             SampleMode::Level(level) if node.ty().components() == 1 && !mode_is_color => {
@@ -2552,14 +2580,20 @@ impl NodeBuilder {
         let dims = match self.cache_get(dims_key.clone()) {
             Some(dims) => dims,
             None => {
-                let dims = self.declare_var(None, Type::UVec2);
+                let is_3d = kind == TextureKind::FloatData3D;
+                let dims_ty = if is_3d { Type::UVec3 } else { Type::UVec2 };
+                let dims = self.declare_var(None, dims_ty);
                 let dims_expr = wgsl::texture_dimensions_level(name, kind, &slevel);
                 self.emit(format!("{dims} = {dims_expr};"));
                 self.cache_put(dims_key, dims.clone());
                 dims
             }
         };
-        wgsl::texture_load_level(name, &wrap_fn, suv, &dims, &slevel)
+        if kind == TextureKind::FloatData3D {
+            wgsl::texture_load_level_3d(name, &wrap_fn, suv, &dims, &slevel)
+        } else {
+            wgsl::texture_load_level(name, &wrap_fn, suv, &dims, &slevel)
+        }
     }
 
     #[inline(never)]
@@ -3227,6 +3261,23 @@ impl NodeBuilder {
                 format!(
                     "array< {}, {} >( {} )",
                     wgsl::type_name(*element_ty),
+                    parts.len(),
+                    parts.join(", ")
+                )
+            }
+
+            Node::Array {
+                element_ty,
+                elements,
+            } => {
+                let (element_ty, elements) = (*element_ty, elements.clone());
+                let parts: Vec<String> = elements
+                    .iter()
+                    .map(|element| self.format(element, element_ty))
+                    .collect();
+                format!(
+                    "array< {}, {} >( {} )",
+                    wgsl::type_name(element_ty),
                     parts.len(),
                     parts.join(", ")
                 )

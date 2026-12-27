@@ -3,16 +3,20 @@
 
 mod light;
 mod light_object;
+mod light_probe_grid_node;
 mod light_shadow;
 pub(crate) mod point_shadow;
 mod shadow_filter;
 
 pub use light::Light;
+pub(crate) use light_object::light_probe_grid;
 #[allow(deprecated)] // still exported, as three.js r188 still exports it
 pub use light_object::LightProbe;
 pub use light_object::{
     AmbientLight, DirectionalLight, HemisphereLight, LightKind, LightObject, PointLight, SpotLight,
 };
+pub(crate) use light_probe_grid_node::LightProbeGridState;
+pub use light_probe_grid_node::{evaluate_grid_irradiance, LightProbeGridNode, ATLAS_PADDING};
 pub use light_shadow::{LightShadow, ShadowCamera};
 pub use point_shadow::{basic_point_shadow_filter, point_shadow_filter};
 pub(crate) use point_shadow::{point_shadow, point_shadow_filtered, CUBE_DIRECTIONS, CUBE_UPS};

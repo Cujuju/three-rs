@@ -130,6 +130,14 @@ impl ShadowCamera {
 /// fields (`focus`, `aspect`) — the two subclasses differ only in their camera
 /// and in `updateMatrices`, so one struct with a camera enum covers both.
 pub struct LightShadow {
+    /// `this.autoUpdate` — whether the shadow map is rendered again for every
+    /// camera the scene is rendered with. `true` by default; with `false` it
+    /// is rendered only when [`needs_update`](Self::needs_update) asks.
+    pub auto_update: bool,
+    /// `this.needsUpdate` — renders the shadow map in the next render even
+    /// when [`auto_update`](Self::auto_update) is `false`, which sets this
+    /// back to `false`.
+    pub needs_update: bool,
     /// `this.camera` — a perspective camera for a spot or point light, an
     /// orthographic one for a directional light.
     pub camera: ShadowCamera,
@@ -173,6 +181,8 @@ pub struct LightShadow {
 impl Clone for LightShadow {
     fn clone(&self) -> Self {
         Self {
+            auto_update: self.auto_update,
+            needs_update: self.needs_update,
             camera: self.camera.clone(),
             intensity: self.intensity,
             bias: self.bias,
@@ -215,6 +225,8 @@ impl LightShadow {
 
     fn new(camera: ShadowCamera) -> Self {
         Self {
+            auto_update: true,
+            needs_update: false,
             camera,
             intensity: 1.0,
             bias: 0.0,

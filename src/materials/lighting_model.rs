@@ -110,6 +110,7 @@ impl LightingBuilder<'_> {
             };
             model.direct(&data, self);
         }
+        phong::light_probe_irradiance_add(self.lights, &mut self.stack);
     }
 }
 

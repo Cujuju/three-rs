@@ -66,6 +66,12 @@ pub enum Error {
         /// The loader's message.
         reason: String,
     },
+    /// A probe range `LightProbeGrid.bake()` cannot bake. `reason` is
+    /// three.js' own message, less its `THREE.LightProbeGrid: ` prefix.
+    LightProbeGrid {
+        /// What is wrong with the range.
+        reason: &'static str,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -245,6 +251,7 @@ impl fmt::Display for Error {
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
+            Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }

@@ -420,6 +420,24 @@ pub fn const_array_of(element_ty: Type, values: Vec<f64>) -> NodeRef {
     NodeRef::new(Node::ConstArray { element_ty, values })
 }
 
+/// `array( [ node, … ] )` — `ArrayNode` over computed elements, each of the
+/// first one's type. Index it with [`NodeRef::element`] or
+/// [`NodeRef::element_node`]; read more than once it is one `let`.
+///
+/// # Panics
+///
+/// If `elements` is empty.
+pub fn array(elements: Vec<NodeRef>) -> NodeRef {
+    let element_ty = elements
+        .first()
+        .expect("three-rs: array() takes at least one element")
+        .ty();
+    NodeRef::new(Node::Array {
+        element_ty,
+        elements,
+    })
+}
+
 /// `array( [ … ] )` held in a `var<private> nodeVarN : array< f32, N >`.
 ///
 /// Three emits the same literal as [`const_array`] does, but a `TempNode` the
@@ -2268,6 +2286,12 @@ pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
     math_node("sqrt", vec![x.into()])
 }
 
+/// `atan( x )` — `MathNode.ATAN` with one argument; [`NodeRef::atan2`] is the
+/// one with two.
+pub fn atan(x: impl Into<NodeRef>) -> NodeRef {
+    math_node("atan", vec![x.into()])
+}
+
 /// `max( a, b )`.
 pub fn max(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
     math_node("max", vec![a.into(), b.into()])
@@ -2564,19 +2588,10 @@ impl NodeRef {
         })
     }
 
-    /// `m.element( i )` — a matrix column, or a vector component.
+    /// `m.element( i )` — a matrix column, a vector component, or an element
+    /// of an `array( … )`.
     pub fn element(&self, index: usize) -> NodeRef {
-        let ty = match self.ty() {
-            Type::Mat4 => Type::Vec4,
-            Type::Mat3 => Type::Vec3,
-            Type::Mat2 => Type::Vec2,
-            other => other.component_type(),
-        };
-        NodeRef::new(Node::Element {
-            node: self.clone(),
-            index: constant(Type::U32, vec![index as f64]),
-            ty,
-        })
+        self.element_node(constant(Type::U32, vec![index as f64]))
     }
 
     /// `array( … ).element( node )`.
@@ -2591,7 +2606,12 @@ impl NodeRef {
             // Without the distinction a `vec2`'s `[ 0 ]` claims to be a
             // `vec2`, which `NodeBuilder.format()` then swizzles down —
             // `nodeVar1[ 0 ].x`, which three does not emit.
-            other if matches!(self.node(), Node::ConstArray { .. } | Node::ArrayVar { .. }) => {
+            other
+                if matches!(
+                    self.node(),
+                    Node::ConstArray { .. } | Node::ArrayVar { .. } | Node::Array { .. }
+                ) =>
+            {
                 other
             }
             other => other.component_type(),
@@ -4265,6 +4285,22 @@ lighting_var!(
     vec3(0.0, 0.0, 0.0)
 );
 
+lighting_var!(
+    /// `builder.context.lightProbeIrradiance`, `vec3().toVar(
+    /// 'lightProbeIrradiance' )`: what the `LightProbeGridNode`s of a material
+    /// settle on, added to `irradiance` once after them all.
+    pub(crate) light_probe_irradiance,
+    "lightProbeIrradiance",
+    vec3(0.0, 0.0, 0.0)
+);
+lighting_var!(
+    /// `builder.context.lightProbePriority`, `INFINITY.negate().toVar(
+    /// 'lightProbePriority' )`. `INFINITY` is `float( 1e6 )`.
+    pub(crate) light_probe_priority,
+    "lightProbePriority",
+    float(1e6).negate()
+);
+
 // `PhysicalLightingModel`'s properties.
 prop!(
     /// `metalness` — the `Metalness` property.
@@ -5406,10 +5442,6 @@ fn texture_3d_type(volume: &crate::textures::Data3DTexture) -> Type {
 /// false )`: the texel at integer `coord` of mip 0, a `textureLoad`. The
 /// node is typed by the volume's format as three's is (a `RedFormat` volume
 /// is a `float` node, so its var holds `textureLoad( … ).x`).
-///
-/// The volume must still be filterable (`LinearFilter`): the binding of a
-/// `NearestFilter` volume, sampler-less in three, is not ported (see
-/// [`texture_3d`]).
 pub fn texture_3d_load(volume: &crate::textures::Data3DTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture3D(volume.clone()),
@@ -6350,36 +6382,30 @@ pub(crate) fn uniform_array_live(
 /// the `2.0 * …` constants are folded the way JavaScript folds them, so the
 /// WGSL is three's character for character.
 pub fn get_sh_irradiance_at(normal: NodeRef, sh: &UniformArray) -> NodeRef {
+    get_sh_irradiance_at_with(normal, |index| sh.element(index))
+}
+
+/// [`get_sh_irradiance_at`] over any nine coefficients: three's
+/// `shCoefficients.element( i )`, which an `array()` answers as well as a
+/// `uniformArray()`.
+pub fn get_sh_irradiance_at_with(normal: NodeRef, sh: impl Fn(usize) -> NodeRef) -> NodeRef {
     let (x, y, z) = (normal.x(), normal.y(), normal.z());
 
     // band 0
-    let mut result = sh.element(0).mul(0.886227);
+    let mut result = sh(0).mul(0.886227);
 
     // band 1
-    result = result.add(sh.element(1).mul(2.0 * 0.511664).mul(y.clone()));
-    result = result.add(sh.element(2).mul(2.0 * 0.511664).mul(z.clone()));
-    result = result.add(sh.element(3).mul(2.0 * 0.511664).mul(x.clone()));
+    result = result.add(sh(1).mul(2.0 * 0.511664).mul(y.clone()));
+    result = result.add(sh(2).mul(2.0 * 0.511664).mul(z.clone()));
+    result = result.add(sh(3).mul(2.0 * 0.511664).mul(x.clone()));
 
     // band 2
-    result = result.add(
-        sh.element(4)
-            .mul(2.0 * 0.429043)
-            .mul(x.clone())
-            .mul(y.clone()),
-    );
-    result = result.add(
-        sh.element(5)
-            .mul(2.0 * 0.429043)
-            .mul(y.clone())
-            .mul(z.clone()),
-    );
-    result = result.add(
-        sh.element(6)
-            .mul(z.mul(z.clone()).mul(0.743125).sub(0.247708)),
-    );
-    result = result.add(sh.element(7).mul(2.0 * 0.429043).mul(x.clone()).mul(z));
+    result = result.add(sh(4).mul(2.0 * 0.429043).mul(x.clone()).mul(y.clone()));
+    result = result.add(sh(5).mul(2.0 * 0.429043).mul(y.clone()).mul(z.clone()));
+    result = result.add(sh(6).mul(z.mul(z.clone()).mul(0.743125).sub(0.247708)));
+    result = result.add(sh(7).mul(2.0 * 0.429043).mul(x.clone()).mul(z));
     result.add(
-        sh.element(8)
+        sh(8)
             .mul(0.429043)
             .mul(x.mul(x.clone()).sub(y.mul(y.clone()))),
     )

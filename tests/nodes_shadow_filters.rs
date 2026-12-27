@@ -33,6 +33,7 @@ fn spot(shadow_map: ShadowMap) -> SetupContext {
             index: 0,
             kind: LightKind::Spot,
             shadow_map: Some(shadow_map),
+            probe_grid: None,
         }],
         ..SetupContext::default()
     }
@@ -137,6 +138,7 @@ fn point(filter: ShadowFilter) -> String {
                 map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
                 filter,
             }),
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -319,4 +321,23 @@ fn vsm_keeps_the_side() {
         shadow_material_for(&material, ShadowMapType::Vsm).side,
         Side::Front
     );
+}
+
+/// `overrideMaterial.side = material.shadowSide ?? _shadowSide[ material.side ]`,
+/// or `?? material.side` for a VSM map.
+#[test]
+fn shadow_side_overrides_the_side_a_shadow_is_cast_from() {
+    use three_rs::lights::ShadowMapType::{Pcf, Vsm};
+    use three_rs::materials::{shadow_material_for, Side};
+
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    assert_eq!(shadow_material_for(&material, Pcf).side, Side::Back);
+    assert_eq!(shadow_material_for(&material, Vsm).side, Side::Front);
+
+    for side in [Side::Front, Side::Back, Side::Double] {
+        material.shadow_side = Some(side);
+        for shadow_type in [Pcf, Vsm] {
+            assert_eq!(shadow_material_for(&material, shadow_type).side, side);
+        }
+    }
 }

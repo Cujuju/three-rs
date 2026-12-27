@@ -24,6 +24,7 @@ pub mod geometry_utils;
 pub mod helpers;
 pub mod improved_noise;
 pub mod libs;
+pub mod lighting;
 pub mod lights;
 pub mod lines;
 pub mod misc;

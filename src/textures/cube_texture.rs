@@ -225,7 +225,10 @@ impl CubeTexture {
     /// `texture.type = HalfFloatType`, with the filters and mip policy
     /// `HDRCubeTextureLoader` sets alongside it left to the caller.
     pub fn set_texture_type(&self, texture_type: TextureType) -> Result<(), crate::error::Error> {
-        if !texture_type.is_color() {
+        if !matches!(
+            texture_type,
+            TextureType::UnsignedByte | TextureType::HalfFloat
+        ) {
             return Err(crate::error::Error::UnsupportedTextureType {
                 what: "colour",
                 texture_type,
