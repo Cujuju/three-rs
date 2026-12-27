@@ -226,4 +226,7 @@ examples! {
     viewer Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
     viewer PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
     viewer GeometryLoft, webgpu_geometry_loft, "../../examples/webgpu_geometry_loft.rs";
+    viewer LoaderTextureKtx2, webgpu_loader_texture_ktx2, "../../examples/webgpu_loader_texture_ktx2.rs";
+    web VideoPanorama, webgpu_video_panorama, "../../examples/webgpu_video_panorama.rs";
+    web Unwrap, webgpu_unwrap, "../../examples/webgpu_unwrap.rs";
 }

@@ -21,11 +21,14 @@ pub(crate) struct Sample {
 /// The first video track of a file.
 #[derive(Clone, Debug)]
 pub(crate) struct VideoTrack {
-    /// RFC 6381's name, e.g. `avc1.42c014`.
+    /// RFC 6381's name, e.g. `avc1.42c014`, or `vp8`.
     pub codec: String,
     pub width: u32,
     pub height: u32,
-    /// The body of the `avcC` box.
+    /// The size to show the picture at, where the container gives one.
+    pub display_width: u32,
+    pub display_height: u32,
+    /// The body of the `avcC` box, or `CodecPrivate`.
     pub description: Vec<u8>,
     /// Ticks per second.
     pub timescale: u32,
@@ -182,6 +185,8 @@ fn sample_entry(stsd: &[u8]) -> Result<VideoTrack> {
         ),
         width,
         height,
+        display_width: width,
+        display_height: height,
         description,
         timescale: 1,
         samples: Vec::new(),

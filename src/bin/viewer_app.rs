@@ -697,6 +697,13 @@ impl ApplicationHandler for Viewer {
                 if let Example::PostprocessingSsgiBallpool(app) = scene {
                     app.pointer_down = pressed;
                 }
+                if let Example::VideoPanorama(app) = scene {
+                    if pressed {
+                        webgpu_video_panorama::pointer_down(app, self.cursor.0, self.cursor.1);
+                    } else {
+                        webgpu_video_panorama::pointer_up(app);
+                    }
+                }
             }
 
             WindowEvent::CursorMoved { position, .. } => {
@@ -718,6 +725,9 @@ impl ApplicationHandler for Viewer {
                         );
                     }
                     return;
+                }
+                if let Example::VideoPanorama(app) = scene {
+                    webgpu_video_panorama::pointer_move(app, position.x, position.y);
                 }
                 if let (Example::PostprocessingSsgiBallpool(app), Some(gpu)) = (scene, &self.gpu) {
                     let (w, h) = (f64::from(gpu.size.0), f64::from(gpu.size.1));
@@ -753,6 +763,14 @@ impl ApplicationHandler for Viewer {
                 }
                 if let Example::CameraLogarithmicdepthbuffer(app) = scene {
                     webgpu_camera_logarithmicdepthbuffer::wheel(app, delta_y);
+                }
+                if let Example::LoaderTextureKtx2(app) = scene {
+                    // A document scrolls by about 40 pixels a line.
+                    let pixels = match event.delta_mode {
+                        WheelDelta::Line => event.delta_y * 40.0,
+                        _ => event.delta_y,
+                    };
+                    webgpu_loader_texture_ktx2::scroll_by(app, pixels);
                 }
             }
 
