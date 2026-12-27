@@ -128,6 +128,9 @@ pub struct PassState {
     context_shadow: RefCell<Option<ShadowContext>>,
     /// `PassNode.contextNode`'s `getAO`, from `builtinAOContext( ao )`.
     context_ao: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `indirectDiffuse`, from
+    /// `builtinIndirectDiffuseContext( node )`.
+    context_indirect_diffuse: RefCell<Option<NodeRef>>,
     /// `PassNode.contextNode`'s `getIndirectSpecular`, from
     /// `builtinIndirectSpecularContext( node )`.
     context_indirect_specular: RefCell<Option<NodeRef>>,
@@ -303,6 +306,7 @@ impl PassNode {
             lighting_enabled: Cell::new(true),
             context_shadow: RefCell::new(None),
             context_ao: RefCell::new(None),
+            context_indirect_diffuse: RefCell::new(None),
             context_indirect_specular: RefCell::new(None),
             scene: RefCell::new(None),
         }));
@@ -438,6 +442,32 @@ impl PassNode {
     /// builds new programs; keep one node for the pass's lifetime.
     pub fn set_context_ao(&self, ao: NodeRef) {
         *self.0.context_ao.borrow_mut() = Some(ao);
+    }
+
+    /// `passNode.contextNode = builtinIndirectDiffuseContext( node )` — the
+    /// indirect diffuse light every non-transparent Lambert, Phong, Toon,
+    /// standard and physical material this pass draws lays over its own.
+    ///
+    /// `node` is a `vec4`: irradiance in RGB, added as is and not occluded,
+    /// and coverage in alpha. A material takes `irradiance * ao * ( 1 - a ) +
+    /// rgb` and shades the sum with its diffuse BRDF. The screen-space global
+    /// illumination of [`ssgi`](crate::nodes::display::ssgi()) is the source
+    /// it exists for:
+    ///
+    /// ```js
+    /// beautyPass.contextNode = builtinIndirectDiffuseContext( vec4(
+    ///     gi.sample( screenUV ).rgb.mul( Math.PI ), ao.sample( screenUV ).r.oneMinus() ) );
+    /// ```
+    ///
+    /// The node is part of each material's program key, so replacing it
+    /// builds new programs; keep one node for the pass's lifetime.
+    pub fn set_context_indirect_diffuse(&self, node: NodeRef) {
+        *self.0.context_indirect_diffuse.borrow_mut() = Some(node);
+    }
+
+    /// `passNode.contextNode = null`, for the indirect diffuse alone.
+    pub fn clear_context_indirect_diffuse(&self) {
+        *self.0.context_indirect_diffuse.borrow_mut() = None;
     }
 
     /// `passNode.contextNode = builtinIndirectSpecularContext( node )` — the
@@ -853,6 +883,9 @@ impl PassState {
         }
         if let Some(ao) = self.context_ao.borrow().clone() {
             renderer.context_ao = Some(ao);
+        }
+        if let Some(node) = self.context_indirect_diffuse.borrow().clone() {
+            renderer.context_indirect_diffuse = Some(node);
         }
         if let Some(node) = self.context_indirect_specular.borrow().clone() {
             renderer.context_indirect_specular = Some(node);
