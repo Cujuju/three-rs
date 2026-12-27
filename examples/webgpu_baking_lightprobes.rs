@@ -78,7 +78,7 @@ pub fn init() -> App {
     let mut camera = PerspectiveCamera::new(70.0, INNER_WIDTH / INNER_HEIGHT, 0.1, 100.0);
     camera.node.borrow_mut().position.z = 4.5;
 
-    let mut scene = Scene::new();
+    let scene = Scene::new();
 
     // torus knot
     let torus_knot = Mesh::new(

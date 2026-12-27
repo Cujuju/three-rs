@@ -136,4 +136,5 @@ examples! {
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer BakingLightprobes, webgpu_baking_lightprobes, "../../examples/webgpu_baking_lightprobes.rs";
+    web Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
 }

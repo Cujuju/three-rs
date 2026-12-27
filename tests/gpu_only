@@ -11,6 +11,7 @@
 three-rs/ao_modes_frames
 three-rs/background_blur
 three-rs/baking_lightprobes_frames
+three-rs/lightprobes_frames
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/oit_frames
