@@ -1110,6 +1110,51 @@ impl MeshBasicNodeMaterial {
         self.version += 1;
     }
 
+    /// `NodeMaterialObserver.containsNode()`'s material half: some property of
+    /// the material holds a node, so what it draws can change with nothing on
+    /// the object to show it.
+    pub(crate) fn has_node(&self) -> bool {
+        [
+            &self.color_node,
+            &self.opacity_node,
+            &self.alpha_test_node,
+            &self.emissive_node,
+            &self.mask_node,
+            &self.cast_shadow_node,
+            &self.received_shadow_position_node,
+            &self.light_map_node,
+            &self.specular_node,
+            &self.normal_node,
+            &self.position_node,
+            &self.geometry_node,
+            &self.scale_node,
+            &self.rotation_node,
+            &self.size_node,
+            &self.vertex_node,
+            &self.fragment_node,
+            &self.output_node,
+            &self.backdrop_node,
+            &self.backdrop_alpha_node,
+            &self.metalness_node,
+            &self.roughness_node,
+            &self.thickness_color_node,
+            &self.thickness_distortion_node,
+            &self.thickness_ambient_node,
+            &self.thickness_attenuation_node,
+            &self.thickness_power_node,
+            &self.thickness_scale_node,
+            &self.clearcoat_node,
+            &self.clearcoat_roughness_node,
+            &self.depth_node,
+        ]
+        .iter()
+        .any(|node| node.is_some())
+            || self.lights_node.is_some()
+            || self.mrt_node.is_some()
+            || self.context_overrides.is_some()
+            || self.context_node.is_some()
+    }
+
     /// The sampler half of `RenderObject.getMaterialCacheKey()` on the WebGPU
     /// backend: for every texture-valued property, its `magFilter`,
     /// `minFilter`, `wrapS` and `wrapT` (`wrapR` and `mapping` where the

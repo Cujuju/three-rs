@@ -876,6 +876,9 @@ fn parse_object(
         if let Some(frustum_culled) = boolean(data, "frustumCulled")? {
             object.frustum_culled = frustum_culled;
         }
+        if let Some(is_static) = boolean(data, "static")? {
+            object.is_static = is_static;
+        }
         if let Some(render_order) = number(data, "renderOrder")? {
             object.render_order = render_order;
         }

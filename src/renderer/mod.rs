@@ -165,6 +165,27 @@ struct SlotBuffer {
     last_used: u64,
 }
 
+/// `NodeMaterialObserver.renderObjects.get( renderObject )` for an
+/// `Object3D.static` object: what its last draw was drawn with. See
+/// [`Renderer::needs_refresh`].
+#[derive(Clone, Copy)]
+struct StaticDraw {
+    program: u64,
+    material_version: u32,
+    /// `getOutputTarget( renderer )`: the render target, by its texture's id,
+    /// or `None` for the canvas.
+    target: Option<usize>,
+    last_used: u64,
+}
+
+impl StaticDraw {
+    fn same_draw(&self, other: &Self) -> bool {
+        self.program == other.program
+            && self.material_version == other.material_version
+            && self.target == other.target
+    }
+}
+
 /// One cached texture view, with the texture it views: the entry is good for
 /// as long as that is still the texture behind the id. See
 /// [`Renderer::texture_view`].
@@ -1425,6 +1446,12 @@ pub struct Renderer {
     /// decision 13), since a draw's object and material have no liveness
     /// signal the renderer can read.
     slot_buffers: HashMap<SlotKey, SlotBuffer>,
+    /// The `Object3D.static` draws of the last frames, aged out with their
+    /// `slot_buffers`.
+    static_draws: HashMap<DrawKey, StaticDraw>,
+    /// `needsRefresh()` for the draw whose bindings are being resolved: with
+    /// it off the object group and the instance attributes are not written.
+    refresh_object: bool,
     /// Texture views, by `TextureId` and view dimension, one entry per
     /// `wgpu::Texture` that id has recently stood for; see
     /// [`Renderer::texture_view`]. Aged out by [`CACHE_GRACE_FRAMES`]
@@ -1917,6 +1944,8 @@ impl Renderer {
             attribute_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
             slot_buffers: HashMap::new(),
+            static_draws: HashMap::new(),
+            refresh_object: true,
             views: HashMap::new(),
             samplers: HashMap::new(),
             bind_group_cache: HashMap::new(),
@@ -4827,10 +4856,6 @@ impl Renderer {
                 reads.draw_index = draws.len();
             }
             let geometry_id = item.geometry.id();
-            self.ensure_geometry(&item.geometry);
-            if item.primitive.wireframe {
-                self.ensure_wireframe_index(&item.geometry);
-            }
 
             // `NodeManager.getForRender( renderObject )`: the material's built
             // program, from the cache on a steady frame and from
@@ -4844,6 +4869,26 @@ impl Renderer {
                 continue;
             }
             let program_key = node.cache_key;
+
+            // `_nodes.needsRefresh( renderObject )`: a static object's
+            // geometry, instance attributes and object uniforms stay as its
+            // first draw left them. Everything the pass owns (the pipeline,
+            // the draw range, the render group) is still this frame's.
+            let draw_key = occurrences.next(DrawKey {
+                object: item.object.as_ref().map(|node| node.borrow().id),
+                geometry: geometry_id,
+                material: item.key.id,
+                variant: item.key.variant,
+                occurrence: 0,
+                nesting,
+            });
+            let refresh = self.needs_refresh(item, draw_key, program_key);
+            if refresh || !self.geometries.contains_key(&geometry_id) {
+                self.ensure_geometry(&item.geometry);
+            }
+            if item.primitive.wireframe {
+                self.ensure_wireframe_index(&item.geometry);
+            }
 
             // `nodes.updateBefore( renderObject )`: a `ComputeNode` the
             // material reads as a value dispatches itself, and a pass whose
@@ -5033,17 +5078,11 @@ impl Renderer {
             // two materials that differ only in which texture or which
             // `uniformArray()` they name share one `Program` — and must still
             // draw with their own resources. `Program` holds none.
-            let owner = SlotOwner::Draw(occurrences.next(DrawKey {
-                object: object.as_ref().map(|object| object.id),
-                geometry: geometry_id,
-                material: item.key.id,
-                variant: item.key.variant,
-                occurrence: 0,
-                nesting,
-            }));
+            let owner = SlotOwner::Draw(draw_key);
             // `textureNode.value` as the reflectors left it for this item.
             self.texture_overrides.clone_from(&item.texture_overrides);
             self.bone_textures.clone_from(&item.bone_textures);
+            self.refresh_object = refresh;
             let bind_groups =
                 self.bind_groups(program_key, owner, &node, &uniforms, &item.instances);
             self.texture_overrides.clear();
@@ -5061,6 +5100,7 @@ impl Renderer {
                     }
                 })
                 .collect();
+            self.refresh_object = true;
 
             // `info.render`: one call, and the primitives it draws — the
             // indices when the geometry is indexed, the vertices when it is
@@ -6590,7 +6630,18 @@ impl Renderer {
                     binding: resources.len() as u32,
                 };
                 resources.push(match desc {
-                    BindingDesc::Uniforms { members, size, .. } => {
+                    BindingDesc::Uniforms {
+                        group,
+                        members,
+                        size,
+                        ..
+                    } => {
+                        if *group == crate::nodes::UniformGroup::Object && !self.refresh_object {
+                            if let Some(buffer) = self.kept_slot_buffer(slot, *size as u64) {
+                                resources.push(Resource::Buffer(buffer));
+                                continue;
+                            }
+                        }
                         let bytes = uniforms.bytes(members, *size);
                         Resource::Buffer(self.slot_buffer(
                             slot,
@@ -8709,6 +8760,8 @@ impl Renderer {
         let frames = self.node_frame.frame_id;
         self.slot_buffers
             .retain(|_, entry| bindings::is_fresh(entry.last_used, frames));
+        self.static_draws
+            .retain(|_, draw| bindings::is_fresh(draw.last_used, frames));
 
         // Compiled programs, by what still names them (issue #237). Only at
         // the start of an outermost render: a nested render — a pass drawn
@@ -8866,6 +8919,62 @@ impl Renderer {
         )
     }
 
+    /// `NodeMaterialObserver.needsRefresh() === FULL` for one draw, which is
+    /// `false` only for an `Object3D.static` object that has been drawn
+    /// before: every other draw is refreshed, where three compares the object,
+    /// its material, its geometry and the lights with what it drew last and
+    /// skips the ones that are equal.
+    ///
+    /// The cases three refreshes ahead of the static test are here in its
+    /// order: a material with a node of its own, a skinned mesh, the first
+    /// draw, a pass that writes velocity, and a draw whose output target is
+    /// not the last one's. Two of three's cases have no counterpart. An
+    /// instance attribute has no `usage`, so none is `DynamicDrawUsage`; and
+    /// the port has no `dispose()` for a buffer a live geometry still uses.
+    fn needs_refresh(&mut self, item: &Renderable, key: DrawKey, program: u64) -> bool {
+        let is_static = item
+            .object
+            .as_ref()
+            .is_some_and(|node| node.borrow().is_static);
+        if !is_static {
+            // Set back to dynamic, the object starts over when it is static
+            // again.
+            if !self.static_draws.is_empty() {
+                self.static_draws.remove(&key);
+            }
+            return true;
+        }
+
+        let drawn = StaticDraw {
+            program,
+            material_version: item.key.version,
+            target: self
+                .render_target
+                .as_ref()
+                .map(|target| target.texture().id()),
+            last_used: self.node_frame.frame_id,
+        };
+        let last = self.static_draws.insert(key, drawn);
+
+        item.material.has_node()
+            || item.setup.has_context()
+            || item.setup.skin.is_some()
+            || self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"))
+            || last.is_none_or(|last| !last.same_draw(&drawn))
+    }
+
+    /// The buffer behind `slot` as the last refresh left it, for a draw that
+    /// needs none; `None` if there is none big enough.
+    fn kept_slot_buffer(&mut self, slot: SlotKey, size: u64) -> Option<Serial<wgpu::Buffer>> {
+        let frames = self.node_frame.frame_id;
+        let entry = self
+            .slot_buffers
+            .get_mut(&slot)
+            .filter(|entry| entry.buffer.gpu.size() >= size)?;
+        entry.last_used = frames;
+        Some(entry.buffer.clone())
+    }
+
     /// The persistent buffer behind `slot`, holding `contents` for this draw:
     /// written into the buffer the slot already has when it is big enough and
     /// of the same usage, and only otherwise created (issue #137).
@@ -8922,7 +9031,7 @@ impl Renderer {
         let bytes: &[u8] = bytemuck::cast_slice(attribute.array.as_slice());
         if let Some(entry) = self.attribute_buffers.get_mut(&(attribute.id, usage)) {
             entry.last_used = frames;
-            if entry.version == attribute.version {
+            if entry.version == attribute.version || !self.refresh_object {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {

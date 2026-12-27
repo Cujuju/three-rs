@@ -56,6 +56,7 @@ three-rs/renderer_shadowmap_array
 three-rs/renderer_shadowmap_csm
 three-rs/renderer_sprites
 three-rs/renderer_sun_light
+three-rs/renderer_static
 three-rs/renderer_storage_buffer
 three-rs/renderer_textures
 three-rs/renderer_tsl_wood

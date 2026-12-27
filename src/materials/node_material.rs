@@ -158,6 +158,14 @@ pub struct SetupContext {
 }
 
 impl SetupContext {
+    /// `NodeMaterialObserver.containsNode()`'s context half: `builder.context`
+    /// holds one of the values a pass or a light replaces.
+    pub(crate) fn has_context(&self) -> bool {
+        self.ambient_occlusion.is_some()
+            || self.indirect_diffuse.is_some()
+            || self.indirect_specular.is_some()
+    }
+
     /// `builder.hasGeometryAttribute( name )`, over
     /// [`geometry_attributes`](Self::geometry_attributes).
     pub(crate) fn has_geometry_attribute(&self, name: &str) -> bool {
