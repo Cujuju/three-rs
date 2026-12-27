@@ -159,6 +159,9 @@ fn anonymous(wgsl: &str) -> Vec<String> {
             ("nodeVar", "n"),
             ("interleavedGradientNoise", "fn"),
             ("vogelDiskSample", "fn"),
+            // Neither has a layout name at r188, so the builder numbers them
+            // (`fn0`, `fn1`) and the numbers depend on what else the page uses.
+            ("fn", "fn"),
         ] {
             let mut parts = line.split(prefix);
             let mut renamed = parts.next().unwrap_or_default().to_string();
