@@ -135,5 +135,6 @@ examples! {
     viewer UpscalingTaau, webgpu_upscaling_taau, "../../examples/webgpu_upscaling_taau.rs";
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer BackdropArea, webgpu_backdrop_area, "../../examples/webgpu_backdrop_area.rs";
+    viewer BackdropWater, webgpu_backdrop_water, "../../examples/webgpu_backdrop_water.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
 }
