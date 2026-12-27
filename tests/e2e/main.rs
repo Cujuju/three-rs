@@ -391,6 +391,9 @@ mod webgpu_loader_gltf;
 #[path = "../../examples/webgpu_performance.rs"]
 #[allow(dead_code)]
 mod webgpu_performance;
+#[path = "../../examples/webgpu_performance_renderbundle.rs"]
+#[allow(dead_code)]
+mod webgpu_performance_renderbundle;
 
 #[path = "../../examples/webgpu_loader_gltf_sheen.rs"]
 #[allow(dead_code)]
@@ -4248,6 +4251,54 @@ fn webgpu_performance() {
     steady_frame(name, &mut app, webgpu_performance::animate, |app| {
         app.renderer.device()
     });
+}
+
+/// `BundleGroup`: 4001 toon draws, 15 geometries and an instanced mesh recorded
+/// into one render bundle and executed after the background. From the second
+/// frame on nothing is recorded, and the camera turns all the same.
+#[test]
+fn webgpu_performance_renderbundle() {
+    let name = "webgpu_performance_renderbundle";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_performance_renderbundle::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_performance_renderbundle::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_performance_renderbundle::animate,
+        |app| app.renderer.device(),
+    );
 }
 
 /// `KHR_materials_sheen`: the sheen half of `PhysicalLightingModel`, lit by
@@ -10624,6 +10675,8 @@ fn steady_frame_builds_nothing() {
     // Static meshes: from the second frame on, only the render group's
     // uniforms are written.
     rung!(webgpu_performance);
+    // One render bundle, recorded on the first frame.
+    rung!(webgpu_performance_renderbundle);
     rung!(webgpu_loader_gltf_sheen);
     rung!(webgpu_mrt);
     rung!(webgpu_custom_fog_background);

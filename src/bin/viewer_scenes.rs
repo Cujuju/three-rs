@@ -198,4 +198,5 @@ examples! {
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
+    viewer PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
 }

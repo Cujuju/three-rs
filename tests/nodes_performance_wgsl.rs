@@ -8,9 +8,12 @@
 //! read. `fold` writes every temp with one reader where it is read, in both
 //! texts, so what is left is the arithmetic and its order.
 
+use three_rs::lights::LightKind;
 use three_rs::materials::environment::Environment;
+use three_rs::materials::phong::LightDesc;
 use three_rs::materials::{setup, SetupContext, Side};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
+use three_rs::nodes::tsl::InstanceEntry;
 use three_rs::nodes::{NodeBuilder, NodeProgram};
 use three_rs::{Color, MeshBasicNodeMaterial, Texture};
 
@@ -22,6 +25,11 @@ use canonical::{assert_same, canonical, flow};
 /// The numbered temps of `wgsl` that are read once, and its plain aliases,
 /// written out where they are read. See the module comment.
 fn fold(wgsl: &str) -> String {
+    fold_read(wgsl, 1)
+}
+
+/// [`fold`] for the temps with up to `limit` readers.
+fn fold_read(wgsl: &str, limit: usize) -> String {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let uses = |line: &str, name: &str| -> Vec<usize> {
         line.match_indices(name)
@@ -52,7 +60,7 @@ fn fold(wgsl: &str) -> String {
             let folds = if aliases {
                 target.starts_with("let ") && value.chars().all(word)
             } else {
-                (numbered(name) || name == "NORMAL_normalView") && readers == 1
+                (numbered(name) || name == "NORMAL_normalView") && readers <= limit
             };
             if !folds {
                 at += 1;
@@ -98,6 +106,29 @@ fn assert_same_fragment(ours: &str, three: &str, what: &str) {
     assert_same(&fold(flow(ours)), &fold(flow(three)), what);
 }
 
+/// [`assert_same_fragment`] for a material under a light, whose loop leaves two
+/// more differences `docs/nodes.md` §8 lists: three zeroes the light
+/// accumulators together where the port zeroes each ahead of its first use, and
+/// three repeats what `fwidth()` reads where the port keeps it in a temp. So
+/// every temp is written out, and the initial values come first, sorted.
+#[track_caller]
+fn assert_same_lit_fragment(ours: &str, three: &str, what: &str) {
+    let normal = |wgsl: &str| {
+        let text = fold_read(flow(wgsl), usize::MAX);
+        let initial = |line: &&str| {
+            line.trim()
+                .split_once(" = ")
+                .is_some_and(|(_, value)| value == "1.0;" || value == "vec3<f32>( 0.0, 0.0, 0.0 );")
+                && !line.contains(".w = ")
+        };
+        let (mut first, rest): (Vec<&str>, Vec<&str>) = text.lines().partition(initial);
+        first.sort_unstable();
+        first.extend(rest);
+        first.join("\n")
+    };
+    assert_same(&normal(ours), &normal(three), what);
+}
+
 fn build(material: &MeshBasicNodeMaterial, context: &SetupContext) -> NodeProgram {
     NodeBuilder::new().build(&setup(material, context, None))
 }
@@ -138,5 +169,64 @@ fn the_dungeon_matches_three() {
         &program(Side::Front).fragment_wgsl,
         include_str!("fixtures/webgpu_performance/floor.fragment.wgsl"),
         "the floor's fragment stage",
+    );
+}
+
+/// `webgpu_performance_renderbundle`'s two pairs: a double-sided toon mesh and
+/// the instanced one, under a directional light. The bundle itself leaves no
+/// trace in the shaders.
+#[test]
+fn the_bundled_meshes_match_three() {
+    let context = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            shadow_map: None,
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            color_node: None,
+        }],
+        ..SetupContext::default()
+    };
+
+    let mut material = MeshBasicNodeMaterial::toon(Color::from_hex(0xff8800), None);
+    material.side = Side::Double;
+    let mesh = build(&material, &context);
+    assert_same(
+        flow(&mesh.vertex_wgsl),
+        flow(include_str!(
+            "fixtures/webgpu_performance_renderbundle/mesh.vertex.wgsl"
+        )),
+        "the mesh's vertex stage",
+    );
+    assert_same_lit_fragment(
+        &mesh.fragment_wgsl,
+        include_str!("fixtures/webgpu_performance_renderbundle/mesh.fragment.wgsl"),
+        "the mesh's fragment stage",
+    );
+
+    let material = MeshBasicNodeMaterial::toon(Color::from_hex(0xffffff), None);
+    let instanced = build(
+        &material,
+        &SetupContext {
+            instance: Some(InstanceEntry::new(10, 2, false, false)),
+            ..context
+        },
+    );
+    // The instance matrix, which the normal reads again, in a temp here and
+    // written twice there, and its columns by an unsigned index.
+    let vertex = |wgsl: &str| fold_read(flow(wgsl), usize::MAX).replace("u ]", " ]");
+    assert_same(
+        &vertex(&instanced.vertex_wgsl),
+        &vertex(include_str!(
+            "fixtures/webgpu_performance_renderbundle/instanced.vertex.wgsl"
+        )),
+        "the instanced mesh's vertex stage",
+    );
+    assert_same_lit_fragment(
+        &instanced.fragment_wgsl,
+        include_str!("fixtures/webgpu_performance_renderbundle/instanced.fragment.wgsl"),
+        "the instanced mesh's fragment stage",
     );
 }
