@@ -192,5 +192,6 @@ examples! {
     viewer VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
     viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
     viewer VolumeAurora, webgpu_volume_aurora, "../../examples/webgpu_volume_aurora.rs";
+    viewer Caustics, webgpu_caustics, "../../examples/webgpu_caustics.rs";
     viewer VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
 }

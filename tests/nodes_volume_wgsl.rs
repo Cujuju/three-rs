@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use three_rs::materials::{
-    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
+    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext, Side,
 };
 use three_rs::nodes::display::curl_noise;
 use three_rs::nodes::node::SettableValue;
@@ -25,6 +25,10 @@ use three_rs::nodes::tsl::*;
 use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
 use three_rs::{Color, Texture};
+
+#[path = "../examples/webgpu_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_caustics;
 
 #[path = "../examples/webgpu_volume_aurora.rs"]
 #[allow(dead_code)]
@@ -510,4 +514,39 @@ fn volume_fire_surfaces_match_three() {
         include_str!("fixtures/volume/fire_teapot.fragment.wgsl"),
         POINT_LIGHT,
     );
+}
+
+/// `webgpu_caustics`' duck as it is drawn into the shadow map: the caustics,
+/// whose normal faces the light on both sides, at `castShadowPositionNode`.
+#[test]
+fn caustics_shadow_matches_three() {
+    let (duck, _) = webgpu_caustics::duck_material(&webgpu_caustics::load_caustic_map());
+    // `_shadowSide`: the faces drawn are the ones the material's pass does not.
+    for (side, three) in [
+        (
+            Side::Back,
+            include_str!("fixtures/caustics/shadow_front.fragment.wgsl"),
+        ),
+        (
+            Side::Front,
+            include_str!("fixtures/caustics/shadow_back.fragment.wgsl"),
+        ),
+    ] {
+        let mut duck = duck.clone();
+        duck.side = side;
+        let cast = shadow_material(&duck);
+        assert_fire_fragment(&cast, &SetupContext::default(), three, "output.color");
+
+        let program = NodeBuilder::new().build(&setup(&cast, &SetupContext::default(), None));
+        validate(&program.vertex_wgsl, "caustics shadow vertex");
+        assert_same(
+            &section(&program.vertex_wgsl, "// flow", "return varyings"),
+            &section(
+                include_str!("fixtures/caustics/shadow.vertex.wgsl"),
+                "// flow",
+                "return varyings",
+            ),
+            "caustics shadow vertex flow",
+        );
+    }
 }
