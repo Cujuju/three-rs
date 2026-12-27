@@ -1103,6 +1103,11 @@ impl std::ops::Deref for SkyMesh {
 }
 
 impl SkyMesh {
+    /// The [`Object3D::object_type`](crate::core::Object3D::object_type) of
+    /// [`mesh`](Self::mesh): what `mesh.isSkyMesh` is in three.js, where the
+    /// voxel baker reads it to leave the sky out of the scene it bakes.
+    pub const OBJECT_TYPE: &'static str = "SkyMesh";
+
     /// `new SkyMesh()`.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
@@ -1122,6 +1127,7 @@ impl SkyMesh {
         material.color_node = Some(sky_node.node());
 
         let mesh = Mesh::new(Rc::new(box_geometry(1.0, 1.0, 1.0, 1, 1, 1)), material);
+        mesh.borrow_mut().object_type = Self::OBJECT_TYPE;
 
         Self { mesh, sky_node }
     }
