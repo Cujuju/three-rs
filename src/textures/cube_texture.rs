@@ -101,6 +101,10 @@ pub struct CubeTextureInner {
     pub mag_filter: TextureFilter,
     /// `texture.minFilter`.
     pub min_filter: MinFilter,
+    /// `Texture.pmremVersion` — "indicates whether a texture should be
+    /// processed by PMREMGenerator or not": how many times
+    /// `needsPMREMUpdate` was set.
+    pub pmrem_version: u32,
     pub(crate) gpu: Option<wgpu::Texture>,
 }
 
@@ -141,6 +145,7 @@ impl CubeTexture {
                 anisotropy: 1,
                 mag_filter: TextureFilter::Linear,
                 min_filter: MinFilter::LinearMipmapLinear,
+                pmrem_version: 0,
                 gpu: None,
             })),
             TextureId::next(),
@@ -150,10 +155,8 @@ impl CubeTexture {
     /// `new CubeRenderTarget( size ).texture` — six faces of the right shape
     /// and no pixels, to be rendered into rather than uploaded.
     ///
-    /// `generateMipmaps` is false and both filters are `LinearFilter`, which is
-    /// what `fromEquirectangularTexture` copies off an `HDRLoader` texture, and
-    /// what three's own dump of `webgpu_postprocessing_bloom_emissive` shows:
-    /// the 512² cube it converts the 1024×512 HDR into has `mipLevelCount: 1`.
+    /// `generateMipmaps` is false and both filters are `LinearFilter`,
+    /// `RenderTarget`'s defaults; `fromEquirectangularTexture` sets its own.
     pub fn render_target(size: u32, texture_type: TextureType) -> Self {
         let face = Image {
             width: size,
@@ -243,6 +246,22 @@ impl CubeTexture {
         self.0.borrow().texture_type
     }
 
+    /// `texture.needsPMREMUpdate = true` — the texels moved, so what is
+    /// prefiltered from them (a [`PmremEnvironment`], a blurred background)
+    /// has to be made again. [`CubeCamera::update`] sets it for its target.
+    ///
+    /// [`PmremEnvironment`]: crate::nodes::pmrem_node::PmremEnvironment
+    /// [`CubeCamera::update`]: crate::CubeCamera::update
+    pub fn set_needs_pmrem_update(&self) {
+        let mut inner = self.0.borrow_mut();
+        inner.pmrem_version = inner.pmrem_version.wrapping_add(1);
+    }
+
+    /// `texture.pmremVersion`.
+    pub fn pmrem_version(&self) -> u32 {
+        self.0.borrow().pmrem_version
+    }
+
     /// `texture.generateMipmaps = value`.
     pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
         self.0.borrow_mut().generate_mipmaps = generate_mipmaps;
@@ -280,6 +299,8 @@ impl CubeTexture {
                 anisotropy: inner.anisotropy,
                 mag_filter: inner.mag_filter,
                 min_filter: inner.min_filter,
+                // `Texture.copy()` leaves `pmremVersion` at 0.
+                pmrem_version: 0,
                 gpu: None,
             })),
             TextureId::next(),

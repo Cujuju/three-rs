@@ -64,11 +64,12 @@ impl CubeMapSource {
         }
     }
 
-    /// `texture.version`. A [`CubeTexture`] has none in the port: its images
-    /// are fixed when it is built.
+    /// `texture.pmremVersion`, which is what three's prefilters compare. A
+    /// 2-D [`Texture`] has only `version` in the port, so new texels count
+    /// there without the separate `needsPMREMUpdate` three asks for.
     pub fn version(&self) -> u32 {
         match self {
-            CubeMapSource::Cube(_) => 0,
+            CubeMapSource::Cube(cube) => cube.pmrem_version(),
             CubeMapSource::Equirectangular(texture) => texture.version(),
         }
     }
@@ -99,10 +100,11 @@ pub(crate) struct CubeMapGenerator {
     /// The 2-D targets faces are drawn into before the copy, one per (size,
     /// depth buffer).
     face_targets: HashMap<(u32, bool), RenderTarget>,
-    /// The copy material and the id of the texture it reads. Three keeps one
-    /// material per mapping and repoints its `envMap` uniform; the port bakes
-    /// the texture into the node, so another texture is another material.
-    copy_material: Option<(usize, MeshBasicNodeMaterial)>,
+    /// The copy material on its box and the id of the texture it reads. Three
+    /// keeps one material per mapping and repoints its `envMap` uniform; the
+    /// port bakes the texture into the node, so another texture is another
+    /// material.
+    copy: Option<(usize, Scene)>,
 }
 
 impl CubeMapGenerator {
@@ -111,7 +113,7 @@ impl CubeMapGenerator {
             names: (cubemap_name, equirect_name),
             box_geometry: Rc::new(box_geometry(5.0, 5.0, 5.0, 1, 1, 1)),
             face_targets: HashMap::new(),
-            copy_material: None,
+            copy: None,
         }
     }
 
@@ -126,19 +128,20 @@ impl CubeMapGenerator {
         target: &CubeTexture,
     ) -> Result<(), Error> {
         let id = source.id();
-        if self.copy_material.as_ref().map(|(id, _)| *id) != Some(id) {
+        if self.copy.as_ref().map(|(id, _)| *id) != Some(id) {
             let material = match source {
                 CubeMapSource::Cube(cube) => cubemap_material(self.names.0, cube),
                 CubeMapSource::Equirectangular(map) => equirect_material(self.names.1, map),
             };
-            self.copy_material = Some((id, material));
+            self.copy = Some((id, self.box_scene(material)));
         }
-        let (_, material) = self
-            .copy_material
-            .as_ref()
+        let (id, mut scene) = self
+            .copy
+            .take()
             .expect("three-rs: the copy material was just built");
-        let material = material.clone();
-        self.render(renderer, target, 0, &material)?;
+        let rendered = self.render(renderer, target, 0, &mut scene);
+        self.copy = Some((id, scene));
+        rendered?;
         if target.borrow().generate_mipmaps {
             renderer.generate_cube_mipmaps(target);
         }
@@ -150,23 +153,33 @@ impl CubeMapGenerator {
     /// which costs nothing when `dispose()` is what frees a texture; here the
     /// last handle is.
     pub fn release_source(&mut self) {
-        self.copy_material = None;
+        self.copy = None;
     }
 
-    /// `render( target, lod, material )` — the box, from inside.
+    /// `this._boxMesh` with `material` on it, for [`render`](Self::render).
+    ///
+    /// Three has one mesh and assigns it each material in turn. A material is
+    /// a value here and assigning one is a new material to the renderer's
+    /// program cache, so each material keeps a mesh of its own, and whoever
+    /// holds the result renders with it again without building anything.
+    pub fn box_scene(&self, material: MeshBasicNodeMaterial) -> Scene {
+        let scene = Scene::new();
+        scene.add(&Mesh::new(self.box_geometry.clone(), material));
+        scene
+    }
+
+    /// `render( target, lod, material )` — the box, from inside. `scene` is
+    /// the material's [`box_scene`](Self::box_scene).
     pub fn render(
         &mut self,
         renderer: &mut super::Renderer,
         target: &CubeTexture,
         lod: u32,
-        material: &MeshBasicNodeMaterial,
+        scene: &mut Scene,
     ) -> Result<(), Error> {
-        let mesh = Mesh::new(self.box_geometry.clone(), material.clone());
-        let mut scene = Scene::new();
-        scene.add(&mesh);
         self.render_faces(
             renderer,
-            &mut scene,
+            scene,
             target,
             lod,
             CUBE_NEAR,

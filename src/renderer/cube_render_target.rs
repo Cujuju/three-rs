@@ -112,8 +112,12 @@ impl CubeRenderTarget {
 /// `new CubeRenderTarget( texture.image.height ).fromEquirectangularTexture(
 /// renderer, texture )`.
 ///
-/// The returned cube carries the source's type and colour space, no mipmaps and
-/// `LinearFilter` both ways, which is what three's descriptor dump shows.
+/// The returned cube carries the source's type, colour space and filters, and
+/// a full mip chain whatever the source says: `texture.generateMipmaps = true`
+/// comes before `this.texture.generateMipmaps = texture.generateMipmaps`. An
+/// HDR's `LinearFilter` still reads that chain, one level at a time, wherever
+/// the cube is minified; r188's dump of `webgpu_materials_envmaps_groundprojected`
+/// has the 512² cube at `mipLevelCount: 10`.
 pub fn from_equirectangular_texture(
     renderer: &mut Renderer,
     source: &Texture,
@@ -126,6 +130,11 @@ pub fn from_equirectangular_texture(
     };
     let cube = CubeTexture::render_target(size, texture_type);
     cube.set_color_space(source.color_space());
+    cube.set_generate_mipmaps(true);
+    {
+        let source = source.borrow();
+        cube.set_filters(source.min_filter, source.mag_filter);
+    }
 
     // `new Mesh( new BoxGeometry( 5, 5, 5 ), material )`, seen from inside:
     // `side = BackSide`, `blending = NoBlending`, and a colour node that is the
@@ -172,6 +181,7 @@ pub fn from_equirectangular_texture(
         renderer.render(&scene, &mut camera);
         renderer.copy_to_cube_layer(&face_target, &cube, layer as u32, 0);
     }
+    renderer.generate_cube_mipmaps(&cube);
     drop(renderer);
 
     Ok(cube)
