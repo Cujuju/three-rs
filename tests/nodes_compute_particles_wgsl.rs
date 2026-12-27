@@ -144,6 +144,7 @@ fn lit_by(kinds: [LightKind; 2]) -> SetupContext {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             ies_map: None,
             projection: None,
             probe_grid: None,

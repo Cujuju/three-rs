@@ -469,6 +469,7 @@ fn refraction_backdrop_matches_three() {
     let ctx = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 projection: None,
                 kind: LightKind::Point,
@@ -495,6 +496,7 @@ fn rect_area_lights(count: usize) -> SetupContext {
     SetupContext {
         lights: (0..count)
             .map(|index| LightDesc {
+                color_node: None,
                 projection: None,
                 probe_grid: None,
                 index,
@@ -585,6 +587,7 @@ fn ies_spot_lights_match_three() {
         let ctx = SetupContext {
             lights: (0..4)
                 .map(|index| LightDesc {
+                    color_node: None,
                     projection: None,
                     probe_grid: None,
                     index,
@@ -884,6 +887,7 @@ fn sss_shadow_context_matches_three() {
     let ctx = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Hemisphere,
@@ -892,6 +896,7 @@ fn sss_shadow_context_matches_three() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Directional,
@@ -989,6 +994,7 @@ fn lit_accumulators_are_zeroed_once() {
     use three_rs::{Color, MeshPhongNodeMaterial};
 
     let light = |index, kind| LightDesc {
+        color_node: None,
         index,
         projection: None,
         kind,
@@ -1635,6 +1641,7 @@ fn ssgi_beauty_matches_three() {
         );
         let ctx = SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 ies_map: None,
                 projection: None,
                 probe_grid: None,
@@ -1682,6 +1689,7 @@ fn oit_lights() -> Vec<LightDesc> {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             index,
             projection: None,
             kind,
@@ -1925,6 +1933,7 @@ fn ssr_denoise_page_floor_matches_three() {
         PmremEnvironment::from_equirectangular(&three_rs::Texture::new(2, 1, Some(vec![0; 8])));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Directional,
@@ -2277,6 +2286,7 @@ fn portal_lights() -> Vec<LightDesc> {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             index,
             projection: None,
             kind,
@@ -2508,6 +2518,7 @@ fn materials_sss_matches_three() {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             ies_map: None,
             projection: None,
             probe_grid: None,
@@ -2571,6 +2582,7 @@ fn a_mapped_phong_material_matches_three() {
     material.map = Some(three_rs::Texture::new(1, 1, None));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             ies_map: None,
             projection: None,
             probe_grid: None,
@@ -2628,6 +2640,7 @@ fn progressive_light_map_matches_three() {
     let lit = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 ies_map: None,
                 projection: None,
                 probe_grid: None,
@@ -2795,6 +2808,7 @@ fn materials_lightmap_matches_three() {
     }
     let context = SetupContext {
         lights: vec![three_rs::materials::phong::LightDesc {
+            color_node: None,
             projection: None,
             probe_grid: None,
             ies_map: None,

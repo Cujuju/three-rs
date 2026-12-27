@@ -5387,9 +5387,27 @@ nodeVar0.x )`.
 
 ### 55.4 Not ported
 
-`generateMipmaps`, `depth` (the reflector's `getDepthNode()`) and
-`reflector.forceUpdate` from outside are not ported, since no graded page
-uses them. The clip bias is 0, as in three.
+`reflector.forceUpdate` from outside is not ported, since no graded page
+uses it. The clip bias is 0, as in three.
+
+### 55.5 `depth`, `generateMipmaps` and `bounces: false`
+
+`webgpu_reflection_blurred` reads the reflection's depth and
+`webgpu_reflection_roughness` its mip chain.
+
+* **`depth: true`.** `ReflectorNode::depth_node()` is `getDepthNode()`, a
+  second node over the same reflector, read with `textureLoad`. The default
+  target gets a depth texture of its own, whose id is registered like the
+  colour's, so a material that reads only the depth still fires the reflector.
+  Each draw's `texture_overrides` then carries both textures.
+* **`generateMipmaps: true`.** The reflector's target gets
+  `LinearMipmapLinearFilter` and a mip chain, rebuilt when its render
+  finishes. `ReflectorNode::bicubic( strength )` is `textureBicubic(
+  reflection, strength )`.
+* **`bounces: false`** makes three's `updateBeforeType` `FRAME`, so a
+  reflector is rendered once for each camera and frame however many
+  `render()` calls the frame has. `ReflectorBase::updated_frames` is that
+  check.
 ## 53. `webgpu_tsl_halftone` and `webgpu_tsl_earth` — a deferred `Fn()` as `outputNode`, and `bumpMap()` of an expression
 
 The page mixes two halftone dot screens into every material's `output`:

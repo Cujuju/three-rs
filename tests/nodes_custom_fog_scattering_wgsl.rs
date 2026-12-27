@@ -64,6 +64,7 @@ fn lights() -> Vec<LightDesc> {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            color_node: None,
             projection: None,
             probe_grid: None,
             ies_map: None,

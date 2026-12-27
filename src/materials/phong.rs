@@ -231,7 +231,11 @@ pub enum LightProjection {
 
 impl LightProjection {
     /// The branch `SpotLightNode.setupDirect()` takes for `light`.
+    /// `None` for every light that is not a spot light.
     pub(crate) fn of(light: &LightObject) -> Option<Self> {
+        if !matches!(light.kind, LightKind::Spot | LightKind::Projector) {
+            return None;
+        }
         match (&light.color_node, &light.map) {
             (Some(color_node), _) => Some(Self::ColorNode(color_node.clone())),
             (None, Some(map)) => Some(Self::Map(map.clone())),
@@ -290,6 +294,20 @@ pub struct LightDesc {
     pub shadow_map: Option<ShadowMap>,
     /// The node of a [`LightKind::ProbeGrid`].
     pub probe_grid: Option<LightProbeGridNode>,
+    /// `light.colorNode`. A projecting light reads it from `projection`.
+    pub color_node: Option<LightColorNode>,
+}
+
+impl LightDesc {
+    /// `AnalyticLightNode.colorNode`: `( light && light.colorNode ) ||
+    /// uniform( this.color )`. `SpotLightNode` puts the uniform back.
+    fn color(&self) -> NodeRef {
+        match (&self.color_node, self.kind) {
+            (_, LightKind::Spot | LightKind::Projector) => light_color_intensity(self.index),
+            (Some(LightColorNode::Node(node)), _) => node.clone(),
+            _ => light_color_intensity(self.index),
+        }
+    }
 }
 
 /// `ShadowBaseNode.setupShadowPosition()` (a statement, pushed here) followed
@@ -347,38 +365,36 @@ pub(crate) fn radiance_at(light: &LightDesc) -> Option<RadianceAt> {
         // "A uniform environment reflects its irradiance / PI at any
         // roughness."
         LightKind::Ambient => {
-            let radiance = light_color_intensity(index).div(std::f64::consts::PI);
+            let radiance = light.color().div(std::f64::consts::PI);
             Some(Box::new(move |_, _| radiance.clone()))
         }
-        LightKind::Hemisphere => Some(Box::new(move |direction, roughness_value| {
-            let light_direction = light_world_position(index).normalize();
+        LightKind::Hemisphere => {
+            let sky_color = light.color();
+            Some(Box::new(move |direction, roughness_value| {
+                let light_direction = light_world_position(index).normalize();
 
-            // GGX prefiltering of a sharp sky/ground horizon: a Student-t
-            // marginal at low roughness, cosine irradiance at roughness 1.
-            let alpha = roughness_value.clone().mul(roughness_value);
-            let t = alpha.clone().mul(2.0).div(alpha.add(1.0));
-            let dot_rl = direction.dot(light_direction);
+                // GGX prefiltering of a sharp sky/ground horizon: a Student-t
+                // marginal at low roughness, cosine irradiance at roughness 1.
+                let alpha = roughness_value.clone().mul(roughness_value);
+                let t = alpha.clone().mul(2.0).div(alpha.add(1.0));
+                let dot_rl = direction.dot(light_direction);
 
-            // Box filtered over the pixel footprint, so the horizon does not
-            // alias on smooth surfaces.
-            let pixel_half_width =
-                length(vec2_join(vec![dpdx(dot_rl.clone()), dpdy(dot_rl.clone())])).mul(0.5);
-            let lobe_width2 = t
-                .clone()
-                .mul(t)
-                .mul(dot_rl.clone().mul(dot_rl.clone()).one_minus());
-            let bound = |edge: NodeRef| edge.clone().mul(edge).add(lobe_width2.clone()).sqrt();
-            let upper = bound(dot_rl.clone().add(pixel_half_width.clone()));
-            let lower = bound(dot_rl.clone().sub(pixel_half_width));
-            let weight = dot_rl.div(upper.add(lower).max(2e-4)).add(0.5).saturate();
+                // Box filtered over the pixel footprint, so the horizon does not
+                // alias on smooth surfaces.
+                let pixel_half_width =
+                    length(vec2_join(vec![dpdx(dot_rl.clone()), dpdy(dot_rl.clone())])).mul(0.5);
+                let lobe_width2 = t
+                    .clone()
+                    .mul(t)
+                    .mul(dot_rl.clone().mul(dot_rl.clone()).one_minus());
+                let bound = |edge: NodeRef| edge.clone().mul(edge).add(lobe_width2.clone()).sqrt();
+                let upper = bound(dot_rl.clone().add(pixel_half_width.clone()));
+                let lower = bound(dot_rl.clone().sub(pixel_half_width));
+                let weight = dot_rl.div(upper.add(lower).max(2e-4)).add(0.5).saturate();
 
-            mix(
-                light_ground_color(index),
-                light_color_intensity(index),
-                weight,
-            )
-            .div(std::f64::consts::PI)
-        })),
+                mix(light_ground_color(index), sky_color.clone(), weight).div(std::f64::consts::PI)
+            }))
+        }
         _ => None,
     }
 }
@@ -398,7 +414,7 @@ pub(crate) fn setup_light(
     match light.kind {
         // `AmbientLightNode.setup()` — `irradiance += lightColor`.
         LightKind::Ambient => {
-            out.push(irradiance().assign(irradiance().add(light_color_intensity(index))));
+            out.push(irradiance().assign(irradiance().add(light.color())));
             return None;
         }
         // `HemisphereLightNode.setup()`: a sky/ground mix by the world
@@ -409,7 +425,7 @@ pub(crate) fn setup_light(
             let hemi_diffuse_weight = dot_nl.mul(0.5).add(0.5);
             let value = mix(
                 light_ground_color(index),
-                light_color_intensity(index),
+                light.color(),
                 hemi_diffuse_weight,
             );
             out.push(irradiance().assign(irradiance().add(value)));
@@ -450,7 +466,7 @@ pub(crate) fn setup_light(
     // colour in both arms of a `select`, so what the shadow assigns has to be
     // built inside each of them rather than ahead of the light.
     let mut shadow_statements = Vec::new();
-    let mut color = light_color_intensity(index);
+    let mut color = light.color();
     if let Some(map) = &light.shadow_map {
         let (map, context) = match map {
             ShadowMap::Context { map, shadow } => (&**map, Some(shadow)),
@@ -600,7 +616,7 @@ pub(crate) fn setup_rect_area_light(
             .xyz()
     };
     Some(RectAreaLightData {
-        light_color: light_color_intensity(index),
+        light_color: light.color(),
         light_position: light_view_position(index),
         half_width: to_view(light_half_width(index)),
         half_height: to_view(light_half_height(index)),
@@ -713,9 +729,12 @@ pub(crate) fn shadow_factor_transmitted(
 
 /// `AmbientLightNode.setup()` — `irradiance += lightColor`, no attenuation.
 /// The first one's assign emits `irradiance`'s zero initialiser above it.
-pub(crate) fn ambient_lights(indices: &[usize], out: &mut Vec<NodeRef>) {
-    for index in indices {
-        out.push(irradiance().assign(irradiance().add(light_color_intensity(*index))));
+pub(crate) fn ambient_lights(lights: &[LightDesc], out: &mut Vec<NodeRef>) {
+    for light in lights
+        .iter()
+        .filter(|light| light.kind == LightKind::Ambient)
+    {
+        out.push(irradiance().assign(irradiance().add(light.color())));
     }
 }
 

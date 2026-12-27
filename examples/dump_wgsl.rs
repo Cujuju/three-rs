@@ -346,6 +346,7 @@ fn main() {
             instance_color: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Hemisphere,
@@ -354,6 +355,7 @@ fn main() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Point,
@@ -413,6 +415,7 @@ fn main() {
             instance_color: true,
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     projection: None,
                     kind: LightKind::Point,
@@ -421,6 +424,7 @@ fn main() {
                     probe_grid: None,
                 })
                 .chain(std::iter::once(LightDesc {
+                    color_node: None,
                     index: 3,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -583,6 +587,7 @@ fn main() {
         output: Some(direct_hook.clone()),
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -591,6 +596,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Directional,
@@ -747,6 +753,7 @@ fn main() {
         let lit = SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Point,
@@ -755,6 +762,7 @@ fn main() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -832,6 +840,7 @@ fn main() {
     let four = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 projection: None,
                 kind: LightKind::Point,
@@ -873,6 +882,7 @@ fn main() {
     let bulb_lights = |shadow: Option<ShadowMap>| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Point,
@@ -881,6 +891,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Hemisphere,
@@ -978,6 +989,7 @@ fn main() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -986,6 +998,7 @@ fn main() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Point,
@@ -1038,6 +1051,7 @@ fn main() {
     let lit = |shadows: bool| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -1046,6 +1060,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Spot,
@@ -1054,6 +1069,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 projection: None,
                 kind: LightKind::Directional,
@@ -1179,6 +1195,7 @@ fn main() {
     let vsm_lit = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -1187,6 +1204,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Spot,
@@ -1198,6 +1216,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 projection: None,
                 kind: LightKind::Directional,
@@ -1221,6 +1240,7 @@ fn main() {
     let two_points = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -1229,6 +1249,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Point,
@@ -1239,6 +1260,7 @@ fn main() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
                 projection: None,
                 kind: LightKind::Point,
@@ -1484,6 +1506,7 @@ fn main() {
             skin: Some(three_rs::nodes::skinning::SkinEntry { previous: false }),
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Point,
@@ -1492,6 +1515,7 @@ fn main() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -1825,6 +1849,7 @@ fn main() {
         &lit,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Directional,
@@ -2208,6 +2233,7 @@ fn main() {
         &webgpu_tsl_raging_sea::raging_sea_material(),
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Directional,
@@ -2238,6 +2264,7 @@ fn dump_refraction() {
         SetupContext {
             lights: (0..4)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     projection: None,
                     kind: LightKind::Point,
@@ -2258,6 +2285,7 @@ fn dump_refraction() {
 fn dump_backdrop() {
     let spot = || SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Spot,
@@ -2290,6 +2318,7 @@ fn dump_modifier_curve() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Directional,
@@ -2298,6 +2327,7 @@ fn dump_modifier_curve() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -2356,6 +2386,7 @@ fn dump_instance_path() {
 fn dump_deferred() {
     let eight_points: Vec<LightDesc> = (0..8)
         .map(|index| LightDesc {
+            color_node: None,
             index,
             projection: None,
             kind: LightKind::Point,
@@ -2498,6 +2529,7 @@ fn dump_chromatic_aberration() {
 fn dump_room_environment() {
     let point = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Point,
@@ -2549,6 +2581,7 @@ fn dump_room_environment() {
     let clearcoat_ctx = || SetupContext {
         environment: Some(Environment::Pmrem(environment.handle())),
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Point,
@@ -2588,6 +2621,7 @@ fn dump_room_environment() {
     let occlusion_ctx = || SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -2596,6 +2630,7 @@ fn dump_room_environment() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Directional,
@@ -2613,6 +2648,7 @@ fn dump_room_environment() {
     let toon_ctx = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -2621,6 +2657,7 @@ fn dump_room_environment() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Point,
@@ -2753,6 +2790,7 @@ fn dump_room_environment() {
         SetupContext {
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
                     projection: None,
                     kind: LightKind::Point,
@@ -2793,6 +2831,7 @@ fn dump_camera_array() {
             array_cameras: 36,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -2801,6 +2840,7 @@ fn dump_camera_array() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Directional,
@@ -2823,6 +2863,7 @@ fn dump_camera_array() {
 fn dump_scene_fog() {
     let lit = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Directional,
@@ -2865,6 +2906,7 @@ fn dump_scene_fog() {
             instanced: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Directional,
@@ -2873,6 +2915,7 @@ fn dump_scene_fog() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -2915,6 +2958,7 @@ fn dump_shadowmap_opacity() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
                     projection: None,
                     kind: LightKind::Ambient,
@@ -2923,6 +2967,7 @@ fn dump_shadowmap_opacity() {
                     probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
                     projection: None,
                     kind: LightKind::Directional,
@@ -2957,6 +3002,7 @@ fn dump_shadowmap_opacity() {
     let mirror_ctx = || SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
                 projection: None,
                 kind: LightKind::Point,
@@ -3197,6 +3243,7 @@ fn dump_tsl_halftone() {
     let lights = || {
         vec![
             LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Ambient,
@@ -3205,6 +3252,7 @@ fn dump_tsl_halftone() {
                 probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
                 projection: None,
                 kind: LightKind::Directional,
@@ -3266,6 +3314,7 @@ fn dump_tsl_earth() {
         &globe,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Directional,

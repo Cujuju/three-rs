@@ -329,6 +329,18 @@ mod webgpu_postprocessing_ssgi;
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssgi_ballpool;
 
+#[path = "../../examples/webgpu_reflection.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection;
+
+#[path = "../../examples/webgpu_reflection_blurred.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_blurred;
+
+#[path = "../../examples/webgpu_reflection_roughness.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_roughness;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -6319,6 +6331,172 @@ fn webgpu_water() {
     });
 }
 
+/// A tree of instanced boxes over a checkerboard floor whose emissive term is
+/// `reflector( { resolutionScale: 0.2 } )`, read at a uv the floor's normal map
+/// bends. The scene pass is blurred along its own linear depth and vignetted
+/// with `blendOverlay()`. The tree is generated from the seeded
+/// `Math.random()`, so one draw out of order moves every branch after it.
+#[test]
+fn webgpu_reflection() {
+    let name = "webgpu_reflection";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: 0.2` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (160, 100));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_reflection::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Michelle over a mirror whose reflection `hashBlur()` smears by its own depth:
+/// `reflector( { resolutionScale: .5, depth: true, bounces: false } )`, forty
+/// premultiplied taps of the colour masked by `getDepthNode()`. The rings on
+/// the floor are the point light's `colorNode` as well.
+#[test]
+fn webgpu_reflection_blurred() {
+    let name = "webgpu_reflection_blurred";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection_blurred::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection_blurred::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: .5` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (400, 250));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_reflection_blurred::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A uv-grid box over a metallic floor whose colour is `textureBicubic( reflection,
+/// roughness )`: `reflector( { resolutionScale: .5, bounces: false,
+/// generateMipmaps: true } )` read at the mip level a scrolling Perlin texture
+/// picks, under an `UltraHDRLoader` environment.
+#[test]
+fn webgpu_reflection_roughness() {
+    let name = "webgpu_reflection_roughness";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection_roughness::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection_roughness::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: .5` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (400, 250));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_reflection_roughness::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Issue #139's rung: `gears.glb` is three Draco-compressed meshes, and the
 /// outer hull's `maskNode` cuts an angular wedge out of it — in the shadow
 /// pass too — while its `outputNode` paints the exposed back faces a flat
@@ -9168,6 +9346,12 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_vxgi, 0, 3, webgpu_vxgi::init(), ["", "", "", ""]);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
+    rung!(webgpu_reflection);
+    // Michelle's bone texture: the mixer moves her every frame and
+    // `skeleton.update()` rewrites it, as three.js does. The reflector draws
+    // her a second time from the same upload.
+    rung!(webgpu_reflection_blurred, 1);
+    rung!(webgpu_reflection_roughness);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
     // The two light maps swap each frame, so the second frame is the first to

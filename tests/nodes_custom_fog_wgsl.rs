@@ -52,6 +52,7 @@ fn lit() -> SetupContext {
             max_lod,
         })),
         lights: vec![LightDesc {
+            color_node: None,
             projection: None,
             probe_grid: None,
             ies_map: None,

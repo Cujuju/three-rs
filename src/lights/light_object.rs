@@ -44,23 +44,40 @@ pub enum LightKind {
     ProbeGrid,
 }
 
-/// `SpotLight.colorNode`: a function from the light's projected coordinate (a
-/// `vec3`, its `xy` in `[0, 1]` across the light's frustum) to the node its
-/// colour is multiplied by.
+/// `light.colorNode`, in the two forms three.js gives it.
 ///
-/// A program is keyed on the function's identity, so keep one and clone it.
+/// A program is keyed on the node's or the function's identity, so keep one
+/// and clone it.
 #[derive(Clone)]
-pub struct LightColorNode(Rc<dyn Fn(NodeRef) -> NodeRef>);
+pub enum LightColorNode {
+    /// A node that stands in for the light's `color * intensity` uniform. A
+    /// spot or projector light, whose `colorNode` three.js calls, multiplies
+    /// its colour by the node inside its frustum instead.
+    Node(NodeRef),
+    /// `SpotLight.colorNode`: a function from the light's projected coordinate
+    /// (a `vec3`, its `xy` in `[0, 1]` across the light's frustum) to the node
+    /// its colour is multiplied by. Only spot and projector lights read it.
+    Function(Rc<dyn Fn(NodeRef) -> NodeRef>),
+}
 
 impl LightColorNode {
-    /// Wraps `color_node` as a `light.colorNode`.
+    /// Wraps the function form, [`LightColorNode::Function`].
     pub fn new(color_node: impl Fn(NodeRef) -> NodeRef + 'static) -> Self {
-        Self(Rc::new(color_node))
+        Self::Function(Rc::new(color_node))
     }
 
     /// `colorNode( lightCoord )`.
     pub fn call(&self, light_coord: NodeRef) -> NodeRef {
-        (self.0)(light_coord)
+        match self {
+            Self::Node(node) => node.clone(),
+            Self::Function(function) => function(light_coord),
+        }
+    }
+}
+
+impl From<NodeRef> for LightColorNode {
+    fn from(node: NodeRef) -> Self {
+        Self::Node(node)
     }
 }
 
@@ -72,7 +89,11 @@ impl std::fmt::Debug for LightColorNode {
 
 impl std::hash::Hash for LightColorNode {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Node(node) => node.key().hash(state),
+            Self::Function(function) => (Rc::as_ptr(function) as *const () as usize).hash(state),
+        }
     }
 }
 
@@ -95,8 +116,12 @@ pub struct LightObject {
     /// `SpotLight.map` — a texture the light projects through its shadow
     /// camera, modulating its colour. The light needs no `cast_shadow`.
     pub map: Option<Texture>,
-    /// `SpotLight.colorNode` — a function of the light's projected coordinate
-    /// that modulates its colour, in place of `map`.
+    /// `light.colorNode`. On a `SpotLight` or `ProjectorLight`, a function of
+    /// the light's projected coordinate that modulates its colour, in place of
+    /// `map`. On any other light, a node that replaces the `color * intensity`
+    /// uniform, before the shadow and the distance attenuation multiply it
+    /// (`AnalyticLightNode`'s constructor). `None` keeps the uniform. See
+    /// [`LightColorNode`].
     pub color_node: Option<LightColorNode>,
     /// `ProjectorLight.aspect` — the aspect ratio of the lit rectangle, or
     /// `None` for that of `map` (1 with no map). It overwrites

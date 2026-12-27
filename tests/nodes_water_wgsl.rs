@@ -465,6 +465,7 @@ fn clutter_transmission_map_matches_three() {
         // The lighting model is what reads `Transmission`; a material without
         // lights drops the assignment as dead code.
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
             projection: None,
             kind: LightKind::Point,

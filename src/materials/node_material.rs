@@ -449,6 +449,10 @@ pub fn shadow_material_for(
     material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
+    // `overrideMaterial.positionNode = material.positionNode`
+    // (`Renderer.renderObject()`): a caster whose graph moves its vertices
+    // casts the shadow of where they went.
+    material.position_node = source.position_node.clone();
     material
 }
 
@@ -1595,11 +1599,6 @@ fn setup_phong(
         // `LightsNode`: the scene's lights, or the selective subset the
         // material's `lights( [ … ] )` node names.
         let lights = material_lights(material, ctx);
-        let ambient: Vec<usize> = lights
-            .iter()
-            .filter(|light| light.kind == LightKind::Ambient)
-            .map(|light| light.index)
-            .collect();
 
         // No accumulator is zeroed explicitly. Each is a var with a `vec3( 0
         // )` initialiser (`LightingContextNode.getContext()`'s `vec3().toVar(
@@ -1614,9 +1613,7 @@ fn setup_phong(
         // lands in the first direct light, `directSpecular` after that
         // light's diffuse term, and Lambert's `directSpecular` /
         // `indirectSpecular` in `totalSpecular`'s line.
-        if !ambient.is_empty() {
-            phong::ambient_lights(&ambient, fragment);
-        }
+        phong::ambient_lights(&lights, fragment);
 
         for light in &lights {
             if light.kind == LightKind::Ambient {
@@ -2185,6 +2182,7 @@ mod tests {
     fn lit(ambient_occlusion: Option<AoContext>) -> SetupContext {
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
                 projection: None,
                 kind: LightKind::Directional,
