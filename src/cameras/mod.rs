@@ -22,46 +22,33 @@ mod sealed {
     impl Sealed for super::PerspectiveCamera {}
 }
 
-/// A `&mut PerspectiveCamera` that is either plain or taken out of a
-/// `RefCell`.
+/// An example's camera as the viewer and the browser shell hand it to
+/// `OrbitControls`: a plain field of either kind, or a `PerspectiveCamera`
+/// taken out of a `RefCell`.
 ///
 /// An example whose `pass( scene, camera )` renders from `updateBefore()`
 /// shares its camera with the pass (`docs/nodes.md` §57), so it holds an
 /// `Rc<RefCell<PerspectiveCamera>>` and can only lend the camera as a
-/// `RefMut`. The viewer and the browser shell hand either kind to
-/// `OrbitControls`, which takes `&mut PerspectiveCamera`; this is what they
-/// hold in between.
+/// `RefMut`.
 #[doc(hidden)]
 pub enum CameraMut<'a> {
     /// A camera that is a plain field of the example.
     Borrowed(&'a mut PerspectiveCamera),
+    /// An orthographic camera that is a plain field of the example.
+    Orthographic(&'a mut OrthographicCamera),
     /// A camera the example shares with its passes.
     Shared(std::cell::RefMut<'a, PerspectiveCamera>),
-}
-
-impl std::ops::Deref for CameraMut<'_> {
-    type Target = PerspectiveCamera;
-
-    fn deref(&self) -> &PerspectiveCamera {
-        match self {
-            Self::Borrowed(camera) => camera,
-            Self::Shared(camera) => camera,
-        }
-    }
-}
-
-impl std::ops::DerefMut for CameraMut<'_> {
-    fn deref_mut(&mut self) -> &mut PerspectiveCamera {
-        match self {
-            Self::Borrowed(camera) => camera,
-            Self::Shared(camera) => camera,
-        }
-    }
 }
 
 impl<'a> From<&'a mut PerspectiveCamera> for CameraMut<'a> {
     fn from(camera: &'a mut PerspectiveCamera) -> Self {
         Self::Borrowed(camera)
+    }
+}
+
+impl<'a> From<&'a mut OrthographicCamera> for CameraMut<'a> {
+    fn from(camera: &'a mut OrthographicCamera) -> Self {
+        Self::Orthographic(camera)
     }
 }
 

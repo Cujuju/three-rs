@@ -315,10 +315,18 @@ impl OrbitCamera for ArrayCamera {
 impl sealed::Sealed for CameraMut<'_> {}
 impl OrbitCamera for CameraMut<'_> {
     fn orbited(&self) -> Orbited<'_> {
-        Orbited::Perspective(self)
+        match self {
+            Self::Borrowed(camera) => Orbited::Perspective(camera),
+            Self::Orthographic(camera) => Orbited::Orthographic(camera),
+            Self::Shared(camera) => Orbited::Perspective(camera),
+        }
     }
     fn orbited_mut(&mut self) -> OrbitedMut<'_> {
-        OrbitedMut::Perspective(self)
+        match self {
+            Self::Borrowed(camera) => OrbitedMut::Perspective(camera),
+            Self::Orthographic(camera) => OrbitedMut::Orthographic(camera),
+            Self::Shared(camera) => OrbitedMut::Perspective(camera),
+        }
     }
 }
 

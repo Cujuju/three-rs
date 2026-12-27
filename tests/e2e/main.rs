@@ -506,6 +506,10 @@ mod webgpu_instance_sprites;
 #[allow(dead_code)]
 mod webgpu_materials_matcap;
 
+#[path = "../../examples/webgpu_materials_displacementmap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_displacementmap;
+
 #[path = "../../examples/webgpu_materials_toon.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_toon;
@@ -4360,6 +4364,54 @@ fn webgpu_materials_matcap() {
     });
 }
 
+/// A displacement map moving a ninja head's vertices along their normals, with
+/// a normal map, an ambient-occlusion map, a cube environment map and three
+/// point lights, seen by an orthographic camera under damped `OrbitControls`.
+#[test]
+fn webgpu_materials_displacementmap() {
+    let name = "webgpu_materials_displacementmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_displacementmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_displacementmap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_displacementmap::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// `MeshToonNodeMaterial` through `toonOutlinePass()`: 216 toon spheres, each
 /// with a `RedFormat` `DataTexture` gradient ramp read by `textureLoad`,
 /// every one drawn twice — its back-side outline first — under an ambient
@@ -7227,6 +7279,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_texturegather);
     rung!(webgpu_occlusion);
     rung!(webgpu_materials_toon);
+    rung!(webgpu_materials_displacementmap);
     rung!(webgpu_materials_matcap);
     rung!(webgpu_instance_sprites);
     rung!(webgpu_sprites);
