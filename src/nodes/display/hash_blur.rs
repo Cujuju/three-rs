@@ -2,8 +2,8 @@
 
 use crate::nodes::node::Type;
 use crate::nodes::tsl::{
-    block, float, loop_options, premultiply_alpha, rand, texture_uv, to_const, to_var,
-    unpremultiply_alpha, uv, vec2_join, vec4,
+    block, call, float, inline_fn, loop_options, premultiply_alpha, rand, texture_uv, to_const,
+    to_var, unpremultiply_alpha, uv, vec2_join, vec4,
 };
 use crate::nodes::NodeRef;
 use crate::textures::Texture;
@@ -33,17 +33,41 @@ impl Default for HashBlurOptions {
 /// Takes the texture three's `convertToTexture()` would have made, sampled at
 /// `uv()`. [`hash_blur_with`] is the general form.
 pub fn hash_blur(map: &Texture, blur_amount: NodeRef, options: HashBlurOptions) -> NodeRef {
-    hash_blur_with(|coord| texture_uv(map, coord), uv(), blur_amount, options)
+    let map = map.clone();
+    hash_blur_with(
+        move |coord| texture_uv(&map, coord),
+        uv(),
+        blur_amount,
+        options,
+    )
 }
 
 /// [`hash_blur`] over any texture node: `tap( uv )` is the only thing three
 /// does with its `textureNode`, and `target_uv` is `textureNode.uvNode ||
 /// uv()`. `webgpu_backdrop_area` hands it `viewportSharedTexture()`, whose tap
 /// is a `textureLoad` at the screen uv rather than a plain `textureSample`.
+///
+/// `hashBlur` is an `Fn`, so its body runs once per build and every build
+/// taps nodes of its own. That is visible when the tap copies the frame: a
+/// transparent `DoubleSide` material is built once per side, so its front
+/// faces copy again and blur the back faces drawn just before them.
 pub fn hash_blur_with(
-    tap: impl Fn(NodeRef) -> NodeRef,
+    tap: impl Fn(NodeRef) -> NodeRef + 'static,
     target_uv: NodeRef,
     blur_amount: NodeRef,
+    options: HashBlurOptions,
+) -> NodeRef {
+    let body = inline_fn(0, Type::Vec4, move |_| {
+        hash_blur_body(&tap, &target_uv, &blur_amount, options.clone())
+    });
+    call(&body, Vec::new())
+}
+
+/// The body of the `Fn`.
+fn hash_blur_body(
+    tap: &dyn Fn(NodeRef) -> NodeRef,
+    target_uv: &NodeRef,
+    blur_amount: &NodeRef,
     options: HashBlurOptions,
 ) -> NodeRef {
     let HashBlurOptions {

@@ -211,6 +211,13 @@ mod webgpu_refraction;
 #[allow(dead_code)]
 mod webgpu_backdrop;
 
+#[path = "../../examples/webgpu_backdrop_area.rs"]
+#[allow(dead_code)]
+mod webgpu_backdrop_area;
+#[path = "../../examples/webgpu_backdrop_water.rs"]
+#[allow(dead_code)]
+mod webgpu_backdrop_water;
+
 #[path = "../../examples/webgpu_oit.rs"]
 #[allow(dead_code)]
 mod webgpu_oit;
@@ -7407,6 +7414,141 @@ fn webgpu_backdrop() {
     });
 }
 
+/// `hashBlur( viewportSharedTexture() )` on a transparent double-sided box,
+/// cut into a checkerboard that reads `modelScale`. After the graded frame it
+/// walks the page's `material` option and its `box scale x` slider.
+#[test]
+fn webgpu_backdrop_area() {
+    use webgpu_backdrop_area::{animate, set_effect, Effect};
+
+    let name = "webgpu_backdrop_area";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_backdrop_area::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, animate, |app| app.renderer.device());
+
+    // The page's `material` option, with the clock still pinned.
+    let mut modes = vec![pixels];
+    for effect in [Effect::Blurred, Effect::Depth, Effect::Pixel] {
+        set_effect(&mut app, effect);
+        animate(&mut app);
+        let (width, height, frame) = app.renderer.read_canvas_pixels().unwrap();
+        let path = out.join(format!("{effect:?}.png"));
+        three_rs::testing::write_png(path.to_str().unwrap(), width, height, &frame);
+        assert!(!modes.contains(&frame), "{effect:?} draws another mode");
+        modes.push(frame);
+    }
+    set_effect(&mut app, Effect::Checker);
+    app.volume.borrow_mut().scale.x = 0.5;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 != modes[0]);
+    app.volume.borrow_mut().scale.x = 1.0;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 == modes[0]);
+}
+
+/// Michelle on a pillar in water that refracts the frame and the depth behind
+/// it, under a depth blur. After the graded frame it hides the water, then
+/// moves the clock and the page's `floor position` slider.
+#[test]
+fn webgpu_backdrop_water() {
+    use webgpu_backdrop_water::animate;
+
+    let name = "webgpu_backdrop_water";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_backdrop_water::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    // `BackSide` negates the sky's `normalWorld`, so green falls towards the
+    // horizon (137 to 134 in three's frame). Un-negated it rises, which the
+    // page limit does not catch.
+    let green = |y: usize| pixels[(y * 800 + 100) * 4 + 1];
+    assert!(green(0) > green(96), "the sky's gradient is upside down");
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, animate, |app| app.renderer.device());
+
+    app.controls.auto_rotate = false;
+    animate(&mut app);
+    let wet = app.renderer.read_canvas_pixels().unwrap().2;
+    app.water.borrow_mut().visible = false;
+    animate(&mut app);
+    let dry = app.renderer.read_canvas_pixels().unwrap().2;
+    assert!(wet != dry, "the water draws something");
+    app.water.borrow_mut().visible = true;
+
+    app.floor_position = -0.6;
+    three_rs::testing::pin_time(Some(500.0));
+    animate(&mut app);
+    three_rs::testing::pin_time(Some(0.0));
+    let ice = app.objects.borrow().children[0].clone();
+    assert!((ice.borrow().position.y - 16.5_f64.sin() * 0.3).abs() < 1e-9);
+    assert!((app.model.borrow().position.y + 0.6).abs() < 1e-9);
+    assert!((app.floor.borrow().position.y + 5.6).abs() < 1e-9);
+    assert!((app.mixer.time - 0.5).abs() < 1e-9);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 != wet);
+}
+
 #[test]
 fn webgpu_skinning() {
     let name = "webgpu_skinning";
@@ -7986,6 +8128,8 @@ fn steady_frame_builds_nothing() {
     // The `boneTexture` on both pages, once a frame as in three.js.
     rung!(webgpu_upscaling_fsr1, 1);
     rung!(webgpu_backdrop, 1);
+    rung!(webgpu_backdrop_area);
+    rung!(webgpu_backdrop_water);
     rung!(webgpu_oit);
     rung!(webgpu_multiple_rendertargets);
     rung!(webgpu_multiple_rendertargets_readback);
