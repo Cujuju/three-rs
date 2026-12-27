@@ -571,6 +571,9 @@ mod webgpu_compute_birds;
 #[path = "../../examples/webgpu_compute_geometry.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_geometry;
+#[path = "../../examples/webgpu_compute_particles_fluid.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles_fluid;
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
@@ -8586,6 +8589,65 @@ fn webgpu_vxgi() {
     });
 }
 
+/// An MLS-MPM fluid of 32768 particles: four compute passes over arrays of
+/// structs, and a mesh that reads them in its vertex stage.
+///
+/// Ignored: three.js r188 itself scores 39897 of 100000 pixels (39.897%)
+/// against its own `webgpu_compute_particles_fluid.jpg`, which shows a fluid
+/// that has run for a while; three lists the page in its own e2e
+/// `exceptionList`. The port scores 39840, and its frame is within 2 of 255 of
+/// three's own frame here in every channel of the 400000 pixels. The step is
+/// `1e-5` s in this frame, so the simulation is gated by
+/// `tests/renderer_compute_particles_fluid.rs` and the shaders by
+/// `tests/nodes_compute_particles_fluid_wgsl.rs`. See
+/// `docs/webgpu_compute_particles_fluid-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_particles_fluid() {
+    let name = "webgpu_compute_particles_fluid";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles_fluid::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles_fluid::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_particles_fluid::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// 8192 birds steered by two compute passes, under fog.
 ///
 /// Ignored: three.js r188 itself scores 477 of 100000 pixels (0.477%) against
@@ -10567,6 +10629,7 @@ fn steady_frame_builds_nothing() {
     // matrices texture every `animateMeshes()`; three.js uploads the same two.
     rung!(webgpu_mesh_batch, 2);
     rung!(webgpu_compute_birds);
+    rung!(webgpu_compute_particles_fluid);
     rung!(webgpu_compute_geometry);
     rung!(webgpu_compute_points);
     rung!(webgpu_lines_fat);

@@ -27,6 +27,7 @@ three-rs/renderer_compute_birds
 three-rs/renderer_compute_geometry
 three-rs/renderer_centroid_sampling
 three-rs/renderer_compute_indirect
+three-rs/renderer_compute_particles_fluid
 three-rs/renderer_compute_points
 three-rs/renderer_compute_subgroups
 three-rs/renderer_cube_camera
