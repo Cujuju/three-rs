@@ -553,6 +553,10 @@ mod webgpu_skinning_instancing_individual;
 #[allow(dead_code)]
 mod webgpu_instancing_morph;
 
+#[path = "../../examples/webgpu_lights_sunlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_sunlight;
+
 #[path = "../../examples/webgpu_materials_video.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_video;
@@ -2428,6 +2432,110 @@ fn webgpu_custom_fog() {
     steady_frame(name, &mut app, webgpu_custom_fog::animate, |app| {
         app.renderer.device()
     });
+}
+
+/// An avenue of posts and towers under a `SunLight`'s two shadow cascades, lit
+/// by a baked sky. See `docs/webgpu_lights_sunlight-progress.md`.
+#[test]
+fn webgpu_lights_sunlight() {
+    let name = "webgpu_lights_sunlight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_sunlight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_sunlight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_sunlight::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The GUI's cascade tint, shadow range, shadow resolution and sun. Every step
+/// ends by putting the value back, and the last frame is the first again.
+#[test]
+fn lights_sunlight_settings_change_the_frame() {
+    use webgpu_lights_sunlight::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.set_show_cascades(true);
+    let tinted = frame(&mut app);
+    let moved = differ(&page, &tinted);
+    assert!(moved > 20_000, "the tint moved {moved} pixels");
+    // Red, green and blue scaled apart, by another amount past the split.
+    let ratio = |x: usize, y: usize| {
+        let at = (y * 800 + x) * 4;
+        [0, 2].map(|c| f64::from(tinted[at + c]) / f64::from(page[at + c]))
+    };
+    let (near, far) = (ratio(400, 490), ratio(400, 252));
+    assert!(
+        (near[0] - far[0]).abs() > 0.1 || (near[1] - far[1]).abs() > 0.1,
+        "one tint for both cascades: {near:?} and {far:?}"
+    );
+    app.set_show_cascades(false);
+    assert_eq!(frame(&mut app), page);
+
+    app.set_shadow_far(100.);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100, "the shadow range moved {moved} pixels");
+    app.set_shadow_far(1000.);
+
+    app.set_shadow_resolution(256.);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100, "the resolution moved {moved} pixels");
+    app.set_shadow_resolution(2048.);
+    assert_eq!(frame(&mut app), page);
+
+    app.params.azimuth = 60.;
+    app.params.elevation = 40.;
+    app.update_sun();
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100_000, "the sun moved {moved} pixels");
+    app.params.azimuth = 135.;
+    app.params.elevation = 10.;
+    app.update_sun();
+    assert_eq!(frame(&mut app), page);
 }
 
 /// The GUI's fog, its forest cull, its sun and its new terrain. Every step
@@ -10562,6 +10670,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_skinning_instancing, 1);
     rung!(webgpu_skinning_instancing_individual);
     rung!(webgpu_instancing_morph);
+    rung!(webgpu_lights_sunlight);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its
     // matrices texture every `animateMeshes()`; three.js uploads the same two.

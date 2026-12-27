@@ -3406,3 +3406,55 @@ fn sun_light_matches_three() {
         assert_eq!(order(&ours), order(&three), "{name}\n{ours}");
     }
 }
+
+/// `webgpu_lights_sunlight`'s ground: `SunShadowNode`'s two cascades under the
+/// sky's PMREM and the scene's linear fog.
+#[test]
+fn sun_light_under_an_environment_matches_three() {
+    use three_rs::lights::{ShadowFilter, ShadowMapType};
+    use three_rs::materials::environment::Environment;
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::textures::DepthTexture;
+
+    let texel = three_rs::textures::Image {
+        width: 1,
+        height: 1,
+        data: vec![255; 4],
+    };
+    let environment = three_rs::nodes::pmrem_node::PmremEnvironment::new(
+        &three_rs::textures::CubeTexture::new(vec![texel; 6]),
+    );
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            color_node: None,
+            index: 0,
+            kind: LightKind::Sun,
+            shadow_map: Some(ShadowMap::Sun {
+                map: DepthTexture::new(),
+                filter: ShadowFilter::of(ShadowMapType::Pcf, None),
+            }),
+        }],
+        environment: Some(Environment::Pmrem(environment.handle())),
+        ..SetupContext::default()
+    };
+    let fog = three_rs::SceneFog::Linear(three_rs::Fog::new(
+        three_rs::Color::from_hex(0xd9a273),
+        500.0,
+        4000.0,
+    ))
+    .node();
+    let ground = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xa39f8e), 1.0, 0.0);
+    let ours = NodeBuilder::new()
+        .build(&setup(&ground, &ctx, Some(&fog)))
+        .fragment_wgsl;
+    let three = fixture("webgpu_lights_sunlight_m15_ground.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{ours}"
+    );
+}

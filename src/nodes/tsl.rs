@@ -1983,8 +1983,10 @@ pub(crate) fn shadow_cascade_matrix(index: usize, cascade: usize) -> NodeRef {
 
 /// `SunShadowNode`'s `uniform( 'vec4' ).onRenderUpdate( () =>
 /// shadow._cascadeData[ i ] )`: the cascade's `( begin, end, fade start )`
-/// view depths.
-pub(crate) fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
+/// view depths. A page reaches the same values with `reference( '_cascadeData',
+/// 'vec4', sunLight.shadow ).element( cascade )`; here `index` names the light,
+/// its place among the visible lights of the scene being drawn.
+pub fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
     uniform(
         UniformSource::ShadowCascadeData(index, cascade),
         Type::Vec4,
