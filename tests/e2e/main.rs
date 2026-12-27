@@ -289,6 +289,9 @@ mod webgpu_postprocessing_smaa;
 #[allow(dead_code)]
 mod webgpu_postprocessing_pixel;
 
+#[path = "../../examples/webgpu_custom_fog.rs"]
+#[allow(dead_code)]
+mod webgpu_custom_fog;
 #[path = "../../examples/webgpu_postprocessing_fog.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_fog;
@@ -1916,6 +1919,103 @@ fn postprocessing_fog_filters_and_density_change_the_frame() {
     let grid = frame(&mut app);
     assert!(differ(&grid, &clear) > 1000);
     assert_eq!(app.fog.low_res_fog.texture().size(), (400, 250));
+}
+
+/// A valley of half a million instanced trees under a node fog and a
+/// background gradient, lit by a baked sky and a shadow map drawn once. See
+/// `docs/webgpu_custom_fog-progress.md`.
+#[test]
+fn webgpu_custom_fog() {
+    let name = "webgpu_custom_fog";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_custom_fog::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_custom_fog::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_custom_fog::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The GUI's fog, its forest cull, its sun and its new terrain. Every step
+/// ends by putting the value back, so each is measured against the page's own
+/// frame.
+#[test]
+fn custom_fog_settings_change_the_frame() {
+    use webgpu_custom_fog::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.fog.fog_top.set(vec![115.]);
+    app.fog.haze.set(vec![0.004]);
+    let foggy = frame(&mut app);
+    let moved = differ(&page, &foggy);
+    assert!(moved > 40_000, "the fog moved {moved} pixels");
+    app.fog.fog_top.set(vec![55.]);
+    app.fog.haze.set(vec![0.0012]);
+
+    let (from, to) = (app.forest.from.get(), app.forest.to.get());
+    app.forest.from.set(vec![50.]);
+    app.forest.to.set(vec![100.]);
+    let culled = frame(&mut app);
+    let moved = differ(&page, &culled);
+    assert!(moved > 1000, "the cull moved {moved} pixels");
+    app.forest.from.set(from);
+    app.forest.to.set(to);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.update_sun(40., 60.);
+    let noon = frame(&mut app);
+    let moved = differ(&page, &noon);
+    assert!(moved > 20_000, "the sun moved {moved} pixels");
+    app.update_sun(11., 150.);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.new_seed();
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 20_000, "the new seed moved {moved} pixels");
 }
 
 /// The steampunk camera on a mirror disc, reflecting the previous frame.
@@ -7308,6 +7408,7 @@ fn steady_frame_builds_nothing() {
     // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
     rung!(webgpu_postprocessing_fog);
+    rung!(webgpu_custom_fog);
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `Reprojection.update()` does. The history and the resolve also swap
