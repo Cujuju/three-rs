@@ -2066,6 +2066,7 @@ mod tests {
             lights: vec![LightDesc {
                 index: 0,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
             }],
             ambient_occlusion,

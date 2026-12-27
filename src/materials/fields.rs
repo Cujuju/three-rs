@@ -822,6 +822,7 @@ mod tests {
             lights: vec![crate::materials::phong::LightDesc {
                 index: 0,
                 kind: crate::lights::LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
             }],
             sprite: matches!(kind, MaterialKind::Sprite | MaterialKind::Points),

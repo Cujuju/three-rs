@@ -58,7 +58,7 @@ use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, RectAreaLightNode, ShadowCamera, ShadowFilter,
+    IesMap, LightKind, LightObject, LightShadow, RectAreaLightNode, ShadowCamera, ShadowFilter,
     ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
@@ -2403,6 +2403,13 @@ impl Renderer {
             .then(|| RectAreaLightNode::ltc(self.float32_filterable))
             .flatten();
 
+        // `IESSpotLight.iesMap` of each light in the list.
+        let ies_maps: Vec<Option<IesMap>> = render_list
+            .lights
+            .iter()
+            .map(|node| node.borrow().light()?.ies_map.clone().map(IesMap))
+            .collect();
+
         // `builtinShadowContext( shadow, light )` of the pass being rendered,
         // resolved to the light's index in the list: its `getShadow` hook
         // matches the light by identity.
@@ -2795,6 +2802,7 @@ impl Renderer {
                         .map(|(index, (kind, casts))| LightDesc {
                             index,
                             kind: *kind,
+                            ies_map: ies_maps[index].clone(),
                             shadow_map: (*casts
                                 && object.receive_shadow
                                 && self.shadow_map_enabled)

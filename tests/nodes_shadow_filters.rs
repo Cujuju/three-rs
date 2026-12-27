@@ -32,6 +32,7 @@ fn spot(shadow_map: ShadowMap) -> SetupContext {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Spot,
+            ies_map: None,
             shadow_map: Some(shadow_map),
         }],
         ..SetupContext::default()
@@ -133,6 +134,7 @@ fn point(filter: ShadowFilter) -> String {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: Some(ShadowMap::Filtered {
                 map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
                 filter,

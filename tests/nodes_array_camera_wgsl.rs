@@ -181,6 +181,7 @@ fn a_point_lights_view_position_is_per_sub_camera() {
     let light = LightDesc {
         index: 0,
         kind: LightKind::Point,
+        ies_map: None,
         shadow_map: None,
     };
     let port = build(&material, 0, false, vec![light]).fragment_wgsl;

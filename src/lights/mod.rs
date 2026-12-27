@@ -1,6 +1,7 @@
 //! Ports of `three.js/src/lights`: `Light`, the light types this port
 //! uses, `RectAreaLightNode`'s tables, the `LightShadow` family and `PointShadowNode`.
 
+mod ies_spot_light;
 mod light;
 mod light_object;
 mod light_shadow;
@@ -8,6 +9,7 @@ pub(crate) mod point_shadow;
 mod rect_area_light_node;
 mod shadow_filter;
 
+pub use ies_spot_light::{IesMap, IesSpotLight};
 pub use light::Light;
 #[allow(deprecated)] // still exported, as three.js r188 still exports it
 pub use light_object::LightProbe;

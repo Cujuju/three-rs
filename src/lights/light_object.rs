@@ -10,6 +10,7 @@ use super::{Light, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
 use crate::objects::Payload;
+use crate::textures::Texture;
 use crate::utils::warn_once;
 
 /// Which `Light` subclass this is. `LightsNode` sorts and sets up lights by
@@ -50,6 +51,9 @@ pub struct LightObject {
     pub angle: f64,
     /// `SpotLight.penumbra`.
     pub penumbra: f64,
+    /// `IESSpotLight.iesMap` — the photometric profile that replaces a spot
+    /// light's cone. See [`IesSpotLight`](super::IesSpotLight).
+    pub ies_map: Option<Texture>,
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
     /// `RectAreaLight.width`, default 10.
@@ -83,6 +87,7 @@ impl Clone for LightObject {
             decay: self.decay,
             angle: self.angle,
             penumbra: self.penumbra,
+            ies_map: self.ies_map.clone(),
             ground_color: self.ground_color,
             width: self.width,
             height: self.height,
@@ -103,6 +108,7 @@ impl LightObject {
             decay: 2.0,
             angle: std::f64::consts::FRAC_PI_3,
             penumbra: 0.0,
+            ies_map: None,
             ground_color: Color::new(0.0, 0.0, 0.0),
             width: 10.0,
             height: 10.0,

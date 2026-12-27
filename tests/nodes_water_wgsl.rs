@@ -467,6 +467,7 @@ fn clutter_transmission_map_matches_three() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: None,
         }],
         ..SetupContext::default()
