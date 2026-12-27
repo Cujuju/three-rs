@@ -469,12 +469,14 @@ pub fn shadow_material_for(
     material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = mask.cloned();
-    // `if ( material.positionNode && material.positionNode.isNode )
-    // overrideMaterial.positionNode = material.positionNode`, which
-    // `renderObject()` does for every override material: what the vertex stage
-    // displaces casts its shadow from where it is drawn. (The port has no
-    // `material.castShadowPositionNode` to replace it.)
-    material.position_node = source.position_node.clone();
+    // `material.castShadowPositionNode`, else `material.positionNode`: what
+    // the vertex stage displaces casts its shadow from where it is drawn,
+    // unless the material says otherwise.
+    material.position_node = source
+        .cast_shadow_position_node
+        .as_ref()
+        .or(source.position_node.as_ref())
+        .cloned();
     material
 }
 

@@ -283,6 +283,7 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.mask_node,
         &m.mask_shadow_node,
         &m.cast_shadow_node,
+        &m.cast_shadow_position_node,
         &m.received_shadow_position_node,
         &m.specular_node,
         &m.normal_node,

@@ -215,4 +215,6 @@ examples! {
     viewer VolumeCaustics, webgpu_volume_caustics, "../../examples/webgpu_volume_caustics.rs";
     viewer VolumeLightingRectarea, webgpu_volume_lighting_rectarea, "../../examples/webgpu_volume_lighting_rectarea.rs";
     viewer VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
+    viewer VolumeAurora, webgpu_volume_aurora, "../../examples/webgpu_volume_aurora.rs";
+    viewer Caustics, webgpu_caustics, "../../examples/webgpu_caustics.rs";
 }

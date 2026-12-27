@@ -704,6 +704,14 @@ mod webgpu_volume_cloud;
 #[allow(dead_code)]
 mod webgpu_volume_fire;
 
+#[path = "../../examples/webgpu_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_caustics;
+
+#[path = "../../examples/webgpu_volume_aurora.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_aurora;
+
 #[path = "../../examples/webgpu_volume_lighting.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
@@ -6674,6 +6682,126 @@ fn webgpu_volume_fire() {
     });
 }
 
+/// A glowing volume in a low-resolution pass of its own, blurred over a lake
+/// whose reflection sees a second copy of it that the camera does not.
+#[test]
+fn webgpu_volume_aurora() {
+    let name = "webgpu_volume_aurora";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_aurora::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_aurora::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_aurora::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A glass duck whose `castShadowNode` draws its caustics into a half-float
+/// shadow map, brighter than white.
+#[test]
+fn webgpu_caustics() {
+    let name = "webgpu_caustics";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_caustics::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_caustics::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_caustics::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The page's controls: less occlusion spreads the light, and the coloured
+/// pane casts a shadow of its own in the duck's place.
+#[test]
+fn caustics_switches_shadow_casters() {
+    use webgpu_caustics::{animate, init, resize, show_glass};
+    let _gpu = gpu();
+    let mut app = init();
+    resize(&mut app, 400.0, 250.0);
+    let duck = app.gltf.children()[0].clone();
+    let start = duck.borrow().rotation;
+    let frame = |app: &mut webgpu_caustics::App| {
+        // The same pose each time, so only the control changes the picture.
+        duck.borrow_mut().set_rotation(start.x, start.y, start.z);
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let changed = |a: &[u8], b: &[u8]| {
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a.abs_diff(**b) > 10)
+            .count()
+    };
+
+    let first = frame(&mut app);
+    app.caustic_occlusion.set(vec![1.0]);
+    let open = frame(&mut app);
+    assert!(changed(&open, &first) > 500);
+    show_glass(&mut app, true);
+    let glass = frame(&mut app);
+    assert!(changed(&glass, &open) > 500);
+}
+
 /// Fog lit by a point light and by a spot light with a picture in front of it,
 /// both casting into the fog, drawn at quarter size over the scene.
 #[test]
@@ -11760,6 +11888,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_volume_perlin);
     rung!(webgpu_volume_cloud);
     rung!(webgpu_volume_fire);
+    rung!(webgpu_volume_aurora);
+    rung!(webgpu_caustics);
     // `bayer16`'s image arrives after the frame that first draws with it, as
     // three's decoded PNG does, so frame two uploads one texture.
     rung!(webgpu_volume_lighting, 0, 2);
