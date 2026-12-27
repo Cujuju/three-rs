@@ -2596,6 +2596,12 @@ impl NodeBuilder {
                 // three.js emits for `v_normalViewGeometry` on the
                 // background material.
                 let snippet = self.generate(&v.value);
+                // `uv()` and `vertexColor()` are varyings around their
+                // attribute here and an `AttributeNode` in three, which the
+                // vertex stage reads where it lies: `varyings.testUV = uv`.
+                if v.name.is_none() && matches!(v.value.node(), Node::Attribute { .. }) {
+                    return snippet;
+                }
                 let name = self.declare_var(v.name, v.ty);
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(CacheKey::node(node), name.clone());
