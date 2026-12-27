@@ -6776,19 +6776,16 @@ them. If a filter or a shared depth texture is needed, build a
 Both are object-group `f32` uniforms with no name, like the other
 `MaterialNode` properties.
 
-### 68.7 Maps only an accessor reads
+### 68.7 The light and specular maps
 
-`MeshBasicNodeMaterial` gains `specular_map`, because
-`materialSpecularStrength` reads it. The port's material flows do not apply
-it: three's basic, Lambert and Phong materials do. `check_supported()` does
-not fail on it, since a material that sets it for an accessor is valid. The
-renderer warns once per material that only the accessor reads it.
-
-`light_map` came in the same way and is now applied, as `setupLightMap()`
-does: `irradiance = irradiance + map * intensity` after the lights and before
-the `AONode` on the lit materials, and `map / pi` in place of the constant 1 on
-a basic one. `light_map_node` is three's `lightMapNode`, which replaces both
-the map and the intensity.
+`MeshBasicNodeMaterial` gains `light_map` and `specular_map`, because
+`materialLightMap` and `materialSpecularStrength` read them. The material
+flows apply both. `setupLightMap()`'s `IrradianceNode` adds
+`irradiance = irradiance + map * intensity` after the lights and before the
+`AONode` on the lit kinds, and `BasicLightMapNode` puts `map / pi` in place of
+the constant 1 on Basic. `light_map_node` is three's `lightMapNode`, which
+replaces both the map and the intensity. The specular strength scales Phong's
+highlight and Basic's environment reflection.
 
 `ToneMapping::Cineon` is new as well, so `cineonToneMapping` can be a
 material's or a pass's tone mapping (`tone_mapping_node`). Three's

@@ -607,6 +607,18 @@ mod webgpu_instance_sprites;
 #[allow(dead_code)]
 mod webgpu_materials_sss;
 
+#[path = "../../examples/webgpu_materials_matcap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_matcap;
+
+#[path = "../../examples/webgpu_materials_displacementmap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_displacementmap;
+
+#[path = "../../examples/webgpu_materials_lightmap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_lightmap;
+
 #[path = "../../examples/webgpu_materials_toon.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_toon;
@@ -5236,6 +5248,151 @@ fn webgpu_materials_sss() {
     });
 }
 
+/// `MeshMatcapNodeMaterial` on the Lee Perry-Smith head: an OpenEXR matcap
+/// read at the normal-mapped view normal, ACES Filmic, no lights.
+///
+/// Not graded: three.js itself scores 0.131% (131 pixels) against its own
+/// `webgpu_materials_matcap.jpg` on this machine, over the 0.1% limit. The
+/// port scores the same 131. Its frame is within 5 levels of three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`), and byte-identical to it when
+/// the normal map is decoded by libjpeg-turbo, as Chromium does, instead of
+/// zune-jpeg. See `docs/webgpu_materials_matcap-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_matcap() {
+    let name = "webgpu_materials_matcap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_matcap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_matcap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_matcap::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A displacement map moving a ninja head's vertices along their normals, with
+/// a normal map, an ambient-occlusion map, a cube environment map and three
+/// point lights, seen by an orthographic camera under damped `OrbitControls`.
+#[test]
+fn webgpu_materials_displacementmap() {
+    let name = "webgpu_materials_displacementmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_displacementmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_displacementmap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_displacementmap::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A model `ObjectLoader` reads: one mesh of three Phong materials, each with a
+/// light map on its second uv set and one texture as both bump and specular
+/// map, inside a gradient sky dome.
+#[test]
+fn webgpu_materials_lightmap() {
+    let name = "webgpu_materials_lightmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_lightmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_lightmap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_lightmap::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// `MeshToonNodeMaterial` through `toonOutlinePass()`: 216 toon spheres, each
 /// with a `RedFormat` `DataTexture` gradient ramp read by `textureLoad`,
 /// every one drawn twice — its back-side outline first — under an ambient
@@ -8973,6 +9130,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_occlusion);
     rung!(webgpu_materials_toon);
     rung!(webgpu_materials_sss);
+    rung!(webgpu_materials_lightmap);
+    rung!(webgpu_materials_displacementmap);
+    rung!(webgpu_materials_matcap);
     rung!(webgpu_instance_sprites);
     rung!(webgpu_sprites);
     rung!(webgpu_clearcoat);

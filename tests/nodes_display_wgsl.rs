@@ -2679,3 +2679,156 @@ fn light_mapped_phong_matches_three() {
         program.fragment_wgsl
     );
 }
+
+/// `MeshMatcapNodeMaterial` on `webgpu_materials_matcap`'s head: the picture
+/// is read once, at `matcapUV` of the normal-mapped normal through the
+/// texture's matrix, and multiplied into the diffuse colour. The page has no
+/// lights and the material asks for none.
+#[test]
+fn materials_matcap_matches_three() {
+    use three_rs::Texture;
+
+    let mut material = three_rs::materials::MeshMatcapNodeMaterial::matcap(
+        three_rs::Color::new(1.0, 1.0, 1.0),
+        Some(Texture::new(1, 1, Some(vec![255; 4]))),
+    );
+    material.normal_map = Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ours = &program.fragment_wgsl;
+    let three = &fixture("materials_matcap_fragment.wgsl");
+
+    assert_eq!(
+        fingerprint(ours, Region::Body),
+        fingerprint(three, Region::Body),
+        "\n{ours}"
+    );
+    for statement in ["matcapUV =", "matcapUV, 1.0", "DiffuseColor.xyz * "] {
+        assert_eq!(
+            fingerprint(ours, Region::Statement(statement)),
+            fingerprint(three, Region::Statement(statement)),
+            "\n{ours}"
+        );
+    }
+    // The order the multiply has to sit in: after the normal map, before the
+    // output.
+    let at = |wgsl: &str, text: &str| wgsl.rfind(text).unwrap_or_else(|| panic!("no {text}"));
+    for wgsl in [ours, three] {
+        assert!(at(wgsl, "normalView =") < at(wgsl, "matcapUV ="));
+        assert!(at(wgsl, "matcapUV =") < at(wgsl, "DiffuseColor.x ="));
+        assert!(at(wgsl, "DiffuseColor.z =") < at(wgsl, "output.color ="));
+    }
+
+    // Without a matcap, `vec3( mix( 0.2, 0.8, uv.y ) )`.
+    material.matcap = None;
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ramp = "vec3<f32>( mix( 0.2, 0.8, matcapUV.y ) )";
+    assert!(
+        program.fragment_wgsl.contains(ramp),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}
+
+/// `webgpu_materials_displacementmap`'s ninja head, the whole vertex stage:
+/// the displacement map read at level 0 through its own matrix, scaled, biased
+/// and added along the normalized object-space normal, ahead of everything
+/// that reads `positionLocal`.
+#[test]
+fn materials_displacementmap_matches_three() {
+    use three_rs::Texture;
+
+    let map = || Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let mut material =
+        three_rs::MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xc1c1c1), 0.4, 1.0);
+    material.normal_map = map();
+    material.ao_map = map();
+    material.displacement_map = map();
+    material.side = three_rs::materials::Side::Double;
+    let context = SetupContext {
+        orthographic: true,
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &context, None));
+    let ours = &program.vertex_wgsl;
+    let three = &fixture("materials_displacementmap_vertex.wgsl");
+    assert_eq!(
+        fingerprint(ours, Region::Vertex),
+        fingerprint(three, Region::Vertex),
+        "\n{ours}"
+    );
+    // An orthographic camera looks along one direction everywhere.
+    assert!(
+        program
+            .fragment_wgsl
+            .contains("positionViewDirection = vec3<f32>( 0.0, 0.0, 1.0 );"),
+        "\n{}",
+        program.fragment_wgsl
+    );
+
+    // The shadow pass moves the caster the same way.
+    let caster = three_rs::materials::shadow_material(&material);
+    let program = NodeBuilder::new().build(&setup(&caster, &context, None));
+    let displaced = |wgsl: &str| {
+        wgsl.lines()
+            .find(|line| line.contains("normalize( normalLocal )"))
+            .map(str::trim)
+            .map(|line| line.split("nodeUniform").count())
+    };
+    assert!(displaced(three).is_some());
+    assert_eq!(displaced(&program.vertex_wgsl), displaced(three));
+}
+
+/// `webgpu_materials_lightmap`'s redstone, the whole fragment stage: the
+/// `specularMap` scaling the Blinn-Phong lobe, and the `lightMap`, read at the
+/// second uv set, added to the irradiance ahead of `indirect()`.
+#[test]
+fn materials_lightmap_matches_three() {
+    use three_rs::Texture;
+
+    let map = || Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let mut material = three_rs::MeshBasicNodeMaterial::phong(three_rs::Color::from_hex(0xc1c1c1));
+    material.bump_map = map();
+    material.specular_map = map();
+    material.light_map = map();
+    if let Some(light_map) = &material.light_map {
+        light_map.set_channel(1);
+    }
+    let context = SetupContext {
+        lights: vec![three_rs::materials::phong::LightDesc {
+            projection: None,
+            probe_grid: None,
+            ies_map: None,
+            index: 0,
+            kind: three_rs::lights::LightKind::Directional,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &context, None));
+    let ours = &program.fragment_wgsl;
+    let three = &fixture("materials_lightmap_fragment.wgsl");
+    assert_eq!(
+        fingerprint(ours, Region::Body),
+        fingerprint(three, Region::Body),
+        "\n{ours}"
+    );
+    assert!(
+        program.vertex_wgsl.contains("uv1"),
+        "\n{}",
+        program.vertex_wgsl
+    );
+
+    // `BasicLightMapNode`: the baked light in place of the white.
+    let mut basic = three_rs::MeshBasicNodeMaterial::new();
+    basic.light_map = material.light_map.clone();
+    let program = NodeBuilder::new().build(&setup(&basic, &SetupContext::default(), None));
+    let ours = &program.fragment_wgsl;
+    assert!(
+        ours.contains("* vec3<f32>( 0.3183098861837907 )"),
+        "\n{ours}"
+    );
+    assert!(
+        !ours.contains("vec4<f32>( 1.0, 1.0, 1.0, 0.0 )"),
+        "\n{ours}"
+    );
+}

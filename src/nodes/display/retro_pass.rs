@@ -330,7 +330,8 @@ impl RenderObjectFunction for RetroFunction {
             | MaterialKind::Lambert
             | MaterialKind::Standard
             | MaterialKind::Physical
-            | MaterialKind::Toon => false,
+            | MaterialKind::Toon
+            | MaterialKind::Matcap => false,
             // Not ported; see the module documentation.
             _ => return material,
         };

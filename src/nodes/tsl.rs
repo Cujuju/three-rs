@@ -2224,6 +2224,26 @@ pub(crate) fn material_bump_scale() -> NodeRef {
     )
 }
 
+/// `materialReference( 'displacementScale', 'float' )`.
+pub(crate) fn material_displacement_scale() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementScale,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialReference( 'displacementBias', 'float' )`.
+pub(crate) fn material_displacement_bias() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementBias,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
 /// `toneMappingExposure` — `RenderOutputNode`'s render-group `f32`.
 pub fn tone_mapping_exposure() -> NodeRef {
     uniform(
@@ -4713,6 +4733,22 @@ fn texture_reference_uv(
 /// `ToonLightingModel`'s gradient lookup is the caller.
 pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_reference_uv(map, None, coord, sample_mode_for(map))
+}
+
+/// `materialReference( property, 'texture' ).context( { getUV: () => coord } )`
+/// — a [`material_texture`] at a coordinate the context supplies, still
+/// through the texture's own matrix (see [`texture_with_uv`]).
+pub(crate) fn material_texture_with_uv(
+    property: &'static str,
+    map: &Texture,
+    coord: NodeRef,
+) -> NodeRef {
+    texture_reference_uv(
+        map,
+        Some(TextureReference::Material(property)),
+        coord,
+        sample_mode_for(map),
+    )
 }
 
 /// `materialReference( property, 'texture' ).context( { getUV: () => coord,

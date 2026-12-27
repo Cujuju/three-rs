@@ -293,8 +293,7 @@ fragment flow, the fields that flow reads, the fields it is loud about, and
 the rules only a draw can judge. `materials::setup()` picks the flow and gates
 the Basic environment map and the Physical extensions on it;
 `unsupported_fields()` is the loud list filtered by what the material sets;
-the renderer's warning adds the draw rules and the accessor-only maps under
-one registry. A no-GPU test in the same file builds every kind with each field
+the renderer's warning adds the draw rules under one registry. A no-GPU test in the same file builds every kind with each field
 set and checks that the program shows the field exactly when the table says
 the kind reads it. The tables below summarise it; where they disagree, the
 code wins. Before the table the flow was an `if`/`else` chain whose last arm
@@ -323,11 +322,6 @@ Loud:
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
 | `anisotropy` | Physical, lit by a point, spot or directional light (a draw rule) | The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`, `D_GGX_Anisotropic`) is not ported, so the direct highlight would be the isotropic one. The indirect bent normal is ported, which is why an unlit anisotropic page such as `webgpu_loader_gltf_anisotropy` is quiet. |
 | `size_attenuation`, `size` without `size_node` | Points, drawn on a `Sprite` (a draw rule) | `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode` without size attenuation only. |
-
-Phong's `specular_map` is read only by an accessor
-(`material_specular_strength`) in a node the application builds, not by any
-kind's own flow. The renderer says so once per
-material; `check_supported()` passes it.
 
 The table also records one known gap the other way. Three's
 `MeshBasicNodeMaterial.setupNormal()` returns the geometry normal, so a Basic

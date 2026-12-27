@@ -1711,10 +1711,9 @@ fn material_normal_flat_matches() {
     );
 }
 
-/// `specularMap`, which only an accessor reads, is warned about and not failed
-/// on; `lightMap` is applied.
+/// Neither map is loud: the kinds that have them apply them.
 #[test]
-fn accessor_only_maps_pass_check_supported() {
+fn light_and_specular_maps_pass_check_supported() {
     let map = filterable_map();
     let mut material = MeshBasicNodeMaterial::new();
     material.light_map = Some(map.clone());

@@ -442,6 +442,11 @@ pub fn shadow_material_for(
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
     material.alpha_map = source.alpha_map.clone();
+    // `overrideMaterial.displacementMap = material.displacementMap`, and its
+    // scale and bias: the caster is displaced as it is drawn.
+    material.displacement_map = source.displacement_map.clone();
+    material.displacement_scale = source.displacement_scale;
+    material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
     material
@@ -776,7 +781,17 @@ fn setup_inner(
         ));
     }
 
-    //
+    // `if ( this.displacementMap )` — `positionLocal.addAssign(
+    // normalLocal.normalize().mul( displacementMap.x.mul( displacementScale
+    // ).add( displacementBias ) ) )`.
+    if let Some(map) = &material.displacement_map {
+        let offset = material_texture("displacementMap", map)
+            .x()
+            .mul(material_displacement_scale())
+            .add(material_displacement_bias());
+        pre_vertex.push(position_local().add_assign(normal_local().normalize().mul(offset)));
+    }
+
     // `material.positionNode` is applied *before* the instance transform. three
     // r186 does the reverse (`NodeMaterial.js:798` instancing, then `:804`
     // `positionLocal.assign( positionNode )`), which throws the instance matrix
@@ -1385,8 +1400,19 @@ fn setup_normal_flow(
     vec4_join(vec![diffuse_color().xyz(), diffuse_color().w()]).max(float(0.0))
 }
 
+/// `MeshMatcapNodeMaterial.setupVariants()` — `diffuseColor.rgb.mulAssign(
+/// matcapColor.rgb )`, the matcap read at `matcapUV` through the texture's own
+/// matrix. Without a matcap, `vec3( mix( 0.2, 0.8, uv.y ) )`.
+fn setup_matcap(material: &MeshBasicNodeMaterial) -> NodeRef {
+    let color = match &material.matcap {
+        Some(matcap) => material_texture_with_uv("matcap", matcap, matcap_uv()).xyz(),
+        None => vec3_join(vec![mix(float(0.2), float(0.8), matcap_uv().y())]),
+    };
+    diffuse_color().xyz().mul_assign(color)
+}
+
 /// The fragment flow of a kind with no lighting model of its own
-/// ([`Flow::Unlit`]): Basic, Sprite, Points and Line2.
+/// ([`Flow::Unlit`]): Basic, Matcap, Sprite, Points and Line2.
 #[inline(never)]
 fn setup_unlit_flow(
     material: &MeshBasicNodeMaterial,
@@ -1406,6 +1432,9 @@ fn setup_unlit_flow(
         .then(|| setup_light_map(material))
         .flatten()
         .map(|light_map| light_map.mul(phong::RECIPROCAL_PI));
+    if material.kind == MaterialKind::Matcap {
+        fragment.push(setup_matcap(material));
+    }
     // Only `MeshBasicNodeMaterial.setupEnvironment()` wraps the env map in
     // a `BasicEnvironmentNode`. `SpriteNodeMaterial`, `PointsNodeMaterial`
     // and `Line2NodeMaterial` also reach this flow but override no
@@ -1453,8 +1482,9 @@ fn setup_unlit_flow(
         // `BasicLightingModel`: `indirect()` makes the diffuse colour — lit by
         // the light map alone when there is one, else by a constant 1 — the
         // indirect light, and `LightsNode.setup()` sums it — or
-        // blends a `backdropNode` over it. The `AONode` is a material
-        // lighting, so it alone is enough to take this path.
+        // blends a `backdropNode` over it. The `AONode` and the
+        // `BasicLightMapNode` are material lightings, so either alone is
+        // enough to take this path.
         if basic_ao {
             ao_lighting_node(fragment);
         }
@@ -1478,14 +1508,15 @@ fn setup_unlit_flow(
 
         // `MeshBasicNodeMaterial.setupEnvironment()` →
         // `BasicEnvironmentNode( cubeTexture( envMap ) )`, sampled along the
-        // reflect vector and blended in by `reflectivity`.
+        // reflect vector and blended in by `reflectivity`, times the
+        // `specularMap`.
         if let Some(env_map) = basic_env_map {
             let dir = material_env_rotation().mul(vec4_join(vec![reflect_vector(), float(1.0)]));
             let env = cube_texture(env_map, dir);
             fragment.push(outgoing_light().assign(mix(
                 outgoing_light(),
                 outgoing_light().mul(env.xyz()),
-                float(1.0).mul(material_reflectivity()),
+                material_specular_strength(material).mul(material_reflectivity()),
             )));
         }
         outgoing_light()
@@ -1604,7 +1635,7 @@ fn setup_phong(
                 phong::direct_light(
                     light,
                     material.received_shadow_position_node.as_ref(),
-                    specular,
+                    specular.then(|| material_specular_strength(material)),
                     fragment,
                 );
             }

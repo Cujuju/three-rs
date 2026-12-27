@@ -50,6 +50,12 @@ pub enum Error {
         /// The decoder's message.
         reason: String,
     },
+    /// An OpenEXR (`.exr`) file `EXRLoader` rejected, or one stored in a way
+    /// the port does not decode.
+    Exr {
+        /// The decoder's message.
+        reason: String,
+    },
     /// A KTX 2.0 file `KTX2Loader` rejected, or one it cannot transcode for
     /// this device. `reason` is three.js' own message, less its
     /// `THREE.KTX2Loader: ` prefix.
@@ -254,6 +260,7 @@ impl fmt::Display for Error {
                 write!(f, "cannot decode {}: {reason}", path.display())
             }
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
+            Self::Exr { reason } => write!(f, "THREE.EXRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),

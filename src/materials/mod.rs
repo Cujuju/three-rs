@@ -229,6 +229,10 @@ pub enum MaterialKind {
     /// [`gradient_map`](MeshBasicNodeMaterial::gradient_map) (or a fixed
     /// two-step ramp without one). See `crate::materials::toon`.
     Toon,
+    /// `MeshMatcapNodeMaterial` — no lights: `setupVariants()` multiplies the
+    /// diffuse colour by [`matcap`](MeshBasicNodeMaterial::matcap) read at the
+    /// view-space normal, and the material's `lights` stays false.
+    Matcap,
 }
 
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
@@ -250,7 +254,7 @@ pub enum MaterialKind {
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
-///   `roughness`, `bump_scale`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
+///   `roughness`, `bump_scale`, `displacement_scale`, `displacement_bias`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
 ///   fields and the blend factors are pipeline state, keyed per draw, and need
@@ -440,6 +444,10 @@ pub struct MeshBasicNodeMaterial {
     /// the direct light's `dotNL * 0.5 + 0.5` through. Read by the `Toon`
     /// kind only.
     pub gradient_map: Option<Texture>,
+    /// `MeshMatcapMaterial.matcap` — the picture of a lit sphere the colour is
+    /// multiplied by, read at `matcapUV`. Without one the multiplier is a
+    /// vertical grey ramp. Read by the `Matcap` kind only.
+    pub matcap: Option<Texture>,
     /// `MeshStandardMaterial.aoMap` / `.aoMapIntensity` — `materialAO`,
     /// `tex.r.sub( 1 ).mul( aoMapIntensity ).add( 1 )`, assigned to the
     /// `AmbientOcclusion` property by `NodeMaterial.setupAmbientOcclusion()`.
@@ -451,10 +459,11 @@ pub struct MeshBasicNodeMaterial {
     pub ao_map_intensity: f64,
     /// `material.lightMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) —
-    /// baked irradiance, added to the scene's by `setupLightMap()`'s
-    /// `IrradianceNode`. A basic material is lit by the map over pi instead of
-    /// by a constant 1 (`BasicLightMapNode`). The map reads the uv set its
-    /// `channel` names, usually 1.
+    /// baked irradiance, [`material_light_map`](crate::nodes::tsl::material_light_map),
+    /// added to the scene's by `setupLightMap()`'s `IrradianceNode`. A basic
+    /// material is lit by the map over pi instead of by a constant 1
+    /// (`BasicLightMapNode`). Sampled at the texture's own `channel`, which
+    /// three's exporters set to 1 for a second uv set.
     pub light_map: Option<Texture>,
     /// `material.lightMapIntensity`, on the same materials as
     /// [`light_map`](Self::light_map) — the `materialLightMap` scale.
@@ -463,15 +472,28 @@ pub struct MeshBasicNodeMaterial {
     /// and its intensity in `setupLightMap()`.
     pub light_map_node: Option<NodeRef>,
     /// `material.specularMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
-    /// `MeshPhongMaterial`) — read by
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength)
-    /// only; the Phong flow does not apply it.
+    /// `MeshPhongMaterial`) —
+    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
+    /// its red channel: scales Phong's highlight and Basic's environment
+    /// reflection. three's Lambert accepts the map and, with no highlight and
+    /// no environment here, has nothing to scale.
     pub specular_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpMap` / `.bumpScale` — `BumpMapNode`.
     pub bump_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpScale` — scales [`bump_map`](Self::bump_map)'s
     /// derivative before it perturbs the normal.
     pub bump_scale: f64,
+    /// `material.displacementMap` — its red channel moves each vertex along
+    /// the object-space normal, in the vertex stage, after morphing and
+    /// skinning and before batching and instancing. Three's Standard,
+    /// Physical, Phong, Lambert, Toon, Normal and Matcap materials have the
+    /// property, but `NodeMaterial.setupPosition()` tests it on every kind,
+    /// and so does the port. The shadow pass displaces the caster too.
+    pub displacement_map: Option<Texture>,
+    /// `material.displacementScale` — how far a white texel moves the vertex.
+    pub displacement_scale: f64,
+    /// `material.displacementBias` — added to the scaled texel.
+    pub displacement_bias: f64,
     /// `MeshPhysicalMaterial`'s own fields. Nothing on this rung sets them, but
     /// rung 10's glTF materials will: `KHR_materials_specular` is
     /// `specularIntensity` + `specularColor`, and `ior` drives the dielectric
@@ -829,6 +851,7 @@ impl Default for MeshBasicNodeMaterial {
             metalness_map: None,
             emissive_map: None,
             gradient_map: None,
+            matcap: None,
             ao_map: None,
             ao_map_intensity: 1.0,
             light_map: None,
@@ -837,6 +860,9 @@ impl Default for MeshBasicNodeMaterial {
             specular_map: None,
             bump_map: None,
             bump_scale: 1.0,
+            displacement_map: None,
+            displacement_scale: 1.0,
+            displacement_bias: 0.0,
             // `MeshPhysicalMaterial` defaults.
             clearcoat: 0.0,
             clearcoat_roughness: 0.0,
@@ -990,22 +1016,6 @@ impl MeshBasicNodeMaterial {
         self.kind
             .table()
             .loud
-            .iter()
-            .filter(|field| field.is_set(self))
-            .map(|field| field.name())
-            .collect()
-    }
-
-    /// The maps set on this material that the built-in lighting flow does not
-    /// apply but that an accessor does read: Phong's `specularMap` reaches a
-    /// shader only through
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
-    /// in a node the application builds. Not in
-    /// [`unsupported_fields`](Self::unsupported_fields), so
-    /// [`check_supported`](Self::check_supported) passes them; the renderer
-    /// still says once per material that the flow leaves them out.
-    pub(crate) fn accessor_only_fields(&self) -> Vec<&'static str> {
-        fields::ACCESSOR_ONLY
             .iter()
             .filter(|field| field.is_set(self))
             .map(|field| field.name())
@@ -1257,6 +1267,20 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new MeshMatcapNodeMaterial( { color, matcap } )`.
+    ///
+    /// `lights` stays false, as `NodeMaterial`'s own default does: the shading
+    /// is all in the picture.
+    pub fn matcap(color: Color, matcap: Option<Texture>) -> Self {
+        Self {
+            kind: MaterialKind::Matcap,
+            color,
+            matcap,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshStandardNodeMaterial( { color, roughness, metalness } )`.
     pub fn standard(color: Color, roughness: f64, metalness: f64) -> Self {
         Self {
@@ -1293,6 +1317,10 @@ pub type MeshLambertNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Toon` — see
 /// [`MeshBasicNodeMaterial::toon`].
 pub type MeshToonNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a `NodeMaterial` whose kind is `Matcap` — see
+/// [`MeshBasicNodeMaterial::matcap`].
+pub type MeshMatcapNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Sprite`.
 pub type SpriteNodeMaterial = MeshBasicNodeMaterial;
@@ -1380,10 +1408,12 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.metalness_map,
             &m.emissive_map,
             &m.gradient_map,
+            &m.matcap,
             &m.ao_map,
             &m.light_map,
             &m.specular_map,
             &m.bump_map,
+            &m.displacement_map,
             &m.clearcoat_map,
             &m.clearcoat_roughness_map,
             &m.normal_map,

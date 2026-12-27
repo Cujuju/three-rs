@@ -4,6 +4,7 @@ mod buffer_geometry_loader;
 mod cube_texture_loader;
 #[doc(hidden)]
 pub mod draco;
+mod exr_loader;
 mod fbx_loader;
 mod font_loader;
 mod gif;
@@ -19,12 +20,14 @@ mod lut_text;
 #[doc(hidden)]
 pub mod meshopt;
 mod obj_loader;
+mod object_loader;
 mod ply_loader;
 pub(crate) mod texture_loader;
 mod ultra_hdr_loader;
 
 pub use buffer_geometry_loader::BufferGeometryLoader;
 pub use cube_texture_loader::CubeTextureLoader;
+pub use exr_loader::{ExrLoader, ExrTexData};
 pub use fbx_loader::FbxLoader;
 pub use font_loader::{Font, FontLoader, TextDirection};
 pub use gltf_loader::{Gltf, GltfImage, GltfLoader, GltfMaterial, GltfPrimitive, GltfTexture};
@@ -38,6 +41,7 @@ pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use obj_loader::{Obj, ObjLoader};
+pub use object_loader::ObjectLoader;
 pub use ply_loader::PlyLoader;
 pub use texture_loader::TextureLoader;
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
