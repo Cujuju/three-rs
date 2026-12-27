@@ -486,6 +486,10 @@ mod webgpu_upscaling_taau;
 #[allow(dead_code)]
 mod webgpu_volume_perlin;
 
+#[path = "../../examples/webgpu_volume_cloud.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_cloud;
+
 #[path = "../../examples/webgpu_struct_drawindirect.rs"]
 #[allow(dead_code)]
 mod webgpu_struct_drawindirect;
@@ -4791,6 +4795,52 @@ fn webgpu_volume_perlin() {
     });
 }
 
+/// The composited raymarch: every step of every pixel the box covers goes under
+/// the ones before it and the result is blended over the sky sphere, so a wrong
+/// step count, premultiply or loop exit changes the cloud's opacity rather than
+/// an edge.
+#[test]
+fn webgpu_volume_cloud() {
+    let name = "webgpu_volume_cloud";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_cloud::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_cloud::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_cloud::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -7179,6 +7229,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_particles);
     rung!(webgpu_struct_drawindirect);
     rung!(webgpu_volume_perlin);
+    rung!(webgpu_volume_cloud);
     rung!(webgpu_compute_texture);
     rung!(webgpu_textures_2d_array_compressed);
     rung!(webgpu_tsl_angular_slicing);
