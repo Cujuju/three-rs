@@ -31,3 +31,4 @@ pub mod raymarching;
 pub mod simplex_noise;
 pub mod text_geometry;
 pub mod textures;
+pub mod utils;
