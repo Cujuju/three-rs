@@ -24,9 +24,9 @@
 //! targets at the top of every update and the port exchanges the GPU textures
 //! behind the two handles.
 //!
-//! **Order within a frame.** As for TRAA, the port asks for the scene pass at
-//! the top of `update_before()`; three's `setup()` builds the pass's nodes
-//! before itself, so the pass has rendered by then.
+//! **Order within a frame.** As for TRAA, the port asks for what fills
+//! the depth, the velocity and the beauty, in that order, at the top of
+//! `update_before()`; three's `setup()` builds those nodes before itself.
 //!
 //! Not ported: an orthographic camera, a logarithmic depth buffer,
 //! a beauty node that is an `RTTNode` rather than a pass attachment,
@@ -102,7 +102,10 @@ pub struct TaauNode(Rc<TaauState>);
 /// The node's state, shared with the renderer's update-before registry and
 /// the pipeline hooks.
 pub(crate) struct TaauState {
-    /// `this.beautyNode`'s texture, whose pass renders the scene.
+    /// The depth, velocity and beauty textures, in the order `setup()` builds
+    /// their nodes, and so the order what fills them runs in.
+    inputs: [usize; 3],
+    /// `this.beautyNode`'s texture.
     beauty: Texture,
     /// `this.camera`.
     camera: Rc<RefCell<PerspectiveCamera>>,
@@ -173,6 +176,7 @@ impl TaauNode {
         let node = to_var(None, texture_uv(&resolve.texture(), uv()));
 
         let state = Rc::new(TaauState {
+            inputs: [depth.id(), velocity.id(), beauty.id()],
             beauty: beauty.clone(),
             camera,
             history,
@@ -265,9 +269,12 @@ impl NodeUpdate for TaauState {
 
     /// `TAAUNode.updateBefore( frame )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
-        // The scene pass first — see the module docs.
-        if let Some(pass) = crate::nodes::frame::texture_update(self.beauty.id()) {
-            renderer.update_before_node(&pass);
+        // What fills the inputs first, in the order `setup()` builds them —
+        // see the module docs.
+        for input in self.inputs {
+            if let Some(pass) = crate::nodes::frame::texture_update(input) {
+                renderer.update_before_node(&pass);
+            }
         }
 
         {

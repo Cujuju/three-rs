@@ -1,7 +1,7 @@
 //! Port of `three.js/examples/jsm/tsl/utils/TAAUtils.js` — the helpers
 //! `TRAANode` and `TAAUNode` share: the 3×3 closest / farthest depth search,
-//! AABB clipping and flicker reduction — with the Halton jitter sequence of
-//! `examples/jsm/math/Halton.js` and the camera jitter both nodes write out.
+//! AABB clipping and flicker reduction — with the camera jitter both nodes
+//! write out.
 //!
 //! Three exports them from one module and both nodes import the same
 //! functions, so the port keeps one copy too. `clipAABB` carries a layout and
@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::addons::halton::halton;
 use crate::cameras::PerspectiveCamera;
 use crate::math::Matrix4;
 use crate::nodes::node::{FnDef, StructLayout, StructMember, TextureSource, Type};
@@ -28,19 +29,6 @@ pub(crate) const JITTER_COUNT: usize = 32;
 /// `haltonSequence( 2, 3, 32 )` — `[ halton( i + 1, 2 ), halton( i + 1, 3 ) ]`.
 pub(crate) fn halton_offsets() -> [(f64, f64); JITTER_COUNT] {
     std::array::from_fn(|i| (halton(i as u32 + 1, 2), halton(i as u32 + 1, 3)))
-}
-
-/// `Halton.js`' `halton( index, base )`, in the same operation order so the
-/// doubles are the same bits.
-fn halton(mut index: u32, base: u32) -> f64 {
-    let mut fraction = 1.0;
-    let mut result = 0.0;
-    while index > 0 {
-        fraction /= base as f64;
-        result += fraction * (index % base) as f64;
-        index /= base;
-    }
-    result
 }
 
 /// `setViewOffset()` / `clearViewOffset()` of both nodes: a sub-pixel offset

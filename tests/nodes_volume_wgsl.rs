@@ -14,15 +14,18 @@
 
 use std::collections::{HashMap, HashSet};
 
-use three_rs::lights::LightKind;
+use three_rs::lights::{LightKind, LtcPair};
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
+use three_rs::materials::transmission::OpaqueFrame;
 use three_rs::materials::{
-    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
+    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, MrtContext,
+    SetupContext, Side,
 };
 use three_rs::nodes::display::curl_noise;
 use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
+use three_rs::nodes::velocity::velocity;
+use three_rs::nodes::{mrt, ComputeFlow, NodeBuilder, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
 use three_rs::{Color, Texture};
 
@@ -33,6 +36,18 @@ mod webgpu_volume_fire;
 #[path = "../examples/webgpu_volume_lighting.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
+
+#[path = "../examples/webgpu_volume_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_caustics;
+
+#[path = "../examples/webgpu_volume_lighting_rectarea.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_rectarea;
+
+#[path = "../examples/webgpu_volume_lighting_traa.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_traa;
 
 use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
 
@@ -283,6 +298,85 @@ fn volume_lighting_fragment_matches_three() {
     );
 }
 
+/// `VolumetricLightingModel.directRectArea()` for each of the page's three
+/// `RectAreaLight`s, and `LTC_Evaluate_Volume` with the functions it calls.
+#[test]
+fn volume_lighting_rectarea_fragment_matches_three() {
+    let noise = webgpu_volume_lighting_rectarea::create_texture_3d();
+    let (volume, _) =
+        webgpu_volume_lighting_rectarea::volumetric_material(&noise, &DepthTexture::new());
+    let rect_area = |index| LightDesc {
+        index,
+        kind: LightKind::RectArea,
+        shadow_map: None,
+        color_node: None,
+        projection: None,
+        ies_map: None,
+        probe_grid: None,
+    };
+    let ctx = SetupContext {
+        lights: (0..3).map(rect_area).collect(),
+        ltc: Some(LtcPair {
+            ltc_1: Texture::new(4, 4, None),
+            ltc_2: Texture::new(4, 4, None),
+        }),
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&volume, &ctx, None));
+    let three = include_str!("fixtures/volume/lighting_rectarea.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_lighting_rectarea fragment");
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "output.color"),
+        &section(three, "// flow", "output.color"),
+        "volume_lighting_rectarea fragment flow",
+    );
+    for (what, from) in [
+        (
+            "LTC_EdgeVectorFormFactor",
+            "( v1 : vec3<f32>, v2 : vec3<f32> )",
+        ),
+        ("LTC_ClippedSphereFormFactor", "( f : vec3<f32> )"),
+        ("LTC_Evaluate_Volume", "( P : vec3<f32>, p0 : vec3<f32>"),
+    ] {
+        let body = |wgsl: &str| {
+            let (_, rest) = wgsl.split_once(from).expect(what);
+            let (_, rest) = rest.split_once('{').expect(what);
+            let (body, _) = rest.split_once("\n}").expect(what);
+            format!("{{\n{body}\n}}")
+        };
+        assert_same(&body(&program.fragment_wgsl), &body(three), what);
+    }
+}
+
+/// A volume in an `output` + `velocity` pass, and the page's jittered start:
+/// interleaved gradient noise at a pixel the frame moves.
+#[test]
+fn volume_lighting_traa_fragment_matches_three() {
+    let noise = webgpu_volume_lighting_traa::create_texture_3d();
+    let (volume, _) =
+        webgpu_volume_lighting_traa::volumetric_material(&noise, &DepthTexture::new());
+    let ctx = SetupContext {
+        mrt: Some(MrtContext {
+            node: Some(mrt(vec![
+                ("output", output_property()),
+                ("velocity", velocity()),
+            ])),
+            attachments: vec!["output".to_string(), "velocity".to_string()],
+            // `velocityTexture.format = RGFormat`
+            output_types: vec![Type::Vec4, Type::Vec2],
+        }),
+        ..lighting_context()
+    };
+    let program = NodeBuilder::new().build(&setup(&volume, &ctx, None));
+    let three = include_str!("fixtures/volume/lighting_traa.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_lighting_traa fragment");
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "output.m1"),
+        &section(three, "// flow", "output.m1"),
+        "volume_lighting_traa fragment flow",
+    );
+}
+
 /// `webgpu_volume_lighting`'s fill, by the checksum `tests/nodes_texture_wgsl.rs`
 /// uses: `( sum * 31 + byte ) >>> 0`, from the page's loop run under Node
 /// against r188's `ImprovedNoise.js`.
@@ -452,5 +546,83 @@ fn volume_fire_surfaces_match_three() {
         &fire_context(&uniforms),
         include_str!("fixtures/volume/fire_teapot.fragment.wgsl"),
         POINT_LIGHT,
+    );
+}
+
+/// The duck of `webgpu_volume_caustics`, from its two sides: drawn into the
+/// shadow map, where its `castShadowNode` is the caustics, and drawn as glass
+/// lit from behind by the same node. The glass is compared up to its emissive
+/// colour. The lighting after it is the port's `MeshPhysicalNodeMaterial`,
+/// which binds the specular intensity and the light's position twice each and
+/// writes the multi-bounce occlusion's first product the other way round.
+#[test]
+fn volume_caustics_duck_matches_three() {
+    let (duck, _) =
+        webgpu_volume_caustics::duck_material(&webgpu_volume_caustics::load_caustic_map(), 0);
+    let glass = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: None,
+            color_node: None,
+            projection: None,
+            ies_map: None,
+            probe_grid: None,
+        }],
+        viewport_opaque_mip: Some(OpaqueFrame {
+            texture: Texture::new(4, 4, None),
+        }),
+        ..SetupContext::default()
+    };
+    for (side, shadow, lit) in [
+        (
+            Side::Back,
+            include_str!("fixtures/volume/caustics_shadow_back.fragment.wgsl"),
+            include_str!("fixtures/volume/caustics_duck_back.fragment.wgsl"),
+        ),
+        (
+            Side::Front,
+            include_str!("fixtures/volume/caustics_shadow_front.fragment.wgsl"),
+            include_str!("fixtures/volume/caustics_duck_front.fragment.wgsl"),
+        ),
+    ] {
+        let mut duck = duck.clone();
+        duck.side = side;
+        assert_fire_fragment(&duck, &glass, lit, "directDiffuse =");
+        let mut cast = shadow_material(&duck);
+        cast.side = side;
+        assert_fire_fragment(&cast, &SetupContext::default(), shadow, "output.color");
+    }
+}
+
+/// The page's fog, with the caustics coming out of the transmitted shadow map
+/// at each step.
+#[test]
+fn volume_caustics_fog_matches_three() {
+    let noise = webgpu_volume_caustics::create_texture_3d();
+    // The scene pass has four samples, and so has its depth.
+    let depth = DepthTexture::new();
+    depth.set_multisample(true);
+    let (fog, _) = webgpu_volume_caustics::volumetric_material(&noise, &depth);
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: Some(ShadowMap::Transmitted {
+                map: Box::new(ShadowMap::Planar(DepthTexture::new())),
+                color: Texture::new(4, 4, None),
+            }),
+            color_node: None,
+            projection: None,
+            ies_map: None,
+            probe_grid: None,
+        }],
+        ..SetupContext::default()
+    };
+    assert_fire_fragment(
+        &fog,
+        &ctx,
+        include_str!("fixtures/volume/caustics.fragment.wgsl"),
+        "output.color",
     );
 }

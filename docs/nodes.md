@@ -6777,6 +6777,7 @@ scope. `direction_to_face_direction( vector, side )` therefore takes the side
 as a parameter. Its front, back and double-sided arms are each gated.
 The port's internal `negate_on_back_side()`, which runs inside a material's
 setup or a `material_normal` scope, still reads the side from the context.
+`normal_view()` needs no such parameter (§68.9).
 
 ### 68.4 The `MaterialNode` scopes take the material
 
@@ -6859,6 +6860,27 @@ comment naming the section it relies on:
 - **`ToneMapping::Cineon`**: the node's `main` passes `color.rgb` of a
   `vec4` where the standalone probe passes a `vec3`. The gate checks that the
   call is present and compares the emitted `fn` with three's.
+
+### 68.9 `normal_view()` made before the material
+
+`normalView` is `negateOnBackSide( normalViewGeometry )`, and three reads
+`builder.material.side` when it builds it. A graph that calls `normal_view()`
+before any material exists used to get the front side's normal. Now it gets
+`NormalViewFn`, a `CustomNode` in the shape of `positionView`'s (§101), whose
+`setup()` runs in the build. The flow carries the material's `side` and
+`flat_shading` to it. Inside a material's setup, or a `material_normal` scope,
+the node is still made at once.
+
+A fixed side would not do. A double-sided transmissive material is drawn as
+two, back faces then front faces, from one graph, and so is its shadow.
+`webgpu_volume_caustics` raises `normalView.z` to a power in its emissive
+colour and its `castShadowNode`. On the back faces the unflipped `z` is
+negative and the power has no value, so the duck's back gave no light.
+
+Not covered: a material's `normalNode`, `normalMap` or `bumpMap` is not
+reached from a node made this way, as before. It reads the geometric normal
+where three reads the material's. `normal_view_geometry()` made outside a
+material is still the smooth one.
 
 ## 69. `SSGINode` (`webgpu_postprocessing_ssgi`)
 

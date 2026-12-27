@@ -238,6 +238,7 @@ pub(crate) fn with_material_normal<R>(
         cx.setup_normal = normal;
         cx.flat_shading = flat_shading;
         cx.material_side = side;
+        cx.in_material = true;
     });
     f()
 }
@@ -267,7 +268,10 @@ pub(crate) fn with_orthographic_camera<R>(orthographic: bool, f: impl FnOnce() -
 /// scope explicitly, or a `DoubleSide` material's TBN frame would be built
 /// front-sided and then cached.
 pub(crate) fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
-    let _side = push_context(|cx| cx.material_side = side);
+    let _side = push_context(|cx| {
+        cx.material_side = side;
+        cx.in_material = true;
+    });
     f()
 }
 
@@ -3290,6 +3294,7 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
     let _material = push_context(|cx| {
         cx.material_side = material.side;
         cx.flat_shading = material.flat_shading;
+        cx.in_material = true;
     });
     f()
 }
@@ -3948,7 +3953,9 @@ pub fn normal_view_geometry() -> NodeRef {
         )
         .normalize()
     };
-    let node = to_var(Some("normalViewGeometry"), value);
+    // `.once()` with no layer named, so its var never takes a layer's prefix,
+    // whichever layer reaches it first.
+    let node = outside_sub_build(|| to_var(Some("normalViewGeometry"), value));
     NORMAL_VIEW_GEOMETRY.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -4003,6 +4010,38 @@ pub fn normal_view() -> NodeRef {
     if let Some(node) = override_node(|o| &o.normal_view) {
         return node;
     }
+    if current_context(|cx| !cx.in_material && cx.sub_build.is_none()) {
+        thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
+        return CELL.with(|c| c.get(|| custom(NormalViewFn)));
+    }
+    normal_view_in_material()
+}
+
+/// The `Fn` behind a [`normal_view`] made before the material it goes into:
+/// three reads `builder.material.side` and `.flatShading` when it builds the
+/// node, so this does too. One graph then has the right normal in both draws
+/// of a double-sided transmissive material and in their shadow passes. The
+/// material's `normalNode` is not reached from here (`docs/nodes.md` §68.9).
+struct NormalViewFn;
+
+impl CustomNode for NormalViewFn {
+    fn type_name(&self) -> &'static str {
+        "NormalViewFn"
+    }
+    fn node_type(&self) -> Type {
+        Type::Vec3
+    }
+    // An inlined `Fn()` call, as `positionView`'s is.
+    fn is_cacheable(&self) -> bool {
+        false
+    }
+    fn setup(&self, _builder: &crate::nodes::NodeBuilder) -> NodeRef {
+        normal_view_in_material()
+    }
+}
+
+/// [`normal_view`] for the material in scope.
+fn normal_view_in_material() -> NodeRef {
     let key = normal_key();
     let flat = current_context(|cx| cx.flat_shading);
     if let Some(node) = NORMAL_VIEW.with(|m| m.borrow().get(&key).cloned()) {

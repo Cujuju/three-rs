@@ -708,6 +708,18 @@ mod webgpu_volume_fire;
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
 
+#[path = "../../examples/webgpu_volume_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_caustics;
+
+#[path = "../../examples/webgpu_volume_lighting_rectarea.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_rectarea;
+
+#[path = "../../examples/webgpu_volume_lighting_traa.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_traa;
+
 #[path = "../../examples/webgpu_struct_drawindirect.rs"]
 #[allow(dead_code)]
 mod webgpu_struct_drawindirect;
@@ -6706,6 +6718,158 @@ fn webgpu_volume_lighting() {
     });
 }
 
+/// Three rectangular area lights in a box of fog, over a floor of alternating
+/// roughness.
+///
+/// Ignored: three.js itself scores 912 of 100000 pixels (0.912%) against its
+/// own `webgpu_volume_lighting_rectarea.jpg` on this machine, over the 0.1%
+/// limit. All but a few are the edges of the floor's tiles, which a triangle
+/// 2000 units across puts a pixel away from where the screenshot's GPU did.
+/// The port scores the same 912, and its frame is three's own frame here: 0 of
+/// 400000 pixels differ. The volume's shader is gated in
+/// `tests/nodes_volume_wgsl.rs`. See
+/// `docs/webgpu_volume_lighting_rectarea-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_volume_lighting_rectarea() {
+    let name = "webgpu_volume_lighting_rectarea";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting_rectarea::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting_rectarea::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_volume_lighting_rectarea::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Fog drawn among the other objects of an `output` + `velocity` MRT pass,
+/// marched to the depth of a pre pass of the opaque ones, and resolved by
+/// `traa()` over that same depth. The graded frame is the history's first,
+/// so it is the noisy march unblended. See
+/// `docs/webgpu_volume_lighting_traa-progress.md`.
+#[test]
+fn webgpu_volume_lighting_traa() {
+    let name = "webgpu_volume_lighting_traa";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting_traa::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting_traa::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_volume_lighting_traa::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A transmissive duck whose `castShadowNode` draws its caustics into the
+/// half-float colour target of a transmitted shadow, which the fog and the
+/// floor are lit by. See `docs/webgpu_volume_caustics-progress.md`.
+#[test]
+fn webgpu_volume_caustics() {
+    let name = "webgpu_volume_caustics";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_caustics::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_caustics::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_caustics::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -11599,6 +11763,20 @@ fn steady_frame_builds_nothing() {
     // `bayer16`'s image arrives after the frame that first draws with it, as
     // three's decoded PNG does, so frame two uploads one texture.
     rung!(webgpu_volume_lighting, 0, 2);
+    // The same `bayer16`.
+    rung!(webgpu_volume_lighting_rectarea, 0, 2);
+    // TRAA's history and resolve swap and its previous depth is resized, as in
+    // `webgpu_postprocessing_sss`: views and bind groups on frame two, one
+    // bind group on frame three, nothing after.
+    rung!(
+        webgpu_volume_lighting_traa,
+        0,
+        3,
+        webgpu_volume_lighting_traa::init(),
+        ["", "", "", ""]
+    );
+    // `bayer16`'s image arrives in the second frame.
+    rung!(webgpu_volume_caustics, 0, 2);
     rung!(webgpu_compute_texture);
     // The two directions alternate, and so does the plane's map: frame two is
     // the first to run the second kernel and to sample `ping`.
