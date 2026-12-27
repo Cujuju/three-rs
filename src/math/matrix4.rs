@@ -256,6 +256,33 @@ impl Matrix4 {
         far: f64,
         coordinate_system: CoordinateSystem,
     ) -> &mut Self {
+        self.make_perspective_with_depth(
+            left,
+            right,
+            top,
+            bottom,
+            near,
+            far,
+            coordinate_system,
+            false,
+        )
+    }
+
+    /// `Matrix4.makePerspective( left, right, top, bottom, near, far,
+    /// coordinateSystem, reversedDepth )`. With `reversed_depth` the near plane
+    /// is at depth 1 and the far plane at 0, whatever the coordinate system.
+    #[allow(clippy::too_many_arguments)]
+    pub fn make_perspective_with_depth(
+        &mut self,
+        left: f64,
+        right: f64,
+        top: f64,
+        bottom: f64,
+        near: f64,
+        far: f64,
+        coordinate_system: CoordinateSystem,
+        reversed_depth: bool,
+    ) -> &mut Self {
         let x = 2.0 * near / (right - left);
         let y = 2.0 * near / (top - bottom);
 
@@ -263,6 +290,7 @@ impl Matrix4 {
         let b = (top + bottom) / (top - bottom);
 
         let (c, d) = match coordinate_system {
+            _ if reversed_depth => (near / (far - near), (far * near) / (far - near)),
             CoordinateSystem::WebGl => (
                 -(far + near) / (far - near),
                 (-2.0 * far * near) / (far - near),
@@ -845,6 +873,33 @@ impl Matrix4 {
         far: f64,
         coordinate_system: CoordinateSystem,
     ) -> &mut Self {
+        self.make_orthographic_with_depth(
+            left,
+            right,
+            top,
+            bottom,
+            near,
+            far,
+            coordinate_system,
+            false,
+        )
+    }
+
+    /// `Matrix4.makeOrthographic( left, right, top, bottom, near, far,
+    /// coordinateSystem, reversedDepth )`. With `reversed_depth` the near plane
+    /// is at depth 1 and the far plane at 0, whatever the coordinate system.
+    #[allow(clippy::too_many_arguments)]
+    pub fn make_orthographic_with_depth(
+        &mut self,
+        left: f64,
+        right: f64,
+        top: f64,
+        bottom: f64,
+        near: f64,
+        far: f64,
+        coordinate_system: CoordinateSystem,
+        reversed_depth: bool,
+    ) -> &mut Self {
         let x = 2.0 / (right - left);
         let y = 2.0 / (top - bottom);
 
@@ -852,6 +907,7 @@ impl Matrix4 {
         let b = -(top + bottom) / (top - bottom);
 
         let (c, d) = match coordinate_system {
+            _ if reversed_depth => (1.0 / (far - near), far / (far - near)),
             CoordinateSystem::WebGl => (-2.0 / (far - near), -(far + near) / (far - near)),
             CoordinateSystem::WebGpu => (-1.0 / (far - near), -near / (far - near)),
         };

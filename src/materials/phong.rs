@@ -931,7 +931,8 @@ pub(crate) fn shadow_position(index: usize) -> NodeRef {
 }
 
 /// `ShadowNode.setupShadowCoord()`: the perspective divide, then the Y flip
-/// WebGPU needs and `bias` added to the depth. With a logarithmic depth buffer
+/// WebGPU needs and `bias` added to the depth, or taken from a reversed one.
+/// With a logarithmic depth buffer
 /// a perspective shadow camera's depth is not the projected one: it is worked
 /// out from `w`, the distance in front of that camera.
 pub(crate) fn shadow_coord(index: usize, position: &NodeRef) -> NodeRef {
@@ -956,7 +957,11 @@ pub(crate) fn shadow_coord(index: usize, position: &NodeRef) -> NodeRef {
     vec3_join(vec![
         divided.clone().x(),
         float(1.0).sub(divided.clone().y()),
-        divided.z().add(shadow_bias(index)),
+        if current_context(|cx| cx.reversed_depth_buffer) {
+            divided.z().sub(shadow_bias(index))
+        } else {
+            divided.z().add(shadow_bias(index))
+        },
     ])
 }
 

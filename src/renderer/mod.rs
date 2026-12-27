@@ -75,7 +75,7 @@ use crate::objects::{
 };
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DataTextureData,
-    DepthTexture, Texture, TextureFilter, TextureOwner, TextureType,
+    DepthTexture, Texture, TextureCompareFunction, TextureFilter, TextureOwner, TextureType,
 };
 
 /// How many **frames** a cache entry survives without being used, for the
@@ -1161,6 +1161,9 @@ pub struct Renderer {
     /// `Renderer.logarithmicDepthBuffer` —
     /// [`RendererParameters::logarithmic_depth_buffer`].
     logarithmic_depth_buffer: bool,
+    /// `Renderer.reversedDepthBuffer` —
+    /// [`RendererParameters::reversed_depth_buffer`].
+    pub(crate) reversed_depth_buffer: bool,
     /// `backend.hasFeature( 'clip-distances' )` on this device — what
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
@@ -1580,8 +1583,23 @@ pub struct RendererParameters {
     /// logarithm of its distance from the camera as its depth, which keeps the
     /// precision the same over a huge near-far range. It costs the early depth
     /// test: the depth is known only once the fragment has run. Off by
-    /// default, as in three.js.
+    /// default, as in three.js. Ignored, with a warning, when
+    /// [`reversed_depth_buffer`](Self::reversed_depth_buffer) is on.
     pub logarithmic_depth_buffer: bool,
+    /// `parameters.reversedDepthBuffer` — depth runs from 1 at the near plane
+    /// to 0 at the far one, in `depth32float` buffers. A float has its
+    /// precision near 0, where a perspective projection puts almost the whole
+    /// scene, so the two cancel out, and unlike a logarithmic depth buffer it
+    /// keeps the early depth test. Off by default, as in three.js.
+    ///
+    /// Materials and render targets need no change: depth functions are
+    /// swapped, depth clears to 0 and `pass()` depth textures become floats.
+    /// Every camera the renderer draws with is switched to a reversed
+    /// projection and stays switched, so give a renderer without this
+    /// parameter a camera of its own. With
+    /// [`stencil`](Self::stencil) the device needs
+    /// `Features::DEPTH32FLOAT_STENCIL8`, which [`Renderer::new`] asks for.
+    pub reversed_depth_buffer: bool,
 }
 
 impl RendererParameters {
@@ -1763,12 +1781,16 @@ impl Renderer {
         // (`WGSLNodeBuilder.enableSubGroups()`). An adapter without it only
         // costs those kernels: `compute()` logs three's error and skips them.
         //
+        // `DEPTH32FLOAT_STENCIL8` is WebGPU's `depth32float-stencil8`, the
+        // format of a reversed depth buffer with a stencil.
+        //
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
         let wanted = wgpu::Features::FLOAT32_FILTERABLE
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
+            | wgpu::Features::DEPTH32FLOAT_STENCIL8
             | COMPRESSION_FEATURES
             | SUBGROUP_FEATURES;
         let required_features = adapter.features() & wanted;
@@ -1844,6 +1866,18 @@ impl Renderer {
         let mipmap_shader = MipmapShader::new(&device);
         let clip_distances = device.features().contains(wgpu::Features::CLIP_DISTANCES);
 
+        let reversed_depth_buffer = parameters.reversed_depth_buffer;
+        let logarithmic_depth_buffer = parameters.logarithmic_depth_buffer;
+        if reversed_depth_buffer && logarithmic_depth_buffer {
+            crate::utils::warn_once(
+                "WebGPURenderer: Logarithmic depth buffer is ignored when reversed depth buffer is enabled.",
+            );
+        }
+        let mut quad_camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.0, 1.0);
+        if reversed_depth_buffer {
+            quad_camera.use_reversed_depth();
+        }
+
         Self {
             device,
             queue,
@@ -1851,7 +1885,8 @@ impl Renderer {
             adapter,
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
-            logarithmic_depth_buffer: parameters.logarithmic_depth_buffer,
+            logarithmic_depth_buffer: logarithmic_depth_buffer && !reversed_depth_buffer,
+            reversed_depth_buffer,
             output_type: parameters.output_type,
             canvas_format,
             clip_distances,
@@ -1936,7 +1971,7 @@ impl Renderer {
             compute_pipelines: HashMap::new(),
             background_geometry: None,
             quad_geometry: None,
-            quad_camera: OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.0, 1.0),
+            quad_camera,
             output_color_space: crate::math::ColorSpace::Srgb,
             neutral_output: false,
             tone_mapping_exposure: 1.0,
@@ -2081,6 +2116,7 @@ impl Renderer {
                 stencil: self.stencil,
                 output_type: self.output_type,
                 logarithmic_depth_buffer: self.logarithmic_depth_buffer,
+                reversed_depth_buffer: self.reversed_depth_buffer,
             },
             instance,
         )?;
@@ -2313,12 +2349,12 @@ impl Renderer {
             scene.update_matrix_world();
             match camera {
                 SceneCamera::Exclusive(camera) => {
-                    camera.update_matrix_world();
+                    renderer.update_camera(camera);
                     renderer.render_scene(scene, camera);
                 }
                 SceneCamera::Shared(camera) => {
                     match camera.try_borrow_mut() {
-                        Ok(mut camera) => camera.update_matrix_world(),
+                        Ok(mut camera) => renderer.update_camera(&mut *camera),
                         // Only an outer render of this frame may hold it,
                         // and that render updated it on its way in. The
                         // outer camera cannot be told from another without
@@ -2337,6 +2373,16 @@ impl Renderer {
             }
         });
         self.end_frame(render);
+    }
+
+    /// `Renderer._updateCamera( camera )`, after `camera.updateMatrixWorld()`:
+    /// a renderer with a reversed depth buffer reverses the camera's
+    /// projection, once and for good.
+    fn update_camera(&self, camera: &mut dyn RenderCamera) {
+        camera.update_matrix_world();
+        if self.reversed_depth_buffer {
+            camera.use_reversed_depth();
+        }
     }
 
     /// `NodeManager.updateBackground()`'s `backgroundBlur()` for `scene`: its
@@ -2719,6 +2765,7 @@ impl Renderer {
             matrix_world_inverse: camera.matrix_world_inverse(),
             matrix_world: camera.matrix_world(),
             coordinate_system: camera.coordinate_system(),
+            reversed_depth: camera.reversed_depth(),
             far: camera.far(),
             sub_cameras: camera
                 .sub_cameras()
@@ -3527,6 +3574,11 @@ impl Renderer {
                         .light_mut()
                         .expect("three-rs: the light list only holds lights");
                     let target_position = light.target_world_position();
+                    // `shadow.camera._reversedDepth =
+                    // renderer.reversedDepthBuffer`.
+                    if let Some(shadow) = light.shadow.as_mut() {
+                        shadow.camera.set_reversed_depth(self.reversed_depth_buffer);
+                    }
                     light.update_spot_shadow_projection();
                     light.shadow.as_mut().map(|shadow| {
                         if shadow.cascades.is_some() {
@@ -3583,7 +3635,8 @@ impl Renderer {
                 None => Vec::new(),
             };
             let (projection, view, world) = if array.is_some() {
-                let camera = crate::cameras::ArrayCamera::new(Vec::new());
+                let mut camera = crate::cameras::ArrayCamera::new(Vec::new());
+                self.update_camera(&mut camera);
                 (
                     camera.projection_matrix,
                     Matrix4::identity(),
@@ -3663,10 +3716,16 @@ impl Renderer {
             } else {
                 TextureFilter::Nearest
             };
-            target
+            let depth = target
                 .depth_texture()
-                .expect("three-rs: the shadow target has a depth texture")
-                .set_filters(depth_filter, depth_filter);
+                .expect("three-rs: the shadow target has a depth texture");
+            depth.set_filters(depth_filter, depth_filter);
+            // `depthTexture.compareFunction = renderer.reversedDepthBuffer ?
+            // GreaterEqualCompare : LessEqualCompare`. A depth array's owner
+            // has set the `LessCompare` of its other branch.
+            if self.reversed_depth_buffer {
+                depth.set_compare_function(TextureCompareFunction::GreaterEqual);
+            }
 
             let mut pass_target = self.render_target_pass(&target);
             let clear = ClearOps::all([0.0, 0.0, 0.0, 0.0]);
@@ -3920,6 +3979,7 @@ impl Renderer {
             &projection,
             &view,
             shadow_view.coordinate_system,
+            self.reversed_depth_buffer,
             self.clip_distances,
         );
         let sub_view_projections: Vec<Matrix4> = array_cameras
@@ -3930,7 +3990,11 @@ impl Renderer {
             .iter()
             .map(|m| {
                 let mut frustum = crate::math::Frustum::default();
-                frustum.set_from_projection_matrix(m, shadow_view.coordinate_system, false);
+                frustum.set_from_projection_matrix(
+                    m,
+                    shadow_view.coordinate_system,
+                    self.reversed_depth_buffer,
+                );
                 frustum
             })
             .collect();
@@ -3951,6 +4015,7 @@ impl Renderer {
             matrix_world_inverse: view,
             matrix_world: world,
             coordinate_system: shadow_view.coordinate_system,
+            reversed_depth: self.reversed_depth_buffer,
             far: shadow_view.far,
             sub_cameras: sub_view_projections,
         };
@@ -4338,6 +4403,11 @@ impl Renderer {
             TextureFilter::Nearest
         };
         depth_texture.set_filters(cube_filter, cube_filter);
+        depth_texture.set_compare_function(if self.reversed_depth_buffer {
+            TextureCompareFunction::GreaterEqual
+        } else {
+            TextureCompareFunction::LessEqual
+        });
 
         for face in 0..6 {
             let mut face_camera = PerspectiveCamera::new(90.0, 1.0, near, far);
@@ -4349,7 +4419,7 @@ impl Renderer {
             let mut target = light_world_position;
             target.add(&CUBE_DIRECTIONS[face]);
             face_camera.look_at(&target);
-            face_camera.update_matrix_world();
+            self.update_camera(&mut face_camera);
 
             // `renderer.render( scene, camera )` per face: a full
             // `_projectObject` walk against the face camera's own frustum,
@@ -4363,6 +4433,7 @@ impl Renderer {
                     &face_camera.projection_matrix,
                     &face_camera.matrix_world_inverse,
                     camera.coordinate_system(),
+                    self.reversed_depth_buffer,
                     self.clip_distances,
                 ),
                 0.0,
@@ -4379,6 +4450,7 @@ impl Renderer {
                 matrix_world_inverse: face_camera.matrix_world_inverse,
                 matrix_world: face_camera.matrix_world(),
                 coordinate_system: camera.coordinate_system(),
+                reversed_depth: self.reversed_depth_buffer,
                 far,
                 sub_cameras: Vec::new(),
             };
@@ -4796,6 +4868,7 @@ impl Renderer {
                 item,
                 target.color_format.components(),
                 target.sample_count,
+                target.depth_format.is_some(),
             );
             updated.extend(program.groups.iter().flatten().flat_map(shadow_nodes));
             if at >= index && render_group_key(&program) == group {
@@ -4881,6 +4954,7 @@ impl Renderer {
                 item,
                 target.color_format.components(),
                 target.sample_count,
+                target.depth_format.is_some(),
             );
             if self.subgroups_unsupported(node.subgroups) {
                 continue;
@@ -4935,7 +5009,11 @@ impl Renderer {
                 side: item.material.side,
                 depth_test: item.material.depth_test,
                 depth_write: item.material.depth_write,
-                depth_func: item.material.depth_func,
+                depth_func: if self.reversed_depth_buffer {
+                    programs::reversed_depth_func(item.material.depth_func)
+                } else {
+                    item.material.depth_func
+                },
                 color_write: item.material.color_write,
                 stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
                 stencil_read_mask: if stencil {
@@ -5379,9 +5457,10 @@ impl Renderer {
                 wgpu::RenderPassDepthStencilAttachment {
                     view,
                     depth_ops: Some(wgpu::Operations {
-                        // `Renderer._clearDepth` is 1.
+                        // `Renderer.getClearDepth()`: `_clearDepth` is 1,
+                        // and `1 - _clearDepth` a reversed buffer's.
                         load: if clear.depth {
-                            wgpu::LoadOp::Clear(1.0)
+                            wgpu::LoadOp::Clear(if self.reversed_depth_buffer { 0.0 } else { 1.0 })
                         } else {
                             wgpu::LoadOp::Load
                         },
@@ -5703,6 +5782,7 @@ impl Renderer {
                 let limit = self.device.limits().max_compute_workgroups_per_dimension;
                 let _renderer = crate::nodes::builder::push_context(|cx| {
                     cx.logarithmic_depth_buffer = self.logarithmic_depth_buffer;
+                    cx.reversed_depth_buffer = self.reversed_depth_buffer;
                 });
                 let program = Rc::new(NodeBuilder::new().build_compute_for_limit(flow, limit));
                 self.compute_programs
@@ -6501,11 +6581,18 @@ impl Renderer {
         item: &Renderable,
         output_components: u8,
         sample_count: u32,
+        depth_buffer: bool,
     ) -> Rc<NodeProgram> {
         // `builder.renderer.currentSamples > 0` (the target's samples) with
         // `material.alphaToCoverage`: `shapeCircle()` reads it at build time,
         // so it keys the build. A material edit bumps the version anyway.
         let alpha_to_coverage_samples = item.material.alpha_to_coverage && sample_count > 1;
+        // `renderTarget.depthBuffer`, for a material that would write its own
+        // depth; no other program depends on it.
+        let without_depth_buffer = !depth_buffer
+            && (self.logarithmic_depth_buffer
+                || item.material.depth_node.is_some()
+                || item.setup.mrt.is_some());
         // The maps' filters and wrap modes: `getMaterialCacheKey()`'s
         // `isWebGPUBackend` clause, read off the textures every draw so a
         // change after the first draw rebuilds (issue #276).
@@ -6515,6 +6602,7 @@ impl Renderer {
             &item.fog,
             output_components,
             alpha_to_coverage_samples,
+            without_depth_buffer,
             item.material.texture_sampler_key(),
         ));
 
@@ -6566,7 +6654,9 @@ impl Renderer {
 
         let _samples = crate::nodes::builder::push_context(|cx| {
             cx.alpha_to_coverage_samples = alpha_to_coverage_samples;
+            cx.without_depth_buffer = without_depth_buffer;
             cx.logarithmic_depth_buffer = self.logarithmic_depth_buffer;
+            cx.reversed_depth_buffer = self.reversed_depth_buffer;
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.
@@ -9332,7 +9422,10 @@ impl Renderer {
             ),
             (None, Some(depth)) => (
                 Some(depth.clone()),
-                Some(depth_buffer_format(inner.stencil_buffer)),
+                Some(depth_buffer_format(
+                    inner.stencil_buffer,
+                    self.reversed_depth_buffer,
+                )),
             ),
             (None, None) => (None, None),
         };
@@ -9441,7 +9534,8 @@ impl Renderer {
             depth_layers: Vec::new(),
             depth_texture: canvas.depth.clone(),
             color_format: self.canvas_format,
-            depth_format: depth.map(|_| depth_buffer_format(self.stencil)),
+            depth_format: depth
+                .map(|_| depth_buffer_format(self.stencil, self.reversed_depth_buffer)),
             sample_count: canvas.sample_count,
             width: canvas.width,
             height: canvas.height,
@@ -9541,7 +9635,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count,
             dimension: wgpu::TextureDimension::D2,
-            format: depth_buffer_format(stencil),
+            format: depth_buffer_format(stencil, self.reversed_depth_buffer),
             // `COPY_SRC` for `viewportDepthTexture()`'s copy.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
@@ -9838,14 +9932,15 @@ impl std::future::Future for MapFuture {
 const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// `WebGPUUtils.getCurrentDepthStencilFormat()` for an auto-allocated depth
-/// buffer with `reversedDepthBuffer` off: `depth24plus`, or
-/// `depth24plus-stencil8` when the pass has a stencil (`renderer.stencil` for
-/// the canvas and the framebuffer target).
-fn depth_buffer_format(stencil: bool) -> wgpu::TextureFormat {
-    if stencil {
-        wgpu::TextureFormat::Depth24PlusStencil8
-    } else {
-        wgpu::TextureFormat::Depth24Plus
+/// buffer: `depth24plus`, or `depth32float` when `reversed`, each with its
+/// `stencil8` variant when the pass has a stencil (`renderer.stencil` for the
+/// canvas and the framebuffer target).
+fn depth_buffer_format(stencil: bool, reversed: bool) -> wgpu::TextureFormat {
+    match (reversed, stencil) {
+        (false, false) => wgpu::TextureFormat::Depth24Plus,
+        (false, true) => wgpu::TextureFormat::Depth24PlusStencil8,
+        (true, false) => wgpu::TextureFormat::Depth32Float,
+        (true, true) => wgpu::TextureFormat::Depth32FloatStencil8,
     }
 }
 

@@ -86,5 +86,5 @@ camera.
   installs its own `sortFunction` and has no lights.
   `tests/objects_batched_mesh.rs` and `tests/renderer_batched_mesh.rs` cover
   them.
-* `reversedDepth`, which r186 passes to `setFromProjectionMatrix()` and which
-  the port's `Frustum` does not model (always `false` here).
+* `reversedDepth`, which r186 passes to `setFromProjectionMatrix()`, is false
+  on this page. `webgpu_reversed_depth_buffer` is the one that sets it.

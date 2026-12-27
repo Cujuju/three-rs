@@ -5145,9 +5145,9 @@ helper takes a one-time copy of the camera's world matrix instead. That is a
 divergence, and `webgpu_camera` never shows it: the orthographic helper is
 hidden on every frame the page draws.
 
-`camera.reversedDepth` is not on the port's cameras, so `update()` takes
-near/far from the coordinate system alone. `toneMapped: false` has no
-counterpart, as with `GridHelper`.
+`update()` takes near/far from the coordinate system and
+`camera.reversedDepth`, as three does. `toneMapped: false` has no counterpart,
+as with `GridHelper`.
 
 ### 50.4 A legacy `PointsMaterial` is opaque
 
@@ -6173,7 +6173,7 @@ arithmetic, and `tests/traa_frames.rs` allows for it.
 ### 63.3 Not ported
 
 - An orthographic camera (`viewZToOrthographicDepth`).
-- Logarithmic and reversed depth buffers.
+- A logarithmic depth buffer.
 - A beauty node that is an `RTTNode` rather than a pass attachment.
 - A `velocity` other than the global one (`builder.context.velocity`).
 - `depthThreshold`, `edgeDepthDiff` and `maxVelocityLength` as settable
@@ -8830,7 +8830,7 @@ GPU and checks the following:
 **Not ported:**
 
 - an orthographic camera;
-- a logarithmic or reversed depth buffer;
+- a logarithmic depth buffer;
 - a beauty that is an arbitrary node (three's `convertToTexture()`): pass a
   texture;
 - a `RecurrentDenoiseNode` as the history: pass its render target.
@@ -9189,7 +9189,7 @@ load callback adds it to the new scene. The port builds only that scene.
 `tools/dump-pages/taau_frames.html` draws the same frames with three's own
 node, for the numbers the test's bounds come from.
 
-Not ported: orthographic cameras, logarithmic and reversed depth, an
+Not ported: orthographic cameras, a logarithmic depth buffer, an
 `RTTNode` beauty and a velocity other than the global one.
 ## 91. `FSR1Node` (`webgpu_upscaling_fsr1`)
 
@@ -9446,8 +9446,8 @@ fingerprints match. The differences are:
 - **Single assignment.** The usual `let nodeConst` versus `nodeVar`
   difference (§8) applies.
 
-Not ported: the logarithmic-depth branches of both files (the port has no
-logarithmic depth buffer), `contextNode`, and `dispose()`.
+Not ported: the logarithmic-depth branches of both files, `contextNode`, and
+`dispose()`.
 
 The example's SSAO mode renders AO at full resolution and sets
 `scenePass.options.samples` to 4. Only the scene pass uses MSAA. The
@@ -9924,8 +9924,6 @@ scene drawn by two passes has a program for each.
   `VxgiNode` builds its material again.
 - The quad's material does not take over the shared context of the material
   that reads it.
-- `renderer.reversedDepthBuffer` is not an option of this renderer, so only
-  the forward depth comparisons are ported.
 - `maxLights` stops at the eight slots of the light array.
 - The browser scales a texture to 64x64 to look triangle colours up in, with a
   filter of its own. The port averages the area under each texel. No graded

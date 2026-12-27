@@ -58,11 +58,12 @@ use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
-    abs, block, boolean, break_loop, call, ceil, cross, depth_texture_gather, discard, dot, float,
-    fract, get_view_position, half_pi, if_else, if_then, interleaved_gradient_noise,
-    is_background_depth, loop_options, luminance, max, output_struct, pass_depth_texture_uv,
-    perspective_depth_to_view_z, pi, rand, screen_coordinate, shader_fn, sign, sqrt, texture_uv,
-    to_const, to_var, uint, uniform_settable, uv, vec2, vec2_join, vec3, vec3_join, vec4_join,
+    abs, block, boolean, break_loop, by_depth_direction, call, ceil, cross, depth_texture_gather,
+    discard, dot, float, fract, get_view_position, half_pi, if_else, if_then,
+    interleaved_gradient_noise, is_background_depth, loop_options, luminance, max, output_struct,
+    pass_depth_texture_uv, perspective_depth_to_view_z, pi, rand, screen_coordinate, shader_fn,
+    sign, sqrt, texture_uv, to_const, to_var, uint, uniform_settable, uv, vec2, vec2_join, vec3,
+    vec3_join, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -759,13 +760,23 @@ fn gi_node(beauty: &Texture, depth: &DepthTexture, normal: &Texture, u: &Uniform
                 )
             };
             let (min_view_z, max_view_z) = (view_z(&min_d), view_z(&max_d));
-            let (mut texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &min_d);
+            let nearest = {
+                let (min_d, max_d) = (min_d.clone(), max_d.clone());
+                by_depth_direction(Type::F32, move |reversed| {
+                    if reversed {
+                        max_d.clone()
+                    } else {
+                        min_d.clone()
+                    }
+                })
+            };
+            let (mut texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &nearest);
             texel.push(normal_uv.assign(texel_uv));
             vec![
                 g,
-                min_d.clone(),
+                min_d,
                 max_d,
-                depth_value.assign(min_d),
+                depth_value.assign(nearest),
                 min_view_z.clone(),
                 max_view_z.clone(),
                 if_then(

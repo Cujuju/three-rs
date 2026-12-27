@@ -118,7 +118,16 @@ impl PointShadowDepth {
             };
         }
         let depth_range = far.sub(near.clone());
-        let near_far = near.mul(far.clone()).div(depth_range.mul(distance));
+        let near_far = near
+            .clone()
+            .mul(far.clone())
+            .div(depth_range.clone().mul(distance));
+        if current_context(|cx| cx.reversed_depth_buffer) {
+            return Self::Projected {
+                depth_a: to_const(None, near.div(depth_range).add(bias).negate()),
+                depth_b: to_const(None, near_far),
+            };
+        }
         Self::Projected {
             depth_a: to_const(None, far.div(depth_range).add(bias)),
             depth_b: to_const(None, near_far.negate()),

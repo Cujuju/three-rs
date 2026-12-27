@@ -112,6 +112,15 @@ impl ShadowCamera {
         }
     }
 
+    /// `shadow.camera._reversedDepth = …`, which the projection takes on at
+    /// its next update.
+    pub(crate) fn set_reversed_depth(&mut self, reversed_depth: bool) {
+        match self {
+            ShadowCamera::Perspective(c) => c.reversed_depth = reversed_depth,
+            ShadowCamera::Orthographic(c) => c.reversed_depth = reversed_depth,
+        }
+    }
+
     /// `shadowCamera.position.copy( lightPositionWorld )`, `lookAt( target )`,
     /// `updateMatrixWorld()`.
     fn place(&mut self, position: Vector3, target: &Vector3) {

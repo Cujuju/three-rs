@@ -154,6 +154,8 @@ pub(crate) struct ProjectCamera {
     /// an object is drawn when any sub-camera sees it. Empty for every other
     /// camera.
     pub sub_frustums: Vec<Frustum>,
+    /// `camera.reversedDepth`: the sort's `z` is negated, so near stays first.
+    pub reversed_depth: bool,
     /// `renderContext.clippingContext.updateGlobal( scene, camera )` — the
     /// matrix the `ClippingGroup` planes are projected with, whether
     /// this is a shadow pass (where only `clipShadows` groups clip), and
@@ -178,18 +180,20 @@ impl ProjectCamera {
         projection_matrix: &Matrix4,
         matrix_world_inverse: &Matrix4,
         coordinate_system: CoordinateSystem,
+        reversed_depth: bool,
         hardware_clipping: bool,
     ) -> Self {
         let mut proj_screen_matrix = Matrix4::identity();
         proj_screen_matrix.multiply_matrices(projection_matrix, matrix_world_inverse);
 
         let mut frustum = Frustum::default();
-        frustum.set_from_projection_matrix(&proj_screen_matrix, coordinate_system, false);
+        frustum.set_from_projection_matrix(&proj_screen_matrix, coordinate_system, reversed_depth);
 
         Self {
             layers,
             proj_screen_matrix,
             frustum,
+            reversed_depth,
             sub_frustums: Vec::new(),
             // Every caller is a shadow pass, which three renders with a
             // `ShadowPassMaterial` as the scene's `overrideMaterial`.
@@ -205,9 +209,11 @@ impl ProjectCamera {
             .multiply_matrices(&camera.projection_matrix(), &camera.matrix_world_inverse());
 
         let mut frustum = Frustum::default();
-        // `reversedDepth` is off: `Renderer.reversedDepth` defaults to false and
-        // nothing in the ladder turns it on.
-        frustum.set_from_projection_matrix(&proj_screen_matrix, camera.coordinate_system(), false);
+        frustum.set_from_projection_matrix(
+            &proj_screen_matrix,
+            camera.coordinate_system(),
+            camera.reversed_depth(),
+        );
 
         // `ClippingContext.updateGlobal()`: an `ArrayCamera`'s sub-cameras
         // share the planes, so they stay in world space.
@@ -221,6 +227,7 @@ impl ProjectCamera {
             layers: camera.layers(),
             proj_screen_matrix,
             frustum,
+            reversed_depth: camera.reversed_depth(),
             sub_frustums: camera.sub_cameras().iter().map(sub_frustum).collect(),
             clipping: ClippingView::new(clipping_matrix, false, hardware_clipping),
         }
@@ -232,7 +239,7 @@ pub(super) fn sub_frustum(camera: &PerspectiveCamera) -> Frustum {
     let mut matrix = Matrix4::identity();
     matrix.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
     let mut frustum = Frustum::default();
-    frustum.set_from_projection_matrix(&matrix, camera.coordinate_system, false);
+    frustum.set_from_projection_matrix(&matrix, camera.coordinate_system, camera.reversed_depth);
     frustum
 }
 
@@ -410,6 +417,8 @@ fn project_drawable(
     } else {
         0.0
     };
+    // `if ( camera.reversedDepth === true ) z = - z` — `RenderList.push()`.
+    let z = if camera.reversed_depth { -z } else { z };
 
     // `if ( Array.isArray( material ) )`: one item per `geometry.groups`
     // entry whose `material[ group.materialIndex ]` exists and is visible, in
@@ -947,6 +956,7 @@ mod tests {
                 &camera.projection_matrix(),
                 &camera.matrix_world_inverse(),
                 camera.coordinate_system(),
+                camera.reversed_depth(),
                 false,
             ),
             0.0,

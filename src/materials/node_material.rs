@@ -659,11 +659,14 @@ pub fn setup(
 }
 
 /// `NodeMaterial.setupDepth()`, under the `depthWrite || depthTest` guard
-/// `setup()` puts on it: `depthNode`, else the renderer's MRT's `depth`
+/// `setup()` puts on it, and only in a pass that has a depth buffer: `depthNode`, else the renderer's MRT's `depth`
 /// output, else — with a logarithmic depth buffer — the fragment's own depth,
 /// which is linear under an orthographic camera.
 fn setup_depth(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Option<NodeRef> {
     if !material.depth_write && !material.depth_test {
+        return None;
+    }
+    if current_context(|cx| cx.without_depth_buffer) {
         return None;
     }
     if let Some(node) = &material.depth_node {

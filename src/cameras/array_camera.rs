@@ -102,6 +102,18 @@ impl RenderCamera for ArrayCamera {
     fn coordinate_system(&self) -> CoordinateSystem {
         self.camera.coordinate_system
     }
+    fn reversed_depth(&self) -> bool {
+        self.camera.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.camera.reversed_depth {
+            self.camera.use_reversed_depth();
+            for camera in &mut self.cameras {
+                camera.reversed_depth = true;
+                camera.update_projection_matrix();
+            }
+        }
+    }
     fn matrix_world(&self) -> Matrix4 {
         self.camera.node.borrow().matrix_world
     }

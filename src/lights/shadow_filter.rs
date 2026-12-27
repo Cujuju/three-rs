@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use crate::nodes::builder::current_context;
 use crate::nodes::tsl::{
     block, depth_texture_sample, float, frag_coord, if_then, int, interleaved_gradient_noise,
     loop_n, max, shadow_blur_samples, shadow_map_compare, shadow_map_compare_layer,
@@ -259,8 +260,11 @@ pub fn vsm_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
         distribution.clone().y().mul(distribution.y()),
     );
 
-    // `renderer.reversedDepthBuffer` is off: `step( shadowCoord.z, mean )`.
-    let hard_shadow = step(coord.clone().z(), mean.clone());
+    let hard_shadow = if current_context(|cx| cx.reversed_depth_buffer) {
+        step(mean.clone(), coord.clone().z())
+    } else {
+        step(coord.clone().z(), mean.clone())
+    };
 
     let output = to_var(None, float(1.0));
 
