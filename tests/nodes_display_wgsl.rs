@@ -2203,3 +2203,32 @@ fn previous_morph_matches_three() {
         "\n{ours}"
     );
 }
+
+/// `webgpu_materials_video`'s cubes: a `MeshPhongMaterial` with a map under one
+/// directional light. A `VideoTexture` is an ordinary `texture_2d<f32>` to the
+/// shader.
+#[test]
+fn a_mapped_phong_material_matches_three() {
+    let mut material = three_rs::MeshPhongNodeMaterial::phong(three_rs::Color::from_hex(0xffffff));
+    material.map = Some(three_rs::Texture::new(1, 1, None));
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    for (ours, name, which) in [
+        (&program.vertex_wgsl, "vert", Region::Vertex),
+        (&program.fragment_wgsl, "frag", Region::Body),
+    ] {
+        let three = fixture(&format!("webgpu_materials_video_m00_cube.{name}.wgsl"));
+        assert_eq!(
+            fingerprint(ours, which),
+            fingerprint(&three, which),
+            "\n{ours}"
+        );
+    }
+}
