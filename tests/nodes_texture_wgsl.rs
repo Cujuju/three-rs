@@ -37,6 +37,9 @@ use three_rs::Texture;
 #[path = "../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod compute_texture;
+#[path = "../examples/webgpu_compute_texture_pingpong.rs"]
+#[allow(dead_code)]
+mod compute_texture_pingpong;
 #[path = "../examples/webgpu_texturegather.rs"]
 #[allow(dead_code)]
 mod texturegather;
@@ -192,6 +195,73 @@ fn compute_texture_material_matches_three() {
         &section(three, "// flow", "DiffuseColor = "),
         "compute_texture fragment flow",
     );
+}
+
+/// `webgpu_compute_texture_pingpong`'s two kernels as whole modules: the hash
+/// noise with its `vec2` seed uniform, and the blur, which binds one
+/// `rgba16float` storage texture to write and another to read, and loads five
+/// texels through signed coordinates. The second direction is the same WGSL
+/// over the swapped pair.
+#[test]
+fn compute_texture_pingpong_kernels_match_three() {
+    use compute_texture_pingpong::{compute_init, compute_ping_pong, HEIGHT, WIDTH};
+    use three_rs::nodes::node::TextureSource;
+    use three_rs::nodes::{tsl::uniform_settable, StorageAccess, Type};
+
+    let (ping, pong) = (
+        Texture::storage(WIDTH, HEIGHT),
+        Texture::storage(WIDTH, HEIGHT),
+    );
+    for texture in [&ping, &pong] {
+        texture.set_texture_type(three_rs::TextureType::HalfFloat);
+    }
+
+    let (seed, _) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
+    let program = NodeBuilder::new().build_compute(&compute_init(&ping, &seed));
+    assert_same(
+        &program.wgsl,
+        include_str!("fixtures/textures/compute_texture_pingpong_init.compute.wgsl"),
+        "compute_texture_pingpong init kernel",
+    );
+    assert_eq!(program.dispatch, [4096, 1, 1]);
+
+    let name = "Ping-Pong Texture / Update, Ping to Pong";
+    let mut programs = Vec::new();
+    for (read, write) in [(&ping, &pong), (&pong, &ping)] {
+        let program = NodeBuilder::new().build_compute(&compute_ping_pong(read, write, name));
+        assert_same(
+            &program.wgsl,
+            include_str!("fixtures/textures/compute_texture_pingpong_update.compute.wgsl"),
+            "compute_texture_pingpong update kernel",
+        );
+        let bound: Vec<_> = program
+            .groups
+            .iter()
+            .flatten()
+            .filter_map(|b| match b {
+                BindingDesc::Texture {
+                    kind,
+                    source: TextureSource::Storage(texture, _),
+                    ..
+                } => Some((*kind, texture.id())),
+                _ => None,
+            })
+            .collect();
+        let storage = |access| TextureKind::Storage {
+            format: wgpu::TextureFormat::Rgba16Float,
+            access,
+            dim3: false,
+        };
+        assert_eq!(
+            bound,
+            [
+                (storage(StorageAccess::WriteOnly), write.id()),
+                (storage(StorageAccess::ReadOnly), read.id()),
+            ]
+        );
+        programs.push(program.wgsl);
+    }
+    assert_eq!(programs[0], programs[1]);
 }
 
 /// `opaqueRaymarchingTexture` on a `texture3D()`: the `hitBox` slab test, the

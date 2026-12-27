@@ -3126,7 +3126,7 @@ Issue #166. Two texture kinds and the node plumbing around them:
 
 `webgpu_compute_texture` grades the 2-D storage path and
 `webgpu_volume_perlin` the sampled 3-D path. `Storage3DTexture` has no graded
-rung (§31.6); `tests/nodes_texture_wgsl.rs` builds a kernel that writes one
+rung (§31.7); `tests/nodes_texture_wgsl.rs` builds a kernel that writes one
 and a material that samples it, and validates both modules with naga.
 
 ### 31.1 A storage binding is a different binding
@@ -3242,16 +3242,24 @@ fill writes into a `Uint8Array`, whose `ToUint8` wraps rather than clamps, so a
 noise value of exactly 1 becomes 0, not 255. `volume_data()` wraps the same
 way (`trunc` then `rem_euclid( 256 )`).
 
-### 31.6 What was left out
+### 31.6 Two storage textures in one kernel (`webgpu_compute_texture_pingpong`)
 
-* **`webgpu_compute_texture_pingpong`.** Its first frame is a hash noise,
-  `fract( sin( dot( uv, seed ) ) * 43758.5453 )`, whose low bits are GPU `sin`
-  precision, not something the port controls. Its seed is `Math.random()`,
-  redrawn once a second from `performance.now()`. And it blurs between two
-  `HalfFloatType` storage textures, alternating which one `material.map`
-  shows. The frame the grader sees is not a function of the page's source, so
-  there is no rung to grade. The pieces it needs (a read-only storage binding
-  through `.load()`, an `rgba16float` storage format) are in the port.
+A storage binding's access is part of its layout entry, so a kernel that reads
+`ping` and writes `pong` and the one that goes the other way are two
+`ComputeNode`s, and the page makes both. Each takes its accesses from the node
+(`storageTexture( t ).setAccess( … )`), not from the texture, which is `read`
+in one and `write` in the other. `.load( ivec2 )` on a read-only storage
+texture is `textureLoad( t, coord )` with no level argument; a coordinate
+outside the texture reads zero, and three clamps nothing, so the blurred
+border darkens frame by frame. The written texture is binding 0: `textureStore`
+generates its target before the value it stores.
+
+The rung is ignored because three fails its own screenshot (the noise is a
+GPU's `sin()`); the port's frame is three's here, pixel for pixel.
+`docs/webgpu_compute_texture_pingpong-progress.md` has the numbers.
+
+### 31.7 What was left out
+
 * **`webgpu_compute_texture_3d`.** It writes a `Storage3DTexture` from a
   kernel, which is here and tested (§31), but it also needs `CanvasTexture`
   for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
