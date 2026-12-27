@@ -88,7 +88,7 @@ pub struct Fluid {
 pub fn particle_array() -> Vec<f32> {
     let mut random = DeterministicRandom::new();
     let mut array = vec![0.0; MAX_PARTICLES * PARTICLE_STRUCT_SIZE];
-    for particle in array.chunks_exact_mut(PARTICLE_STRUCT_SIZE) {
+    for particle in array.as_chunks_mut::<PARTICLE_STRUCT_SIZE>().0 {
         for component in &mut particle[..3] {
             *component = (random.next() * 0.8 + 0.1) as f32;
         }

@@ -46,7 +46,7 @@ impl Particle {
             self.c[1],
             self.c[2],
         ];
-        for (padded, row) in floats.chunks_exact_mut(4).zip(rows) {
+        for (padded, row) in floats.as_chunks_mut::<4>().0.iter_mut().zip(rows) {
             for (float, value) in padded.iter_mut().zip(row) {
                 *float = value as f32;
             }
@@ -88,8 +88,10 @@ fn advance(renderer: &mut Renderer, fluid: &example::Fluid, steps: usize) -> Vec
     }
     let words = renderer.read_struct_buffer(&fluid.particle_buffer).unwrap();
     words
-        .chunks_exact(example::PARTICLE_STRUCT_SIZE)
-        .map(Particle::from_words)
+        .as_chunks::<{ example::PARTICLE_STRUCT_SIZE }>()
+        .0
+        .iter()
+        .map(|words| Particle::from_words(words))
         .collect()
 }
 
@@ -127,7 +129,12 @@ fn one_particle_falls() {
     let grid = renderer
         .read_storage_buffer(&fluid.cell_buffer_float)
         .unwrap();
-    let mass: f64 = grid.chunks_exact(4).map(|cell| f64::from(cell[3])).sum();
+    let mass: f64 = grid
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|cell| f64::from(cell[3]))
+        .sum();
     assert!((mass - 1.0).abs() < 1e-5, "{mass}");
     assert!(renderer
         .read_struct_buffer(&fluid.cell_buffer)
