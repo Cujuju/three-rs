@@ -414,13 +414,13 @@ same screenshots at the same threshold (see
 | webgpu_skinning_instancing | 29 | 4.4 | 5 | 843185 | yes |
 | webgpu_textures_2d-array | 0 | 0.9 | 2 | 3 | yes |
 | webgpu_tonemapping | 1 | 4.7 | 7 | 297585 | yes |
-| webgpu_materials_retroreflection | 0 | — | 54 | 11655 | yes |
-| webgpu_loader_gltf_dispersion | 1 | — | 29 | 53812 | yes |
+| webgpu_materials_retroreflection | 0 | 10.9 | 54 | 11655 | yes |
+| webgpu_loader_gltf_dispersion | 1 | 3.9 | 29 | 53812 | yes |
 | webgpu_tsl_procedural_terrain | 0 | 14.8 | 5 | 1001987 | yes |
 | webgpu_tsl_wood | 23 | 8.4 | 58 | 273377 | yes |
-| webgpu_unwrap | 15 | — | 4 | 15456 | yes |
+| webgpu_unwrap | 15 | 2.8 | 4 | 15456 | yes |
 | webgpu_video_frame | 0 | 11.1 | 2 | 3 | yes |
-| webgpu_video_panorama | 9 | — | 2 | 4681 | yes |
+| webgpu_video_panorama | 9 | 56.1 | 2 | 4681 | yes |
 | webgpu_volume_cloud | 0 | 4.9 | 3 | 973 | yes |
 | webgpu_volume_fire | 0 | 78.5 | 21 | 50017 | yes |
 | webgpu_volume_lighting | 4 | 4.7 | 14 | 185345 | yes |
@@ -428,21 +428,21 @@ same screenshots at the same threshold (see
 | webgpu_water | 3 | 11.6 | 29 | 48560 | yes |
 | webgpu_postprocessing_sss | 44 | 7.1 | 9 | 1281415 | yes |
 | webgpu_postprocessing_dof | 0 | 5.3 | 11 | 635050 | yes |
-| webgpu_caustics | 0 | — | 5 | 12639 | yes |
-| webgpu_color_grading | 19 | — | 7 | 7363 | yes |
-| webgpu_compute_prefix_sum | 0 | — | 2 | 3 | yes |
-| webgpu_compute_water | 0 | — | 6 | 487797 | yes |
-| webgpu_geometry_loft | 2 | — | 106 | 449749 | yes |
-| webgpu_lensflares | 15 | — | 136 | 1521 | yes |
-| webgpu_lights_dynamic | 0 | — | 71 | 1917411 | yes |
-| webgpu_lights_sunlight | 0 | — | 9 | 6495 | yes |
-| webgpu_lod_transition | 2 | — | 856 | 9501521 | yes |
-| webgpu_performance | 38 | — | 799 | 72138 | yes |
-| webgpu_performance_renderbundle | 5 | — | 1 | 1 | yes |
-| webgpu_tsl_occlusion_dither | 0 | — | 40 | 118281 | yes |
-| webgpu_volume_aurora | 1 | — | 12 | 280097 | yes |
-| webgpu_volume_caustics | 0 | — | 19 | 16875 | yes |
-| webgpu_volume_lighting_traa | 1 | — | 15 | 205938 | yes |
+| webgpu_caustics | 0 | 3.3 | 5 | 12639 | yes |
+| webgpu_color_grading | 19 | 1.5 | 7 | 7363 | yes |
+| webgpu_compute_prefix_sum | 0 | 0.7 | 2 | 3 | yes |
+| webgpu_compute_water | 0 | 3.5 | 6 | 487797 | yes |
+| webgpu_geometry_loft | 2 | 9.8 | 106 | 449749 | yes |
+| webgpu_lensflares | 15 | 5.8 | 136 | 1521 | yes |
+| webgpu_lights_dynamic | 0 | 9.4 | 71 | 1917411 | yes |
+| webgpu_lights_sunlight | 0 | 1.7 | 9 | 6495 | yes |
+| webgpu_lod_transition | 2 | 50.6 | 856 | 9501521 | yes |
+| webgpu_performance | 38 | 25.2 | 799 | 72138 | yes |
+| webgpu_performance_renderbundle | 5 | 32.6 | 1 | 1 | yes |
+| webgpu_tsl_occlusion_dither | 0 | 4.5 | 40 | 118281 | yes |
+| webgpu_volume_aurora | 1 | 3.8 | 12 | 280097 | yes |
+| webgpu_volume_caustics | 0 | 5.5 | 19 | 16875 | yes |
+| webgpu_volume_lighting_traa | 1 | 6.0 | 15 | 205938 | yes |
 
 `webgpu_compute_points` is graded like the rest and its 4 pixels mean less
 than the rest: its frame is black apart from a 2x2 block at the centre, so
