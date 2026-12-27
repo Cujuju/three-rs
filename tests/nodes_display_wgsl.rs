@@ -31,6 +31,9 @@ mod webgpu_lights_ies_spotlight;
 #[path = "../examples/webgpu_lights_rectarealight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_rectarealight;
+#[path = "../examples/webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_bpcem;
 #[path = "../examples/webgpu_materials_retroreflection.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_retroreflection;
@@ -621,6 +624,33 @@ fn retroreflective_bands_match_three() {
     assert_eq!(
         fingerprint(&program.fragment_wgsl, Region::Body),
         fingerprint(&three, Region::Body),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}
+
+/// Not a display node: a material's own `envNode`, a PMREM read along an
+/// explicit uv for both the radiance and the irradiance, over the whole
+/// `main()` of `webgpu_materials_envmaps_bpcem`'s floor.
+#[test]
+fn box_projected_floor_matches_three() {
+    let environment = PmremEnvironment::new(&three_rs::CubeTexture::render_target(
+        4,
+        three_rs::textures::TextureType::HalfFloat,
+    ));
+    let material = webgpu_materials_envmaps_bpcem::ground_material(
+        &environment,
+        &three_rs::Texture::new(4, 4, None),
+        &three_rs::nodes::tsl::uniform_value(three_rs::nodes::Type::F32, vec![0.25]),
+        true,
+    );
+    let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(2), None));
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(
+            &fixture("webgpu_materials_envmaps_bpcem_m13_floor.wgsl"),
+            Region::Body
+        ),
         "\n{}",
         program.fragment_wgsl
     );

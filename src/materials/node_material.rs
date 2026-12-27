@@ -1891,8 +1891,11 @@ fn setup_standard(
     // The `float()` matters when the node is wider than a float, as a bare
     // `texture( map )` is: `DiffuseContribution` then takes `1 - map.x` on
     // every channel, not `1 - map.rgb` (`webgpu_lights_selective`, §46).
+    //
+    // It also makes a node of its own that the shader reads twice, so three
+    // hoists it into a `nodeConst` whatever is inside, a constant included.
     let metalness_node = match &material.metalness_node {
-        Some(node) => node.to_float(),
+        Some(node) => crate::nodes::tsl::to_const(None, node.to_float()),
         None => material_metalness_value(),
     };
     fragment.push(metalness().assign(metalness_node.clone()));
@@ -2119,10 +2122,17 @@ fn setup_standard(
     // lightsNode.getScope().hasLights ) )`. With neither, `setupOutgoingLight()`
     // stands as it is: `DiffuseColor.rgb`.
     let scene_lighting = material.lights && !ctx.lighting_disabled;
+    // `NodeMaterial.setupEnvironment()`: `envNode`, then `envMap`.
     let material_environment = material
-        .pmrem_env
+        .env_node
         .clone()
-        .map(environment::Environment::Pmrem);
+        .map(environment::Environment::Node)
+        .or_else(|| {
+            material
+                .pmrem_env
+                .clone()
+                .map(environment::Environment::Pmrem)
+        });
     let environment = material_environment
         .as_ref()
         .or(ctx.environment.as_ref())

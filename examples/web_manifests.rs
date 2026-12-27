@@ -416,6 +416,9 @@ mod webgpu_lines_fat_wireframe;
 #[path = "webgpu_materials_displacementmap.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_displacementmap;
+#[path = "webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_materials_envmaps_bpcem;
 #[path = "webgpu_materials_envmaps_groundprojected.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_envmaps_groundprojected;
@@ -873,6 +876,9 @@ const GRADED: &[(&str, fn())] = &[
     ("webgpu_tonemapping", || drop(webgpu_tonemapping::init())),
     ("webgpu_materials_retroreflection", || {
         drop(webgpu_materials_retroreflection::init())
+    }),
+    ("webgpu_materials_envmaps_bpcem", || {
+        drop(webgpu_materials_envmaps_bpcem::init())
     }),
     ("webgpu_tsl_procedural_terrain", || {
         drop(webgpu_tsl_procedural_terrain::init())

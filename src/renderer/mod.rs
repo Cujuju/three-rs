@@ -2952,9 +2952,10 @@ impl Renderer {
             // wins, and `scene.environmentNode` is the fallback.
             // `getEnvironmentNode( scene )` is `scene.environmentNode` when set
             // and the node made from `scene.environment` otherwise.
-            let scene_environment = match material.pmrem_env {
-                Some(_) => None,
-                None => scene
+            let has_environment = material.env_node.is_some() || material.pmrem_env.is_some();
+            let scene_environment = match has_environment {
+                true => None,
+                false => scene
                     .environment_node
                     .clone()
                     .map(materials::environment::Environment::Node)
@@ -5007,12 +5008,14 @@ impl Renderer {
                 },
                 material_light_map_intensity: item.material.light_map_intensity,
                 material_point_size: item.material.size,
-                // `EnvironmentNode.setup()`: `material.envMap ? reference(
-                // 'envMapIntensity', … material ) : reference(
-                // 'environmentIntensity', … scene )`. The port's envMap is
-                // `pmrem_env`, whose intensity stays 1; the scene's
-                // environment is the draw's `setup.environment`.
-                material_env_intensity: if item.setup.environment.is_some() {
+                // `materialEnvIntensity`: `material.envMap ?
+                // material.envMapIntensity : scene.environmentIntensity`. The
+                // port's envMap is `pmrem_env`, whose intensity stays 1; the
+                // scene's environment is the draw's `setup.environment`, and
+                // a material's `envNode` takes the scene's intensity too.
+                material_env_intensity: if item.setup.environment.is_some()
+                    || (item.material.env_node.is_some() && item.material.pmrem_env.is_none())
+                {
                     camera_uniforms.scene_environment_intensity
                 } else {
                     1.0

@@ -10137,3 +10137,25 @@ material's specular lobe with one aimed at the viewer:
 first built. The registry of reflectors dropped one whose default texture no
 graph held, so the page's floor lost its reflector while the night environment
 was being drawn, before the floor was. `ReflectorNode` holds the texture now.
+
+## 105. `webgpu_materials_envmaps_bpcem`: a material's own `envNode`
+
+`MeshBasicNodeMaterial::env_node` is `material.envNode`. It comes before
+`pmrem_env`, the port's stand-in for `envMap`, and before `scene.environment`,
+and its intensity is the scene's, as `envMap`'s is not.
+
+It holds an `EnvironmentNode`, a closure that is given a direction and a level.
+`pmremTexture( texture, uvNode )` is one that ignores the direction: a `uvNode`
+wins over the direction `EnvironmentNode` would have used, for the radiance and
+for the irradiance alike. The page bends `reflectVector` with
+`getParallaxCorrectNormal()` there.
+
+`tests/nodes_display_wgsl.rs` compares the page's floor with three's dump.
+
+### 105.1 An ICC profile is applied to data too
+
+`textures/lava/lavatile.jpg` is an Adobe RGB JPEG, and the page reads it as a
+roughness map with no colour space. An `<img>` is converted to sRGB while it is
+decoded all the same, which moves its red channel by up to 59 of 255.
+`src/loaders/icc.rs` does it for everything `ImageLoader` loads. It is not done
+for glTF images, for which three asks for `colorSpaceConversion: 'none'`.

@@ -445,6 +445,10 @@ mod webgpu_shadow_contact;
 #[allow(dead_code)]
 mod webgpu_materials_retroreflection;
 
+#[path = "../../examples/webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_bpcem;
+
 #[path = "../../examples/webgpu_loader_gltf_diffuse_roughness.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf_diffuse_roughness;
@@ -4997,6 +5001,60 @@ fn webgpu_materials_retroreflection() {
         name,
         &mut app,
         webgpu_materials_retroreflection::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Box projected environment mapping: a floor whose `envNode` is a
+/// `pmremTexture()` read along `getParallaxCorrectNormal()`, between brick
+/// walls lit by two `RectAreaLight`s.
+///
+/// Ignored: three itself fails `webgpu_materials_envmaps_bpcem.jpg` on this
+/// machine by 2678 pixels. The port scores 2683, and no channel of its
+/// full-size frame is more than 2 from three's own. See
+/// `docs/webgpu_materials_envmaps_bpcem-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_envmaps_bpcem() {
+    let name = "webgpu_materials_envmaps_bpcem";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_envmaps_bpcem::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_envmaps_bpcem::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_envmaps_bpcem::animate,
         |app| app.renderer.device(),
     );
 }
@@ -10696,6 +10754,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_shadowmap_array, 2, 2);
     rung!(webgpu_shadow_contact);
     rung!(webgpu_materials_retroreflection);
+    rung!(webgpu_materials_envmaps_bpcem);
     // The same two-frame cycle as `webgpu_postprocessing_difference`'s
     // above: `AfterImageNode`'s `_compRT` / `_oldRT` swap is the port's
     // `toggle_texture()` before every render, so frame two is the first to

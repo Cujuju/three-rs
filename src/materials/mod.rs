@@ -341,6 +341,13 @@ pub struct MeshBasicNodeMaterial {
     /// owns the generated atlas; `scene.environment` reaches the same place by
     /// being copied onto every material that has none of its own.
     pub pmrem_env: Option<environment::PmremHandle>,
+    /// `NodeMaterial.envNode` on a PBR material: a graph over
+    /// `pmremTexture()`s, read ahead of the material's `envMap`
+    /// ([`pmrem_env`](Self::pmrem_env)) and of the scene's environment.
+    ///
+    /// Three's `MeshBasicNodeMaterial`, Lambert and Phong read an `envNode`
+    /// too, as a plain cube lookup; the port does not, and says so.
+    pub env_node: Option<environment::EnvironmentNode>,
     /// `NodeMaterial.colorNode` — replaces the `materialColor` uniform in
     /// `setupDiffuseColor()`.
     pub color_node: Option<NodeRef>,
@@ -975,6 +982,7 @@ impl Default for MeshBasicNodeMaterial {
             refraction_ratio: 0.98,
             env_map: None,
             pmrem_env: None,
+            env_node: None,
             color_node: None,
             opacity_node: None,
             alpha_test_node: None,
