@@ -3222,6 +3222,18 @@ system did not have:
 `boolean( v )` is `bool( v )` of a literal, for the `false` / `true` the
 raymarcher assigns to its hit flag.
 
+`webgpu_compute_reduce` adds two more forms of `Loop`:
+
+* **a condition.** `loop_while( condition, body )` is `Loop( condition, () =>
+  { … } )`: a `bool` in place of the count makes it `while ( condition )`,
+  with no index. The condition is written into the header, so the body has to
+  assign one of the variables it reads.
+* **an update as text.** `loop_options_update( …, "<<= shift", body )` is
+  `Loop( { …, update: '<<= shift' } )`. The string goes after the index as it
+  stands, and names a variable the caller declared with `to_var( Some( … ) )`.
+
+`tests/nodes_compute_reduce_wgsl.rs` holds both to r188's dump.
+
 ### 31.5 What the WGSL gate compares
 
 `tests/nodes_texture_wgsl.rs` compares:
