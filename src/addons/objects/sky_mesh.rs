@@ -322,6 +322,7 @@ impl SkyNode {
                 wrap_s: Wrapping::Repeat,
                 wrap_t: Wrapping::Repeat,
                 auto_update: false,
+                ..RttOptions::default()
             },
         );
 
