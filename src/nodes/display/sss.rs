@@ -68,7 +68,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::trace_linear::{trace_linear, TraceLinearOptions, TraceReads};
+use super::trace_linear::{trace_linear, TraceLinearOptions};
 use crate::cameras::PerspectiveCamera;
 use crate::core::ObjectRef;
 use crate::lights::LightObject;
@@ -418,7 +418,6 @@ fn sss_node(depth: &DepthTexture, u: &Uniforms, frame_id: u64) -> NodeRef {
                 .less_than(u.thickness.clone())
             },
             refine: None,
-            reads: TraceReads::default(),
         },
     );
 
