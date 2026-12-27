@@ -4,8 +4,10 @@
 //! runs before everything else, with `morphColor()`, which
 //! `NodeMaterial.setupDiffuseColor()` applies to the vertex colour.
 //!
-//! Three's `InstancedMesh.morphTexture` branch is not ported: an instanced
-//! mesh here has no `morphTexture`.
+//! An `InstancedMesh` reads its influences, base included, from the row of
+//! `morphTexture` its instance has ([`InstancedMesh::set_morph_at`]).
+//!
+//! [`InstancedMesh::set_morph_at`]: crate::objects::InstancedMesh::set_morph_at
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,7 +17,7 @@ use crate::core::BufferGeometry;
 use crate::nodes::node::{Type, UniformSource};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
-use crate::textures::DataArrayTexture;
+use crate::textures::{DataArrayTexture, Texture};
 
 /// `@TODO: Use 'capabilities.maxTextureSize'`.
 const MAX_TEXTURE_SIZE: usize = 4096;
@@ -49,6 +51,13 @@ pub struct MorphEntry {
     /// last frame's influences. A property of the pass: the renderer sets it
     /// on the entry [`get_entry`] returns.
     pub previous: bool,
+    /// `mesh.morphTexture`, for an `InstancedMesh` that has one. A property of
+    /// the object, not the geometry: the renderer sets it on the entry
+    /// [`get_entry`] returns.
+    pub morph_texture: Option<Texture>,
+    /// `getPreviousMorphTexture( mesh )`, set with
+    /// [`morph_texture`](Self::morph_texture) in a pass that needs it.
+    pub previous_morph_texture: Option<Texture>,
 }
 
 impl std::hash::Hash for MorphEntry {
@@ -62,6 +71,11 @@ impl std::hash::Hash for MorphEntry {
         self.normal.hash(state);
         self.color_size.hash(state);
         self.previous.hash(state);
+        self.morph_texture.as_ref().map(Texture::id).hash(state);
+        self.previous_morph_texture
+            .as_ref()
+            .map(Texture::id)
+            .hash(state);
     }
 }
 
@@ -162,6 +176,8 @@ pub fn get_entry(geometry: &Rc<BufferGeometry>) -> Option<MorphEntry> {
         normal: normals.is_some() && geometry.has_attribute("normal"),
         color_size: colors.and_then(|targets| Some(targets.first()?.item_size)),
         previous: false,
+        morph_texture: None,
+        previous_morph_texture: None,
     };
 
     MORPH_TEXTURES.with(|cache| {
@@ -192,6 +208,12 @@ fn get_morph(entry: &MorphEntry, influence: NodeRef, depth: NodeRef, offset: i64
     let coord = to_var(None, join(Type::IVec2, vec![x, y]));
 
     texture_load_array(&entry.texture, coord, depth).mul(influence)
+}
+
+/// `textureLoad( morphTexture, ivec2( column, int( instanceIndex ) ) ).r`.
+fn instance_influence(morph_texture: &Texture, column: NodeRef) -> NodeRef {
+    let row = instance_index().to(Type::I32);
+    texture_load(morph_texture, join(Type::IVec2, vec![column, row])).x()
 }
 
 /// `property( 'float', 'morphBase' )` — `1` for relative targets, otherwise
@@ -229,12 +251,20 @@ pub fn morph_reference(entry: &MorphEntry, vertex_colors: bool) -> Vec<NodeRef> 
     let color_size = entry.color_size.filter(|_| vertex_colors);
     let previous = entry.position && entry.previous;
 
-    let mut statements = vec![morph_base().assign(morph_base_uniform(UniformSource::MorphBase))];
+    // `ivec2( 0, … )` converts a float constant, in three's WGSL too.
+    let base = |morph_texture: &Option<Texture>, source| match morph_texture {
+        Some(texture) => instance_influence(texture, float(0.0).to(Type::I32)),
+        None => morph_base_uniform(source),
+    };
+
+    let mut statements =
+        vec![morph_base().assign(base(&entry.morph_texture, UniformSource::MorphBase))];
 
     if previous {
-        statements.push(
-            position_previous().mul_assign(morph_base_uniform(UniformSource::PreviousMorphBase)),
-        );
+        statements.push(position_previous().mul_assign(base(
+            &entry.previous_morph_texture,
+            UniformSource::PreviousMorphBase,
+        )));
     }
     if entry.position {
         statements.push(position_local().mul_assign(morph_base()));
@@ -266,14 +296,21 @@ pub fn morph_reference(entry: &MorphEntry, vertex_colors: bool) -> Vec<NodeRef> 
         });
     }
 
+    let current = match &entry.morph_texture {
+        Some(texture) => instance_influence(texture, i.add(int(1))),
+        None => to_var(None, morph_influences(entry.count, i.clone()).x()),
+    };
     let mut body = vec![
-        influence.assign(to_var(None, morph_influences(entry.count, i.clone()).x())),
+        influence.assign(current),
         if_statement(influence.not_equal(float(0.0)), blend),
     ];
 
     if previous {
         let influence = to_var(None, float(0.0));
-        body.push(influence.assign(previous_morph_influences(entry.count, i.clone()).x()));
+        body.push(influence.assign(match &entry.previous_morph_texture {
+            Some(texture) => instance_influence(texture, i.add(int(1))),
+            None => previous_morph_influences(entry.count, i.clone()).x(),
+        }));
         body.push(if_statement(
             influence.not_equal(float(0.0)),
             vec![position_previous()

@@ -262,6 +262,34 @@ fn draw_instance_count(object: &crate::core::Object3D, geometry: &BufferGeometry
     }
 }
 
+/// `getBaseInfluence( geometry, influences )`: what is left of the unmorphed
+/// attributes, `1` when the targets are relative to them.
+fn morph_base_influence(geometry: &BufferGeometry, influences: &[f64]) -> f64 {
+    match geometry.morph_targets_relative {
+        true => 1.0,
+        false => 1.0 - influences.iter().sum::<f64>(),
+    }
+}
+
+/// What `morphReference( object )` reads of a draw in any pass: the
+/// geometry's entry, with the object's own `morphTexture` when it is an
+/// `InstancedMesh`, and the influences and base of a mesh that has none.
+fn morph_state(
+    object: &crate::core::Object3D,
+    geometry: &Rc<BufferGeometry>,
+) -> (Option<crate::nodes::morph::MorphEntry>, Vec<f64>, f64) {
+    let influences = object.payload.morph_target_influences();
+    let Some(mut entry) = crate::nodes::morph::get_entry(geometry) else {
+        return (None, influences, 1.0);
+    };
+    entry.morph_texture = object
+        .payload
+        .instanced_mesh()
+        .and_then(|mesh| mesh.morph_texture());
+    let base = morph_base_influence(geometry, &influences);
+    (Some(entry), influences, base)
+}
+
 /// The two fields of `WebGPUPipelineUtils._getPrimitiveState()` that come from
 /// the *object* rather than the material. Culling and the front face still come
 /// from `material.side`, which is `RenderState.side`.
@@ -2587,26 +2615,27 @@ impl Renderer {
 
             // `MorphNode.update()`: with `morphTargetsRelative === false` the
             // base keeps the unmorphed position's share of the blend.
-            let mut morph = crate::nodes::morph::get_entry(&geometry);
-            let morph_influences = object.payload.morph_target_influences().to_vec();
-            // `getBaseInfluence( geometry, influences )`.
-            let base_influence = |influences: &[f64]| match geometry.morph_targets_relative {
-                true => 1.0,
-                false => 1.0 - influences.iter().sum::<f64>(),
-            };
-            let mut morph_base = 1.0;
+            let (mut morph, morph_influences, morph_base) = morph_state(&object, &geometry);
             let mut previous_morph_influences = Vec::new();
             let mut previous_morph_base = 1.0;
             if let Some(entry) = &mut morph {
-                morph_base = base_influence(&morph_influences);
                 entry.previous = needs_previous_data;
-                if needs_previous_data {
+                if let Some(texture) = entry.morph_texture.as_ref().filter(|_| needs_previous_data)
+                {
+                    entry.previous_morph_texture =
+                        Some(self.node_frame.velocity.previous_morph_texture(
+                            self.node_frame.frame_id,
+                            &item.node,
+                            texture,
+                        ));
+                } else if needs_previous_data {
                     previous_morph_influences = self.node_frame.velocity.previous_morph_influences(
                         self.node_frame.frame_id,
                         &item.node,
                         &morph_influences,
                     );
-                    previous_morph_base = base_influence(&previous_morph_influences);
+                    previous_morph_base =
+                        morph_base_influence(&geometry, &previous_morph_influences);
                 }
             }
 
@@ -3298,6 +3327,7 @@ impl Renderer {
                 // The shadow material is never `wireframe`, so neither is the
                 // draw.
                 let primitive = Primitive::of(&object, &geometry, false);
+                let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
                 let instances = InstanceAttributes::of(&object);
                 let instance_count = draw_instance_count(&object, &geometry);
 
@@ -3355,9 +3385,9 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
-                        // The shadow pass does not carry morph targets yet:
-                        // nothing in the ladder both morphs and casts a shadow.
-                        morph: None,
+                        // `setupPosition()` morphs the caster as it does
+                        // the mesh.
+                        morph,
                         skin: skin.as_ref().map(|s| s.0),
                         batch,
                         // A fat line does not cast a shadow: three's shadow
@@ -3384,8 +3414,8 @@ impl Renderer {
                     model_world: item.matrix_world,
                     instances,
                     instance_count,
-                    morph_influences: Vec::new(),
-                    morph_base: 1.0,
+                    morph_influences,
+                    morph_base,
                     previous_morph_influences: Vec::new(),
                     previous_morph_base: 1.0,
                     bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
@@ -3758,6 +3788,7 @@ impl Renderer {
                 // The shadow material is never `wireframe`, so neither is the
                 // draw.
                 let primitive = Primitive::of(&object, &geometry, false);
+                let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
                 let instances = InstanceAttributes::of(&object);
                 let instance_count = draw_instance_count(&object, &geometry);
                 items.push(Renderable {
@@ -3788,7 +3819,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
-                        morph: None,
+                        morph,
                         skin: None,
                         batch,
                         // A fat line does not cast a shadow: three's shadow
@@ -3815,8 +3846,8 @@ impl Renderer {
                     model_world: item.matrix_world,
                     instances,
                     instance_count,
-                    morph_influences: Vec::new(),
-                    morph_base: 1.0,
+                    morph_influences,
+                    morph_base,
                     previous_morph_influences: Vec::new(),
                     previous_morph_base: 1.0,
                     bind_matrix: Matrix4::identity(),

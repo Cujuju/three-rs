@@ -2407,3 +2407,77 @@ fn computed_instanced_skinning_matches_three() {
         );
     }
 }
+
+/// `webgpu_instancing_morph`'s horse, a position and its 15 targets, with the
+/// influences of each instance in a row of `texture`.
+fn instanced_morph_context(texture: &three_rs::textures::Texture) -> SetupContext {
+    use three_rs::core::BufferAttribute;
+    use three_rs::nodes::tsl::InstanceEntry;
+
+    let vertices = 796;
+    let zeros = || BufferAttribute::new(vec![0f32; vertices * 3], 3);
+    let mut geometry = three_rs::core::BufferGeometry::new();
+    geometry.set_attribute("position", zeros());
+    geometry.set_morph_attribute("position", vec![zeros(); 15]);
+    geometry.morph_targets_relative = true;
+    let mut morph = three_rs::nodes::morph::get_entry(&std::rc::Rc::new(geometry)).unwrap();
+    morph.morph_texture = Some(texture.clone());
+    SetupContext {
+        morph: Some(morph),
+        instance: Some(InstanceEntry::new(1024, 1, true, false)),
+        instanced: true,
+        instance_color: true,
+        geometry_missing_normal: true,
+        ..SetupContext::default()
+    }
+}
+
+/// The two vertex stages `webgpu_instancing_morph`'s horses have, in the scene
+/// pass and in the shadow pass: the base influence and each target's read from
+/// `morphTexture` at `( column, instanceIndex )`, then the instance matrix.
+#[test]
+fn instanced_morph_matches_three() {
+    let texture = three_rs::textures::Texture::data_r32float(16, 1024, &vec![0.0; 16 * 1024]);
+    let ctx = instanced_morph_context(&texture);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::standard(
+        three_rs::Color::from_hex(0xffffff),
+        1.0,
+        0.0,
+    );
+    material.flat_shading = true;
+    let lit = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Hemisphere,
+            shadow_map: None,
+        }],
+        ..ctx.clone()
+    };
+    for (material, ctx, name) in [
+        (material.clone(), lit, "m00_vertex_horse"),
+        (
+            three_rs::materials::shadow_material(&material),
+            ctx,
+            "m02_vertex_shadow",
+        ),
+    ] {
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        let ours = program.vertex_wgsl;
+        let three = fixture(&format!("webgpu_instancing_morph_{name}.wgsl"));
+        assert_eq!(
+            fingerprint(&ours, Region::Vertex),
+            fingerprint(&three, Region::Vertex),
+            "{name}\n{ours}"
+        );
+        if name == "m02_vertex_shadow" {
+            // The instance's colour reaches even the black of a caster.
+            let three = fixture("webgpu_instancing_morph_m03_fragment_shadow.wgsl");
+            assert_eq!(
+                fingerprint(&program.fragment_wgsl, Region::Body),
+                fingerprint(&three, Region::Body),
+                "{}",
+                program.fragment_wgsl
+            );
+        }
+    }
+}
