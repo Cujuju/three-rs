@@ -7378,7 +7378,10 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
     rung!(webgpu_reflection);
-    rung!(webgpu_reflection_blurred);
+    // Michelle's bone texture: the mixer moves her every frame and
+    // `skeleton.update()` rewrites it, as three.js does. The reflector draws
+    // her a second time from the same upload.
+    rung!(webgpu_reflection_blurred, 1);
     rung!(webgpu_reflection_roughness);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);

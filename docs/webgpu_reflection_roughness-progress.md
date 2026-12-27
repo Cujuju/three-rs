@@ -5,6 +5,8 @@ Branch `r188c-reflection`.
 **Green at 0 pixels of 100000** (limit 0.1%) against three.js r188, whose own
 frame also scores 0 on this machine. The port's full-size frame differs from
 three's by at most 4 of 255. 12 draw calls, 4077 triangles.
+That is the first frame, which also converts the equirectangular background to
+a cube (6 calls, 72 triangles); every later frame is 6 calls, 4005 triangles.
 
 ## What the score covers
 
