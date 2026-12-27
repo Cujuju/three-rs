@@ -680,8 +680,14 @@ impl ComputeEntry {
 /// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
 struct CachedProgram {
     program: Rc<NodeProgram>,
+    /// `Renderer::node_frame.frame_id` when this variant was last drawn.
+    /// Used when `MaterialStates::evict_per_variant` is set.
+    last_used: u64,
+    /// Owners that precompiled this specific variant and have not yet drawn
+    /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
+    compile_owners: HashMap<usize, WeakObjectRef>,
     /// Whether `program` owns the passes behind its textures: set by a draw,
-    /// cleared when the material goes stale. A program from
+    /// cleared when the material (or variant) goes stale. A program from
     /// [`Renderer::compile`] starts without them.
     holds_passes: bool,
 }
@@ -694,13 +700,20 @@ struct CachedProgram {
 struct MaterialStates {
     version: u32,
     /// `Renderer::node_frame.frame_id` when this material was last drawn.
-    /// Kept at the material level, so drawing one variant keeps them all.
+    /// Kept at the material level for user materials, so drawing one variant
+    /// keeps them all.
     last_used: u64,
-    /// The objects (or scenes/lights for renderer-owned materials) whose
-    /// [`Renderer::compile`] call precompiled this material and have not yet
-    /// drawn it, by address. While one is alive, [`Renderer::sweep_caches`]
-    /// retains the state past [`CACHE_GRACE_FRAMES`]; drawing an owner removes
-    /// only that owner.
+    /// Whether eviction and compile-owner pins are tracked per variant
+    /// (`CachedProgram`) rather than across the whole material. True for
+    /// renderer-owned materials shared across scenes (`background_material`,
+    /// `output_material`, `default_material`), so drawing one scene's variant
+    /// does not keep another dropped scene's variant cached (issue #62).
+    evict_per_variant: bool,
+    /// For material-level states (`!evict_per_variant`): the objects (or
+    /// lights) whose [`Renderer::compile`] call precompiled this material and
+    /// have not yet drawn it, by address. While one is alive,
+    /// [`Renderer::sweep_caches`] retains the state past [`CACHE_GRACE_FRAMES`];
+    /// drawing an owner removes only that owner.
     compile_owners: HashMap<usize, WeakObjectRef>,
     /// Keyed by the dynamic half of the cache key — the hash of the item's
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
@@ -5912,6 +5925,14 @@ impl Renderer {
     /// attachment: `NodeBuilder.getOutputType()` reads the render target's
     /// texture, so the same material built for an `RGFormat` target writes a
     /// `vec2` and is a different program.
+    /// Whether a material's cached variants are shared across unrelated scenes
+    /// and therefore evicted per variant rather than per material (issue #62).
+    fn evicts_per_variant(&self, material_id: usize) -> bool {
+        material_id == self.background_material.id.get()
+            || material_id == self.output_material.id.get()
+            || material_id == self.default_material.id.get()
+    }
+
     fn node_builder_state(
         &mut self,
         item: &Renderable,
@@ -5936,6 +5957,7 @@ impl Renderer {
             item.material.texture_sampler_key(),
         ));
 
+        let evict_per_variant = self.evicts_per_variant(item.key.id);
         let frames = self.node_frame.frame_id;
         let states = self
             .node_builder_states
@@ -5943,6 +5965,7 @@ impl Renderer {
             .or_insert_with(|| MaterialStates {
                 version: item.key.version,
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
+                evict_per_variant,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
             });
@@ -5958,20 +5981,37 @@ impl Renderer {
             states.compile_owners.clear();
             states.version = item.key.version;
         }
-        match mode {
-            PassMode::Draw => {
-                states.last_used = frames;
-                if let Some(owner) = owner {
-                    states.compile_owners.remove(&owner.address());
+        if !states.evict_per_variant {
+            match mode {
+                PassMode::Draw => {
+                    states.last_used = frames;
+                    if let Some(owner) = owner {
+                        states.compile_owners.remove(&owner.address());
+                    }
                 }
-            }
-            PassMode::Compile => {
-                if let Some(owner) = owner {
-                    states.compile_owners.insert(owner.address(), owner.clone());
+                PassMode::Compile => {
+                    if let Some(owner) = owner {
+                        states.compile_owners.insert(owner.address(), owner.clone());
+                    }
                 }
             }
         }
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+            if states.evict_per_variant {
+                match mode {
+                    PassMode::Draw => {
+                        entry.last_used = frames;
+                        if let Some(owner) = owner {
+                            entry.compile_owners.remove(&owner.address());
+                        }
+                    }
+                    PassMode::Compile => {
+                        if let Some(owner) = owner {
+                            entry.compile_owners.insert(owner.address(), owner.clone());
+                        }
+                    }
+                }
+            }
             if mode == PassMode::Draw && !entry.holds_passes {
                 entry.holds_passes = true;
                 entry.program.hold_registered_updates();
@@ -6015,10 +6055,18 @@ impl Renderer {
                     last_named: frames,
                 });
         }
+        let mut compile_owners = HashMap::new();
+        if states.evict_per_variant && mode == PassMode::Compile {
+            if let Some(owner) = owner {
+                compile_owners.insert(owner.address(), owner.clone());
+            }
+        }
         states.by_dynamic_key.insert(
             dynamic_key,
             CachedProgram {
                 program: node.clone(),
+                last_used: if mode == PassMode::Draw { frames } else { 0 },
+                compile_owners,
                 holds_passes: mode == PassMode::Draw,
             },
         );
@@ -8712,8 +8760,25 @@ impl Renderer {
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
         self.node_builder_states.retain(|_, states| {
-            states.compile_owners.retain(|_, owner| owner.is_alive());
+            if states.evict_per_variant {
+                states.by_dynamic_key.retain(|_, entry| {
+                    if entry.last_used >= cutoff {
+                        entry.compile_owners.retain(|_, owner| owner.is_alive());
+                        return true;
+                    }
+                    // A pass over an owner's own scene would keep that owner,
+                    // and so this variant, alive for good.
+                    if std::mem::take(&mut entry.holds_passes) {
+                        entry.program.release_registered_updates();
+                    }
+                    entry.compile_owners.retain(|_, owner| owner.is_alive());
+                    !entry.compile_owners.is_empty()
+                });
+                return !states.by_dynamic_key.is_empty();
+            }
+
             if states.last_used >= cutoff {
+                states.compile_owners.retain(|_, owner| owner.is_alive());
                 return true;
             }
             // A pass over an owner's own scene would keep that owner, and so
@@ -8723,6 +8788,7 @@ impl Renderer {
                     entry.program.release_registered_updates();
                 }
             }
+            states.compile_owners.retain(|_, owner| owner.is_alive());
             !states.compile_owners.is_empty()
         });
         self.buffers.retain(|_, entry| entry.last_used >= cutoff);
@@ -9952,10 +10018,8 @@ fn storage_stride(element_ty: Type) -> usize {
 /// identity is enough because a `ComputeFlow` is built once and then called
 /// every frame — the same shape as the material path keying on `MaterialKey`.
 ///
-/// Identity is an address, so it is only unique while the node's allocation
-/// is — which is why a `compute_programs` entry holds a `Weak` on each
-/// statement, which keeps the allocation reserved without keeping the node
-/// alive, and is a hit only when those `Weak`s point at the flow's own nodes
+/// Each `compute_programs` entry also holds a `Weak` on every statement node
+/// so dead kernels can be swept and hash collisions rejected
 /// (`ComputeEntry::is_for`). A flow whose nodes are dropped leaves a dead
 /// entry, which the next sweep removes.
 fn compute_flow_key(flow: &ComputeFlow) -> u64 {

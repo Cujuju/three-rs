@@ -191,6 +191,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Replacing a `Background::Node` or other `NodeRef`-keyed node always draws
+  the new program** (#61): `NodeRef::key()` (and `MrtNode::set_deferred`) now
+  use never-reused monotonic ids instead of heap addresses, preventing stale
+  cache hits when a dropped node's allocation is reused.
+- **Undrawn variants of renderer-owned shared materials evict while another
+  variant draws** (#62): `background_material`, `output_material`, and
+  `default_material` now track freshness and compile-owner pins per variant, so
+  dropped backgrounds and unused output-quad variants are released after the
+  grace window while active and live precompiled variants stay warm.
 - **Texture copies and storage mipmaps read the uploaded GPU texture** (#57):
   `copy_texture_to_texture` and storage-texture mipmap generation now use the
   uploaded `wgpu::Texture`'s real dimensions, format, mip count and
