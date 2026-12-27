@@ -770,6 +770,10 @@ mod webgpu_tsl_noise_smoothing;
 #[allow(dead_code)]
 mod webgpu_tsl_occlusion_dither;
 
+#[path = "../../examples/webgpu_materialx_noise.rs"]
+#[allow(dead_code)]
+mod webgpu_materialx_noise;
+
 #[path = "../../examples/webgpu_centroid_sampling.rs"]
 #[allow(dead_code)]
 mod webgpu_centroid_sampling;
@@ -10392,6 +10396,56 @@ fn webgpu_tsl_occlusion_dither() {
     );
 }
 
+/// Twenty-one spheres, each a noise of MaterialX's, the last a checkerboard on
+/// hexagonal tiles.
+///
+/// Ignored: three itself fails `webgpu_materialx_noise.jpg` by 154 pixels
+/// (0.154%), and so does the port, by the same 154. The two frames are
+/// identical. See `docs/webgpu_materialx_noise-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materialx_noise() {
+    let name = "webgpu_materialx_noise";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materialx_noise::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materialx_noise::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_materialx_noise::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The same hundred squares without and with multisampling, their uvs ending on
 /// the edge of an atlas tile.
 ///
@@ -10886,6 +10940,7 @@ fn steady_frame_builds_nothing() {
     // Xbot walks: `Skeleton.update()` marks its `boneTexture` dirty every
     // frame, and three.js writes the same one.
     rung!(webgpu_tsl_occlusion_dither, 1);
+    rung!(webgpu_materialx_noise);
     rung!(webgpu_centroid_sampling);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
