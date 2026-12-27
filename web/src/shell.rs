@@ -107,8 +107,8 @@ macro_rules! example_name {
 }
 
 /// The example's `init()`, awaited when it is `async` — a row that ends in
-/// `await`, for a page whose own `init()` awaits something (issue #261:
-/// `webgpu_lightprobe_cubecamera`'s six-face readback, a promise here).
+/// `await`, for a page whose own `init()` awaits something, such as a readback,
+/// which is a promise here (issue #261). No graded page does at r188.
 macro_rules! example_init {
     ($module:ident) => {
         $module::init()
@@ -321,8 +321,6 @@ CubemapMix, webgpu_cubemap_mix, "../../examples/webgpu_cubemap_mix.rs";
 Mirror, webgpu_mirror, "../../examples/webgpu_mirror.rs";
 TslHalftone, webgpu_tsl_halftone, "../../examples/webgpu_tsl_halftone.rs";
 TslEarth, webgpu_tsl_earth, "../../examples/webgpu_tsl_earth.rs";
-Lightprobe, webgpu_lightprobe, "../../examples/webgpu_lightprobe.rs";
-LightprobeCubecamera, webgpu_lightprobe_cubecamera, "../../examples/webgpu_lightprobe_cubecamera.rs", await;
 Sky, webgpu_sky, "../../examples/webgpu_sky.rs";
 Backdrop, webgpu_backdrop, "../../examples/webgpu_backdrop.rs";
 PostprocessingMotionBlur, webgpu_postprocessing_motion_blur, "../../examples/webgpu_postprocessing_motion_blur.rs";
@@ -332,7 +330,6 @@ Ocean, webgpu_ocean, "../../examples/webgpu_ocean.rs";
 PostprocessingGodrays, webgpu_postprocessing_godrays, "../../examples/webgpu_postprocessing_godrays.rs";
 PostprocessingLensflare, webgpu_postprocessing_lensflare, "../../examples/webgpu_postprocessing_lensflare.rs";
 PostprocessingDofBasic, webgpu_postprocessing_dof_basic, "../../examples/webgpu_postprocessing_dof_basic.rs";
-PostprocessingSsr, webgpu_postprocessing_ssr, "../../examples/webgpu_postprocessing_ssr.rs";
 Postprocessing3dlut, webgpu_postprocessing_3dlut, "../../examples/webgpu_postprocessing_3dlut.rs";
 PostprocessingOutline, webgpu_postprocessing_outline, "../../examples/webgpu_postprocessing_outline.rs";
 Oit, webgpu_oit, "../../examples/webgpu_oit.rs";
@@ -342,6 +339,53 @@ LoaderGltfIridescence, webgpu_loader_gltf_iridescence, "../../examples/webgpu_lo
 MaterialsTransmission, webgpu_materials_transmission, "../../examples/webgpu_materials_transmission.rs";
 Lightprobes, webgpu_lightprobes, "../../examples/webgpu_lightprobes.rs";
 LightprobesComplex, webgpu_lightprobes_complex, "../../examples/webgpu_lightprobes_complex.rs";
+BackdropArea, webgpu_backdrop_area, "../../examples/webgpu_backdrop_area.rs";
+BackdropWater, webgpu_backdrop_water, "../../examples/webgpu_backdrop_water.rs";
+ComputeGeometry, webgpu_compute_geometry, "../../examples/webgpu_compute_geometry.rs";
+ComputeParticlesRain, webgpu_compute_particles_rain, "../../examples/webgpu_compute_particles_rain.rs";
+ComputeParticlesSnow, webgpu_compute_particles_snow, "../../examples/webgpu_compute_particles_snow.rs";
+ComputeTexture3d, webgpu_compute_texture_3d, "../../examples/webgpu_compute_texture_3d.rs";
+CubemapAdjustments, webgpu_cubemap_adjustments, "../../examples/webgpu_cubemap_adjustments.rs";
+CubemapDynamic, webgpu_cubemap_dynamic, "../../examples/webgpu_cubemap_dynamic.rs";
+CustomFog, webgpu_custom_fog, "../../examples/webgpu_custom_fog.rs";
+CustomFogScattering, webgpu_custom_fog_scattering, "../../examples/webgpu_custom_fog_scattering.rs";
+LightsIesSpotlight, webgpu_lights_ies_spotlight, "../../examples/webgpu_lights_ies_spotlight.rs";
+LightsProjector, webgpu_lights_projector, "../../examples/webgpu_lights_projector.rs";
+LightsSpotlight, webgpu_lights_spotlight, "../../examples/webgpu_lights_spotlight.rs";
+LinesFatWireframe, webgpu_lines_fat_wireframe, "../../examples/webgpu_lines_fat_wireframe.rs";
+MaterialsDisplacementmap, webgpu_materials_displacementmap, "../../examples/webgpu_materials_displacementmap.rs";
+MaterialsEnvmapsGroundprojected, webgpu_materials_envmaps_groundprojected, "../../examples/webgpu_materials_envmaps_groundprojected.rs";
+MaterialsLightmap, webgpu_materials_lightmap, "../../examples/webgpu_materials_lightmap.rs";
+MaterialsSss, webgpu_materials_sss, "../../examples/webgpu_materials_sss.rs";
+MaterialsVideo, webgpu_materials_video, "../../examples/webgpu_materials_video.rs";
+MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
+MrtMask, webgpu_mrt_mask, "../../examples/webgpu_mrt_mask.rs";
+ParallaxUv, webgpu_parallax_uv, "../../examples/webgpu_parallax_uv.rs";
+ParticlesSoft, webgpu_particles_soft, "../../examples/webgpu_particles_soft.rs";
+Postprocessing, webgpu_postprocessing, "../../examples/webgpu_postprocessing.rs";
+PostprocessingFog, webgpu_postprocessing_fog, "../../examples/webgpu_postprocessing_fog.rs";
+PostprocessingSsrAnimation, webgpu_postprocessing_ssr_animation, "../../examples/webgpu_postprocessing_ssr_animation.rs";
+PostprocessingSsrStochastic, webgpu_postprocessing_ssr_stochastic, "../../examples/webgpu_postprocessing_ssr_stochastic.rs";
+Reflection, webgpu_reflection, "../../examples/webgpu_reflection.rs";
+ReflectionBlurred, webgpu_reflection_blurred, "../../examples/webgpu_reflection_blurred.rs";
+ReflectionRoughness, webgpu_reflection_roughness, "../../examples/webgpu_reflection_roughness.rs";
+Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
+ShadowContact, webgpu_shadow_contact, "../../examples/webgpu_shadow_contact.rs";
+ShadowmapArray, webgpu_shadowmap_array, "../../examples/webgpu_shadowmap_array.rs";
+ShadowmapCsm, webgpu_shadowmap_csm, "../../examples/webgpu_shadowmap_csm.rs";
+SkinningInstancing, webgpu_skinning_instancing, "../../examples/webgpu_skinning_instancing.rs";
+Textures2dArray, webgpu_textures_2d_array, "../../examples/webgpu_textures_2d-array.rs", "webgpu_textures_2d-array";
+Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
+TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
+TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
+VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
+VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
+VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
+VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
+Vxgi, webgpu_vxgi, "../../examples/webgpu_vxgi.rs";
+Water, webgpu_water, "../../examples/webgpu_water.rs";
+PostprocessingSss, webgpu_postprocessing_sss, "../../examples/webgpu_postprocessing_sss.rs";
+PostprocessingDof, webgpu_postprocessing_dof, "../../examples/webgpu_postprocessing_dof.rs";
 }
 
 /// Where an example's assets come from: three.js at the commit this port is

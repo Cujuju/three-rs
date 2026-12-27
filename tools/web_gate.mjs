@@ -51,7 +51,7 @@ const __dirname = path.dirname( fileURLToPath( import.meta.url ) );
 const repoRoot = path.resolve( __dirname, '..' );
 
 // The shell's own constants (web/src/shell.rs `ASSET_BASE`/`THREE_JS_REV`).
-const ASSET_PREFIX = 'https://raw.githubusercontent.com/mrdoob/three.js/5f610f516730eb11e0166d9fc21dfc34538dcdeb/';
+const ASSET_PREFIX = 'https://raw.githubusercontent.com/mrdoob/three.js/ef8cc6431ec0caea30aa9326dcf5d55d83f77391/';
 
 // Software WebGPU: Dawn on SwiftShader's Vulkan, which Chrome ships. Probed on
 // a Fedora desk (Chrome 151/152, Intel Iris Xe) and on GitHub's ubuntu-latest:

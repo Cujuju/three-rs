@@ -1177,7 +1177,7 @@ Measured on Intel Iris Xe.
     /// The README headline is `graded of gradeable (N.A. count)`, and every
     /// number in it is counted somewhere else: graded is the graded table (and
     /// `docs/parity.md`'s "Graded examples" line); N.A. is the rows of the page table in
-    /// `docs/parity.md` whose verdict is N.A.; gradeable is three's 231 pages
+    /// `docs/parity.md` whose verdict is N.A.; gradeable is three's 254 pages
     /// less N.A.; and the ignored count is the page table's second table,
     /// which must name exactly the `#[ignore]`d rungs in `tests/e2e/main.rs`
     /// (#293). Edit the headline, the tables and the ignore list together.
@@ -1218,7 +1218,8 @@ Measured on Intel Iris Xe.
         let ignored: BTreeSet<String> = rows
             .iter()
             .filter(|r| r.len() == 6)
-            .map(|r| r[0].trim_matches('`').to_string())
+            // A page name can hold a `-`, a Rust function name cannot.
+            .map(|r| r[0].trim_matches('`').replace('-', "_"))
             .collect();
         let na_count = verdicts.iter().filter(|r| r[1] == "N.A.").count();
         assert_eq!(
@@ -1227,8 +1228,8 @@ Measured on Intel Iris Xe.
         );
         assert_eq!(
             gradeable,
-            231 - na,
-            "gradeable is three's 231 pages less the N.A. ones"
+            254 - na,
+            "gradeable is three's 254 pages less the N.A. ones"
         );
 
         let graded_line = parity
