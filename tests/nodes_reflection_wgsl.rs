@@ -1,10 +1,15 @@
-//! The WGSL gate for `webgpu_reflection`: what the example's own materials
-//! generate against three.js' dump of the page at r188, verbatim output of
+//! The WGSL gate for the `webgpu_reflection*` pages: what the example's own materials
+//! generate against three.js' dumps of the pages at r188, verbatim output of
 //! `tools/dump-webgpu.mjs`:
 //!
 //! - `tests/fixtures/webgpu_reflection/tree_shadow.vertex.wgsl` — `m02`, the
 //!   shadow material carrying the tree's `positionNode`;
 //! - `tree.vertex.wgsl` / `tree.fragment.wgsl` — `m04` / `m05`;
+//! - `floor.vertex.wgsl` / `floor.fragment.wgsl` — `m07` / `m08`.
+//!
+//! And for `webgpu_reflection_blurred`, in the directory of that name:
+//!
+//! - `background.fragment.wgsl` — `m01`;
 //! - `floor.vertex.wgsl` / `floor.fragment.wgsl` — `m07` / `m08`.
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
@@ -15,22 +20,34 @@
 //!   `nodeAttributeN`, renumbered on both sides by order of first appearance;
 //! - three's `let nodeConstN = …`, a value read more than once, against the
 //!   port's `nodeVarN = …`;
+//! - three's `var nodeVarN : T = …` in the flow, for a `toVar()` that is
+//!   assigned again, against the port's module-level var;
 //! - the layout functions' `fnN`, renumbered the same way;
 //! - the port's parenthesised `( 1.0 - nodeVarN.x )` in `screenUV.flipX()`;
 //! - three's `VERTEX_` sub-build of the projected position;
 //! - `normalViewGeometry`, one shared var that the port names after the
 //!   sub-build layer that asked for it first;
+//! - `NORMAL_normalView`, which the port assigns to `normalView` directly;
+//! - `textureDimensions()`, one var for each texture in three and one for each
+//!   read in the port;
 //! - `v_positionView`, a varying only where something downstream reads it.
 
 #[path = "../examples/webgpu_reflection.rs"]
 #[allow(dead_code)]
 mod webgpu_reflection;
 
+#[path = "../examples/webgpu_reflection_blurred.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_blurred;
+
 use std::collections::HashMap;
 
 use three_rs::lights::{LightKind, ShadowMapType};
 use three_rs::materials::phong::{LightDesc, ShadowMap};
-use three_rs::materials::{setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext};
+use three_rs::materials::{
+    background_node_color_node, setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext,
+    Side,
+};
 use three_rs::nodes::tsl::uniform_settable;
 use three_rs::nodes::{NodeBuilder, NodeProgram, Type};
 use three_rs::textures::DepthTexture;
@@ -42,11 +59,26 @@ const THREE_TREE_FRAGMENT: &str = include_str!("fixtures/webgpu_reflection/tree.
 const THREE_FLOOR_VERTEX: &str = include_str!("fixtures/webgpu_reflection/floor.vertex.wgsl");
 const THREE_FLOOR_FRAGMENT: &str = include_str!("fixtures/webgpu_reflection/floor.fragment.wgsl");
 
+const THREE_BLURRED_BACKGROUND: &str =
+    include_str!("fixtures/webgpu_reflection_blurred/background.fragment.wgsl");
+const THREE_BLURRED_FLOOR_VERTEX: &str =
+    include_str!("fixtures/webgpu_reflection_blurred/floor.vertex.wgsl");
+const THREE_BLURRED_FLOOR_FRAGMENT: &str =
+    include_str!("fixtures/webgpu_reflection_blurred/floor.fragment.wgsl");
+
 /// Apply the rules in the module comment.
 fn canonical(wgsl: &str) -> String {
     let mut out: String = wgsl
         .lines()
         .filter(|line| !line.trim().is_empty())
+        .map(|line| match line.split_once(" = ") {
+            // `var nodeVar0 : f32 = …` is `nodeVar0 = …`.
+            Some((left, value)) if left.trim_start().starts_with("var nodeVar") => {
+                let name = left.trim_start()[4..].split(' ').next().unwrap();
+                format!("\t{name} = {value}")
+            }
+            _ => line.to_string(),
+        })
         .collect::<Vec<_>>()
         .join("\n")
         .replace("let nodeConst", "nodeConst")
@@ -54,12 +86,27 @@ fn canonical(wgsl: &str) -> String {
         .replace("nodeConst", "nodeVar9000")
         .replace("VERTEX_", "")
         .replace("NORMAL_normalViewGeometry", "normalViewGeometry")
+        .replace("\tNORMAL_normalView = ", "\tnormalView = ")
+        .replace("\tnormalView = NORMAL_normalView;\n", "")
         .replace("varyings.v_positionView ", "v_positionView ")
         .replace("varyings.v_positionView,", "v_positionView,")
         .replace(
             "vec2<f32>( ( 1.0 - nodeVar2.x ), ",
             "vec2<f32>( 1.0 - nodeVar2.x, ",
         );
+
+    // One name for every var that holds a texture's size.
+    while let Some(at) = out.find(" = textureDimensions(") {
+        let start = out[..at].rfind('\t').map_or(0, |tab| tab + 1);
+        let name = out[start..at].to_string();
+        if name == "textureSize" {
+            // Already renamed: hide it from the search.
+            out.replace_range(at..at + 3, " := ");
+            continue;
+        }
+        // With the space after it: `nodeVar1` is a prefix of `nodeVar10`.
+        out = out.replace(&format!("{name} "), "textureSize ");
+    }
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
     for prefix in [
@@ -103,6 +150,14 @@ fn flow(wgsl: &str, to: &str) -> String {
             .position(|l| l.trim_start().starts_with(to))
             .unwrap_or_else(|| panic!("no line starting {to:?} in\n{wgsl}"));
     lines[start..=end].join("\n")
+}
+
+/// [`flow`]'s lines in no order, for what the two emit in different ones.
+fn line_set(wgsl: &str, to: &str) -> Vec<String> {
+    let text = canonical(&flow(wgsl, to));
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    lines.sort();
+    lines
 }
 
 #[track_caller]
@@ -199,18 +254,72 @@ fn floor_matches_three() {
     // Nothing of the floor's own in the vertex stage: the varyings, which the
     // port assigns in another order (`v_positionWorld` first), so the lines
     // are compared as a set.
-    let varyings = |wgsl: &str| {
-        let text = canonical(&flow(wgsl, "varyings.builtinClipSpace"));
-        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-        lines.sort();
-        lines
-    };
-    assert_eq!(varyings(&program.vertex_wgsl), varyings(THREE_FLOOR_VERTEX));
+    assert_eq!(
+        line_set(&program.vertex_wgsl, "varyings.builtinClipSpace"),
+        line_set(THREE_FLOOR_VERTEX, "varyings.builtinClipSpace")
+    );
     // Without the shadow: with it the port copies `shadowPositionWorld` ahead
     // of the tangent frame, where three does so after it.
     assert_same(
         &build(&material, false).fragment_wgsl,
         THREE_FLOOR_FRAGMENT,
         "normalView = normalize",
+    );
+}
+
+/// `webgpu_reflection_blurred`'s floor: the rings, the reflection, forty
+/// premultiplied taps of its colour masked by its depth, the composite, and
+/// the hemisphere and point lights, whose colour is the rings again.
+#[test]
+fn blurred_floor_matches_three() {
+    let circle = webgpu_reflection_blurred::animated_circle();
+    let uniform = |value| uniform_settable(Type::F32, vec![value]).0;
+    let (_reflection, material) =
+        webgpu_reflection_blurred::create_floor_material(&circle, &uniform(0.9), &uniform(0.2));
+    let light = |index, kind, color_node| LightDesc {
+        color_node,
+        index,
+        kind,
+        shadow_map: None,
+    };
+    let ctx = SetupContext {
+        lights: vec![
+            light(0, LightKind::Hemisphere, None),
+            light(1, LightKind::Point, Some(circle.mul(50.0))),
+        ],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    assert_eq!(
+        line_set(&program.vertex_wgsl, "varyings.builtinClipSpace"),
+        line_set(THREE_BLURRED_FLOOR_VERTEX, "varyings.builtinClipSpace")
+    );
+    assert_same(
+        &program.fragment_wgsl,
+        THREE_BLURRED_FLOOR_FRAGMENT,
+        "EmissiveColor = ",
+    );
+    // The lighting: the port zeroes each accumulator just ahead of its first
+    // use, three all of them at the top.
+    assert_eq!(
+        line_set(&program.fragment_wgsl, "return output"),
+        line_set(THREE_BLURRED_FLOOR_FRAGMENT, "return output")
+    );
+}
+
+/// The background is built inside the skybox's `BackSide` material, so its
+/// `normalWorld` is negated and the blue is below the horizon.
+#[test]
+fn blurred_background_matches_three() {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.side = Side::Back;
+    material.color_node = Some(background_node_color_node(
+        webgpu_reflection_blurred::background_node(),
+    ));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    assert_same(
+        &program.fragment_wgsl,
+        THREE_BLURRED_BACKGROUND,
+        "DiffuseColor.w = ( DiffuseColor.w",
     );
 }
