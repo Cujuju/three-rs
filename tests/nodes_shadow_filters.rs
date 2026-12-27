@@ -14,7 +14,7 @@ use three_rs::materials::{
     quad_vertex_node, setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext, Side,
 };
 use three_rs::math::Color;
-use three_rs::nodes::tsl::{float, vec4};
+use three_rs::nodes::tsl::{float, vec3, vec4};
 use three_rs::nodes::NodeBuilder;
 use three_rs::textures::{CubeDepthTexture, DepthTexture, Texture};
 
@@ -312,6 +312,36 @@ fn the_colour_alpha_shapes_the_shadow_only_of_a_material_using_alpha() {
             "DiffuseColor = vec4<f32>( vec3<f32>( 0.0, 0.0, 0.0 ), ( ( 1.0 * nodeVar0.w ) * vec4<f32>( 1.0, 1.0, 1.0, 0.25 ).w ) );"
         );
     }
+}
+
+/// A caster is drawn where `castShadowPositionNode` says, else where
+/// `positionNode` does.
+#[test]
+fn the_shadow_pass_takes_the_cast_shadow_position() {
+    let assigned = |edit: &dyn Fn(&mut MeshBasicNodeMaterial)| {
+        let mut material = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+        edit(&mut material);
+        let shadow = shadow_material_for(&material, ShadowMapType::Pcf);
+        let flow = setup(&shadow, &SetupContext::default(), None);
+        let wgsl = NodeBuilder::new().build(&flow).vertex_wgsl;
+        wgsl.lines()
+            .filter_map(|line| line.trim().strip_prefix("positionLocal = "))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let (drawn, cast) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
+    assert_eq!(assigned(&|_| {}), ["position;"]);
+    assert_eq!(
+        assigned(&|m| m.position_node = Some(drawn.clone())),
+        ["position;", "vec3<f32>( 1.0, 0.0, 0.0 );"]
+    );
+    assert_eq!(
+        assigned(&|m| {
+            m.position_node = Some(drawn.clone());
+            m.cast_shadow_position_node = Some(cast.clone());
+        }),
+        ["position;", "vec3<f32>( 0.0, 1.0, 0.0 );"]
+    );
 }
 
 /// VSM keeps the material's own side for the shadow pass; the other types

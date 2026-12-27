@@ -287,7 +287,7 @@ impl std::fmt::Debug for SubclassProperties {
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
 ///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
-///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `cast_shadow_node` — needs
+///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `cast_shadow_node`, `cast_shadow_position_node` — needs
 ///   [`set_needs_update`](Self::set_needs_update) after it changes, which is
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
@@ -442,6 +442,10 @@ pub struct MeshBasicNodeMaterial {
     /// `renderer.shadowMap.transmitted` is on (`docs/nodes.md` §43).
     /// `Renderer._getShadowNodes()` reads its `.rgb` and `.a`.
     pub cast_shadow_node: Option<NodeRef>,
+    /// `material.castShadowPositionNode` — the local position this material's
+    /// casters are drawn at in a shadow map, in place of
+    /// [`position_node`](Self::position_node). `None` keeps that one.
+    pub cast_shadow_position_node: Option<NodeRef>,
     /// `material.receivedShadowPositionNode` —
     /// `ShadowBaseNode.setupShadowPosition()` assigns it to
     /// `shadowPositionWorld` instead of `positionWorld`.
@@ -902,6 +906,7 @@ impl Default for MeshBasicNodeMaterial {
             environment_specular: true,
             mask_node: None,
             cast_shadow_node: None,
+            cast_shadow_position_node: None,
             received_shadow_position_node: None,
             fog: true,
             // `MeshStandardMaterial` defaults.
