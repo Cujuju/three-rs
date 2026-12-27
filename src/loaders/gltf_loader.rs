@@ -2559,7 +2559,7 @@ fn parse_glb(data: &[u8]) -> Result<(Value, Option<Vec<u8>>), Error> {
 }
 
 /// A `data:` URI, base64 or percent-encoded.
-fn decode_data_uri(uri: &str) -> Result<Vec<u8>, Error> {
+pub(super) fn decode_data_uri(uri: &str) -> Result<Vec<u8>, Error> {
     let (header, payload) = uri
         .split_once(',')
         .ok_or_else(|| GltfError::BadDataUri(uri.to_string()))?;

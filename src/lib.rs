@@ -181,7 +181,7 @@ pub use lights::{
 };
 pub use loaders::{
     BufferGeometryLoader, CubeTextureLoader, ExrLoader, HdrCubeTextureLoader, HdrLoader,
-    Ktx2Loader, TextureLoader,
+    Ktx2Loader, ObjectLoader, TextureLoader,
 };
 pub use materials::{
     Line2NodeMaterial, LineBasicNodeMaterial, MaterialKind, MeshBasicNodeMaterial,

@@ -221,3 +221,22 @@ fn instancing_loads() {
         .remove("isInstancedBufferGeometry");
     assert_eq!(parse(&json).instance_count, None);
 }
+
+/// `data.groups`, or `data.drawcalls` / `data.offsets` where it is absent. An
+/// open-ended group's `Infinity` is null in JSON and covers any buffer.
+#[test]
+fn groups_load() {
+    for key in ["groups", "drawcalls", "offsets"] {
+        let json = serde_json::json!({ "data": { key: [
+            { "start": 0, "count": 6, "materialIndex": 1 },
+            { "start": 6, "count": null },
+        ] } });
+        let geometry = BufferGeometryLoader::new().parse(&json).expect("it parses");
+        let groups: Vec<_> = geometry
+            .groups
+            .iter()
+            .map(|g| (g.start, g.count, g.material_index))
+            .collect();
+        assert_eq!(groups, [(0, 6, 1), (6, u32::MAX as usize, 0)], "{key}");
+    }
+}
