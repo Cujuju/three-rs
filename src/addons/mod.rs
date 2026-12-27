@@ -30,6 +30,7 @@ pub mod libs;
 pub mod lighting;
 pub mod lights;
 pub mod lines;
+pub mod loft_geometry;
 pub mod materials;
 pub mod misc;
 pub mod objects;
