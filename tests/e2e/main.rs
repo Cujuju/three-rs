@@ -377,6 +377,10 @@ mod webgpu_loader_gltf_diffuse_roughness;
 #[allow(dead_code)]
 mod webgpu_cubemap_adjustments;
 
+#[path = "../../examples/webgpu_cubemap_dynamic.rs"]
+#[allow(dead_code)]
+mod webgpu_cubemap_dynamic;
+
 #[path = "../../examples/webgpu_cubemap_mix.rs"]
 #[allow(dead_code)]
 mod webgpu_cubemap_mix;
@@ -3969,6 +3973,51 @@ fn webgpu_cubemap_adjustments() {
     });
 }
 
+/// `webgpu_cubemap_dynamic`: a `CubeCamera` captures the scene into a cube with
+/// mipmaps every frame, and the sphere reads the PMREM filtered from it.
+/// three.js r188 scores 0 of 100000 against its own reference here.
+#[test]
+fn webgpu_cubemap_dynamic() {
+    let name = "webgpu_cubemap_dynamic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_cubemap_dynamic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_cubemap_dynamic::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_cubemap_dynamic::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The partial-update rung: a carbon-fibre plane whose map is patched by
 /// `renderer.copyTextureToTexture( dataTexture, diffuseMap, null, position )`
 /// every tenth of a second.
@@ -7216,6 +7265,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_cubemap_mix);
     // Both PMREMs are built on the first frame.
     rung!(webgpu_cubemap_adjustments);
+    // Six captures and a PMREM every frame, into the same targets.
+    rung!(webgpu_cubemap_dynamic);
     rung!(webgpu_loader_gltf_diffuse_roughness);
     rung!(webgpu_equirectangular);
     rung!(webgpu_loader_gltf_compressed);
