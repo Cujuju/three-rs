@@ -1368,6 +1368,9 @@ pub struct Renderer {
     /// light's index in the render list — `light.shadow.map` in three.js. Filled
     /// by the shadow pass, before any material setup reads it.
     shadow_maps: HashMap<usize, ShadowMap>,
+    /// Which light each of `shadow_maps` was last rendered for, and with which
+    /// `shadowMap.type`: what a shadow that does not want an update can keep.
+    shadow_map_lights: HashMap<usize, (u32, ShadowMapType)>,
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
     /// once.
@@ -1746,6 +1749,7 @@ impl Renderer {
             shadow_map_transmitted: false,
             vsm_passes: HashMap::new(),
             shadow_maps: HashMap::new(),
+            shadow_map_lights: HashMap::new(),
             shadow_targets: HashMap::new(),
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
@@ -3168,7 +3172,28 @@ impl Renderer {
             };
             if let Some(shadow_node) = custom_shadow_node {
                 self.shadow_maps.insert(index, ShadowMap::Node(shadow_node));
+                self.shadow_map_lights.remove(&index);
                 continue;
+            }
+
+            // `ShadowNode.updateBefore()`: `shadow.needsUpdate ||
+            // shadow.autoUpdate`. The maps here belong to a place in the light
+            // list, so one drawn for another light, or for another
+            // `shadowMap.type`, is no shadow to keep.
+            {
+                let mut object = node.borrow_mut();
+                let light = (object.id, shadow_type);
+                let casts = object.cast_shadow;
+                if let Some(shadow) = object.light_mut().and_then(|l| l.shadow.as_mut()) {
+                    let current = self.shadow_map_lights.get(&index) == Some(&light);
+                    if casts && current && !shadow.needs_update && !shadow.auto_update {
+                        continue;
+                    }
+                    if casts {
+                        shadow.needs_update = false;
+                        self.shadow_map_lights.insert(index, light);
+                    }
+                }
             }
 
             // `PointShadowNode.renderShadow()` — six faces into a cube map.
