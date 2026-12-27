@@ -289,6 +289,9 @@ mod webgpu_postprocessing_smaa;
 #[allow(dead_code)]
 mod webgpu_postprocessing_pixel;
 
+#[path = "../../examples/webgpu_postprocessing_fog.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_fog;
 #[path = "../../examples/webgpu_postprocessing_ssr_mirror.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssr_mirror;
@@ -1813,6 +1816,106 @@ fn webgpu_postprocessing_retro() {
         webgpu_postprocessing_retro::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// Lucy in cloud fog raymarched at 0.4 of the resolution into a red target
+/// and brought back by a joint bilateral filter over the full-size depth. See
+/// `docs/webgpu_postprocessing_fog-progress.md`.
+#[test]
+fn webgpu_postprocessing_fog() {
+    let name = "webgpu_postprocessing_fog";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_fog::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_fog::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_postprocessing_fog::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `createNoise3DTexture()`'s bytes. The hash is FNV-1a over the
+/// `Uint8Array` the page's own function returns at r188, run under node.
+#[test]
+fn postprocessing_fog_volume_matches_three() {
+    let data = webgpu_postprocessing_fog::volume_data();
+    assert_eq!(data.len(), 96 * 96 * 96);
+    let hash = data.iter().fold(0xcbf29ce484222325u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    assert_eq!(hash, 0x02d73ca4c652346c);
+}
+
+/// The GUI's three filters, its density and its resolution scale. The Gaussian
+/// filter reads the raymarch without sampling it in the composite, so this
+/// also holds the raymarch to being redrawn under it.
+#[test]
+fn postprocessing_fog_filters_and_density_change_the_frame() {
+    use webgpu_postprocessing_fog::{animate, init, App, Filter};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    // Ignores the few levels a shadow edge moves by.
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let bilateral = frame(&mut app);
+    assert_eq!(app.fog.low_res_fog.texture().size(), (320, 200));
+    app.set_filter(Filter::Raw);
+    let raw = frame(&mut app);
+    app.set_filter(Filter::Gaussian);
+    let blurred = frame(&mut app);
+    assert!(bilateral != raw && blurred != raw && blurred != bilateral);
+    app.fog.fog_density.set(vec![0.0]);
+    let blurred_clear = frame(&mut app);
+    let lit = differ(&blurred, &blurred_clear);
+    assert!(lit > 1000, "density moved {lit} pixels under the blur");
+    app.set_filter(Filter::JointBilateral);
+    let clear = frame(&mut app);
+    let lit = differ(&bilateral, &clear);
+    assert!(lit > 1000, "density moved {lit} pixels");
+    app.set_grid(true);
+    app.set_resolution_scale(0.5);
+    let grid = frame(&mut app);
+    assert!(differ(&grid, &clear) > 1000);
+    assert_eq!(app.fog.low_res_fog.texture().size(), (400, 250));
 }
 
 /// The steampunk camera on a mirror disc, reflecting the previous frame.
@@ -7204,6 +7307,7 @@ fn steady_frame_builds_nothing() {
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
     // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
+    rung!(webgpu_postprocessing_fog);
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `Reprojection.update()` does. The history and the resolve also swap
