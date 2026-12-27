@@ -52,7 +52,7 @@ use crate::materials::{
 };
 use crate::math::{Color, ColorSpace, Euler, EulerOrder, Quaternion, Vector2, Vector3};
 use crate::objects::{Bone, Group, Line, LineSegments, Mesh, Payload, Points, Sprite};
-use crate::textures::{Image, MinFilter, Texture, TextureFilter, Wrapping};
+use crate::textures::{Image, MinFilter, Texture, TextureFilter, TextureType, Wrapping};
 
 /// three.js' `ObjectLoader`.
 #[derive(Default)]
@@ -924,8 +924,14 @@ fn parse_light(data: &Value, light: &mut LightObject) -> Result<(), Error> {
     if boolean(json, "autoUpdate")? == Some(false) {
         return Err(unsupported("shadow autoUpdate", &json["autoUpdate"]));
     }
-    // `UnsignedByteType`, the default
-    constant(json, "mapType", &[(1009, ())])?;
+    let map_types = [
+        (1009, TextureType::UnsignedByte),
+        (1015, TextureType::Float),
+        (1016, TextureType::HalfFloat),
+    ];
+    if let Some(map_type) = constant(json, "mapType", &map_types)? {
+        shadow.map_type = map_type;
+    }
     if let Some(intensity) = number(json, "intensity")? {
         shadow.intensity = intensity;
     }

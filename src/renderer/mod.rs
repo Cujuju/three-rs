@@ -3588,8 +3588,8 @@ impl Renderer {
 
             // `ShadowNode.setupRenderTarget()`: the `depth24plus`
             // `ShadowDepthTexture` every `textureSampleCompare` reads and,
-            // only with `shadowMap.transmitted`, an `rgba8unorm` colour
-            // target holding each caster's `castShadowNode`
+            // only with `shadowMap.transmitted`, a colour target of
+            // `shadow.mapType` holding each caster's `castShadowNode`
             // (`count: renderer.shadowMap.transmitted ? 1 : 0`).
             let (width, height) = (map_size.x as u32, map_size.y as u32);
             let target = self
@@ -3600,14 +3600,14 @@ impl Renderer {
                         width,
                         height,
                         RenderTargetOptions {
-                            texture_type: TextureType::UnsignedByte,
+                            texture_type: shadow.map_type,
                             samples: 0,
                             depth_buffer: true,
                             min_filter: TextureFilter::Linear,
                             mag_filter: TextureFilter::Linear,
                         },
                     )
-                    .expect("three-rs: the shadow target is an UnsignedByte colour type");
+                    .expect("three-rs: `LightShadow::map_type` is a colour type");
                     let depth = DepthTexture::new();
                     depth.set_filters(TextureFilter::Linear, TextureFilter::Linear);
                     target.set_depth_texture(depth);

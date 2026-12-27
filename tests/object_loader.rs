@@ -9,7 +9,7 @@ use three_rs::loaders::ObjectLoader;
 use three_rs::materials::{Blending, DepthFunc, Side};
 use three_rs::math::{EulerOrder, Vector2, Vector3};
 use three_rs::testing::three_js_dir;
-use three_rs::textures::Wrapping;
+use three_rs::textures::{TextureType, Wrapping};
 use three_rs::{
     Color, Error, MaterialKind, MeshBasicNodeMaterial, MinFilter, Payload, TextureFilter,
 };
@@ -186,7 +186,7 @@ fn lights_take_their_arguments_targets_and_shadows() {
                     "type": "SpotLight", "color": 0x00ff00, "intensity": 3, "distance": 9,
                     "angle": 0.5, "penumbra": 0.25, "decay": 1, "target": "aim", "castShadow": true,
                     "shadow": {
-                        "bias": -0.01, "mapSize": [1024, 256],
+                        "bias": -0.01, "mapSize": [1024, 256], "mapType": 1016,
                         "camera": { "type": "PerspectiveCamera", "near": 2, "far": 30 },
                     },
                 },
@@ -223,6 +223,7 @@ fn lights_take_their_arguments_targets_and_shadows() {
     let shadow = spot.shadow.as_ref().expect("a shadow");
     assert_eq!(shadow.bias, -0.01);
     assert_eq!(shadow.map_size, Vector2::new(1024.0, 256.0));
+    assert_eq!(shadow.map_type, TextureType::HalfFloat);
     assert_eq!((shadow.camera.near(), shadow.camera.far()), (2.0, 30.0));
 
     let mut sun = root.children[1].borrow_mut();
