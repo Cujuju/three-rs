@@ -293,6 +293,10 @@ mod webgpu_postprocessing_pixel;
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssr_mirror;
 
+#[path = "../../examples/webgpu_postprocessing_ssgi.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssgi;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -1870,6 +1874,91 @@ fn webgpu_postprocessing_ssr_mirror() {
         &mut app,
         webgpu_postprocessing_ssr_mirror::animate,
         |app| app.renderer.device(),
+    );
+}
+
+/// The Cornell box lit by last frame's beauty.
+///
+/// Ignored: three.js r188 itself scores 8843 of 100000 pixels (8.8%) against
+/// its own `webgpu_postprocessing_ssgi.jpg` on this machine, over the 0.1%
+/// limit, and lists the page in its e2e suite's exceptions. The port scores
+/// the same 8843, and its frame is three's to the pixel. The harness takes
+/// the first frame, whose SSGI has no previous beauty to gather, and the
+/// screenshot is of a settled picture:
+/// [`webgpu_postprocessing_ssgi_settled`] compares that one.
+/// See `docs/webgpu_postprocessing_ssgi-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssgi() {
+    let name = "webgpu_postprocessing_ssgi";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssgi::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_postprocessing_ssgi::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The page's twelfth frame against the same screenshot, at the same limit:
+/// the light has bounced and TRAA has a history. three's own twelfth frame
+/// differs from it in 2 of 100000 pixels here, and so does the port's.
+/// This is not the page's grade, which is the first frame, as for every page.
+#[test]
+fn webgpu_postprocessing_ssgi_settled() {
+    let out = out_dir("webgpu_postprocessing_ssgi_settled");
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi::init();
+    for _ in 0..12 {
+        webgpu_postprocessing_ssgi::animate(&mut app);
+    }
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+    let result = compare("webgpu_postprocessing_ssgi", &actual, &out);
+    println!(
+        "webgpu_postprocessing_ssgi, frame 12: {} of {} pixels different",
+        result.num_different_pixels,
+        result.width * result.height
+    );
+    assert!(
+        result.pass,
+        "diff wrong in {} pixels; see {}",
+        result.num_different_pixels,
+        out.display()
     );
 }
 
@@ -7204,6 +7293,16 @@ fn steady_frame_builds_nothing() {
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
     // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
+    // That cycle and TRAA's, whose previous depth is 1×1 on frame one as
+    // `webgpu_upscaling_taau`'s below is, so frame three too makes one bind
+    // group. Frames four to eight create nothing.
+    rung!(
+        webgpu_postprocessing_ssgi,
+        0,
+        3,
+        webgpu_postprocessing_ssgi::init(),
+        ["", "", ""]
+    );
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `Reprojection.update()` does. The history and the resolve also swap

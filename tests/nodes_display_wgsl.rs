@@ -1395,8 +1395,76 @@ fn ssgi_gtao_fast_acos_matches_three() {
 }
 
 #[test]
-fn ssgi_composite_matches_three() {
-    check("ssgi_composite", Region::Body);
+fn ssgi_history_matches_three() {
+    check("ssgi_history", Region::Body);
+}
+
+#[test]
+fn ssgi_ballpool_denoise_matches_three() {
+    for label in [
+        "ssgi_ballpool_noisy",
+        "ssgi_ballpool_temporal",
+        "ssgi_ballpool_final",
+    ] {
+        check(label, Region::Body);
+    }
+}
+
+/// The two pages' beauty passes, `m09` and the ball pool's `m15`: a physical
+/// material shaded with `builtinIndirectDiffuseContext()`. The two statements
+/// gated are the context's node, once, and `indirectDiffuse`, where the
+/// scene's irradiance fades by the coverage and the GI comes in.
+#[test]
+fn ssgi_beauty_matches_three() {
+    use three_rs::materials::IndirectDiffuseContext;
+    use three_rs::nodes::tsl::{float, screen_uv, texture_uv, vec4_join};
+
+    let texture = || three_rs::Texture::new(2, 2, Some(vec![0; 16]));
+    let context = |rgb: three_rs::nodes::NodeRef, a: three_rs::nodes::NodeRef| {
+        vec4_join(vec![rgb.mul(float(std::f64::consts::PI)), a.one_minus()])
+    };
+    let gi = texture_uv(&texture(), screen_uv());
+    let ao = texture_uv(&texture(), screen_uv());
+    let denoised = texture_uv(&texture(), screen_uv());
+    for (node, name) in [
+        (
+            context(gi.rgb(), ao.x()),
+            "webgpu_postprocessing_ssgi_m09_beauty.wgsl",
+        ),
+        (
+            context(denoised.rgb(), denoised.w()),
+            "webgpu_postprocessing_ssgi_ballpool_m15_beauty.wgsl",
+        ),
+    ] {
+        let material = three_rs::MeshPhysicalNodeMaterial::physical(
+            three_rs::Color::from_hex(0xffffff),
+            0.7,
+            0.0,
+        );
+        let ctx = SetupContext {
+            lights: vec![LightDesc {
+                index: 0,
+                kind: LightKind::Point,
+                shadow_map: None,
+            }],
+            indirect_diffuse: Some(IndirectDiffuseContext { node }),
+            ..SetupContext::default()
+        };
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &ctx, None))
+            .fragment_wgsl;
+        let three = fixture(name);
+        for which in [
+            Region::Statement("* vec3<f32>( 3.141592653589793 ) ), ( 1.0 - "),
+            Region::Statement(".w ) ) ) + "),
+        ] {
+            assert_eq!(
+                fingerprint(&ours, which),
+                fingerprint(&three, which),
+                "{name}\n\n{ours}"
+            );
+        }
+    }
 }
 
 #[test]

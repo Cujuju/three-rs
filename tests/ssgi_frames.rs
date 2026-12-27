@@ -1,8 +1,6 @@
-//! `ssgi()`, over frames. three lists `webgpu_postprocessing_ssgi` in its
-//! e2e exception list, so there is no reference screenshot and no rung; the
-//! SSGI shader is gated against three's dump in
-//! `tests/nodes_display_wgsl.rs`, and what its two targets hold is checked
-//! here.
+//! `ssgi()`, over frames. The SSGI shader is gated against three's dump in
+//! `tests/nodes_display_wgsl.rs` and its page in `tests/ssgi_page_frames.rs`;
+//! what its two targets hold is checked here.
 //!
 //! An unlit red wall standing on an unlit white floor, seen from in front
 //! and to the side, with a scene pass writing colour, depth and packed
