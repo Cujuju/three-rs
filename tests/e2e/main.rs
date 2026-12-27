@@ -207,6 +207,10 @@ mod webgpu_hdr;
 #[allow(dead_code)]
 mod webgpu_particles_soft;
 
+#[path = "../../examples/webgpu_mrt_mask.rs"]
+#[allow(dead_code)]
+mod webgpu_mrt_mask;
+
 #[path = "../../examples/webgpu_postprocessing_afterimage.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_afterimage;
@@ -1808,6 +1812,50 @@ fn webgpu_particles_soft() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_particles_soft::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Michelle and one of four spheres glow: their materials' own `mrtNode`s
+/// write the pass's `mask` output, which is blurred and added to the picture.
+#[test]
+fn webgpu_mrt_mask() {
+    let name = "webgpu_mrt_mask";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_mrt_mask::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_mrt_mask::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_mrt_mask::animate, |app| {
         app.renderer.device()
     });
 }
@@ -7298,6 +7346,9 @@ fn steady_frame_builds_nothing() {
     // The same swap.
     rung!(webgpu_hdr, 0, 2);
     rung!(webgpu_particles_soft);
+    // `skeleton.update()` marks Michelle's bone texture `needsUpdate` every
+    // frame; three.js uploads the same one.
+    rung!(webgpu_mrt_mask, 1);
     rung!(webgpu_tsl_halftone);
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);

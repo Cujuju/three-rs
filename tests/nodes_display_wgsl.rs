@@ -25,6 +25,9 @@ mod materials;
 #[path = "../examples/webgpu_hdr.rs"]
 #[allow(dead_code)]
 mod webgpu_hdr;
+#[path = "../examples/webgpu_mrt_mask.rs"]
+#[allow(dead_code)]
+mod webgpu_mrt_mask;
 #[path = "../examples/webgpu_particles_soft.rs"]
 #[allow(dead_code)]
 mod webgpu_particles_soft;
@@ -673,6 +676,106 @@ fn hdr_brush_matches_three() {
     let ours = fingerprint(&program.fragment_wgsl, Region::Body);
     let three = fingerprint(&fixture("webgpu_hdr_m01_brush.wgsl"), Region::Body);
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// `webgpu_mrt_mask`: what each material writes to `output` and `mask` under
+/// the pass's MRT, the merged-tap blur of the mask, and the output the
+/// pipeline draws. `output.renderOutput()` in the pass is the alpha clamp
+/// between an unpremultiply and a premultiply; in the pipeline it is the
+/// renderer's tone mapping and sRGB as well.
+#[test]
+fn mrt_mask_matches_three() {
+    let michelle = {
+        let mut material = three_rs::MeshBasicNodeMaterial::standard(
+            three_rs::Color::from_hex(0xffffff),
+            1.0,
+            0.0,
+        );
+        // The maps Michelle.glb gives her, for the bindings.
+        let map = || Some(three_rs::textures::Texture::new(1, 1, Some(vec![255; 4])));
+        material.map = map();
+        material.metalness_map = map();
+        material.roughness_map = map();
+        material.normal_map = map();
+        material.emissive_map = map();
+        material.mrt_node = Some(webgpu_mrt_mask::michelle_mrt());
+        material
+    };
+    let spheres = webgpu_mrt_mask::sphere_materials();
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: None,
+        }],
+        mrt: Some(three_rs::materials::MrtContext {
+            node: Some(webgpu_mrt_mask::scene_mrt()),
+            attachments: ["output", "mask"].map(String::from).to_vec(),
+            output_types: Vec::new(),
+        }),
+        ..SetupContext::default()
+    };
+    // From `Output` on: the lighting above it is graded elsewhere.
+    for (material, three, mask) in [
+        (
+            &spheres[0],
+            "webgpu_mrt_mask_m04_masked_sphere.wgsl",
+            "output.m1 = Output;",
+        ),
+        (
+            &spheres[1],
+            "webgpu_mrt_mask_m03_sphere.wgsl",
+            "output.m1 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );",
+        ),
+        (
+            &michelle,
+            "webgpu_mrt_mask_m07_michelle.wgsl",
+            "( Output + vec4<f32>( 1.0 ) );",
+        ),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(material, &ctx, None))
+            .fragment_wgsl;
+        let three = fixture(three);
+        let tail = Region::From("Output = max(");
+        assert_eq!(
+            fingerprint(&ours, tail),
+            fingerprint(&three, tail),
+            "\n{ours}"
+        );
+        assert!(
+            three.contains(mask) && ours.contains(mask),
+            "{mask}\n{ours}"
+        );
+    }
+
+    let texture =
+        || three_rs::textures::Texture::render_target(4, 4, wgpu::TextureFormat::Rgba16Float);
+    let blur = three_rs::nodes::display::gaussian_blur(
+        &texture(),
+        None,
+        20,
+        three_rs::nodes::display::GaussianBlurOptions::default(),
+    );
+    let mut pipeline = three_rs::MeshBasicNodeMaterial::new();
+    pipeline.fragment_node = Some(webgpu_mrt_mask::output_node(
+        three_rs::nodes::tsl::texture_uv(&texture(), three_rs::nodes::tsl::uv()),
+        blur.node(),
+        three_rs::ToneMapping::Neutral,
+    ));
+    for (material, three) in [
+        (blur.quad_materials()[0], "webgpu_mrt_mask_m09_blur.wgsl"),
+        (&pipeline, "webgpu_mrt_mask_m11_output.wgsl"),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(material, &SetupContext::default(), None))
+            .fragment_wgsl;
+        assert_eq!(
+            fingerprint(&ours, Region::Body),
+            fingerprint(&fixture(three), Region::Body),
+            "\n{ours}"
+        );
+    }
 }
 
 /// `webgpu_particles_soft`'s smoke, `softParticles()` in a sprite's opacity:
