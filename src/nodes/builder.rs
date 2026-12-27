@@ -282,7 +282,8 @@ pub struct ComputeFlow {
     /// unless the kernel has a barrier (`docs/nodes.md` §84.6). `None` is a
     /// `computeKernel()`: no bounds check, and the workgroup counts come with
     /// the dispatch
-    /// ([`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
+    /// ([`Renderer::compute_workgroups`](crate::Renderer::compute_workgroups),
+    /// [`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
     pub count: Option<usize>,
     /// `ComputeNode`'s `workgroupSize`, padded to three components exactly as
     /// `computeKernel( node, workgroupSize = [ 64 ] )` pads it.
@@ -3603,6 +3604,14 @@ impl NodeBuilder {
             Node::TextureSize { texture, level } => {
                 let (texture, level) = (texture.clone(), level.clone());
                 let (name, _kind) = self.texture_slots(&texture, None);
+                // `textureNode.isStorageTexture ? … : …`: a storage view has
+                // one level, and WGSL has no overload that takes one.
+                if matches!(
+                    &*texture,
+                    TextureSource::Storage(..) | TextureSource::Storage3D(..)
+                ) {
+                    return format!("textureDimensions( {name} )");
+                }
                 let slevel = self.generate(&level);
                 wgsl::texture_size(&name, &slevel)
             }

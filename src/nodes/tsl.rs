@@ -5083,6 +5083,21 @@ impl StorageTextureNode {
         }
     }
 
+    /// `.size()` — `textureDimensions( t )`, a `vec2<u32>`: the size of the
+    /// texture as this binding sees it, read when the kernel runs.
+    ///
+    /// # Panics
+    ///
+    /// For a 3-D storage texture, whose size is a `vec3<u32>` that nothing
+    /// reads yet.
+    pub fn size(&self) -> NodeRef {
+        assert!(
+            matches!(&*self.source, TextureSource::Storage(..)),
+            "three-rs: size() is ported for a 2-D storage texture"
+        );
+        texture_size((*self.source).clone(), int(0))
+    }
+
     /// `.load( coord )` — `textureLoad( t, coord )`, the texel at an integer
     /// coordinate, with no level (`generateStorageTextureLoad()`).
     pub fn load(&self, coord: impl Into<NodeRef>) -> NodeRef {
@@ -7064,7 +7079,7 @@ pub fn ivec2(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
 }
 
 /// `textureSize( textureLoad( map ), level )` — `textureDimensions`, a
-/// `vec2<u32>`.
+/// `vec2<u32>`. A storage texture has no levels, so its `level` is not written.
 pub fn texture_size(source: TextureSource, level: NodeRef) -> NodeRef {
     NodeRef::new(Node::TextureSize {
         texture: Rc::new(source),

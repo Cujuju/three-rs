@@ -1135,6 +1135,17 @@ impl Rect {
     }
 }
 
+/// `ComputeNode`'s `dispatchSize`, by where the workgroup counts come from.
+#[derive(Clone, Copy)]
+enum DispatchSize<'a> {
+    /// `compute( count )`: enough workgroups for the flow's own count.
+    Count,
+    /// `compute( [ x, y, z ] )`.
+    Workgroups([u32; 3]),
+    /// `compute( indirectStorageBufferAttribute )`.
+    Indirect(&'a crate::core::IndirectStorageBufferAttribute),
+}
+
 /// three.js' `WebGPURenderer`.
 ///
 /// Owns the device and queue, the scene's program and texture caches, and the
@@ -1753,10 +1764,14 @@ impl Renderer {
         // (`WGSLNodeBuilder.enableSubGroups()`). An adapter without it only
         // costs those kernels: `compute()` logs three's error and skips them.
         //
+        // `FLOAT32_BLENDABLE` is WebGPU's `float32-blendable`, which
+        // `LightMapper` sums its samples with (and checks for).
+        //
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
         let wanted = wgpu::Features::FLOAT32_FILTERABLE
+            | wgpu::Features::FLOAT32_BLENDABLE
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | COMPRESSION_FEATURES
@@ -5578,7 +5593,7 @@ impl Renderer {
         if flow.count.is_none() {
             return Err(Error::ComputeDispatchSize { count: None });
         }
-        self.compute_dispatch(flow, None)
+        self.compute_dispatch(flow, DispatchSize::Count)
     }
 
     /// `renderer.compute( computeNode, indirectAttribute )` — the same kernel
@@ -5603,7 +5618,28 @@ impl Renderer {
         if flow.count.is_some() {
             return Err(Error::ComputeDispatchSize { count: flow.count });
         }
-        self.compute_dispatch(flow, Some(dispatch))
+        self.compute_dispatch(flow, DispatchSize::Indirect(dispatch))
+    }
+
+    /// `renderer.compute( computeNode, [ x, y, z ] )`, or a kernel made with
+    /// `.compute( [ x, y, z ], workgroupSize )` — the same kernel with its
+    /// workgroup counts given (`WebGPUBackend.compute()`'s
+    /// `Array.isArray( dispatchSize )`).
+    ///
+    /// The kernel must be a [`ComputeFlow::kernel`]: `ComputeNode.setup()`
+    /// builds its bounds check only for a scalar count, and one that has it
+    /// returns [`Error::ComputeDispatchSize`]. A count above the device's
+    /// `max_compute_workgroups_per_dimension` is [`Error::ComputeDispatch`],
+    /// where three logs a validation error.
+    pub fn compute_workgroups(
+        &mut self,
+        flow: &ComputeFlow,
+        workgroups: [u32; 3],
+    ) -> Result<(), Error> {
+        if flow.count.is_some() {
+            return Err(Error::ComputeDispatchSize { count: flow.count });
+        }
+        self.compute_dispatch(flow, DispatchSize::Workgroups(workgroups))
     }
 
     /// `WGSLNodeBuilder.enableSubGroups()` on a device without
@@ -5631,7 +5667,7 @@ impl Renderer {
     fn compute_dispatch(
         &mut self,
         flow: &ComputeFlow,
-        indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
+        size: DispatchSize<'_>,
     ) -> Result<(), Error> {
         let invalid_dispatch = || Error::ComputeDispatch {
             count: flow.count.unwrap_or_default(),
@@ -5666,8 +5702,16 @@ impl Renderer {
             }
         };
 
-        // An indirect dispatch supplies its own dimensions.
-        if indirect.is_none() && !program.direct_dispatch_valid {
+        let valid = match size {
+            DispatchSize::Count => program.direct_dispatch_valid,
+            DispatchSize::Workgroups(size) => {
+                let limit = self.device.limits().max_compute_workgroups_per_dimension;
+                size.into_iter().all(|n| n <= limit)
+            }
+            // It supplies its own dimensions.
+            DispatchSize::Indirect(_) => true,
+        };
+        if !valid {
             return Err(invalid_dispatch());
         }
         if self.subgroups_unsupported(program.subgroups) {
@@ -5712,7 +5756,14 @@ impl Renderer {
             ..Default::default()
         };
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);
-        let indirect = indirect.map(|attribute| self.indirect_buffer(attribute).gpu);
+        let indirect = match size {
+            DispatchSize::Indirect(attribute) => Some(self.indirect_buffer(attribute).gpu),
+            _ => None,
+        };
+        let [x, y, z] = match size {
+            DispatchSize::Workgroups(size) => size,
+            _ => program.dispatch,
+        };
 
         let mut encoder = self
             .device
@@ -5731,10 +5782,7 @@ impl Renderer {
             }
             match &indirect {
                 Some(buffer) => pass.dispatch_workgroups_indirect(buffer, 0),
-                None => {
-                    let [x, y, z] = program.dispatch;
-                    pass.dispatch_workgroups(x, y, z);
-                }
+                None => pass.dispatch_workgroups(x, y, z),
             }
         }
         self.queue.submit(Some(encoder.finish()));
