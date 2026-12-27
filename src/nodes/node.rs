@@ -849,6 +849,13 @@ pub enum BufferSource {
     /// the elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// [`Live`](Self::Live) with `setGroup( renderGroup ).setName( name )`.
+    RenderLive {
+        /// The binding's name in WGSL.
+        name: &'static str,
+        /// The reader.
+        value: LiveValue,
+    },
 }
 
 impl BufferSource {
@@ -881,6 +888,7 @@ impl BufferSource {
             BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
                 (UniformGroup::Render, None)
             }
+            BufferSource::RenderLive { name, .. } => (UniformGroup::Render, Some(name)),
             _ => (UniformGroup::Object, None),
         }
     }
@@ -2499,6 +2507,10 @@ impl std::hash::Hash for BufferSource {
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::RenderLive { name, value } => {
+                name.hash(state);
+                value.hash(state);
+            }
             BufferSource::InstanceMatrix
             | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstanceColor
@@ -2601,6 +2613,11 @@ impl std::fmt::Debug for BufferSource {
                 .field("read_only", read_only)
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::RenderLive { name, value } => f
+                .debug_struct("RenderLive")
+                .field("name", name)
+                .field("value", value)
+                .finish(),
         }
     }
 }

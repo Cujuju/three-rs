@@ -61,7 +61,7 @@ use crate::lights::{
     LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
     ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
-use crate::materials::phong::{LightDesc, ShadowMap};
+use crate::materials::phong::{LightDesc, ShadowBaseNodeRef, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
@@ -1361,6 +1361,12 @@ pub struct Renderer {
     /// light's index in the render list — `light.shadow.map` in three.js. Filled
     /// by the shadow pass, before any material setup reads it.
     shadow_maps: HashMap<usize, ShadowMap>,
+    /// The lights the scene's `ShadowBaseNode`s render instead of their own
+    /// (`CSMShadowNode.lights`), from the last [`render_shadows`]. They are in
+    /// no light list; their maps and uniforms are indexed after it.
+    ///
+    /// [`render_shadows`]: Self::render_shadows
+    shadow_base_lights: Vec<ObjectRef>,
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
     /// once.
@@ -1738,6 +1744,7 @@ impl Renderer {
             shadow_map_transmitted: false,
             vsm_passes: HashMap::new(),
             shadow_maps: HashMap::new(),
+            shadow_base_lights: Vec::new(),
             shadow_targets: HashMap::new(),
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
@@ -2370,6 +2377,9 @@ impl Renderer {
         if self.outline_selection.is_none() {
             self.render_shadows(scene, &render_list, camera);
         }
+        // Kept here: a node of this scene may render another one before this
+        // pass is drawn.
+        let shadow_base_lights = self.shadow_base_lights.clone();
 
         // `LightsNode`'s list, as the materials see it: the kind decides which
         // `AnalyticLightNode` subclass generates, and the shadow map (present
@@ -2940,6 +2950,7 @@ impl Renderer {
         let lights: Vec<LightState> = render_list
             .lights
             .iter()
+            .chain(&shadow_base_lights)
             .map(|node| {
                 gather_light_state(&mut node.borrow_mut(), &camera_view, shadow_map_enabled)
             })
@@ -3120,6 +3131,7 @@ impl Renderer {
         render_list: &RenderList,
         camera: &dyn RenderCamera,
     ) {
+        self.shadow_base_lights.clear();
         if !self.shadow_map_enabled {
             return;
         }
@@ -3128,7 +3140,13 @@ impl Renderer {
         // rendered as `PCFShadowMap`.
         let shadow_type = self.shadow_map_type.resolved();
 
-        for (index, node) in render_list.lights.iter().enumerate() {
+        let base_nodes = self.update_shadow_base_nodes(render_list, camera);
+        let casters = self.shadow_base_lights.clone();
+        for (index, node) in render_list.lights.iter().chain(&casters).enumerate() {
+            if base_nodes.iter().any(|(owner, ..)| *owner == index) {
+                continue;
+            }
+
             // `AnalyticLightNode.setupShadow()`: a `shadow.shadowNode` is the
             // light's whole shadow factor. It is not a `ShadowNode`, so
             // nothing renders a map for it.
@@ -3457,6 +3475,44 @@ impl Renderer {
             };
             self.shadow_maps.insert(index, shadow_map);
         }
+
+        for (index, node, indices) in base_nodes {
+            let shadows = indices
+                .filter_map(|i| Some((i, self.shadow_maps.get(&i)?.clone())))
+                .collect();
+            self.shadow_maps
+                .insert(index, ShadowMap::Base { node, shadows });
+        }
+    }
+
+    /// `ShadowBaseNode.updateBefore()` for every casting light whose
+    /// `shadow.shadowNode` is one. Collects the lights the nodes want rendered
+    /// into `shadow_base_lights` and returns, for each owning light, its index,
+    /// its node and the indices its lights were given.
+    fn update_shadow_base_nodes(
+        &mut self,
+        render_list: &RenderList,
+        camera: &dyn RenderCamera,
+    ) -> Vec<(usize, ShadowBaseNodeRef, std::ops::Range<usize>)> {
+        let mut nodes = Vec::new();
+        for (index, light) in render_list.lights.iter().enumerate() {
+            let node = {
+                let object = light.borrow();
+                let shadow = object.light().and_then(|light| light.shadow.as_ref());
+                match shadow {
+                    Some(shadow) if object.cast_shadow && shadow.shadow_node.is_none() => {
+                        shadow.shadow_base_node.clone()
+                    }
+                    _ => None,
+                }
+            };
+            let Some(node) = node else { continue };
+            let start = render_list.lights.len() + self.shadow_base_lights.len();
+            self.shadow_base_lights.extend(node.update_before(camera));
+            let end = render_list.lights.len() + self.shadow_base_lights.len();
+            nodes.push((index, ShadowBaseNodeRef(node), start..end));
+        }
+        nodes
     }
 
     /// `ShadowNode.vsmPass( renderer )`: the vertical blur of the shadow
@@ -5987,7 +6043,7 @@ impl Renderer {
             );
         }
         // A `uniformArray()` over an array the application changes, read now.
-        if let BufferSource::Live(value) = source {
+        if let BufferSource::Live(value) | BufferSource::RenderLive { value, .. } = source {
             let mut data = vec![0f32; count * 4];
             for (out, v) in data.iter_mut().zip(value.get()) {
                 *out = v as f32;
@@ -6152,6 +6208,7 @@ impl Renderer {
             BufferSource::MorphInfluences
             | BufferSource::PreviousMorphInfluences
             | BufferSource::Live(_)
+            | BufferSource::RenderLive { .. }
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
             | BufferSource::CameraWorldMatrices

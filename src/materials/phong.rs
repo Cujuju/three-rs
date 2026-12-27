@@ -12,8 +12,8 @@
 use std::rc::Rc;
 
 use crate::lights::{
-    point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
-    ShadowFilterMap,
+    point_shadow, point_shadow_filtered, LightKind, ShadowBaseNode, ShadowFilter,
+    ShadowFilterInputs, ShadowFilterMap, ShadowSetup,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
@@ -130,6 +130,13 @@ pub enum ShadowMap {
     /// it as the shadow factor in place of a `ShadowNode`, so no shadow
     /// position is assigned and no map is rendered.
     Node(NodeRef),
+    /// `light.shadow.shadowNode` as a `ShadowBaseNode` subclass: its own
+    /// lights' maps, each under the index its uniforms are keyed on, and the
+    /// node that combines them.
+    Base {
+        node: ShadowBaseNodeRef,
+        shadows: Vec<(usize, ShadowMap)>,
+    },
     /// `renderer.shadowMap.transmitted`: a spot or directional light's
     /// depth map (`Planar` or a non-cube `Filtered`) plus the colour target
     /// the shadow pass wrote each caster's `castShadowNode` into, which
@@ -162,6 +169,10 @@ impl std::hash::Hash for ShadowMap {
                 filter.hash(state);
             }
             ShadowMap::Node(node) => node.key().hash(state),
+            ShadowMap::Base { node, shadows } => {
+                node.hash(state);
+                shadows.hash(state);
+            }
             ShadowMap::Transmitted { map, color } => {
                 map.hash(state);
                 color.id().hash(state);
@@ -171,6 +182,32 @@ impl std::hash::Hash for ShadowMap {
                 shadow.key().hash(state);
             }
         }
+    }
+}
+
+/// A [`ShadowBaseNode`] by identity, plus what its `setup()` branches on.
+#[derive(Clone)]
+#[doc(hidden)]
+pub struct ShadowBaseNodeRef(pub std::rc::Rc<dyn ShadowBaseNode>);
+
+impl ShadowBaseNodeRef {
+    fn address(&self) -> usize {
+        std::rc::Rc::as_ptr(&self.0).cast::<u8>() as usize
+    }
+}
+
+impl std::fmt::Debug for ShadowBaseNodeRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ShadowBaseNodeRef")
+            .field(&self.address())
+            .finish()
+    }
+}
+
+impl std::hash::Hash for ShadowBaseNodeRef {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.address().hash(state);
+        self.0.cache_key().hash(state);
     }
 }
 
@@ -207,6 +244,19 @@ pub(crate) fn shadow_node(
     };
     out.push(shadow_position_world().assign(position));
     match map {
+        // Each inner `ShadowNode` runs its own `setupShadowPosition()`, in the
+        // block that reads it.
+        ShadowMap::Base { node, shadows } => {
+            let shadows = shadows
+                .iter()
+                .map(|(index, map)| {
+                    let mut statements = Vec::new();
+                    let node = shadow_node(*index, map, received_shadow_position, &mut statements);
+                    ShadowSetup { statements, node }
+                })
+                .collect();
+            node.0.setup(shadows, out)
+        }
         ShadowMap::Planar(map) => shadow_factor(index, map),
         ShadowMap::Cube(map) => point_shadow(index, map),
         ShadowMap::Filtered {

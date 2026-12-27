@@ -5,6 +5,7 @@ mod light;
 mod light_object;
 mod light_shadow;
 pub(crate) mod point_shadow;
+mod shadow_base_node;
 mod shadow_filter;
 
 pub use light::Light;
@@ -16,6 +17,7 @@ pub use light_object::{
 pub use light_shadow::{LightShadow, ShadowCamera};
 pub use point_shadow::{basic_point_shadow_filter, point_shadow_filter};
 pub(crate) use point_shadow::{point_shadow, point_shadow_filtered, CUBE_DIRECTIONS, CUBE_UPS};
+pub use shadow_base_node::{ShadowBaseNode, ShadowSetup};
 pub use shadow_filter::{
     basic_shadow_filter, pcf_shadow_filter, vsm_pass_horizontal, vsm_pass_vertical,
     vsm_shadow_filter, ShadowFilter, ShadowFilterFn, ShadowFilterInputs, ShadowFilterMap,
