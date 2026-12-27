@@ -1,0 +1,938 @@
+{
+	"models": {
+		"ascii/dolphins.ply": {
+			"index": {
+				"type": "Uint16Array",
+				"hash": "b47d367525b46a05",
+				"head": [ 0, 1, 2, 2, 3, 0, 4, 0, 3, 3, 5, 4 ]
+			},
+			"attributes": {
+				"position": {
+					"itemSize": 3,
+					"normalized": false,
+					"count": 855,
+					"type": "Float32Array",
+					"hash": "edd7cdbdc128e5ee",
+					"head": [ 13.660099983215332, 0, 548.364013671875, -24.939899444580078, 0, 513.5640258789062, -19.609899520874023, -8.130000114440918, 512.8040161132812, 21.280099868774414, -6.099999904632568, 547.093994140625 ]
+				}
+			}
+		},
+		"ascii/dolphins_colored.ply": {
+			"index": {
+				"type": "Uint16Array",
+				"hash": "b47d367525b46a05",
+				"head": [ 0, 1, 2, 2, 3, 0, 4, 0, 3, 3, 5, 4 ]
+			},
+			"attributes": {
+				"position": {
+					"itemSize": 3,
+					"normalized": false,
+					"count": 855,
+					"type": "Float32Array",
+					"hash": "edd7cdbdc128e5ee",
+					"head": [ 13.660099983215332, 0, 548.364013671875, -24.939899444580078, 0, 513.5640258789062, -19.609899520874023, -8.130000114440918, 512.8040161132812, 21.280099868774414, -6.099999904632568, 547.093994140625 ]
+				},
+				"color": {
+					"itemSize": 3,
+					"normalized": true,
+					"count": 855,
+					"type": "Uint8Array",
+					"hash": "67a94de5711af506",
+					"head": [ 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0 ]
+				}
+			}
+		},
+		"binary/dolphins_be.ply": {
+			"index": {
+				"type": "Uint16Array",
+				"hash": "b47d367525b46a05",
+				"head": [ 0, 1, 2, 2, 3, 0, 4, 0, 3, 3, 5, 4 ]
+			},
+			"attributes": {
+				"position": {
+					"itemSize": 3,
+					"normalized": false,
+					"count": 855,
+					"type": "Float32Array",
+					"hash": "edd7cdbdc128e5ee",
+					"head": [ 13.660099983215332, 0, 548.364013671875, -24.939899444580078, 0, 513.5640258789062, -19.609899520874023, -8.130000114440918, 512.8040161132812, 21.280099868774414, -6.099999904632568, 547.093994140625 ]
+				}
+			}
+		},
+		"binary/dolphins_le.ply": {
+			"index": {
+				"type": "Uint16Array",
+				"hash": "b47d367525b46a05",
+				"head": [ 0, 1, 2, 2, 3, 0, 4, 0, 3, 3, 5, 4 ]
+			},
+			"attributes": {
+				"position": {
+					"itemSize": 3,
+					"normalized": false,
+					"count": 855,
+					"type": "Float32Array",
+					"hash": "edd7cdbdc128e5ee",
+					"head": [ 13.660099983215332, 0, 548.364013671875, -24.939899444580078, 0, 513.5640258789062, -19.609899520874023, -8.130000114440918, 512.8040161132812, 21.280099868774414, -6.099999904632568, 547.093994140625 ]
+				}
+			}
+		},
+		"binary/Lucy100k.ply": {
+			"index": {
+				"type": "Uint16Array",
+				"hash": "8abd5b77a480eb72",
+				"head": [ 13807, 13856, 13764, 488, 0, 19529, 3, 2, 1, 13612, 13392, 13553 ]
+			},
+			"attributes": {
+				"position": {
+					"itemSize": 3,
+					"normalized": false,
+					"count": 50002,
+					"type": "Float32Array",
+					"hash": "9e7ec105c36441b7",
+					"head": [ -329.4209289550781, 600.4805908203125, 122.64395904541016, -332.3963928222656, 603.3277587890625, 118.56452178955078, -335.3123474121094, 608.740234375, 114.12545013427734, -340.0711975097656, 611.782470703125, 117.57775115966797 ]
+				}
+			}
+		}
+	},
+	"synthetic": {
+		"quad_and_ngon": {
+			"text": "ply\nformat ascii 1.0\ncomment made by hand\nobj_info nothing\nelement vertex 5\nproperty float x\nproperty float y\nproperty float z\nelement face 3\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n-1 1 0\n4 0 1 2 3\n5 0 1 2 3 4\n3 2 1 0\n",
+			"fromBuffer": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "fe4c002f4e11ea6c",
+					"head": [ 0, 1, 2, 0, 2, 3, 2, 1, 0 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 5,
+						"type": "Float32Array",
+						"hash": "da1a570d4a46e3a5",
+						"head": [ 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "fe4c002f4e11ea6c",
+					"head": [ 0, 1, 2, 0, 2, 3, 2, 1, 0 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 5,
+						"type": "Float32Array",
+						"hash": "da1a570d4a46e3a5",
+						"head": [ 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 ]
+					}
+				}
+			}
+		},
+		"vertex_index_and_crlf": {
+			"text": "ply\r\nformat ascii 1.0\r\nelement vertex 3\r\nproperty float x\r\nproperty float y\r\nproperty float z\r\nelement face 1\r\nproperty list uchar int vertex_index\r\nend_header\r\n0 0 0\r\n1 0 0\r\n0 1 0\r\n3 0 1 2\r\n",
+			"fromBuffer": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "37f11cf1d36d7afe",
+					"head": [ 0, 1, 2 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "1d3535e07c06fa35",
+						"head": [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "37f11cf1d36d7afe",
+					"head": [ 0, 1, 2 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "1d3535e07c06fa35",
+						"head": [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ]
+					}
+				}
+			}
+		},
+		"cr_only": {
+			"text": "ply\rformat ascii 1.0\relement vertex 3\rproperty float x\rproperty float y\rproperty float z\relement face 1\rproperty list uchar int vertex_indices\rend_header\r0 0 0\r1 0 0\r0 1 0\r3 0 1 2\r",
+			"fromBuffer": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "37f11cf1d36d7afe",
+					"head": [ 0, 1, 2 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "1d3535e07c06fa35",
+						"head": [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "37f11cf1d36d7afe",
+					"head": [ 0, 1, 2 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "1d3535e07c06fa35",
+						"head": [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ]
+					}
+				}
+			}
+		},
+		"aliases_and_types": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 2\nproperty short px\nproperty short py\nproperty short pz\nproperty double normalx\nproperty double normaly\nproperty double normalz\nproperty float texture_u\nproperty float texture_v\nproperty ushort diffuse_red\nproperty ushort diffuse_green\nproperty ushort diffuse_blue\nend_header\n-32768 7.9 40000 0.1 0.2 0.3 0.25 0.75 65535 32768 100\n1 2 3 0 0 1 1 0 0 1 2\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Int16Array",
+						"hash": "4a41b4f0b4ee5926",
+						"head": [ -32768, 7, -25536, 1, 2, 3 ]
+					},
+					"normal": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float64Array",
+						"hash": "155dd3c4edc71c5f",
+						"head": [ 0.10000000149011612, 0.20000000298023224, 0.30000001192092896, 0, 0, 1 ]
+					},
+					"uv": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "d3553474acb6a34b",
+						"head": [ 0.25, 0.75, 1, 0 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 2,
+						"type": "Uint16Array",
+						"hash": "bf28d6984d6374f9",
+						"head": [ 65535, 14028, 8, 0, 0, 0 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Int16Array",
+						"hash": "4a41b4f0b4ee5926",
+						"head": [ -32768, 7, -25536, 1, 2, 3 ]
+					},
+					"normal": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float64Array",
+						"hash": "155dd3c4edc71c5f",
+						"head": [ 0.10000000149011612, 0.20000000298023224, 0.30000001192092896, 0, 0, 1 ]
+					},
+					"uv": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "d3553474acb6a34b",
+						"head": [ 0.25, 0.75, 1, 0 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 2,
+						"type": "Uint16Array",
+						"hash": "bf28d6984d6374f9",
+						"head": [ 65535, 14028, 8, 0, 0, 0 ]
+					}
+				}
+			}
+		},
+		"float_colors": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty float r\nproperty float g\nproperty float b\nend_header\n0 0 0 1 0.5 0.01\n1 1 1 0.2 0.04045 2\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "42a18453c511f358",
+						"head": [ 0, 0, 0, 1, 1, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "84d69a287952fe7a",
+						"head": [ 1, 0.21404114365577698, 0.0007739937864243984, 0.03310476616024971, 0.0031308073084801435, 4.953845977783203 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "42a18453c511f358",
+						"head": [ 0, 0, 0, 1, 1, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "84d69a287952fe7a",
+						"head": [ 1, 0.21404114365577698, 0.0007739937864243984, 0.03310476616024971, 0.0031308073084801435, 4.953845977783203 ]
+					}
+				}
+			}
+		},
+		"uchar_colors": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\nend_header\n0 0 0 255 128 64 255\n1 1 1 0 1 2 0\n2 2 2 13 77 254 9\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "e93907401c912718",
+						"head": [ 0, 0, 0, 1, 1, 1, 2, 2, 2 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 3,
+						"type": "Uint8Array",
+						"hash": "c37a3df2bc17f93d",
+						"head": [ 255, 55, 13, 0, 0, 0, 1, 19, 253 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "e93907401c912718",
+						"head": [ 0, 0, 0, 1, 1, 1, 2, 2, 2 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 3,
+						"type": "Uint8Array",
+						"hash": "c37a3df2bc17f93d",
+						"head": [ 255, 55, 13, 0, 0, 0, 1, 19, 253 ]
+					}
+				}
+			}
+		},
+		"face_uvs_and_colors": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 2\nproperty list uchar int vertex_indices\nproperty list uchar float texcoord\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n4 0 1 2 3 8 0 0 1 0 1 1 0 1 200 100 50\n3 0 1 2 6 .1 .2 .3 .4 .5 .6 10 20 30\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 9,
+						"type": "Float32Array",
+						"hash": "9ac045e29a277028",
+						"head": [ 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0 ]
+					},
+					"uv": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 9,
+						"type": "Float32Array",
+						"hash": "615ba515094616e9",
+						"head": [ 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 9,
+						"type": "Uint8Array",
+						"hash": "225499b7dc9b9831",
+						"head": [ 147, 32, 8, 147, 32, 8, 147, 32, 8, 147, 32, 8 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 9,
+						"type": "Float32Array",
+						"hash": "9ac045e29a277028",
+						"head": [ 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0 ]
+					},
+					"uv": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 9,
+						"type": "Float32Array",
+						"hash": "615ba515094616e9",
+						"head": [ 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": true,
+						"count": 9,
+						"type": "Uint8Array",
+						"hash": "225499b7dc9b9831",
+						"head": [ 147, 32, 8, 147, 32, 8, 147, 32, 8, 147, 32, 8 ]
+					}
+				}
+			}
+		},
+		"truncated_ascii": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "669c14fec9d41828",
+						"head": [ 0, 0, 0, 1, 0, 0 ]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "669c14fec9d41828",
+						"head": [ 0, 0, 0, 1, 0, 0 ]
+					}
+				}
+			}
+		},
+		"empty_body": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"type": "Float32Array",
+						"hash": "cbf29ce484222325",
+						"head": []
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"type": "Float32Array",
+						"hash": "cbf29ce484222325",
+						"head": []
+					}
+				}
+			}
+		},
+		"not_a_ply": {
+			"text": "solid cube\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"type": "Float32Array",
+						"hash": "cbf29ce484222325",
+						"head": []
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"type": "Float32Array",
+						"hash": "cbf29ce484222325",
+						"head": []
+					}
+				}
+			}
+		},
+		"malformed_numbers": {
+			"text": "ply\nformat ascii 1.0\nmystery line\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nend_header\n1e1 .5 -x\n1.5.5 2abc +3\n",
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "9f5392c7dffc6afb",
+						"head": [
+							10,
+							0.5,
+							"NaN",
+							1.5,
+							2,
+							3
+						]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "9f5392c7dffc6afb",
+						"head": [
+							10,
+							0.5,
+							"NaN",
+							1.5,
+							2,
+							3
+						]
+					}
+				}
+			}
+		},
+		"property_before_element": {
+			"text": "ply\nformat ascii 1.0\nproperty float x\nproperty float y\nproperty float z\nend_header\n",
+			"fromBuffer": {
+				"throws": "TypeError: Cannot read properties of undefined (reading 'properties')"
+			},
+			"fromString": {
+				"throws": "TypeError: Cannot read properties of undefined (reading 'properties')"
+			}
+		},
+		"face_without_indices": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int corners\nend_header\n0 0 0\n3 0 0 0\n",
+			"fromBuffer": {
+				"throws": "TypeError: Cannot read properties of undefined (reading 'length')"
+			},
+			"fromString": {
+				"throws": "TypeError: Cannot read properties of undefined (reading 'length')"
+			}
+		},
+		"custom": {
+			"text": "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar tag\nproperty uchar tag2\nproperty float weight\nproperty float altred\nproperty float green\nproperty float blue\nend_header\n0 0 0 1 2 .5 1 1 1\n1 1 1 3 4 .75 .5 .5 .5\n",
+			"names": {
+				"altred": "red"
+			},
+			"custom": {
+				"tags": [
+					"tag",
+					"tag2"
+				],
+				"mixed": [
+					"tag",
+					"weight"
+				],
+				"missing": [
+					"weight",
+					"nowhere"
+				]
+			},
+			"fromBuffer": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "42a18453c511f358",
+						"head": [ 0, 0, 0, 1, 1, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "026f4f12f8f3ec20",
+						"head": [ 1, 1, 1, 0.21404114365577698, 0.21404114365577698, 0.21404114365577698 ]
+					},
+					"tags": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Uint8Array",
+						"hash": "be7a5e775165785d",
+						"head": [ 1, 2, 3, 4 ]
+					},
+					"mixed": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "6d4f9aa374393238",
+						"head": [ 1, 0.5, 3, 0.75 ]
+					},
+					"missing": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "39b5a1aa21b64085",
+						"head": [
+							0.5,
+							"NaN",
+							0.75,
+							"NaN"
+						]
+					}
+				}
+			},
+			"fromString": {
+				"index": null,
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "42a18453c511f358",
+						"head": [ 0, 0, 0, 1, 1, 1 ]
+					},
+					"color": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "026f4f12f8f3ec20",
+						"head": [ 1, 1, 1, 0.21404114365577698, 0.21404114365577698, 0.21404114365577698 ]
+					},
+					"tags": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Uint8Array",
+						"hash": "be7a5e775165785d",
+						"head": [ 1, 2, 3, 4 ]
+					},
+					"mixed": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "6d4f9aa374393238",
+						"head": [ 1, 0.5, 3, 0.75 ]
+					},
+					"missing": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"type": "Float32Array",
+						"hash": "39b5a1aa21b64085",
+						"head": [
+							0.5,
+							"NaN",
+							0.75,
+							"NaN"
+						]
+					}
+				}
+			}
+		}
+	},
+	"binary": {
+		"little": {
+			"bytes": [ 112, 108, 121, 10, 102, 111, 114, 109, 97, 116, 32, 98, 105, 110, 97, 114, 121, 95, 108, 105, 116, 116, 108, 101, 95, 101, 110, 100, 105, 97, 110, 32, 49, 46, 48, 10, 101, 108, 101, 109, 101, 110, 116, 32, 118, 101, 114, 116, 101, 120, 32, 51, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 120, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 121, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 122, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 56, 32, 97, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 56, 32, 98, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 49, 54, 32, 99, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 49, 54, 32, 100, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 51, 50, 32, 101, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 51, 50, 32, 102, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 54, 52, 32, 103, 10, 101, 108, 101, 109, 101, 110, 116, 32, 102, 97, 99, 101, 32, 49, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 108, 105, 115, 116, 32, 117, 105, 110, 116, 49, 54, 32, 117, 105, 110, 116, 51, 50, 32, 118, 101, 114, 116, 101, 120, 95, 105, 110, 100, 105, 99, 101, 115, 10, 101, 110, 100, 95, 104, 101, 97, 100, 101, 114, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 200, 0, 0, 96, 234, 0, 0, 0, 0, 0, 40, 107, 238, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 205, 204, 204, 61, 0, 0, 128, 191, 253, 201, 72, 244, 97, 234, 32, 108, 251, 255, 1, 40, 107, 238, 24, 45, 68, 84, 251, 33, 9, 64, 0, 0, 0, 64, 205, 204, 76, 62, 0, 0, 0, 192, 250, 202, 144, 232, 98, 234, 64, 216, 246, 255, 2, 40, 107, 238, 24, 45, 68, 84, 251, 33, 25, 64, 3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 ],
+			"custom": {
+				"a": [
+					"a"
+				],
+				"b": [
+					"b"
+				],
+				"c": [
+					"c"
+				],
+				"d": [
+					"d"
+				],
+				"e": [
+					"e"
+				],
+				"f": [
+					"f"
+				],
+				"g": [
+					"g",
+					"g"
+				]
+			},
+			"want": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "f1171957af4b411e",
+					"head": [ 2, 1, 0 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "94b136b70b362fa0",
+						"head": [ 0, 0, 0, 1, 0.10000000149011612, -1, 2, 0.20000000298023224, -2 ]
+					},
+					"a": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int8Array",
+						"hash": "d6ca3a1869ec8ff4",
+						"head": [ 0, -3, -6 ]
+					},
+					"b": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint8Array",
+						"hash": "9cf42a1c40aac670",
+						"head": [ 200, 201, 202 ]
+					},
+					"c": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int16Array",
+						"hash": "69cb66a35dbfa6a1",
+						"head": [ 0, -3000, -6000 ]
+					},
+					"d": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint16Array",
+						"hash": "22de73164ee0cd64",
+						"head": [ 60000, 60001, 60002 ]
+					},
+					"e": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int32Array",
+						"hash": "7d85a85e715bce58",
+						"head": [ 0, -300000, -600000 ]
+					},
+					"f": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint32Array",
+						"hash": "64a20c18f8b1ab43",
+						"head": [ 4000000000, 4000000001, 4000000002 ]
+					},
+					"g": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 3,
+						"type": "Float64Array",
+						"hash": "b3baeac1693021dd",
+						"head": [ 0, 0, 3.1415927410125732, 3.1415927410125732, 6.2831854820251465, 6.2831854820251465 ]
+					}
+				}
+			}
+		},
+		"big": {
+			"bytes": [ 112, 108, 121, 10, 102, 111, 114, 109, 97, 116, 32, 98, 105, 110, 97, 114, 121, 95, 98, 105, 103, 95, 101, 110, 100, 105, 97, 110, 32, 49, 46, 48, 10, 101, 108, 101, 109, 101, 110, 116, 32, 118, 101, 114, 116, 101, 120, 32, 51, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 120, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 121, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 122, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 56, 32, 97, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 56, 32, 98, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 49, 54, 32, 99, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 49, 54, 32, 100, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 51, 50, 32, 101, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 51, 50, 32, 102, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 54, 52, 32, 103, 10, 101, 108, 101, 109, 101, 110, 116, 32, 102, 97, 99, 101, 32, 49, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 108, 105, 115, 116, 32, 117, 105, 110, 116, 49, 54, 32, 117, 105, 110, 116, 51, 50, 32, 118, 101, 114, 116, 101, 120, 95, 105, 110, 100, 105, 99, 101, 115, 10, 101, 110, 100, 95, 104, 101, 97, 100, 101, 114, 10, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 200, 0, 0, 234, 96, 0, 0, 0, 0, 238, 107, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 63, 128, 0, 0, 61, 204, 204, 205, 191, 128, 0, 0, 253, 201, 244, 72, 234, 97, 255, 251, 108, 32, 238, 107, 40, 1, 64, 9, 33, 251, 84, 68, 45, 24, 64, 0, 0, 0, 62, 76, 204, 205, 192, 0, 0, 0, 250, 202, 232, 144, 234, 98, 255, 246, 216, 64, 238, 107, 40, 2, 64, 25, 33, 251, 84, 68, 45, 24, 0, 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0 ],
+			"custom": {
+				"a": [
+					"a"
+				],
+				"b": [
+					"b"
+				],
+				"c": [
+					"c"
+				],
+				"d": [
+					"d"
+				],
+				"e": [
+					"e"
+				],
+				"f": [
+					"f"
+				],
+				"g": [
+					"g",
+					"g"
+				]
+			},
+			"want": {
+				"index": {
+					"type": "Uint16Array",
+					"hash": "f1171957af4b411e",
+					"head": [ 2, 1, 0 ]
+				},
+				"attributes": {
+					"position": {
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"type": "Float32Array",
+						"hash": "94b136b70b362fa0",
+						"head": [ 0, 0, 0, 1, 0.10000000149011612, -1, 2, 0.20000000298023224, -2 ]
+					},
+					"a": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int8Array",
+						"hash": "d6ca3a1869ec8ff4",
+						"head": [ 0, -3, -6 ]
+					},
+					"b": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint8Array",
+						"hash": "9cf42a1c40aac670",
+						"head": [ 200, 201, 202 ]
+					},
+					"c": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int16Array",
+						"hash": "69cb66a35dbfa6a1",
+						"head": [ 0, -3000, -6000 ]
+					},
+					"d": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint16Array",
+						"hash": "22de73164ee0cd64",
+						"head": [ 60000, 60001, 60002 ]
+					},
+					"e": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Int32Array",
+						"hash": "7d85a85e715bce58",
+						"head": [ 0, -300000, -600000 ]
+					},
+					"f": {
+						"itemSize": 1,
+						"normalized": false,
+						"count": 3,
+						"type": "Uint32Array",
+						"hash": "64a20c18f8b1ab43",
+						"head": [ 4000000000, 4000000001, 4000000002 ]
+					},
+					"g": {
+						"itemSize": 2,
+						"normalized": false,
+						"count": 3,
+						"type": "Float64Array",
+						"hash": "b3baeac1693021dd",
+						"head": [ 0, 0, 3.1415927410125732, 3.1415927410125732, 6.2831854820251465, 6.2831854820251465 ]
+					}
+				}
+			}
+		},
+		"truncated": {
+			"bytes": [ 112, 108, 121, 10, 102, 111, 114, 109, 97, 116, 32, 98, 105, 110, 97, 114, 121, 95, 108, 105, 116, 116, 108, 101, 95, 101, 110, 100, 105, 97, 110, 32, 49, 46, 48, 10, 101, 108, 101, 109, 101, 110, 116, 32, 118, 101, 114, 116, 101, 120, 32, 51, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 120, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 121, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 51, 50, 32, 122, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 56, 32, 97, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 56, 32, 98, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 49, 54, 32, 99, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 49, 54, 32, 100, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 105, 110, 116, 51, 50, 32, 101, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 117, 105, 110, 116, 51, 50, 32, 102, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 102, 108, 111, 97, 116, 54, 52, 32, 103, 10, 101, 108, 101, 109, 101, 110, 116, 32, 102, 97, 99, 101, 32, 49, 10, 112, 114, 111, 112, 101, 114, 116, 121, 32, 108, 105, 115, 116, 32, 117, 105, 110, 116, 49, 54, 32, 117, 105, 110, 116, 51, 50, 32, 118, 101, 114, 116, 101, 120, 95, 105, 110, 100, 105, 99, 101, 115, 10, 101, 110, 100, 95, 104, 101, 97, 100, 101, 114, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 200, 0, 0, 96, 234, 0, 0, 0, 0, 0, 40, 107, 238, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 205, 204, 204, 61, 0, 0, 128, 191, 253, 201, 72, 244, 97, 234, 32, 108, 251, 255, 1, 40, 107, 238, 24, 45, 68, 84, 251, 33, 9, 64, 0, 0, 0, 64, 205, 204, 76, 62, 0, 0, 0, 192, 250, 202, 144, 232, 98, 234, 64, 216, 246, 255, 2, 40, 107, 238, 24, 45, 68, 84, 251, 33, 25, 64, 3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0 ],
+			"custom": {
+				"a": [
+					"a"
+				],
+				"b": [
+					"b"
+				],
+				"c": [
+					"c"
+				],
+				"d": [
+					"d"
+				],
+				"e": [
+					"e"
+				],
+				"f": [
+					"f"
+				],
+				"g": [
+					"g",
+					"g"
+				]
+			},
+			"want": {
+				"throws": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		}
+	}
+}
