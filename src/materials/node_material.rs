@@ -1202,9 +1202,19 @@ pub fn output_fragment_node(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
 ) -> NodeRef {
+    dithered_output_fragment_node(framebuffer, tone_mapping, false)
+}
+
+/// [`output_fragment_node`] with `renderer.dithering` given.
+#[doc(hidden)]
+pub fn dithered_output_fragment_node(
+    framebuffer: &crate::textures::Texture,
+    tone_mapping: ToneMapping,
+    dithering: bool,
+) -> NodeRef {
     let coord = frag_coord().xy().div(viewport_size());
     let color = texture_uv(framebuffer, coord);
-    render_output(color, tone_mapping)
+    render_output_with_dithering(color, tone_mapping, true, dithering)
 }
 
 /// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
@@ -1225,6 +1235,19 @@ pub fn render_output_with_alpha(
     tone_mapping: ToneMapping,
     premultiplied_alpha: bool,
 ) -> NodeRef {
+    render_output_with_dithering(color, tone_mapping, premultiplied_alpha, false)
+}
+
+/// [`render_output_with_alpha`] with `RenderOutputNode.dithering` given:
+/// whether the encoded colour goes through [`dither`]. Three's `null`, which
+/// reads the builder's context, has no counterpart: whoever builds the node
+/// passes `renderer.dithering`.
+pub fn render_output_with_dithering(
+    color: NodeRef,
+    tone_mapping: ToneMapping,
+    premultiplied_alpha: bool,
+    dithering: bool,
+) -> NodeRef {
     let clamped = vec4_join(vec![color.rgb(), color.a().clamp(float(0.0), float(1.0))]);
     let input = if premultiplied_alpha {
         unpremultiply_alpha(clamped)
@@ -1235,10 +1258,21 @@ pub fn render_output_with_alpha(
     // `toneMappingExposure` uniform.
     let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
     let encoded = vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]);
-    if premultiplied_alpha {
+    let output = if premultiplied_alpha {
         premultiply_alpha(encoded)
     } else {
         encoded
+    };
+    if !dithering {
+        return output;
+    }
+    let dithered = dither(output);
+    if premultiplied_alpha {
+        // dithering can push RGB above alpha, which is invalid for
+        // premultiplied output, see #35742
+        vec4_join(vec![dithered.rgb().min(dithered.a()), dithered.a()])
+    } else {
+        dithered
     }
 }
 

@@ -7493,6 +7493,23 @@ pub fn reinhard_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     call(&def, vec![color, exposure])
 }
 
+/// `dither( color )` — `three.js/src/nodes/display/DitherFunctions.js`: a
+/// little screen-space noise on a `vec4`'s colour, within half an 8-bit step
+/// either way, so a smooth gradient does not band. For the final colour, right
+/// before it is written to an 8-bit target; `Renderer::dithering` puts it
+/// there.
+pub fn dither(color: impl Into<NodeRef>) -> NodeRef {
+    let color = color.into();
+    let noise = fract(
+        dot(vec2(171.0, 231.0), frag_coord().xy())
+            .to(Type::Vec3)
+            .div(vec3(103.0, 71.0, 97.0)),
+    )
+    .sub(0.5)
+    .div(255.0);
+    vec4_join(vec![color.rgb().add(noise), color.a()])
+}
+
 /// `premultiplyAlpha` — `PremultiplyAlphaFunctions.js`.
 pub fn premultiply_alpha(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }

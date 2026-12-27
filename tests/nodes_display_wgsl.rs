@@ -559,6 +559,36 @@ fn a_rect_area_light_on_a_clearcoat_matches_three() {
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
 }
 
+/// `webgpu_lights_ies_spotlight`'s output pass: `renderOutput()` with `renderer.dithering`, over the
+/// whole `main()`, and the noise's constants and operators.
+#[test]
+fn a_dithered_output_matches_three() {
+    let framebuffer = three_rs::Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float);
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(three_rs::materials::dithered_output_fragment_node(
+        &framebuffer,
+        three_rs::ToneMapping::None,
+        true,
+    ));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let three = fixture("webgpu_lights_ies_spotlight_m07_output.wgsl");
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{}",
+        program.fragment_wgsl
+    );
+    let noise = "( ( fract( ( vec3<f32>( dot( vec2<f32>( 171.0, 231.0 ), fragCoord.xy ) ) / \
+                 vec3<f32>( 103.0, 71.0, 97.0 ) ) ) - vec3<f32>( 0.5 ) ) / vec3<f32>( 255.0 ) )";
+    for wgsl in [&three, &program.fragment_wgsl] {
+        assert!(wgsl.contains(noise), "{wgsl}");
+        assert!(
+            wgsl.contains("output.color = vec4<f32>( min( node"),
+            "{wgsl}"
+        );
+    }
+}
+
 /// Not a display node: `alphaMode: MASK` (#230). The gold leaf of
 /// `webgpu_loader_gltf_transmission`'s `IridescentDishWithOlives.glb` is the
 /// ladder's first `MASK` material, and three's `GLTFLoader` turns its
