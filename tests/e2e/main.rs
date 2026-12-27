@@ -10744,8 +10744,8 @@ fn steady_frame_builds_nothing() {
     // The `boneTexture` on both pages, once a frame as in three.js.
     rung!(webgpu_upscaling_fsr1, 1);
     rung!(webgpu_backdrop, 1);
-    rung!(webgpu_backdrop_area);
-    rung!(webgpu_backdrop_water);
+    rung!(webgpu_backdrop_area, 1);
+    rung!(webgpu_backdrop_water, 1);
     rung!(webgpu_oit);
     rung!(webgpu_multiple_rendertargets);
     rung!(webgpu_multiple_rendertargets_readback);
