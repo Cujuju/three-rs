@@ -21,8 +21,10 @@
 //! `docs/nodes.md` §40.
 
 use std::fmt::Debug;
+use std::rc::Rc;
 
-use super::phong::{self, LightDesc, RayPosition, RectAreaLightData};
+use super::phong::{self, DirectTarget, LightDesc, RayPosition, RectAreaLightData};
+use crate::addons::lighting::LightDataNode;
 use crate::lights::{LightKind, LtcPair};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
@@ -98,6 +100,7 @@ pub struct LightingBuilder<'a> {
     /// The four running accumulators every light's contribution is added to.
     pub reflected_light: ReflectedLight,
     lights: &'a [LightDesc],
+    light_data: &'a [Rc<LightDataNode>],
     ltc: Option<&'a LtcPair>,
     received_shadow_position: Option<&'a NodeRef>,
     /// `builder.context`'s `positionWorld`, `positionView` and `shadowFilter`,
@@ -146,6 +149,37 @@ impl LightingBuilder<'_> {
                 shadow_node: direct.shadow,
             };
             model.direct(&data, self);
+        }
+        // `DynamicLightsNode.setupLightsNode()` puts the data nodes last.
+        for node in self.light_data {
+            let reflected_light = self.reflected_light.clone();
+            let surface_position = self.ray.as_ref().map(|ray| ray.view.clone());
+            let mut stack = std::mem::take(&mut self.stack);
+            node.setup(
+                surface_position.as_ref(),
+                &DirectTarget {
+                    diffuse: reflected_light.direct_diffuse.clone(),
+                    specular: reflected_light.direct_specular.clone(),
+                },
+                &mut |light_direction, light_color, dynamic, body| {
+                    let data = DirectLightData {
+                        light_direction,
+                        light_color,
+                        reflected_light: ReflectedLight {
+                            direct_diffuse: dynamic.diffuse.clone(),
+                            direct_specular: dynamic.specular.clone(),
+                            ..reflected_light.clone()
+                        },
+                        light_kind: node.kind(),
+                        shadow_node: None,
+                    };
+                    std::mem::swap(&mut self.stack, body);
+                    model.direct(&data, self);
+                    std::mem::swap(&mut self.stack, body);
+                },
+                &mut stack,
+            );
+            self.stack = stack;
         }
         phong::light_probe_irradiance_add(self.lights, &mut self.stack);
     }
@@ -247,6 +281,7 @@ impl LightingModel for ShadowMaskModel {
 pub(crate) fn lights_node(
     model: &dyn LightingModel,
     lights: &[LightDesc],
+    light_data: &[Rc<LightDataNode>],
     ltc: Option<&LtcPair>,
     received_shadow_position: Option<&NodeRef>,
     backdrop: &dyn Fn(NodeRef) -> NodeRef,
@@ -256,6 +291,7 @@ pub(crate) fn lights_node(
         stack: Vec::new(),
         reflected_light: ReflectedLight::new(),
         lights,
+        light_data,
         ltc,
         received_shadow_position,
         ray: None,

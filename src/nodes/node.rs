@@ -350,6 +350,11 @@ pub enum UniformSource {
     LightConeCos(usize),
     /// `SpotLightNode.penumbraCosNode` — see [`UniformSource::LightConeCos`].
     LightPenumbraCos(usize),
+    /// `AmbientLightDataNode.colorNode` — the batched ambient lights, summed.
+    LightDataColor,
+    /// `countNode` of the `DynamicLighting` data node for the lights of a
+    /// kind, and the most it can be.
+    LightDataCount(crate::lights::LightKind, usize),
     /// `RectAreaLightNode.halfWidth` — half the light's width along its
     /// local x axis, in world space.
     LightHalfWidth(usize),
@@ -879,6 +884,12 @@ pub enum BufferSource {
         /// The reader.
         value: LiveValue,
     },
+    /// One of the arrays of a `DynamicLighting` data node, in the render
+    /// group: the pass's batched lights of a kind.
+    LightData(
+        crate::lights::LightKind,
+        crate::addons::lighting::LightDataField,
+    ),
 }
 
 impl BufferSource {
@@ -922,9 +933,9 @@ impl BufferSource {
                 (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
             // `setGroup( renderGroup )` without a name: `nodeUniformN`.
-            BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
-                (UniformGroup::Render, None)
-            }
+            BufferSource::ClippingIntersection
+            | BufferSource::ClippingUnion
+            | BufferSource::LightData(..) => (UniformGroup::Render, None),
             BufferSource::RenderLive { name, .. } => (UniformGroup::Render, Some(name)),
             _ => (UniformGroup::Object, None),
         }
@@ -2611,6 +2622,7 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::ShadowBlurSamples(i)
             | UniformSource::ShadowMapSize(i)
             | UniformSource::ShadowIntensity(i) => i.hash(state),
+            UniformSource::LightDataCount(kind, max_count) => (kind, max_count).hash(state),
             UniformSource::ShadowCascadeMatrix(i, cascade)
             | UniformSource::ShadowCascadeData(i, cascade) => (i, cascade).hash(state),
             // A baked `uniform( value )`: two materials can generate identical
@@ -2653,6 +2665,7 @@ impl std::hash::Hash for BufferSource {
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::LightData(kind, field) => (kind, field).hash(state),
             BufferSource::RenderLive { name, value } => {
                 name.hash(state);
                 value.hash(state);
@@ -2764,6 +2777,9 @@ impl std::fmt::Debug for BufferSource {
                 .field("read_only", read_only)
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::LightData(kind, field) => {
+                f.debug_tuple("LightData").field(kind).field(field).finish()
+            }
             BufferSource::RenderLive { name, value } => f
                 .debug_struct("RenderLive")
                 .field("name", name)

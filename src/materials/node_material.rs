@@ -2,6 +2,8 @@
 //! `setupX()` methods it dispatches to. This is where a material turns into the
 //! statements the builder flows into the two shader stages.
 
+use std::rc::Rc;
+
 use super::environment;
 use super::fields::{Field, Flow};
 use super::phong::{self, LightDesc};
@@ -9,6 +11,7 @@ use super::physical::{self, Physical};
 use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
+use crate::addons::lighting::LightDataNode;
 use crate::lights::LightKind;
 use crate::math::{ColorSpace, Transfer};
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
@@ -49,6 +52,10 @@ pub struct SetupContext {
     /// both change the generated code, so they are part of the program's cache
     /// key by construction.
     pub lights: Vec<LightDesc>,
+    /// `DynamicLightsNode._dataNodes`: the lights `DynamicLighting` reads from
+    /// uniform arrays, which `lights` then leaves out. Their number is not
+    /// here, so it is not in the program's cache key.
+    pub light_data: Vec<Rc<LightDataNode>>,
     /// `RectAreaLightNode`'s `ltc_1` and `ltc_2`, when a light in the pass is
     /// a `RectAreaLight`. Which pair it is depends on the device
     /// (`float32Filterable`), so the renderer picks it.
@@ -1499,10 +1506,12 @@ fn setup_unlit_flow(
     // )`, which defaults to `lightsNode.hasLights`.
     // The model then comes from the `lightsNode.context( { lightingModel
     // } )` the example wrapped the lights in.
+    let light_data = material_light_data(material, ctx);
     let custom_lighting = material.lighting_model.as_ref().and_then(|model| {
         let lights = (material.lights && !ctx.lighting_disabled) || material.lights_node.is_some();
         let list = material_lights(material, ctx);
-        (lights && model.is_required(!list.is_empty())).then_some((model, list))
+        (lights && model.is_required(!list.is_empty() || !light_data.is_empty()))
+            .then_some((model, list))
     });
 
     // `MeshBasicNodeMaterial.lights` is true in three, so a backdrop
@@ -1511,12 +1520,14 @@ fn setup_unlit_flow(
     // path for a backdrop or an environment map — for anything else the
     // `BasicLightingModel` sum is `DiffuseColor.rgb` again, and the
     // ladder's basic dumps were matched without it.
-    let basic_lit = !ctx.lighting_disabled && !material_lights(material, ctx).is_empty();
+    let basic_lit = !ctx.lighting_disabled
+        && !(material_lights(material, ctx).is_empty() && light_data.is_empty());
 
     let outgoing = if let Some((model, lights)) = custom_lighting {
         crate::materials::lighting_model::lights_node(
             model.as_ref(),
             &lights,
+            light_data,
             ctx.ltc.as_ref(),
             material.received_shadow_position_node.as_ref(),
             &|base| backdrop_blend(material, base),
@@ -1682,6 +1693,35 @@ fn setup_phong(
             }
         }
 
+        // `DynamicLightsNode.setupLightsNode()` puts the data nodes after the
+        // lights that have a node of their own.
+        for node in material_light_data(material, ctx) {
+            node.setup(
+                None,
+                &phong::DirectTarget::default(),
+                &mut |light_direction, light_color, dynamic, body| {
+                    if material.kind == MaterialKind::Toon {
+                        toon::direct(
+                            light_direction,
+                            light_color,
+                            material.gradient_map.as_ref(),
+                            dynamic,
+                            body,
+                        );
+                    } else {
+                        phong::direct(
+                            light_direction,
+                            light_color,
+                            specular.then(|| material_specular_strength(material)),
+                            dynamic,
+                            body,
+                        );
+                    }
+                },
+                fragment,
+            );
+        }
+
         // `IrradianceNode( lightMap )`, then `AONode`, after the scene's lights
         // and before `indirect()`. A pass with lighting disabled collects no
         // `materialLightings`, so neither is there.
@@ -1759,10 +1799,23 @@ fn material_lights(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Vec<
         Some(subset) => ctx
             .lights
             .iter()
-            .filter(|light| subset.contains(&light.index))
-            .cloned()
+            .enumerate()
+            .filter(|(i, _)| subset.contains(i))
+            .map(|(_, light)| light.clone())
             .collect(),
         None => ctx.lights.clone(),
+    }
+}
+
+/// The data nodes of the scene's `DynamicLightsNode`. A `lightsNode` of the
+/// material's own takes that node's place, and `lights( [ … ] )` has none.
+fn material_light_data<'a>(
+    material: &MeshBasicNodeMaterial,
+    ctx: &'a SetupContext,
+) -> &'a [Rc<LightDataNode>] {
+    match &material.lights_node {
+        Some(_) => &[],
+        None => &ctx.light_data,
     }
 }
 
@@ -2120,13 +2173,22 @@ fn setup_standard(
     } else {
         Vec::new()
     };
+    let light_data = if scene_lighting {
+        material_light_data(material, ctx)
+    } else {
+        &[]
+    };
 
     // The light map's `IrradianceNode` and the `AONode` are `materialLightings`
     // too, so a light-mapped or occluded material runs the chain even with no
     // light and no environment.
     let has_light_map = material.light_map_node.is_some() || material.light_map.is_some();
     let outgoing = if scene_lighting
-        && (environment.is_some() || has_light_map || has_ao || !lights.is_empty())
+        && (environment.is_some()
+            || has_light_map
+            || has_ao
+            || !lights.is_empty()
+            || !light_data.is_empty())
     {
         // `LightingContextNode`'s accumulators. three.js declares each at the
         // point of its first use; hoisting the zeros here is the one
@@ -2161,6 +2223,17 @@ fn setup_standard(
                 light,
                 ctx.ltc.as_ref(),
                 material.received_shadow_position_node.as_ref(),
+                fragment,
+            );
+        }
+
+        for node in light_data {
+            node.setup(
+                None,
+                &phong::DirectTarget::default(),
+                &mut |light_direction, light_color, dynamic, body| {
+                    model.direct_to(light_direction, light_color, dynamic, body);
+                },
                 fragment,
             );
         }

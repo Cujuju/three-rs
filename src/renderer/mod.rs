@@ -52,6 +52,7 @@ pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
 pub use ssaa_pass::SsaaPassNode;
 
+use crate::addons::lighting::DynamicLighting;
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::BufferKey;
 use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
@@ -1213,10 +1214,11 @@ pub struct Renderer {
     /// with an empty light list, which is what makes `webgpu_deferred`'s
     /// G-buffer pass write unlit `diffuseColor`.
     ///
-    /// Three models this as a `Lighting` object the pass swaps in; the port
-    /// carries only the flag, because nothing on the ladder uses a `Lighting`
-    /// for anything else.
+    /// Three has this on the `Lighting` object; the port keeps it apart from
+    /// [`lighting`](Self::lighting), so that a pass sets only the flag.
     pub lighting_enabled: bool,
+    /// `renderer.lighting`, where it is not three's default `Lighting`.
+    pub lighting: Option<DynamicLighting>,
     /// `renderer.contextNode`'s `getShadow` — the `builtinShadowContext` of
     /// the pass being rendered, which `PassNode.updateBefore()` merges into
     /// the renderer's context for the duration of its render. Every scene
@@ -1859,6 +1861,7 @@ impl Renderer {
             opaque: true,
             transparent: true,
             lighting_enabled: true,
+            lighting: None,
             context_shadow: None,
             context_ao: None,
             context_indirect_diffuse: None,
@@ -2588,6 +2591,19 @@ impl Renderer {
             render_list.lights.clear();
         }
 
+        // `this.lighting.getNode( scene ).setLights( lights )`, which takes
+        // the lights in traversal order. The batched ones leave the list, so
+        // that their number moves no other light's index.
+        let (batched_lights, light_data) = match &self.lighting {
+            Some(lighting) if self.lighting_enabled => {
+                lighting.set_lights(scene, &mut render_list.lights)
+            }
+            _ => Default::default(),
+        };
+        for node in &batched_lights {
+            self.pending_shadow_matrices.remove(&node.borrow().id);
+        }
+
         // `LightsNode.setupLightsNode()` starts with `sortLights( lights )`,
         // `lights.sort( ( a, b ) => a.id - b.id )` — so the order the lighting
         // nodes are set up in, and therefore the order
@@ -2628,10 +2644,14 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightDesc, bool)> = render_list
+        //
+        // The batched lights come last in the pass's `LightState`s.
+        let batched_start = render_list.lights.len() + shadow_base_lights.len();
+        let mut all_light_descs: Vec<(LightDesc, bool)> = render_list
             .lights
             .iter()
             .enumerate()
+            .chain((batched_start..).zip(&batched_lights))
             .map(|(index, node)| {
                 let object = node.borrow();
                 let light = object
@@ -2649,6 +2669,20 @@ impl Renderer {
                 (desc, object.cast_shadow && light.shadow.is_some())
             })
             .collect();
+        let light_descs = all_light_descs[..render_list.lights.len()].to_vec();
+        // `lights( [ … ] )` is a `LightsNode` whatever the scene's is, so a
+        // material with one sees the batched lights as the others: its indices
+        // are places in the list by id.
+        if !batched_lights.is_empty() {
+            let id = |desc: &LightDesc| {
+                let node = match desc.index.checked_sub(batched_start) {
+                    Some(i) => &batched_lights[i],
+                    None => &render_list.lights[desc.index],
+                };
+                node.borrow().id
+            };
+            all_light_descs.sort_by_key(|(desc, _)| id(desc));
+        }
 
         // `RectAreaLightNode.setupDirectRectArea()`'s `ltc_1` / `ltc_2`, for a
         // list with such a light in it.
@@ -3071,30 +3105,40 @@ impl Renderer {
                     instance: instances.entry(&geometry),
                     instanced: instances.matrix.is_some(),
                     instance_color: instances.color.is_some(),
-                    lights: light_descs
-                        .iter()
-                        .enumerate()
-                        .map(|(index, (desc, casts))| LightDesc {
-                            shadow_map: (*casts
-                                && object.receive_shadow
-                                && self.shadow_map_enabled)
-                                .then(|| self.shadow_maps.get(&index).cloned())
-                                .flatten()
-                                // `AnalyticLightNode.setupShadow()`'s
-                                // `builder.context.getShadow( this, builder )`,
-                                // which runs only where the shadow does.
-                                .map(|map| match &context_shadow {
-                                    Some((light, shadow)) if *light == index => {
-                                        ShadowMap::Context {
-                                            map: Box::new(map),
-                                            shadow: shadow.clone(),
-                                        }
+                    // Of a list of the material's own, up to the last light in
+                    // it: one added after that changes no program.
+                    lights: match &material.lights_node {
+                        Some(subset) => {
+                            let end = subset.iter().max().map_or(0, |last| last + 1);
+                            &all_light_descs[..end.min(all_light_descs.len())]
+                        }
+                        None => &light_descs,
+                    }
+                    .iter()
+                    .map(|(desc, casts)| LightDesc {
+                        shadow_map: (*casts && object.receive_shadow && self.shadow_map_enabled)
+                            .then(|| self.shadow_maps.get(&desc.index).cloned())
+                            .flatten()
+                            // `AnalyticLightNode.setupShadow()`'s
+                            // `builder.context.getShadow( this, builder )`,
+                            // which runs only where the shadow does.
+                            .map(|map| match &context_shadow {
+                                Some((light, shadow)) if *light == desc.index => {
+                                    ShadowMap::Context {
+                                        map: Box::new(map),
+                                        shadow: shadow.clone(),
                                     }
-                                    _ => map,
-                                }),
-                            ..desc.clone()
-                        })
-                        .collect(),
+                                }
+                                _ => map,
+                            }),
+                        ..desc.clone()
+                    })
+                    .collect(),
+                    light_data: if material.lights_node.is_some() {
+                        Vec::new()
+                    } else {
+                        light_data.clone()
+                    },
                     ltc: ltc.clone(),
                     morph: morph.clone(),
                     skin: skin.as_ref().map(|s| s.0),
@@ -3235,7 +3279,7 @@ impl Renderer {
         // indexes.
         let camera_view = camera.matrix_world_inverse();
         let shadow_map_enabled = self.shadow_map_enabled;
-        let lights: Vec<LightState> = render_list
+        let mut lights: Vec<LightState> = render_list
             .lights
             .iter()
             .chain(&shadow_base_lights)
@@ -3252,6 +3296,13 @@ impl Renderer {
                 light
             })
             .collect();
+        lights.extend(batched_lights.iter().map(|node| {
+            let mut node = node.borrow_mut();
+            LightState {
+                batched: node.light().map(|light| light.kind),
+                ..gather_light_state(&mut node, &camera_view, shadow_map_enabled)
+            }
+        }));
 
         // `Camera.js`' `uniformArray()`s for an `ArrayCamera`: every
         // sub-camera's view, projection and world matrix, in `camera.cameras`
@@ -4007,6 +4058,7 @@ impl Renderer {
                     // shadow draw too; the walk left the others out.
                     clipping: item.clipping.clone(),
                     lights: Vec::new(),
+                    light_data: Vec::new(),
                     ltc: None,
                     // `setupPosition()` morphs the caster as it does
                     // the mesh.
@@ -4407,6 +4459,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
+                        light_data: Vec::new(),
                         ltc: None,
                         morph,
                         skin: None,
@@ -6805,6 +6858,18 @@ impl Renderer {
         // buffer's `count` is the context's plane count, which is in the
         // program key, so the two agree and the context's own list is
         // written as it is, with nothing allocated per draw.
+        // A `DynamicLighting` array, which `setLights()` and the data nodes'
+        // `update()` fill anew for each pass.
+        if let BufferSource::LightData(kind, field) = source {
+            let data = field.elements(*kind, count, uniforms.lights, &uniforms.camera_view);
+            return self.slot_buffer(
+                slot,
+                "three-rs light data",
+                bytemuck::cast_slice(&data),
+                wgpu::BufferUsages::UNIFORM,
+            );
+        }
+
         if let BufferSource::ClippingIntersection | BufferSource::ClippingUnion = source {
             let planes = match (source, uniforms.clipping) {
                 (BufferSource::ClippingIntersection, Some(c)) => c.intersection.as_slice(),
@@ -7007,6 +7072,7 @@ impl Renderer {
             | BufferSource::CameraWorldMatrices
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
+            | BufferSource::LightData(..)
             | BufferSource::Storage
             | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage
@@ -10070,6 +10136,7 @@ fn gather_light_state(
     let cascades = shadow.and_then(|s| s.cascades.as_ref());
     LightState {
         id,
+        batched: None,
         color: light.color_intensity(),
         view_position,
         distance: light.distance,

@@ -465,9 +465,11 @@ impl DrawRule {
         let mut fields = Vec::new();
         match self {
             DrawRule::DirectAnisotropy => {
-                let direct_light = setup.lights.iter().any(|light| {
+                let kinds = setup.lights.iter().map(|light| light.kind);
+                let batched = setup.light_data.iter().map(|node| node.kind());
+                let direct_light = kinds.chain(batched).any(|kind| {
                     matches!(
-                        light.kind,
+                        kind,
                         LightKind::Point
                             | LightKind::Spot
                             | LightKind::Projector

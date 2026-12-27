@@ -1034,6 +1034,24 @@ pub(crate) fn ambient_lights(lights: &[LightDesc], out: &mut Vec<NodeRef>) {
     }
 }
 
+/// `reflectedLight`'s `directDiffuse` and `directSpecular`, which
+/// `LightingModel.direct()` adds to.
+#[derive(Clone, Debug)]
+pub(crate) struct DirectTarget {
+    pub diffuse: NodeRef,
+    pub specular: NodeRef,
+}
+
+/// The lighting context's own.
+impl Default for DirectTarget {
+    fn default() -> Self {
+        Self {
+            diffuse: direct_diffuse(),
+            specular: direct_specular(),
+        }
+    }
+}
+
 /// One direct light's contribution: its `lightDirection` / `lightColor` pair
 /// (including the shadow factor when it casts one) fed through
 /// `PhongLightingModel.direct()`.
@@ -1055,19 +1073,40 @@ pub(crate) fn direct_light(
         return;
     };
 
+    direct(
+        light_direction,
+        light_color,
+        specular,
+        &DirectTarget::default(),
+        out,
+    );
+}
+
+/// `PhongLightingModel.direct( { lightDirection, lightColor, reflectedLight } )`.
+pub(crate) fn direct(
+    light_direction: NodeRef,
+    light_color: NodeRef,
+    specular: Option<NodeRef>,
+    reflected_light: &DirectTarget,
+    out: &mut Vec<NodeRef>,
+) {
+    let DirectTarget {
+        diffuse: direct_diffuse,
+        specular: direct_specular,
+    } = reflected_light;
+
     // `irradiance = dotNL * lightColor`, clamped — `getLightingIrradiance`.
     let dot_nl = normal_view().dot(light_direction.clone()).clamp(0.0, 1.0);
     let irr = dot_nl.mul(light_color);
 
-    // `PhongLightingModel.direct()`.
     out.push(
-        direct_diffuse()
-            .assign(direct_diffuse().add(irr.clone().mul(brdf_lambert(diffuse_color().xyz())))),
+        direct_diffuse
+            .assign(direct_diffuse.add(irr.clone().mul(brdf_lambert(diffuse_color().xyz())))),
     );
     if let Some(specular_strength) = specular {
         out.push(
-            direct_specular().assign(
-                direct_specular().add(
+            direct_specular.assign(
+                direct_specular.add(
                     irr.mul(brdf_blinn_phong(light_direction))
                         .mul(specular_strength),
                 ),

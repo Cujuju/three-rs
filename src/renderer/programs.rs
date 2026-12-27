@@ -4,8 +4,9 @@
 //! `WebGPUBindingUtils` + `Bindings.updateBinding()`, generically driven by the
 //! descriptors the node builder produced — there is nothing per-material here.
 
+use crate::addons::lighting::{batch_color, batch_count};
 use crate::core::{Layers, Object3D};
-use crate::lights::CASCADE_COUNT;
+use crate::lights::{LightKind, CASCADE_COUNT};
 use crate::materials::{DepthFunc, Side};
 use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
@@ -456,6 +457,11 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
 pub struct LightState {
     /// The light object's id.
     pub id: u32,
+    /// The light's kind, if [`DynamicLighting`] reads it from its uniform
+    /// arrays. The arrays hold these lights in the order of the list.
+    ///
+    /// [`DynamicLighting`]: crate::addons::lighting::DynamicLighting
+    pub batched: Option<LightKind>,
     /// `light.color * light.intensity`, in the working colour space.
     pub color: Color,
     /// The light's world position through the camera's view matrix.
@@ -511,6 +517,7 @@ impl Default for LightState {
     fn default() -> Self {
         Self {
             id: 0,
+            batched: None,
             color: Color::new(0.0, 0.0, 0.0),
             view_position: Vector3::new(0.0, 0.0, 0.0),
             distance: 0.0,
@@ -1167,6 +1174,13 @@ impl UniformContext<'_> {
                 }
                 UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
                 UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
+                UniformSource::LightDataColor => batch_color(self.lights)
+                    .iter()
+                    .map(|&v| v as f32)
+                    .collect(),
+                UniformSource::LightDataCount(kind, max_count) => {
+                    vec![batch_count(*kind, *max_count, self.lights) as f32]
+                }
                 UniformSource::LightHalfWidth(i) => {
                     let v = self.lights[*i].half_width;
                     vec![v.x as f32, v.y as f32, v.z as f32]
