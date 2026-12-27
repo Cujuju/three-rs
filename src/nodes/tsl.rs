@@ -5449,6 +5449,21 @@ pub fn texture_3d_load(volume: &crate::textures::Data3DTexture, coord: NodeRef) 
     )
 }
 
+/// `texture3D( volume ).load( coord ).level( level )` — [`texture_3d_load`]
+/// of a mip level: `textureLoad( t, coord, u32( level ) )`.
+pub fn texture_3d_load_level(
+    volume: &crate::textures::Data3DTexture,
+    coord: NodeRef,
+    level: impl Into<NodeRef>,
+) -> NodeRef {
+    texture_node(
+        TextureSource::Texture3D(volume.clone()),
+        coord.to_ivec3(),
+        SampleMode::LoadTexelLevel(level.into()),
+        texture_3d_type(volume),
+    )
+}
+
 /// `texture3DLevel( volume, uv, level )` — a `textureSampleLevel` of the
 /// volume at `uv` in `[ 0, 1 ]³` and an explicit mip level, typed by the
 /// volume's format as [`texture_3d_load`] is.
@@ -6341,6 +6356,14 @@ pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
 }
 
 impl UniformArray {
+    /// `.element( i )` on a `Vector4` array — `nodeUniformN.value[ i ]`.
+    pub(crate) fn element_vec4(&self, index: usize) -> NodeRef {
+        NodeRef::new(Node::BufferElement {
+            buffer: self.0.clone(),
+            index: constant(Type::U32, vec![index as f64]),
+        })
+    }
+
     /// `.element( i )` — `nodeUniformN.value[ i ].xyz`.
     pub fn element(&self, index: usize) -> NodeRef {
         NodeRef::new(Node::BufferElement {

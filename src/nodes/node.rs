@@ -1308,6 +1308,9 @@ pub enum SampleMode {
     /// how Three's `textureLoad( … ).x` on the `r32uint` indirect table lands
     /// in one `u32` property.
     LoadTexel,
+    /// `textureNode.load( coord ).level( level )` —
+    /// `textureLoad( t, coord, u32( level ) )`.
+    LoadTexelLevel(NodeRef),
     /// `storageTexture( t ).load( coord )` — `textureLoad( t, coord )` on a
     /// `texture_storage_*`, which takes no level argument
     /// (`WGSLNodeBuilder.generateStorageTextureLoad()`).

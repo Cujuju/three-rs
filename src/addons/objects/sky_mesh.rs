@@ -1122,6 +1122,9 @@ impl SkyMesh {
         material.color_node = Some(sky_node.node());
 
         let mesh = Mesh::new(Rc::new(box_geometry(1.0, 1.0, 1.0, 1, 1, 1)), material);
+        if let Some(mesh) = mesh.borrow_mut().payload.mesh_mut() {
+            mesh.is_sky_mesh = true;
+        }
 
         Self { mesh, sky_node }
     }

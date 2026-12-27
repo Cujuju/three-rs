@@ -182,6 +182,7 @@ impl InstancedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
             count,
             instance_matrix: InstancedBufferAttribute::new(vec![0.0; count * 16], 16),

@@ -3437,6 +3437,15 @@ impl Renderer {
             let depth = target
                 .depth_texture()
                 .expect("three-rs: the shadow target has a depth texture");
+            // `shadow.map = shadowMap`: `shadow` above is a copy, so the map
+            // is written through the light itself.
+            if let Some(shadow) = node
+                .borrow_mut()
+                .light_mut()
+                .and_then(|light| light.shadow.as_mut())
+            {
+                shadow.map = Some(depth.clone());
+            }
             let filter = ShadowFilter::of(shadow_type, shadow.filter_node.as_ref());
             let shadow_map = if vsm {
                 // `ShadowNode.vsmPass()`, and the filter reads the second
@@ -5068,7 +5077,22 @@ impl Renderer {
                         source,
                         ..
                     } => {
-                        Resource::Buffer(self.storage_buffer_for(*id, source, *count, *element_ty))
+                        // A kernel binds `uniformArray()`s beside its storage
+                        // buffers, so the source decides, as it does for a draw.
+                        let slot = SlotKey {
+                            owner: SlotOwner::Compute(program_key),
+                            group: group_index as u32,
+                            binding: resources.len() as u32,
+                        };
+                        Resource::Buffer(self.node_buffer(
+                            slot,
+                            *id,
+                            source,
+                            *count,
+                            *element_ty,
+                            &InstanceAttributes::default(),
+                            uniforms,
+                        ))
                     }
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
@@ -6078,6 +6102,12 @@ impl Renderer {
         let buffer = self.serial(buffer);
         self.storage_buffers.insert(id, buffer.clone());
         buffer
+    }
+
+    /// `attribute.dispose()` of a storage attribute: the GPU buffer behind
+    /// `id` goes, once the bind groups holding it do.
+    pub(crate) fn dispose_storage_buffer(&mut self, id: crate::nodes::node::BufferId) {
+        self.storage_buffers.remove(&id.get());
     }
 
     /// [`storage_buffer`](Self::storage_buffer) for a `StorageBufferNode`'s

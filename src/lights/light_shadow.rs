@@ -5,7 +5,7 @@
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::math::{Matrix4, Vector2, Vector3, RAD2DEG};
 use crate::nodes::NodeRef;
-use crate::textures::CubeDepthTexture;
+use crate::textures::{CubeDepthTexture, DepthTexture};
 
 use super::shadow_filter::ShadowFilterFn;
 
@@ -164,10 +164,14 @@ pub struct LightShadow {
     /// shadow render, whichever comes first, so a node built before the first
     /// frame (`GodraysNode`) and the renderer name the same texture.
     pub(crate) point_depth_texture: Option<CubeDepthTexture>,
+    /// `this.map.depthTexture` of a spot or directional light's shadow, set by
+    /// the renderer each time it draws the map. `None`, three's null `map`,
+    /// until then. `VXGIVolume` samples it when it injects the light.
+    pub(crate) map: Option<DepthTexture>,
 }
 
-/// Field for field, except the point light's cube depth texture, which the
-/// clone starts without. Three's `LightShadow.copy()` never copies `map`, so a
+/// Field for field, except the shadow's depth textures, which the clone starts
+/// without. Three's `LightShadow.copy()` never copies `map`, so a
 /// copied shadow renders into a map of its own; a derived `Clone` would share
 /// the `CubeDepthTexture` handle and have two lights draw into one texture.
 impl Clone for LightShadow {
@@ -186,6 +190,7 @@ impl Clone for LightShadow {
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
             point_depth_texture: None,
+            map: None,
         }
     }
 }
@@ -228,6 +233,7 @@ impl LightShadow {
             filter_node: None,
             shadow_node: None,
             point_depth_texture: None,
+            map: None,
         }
     }
 

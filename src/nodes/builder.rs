@@ -1220,6 +1220,7 @@ impl NodeBuilder {
                     SampleMode::Level(l)
                     | SampleMode::Bias(l)
                     | SampleMode::LoadLayer(l)
+                    | SampleMode::LoadTexelLevel(l)
                     | SampleMode::SampleLayer(l)
                     | SampleMode::Compare(l) => v.push(l.clone()),
                     SampleMode::Grad(x, y) => {
@@ -2484,6 +2485,17 @@ impl NodeBuilder {
                     _ => snippet,
                 }
             }
+            // `levelNode.build( builder, 'float' )` inside
+            // `generateTextureLoad()`'s `u32( … )`.
+            SampleMode::LoadTexelLevel(level) => {
+                let slevel = self.generate(&level);
+                let snippet = format!("textureLoad( {name}, {suv}, u32( {slevel} ) )");
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
+                }
+            }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad => {
@@ -3204,6 +3216,8 @@ impl NodeBuilder {
                 let parts: Vec<String> = args.iter().map(|a| self.generate(a)).collect();
                 format!("{coord_ty}( {} )", parts.join(", "))
             }
+            // `builder.format()` returns a snippet of the asked type as it is.
+            _ if coord.ty() == if dim3 { Type::UVec3 } else { Type::UVec2 } => scoord,
             _ => format!("{coord_ty}( {scoord} )"),
         };
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));

@@ -50,6 +50,11 @@ pub struct Mesh {
     /// `undefined`. [`Points::count`](crate::objects::Points) is the same
     /// thing on `Points`.
     pub count: Option<usize>,
+    /// `mesh.isSkyMesh`, which only
+    /// [`SkyMesh`](crate::addons::objects::SkyMesh) sets: a sky is not
+    /// geometry, so [`VxgiVolume`](crate::addons::vxgi::VxgiVolume) does not
+    /// voxelize it.
+    pub is_sky_mesh: bool,
 }
 
 impl Mesh {
@@ -84,6 +89,7 @@ impl Mesh {
             morph_target_influences,
             line_segments: None,
             count: None,
+            is_sky_mesh: false,
         });
         object.into_node()
     }
@@ -121,6 +127,7 @@ impl Mesh {
             morph_target_influences,
             line_segments: None,
             count: None,
+            is_sky_mesh: false,
         }
     }
 

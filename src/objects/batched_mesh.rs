@@ -219,6 +219,7 @@ impl BatchedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
             per_object_frustum_culled: true,
             sort_objects: true,

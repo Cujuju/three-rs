@@ -144,6 +144,11 @@ pub struct TextureInner {
     /// `STORAGE_BINDING`, never uploaded to, written by a compute kernel's
     /// `textureStore()`.
     pub is_storage: bool,
+    /// Whether `image` is a `{ data, width, height }` a page made
+    /// (`texture.isDataTexture`) rather than a decoded picture. The renderer
+    /// uploads both the same way; a reader of the texels on the CPU does not
+    /// treat them the same.
+    pub is_data_texture: bool,
 }
 
 /// Cloning is a handle copy, as in JS.
@@ -198,6 +203,7 @@ impl Texture {
                 depth: 0,
                 premultiply_alpha: false,
                 is_storage: false,
+                is_data_texture: false,
             })),
             TextureId::next(),
         )
@@ -411,6 +417,7 @@ impl Texture {
         let texture = Self::new(width, height, Some(data));
         {
             let mut inner = texture.0.borrow_mut();
+            inner.is_data_texture = true;
             inner.flip_y = false;
             inner.generate_mipmaps = false;
             inner.mag_filter = TextureFilter::Nearest;
@@ -537,6 +544,7 @@ impl Texture {
                 depth: inner.depth,
                 premultiply_alpha: inner.premultiply_alpha,
                 is_storage: inner.is_storage,
+                is_data_texture: inner.is_data_texture,
             })),
             TextureId::next(),
         )
@@ -708,6 +716,42 @@ impl Texture {
         inner.matrix.set_uv_transform(
             offset.x, offset.y, repeat.x, repeat.y, rotation, center.x, center.y,
         );
+    }
+
+    /// `Texture.transformUv( uv )`: where in the image a uv lands once the
+    /// texture's transform, wrap modes and `flipY` have been applied.
+    pub fn transform_uv(&self, uv: Vector2) -> Vector2 {
+        fn wrap(value: f64, wrapping: Wrapping) -> f64 {
+            if (0.0..=1.0).contains(&value) {
+                return value;
+            }
+            match wrapping {
+                Wrapping::Repeat => value - value.floor(),
+                Wrapping::ClampToEdge => {
+                    if value < 0.0 {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                }
+                Wrapping::MirroredRepeat => {
+                    if (value.floor() % 2.0).abs() == 1.0 {
+                        value.ceil() - value
+                    } else {
+                        value - value.floor()
+                    }
+                }
+            }
+        }
+        let inner = self.0.borrow();
+        let mut uv = uv;
+        uv.apply_matrix3(&inner.matrix);
+        uv.x = wrap(uv.x, inner.wrap_s);
+        uv.y = wrap(uv.y, inner.wrap_t);
+        if inner.flip_y {
+            uv.y = 1.0 - uv.y;
+        }
+        uv
     }
 
     /// `texture.matrix.set( … )` with `texture.matrixAutoUpdate = false` — the
