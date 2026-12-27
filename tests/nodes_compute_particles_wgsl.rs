@@ -5,11 +5,14 @@
 //! the text of each kernel is compared whole, declarations and bindings
 //! included. [`canonical`] is all that stands between the two, and it covers
 //! the divergences `tests/nodes_compute_wgsl.rs` lists: the banner, the
-//! subgroup parameter, the counters in generated names, and three's `let` for
-//! a temp the port assigns to a var.
+//! subgroup parameter, the counters in generated names, three's `let` for a
+//! temp the port assigns to a var, and the order of the render struct's
+//! members (`docs/nodes.md` section 8).
 
 use std::collections::HashMap;
 
+use three_rs::lights::LightKind;
+use three_rs::materials::phong::LightDesc;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::nodes::builder::with_alpha_to_coverage_samples;
 use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeProgram};
@@ -17,12 +20,41 @@ use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeProgram};
 #[path = "../examples/webgpu_compute_particles.rs"]
 #[allow(dead_code)]
 mod particles;
+#[path = "../examples/webgpu_compute_particles_rain.rs"]
+#[allow(dead_code)]
+mod rain;
+
+/// The render struct with its members in the order the flow reads them, which
+/// is what is left once they are ordered by type and renumbered.
+fn sort_render_members(wgsl: &str) -> String {
+    let Some(start) = wgsl.find("struct renderStruct {\n") else {
+        return wgsl.to_string();
+    };
+    let start = start + "struct renderStruct {\n".len();
+    let end = start
+        + wgsl[start..]
+            .find("\n}")
+            .expect("three-rs: a closed struct");
+    let mut members: Vec<&str> = wgsl[start..end]
+        .lines()
+        .map(|line| {
+            let (name, ty) = line.split_once(" : ").expect("three-rs: a member");
+            // An unnamed one is told apart by where the flow reads it.
+            match name.trim().strip_prefix("nodeUniform") {
+                Some(_) => ty.trim_end_matches(','),
+                None => line.trim().trim_end_matches(','),
+            }
+        })
+        .collect();
+    members.sort_unstable();
+    format!("{}{}{}", &wgsl[..start], members.join("\n"), &wgsl[end..])
+}
 
 /// Renumber the generated names by first appearance and drop what the port
 /// does not write. Declarations of temps go, and with them the blank lines, as
 /// a `let` has none.
 fn canonical(wgsl: &str) -> String {
-    let mut out = wgsl
+    let mut out = sort_render_members(wgsl)
         .replace("Three.js r188 - Node System", "three-rs - Node System")
         .replace("enable subgroups;\n", "")
         .replace(
@@ -30,6 +62,8 @@ fn canonical(wgsl: &str) -> String {
             " ) {",
         )
         .replace("\tlet nodeConst", "\tnodeConst")
+        // `modelViewMatrix`' operator node, assigned into by `billboarding()`.
+        .replace("\tvar nodeVar1 : mat4x4<f32> = ", "\tnodeVar1 = ")
         .lines()
         .map(str::trim_end)
         .filter(|line| {
@@ -49,6 +83,11 @@ fn canonical(wgsl: &str) -> String {
         let mut result = String::with_capacity(out.len());
         let mut rest = out.as_str();
         while let Some(at) = rest.find(prefix) {
+            // A function's temps are its own, and three numbers each
+            // function's constants from 0.
+            if prefix == "nodeVar" && rest[..at].contains("\nfn ") {
+                seen.clear();
+            }
             result.push_str(&rest[..at + prefix.len()]);
             rest = &rest[at + prefix.len()..];
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
@@ -90,6 +129,21 @@ fn flow_lines(wgsl: &str) -> String {
 
 fn build(material: &MeshBasicNodeMaterial, context: &SetupContext) -> NodeProgram {
     NodeBuilder::new().build(&setup(material, context, None))
+}
+
+/// The rain page's two lights, which an unlit material does not read.
+fn lit() -> SetupContext {
+    let mut context = SetupContext::default();
+    context.lights = [LightKind::Directional, LightKind::Ambient]
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| LightDesc {
+            index,
+            kind,
+            shadow_map: None,
+        })
+        .collect();
+    context
 }
 
 #[test]
@@ -135,4 +189,113 @@ fn particles_sprite_matches_three() {
         );
         assert!(wgsl.contains(" = instanceIndex;\n"), "{wgsl}");
     }
+}
+
+#[test]
+fn rain_kernels_match_three() {
+    let rain = rain::rain(&rain::collision_target().texture());
+    assert_kernel(
+        &rain.compute_init,
+        include_str!("fixtures/webgpu_compute_particles_rain/initialize_particles.compute.wgsl"),
+        782,
+    );
+    assert_kernel(
+        &rain.compute_particles,
+        include_str!("fixtures/webgpu_compute_particles_rain/update_particles.compute.wgsl"),
+        782,
+    );
+}
+
+#[track_caller]
+fn assert_flow(ours: &str, three: &str) {
+    let (a, b) = (flow_lines(ours), flow_lines(three));
+    assert!(a == b, "--- port\n{a}\n--- three\n{b}");
+}
+
+/// The flow of a `MeshBasicMaterial` in a scene with lights, less what
+/// `BasicLightingModel` adds to it.
+///
+/// three runs the model for its indirect term, which for an unlit material
+/// with no maps is `vec3( 0 ) + vec3( 1 )` times `DiffuseColor`; the port
+/// writes the `DiffuseColor` it comes to (`docs/nodes.md` section 61.4). The
+/// lines are matched whole, so a model that did anything else would not be
+/// taken for this one.
+fn without_unlit_model(three: &str) -> String {
+    let model = "\
+\tdirectDiffuse = vec3<f32>( 0.0, 0.0, 0.0 );
+\tdirectSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
+\tindirectDiffuse = vec3<f32>( 0.0, 0.0, 0.0 );
+\tindirectSpecular = vec3<f32>( 0.0, 0.0, 0.0 );
+\tambientOcclusion = 1.0;
+\tindirectDiffuse = vec4<f32>( 0.0, 0.0, 0.0, 0.0 ).xyz;
+\tindirectDiffuse = ( vec4<f32>( indirectDiffuse, 1.0 ) + vec4<f32>( 1.0, 1.0, 1.0, 0.0 ) ).xyz;
+\tindirectDiffuse = ( indirectDiffuse * vec3<f32>( ambientOcclusion ) );
+\tindirectDiffuse = ( indirectDiffuse * DiffuseColor.xyz );
+\ttotalDiffuse = ( directDiffuse + indirectDiffuse );
+\ttotalSpecular = ( directSpecular + indirectSpecular );
+\toutgoingLight = ( totalDiffuse + totalSpecular );
+";
+    let three = three.replace("\n\n", "\n");
+    assert_eq!(three.matches(model).count(), 1, "{three}");
+    three
+        .replace(model, "")
+        .replace("outgoingLight", "DiffuseColor.xyz")
+}
+
+#[test]
+fn rain_materials_match_three() {
+    let rain = rain::rain(&rain::collision_target().texture());
+
+    // The drop: `billboarding( { horizontalRotation: true } )` over the
+    // `positionNode`, which moves the centre it turns about.
+    let program = build(&rain::rain_material(&rain), &lit());
+    // The port keeps a `vertexNode` in a var before it is returned.
+    let (flow, tail) = flow_lines(&program.vertex_wgsl)
+        .split_once("\tnodeVar8 = ")
+        .map(|(flow, tail)| (flow.to_string(), tail.to_string()))
+        .expect("three-rs: the billboard's clip position");
+    let clip = tail.lines().next().unwrap();
+    let ours = format!(
+        "{flow}{}",
+        tail[clip.len() + 1..].replace("nodeVar8;", clip)
+    );
+    let three = include_str!("fixtures/webgpu_compute_particles_rain/rain.vert.wgsl");
+    assert_eq!(ours, flow_lines(three));
+    assert_flow(
+        &program.fragment_wgsl,
+        &without_unlit_model(include_str!(
+            "fixtures/webgpu_compute_particles_rain/rain.frag.wgsl"
+        )),
+    );
+
+    // The ripple.
+    let program = build(&rain::ripple_material(&rain), &lit());
+    assert_flow(
+        &program.vertex_wgsl,
+        &include_str!("fixtures/webgpu_compute_particles_rain/ripple.vert.wgsl")
+            .replace("VERTEX_", ""),
+    );
+    assert_flow(
+        &program.fragment_wgsl,
+        &without_unlit_model(include_str!(
+            "fixtures/webgpu_compute_particles_rain/ripple.frag.wgsl"
+        )),
+    );
+}
+
+/// What the collision pass writes. The one line three's lacks is
+/// `setupDiffuseColor()`'s opaque clamp: `renderObject()` sets the override's
+/// `transparent` to a chain of `||` that ends in `null` for an opaque source,
+/// and `isOpaque()` asks for `=== false`. The opacity is 1 either way.
+#[test]
+fn rain_collision_material_matches_three() {
+    let program = build(&rain::collision_pos_material(), &lit());
+    let ours = flow_lines(&program.fragment_wgsl);
+    assert_eq!(ours.matches("\tDiffuseColor.w = 1.0;\n").count(), 1);
+    assert_eq!(
+        ours.replace("\tDiffuseColor.w = 1.0;\n", ""),
+        flow_lines(include_str!(
+            "fixtures/webgpu_compute_particles_rain/collision.frag.wgsl"
+        ))
+    );
 }

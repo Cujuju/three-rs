@@ -4984,10 +4984,12 @@ impl Renderer {
             }
         }
 
-        // `time` is the render group's one uniform a kernel can read; it is
-        // the `NodeFrame`'s, which the last `render()` advanced.
+        // `time` and `deltaTime` are the render group's uniforms a kernel can
+        // read; they are the `NodeFrame`'s, which the last `render()`
+        // advanced.
         let uniforms = UniformContext {
             time: self.node_frame.time,
+            delta_time: self.node_frame.delta_time,
             ..Default::default()
         };
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);

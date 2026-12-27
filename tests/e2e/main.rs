@@ -425,6 +425,10 @@ mod webgpu_morphtargets;
 #[allow(dead_code)]
 mod webgpu_compute_particles;
 
+#[path = "../../examples/webgpu_compute_particles_rain.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles_rain;
+
 #[path = "../../examples/webgpu_morphtargets_face.rs"]
 #[allow(dead_code)]
 mod webgpu_morphtargets_face;
@@ -6208,6 +6212,57 @@ fn webgpu_compute_particles() {
     });
 }
 
+/// 25000 drops of 50000 falling on a box and Suzanne, and the ripples they
+/// leave: a kernel reads what an orthographic camera above the scene wrote
+/// with `scene.overrideMaterial`. At time zero the picture covers the layout
+/// hashes, one step of the update kernel, `billboarding()` and the lit meshes.
+/// `tests/nodes_compute_particles_wgsl.rs` holds the kernels' text.
+#[test]
+fn webgpu_compute_particles_rain() {
+    let name = "webgpu_compute_particles_rain";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles_rain::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles_rain::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_particles_rain::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// `facecap.glb`: 52 relative blend shapes with positions and normals, driven
 /// by the clip's first key, on meshopt-compressed quantized geometry with a
 /// KTX 2.0 map, lit only by a `RoomEnvironment` PMREM through ACES Filmic. The
@@ -7169,6 +7224,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_morphtargets);
     rung!(webgpu_morphtargets_face);
     rung!(webgpu_compute_particles);
+    rung!(webgpu_compute_particles_rain);
     rung!(webgpu_tsl_galaxy);
     rung!(webgpu_tsl_interoperability);
     rung!(webgpu_tsl_vfx_flames);
