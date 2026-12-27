@@ -564,6 +564,9 @@ mod webgpu_clipping_stencil;
 #[path = "../../examples/webgpu_storage_buffer.rs"]
 #[allow(dead_code)]
 mod webgpu_storage_buffer;
+#[path = "../../examples/webgpu_textures_2d-array.rs"]
+#[allow(dead_code)]
+mod webgpu_textures_2d_array;
 
 /// The two clipping rungs' pixel tests.
 mod clipping;
@@ -7012,6 +7015,54 @@ fn webgpu_storage_buffer() {
     });
 }
 
+/// `webgpu_textures_2d-array`: one slice of a `DataArrayTexture`, a head scan
+/// of 109 `RedFormat` layers read with `textureLoad`. The layer is
+/// `( oscTriangle( time * 0.5 ) + 1 ) / 2 * 109`, 109 at time 0, which the
+/// driver clamps to the last. Three's own frame differs in 0 pixels, and so
+/// does this.
+#[test]
+fn webgpu_textures_2d_array() {
+    let name = "webgpu_textures_2d-array";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_textures_2d_array::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_textures_2d_array::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_textures_2d_array::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -7297,6 +7348,7 @@ fn steady_frame_builds_nothing() {
     // Two transmission copies a frame, at the first back-side and the first
     // front-side draw: both textures exist from frame one.
     rung!(webgpu_materials_transmission);
+    rung!(webgpu_textures_2d_array);
     rung!(webgpu_storage_buffer);
 }
 

@@ -1,9 +1,9 @@
 //! The WGSL gate for issue #166's two rungs: what the node system generates
 //! for `webgpu_compute_texture`'s kernel and material and for
 //! `webgpu_volume_perlin`'s raymarch — and since, for `webgpu_texturegrad`'s
-//! gradient taps — against three.js' own dumps of the same
+//! gradient taps and `webgpu_textures_2d-array`'s layer — against three.js' own dumps of the same
 //! pages (`tests/fixtures/textures/`, verbatim output of
-//! `tools/dump-webgpu.mjs`: `volume_perlin` at r188, where `hitBox` is a
+//! `tools/dump-webgpu.mjs`: `volume_perlin` and `textures_2d_array` at r188, where `hitBox` is a
 //! function, the others at 5f610f5).
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
@@ -43,6 +43,9 @@ mod texturegather;
 #[path = "../examples/webgpu_texturegrad.rs"]
 #[allow(dead_code)]
 mod texturegrad;
+#[path = "../examples/webgpu_textures_2d-array.rs"]
+#[allow(dead_code)]
+mod textures_2d_array;
 #[path = "../examples/webgpu_volume_perlin.rs"]
 #[allow(dead_code)]
 mod volume_perlin;
@@ -366,6 +369,31 @@ fn texturegrad_fragment_matches_three() {
         &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
         &section(three, "// flow", "DiffuseColor = "),
         "texturegrad fragment flow",
+    );
+}
+
+/// `webgpu_textures_2d-array`'s `colorNode`: one layer of a `RedFormat`
+/// `DataArrayTexture` at its default `NearestFilter`s, so `textureLoad` with
+/// the layer before the level, no sampler, and the fetch narrowed to `.x`.
+#[test]
+fn textures_2d_array_fragment_matches_three() {
+    let format = wgpu::TextureFormat::R8Unorm;
+    let map = Texture::data_array(1, 1, 109, format, vec![0; 109]);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+    material.color_node = Some(textures_2d_array::color_node(&map));
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/textures_2d_array.fragment.wgsl");
+
+    assert_same(
+        &section(&program.fragment_wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "textures_2d_array fragment uniforms",
+    );
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
+        &section(three, "// flow", "DiffuseColor = "),
+        "textures_2d_array fragment flow",
     );
 }
 
