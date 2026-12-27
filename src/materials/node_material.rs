@@ -10,6 +10,7 @@ use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::lights::LightKind;
+use crate::math::{ColorSpace, Transfer};
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
@@ -1222,6 +1223,22 @@ pub fn render_output_with_alpha(
     tone_mapping: ToneMapping,
     premultiplied_alpha: bool,
 ) -> NodeRef {
+    render_output_to(color, tone_mapping, ColorSpace::Srgb, premultiplied_alpha)
+}
+
+/// `RenderOutputNode.setup()` with every input given.
+///
+/// `renderOutput()` without arguments takes the tone mapping and the colour
+/// space from `builder.context`: the renderer's in a pipeline's output, and
+/// [`ToneMapping::None`] with [`ColorSpace::LinearSrgb`] in the MRT of a pass,
+/// whose materials draw in the working colour space. The latter only clamps
+/// the alpha (`webgpu_mrt_mask`).
+pub fn render_output_to(
+    color: NodeRef,
+    tone_mapping: ToneMapping,
+    output_color_space: ColorSpace,
+    premultiplied_alpha: bool,
+) -> NodeRef {
     let clamped = vec4_join(vec![color.rgb(), color.a().clamp(float(0.0), float(1.0))]);
     let input = if premultiplied_alpha {
         unpremultiply_alpha(clamped)
@@ -1231,7 +1248,10 @@ pub fn render_output_with_alpha(
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
     let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
-    let encoded = vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]);
+    let encoded = match output_color_space.transfer() {
+        Transfer::Srgb => vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]),
+        Transfer::Linear => mapped,
+    };
     if premultiplied_alpha {
         premultiply_alpha(encoded)
     } else {
