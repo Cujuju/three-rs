@@ -429,6 +429,10 @@ mod webgpu_morphtargets_face;
 #[allow(dead_code)]
 mod webgpu_materials_video;
 
+#[path = "../../examples/webgpu_video_frame.rs"]
+#[allow(dead_code)]
+mod webgpu_video_frame;
+
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
@@ -6281,6 +6285,83 @@ fn webgpu_morphtargets_face() {
     });
 }
 
+/// `sintel.mp4` through a `VideoDecoder` into a `VideoFrameTexture`.
+///
+/// Three's harness waits for the network before it lets the page draw, and by
+/// then the video is over and its plane removed: the reference is black, and
+/// passing it shows only that the plane is gone. So the rung first compares the
+/// 720th frame with three's own render of it,
+/// `tests/fixtures/video/webgpu_video_frame_held.jpg`, which
+/// `tools/dump-webgpu.mjs` writes from `tools/dump-pages/video_frame_held.html`
+/// at the size and quality of three's reference screenshots.
+#[test]
+fn webgpu_video_frame() {
+    let name = "webgpu_video_frame";
+    let out = out_dir(name);
+    let held_out = out_dir("webgpu_video_frame_held");
+    let _gpu = gpu();
+
+    let mut app = webgpu_video_frame::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    // Before the first decoded frame the texture has no image: one texel. The
+    // first frame's size then needs another GPU texture under the same material.
+    app.renderer.render(&app.scene, &mut app.camera);
+
+    webgpu_video_frame::decode(&mut app, 719);
+    webgpu_video_frame::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+    let (width, height, held) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+    let actual = held_out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &held);
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/video/webgpu_video_frame_held.jpg");
+    let result = three_rs::testing::compare(&actual, &expected, &held_out);
+    println!("{name}: frame 720 {result:?}");
+    assert!(
+        result.pass,
+        "frame 720 is wrong in {} pixels; see {}",
+        result.num_different_pixels,
+        held_out.display()
+    );
+
+    // While it plays: three more decoded frames.
+    steady_frame(name, &mut app, webgpu_video_frame::animate, |app| {
+        app.renderer.device()
+    });
+
+    // The graded frame, after the video.
+    webgpu_video_frame::finish_decoding(&mut app);
+    webgpu_video_frame::animate(&mut app);
+    assert!(app.scene.node.borrow().children.is_empty());
+
+    let (_, _, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+}
+
 /// The rung whose pixels prove the least.
 ///
 /// Three's own frame is black apart from the particle cloud, which at 400x250
@@ -7193,6 +7274,8 @@ fn steady_frame_builds_nothing() {
     // The video stands on one frame under the pinned clock, and a frame already
     // in the texture is not uploaded again.
     rung!(webgpu_materials_video);
+    // A decoded frame per rendered one, each uploaded once.
+    rung!(webgpu_video_frame, 1);
     rung!(webgpu_tsl_galaxy);
     rung!(webgpu_tsl_interoperability);
     rung!(webgpu_tsl_vfx_flames);

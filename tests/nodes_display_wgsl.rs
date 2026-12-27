@@ -2232,3 +2232,23 @@ fn a_mapped_phong_material_matches_three() {
         );
     }
 }
+
+/// `webgpu_video_frame`'s plane: a `MeshBasicMaterial` with a map and no
+/// lights, the whole of both stages.
+#[test]
+fn a_mapped_basic_material_matches_three() {
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    material.map = Some(three_rs::Texture::new(1, 1, None));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    for (ours, name, which) in [
+        (&program.vertex_wgsl, "vert", Region::Vertex),
+        (&program.fragment_wgsl, "frag", Region::Body),
+    ] {
+        let three = fixture(&format!("webgpu_video_frame_m00_plane.{name}.wgsl"));
+        assert_eq!(
+            fingerprint(ours, which),
+            fingerprint(&three, which),
+            "\n{ours}"
+        );
+    }
+}

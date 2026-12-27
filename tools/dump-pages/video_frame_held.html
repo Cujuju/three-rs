@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - VideoFrameTexture held on a frame</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: webgpu_video_frame.html stopped on the video's
+			720th frame. By the time three's e2e harness lets the real page draw,
+			the video has been decoded to its end and the mesh removed, so its
+			screenshot is black.
+
+			  node tools/dump-webgpu.mjs webgpu_video_frame_held \
+			    --html tools/dump-pages/video_frame_held.html
+
+			actual.jpg is tests/fixtures/video/webgpu_video_frame_held.jpg.
+		-->
+
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+
+			import { MP4Demuxer } from 'three/addons/libs/demuxer_mp4.js';
+
+			const FRAMES = 720;
+
+			const camera = new THREE.PerspectiveCamera( 75, window.innerWidth / window.innerHeight, .25, 10 );
+			camera.position.set( 0, 0, 1 );
+
+			const scene = new THREE.Scene();
+
+			const geometry = new THREE.PlaneGeometry();
+
+			const videoTexture = new THREE.VideoFrameTexture();
+			videoTexture.colorSpace = THREE.SRGBColorSpace;
+
+			const decoder = new VideoDecoder( {
+				output( frame ) {
+
+					if ( videoTexture.image instanceof VideoFrame ) videoTexture.image.close();
+
+					videoTexture.setFrame( frame );
+
+				},
+				error( e ) {
+
+					console.error( 'VideoDecoder:', e );
+
+				}
+			} );
+
+			const material = new THREE.MeshBasicMaterial( { map: videoTexture } );
+
+			const mesh = new THREE.Mesh( geometry, material );
+			scene.add( mesh );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			let chunks = 0;
+
+			await new Promise( resolve => new MP4Demuxer( './textures/sintel.mp4', {
+				onConfig( config ) {
+
+					decoder.configure( config );
+
+				},
+				onChunk( chunk ) {
+
+					if ( chunks ++ < FRAMES ) decoder.decode( chunk );
+
+				},
+				setStatus( kind, status ) {
+
+					if ( kind === 'fetch' && status === 'Done' ) resolve();
+
+				}
+			} ) );
+
+			await decoder.flush();
+
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+		</script>
+	</body>
+</html>
