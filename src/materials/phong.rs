@@ -486,7 +486,8 @@ pub(crate) fn ambient_lights(indices: &[usize], out: &mut Vec<NodeRef>) {
 /// (including the shadow factor when it casts one) fed through
 /// `PhongLightingModel.direct()`.
 ///
-/// `specular` is `PhongLightingModel`'s own constructor flag:
+/// `specular` is `PhongLightingModel`'s own constructor flag, `Some` with the
+/// `materialSpecularStrength` the lobe is scaled by:
 /// `MeshLambertNodeMaterial.setupLightingModel()` returns
 /// `new PhongLightingModel( false )` — "( specular ) -> force lambert" — and
 /// the `if ( this.specular === true )` around the `directSpecular` accumulation
@@ -494,7 +495,7 @@ pub(crate) fn ambient_lights(indices: &[usize], out: &mut Vec<NodeRef>) {
 pub(crate) fn direct_light(
     light: &LightDesc,
     received_shadow_position: Option<&NodeRef>,
-    specular: bool,
+    specular: Option<NodeRef>,
     out: &mut Vec<NodeRef>,
 ) {
     let Some((light_direction, light_color)) = setup_light(light, received_shadow_position, out)
@@ -511,10 +512,14 @@ pub(crate) fn direct_light(
         direct_diffuse()
             .assign(direct_diffuse().add(irr.clone().mul(brdf_lambert(diffuse_color().xyz())))),
     );
-    if specular {
+    if let Some(specular_strength) = specular {
         out.push(
-            direct_specular()
-                .assign(direct_specular().add(irr.mul(brdf_blinn_phong(light_direction)).mul(1.0))),
+            direct_specular().assign(
+                direct_specular().add(
+                    irr.mul(brdf_blinn_phong(light_direction))
+                        .mul(specular_strength),
+                ),
+            ),
         );
     }
 }

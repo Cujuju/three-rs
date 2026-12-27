@@ -458,17 +458,20 @@ pub struct MeshBasicNodeMaterial {
     pub ao_map_intensity: f64,
     /// `material.lightMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) —
-    /// read by [`material_light_map`](crate::nodes::tsl::material_light_map)
-    /// only: three's `setupLightMap()` (an `IrradianceNode` in the lights
-    /// list) is not ported, so the material's own flow does not apply it.
+    /// baked light, [`material_light_map`](crate::nodes::tsl::material_light_map),
+    /// added to the irradiance of the lit kinds and standing in for the white
+    /// of an unlit Basic. Sampled at the texture's own `channel`, which three's
+    /// exporters set to 1 for a second uv set.
     pub light_map: Option<Texture>,
     /// `material.lightMapIntensity`, on the same materials as
     /// [`light_map`](Self::light_map) — the `materialLightMap` scale.
     pub light_map_intensity: f64,
     /// `material.specularMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
-    /// `MeshPhongMaterial`) — read by
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength)
-    /// only; the Phong flow does not apply it.
+    /// `MeshPhongMaterial`) —
+    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
+    /// its red channel: scales Phong's highlight and Basic's environment
+    /// reflection. three's Lambert accepts the map and, with no highlight and
+    /// no environment here, has nothing to scale.
     pub specular_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpMap` / `.bumpScale` — `BumpMapNode`.
     pub bump_map: Option<Texture>,
@@ -975,25 +978,6 @@ impl MeshBasicNodeMaterial {
         self.kind
             .table()
             .loud
-            .iter()
-            .filter(|field| field.is_set(self))
-            .map(|field| field.name())
-            .collect()
-    }
-
-    /// The maps set on this material that the built-in lighting flow does not
-    /// apply but that an accessor does read: `lightMap` (three's
-    /// `setupLightMap()`, an `IrradianceNode` in the lights list, is not
-    /// ported) reaches a shader only through
-    /// [`material_light_map`](crate::nodes::tsl::material_light_map), and
-    /// Phong's `specularMap` only through
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
-    /// in a node the application builds. Not in
-    /// [`unsupported_fields`](Self::unsupported_fields), so
-    /// [`check_supported`](Self::check_supported) passes them; the renderer
-    /// still says once per material that the flow leaves them out.
-    pub(crate) fn accessor_only_fields(&self) -> Vec<&'static str> {
-        fields::ACCESSOR_ONLY
             .iter()
             .filter(|field| field.is_set(self))
             .map(|field| field.name())

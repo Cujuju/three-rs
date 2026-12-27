@@ -1348,6 +1348,9 @@ fn setup_unlit_flow(
     // in three) then reads it, through `BasicLightingModel.indirect()`.
     let has_ao = setup_ambient_occlusion(material, ctx, fragment);
     let basic_ao = has_ao && material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
+    let basic_light_map = material.light_map.is_some()
+        && material.kind == MaterialKind::Basic
+        && !ctx.lighting_disabled;
     if material.kind == MaterialKind::Matcap {
         fragment.push(setup_matcap(material));
     }
@@ -1389,23 +1392,30 @@ fn setup_unlit_flow(
             &|base| backdrop_blend(material, base),
             fragment,
         )
-    } else if basic_env_map.is_some() || basic_ao || (material.backdrop_node.is_some() && basic_lit)
+    } else if basic_env_map.is_some()
+        || basic_ao
+        || basic_light_map
+        || (material.backdrop_node.is_some() && basic_lit)
     {
         // `BasicLightingModel`: `indirect()` makes the diffuse colour
         // the indirect light, and `LightsNode.setup()` sums it — or
-        // blends a `backdropNode` over it. The `AONode` is a material
-        // lighting, so it alone is enough to take this path.
+        // blends a `backdropNode` over it. The `AONode` and the
+        // `BasicLightMapNode` are material lightings, so either alone is
+        // enough to take this path.
         if basic_ao {
             ao_lighting_node(fragment);
         }
         fragment.push(indirect_diffuse().assign(vec4(0.0, 0.0, 0.0, 0.0).xyz()));
-        fragment.push(
-            indirect_diffuse().assign(
-                vec4_join(vec![indirect_diffuse(), float(1.0)])
-                    .add(vec4(1.0, 1.0, 1.0, 0.0))
-                    .xyz(),
-            ),
-        );
+        // `if ( irradianceLightMap )`: `BasicLightMapNode.setup()`'s
+        // `lightMapNode.mul( RECIPROCAL_PI )` is the baked light, in place of
+        // the white an unbaked surface gets.
+        fragment.push(indirect_diffuse().assign(if basic_light_map {
+            indirect_diffuse().add(material_light_map(material).mul(phong::RECIPROCAL_PI))
+        } else {
+            vec4_join(vec![indirect_diffuse(), float(1.0)])
+                .add(vec4(1.0, 1.0, 1.0, 0.0))
+                .xyz()
+        }));
         fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(ambient_occlusion())));
         fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(diffuse_color().xyz())));
         fragment.push(total_diffuse().assign(backdrop_blend(
@@ -1417,14 +1427,15 @@ fn setup_unlit_flow(
 
         // `MeshBasicNodeMaterial.setupEnvironment()` →
         // `BasicEnvironmentNode( cubeTexture( envMap ) )`, sampled along the
-        // reflect vector and blended in by `reflectivity`.
+        // reflect vector and blended in by `reflectivity`, times the
+        // `specularMap`.
         if let Some(env_map) = basic_env_map {
             let dir = material_env_rotation().mul(vec4_join(vec![reflect_vector(), float(1.0)]));
             let env = cube_texture(env_map, dir);
             fragment.push(outgoing_light().assign(mix(
                 outgoing_light(),
                 outgoing_light().mul(env.xyz()),
-                float(1.0).mul(material_reflectivity()),
+                material_specular_strength(material).mul(material_reflectivity()),
             )));
         }
         outgoing_light()
@@ -1543,12 +1554,15 @@ fn setup_phong(
                 phong::direct_light(
                     light,
                     material.received_shadow_position_node.as_ref(),
-                    specular,
+                    specular.then(|| material_specular_strength(material)),
                     fragment,
                 );
             }
         }
 
+        if !ctx.lighting_disabled {
+            light_map_lighting_node(material, fragment);
+        }
         // `AONode`, after the scene's lights and before `indirect()`. A pass
         // with lighting disabled collects no `materialLightings`, so no
         // `AONode` either.
@@ -1662,6 +1676,17 @@ fn setup_ambient_occlusion(
 
     fragment.push(ambient_occlusion_property().assign(ao_node));
     true
+}
+
+/// `NodeMaterial.setupLightMap()` — `IrradianceNode( materialLightMap )` when
+/// the material has a `lightMap`: `irradiance.addAssign( node )`, the entry of
+/// `setupMaterialLightings()` between the environment and the `AONode`
+/// ([`ao_lighting_node`]). `MeshBasicNodeMaterial` overrides it with a
+/// `BasicLightMapNode`, which [`setup_unlit_flow`] folds into `indirect()`.
+fn light_map_lighting_node(material: &MeshBasicNodeMaterial, fragment: &mut Vec<NodeRef>) {
+    if material.light_map.is_some() {
+        fragment.push(irradiance().assign(irradiance().add(material_light_map(material))));
+    }
 }
 
 /// `AONode( context.ambientOcclusion )` — the last of
@@ -1948,9 +1973,12 @@ fn setup_standard(
         Vec::new()
     };
 
-    // The `AONode` is one of the `materialLightings` too, so an occluded
-    // material runs the chain even with no light and no environment.
-    let outgoing = if scene_lighting && (environment.is_some() || has_ao || !lights.is_empty()) {
+    // The `AONode` and the light map's `IrradianceNode` are `materialLightings`
+    // too, so an occluded or baked material runs the chain even with no light
+    // and no environment.
+    let outgoing = if scene_lighting
+        && (environment.is_some() || has_ao || material.light_map.is_some() || !lights.is_empty())
+    {
         // `LightingContextNode`'s accumulators. three.js declares each at the
         // point of its first use; hoisting the zeros here is the one
         // reordering in this flow (see `docs/nodes.md` §8) and reads nothing
@@ -1990,6 +2018,7 @@ fn setup_standard(
         if let Some(environment) = environment {
             environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
         }
+        light_map_lighting_node(material, fragment);
         // `AONode( context.ambientOcclusion )`, the last entry
         // `setupLightsNode()` pushes, reading the `AmbientOcclusion` property
         // `setup_ambient_occlusion` wrote above.

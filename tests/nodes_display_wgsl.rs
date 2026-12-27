@@ -2301,3 +2301,55 @@ fn materials_displacementmap_matches_three() {
     assert!(displaced(three).is_some());
     assert_eq!(displaced(&program.vertex_wgsl), displaced(three));
 }
+
+/// `webgpu_materials_lightmap`'s redstone, the whole fragment stage: the
+/// `specularMap` scaling the Blinn-Phong lobe, and the `lightMap`, read at the
+/// second uv set, added to the irradiance ahead of `indirect()`.
+#[test]
+fn materials_lightmap_matches_three() {
+    use three_rs::Texture;
+
+    let map = || Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let mut material = three_rs::MeshBasicNodeMaterial::phong(three_rs::Color::from_hex(0xc1c1c1));
+    material.bump_map = map();
+    material.specular_map = map();
+    material.light_map = map();
+    if let Some(light_map) = &material.light_map {
+        light_map.set_channel(1);
+    }
+    let context = SetupContext {
+        lights: vec![three_rs::materials::phong::LightDesc {
+            index: 0,
+            kind: three_rs::lights::LightKind::Directional,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &context, None));
+    let ours = &program.fragment_wgsl;
+    let three = &fixture("materials_lightmap_fragment.wgsl");
+    assert_eq!(
+        fingerprint(ours, Region::Body),
+        fingerprint(three, Region::Body),
+        "\n{ours}"
+    );
+    assert!(
+        program.vertex_wgsl.contains("uv1"),
+        "\n{}",
+        program.vertex_wgsl
+    );
+
+    // `BasicLightMapNode`: the baked light in place of the white.
+    let mut basic = three_rs::MeshBasicNodeMaterial::new();
+    basic.light_map = material.light_map.clone();
+    let program = NodeBuilder::new().build(&setup(&basic, &SetupContext::default(), None));
+    let ours = &program.fragment_wgsl;
+    assert!(
+        ours.contains("* vec3<f32>( 0.3183098861837907 )"),
+        "\n{ours}"
+    );
+    assert!(
+        !ours.contains("vec4<f32>( 1.0, 1.0, 1.0, 0.0 )"),
+        "\n{ours}"
+    );
+}
