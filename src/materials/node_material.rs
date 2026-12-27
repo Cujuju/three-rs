@@ -925,6 +925,7 @@ fn setup_inner(
         geometry_attributes: ctx.geometry_attributes.clone(),
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         orthographic_camera: ctx.orthographic,
+        position_view: crate::nodes::builder::current_context(|cx| cx.setup_position_view.clone()),
     }
 }
 
