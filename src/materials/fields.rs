@@ -68,9 +68,8 @@ pub(crate) enum Field {
     AoMap,
     AoMapIntensity,
     LightMap,
-    /// Read only with `light_map`, which only an accessor reads.
-    #[cfg_attr(not(test), allow(dead_code))]
     LightMapIntensity,
+    LightMapNode,
     SpecularMap,
     BumpMap,
     BumpScale,
@@ -132,7 +131,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 83] = {
+    pub(crate) const ALL: [Field; 84] = {
         use Field::*;
         [
             Color,
@@ -165,6 +164,7 @@ impl Field {
             AoMapIntensity,
             LightMap,
             LightMapIntensity,
+            LightMapNode,
             SpecularMap,
             BumpMap,
             BumpScale,
@@ -255,6 +255,7 @@ impl Field {
             AoMapIntensity => "aoMapIntensity",
             LightMap => "lightMap",
             LightMapIntensity => "lightMapIntensity",
+            LightMapNode => "lightMapNode",
             SpecularMap => "specularMap",
             BumpMap => "bumpMap",
             BumpScale => "bumpScale",
@@ -332,6 +333,7 @@ impl Field {
             GradientMap => m.gradient_map.is_some(),
             AoMap => m.ao_map.is_some(),
             LightMap => m.light_map.is_some(),
+            LightMapNode => m.light_map_node.is_some(),
             SpecularMap => m.specular_map.is_some(),
             BumpMap => m.bump_map.is_some(),
             ClearcoatMap => m.clearcoat_map.is_some(),
@@ -405,16 +407,15 @@ impl Field {
     }
 }
 
-/// The fields no built-in flow applies but an accessor reads: `lightMap`
-/// through [`material_light_map`](crate::nodes::tsl::material_light_map) and
-/// Phong's `specularMap` through
+/// The fields no built-in flow applies but an accessor reads: Phong's
+/// `specularMap` through
 /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
 /// in a node the application builds. No kind [`reads`](KindTable::reads)
 /// them; they are not [`loud`](KindTable::loud) either, so
 /// [`check_supported`](MeshBasicNodeMaterial::check_supported) passes them,
 /// but [`warn_unsupported`] says once per material that the flow leaves them
 /// out.
-pub(crate) const ACCESSOR_ONLY: [Field; 2] = [Field::LightMap, Field::SpecularMap];
+pub(crate) const ACCESSOR_ONLY: [Field; 1] = [Field::SpecularMap];
 
 /// Which fragment flow a kind takes when it has no `fragment_node`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,6 +531,9 @@ const DIFFUSE: &[Field] = &[
 /// flows' lighting then reads `AmbientOcclusion`: in the other flows the
 /// assignment is dead code, and three r188 emits neither it nor the map.
 const AO: &[Field] = &[AoMap, AoMapIntensity];
+/// `setupLightMap()`: Basic's `BasicLightMapNode` and the lit flows'
+/// `IrradianceNode`.
+const LIGHT_MAP: &[Field] = &[LightMap, LightMapIntensity, LightMapNode];
 /// `setupNormal()`: the material normal the lit flows shade with.
 const NORMAL: &[Field] = &[
     FlatShading,
@@ -621,6 +625,7 @@ impl MaterialKind {
                 reads: &[
                     DIFFUSE,
                     AO,
+                    LIGHT_MAP,
                     UNLIT_EMISSIVE,
                     BACKDROP,
                     &[EnvMap, Reflectivity],
@@ -631,7 +636,15 @@ impl MaterialKind {
             },
             MaterialKind::Phong => KindTable {
                 flow: Flow::Phong { specular: true },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, PHONG_SPECULAR],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    PHONG_SPECULAR,
+                ],
                 // Phong and Lambert wrap the same environment node in their
                 // own lighting model, which is not ported.
                 loud: &[EnvMap, PmremEnv],
@@ -639,19 +652,35 @@ impl MaterialKind {
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP],
+                reads: &[DIFFUSE, AO, LIGHT_MAP, NORMAL, LIT_EMISSIVE, BACKDROP],
                 loud: &[EnvMap, PmremEnv],
                 draw: &[],
             },
             MaterialKind::Toon => KindTable {
                 flow: Flow::Phong { specular: false },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, &[GradientMap]],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    &[GradientMap],
+                ],
                 loud: &[EnvMap, PmremEnv],
                 draw: &[],
             },
             MaterialKind::Standard => KindTable {
                 flow: Flow::Physical,
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, STANDARD],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    STANDARD,
+                ],
                 // A plain cube three would PMREM on the fly; the port takes
                 // a PMREM through `pmrem_env` (or `scene.environment`).
                 loud: &[EnvMap],
@@ -662,6 +691,7 @@ impl MaterialKind {
                 reads: &[
                     DIFFUSE,
                     AO,
+                    LIGHT_MAP,
                     NORMAL,
                     LIT_EMISSIVE,
                     BACKDROP,
@@ -754,7 +784,7 @@ pub(crate) fn warn_unsupported(id: usize, material: &MeshBasicNodeMaterial, setu
         for field in material.accessor_only_fields() {
             if warned.insert((id, field)) {
                 eprintln!(
-                    "three-rs: material {id} ({label}): {field} is set, but the built-in lighting flow does not apply it; only the materialLightMap / materialSpecularStrength accessors read it",
+                    "three-rs: material {id} ({label}): {field} is set, but the built-in lighting flow does not apply it; only the materialSpecularStrength accessor reads it",
                 );
             }
         }
@@ -958,6 +988,7 @@ mod tests {
             AoMapIntensity => m.ao_map_intensity = 0.5,
             LightMap => m.light_map = t.map(field),
             LightMapIntensity => m.light_map_intensity = 0.5,
+            LightMapNode => m.light_map_node = t.node(field).map(|n| n.xyz()),
             SpecularMap => m.specular_map = t.map(field),
             BumpMap => m.bump_map = t.map(field),
             BumpScale => m.bump_scale = 2.0,
@@ -1211,7 +1242,7 @@ mod tests {
         for kind in KINDS {
             let mut material = material(kind);
             assert!(material.unsupported_fields().is_empty(), "{kind:?}");
-            for field in [EnvMap, PmremEnv, BackdropNode, LightMap, SpecularMap] {
+            for field in [EnvMap, PmremEnv, BackdropNode, SpecularMap] {
                 set(&mut material, field, &t);
             }
             let expected: &[&str] = match kind {
@@ -1221,11 +1252,7 @@ mod tests {
                 _ => &["envMap", "envMap (PMREM)"],
             };
             assert_eq!(material.unsupported_fields(), expected, "{kind:?}");
-            assert_eq!(
-                material.accessor_only_fields(),
-                ["lightMap", "specularMap"],
-                "{kind:?}"
-            );
+            assert_eq!(material.accessor_only_fields(), ["specularMap"], "{kind:?}");
         }
     }
 

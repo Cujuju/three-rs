@@ -137,6 +137,7 @@ examples! {
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer PostprocessingSsrStochastic, webgpu_postprocessing_ssr_stochastic, "../../examples/webgpu_postprocessing_ssr_stochastic.rs";
     viewer PostprocessingSsrAnimation, webgpu_postprocessing_ssr_animation, "../../examples/webgpu_postprocessing_ssr_animation.rs";
+    viewer BakingShadowmap, webgpu_baking_shadowmap, "../../examples/webgpu_baking_shadowmap.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer PostprocessingSsgiBallpool, webgpu_postprocessing_ssgi_ballpool, "../../examples/webgpu_postprocessing_ssgi_ballpool.rs";
     viewer MaterialsVideo, webgpu_materials_video, "../../examples/webgpu_materials_video.rs";

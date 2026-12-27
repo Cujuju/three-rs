@@ -2403,3 +2403,66 @@ fn a_mapped_basic_material_matches_three() {
         );
     }
 }
+
+/// webgpu_baking_shadowmap's `ProgressiveLightMap`: the plane that blurs the
+/// last light map under the objects (`m00`, `m01`) and the phong material
+/// that draws them at their `uv1`, under four shadow-casting directional
+/// lights, mixed into the last map (`m04`, `m05`).
+#[test]
+fn progressive_light_map_matches_three() {
+    use three_rs::addons::misc::ProgressiveLightMap;
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::textures::DepthTexture;
+
+    let (uv, blur) = ProgressiveLightMap::new(1024).materials();
+    let lit = SetupContext {
+        lights: (0..4)
+            .map(|index| LightDesc {
+                index,
+                kind: LightKind::Directional,
+                shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
+            })
+            .collect(),
+        ..SetupContext::default()
+    };
+    let unlit = SetupContext::default();
+    for (material, ctx, vertex, fragment) in [
+        (&blur, &unlit, "m00_blur_vertex", "m01_blur"),
+        (&uv, &lit, "m04_uv_vertex", "m05_uv"),
+    ] {
+        let program = NodeBuilder::new().build(&setup(material, ctx, None));
+        for (ours, name, region) in [
+            (&program.vertex_wgsl, vertex, Region::Vertex),
+            (&program.fragment_wgsl, fragment, Region::Body),
+        ] {
+            let three = fixture(&format!("webgpu_baking_shadowmap_{name}.wgsl"));
+            assert_eq!(
+                fingerprint(ours, region),
+                fingerprint(&three, region),
+                "{name}\n{ours}"
+            );
+        }
+    }
+}
+
+/// webgpu_baking_shadowmap's scene (`m07`): a phong material with nothing to
+/// light it but its `lightMap`, in linear fog.
+#[test]
+fn light_mapped_phong_matches_three() {
+    use three_rs::textures::Texture;
+    use three_rs::{Color, Fog, MeshPhongNodeMaterial, SceneFog};
+
+    let mut material = MeshPhongNodeMaterial::phong(Color::from_hex(0xffffff));
+    let light_map = Texture::render_target(1024, 1024, wgpu::TextureFormat::Rgba32Float);
+    light_map.set_channel(1);
+    material.light_map = Some(light_map);
+    let fog = SceneFog::Linear(Fog::new(Color::from_hex(0x949494), 1000.0, 3000.0)).node();
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), Some(&fog)));
+    let three = fixture("webgpu_baking_shadowmap_m07_light_mapped.wgsl");
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}

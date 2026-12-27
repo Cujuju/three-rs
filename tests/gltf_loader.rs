@@ -38,6 +38,33 @@ fn unnamed_mesh_nodes_keep_a_unique_animation_target_name() {
     assert_eq!(names, ["jaw_left", "jaw_left_1", "mesh_2", "head", ""]);
 }
 
+/// `primitive.mode`: `LINES` is a `LineSegments` with a `LineBasicMaterial`
+/// made from the glTF's, not a `Mesh`. `ShadowmappableMesh.glb` has the
+/// model's faces and its edges, and the edges have no `uv`.
+#[test]
+fn lines_are_line_segments() {
+    let gltf = GltfLoader::load(models().join("ShadowmappableMesh.glb")).unwrap();
+    let object = gltf.scene.children()[0].clone();
+    let [faces, edges] = &object.children()[..] else {
+        panic!("two children");
+    };
+
+    let faces = faces.borrow();
+    assert_eq!(faces.object_type, "Mesh");
+    assert!(faces.mesh().unwrap().geometry.has_attribute("uv"));
+
+    let edges = edges.borrow();
+    assert_eq!(edges.object_type, "LineSegments");
+    assert!(edges.mesh().is_none());
+    let line = edges.payload.line().unwrap();
+    assert!(line.is_line_segments);
+    assert!(!line.geometry.has_attribute("uv"));
+    assert_eq!(
+        line.material.as_ref().unwrap().kind,
+        three_rs::materials::MaterialKind::Basic
+    );
+}
+
 #[test]
 fn michelle_tree() {
     let gltf = GltfLoader::load(models().join("Michelle.glb")).unwrap();

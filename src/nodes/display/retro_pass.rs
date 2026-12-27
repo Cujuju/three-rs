@@ -302,6 +302,7 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.thickness_attenuation_node,
         &m.thickness_power_node,
         &m.thickness_scale_node,
+        &m.light_map_node,
         &m.depth_node,
     ]
     .iter()

@@ -450,13 +450,17 @@ pub struct MeshBasicNodeMaterial {
     pub ao_map_intensity: f64,
     /// `material.lightMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) —
-    /// read by [`material_light_map`](crate::nodes::tsl::material_light_map)
-    /// only: three's `setupLightMap()` (an `IrradianceNode` in the lights
-    /// list) is not ported, so the material's own flow does not apply it.
+    /// baked irradiance, added to the scene's by `setupLightMap()`'s
+    /// `IrradianceNode`. A basic material is lit by the map over pi instead of
+    /// by a constant 1 (`BasicLightMapNode`). The map reads the uv set its
+    /// `channel` names, usually 1.
     pub light_map: Option<Texture>,
     /// `material.lightMapIntensity`, on the same materials as
     /// [`light_map`](Self::light_map) — the `materialLightMap` scale.
     pub light_map_intensity: f64,
+    /// `NodeMaterial.lightMapNode` — replaces [`light_map`](Self::light_map)
+    /// and its intensity in `setupLightMap()`.
+    pub light_map_node: Option<NodeRef>,
     /// `material.specularMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`) — read by
     /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength)
@@ -824,6 +828,7 @@ impl Default for MeshBasicNodeMaterial {
             ao_map_intensity: 1.0,
             light_map: None,
             light_map_intensity: 1.0,
+            light_map_node: None,
             specular_map: None,
             bump_map: None,
             bump_scale: 1.0,
@@ -986,11 +991,8 @@ impl MeshBasicNodeMaterial {
     }
 
     /// The maps set on this material that the built-in lighting flow does not
-    /// apply but that an accessor does read: `lightMap` (three's
-    /// `setupLightMap()`, an `IrradianceNode` in the lights list, is not
-    /// ported) reaches a shader only through
-    /// [`material_light_map`](crate::nodes::tsl::material_light_map), and
-    /// Phong's `specularMap` only through
+    /// apply but that an accessor does read: Phong's `specularMap` reaches a
+    /// shader only through
     /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
     /// in a node the application builds. Not in
     /// [`unsupported_fields`](Self::unsupported_fields), so

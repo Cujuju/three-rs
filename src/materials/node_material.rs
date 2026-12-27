@@ -1362,6 +1362,12 @@ fn setup_unlit_flow(
     // in three) then reads it, through `BasicLightingModel.indirect()`.
     let has_ao = setup_ambient_occlusion(material, ctx, fragment);
     let basic_ao = has_ao && material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
+    // `MeshBasicNodeMaterial.setupLightMap()`: a `BasicLightMapNode`, whose
+    // `irradianceLightMap` is the map over pi.
+    let basic_light_map = (material.kind == MaterialKind::Basic && !ctx.lighting_disabled)
+        .then(|| setup_light_map(material))
+        .flatten()
+        .map(|light_map| light_map.mul(phong::RECIPROCAL_PI));
     // Only `MeshBasicNodeMaterial.setupEnvironment()` wraps the env map in
     // a `BasicEnvironmentNode`. `SpriteNodeMaterial`, `PointsNodeMaterial`
     // and `Line2NodeMaterial` also reach this flow but override no
@@ -1400,10 +1406,14 @@ fn setup_unlit_flow(
             &|base| backdrop_blend(material, base),
             fragment,
         )
-    } else if basic_env_map.is_some() || basic_ao || (material.backdrop_node.is_some() && basic_lit)
+    } else if basic_env_map.is_some()
+        || basic_light_map.is_some()
+        || basic_ao
+        || (material.backdrop_node.is_some() && basic_lit)
     {
-        // `BasicLightingModel`: `indirect()` makes the diffuse colour
-        // the indirect light, and `LightsNode.setup()` sums it — or
+        // `BasicLightingModel`: `indirect()` makes the diffuse colour — lit by
+        // the light map alone when there is one, else by a constant 1 — the
+        // indirect light, and `LightsNode.setup()` sums it — or
         // blends a `backdropNode` over it. The `AONode` is a material
         // lighting, so it alone is enough to take this path.
         if basic_ao {
@@ -1411,11 +1421,12 @@ fn setup_unlit_flow(
         }
         fragment.push(indirect_diffuse().assign(vec4(0.0, 0.0, 0.0, 0.0).xyz()));
         fragment.push(
-            indirect_diffuse().assign(
-                vec4_join(vec![indirect_diffuse(), float(1.0)])
+            indirect_diffuse().assign(match basic_light_map {
+                Some(light_map) => indirect_diffuse().add(light_map),
+                None => vec4_join(vec![indirect_diffuse(), float(1.0)])
                     .add(vec4(1.0, 1.0, 1.0, 0.0))
                     .xyz(),
-            ),
+            }),
         );
         fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(ambient_occlusion())));
         fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(diffuse_color().xyz())));
@@ -1560,9 +1571,12 @@ fn setup_phong(
             }
         }
 
-        // `AONode`, after the scene's lights and before `indirect()`. A pass
-        // with lighting disabled collects no `materialLightings`, so no
-        // `AONode` either.
+        // `IrradianceNode( lightMap )`, then `AONode`, after the scene's lights
+        // and before `indirect()`. A pass with lighting disabled collects no
+        // `materialLightings`, so neither is there.
+        if !ctx.lighting_disabled {
+            light_map_irradiance(material, fragment);
+        }
         if has_ao && !ctx.lighting_disabled {
             ao_lighting_node(fragment);
         }
@@ -1636,6 +1650,26 @@ fn material_lights(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Vec<
             .cloned()
             .collect(),
         None => ctx.lights.clone(),
+    }
+}
+
+/// The node `NodeMaterial.setupLightMap()` wraps: `vec3( lightMapNode )`, else
+/// `materialLightMap` when the material has a `lightMap`, else nothing.
+fn setup_light_map(material: &MeshBasicNodeMaterial) -> Option<NodeRef> {
+    match (&material.light_map_node, &material.light_map) {
+        (Some(node), _) => Some(to_vec3(resolve_fn_call(node))),
+        (None, Some(_)) => Some(material_light_map(material)),
+        (None, None) => None,
+    }
+}
+
+/// `IrradianceNode( lightMap )` — `context.irradiance.addAssign( node )`. It
+/// is one of `setupMaterialLightings()`' nodes: after the environment, before
+/// the `AONode`, and so occluded and put through the BRDF with every other
+/// indirect diffuse source.
+fn light_map_irradiance(material: &MeshBasicNodeMaterial, fragment: &mut Vec<NodeRef>) {
+    if let Some(light_map) = setup_light_map(material) {
+        fragment.push(irradiance().assign(irradiance().add(light_map)));
     }
 }
 
@@ -1965,9 +1999,13 @@ fn setup_standard(
         Vec::new()
     };
 
-    // The `AONode` is one of the `materialLightings` too, so an occluded
-    // material runs the chain even with no light and no environment.
-    let outgoing = if scene_lighting && (environment.is_some() || has_ao || !lights.is_empty()) {
+    // The light map's `IrradianceNode` and the `AONode` are `materialLightings`
+    // too, so a light-mapped or occluded material runs the chain even with no
+    // light and no environment.
+    let has_light_map = material.light_map_node.is_some() || material.light_map.is_some();
+    let outgoing = if scene_lighting
+        && (environment.is_some() || has_light_map || has_ao || !lights.is_empty())
+    {
         // `LightingContextNode`'s accumulators. three.js declares each at the
         // point of its first use; hoisting the zeros here is the one
         // reordering in this flow (see `docs/nodes.md` §8) and reads nothing
@@ -2009,6 +2047,7 @@ fn setup_standard(
         if let Some(environment) = environment {
             environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
         }
+        light_map_irradiance(material, fragment);
         // `AONode( context.ambientOcclusion )`, the last entry
         // `setupLightsNode()` pushes, reading the `AmbientOcclusion` property
         // `setup_ambient_occlusion` wrote above.
@@ -2371,6 +2410,77 @@ mod tests {
             hasher.hash_one(reflective(Some(indirect_specular_context())))
         );
         drop(source);
+    }
+
+    /// `setupLightMap()` on the lit flows: an `IrradianceNode`, ahead of the
+    /// `AONode` and of the BRDF that turns irradiance into diffuse light, and
+    /// one of the `materialLightings`, so it lights a material with no lights.
+    #[test]
+    fn light_map_adds_to_the_irradiance() {
+        const ADD: &str = "irradiance = ( irradiance + ( nodeVar";
+        for mut material in [
+            standard(),
+            MeshBasicNodeMaterial::physical(Color::from_hex(0xffffff), 0.5, 0.0),
+            MeshBasicNodeMaterial::phong(Color::from_hex(0x808080)),
+            MeshBasicNodeMaterial::lambert(Color::from_hex(0x808080)),
+            MeshBasicNodeMaterial::toon(Color::from_hex(0x808080), None),
+        ] {
+            let kind = material.kind;
+            let map = Texture::new(4, 4, None);
+            map.set_channel(1);
+            material.light_map = Some(map);
+            material.ao_map = Some(Texture::new(4, 4, None));
+            for ctx in [SetupContext::default(), lit(None)] {
+                let wgsl = fragment(&material, &ctx);
+                let body = lines(&wgsl);
+                let add = position(&body, ADD);
+                assert!(
+                    body[add].contains(".xyz * vec3<f32>( object."),
+                    "{kind:?}: {}",
+                    body[add]
+                );
+                assert!(add < position(&body, AO_LIGHTING), "{kind:?}: {wgsl}");
+                assert_eq!(wgsl.matches(ADD).count(), 1, "{kind:?}: {wgsl}");
+            }
+
+            // A pass with lighting disabled collects no material lightings.
+            let disabled = SetupContext {
+                lighting_disabled: true,
+                ..lit(None)
+            };
+            assert!(!fragment(&material, &disabled).contains(ADD), "{kind:?}");
+
+            // `lightMapNode` replaces the map and its intensity.
+            material.light_map_node = Some(vec3(0.25, 0.5, 0.75));
+            let wgsl = fragment(&material, &lit(None));
+            assert!(
+                wgsl.contains("irradiance = ( irradiance + vec3<f32>( 0.25, 0.5, 0.75 ) );"),
+                "{kind:?}: {wgsl}"
+            );
+        }
+    }
+
+    /// `BasicLightMapNode`: the map over pi is the whole of the indirect
+    /// light, in place of the constant 1 an unmapped basic material gets.
+    #[test]
+    fn light_map_replaces_the_basic_material_light() {
+        let mut material = MeshBasicNodeMaterial::new();
+        assert!(!fragment(&material, &SetupContext::default()).contains("indirectDiffuse"));
+        material.light_map_node = Some(vec3(0.25, 0.5, 0.75));
+        let wgsl = fragment(&material, &SetupContext::default());
+        assert!(
+            wgsl.contains(
+                "indirectDiffuse = ( indirectDiffuse + ( vec3<f32>( 0.25, 0.5, 0.75 ) * vec3<f32>( 0.3183098861837907 ) ) );"
+            ),
+            "{wgsl}"
+        );
+        assert!(!wgsl.contains("vec4<f32>( 1.0, 1.0, 1.0, 0.0 )"), "{wgsl}");
+
+        // The other kinds of the unlit flow have no `lightMap` in three.
+        let mut sprite = MeshBasicNodeMaterial::sprite();
+        let bare = fragment(&sprite, &SetupContext::default());
+        sprite.light_map_node = material.light_map_node.clone();
+        assert_eq!(bare, fragment(&sprite, &SetupContext::default()));
     }
 
     /// A plain `envMap` is sampled only by `MeshBasicNodeMaterial`: Sprite,
