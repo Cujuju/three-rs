@@ -157,6 +157,7 @@ fn plane_buffer(source: BufferSource, count: usize) -> impl Fn(&NodeRef) -> Node
         source,
         element_ty: Type::Vec4,
         count,
+        name: Default::default(),
     });
     move |index| {
         NodeRef::new(Node::BufferElement {

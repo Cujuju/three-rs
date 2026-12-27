@@ -9925,3 +9925,57 @@ scene drawn by two passes has a program for each.
 - The browser scales a texture to 64x64 to look triangle colours up in, with a
   filter of its own. The port averages the area under each texel. No graded
   page has a textured triangle in its volume.
+
+## 101. The r188 compute pages: `positionView` under a `vertexNode`, named storage, and `geometryNode`
+
+### 101.1 `positionView`
+
+`Position.js`' `positionView` is `builder.context.setupPositionView()` carried in
+`v_positionView`. A `material.vertexNode` replaces the position that varying is
+computed from, so in the fragment stage of such a material three goes back from
+the output instead:
+
+```wgsl
+let nodeConst3 = ( render.cameraProjectionMatrixInverse * v_clipSpace );
+positionView = ( nodeConst3.xyz / vec3<f32>( nodeConst3.w ) );
+```
+
+Before this the port read the varying, so a fogged bird was fogged by where its
+geometry sits, not by where the storage buffer put it.
+
+`position_view()` is made before the material it goes into, so it is a
+`CustomNode` around the varying and picks its arm from
+`BuildContext::has_vertex_node` when it is built. The vertex stage and
+`modelViewProjection` keep the varying, as in three. So does
+`v_positionViewDirection`, whose value three builds in the vertex stage
+(`webgpu_baking_shadowmap`'s `m04` dump). A custom node is set up once per build,
+in the stage that reaches it first, so `position_view_direction()` names the
+varying itself; `position_view()` inside a varying of the caller's own takes the
+fragment arm.
+
+### 101.2 Named storage
+
+`StorageArray::set_name()` is `.setName()`: the struct, the variable and the
+binding take the name. The name is on the node, as three's is, so an array and
+its `to_atomic()` view share it; do not use both views of a named array in one
+shader, where the port declares each as a binding.
+
+### 101.3 `geometryNode`
+
+`NodeMaterial.setup()` ends its vertex stage with
+`outputNode = outputNode.bypass( this.geometryNode )`: the node is built as a
+statement after the hardware clipping loop and before the clip position, and
+nothing reads it. `MeshBasicNodeMaterial::geometry_node` is that statement, last
+in `MaterialFlow::vertex_statements`.
+
+`webgpu_compute_geometry` puts a `ComputeNode` there whose `Fn` returns nothing.
+Outside the compute stage it generates nothing, so the material's WGSL is the
+same with it and without it; what it adds is its `updateBefore()`, which
+dispatches the kernel once per frame ahead of the pass. `Node::Compute`'s
+`output` is an `Option` for this, and a `ComputeFlow` converts into the node:
+`material.geometry_node = Some( update.into() )`.
+
+Three's `geometryNode` is an `Fn` that runs with the builder's `geometry` and
+`object`, once for each object it is built for. The port's is a node the caller
+has already built, with the mesh in hand; a material shared by two meshes needs a
+clone, with its own node, for each.

@@ -982,12 +982,20 @@ fn setup_inner(
         emit_output_property: material.fragment_node.is_none(),
         // `setupHardwareClipping()`: after the vertex node, so the loop
         // reads the varyings the fragment stage asked for.
-        vertex_statements: clipping.hardware.iter().map(|(l, _)| l.clone()).collect(),
+        // Then `outputNode = outputNode.bypass( this.geometryNode )`: a
+        // statement of its own between the loop and the output.
+        vertex_statements: clipping
+            .hardware
+            .iter()
+            .map(|(l, _)| l.clone())
+            .chain(material.geometry_node.clone())
+            .collect(),
         position,
         geometry_has_tangent: ctx.has_tangent_attribute,
         geometry_attributes: ctx.geometry_attributes.clone(),
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         orthographic_camera: ctx.orthographic,
+        has_vertex_node: material.vertex_node.is_some(),
     }
 }
 

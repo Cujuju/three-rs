@@ -1068,6 +1068,9 @@ pub struct BufferNode {
     pub element_ty: Type,
     /// The number of elements.
     pub count: usize,
+    /// `node.setName( name )`: the binding's name in the WGSL, or `None` for
+    /// `nodeUniformN`. A `Cell` for the reason `UniformNode`'s is.
+    pub name: std::cell::Cell<Option<&'static str>>,
 }
 
 /// The texture a `TextureNode` / `CubeTextureNode` samples.
@@ -1891,8 +1894,10 @@ pub enum Node {
     Compute {
         /// The compute kernel's statements and dispatch size.
         flow: Rc<crate::nodes::ComputeFlow>,
-        /// The value read outside the compute stage.
-        output: NodeRef,
+        /// The value read outside the compute stage. `None` for a kernel
+        /// whose `Fn` returns nothing: it generates nothing there, and is
+        /// only dispatched.
+        output: Option<NodeRef>,
     },
     /// `VarNode` — a cached `var<private>`.
     Var(Rc<VarDef>),
@@ -2377,7 +2382,7 @@ impl NodeRef {
             Node::Workgroup(def) => def.element_ty,
             Node::Barrier { .. } => Type::Void,
             Node::Subgroup { method, a, .. } => subgroup_type(method, a.as_ref()),
-            Node::Compute { output, .. } => output.ty(),
+            Node::Compute { output, .. } => output.as_ref().map_or(Type::Void, NodeRef::ty),
             Node::Custom(custom) => custom.node_type(),
             Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {
                 node.ty()
@@ -2392,6 +2397,19 @@ impl NodeRef {
 impl From<&NodeRef> for NodeRef {
     fn from(n: &NodeRef) -> Self {
         n.clone()
+    }
+}
+
+/// A `ComputeNode` whose `Fn` returns nothing, as a node: what
+/// `material.geometryNode` takes. It is dispatched once per frame before the
+/// pass that draws with the material and adds no line to the shader; for a
+/// kernel with a value to read, see [`compute_node`](crate::nodes::tsl::compute_node).
+impl From<crate::nodes::ComputeFlow> for NodeRef {
+    fn from(flow: crate::nodes::ComputeFlow) -> Self {
+        NodeRef::new(Node::Compute {
+            flow: Rc::new(flow),
+            output: None,
+        })
     }
 }
 

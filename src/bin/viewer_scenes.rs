@@ -171,4 +171,6 @@ examples! {
     viewer ComputeTexturePingpong, webgpu_compute_texture_pingpong, "../../examples/webgpu_compute_texture_pingpong.rs";
     viewer ComputeTexture3d, webgpu_compute_texture_3d, "../../examples/webgpu_compute_texture_3d.rs";
     viewer ComputeReduce, webgpu_compute_reduce, "../../examples/webgpu_compute_reduce.rs";
+    viewer ComputeBirds, webgpu_compute_birds, "../../examples/webgpu_compute_birds.rs";
+    viewer ComputeGeometry, webgpu_compute_geometry, "../../examples/webgpu_compute_geometry.rs";
 }
