@@ -762,6 +762,10 @@ mod webgpu_postprocessing_outline;
 #[allow(dead_code)]
 mod webgpu_clipping;
 
+#[path = "../../examples/webgpu_tsl_noise_smoothing.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_noise_smoothing;
+
 #[path = "../../examples/webgpu_centroid_sampling.rs"]
 #[allow(dead_code)]
 mod webgpu_centroid_sampling;
@@ -10284,6 +10288,57 @@ fn webgpu_rendertarget_2d_array_3d() {
     );
 }
 
+/// A dithered sphere, averaged over the frames and blurred over the pixels.
+///
+/// Ignored: three itself fails `webgpu_tsl_noise_smoothing.jpg` by 30358
+/// pixels, and so does the port, by 29974. The JPEG shows the average of many
+/// frames and the harness draws the first. That frame is identical to three's
+/// own but for the two HTML captions, which the port does not draw. See
+/// `docs/webgpu_tsl_noise_smoothing-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_noise_smoothing() {
+    let name = "webgpu_tsl_noise_smoothing";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_noise_smoothing::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_noise_smoothing::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_tsl_noise_smoothing::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The same hundred squares without and with multisampling, their uvs ending on
 /// the edge of an atlas tile.
 ///
@@ -10773,6 +10828,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_materials_transmission);
     rung!(webgpu_textures_2d_array);
     rung!(webgpu_storage_buffer);
+    // Two quads and two blurs alternate, one of each per target.
+    rung!(webgpu_tsl_noise_smoothing, 0, 2);
     rung!(webgpu_centroid_sampling);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
