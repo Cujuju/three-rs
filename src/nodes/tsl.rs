@@ -6643,6 +6643,25 @@ impl UniformArray {
     }
 }
 
+/// `uniformArray( [ Vector3, … ] )` whose vectors can be written between
+/// draws: `UniformArrayNode.array`, which three pads and uploads again every
+/// render. The cell holds the components end to end, three to an element;
+/// [`uniform_array_vec3`] is the form that never changes.
+pub fn uniform_array_vec3_settable(values: &[[f64; 3]]) -> (UniformArray, SettableValue) {
+    let cell = SettableValue::new(values.concat());
+    let read = cell.clone();
+    let array = uniform_array_live(values.len(), move || {
+        let values = read.get();
+        values
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|[x, y, z]| [*x, *y, *z, 0.0])
+            .collect()
+    });
+    (array, cell)
+}
+
 /// `uniformArray( array )` over a `Vector3` array the application keeps
 /// changing. `read` returns the elements already padded, four floats each, and is
 /// called every draw; `count` is the element count the WGSL declares.
