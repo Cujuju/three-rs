@@ -29,4 +29,5 @@ pub mod objects;
 pub mod raymarching;
 pub mod simplex_noise;
 pub mod text_geometry;
+pub mod texture_helper;
 pub mod textures;

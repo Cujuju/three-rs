@@ -435,8 +435,22 @@ pub fn array_var(values: Vec<f64>) -> NodeRef {
 }
 
 /// `attribute( name, type )`.
+///
+/// Every call with the same arguments returns the same node.
+/// `AttributeNode.getHash()` is the attribute's name, so three's builder takes
+/// all the nodes that read one attribute for one node, with one varying.
 pub fn attribute(name: &'static str, ty: Type) -> NodeRef {
-    NodeRef::new(Node::Attribute { name, ty })
+    thread_local! {
+        static NODES: RefCell<HashMap<(&'static str, Type), NodeRef>> =
+            RefCell::new(HashMap::new());
+    }
+    NODES.with(|nodes| {
+        nodes
+            .borrow_mut()
+            .entry((name, ty))
+            .or_insert_with(|| NodeRef::new(Node::Attribute { name, ty }))
+            .clone()
+    })
 }
 
 /// `uniform( value )` — a plain value uniform in the object group.
@@ -5183,6 +5197,16 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
     )
 }
 
+/// `texture( map ).depth( layer )` — [`texture_array`] at the default
+/// coordinate, `uv()` through the map's uv matrix, as [`texture`] reads it.
+pub fn texture_layer(map: &Texture, layer: NodeRef) -> NodeRef {
+    texture_array(
+        map,
+        transformed_uv(default_uv(map), texture_matrix_of(map, None)),
+        layer,
+    )
+}
+
 /// `equirectUV( direction )` — `nodes/utils/EquirectUV.js`.
 ///
 /// The longitude/latitude of a direction, in `[ 0, 1 ]²`. Three writes it as a
@@ -5419,6 +5443,18 @@ pub fn texture_3d_load(volume: &crate::textures::Data3DTexture, coord: NodeRef) 
         TextureSource::Texture3D(volume.clone()),
         coord.to_ivec3(),
         SampleMode::LoadTexel,
+        texture_3d_type(volume),
+    )
+}
+
+/// `texture3D( volume ).sample( uv )` — a `textureSample` of the volume at `uv`
+/// in `[ 0, 1 ]³`, typed by the volume's format as [`texture_3d_load`] is,
+/// where [`Texture3DNode::sample`] is a `vec4` whatever the format.
+pub fn texture_3d_sample(volume: &crate::textures::Data3DTexture, uv: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::Texture3D(volume.clone()),
+        uv,
+        SampleMode::Sample,
         texture_3d_type(volume),
     )
 }

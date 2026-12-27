@@ -2324,7 +2324,9 @@ impl NodeBuilder {
                 | SampleMode::Bias(_)
                 | SampleMode::Load
                 | SampleMode::SampleLayer(_)
-        ) && matches!(*texture, TextureSource::Texture2D(_));
+        ) && matches!(*texture, TextureSource::Texture2D(_))
+            || matches!(mode, SampleMode::Sample)
+                && matches!(*texture, TextureSource::Texture3D(_));
         let (name, kind) = self.texture_slots(&texture, *reference);
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
