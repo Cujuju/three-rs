@@ -86,6 +86,7 @@ examples! {
     web CameraArray, webgpu_camera_array, "../../examples/webgpu_camera_array.rs";
     web Sprites, webgpu_sprites, "../../examples/webgpu_sprites.rs";
     web InstanceSprites, webgpu_instance_sprites, "../../examples/webgpu_instance_sprites.rs";
+    viewer MaterialsSss, webgpu_materials_sss, "../../examples/webgpu_materials_sss.rs";
     web MaterialsToon, webgpu_materials_toon, "../../examples/webgpu_materials_toon.rs";
     web Occlusion, webgpu_occlusion, "../../examples/webgpu_occlusion.rs";
     web FogHeight, webgpu_fog_height, "../../examples/webgpu_fog_height.rs";

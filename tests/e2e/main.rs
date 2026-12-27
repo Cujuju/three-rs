@@ -502,6 +502,10 @@ mod webgpu_sprites;
 #[allow(dead_code)]
 mod webgpu_instance_sprites;
 
+#[path = "../../examples/webgpu_materials_sss.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_sss;
+
 #[path = "../../examples/webgpu_materials_toon.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_toon;
@@ -4302,6 +4306,54 @@ fn webgpu_mirror() {
     });
 }
 
+/// `MeshSSSNodeMaterial` on the Stanford bunny out of `FbxLoader`: a physical
+/// material whose per-light term lets the light through, tinted by a
+/// thickness map, under an ambient, a directional and two decay-free point
+/// lights.
+#[test]
+fn webgpu_materials_sss() {
+    let name = "webgpu_materials_sss";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_sss::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_sss::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_sss::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// `MeshToonNodeMaterial` through `toonOutlinePass()`: 216 toon spheres, each
 /// with a `RedFormat` `DataTexture` gradient ramp read by `textureLoad`,
 /// every one drawn twice — its back-side outline first — under an ambient
@@ -7190,6 +7242,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_texturegather);
     rung!(webgpu_occlusion);
     rung!(webgpu_materials_toon);
+    rung!(webgpu_materials_sss);
     rung!(webgpu_instance_sprites);
     rung!(webgpu_sprites);
     rung!(webgpu_clearcoat);

@@ -33,6 +33,7 @@ fn missing_asset_points_to_the_checkout_before_starting_the_gpu() {
         ("materials_basic", "pisa"),
         ("water", "pool.glb"),
         ("postprocessing_sss", "nemetona.glb"),
+        ("materials_sss", "bunny_thickness.jpg"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_viewer"))
             .env("THREE_JS_DIR", env!("CARGO_TARGET_TMPDIR"))
