@@ -8749,6 +8749,15 @@ GPU and checks the following:
   before the first frame.
 - **`dispose()`.** It drops the three targets' GPU textures and returns them
   to 1×1, so a node rendered again starts a fresh history.
+- **The frame before `setup()`.** The two materials get their `fragmentNode`
+  in `setup()`, when a graph that samples the node is built. Where only a
+  `RecurrentDenoiseNode` samples it, as on r188's SSR pages, the denoiser
+  updates its input before it draws the quad that does, so the first
+  `updateBefore()` draws a node material's default: black, alpha 1. The first
+  frame's reflection is therefore black with full coverage, and it takes the
+  environment's place in the materials. The port builds its materials in the
+  constructor. It draws a default quad until `NodeUpdate::set_up()`, which
+  the builder calls when a program samples a texture registered to a node.
 
 **Not ported:**
 
