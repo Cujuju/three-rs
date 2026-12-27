@@ -749,52 +749,59 @@ and `tests/sss_frames.rs` renders a box on a floor with the light
 behind it. The example is in the native viewer (`viewer postprocessing_sss`).
 ## Screen space global illumination (`webgpu_postprocessing_ssgi`)
 
-`ssgi()` reads the scene pass's colour, depth and packed normals. It writes
-two textures, an AO and a one-bounce GI, and the page composites them before
-TRAA:
+`ssgi()` reads a colour to gather, a depth and packed normals. It writes two
+textures, an AO and a GI. The page gathers the previous frame's beauty and has
+the beauty pass's materials shade the result, so light bounces once more every
+frame:
 
 ```rust
-let scene_pass = pass(scene.clone(), camera.clone());
-let mut scene_mrt = mrt(vec![
-    ("output", output_property()),
-    ("diffuseColor", diffuse_color()),
-]);
-scene_mrt.set_deferred("normal", || pack_normal_to_rgb(normal_view()));
-scene_mrt.set("velocity", velocity());
-scene_pass.set_mrt(scene_mrt);
-let color = scene_pass.texture_node("output");
-let diffuse = scene_pass.texture_node("diffuseColor");
-let _ = scene_pass.texture_node("normal");
-let _ = scene_pass.texture_node("velocity");
+// Pre-pass: 8-bit packed normals and the velocity.
+let pre_pass = pass(scene.clone(), camera.clone());
+pre_pass
+    .texture_named("output")
+    .set_texture_type(TextureType::UnsignedByte);
+let mut pre_pass_mrt = mrt(Vec::<(String, NodeRef)>::new());
+pre_pass_mrt.set_deferred("output", || pack_normal_to_rgb(normal_view()));
+pre_pass_mrt.set("velocity", vec3_join(vec![velocity(), velocity_view_z()]));
+pre_pass.set_mrt(pre_pass_mrt);
+pre_pass
+    .texture_named("velocity")
+    .set_texture_type(TextureType::HalfFloat);
 
+// Beauty, defined before SSGI, which reads its previous frame.
+let beauty_pass = pass(scene.clone(), camera.clone());
+let history = rtt(reprojected_beauty(&beauty_pass, &pre_pass).node());
 let gi_pass = ssgi(
-    &scene_pass.texture(),
-    &scene_pass.depth_texture(),
-    &scene_pass.texture_named("normal"), // packed; ssgi() unpacks it
+    &history.texture(),
+    &pre_pass.depth_texture(),
+    &pre_pass.texture_named("output"), // packed; ssgi() unpacks it
     camera.clone(),
 );
-gi_pass.slice_count.set(vec![2.0]);
 gi_pass.step_count.set(vec![8.0]);
 
-let composite = convert_to_texture(vec4_join(vec![
-    color.xyz().mul(gi_pass.ao_node()).add(diffuse.xyz().mul(gi_pass.gi_node())),
-    color.w(),
+// GI as irradiance, and the coverage it replaces the scene's by.
+beauty_pass.set_context_indirect_diffuse(vec4_join(vec![
+    gi_pass.gi_node().mul(float(PI)),
+    gi_pass.ao_node().one_minus(),
 ]));
+
 let traa_node = traa(
-    &composite.texture(),
-    &scene_pass.depth_texture(),
-    &scene_pass.texture_named("velocity"),
+    &beauty_pass.texture(),
+    &pre_pass.depth_texture(),
+    &pre_pass.texture_named("velocity"),
     camera.clone(),
 );
 traa_node.attach(&mut render_pipeline);
 render_pipeline.output_node = Some(traa_node.node());
 ```
 
+`webgpu_postprocessing_ssgi_ballpool` puts `temporal_denoise()` between the
+two passes, with the GI in rgb and the AO in alpha of one texture.
+
 Every option of three's node is a public `SettableValue` on `SsgiNode`, so
 the GUI's sliders are uniform writes. `set_use_temporal_filtering( false )`
 holds the slice rotation and step offset still. The rotating slices are
-meant to be resolved by TRAA, so when the page's checkbox turns temporal
-filtering off, the page also drops TRAA and outputs the composite directly.
+meant to be resolved by TRAA.
 
 Each frame the node draws one quad into one two-attachment target. The AO
 attachment is `R8Unorm`. The GI attachment is `Rg11b10Ufloat`. On an
@@ -803,12 +810,17 @@ fails, as three's does: wgpu rejects the attachment. It allocates
 nothing per frame. `docs/nodes.md` §69 has the divergences, and §66 the
 `output_struct()` node it writes its two attachments with.
 
-**There is no rung.** three lists `webgpu_postprocessing_ssgi` in its own e2e
-exception list (`test/e2e/puppeteer.js`, under "Black screen"). The port is
-gated on its SSGI, composite and TRAA resolve shaders against three's dump of
-the page, and on `tests/ssgi_frames.rs`. That test checks the AO darkening
-and the colour bleeding at a wall's foot, the temporal rotation, and that the
-options are live. The example is in the native viewer (`viewer ssgi`).
+**Both rungs are ignored.** three.js fails its own reference for both pages on
+the frame its harness takes: 8.8% of the pixels for
+`webgpu_postprocessing_ssgi`, whose first frame has no light to gather yet,
+and 72.7% for the ball pool, whose clock never lets the balls fall. The port's
+frames 1, 2 and 12 are three's own to the pixel for both. The Cornell box's
+twelfth frame is also compared with three's screenshot, at the usual limit
+(`webgpu_postprocessing_ssgi_settled`). The shaders are gated against three's
+dumps, and `tests/ssgi_frames.rs`, `tests/ssgi_page_frames.rs` and
+`tests/ssgi_ballpool_frames.rs` check what the shaders draw. Both are in the
+native viewer (`viewer postprocessing_ssgi`,
+`viewer postprocessing_ssgi_ballpool`).
 
 ## Depth of field
 

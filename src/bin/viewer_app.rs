@@ -694,6 +694,9 @@ impl ApplicationHandler for Viewer {
                         controls.pointer_up(&event);
                     }
                 }
+                if let Example::PostprocessingSsgiBallpool(app) = scene {
+                    app.pointer_down = pressed;
+                }
             }
 
             WindowEvent::CursorMoved { position, .. } => {
@@ -704,6 +707,14 @@ impl ApplicationHandler for Viewer {
                 };
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.pointer_move(&mut camera, &event);
+                }
+                if let (Example::PostprocessingSsgiBallpool(app), Some(gpu)) = (scene, &self.gpu) {
+                    let (w, h) = (f64::from(gpu.size.0), f64::from(gpu.size.1));
+                    webgpu_postprocessing_ssgi_ballpool::pointer_move(
+                        app,
+                        2.0 * position.x / w - 1.0,
+                        1.0 - 2.0 * position.y / h,
+                    );
                 }
             }
 

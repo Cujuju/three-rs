@@ -297,6 +297,10 @@ mod webgpu_postprocessing_ssr_mirror;
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssgi;
 
+#[path = "../../examples/webgpu_postprocessing_ssgi_ballpool.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssgi_ballpool;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -1959,6 +1963,62 @@ fn webgpu_postprocessing_ssgi_settled() {
         "diff wrong in {} pixels; see {}",
         result.num_different_pixels,
         out.display()
+    );
+}
+
+/// 412 balls in a lit box, with SSGI denoised over time.
+///
+/// Ignored: three.js r188 itself scores 72684 of 100000 pixels (72.7%)
+/// against its own `webgpu_postprocessing_ssgi_ballpool.jpg` on this machine,
+/// over the 0.1% limit, and lists the page in its e2e suite's exceptions. The
+/// port scores the same 72684, and its frame is three's to the pixel. The
+/// screenshot shows the balls settled on the floor; the harness freezes the
+/// clock, so they hang where they were created, for three.js and here. See
+/// `docs/webgpu_postprocessing_ssgi_ballpool-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssgi_ballpool() {
+    let name = "webgpu_postprocessing_ssgi_ballpool";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi_ballpool::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssgi_ballpool::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssgi_ballpool::animate,
+        |app| app.renderer.device(),
     );
 }
 
@@ -7301,6 +7361,13 @@ fn steady_frame_builds_nothing() {
         0,
         3,
         webgpu_postprocessing_ssgi::init(),
+        ["", "", ""]
+    );
+    rung!(
+        webgpu_postprocessing_ssgi_ballpool,
+        0,
+        3,
+        webgpu_postprocessing_ssgi_ballpool::init(),
         ["", "", ""]
     );
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
