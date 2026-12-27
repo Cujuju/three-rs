@@ -6,7 +6,9 @@ use std::rc::Rc;
 use super::DEPTH_ATTACHMENT;
 use crate::error::Error;
 use crate::math::Vector4;
-use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
+use crate::textures::{
+    Data3DTexture, DepthTexture, MinFilter, Texture, TextureFilter, TextureType,
+};
 
 /// `getTextureType( texture )` (`src/nodes/core/NodeUtils.js`), which
 /// `NodeBuilder.getOutputType( index )` returns for a target's attachment:
@@ -170,6 +172,13 @@ pub(crate) struct RenderTargetInner {
     /// The colour texture's mip level count — see
     /// [`RenderTarget::set_mip_level_count`].
     pub mip_level_count: u32,
+    /// `renderTarget.depth` — the layers of an array target
+    /// ([`RenderTarget::set_depth`]) or the slices of a 3D one; 1 otherwise.
+    pub depth_layers: u32,
+    /// `renderTarget.texture` of a `RenderTarget3D`: the volume
+    /// [`RenderTarget::texture_3d`] hands out. `texture` then stands for the
+    /// attachment inside the renderer, over the same GPU texture.
+    pub texture_3d: Option<Data3DTexture>,
 }
 
 impl RenderTargetInner {
@@ -182,6 +191,37 @@ impl RenderTargetInner {
             self.mip_level_count
         } else {
             self.texture.mip_level_count()
+        }
+    }
+
+    /// Whether a pass draws into one layer or slice of the colour texture.
+    pub fn is_layered(&self) -> bool {
+        self.depth_layers > 1 || self.texture_3d.is_some()
+    }
+
+    /// What a layered target may not have, because three gives each layer its
+    /// own (`depthTexture.image.depth`, `msaaTextures[ layer ]`) and the port
+    /// does not.
+    pub fn assert_layered(&self) {
+        assert!(
+            !self.depth_buffer
+                && self.depth_texture.is_none()
+                && self.samples <= 1
+                && self.extra_textures.is_empty()
+                && !self.depth_only,
+            "three-rs: an array or 3D render target needs one colour attachment, no depth \
+             buffer, no depth texture and no MSAA (samples <= 1); per-layer depth and MSAA \
+             textures are not ported",
+        );
+    }
+
+    /// Drops the colour attachment's GPU texture, so that the next pass
+    /// recreates it from the target as it is by then.
+    fn clear_color_gpu(&self) {
+        self.texture.clear_gpu();
+        if let Some(volume) = &self.texture_3d {
+            volume.reset_gpu(self.width, self.height);
+            volume.set_format(self.texture.format());
         }
     }
 }
@@ -251,7 +291,85 @@ impl RenderTarget {
             depth_initialized: false,
             copy_destination: false,
             mip_level_count: 1,
+            depth_layers: 1,
+            texture_3d: None,
         }))))
+    }
+
+    /// `new RenderTarget3D( width, height, depth, options )`
+    /// (`src/core/RenderTarget3D.js`): the colour attachment is a volume, read
+    /// with `texture3D()` through [`texture_3d`](Self::texture_3d), and a pass
+    /// draws into the one slice
+    /// [`Renderer::set_render_target_layer`](super::Renderer::set_render_target_layer)
+    /// names.
+    ///
+    /// `options.mag_filter` is applied as it stands. A page that leaves
+    /// `magFilter` out gets `Data3DTexture`'s `NearestFilter` from three, where
+    /// this struct's default says `Linear`.
+    ///
+    /// Colour only: the options must have no depth buffer and no MSAA, neither
+    /// of which is ported per slice.
+    pub fn new_3d(
+        width: u32,
+        height: u32,
+        depth: u32,
+        options: RenderTargetOptions,
+    ) -> Result<Self, Error> {
+        assert!(depth > 0, "three-rs: a RenderTarget3D needs a slice");
+        let target = Self::new_with_options(width, height, options)?;
+        {
+            let mut inner = target.0.borrow_mut();
+            inner.assert_layered();
+            let format = inner.texture.format();
+            let volume = Data3DTexture::render_target(width, height, depth, format);
+            volume.set_min_filter(inner.texture.borrow().min_filter);
+            volume.set_mag_filter(inner.mag_filter);
+            inner.depth_layers = depth;
+            inner.texture_3d = Some(volume);
+        }
+        Ok(target)
+    }
+
+    /// `renderTarget.texture` of a target made with [`new_3d`](Self::new_3d):
+    /// the `Data3DTexture` its slices are drawn into. `None` for any other
+    /// target.
+    pub fn texture_3d(&self) -> Option<Data3DTexture> {
+        self.0.borrow().texture_3d.clone()
+    }
+
+    /// `options.depth` — the colour attachment is a `texture_2d_array` of
+    /// `depth` layers, read with `texture( target.texture ).depth( layer )`,
+    /// and a pass draws into the one layer
+    /// [`Renderer::set_render_target_layer`](super::Renderer::set_render_target_layer)
+    /// names. Three takes a depth of 1 for an ordinary target.
+    ///
+    /// A setter rather than a [`RenderTargetOptions`] field, for the same
+    /// reason as [`Self::set_rg_format`]. Colour only, with one attachment:
+    /// the target must have no depth buffer, no MSAA and no other textures,
+    /// none of which is ported per layer.
+    pub fn set_depth(&self, depth: u32) {
+        assert!(depth > 0, "three-rs: a render target needs a layer");
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.texture_3d.is_none(),
+            "three-rs: the depth of a RenderTarget3D is its constructor's"
+        );
+        if inner.depth_layers == depth {
+            return;
+        }
+        inner.depth_layers = depth;
+        // `texture.isArrayTexture = texture.image.depth > 1`.
+        let layers = if depth > 1 { depth } else { 0 };
+        inner.texture.set_depth(layers);
+        inner.clear_color_gpu();
+        if depth > 1 {
+            inner.assert_layered();
+        }
+    }
+
+    /// `renderTarget.depth`.
+    pub fn depth(&self) -> u32 {
+        self.0.borrow().depth_layers
     }
 
     /// `renderTarget.clone()` — a second target with the same descriptor and
@@ -281,6 +399,21 @@ impl RenderTarget {
         .expect("three-rs: the source target's texture type is already a colour type");
         clone.0.borrow().texture.set_format(inner.texture.format());
         clone.0.borrow_mut().texture_name = inner.texture_name.clone();
+        if let Some(volume) = &inner.texture_3d {
+            let mut clone = clone.0.borrow_mut();
+            let copy = Data3DTexture::render_target(
+                inner.width,
+                inner.height,
+                inner.depth_layers,
+                inner.texture.format(),
+            );
+            copy.set_min_filter(volume.borrow().min_filter);
+            copy.set_mag_filter(volume.borrow().mag_filter);
+            clone.depth_layers = inner.depth_layers;
+            clone.texture_3d = Some(copy);
+        } else {
+            clone.set_depth(inner.depth_layers);
+        }
         if inner.depth_texture.is_some() {
             clone.set_depth_texture(DepthTexture::new());
         }
@@ -457,7 +590,7 @@ impl RenderTarget {
         let mut inner = self.0.borrow_mut();
         inner.depth_only = count == 0;
         if inner.depth_only {
-            inner.texture.clear_gpu();
+            inner.clear_color_gpu();
             inner.extra_textures.clear();
             inner.msaa = None;
             inner.msaa_extra.clear();
@@ -552,7 +685,7 @@ impl RenderTarget {
         let mut inner = self.0.borrow_mut();
         if !inner.copy_destination {
             inner.copy_destination = true;
-            inner.texture.clear_gpu();
+            inner.clear_color_gpu();
         }
     }
 
@@ -576,7 +709,7 @@ impl RenderTarget {
             _ => wgpu::TextureFormat::Rg8Unorm,
         };
         inner.texture.set_format(format);
-        inner.texture.clear_gpu();
+        inner.clear_color_gpu();
     }
 
     /// `renderTarget.texture.mipmaps.push( {}, … )` — `count` levels in the
@@ -592,7 +725,7 @@ impl RenderTarget {
         let count = count.max(1);
         if inner.mip_level_count != count {
             inner.mip_level_count = count;
-            inner.texture.clear_gpu();
+            inner.clear_color_gpu();
         }
     }
 
@@ -614,7 +747,7 @@ impl RenderTarget {
     pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
         let inner = self.0.borrow();
         inner.texture.set_generate_mipmaps(generate_mipmaps);
-        inner.texture.clear_gpu();
+        inner.clear_color_gpu();
     }
 
     /// `options.format = RedFormat` — a one-channel colour attachment:
@@ -642,7 +775,7 @@ impl RenderTarget {
             ),
         };
         inner.texture.set_format(format);
-        inner.texture.clear_gpu();
+        inner.clear_color_gpu();
     }
 
     /// `(renderTarget.width, renderTarget.height)`.
@@ -666,7 +799,7 @@ impl RenderTarget {
             inner.width = width;
             inner.height = height;
             inner.texture.set_size(width, height);
-            inner.texture.clear_gpu();
+            inner.clear_color_gpu();
             // `RenderTarget.setSize()`: the viewport and the scissor go back to
             // the whole target.
             inner.viewport = Vector4::new(0.0, 0.0, width as f64, height as f64);

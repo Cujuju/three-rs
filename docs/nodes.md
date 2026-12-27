@@ -732,6 +732,16 @@ differences, each verified to be pixel-neutral.
   (§83.2); `tests/nodes_water_wgsl.rs` puts the expression back at each read
   before comparing (`inline_screen_uv`). Issue #287 tracks making it
   non-cacheable, as three's is.
+* **A layered render target holds colour only.** Not a WGSL difference.
+  `RenderTarget` with `options.depth` and `RenderTarget3D`
+  (`RenderTarget::new_3d`) are drawn a layer at a time with
+  `set_render_target_layer( target, activeCubeFace )`, as
+  `WebGPUBackend._getRenderPassDescriptor()` does: a `D2` view of an array
+  layer, or `depthSlice` for a volume. Three also takes a depth buffer, MSAA
+  and further attachments there; the port panics on them. Drawing every layer
+  at once (`RenderTarget.multiview`, the renderer's `_renderOutputLayers()`) is
+  not ported, and a framebuffer copy (`viewportSharedTexture()`) inside such a
+  pass is skipped.
 
 ### `LineBasicNodeMaterial` adds no divergence class
 

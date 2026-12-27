@@ -83,6 +83,7 @@ pub(crate) struct RenderObjects {
 pub(crate) struct RendererState {
     render_target: Option<RenderTarget>,
     active_mipmap_level: u32,
+    active_cube_face: u32,
     mrt: Option<MrtNode>,
     clear_color: [f64; 4],
     auto_clear: bool,
@@ -135,6 +136,7 @@ impl HoldsRendererState for Renderer {
         RendererState {
             render_target: self.render_target.clone(),
             active_mipmap_level: self.active_mipmap_level,
+            active_cube_face: self.active_cube_face,
             mrt: self.mrt.clone(),
             clear_color: self.clear_color,
             auto_clear: self.auto_clear,
@@ -165,6 +167,7 @@ impl HoldsRendererState for Renderer {
         // `setRenderTarget( state.renderTarget, state.activeCubeFace,
         // state.activeMipmapLevel )`.
         self.set_render_target_level(state.render_target, state.active_mipmap_level);
+        self.active_cube_face = state.active_cube_face;
         self.mrt = state.mrt;
         self.clear_color = state.clear_color;
         self.auto_clear = state.auto_clear;
@@ -306,6 +309,7 @@ mod tests {
         RendererState {
             render_target: None,
             active_mipmap_level: 0,
+            active_cube_face: 0,
             mrt: None,
             clear_color: [0.0, 0.0, 0.0, 0.0],
             auto_clear: true,
@@ -334,6 +338,7 @@ mod tests {
         RendererState {
             render_target: Some(RenderTarget::new(4, 4)),
             active_mipmap_level: 2,
+            active_cube_face: 3,
             mrt: Some(MrtNode::default()),
             clear_color: [0.25, 0.5, 0.75, 0.5],
             auto_clear: false,
@@ -363,6 +368,7 @@ mod tests {
         let target = |s: &RendererState| s.render_target.as_ref().map(|t| t.texture().id());
         assert_eq!(target(a), target(b), "render target");
         assert_eq!(a.active_mipmap_level, b.active_mipmap_level);
+        assert_eq!(a.active_cube_face, b.active_cube_face);
         assert_eq!(a.mrt.is_some(), b.mrt.is_some(), "mrt");
         assert_eq!(a.clear_color, b.clear_color);
         assert_eq!(a.auto_clear, b.auto_clear);

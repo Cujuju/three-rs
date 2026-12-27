@@ -204,14 +204,15 @@ impl Texture {
     }
 
     /// The texture behind a render target's colour attachment: no image data,
-    /// no mipmaps, `flipY` irrelevant, and `minFilter = LinearFilter` (which is
-    /// what `RenderTarget`'s options set).
+    /// no mipmaps, `flipY = false` and `minFilter = LinearFilter`, as
+    /// `RenderTarget._setTextureOptions()` sets them.
     pub fn render_target(width: u32, height: u32, format: wgpu::TextureFormat) -> Self {
         let texture = Self::new(width, height, None);
         {
             let mut inner = texture.0.borrow_mut();
             inner.generate_mipmaps = false;
             inner.min_filter = MinFilter::Linear;
+            inner.flip_y = false;
             inner.own_gpu = false;
             inner.format = format;
         }
@@ -793,6 +794,12 @@ impl Texture {
         let mut inner = self.0.borrow_mut();
         inner.width = width;
         inner.height = height;
+    }
+
+    /// `texture.image.depth` of a render target's texture: its layers, or 0
+    /// for one that is not an array.
+    pub(crate) fn set_depth(&self, depth: u32) {
+        self.0.borrow_mut().depth = depth;
     }
 
     /// The byte length one full mip-0 image of this texture takes: `width *
