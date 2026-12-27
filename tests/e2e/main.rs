@@ -558,6 +558,9 @@ mod webgpu_postprocessing_outline;
 #[allow(dead_code)]
 mod webgpu_clipping;
 
+#[path = "../../examples/webgpu_centroid_sampling.rs"]
+#[allow(dead_code)]
+mod webgpu_centroid_sampling;
 #[path = "../../examples/webgpu_clipping_stencil.rs"]
 #[allow(dead_code)]
 mod webgpu_clipping_stencil;
@@ -7128,6 +7131,59 @@ fn webgpu_rendertarget_2d_array_3d() {
     );
 }
 
+/// The same hundred squares without and with multisampling, their uvs ending on
+/// the edge of an atlas tile.
+///
+/// Ignored: three itself fails `webgpu_centroid_sampling.jpg` on this machine
+/// by 637 pixels: 578 in the two HTML captions, whose font is not the reference
+/// machine's, and 59 on the outlines of the multisampled squares. The port does
+/// not draw the captions and scores 571. Below them it is identical to three's
+/// own frame. See
+/// `docs/webgpu_centroid_sampling-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_centroid_sampling() {
+    let name = "webgpu_centroid_sampling";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_centroid_sampling::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_centroid_sampling::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_centroid_sampling::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -7415,6 +7471,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_materials_transmission);
     rung!(webgpu_textures_2d_array);
     rung!(webgpu_storage_buffer);
+    rung!(webgpu_centroid_sampling);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
 
