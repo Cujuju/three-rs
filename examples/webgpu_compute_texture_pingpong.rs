@@ -17,7 +17,7 @@ use std::rc::Rc;
 use three_rs::addons::controls::OrbitControls;
 use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::{
-    float, instance_index, int, ivec2, storage_texture, texture_store, to_const, uint,
+    float, instance_index, int, ivec2, join, storage_texture, texture_store, to_const, uint,
     uniform_settable, vec2, vec2_join, vec4_join, StorageTextureNode,
 };
 use three_rs::nodes::{ComputeFlow, NodeRef, StorageAccess, Type};
@@ -52,7 +52,7 @@ pub fn compute_init(ping: &Texture, seed: &NodeRef) -> ComputeFlow {
 
     let pos_x = to_const(None, instance_index().modulo(uint(WIDTH)));
     let pos_y = to_const(None, instance_index().div(uint(WIDTH)));
-    let index_uv = vec2_join(vec![pos_x.clone(), pos_y.clone()]);
+    let index_uv = join(Type::UVec2, vec![pos_x.clone(), pos_y.clone()]);
     let uv = to_const(
         None,
         vec2_join(vec![

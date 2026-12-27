@@ -3189,20 +3189,12 @@ impl NodeBuilder {
         let (texture, coord, value) = (texture.clone(), coord.clone(), value.clone());
         let (name, kind) = self.texture_slots(&texture, None);
         let dim3 = matches!(kind, TextureKind::Storage { dim3: true, .. });
-        let scoord = self.generate(&coord);
-        let svalue = self.format(&value, Type::Vec4);
         // `uvNode.build( builder, 'uvec2' | 'uvec3' )`, whatever the
         // coordinate's own type: `textureStore( t, vec2<u32>( a, b ),
         // … )` for a `uvec2( a, b )`, `vec2<u32>( c )` for an `ivec2`
         // held in `c`.
-        let coord_ty = if dim3 { "vec3<u32>" } else { "vec2<u32>" };
-        let scoord = match coord.node() {
-            Node::Join { args, .. } => {
-                let parts: Vec<String> = args.iter().map(|a| self.generate(a)).collect();
-                format!("{coord_ty}( {} )", parts.join(", "))
-            }
-            _ => format!("{coord_ty}( {scoord} )"),
-        };
+        let scoord = self.format(&coord, if dim3 { Type::UVec3 } else { Type::UVec2 });
+        let svalue = self.format(&value, Type::Vec4);
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));
         String::new()
     }

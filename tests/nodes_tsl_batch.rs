@@ -2673,11 +2673,14 @@ fn atomic_exchange_matches_three() {
 /// The page's `Storage3DTexture( 4, 4, 4 )` store coordinate.
 fn volume_coord() -> NodeRef {
     let i = instance_index;
-    vec3_join(vec![
-        i().modulo(uint(4)),
-        i().div(uint(4)).modulo(uint(4)),
-        i().div(uint(16)),
-    ])
+    join(
+        Type::UVec3,
+        vec![
+            i().modulo(uint(4)),
+            i().div(uint(4)).modulo(uint(4)),
+            i().div(uint(16)),
+        ],
+    )
 }
 
 /// `textureBarrier()` after a `textureStore`: like every barrier it turns
