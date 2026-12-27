@@ -312,8 +312,8 @@ impl UltraHdrLoader {
             return Err(Error::image(path, "could not parse the UltraHDR images"));
         };
 
-        let primary = super::texture_loader::decode_jpeg_bytes(path, &buffer[primary])?;
-        let gain_map = super::texture_loader::decode_jpeg_bytes(path, &buffer[gain_map])?;
+        let primary = super::texture_loader::decode_jpeg_bytes(path, &buffer[primary], false)?;
+        let gain_map = super::texture_loader::decode_jpeg_bytes(path, &buffer[gain_map], false)?;
 
         // `sdrImageAspect !== gainmapImageAspect`.
         if primary.width as f64 / primary.height as f64

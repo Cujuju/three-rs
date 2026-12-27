@@ -60,9 +60,9 @@ impl TextureLoader {
         let path = Path::new("<glTF image>");
         let image = match mime_type {
             Some("image/png") => decode_png(path, bytes)?,
-            Some("image/jpeg") => decode_jpeg_bytes(path, bytes)?,
+            Some("image/jpeg") => decode_jpeg_bytes(path, bytes, false)?,
             Some("image/webp") => decode_webp(path, bytes)?,
-            _ => decode_image(path, bytes)?,
+            _ => decode_sniffed(path, bytes, false)?,
         };
 
         Ok(Texture::new(image.width, image.height, Some(image.data)))
@@ -76,8 +76,21 @@ impl TextureLoader {
 /// faces are PNG in `webgpu_materials_basic` and JPEG in
 /// `webgpu_pmrem_scene`.
 ///
+/// An `<img>` is converted to sRGB as it is decoded, which matters for the one
+/// asset with a wide-gamut profile ([`super::icc`]).
+///
 /// [`CubeTextureLoader`]: super::CubeTextureLoader
 pub(crate) fn decode_image(path: &Path, bytes: &[u8]) -> Result<crate::textures::Image, Error> {
+    decode_sniffed(path, bytes, true)
+}
+
+/// `color_space_conversion` is false for `ImageBitmapLoader`, which
+/// `GLTFLoader` gives `colorSpaceConversion: 'none'`.
+fn decode_sniffed(
+    path: &Path,
+    bytes: &[u8],
+    color_space_conversion: bool,
+) -> Result<crate::textures::Image, Error> {
     if bytes.starts_with(b"GIF") {
         super::gif::decode(path, bytes)
     } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -90,7 +103,7 @@ pub(crate) fn decode_image(path: &Path, bytes: &[u8]) -> Result<crate::textures:
             "AVIF is not decoded: no pure-Rust AV1 decoder is fit yet (issue #179)",
         ))
     } else {
-        decode_jpeg_bytes(path, bytes)
+        decode_jpeg_bytes(path, bytes, color_space_conversion)
     }
 }
 
@@ -160,9 +173,14 @@ pub(crate) fn decode_png(path: &Path, bytes: &[u8]) -> Result<crate::textures::I
 /// Chromium decodes through libjpeg-turbo and this goes through `zune-jpeg`,
 /// so individual samples can differ by the rounding of the inverse DCT; the
 /// PNG and GIF paths beside it are exact.
+///
+/// With `color_space_conversion` a colour image's ICC profile is applied. Only
+/// the JPEG path reads one: the examples' one wide-gamut PNG belongs to no
+/// ported page.
 pub(crate) fn decode_jpeg_bytes(
     path: &Path,
     bytes: &[u8],
+    color_space_conversion: bool,
 ) -> Result<crate::textures::Image, Error> {
     let options = zune_jpeg::zune_core::options::DecoderOptions::default()
         .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA);
@@ -170,12 +188,19 @@ pub(crate) fn decode_jpeg_bytes(
     let mut decoder =
         zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(bytes), options);
 
-    let data = decoder
+    let mut data = decoder
         .decode()
         .map_err(|e| Error::image(path, e.to_string()))?;
     let (width, height) = decoder
         .dimensions()
         .ok_or_else(|| Error::image(path, "the JPEG has no dimensions"))?;
+
+    let is_color = decoder.info().is_some_and(|info| info.components == 3);
+    if color_space_conversion && is_color {
+        if let Some(profile) = decoder.icc_profile() {
+            super::icc::convert_to_srgb(&profile, &mut data);
+        }
+    }
 
     Ok(crate::textures::Image {
         width: width as u32,
