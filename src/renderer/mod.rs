@@ -58,8 +58,8 @@ use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightProbeGridNode, LightShadow, ShadowCamera, ShadowFilter,
-    ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    IesMap, LightKind, LightObject, LightProbeGridNode, LightShadow, RectAreaLightNode,
+    ShadowCamera, ShadowFilter, ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
@@ -1429,6 +1429,12 @@ pub struct Renderer {
 
     /// `renderer.toneMapping`.
     pub tone_mapping: ToneMapping,
+    /// `renderer.dithering`: whether the output gets the noise of
+    /// [`dither`](crate::nodes::tsl::dither) to remove the appearance of
+    /// banding. Like the tone mapping it belongs to the output transform, so
+    /// it does nothing to a render into a render target, nor with
+    /// `LinearSrgb` as the output colour space.
+    pub dithering: bool,
     /// `renderer.shadowMap.enabled`.
     pub shadow_map_enabled: bool,
     /// `renderer.shadowMap.type` — `PCFShadowMap` by default.
@@ -1820,6 +1826,7 @@ impl Renderer {
             fullscreen_pass: false,
             present: None,
             tone_mapping: ToneMapping::None,
+            dithering: false,
             shadow_map_enabled: false,
             shadow_map_type: ShadowMapType::default(),
             shadow_map_transmitted: false,
@@ -1961,6 +1968,7 @@ impl Renderer {
         renderer.shadow_map_transmitted = self.shadow_map_transmitted;
         renderer.tone_mapping = self.tone_mapping;
         renderer.tone_mapping_exposure = self.tone_mapping_exposure;
+        renderer.dithering = self.dithering;
         Ok(renderer)
     }
 
@@ -2496,6 +2504,21 @@ impl Renderer {
             })
             .collect();
 
+        // `RectAreaLightNode.setupDirectRectArea()`'s `ltc_1` / `ltc_2`, for a
+        // list with such a light in it.
+        let ltc = light_descs
+            .iter()
+            .any(|(kind, ..)| *kind == LightKind::RectArea)
+            .then(|| RectAreaLightNode::ltc(self.float32_filterable))
+            .flatten();
+
+        // `IESSpotLight.iesMap` of each light in the list.
+        let ies_maps: Vec<Option<IesMap>> = render_list
+            .lights
+            .iter()
+            .map(|node| node.borrow().light()?.ies_map.clone().map(IesMap))
+            .collect();
+
         // `builtinShadowContext( shadow, light )` of the pass being rendered,
         // resolved to the light's index in the list: its `getShadow` hook
         // matches the light by identity.
@@ -2921,6 +2944,7 @@ impl Renderer {
                             index,
                             projection: projection.clone(),
                             kind: *kind,
+                            ies_map: ies_maps[index].clone(),
                             shadow_map: (*casts
                                 && object.receive_shadow
                                 && self.shadow_map_enabled)
@@ -2941,6 +2965,7 @@ impl Renderer {
                             probe_grid: probe_grid.clone(),
                         })
                         .collect(),
+                    ltc: ltc.clone(),
                     morph: morph.clone(),
                     skin: skin.as_ref().map(|s| s.0),
                     batch: batch.clone(),
@@ -3517,6 +3542,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
+                        ltc: None,
                         // The shadow pass does not carry morph targets yet:
                         // nothing in the ladder both morphs and casts a shadow.
                         morph: None,
@@ -3960,6 +3986,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
+                        ltc: None,
                         morph: None,
                         skin: None,
                         batch,
@@ -4972,10 +4999,17 @@ impl Renderer {
     fn render_output(&mut self, render_target: &RenderTarget) {
         let texture = render_target.texture();
         // The variant is what `getOutputNode( texture )` was built from.
-        let key = MaterialKey::of(&self.output_material)
-            .variant(hash_of(&(texture.id(), self.tone_mapping)));
+        let key = MaterialKey::of(&self.output_material).variant(hash_of(&(
+            texture.id(),
+            self.tone_mapping,
+            self.dithering,
+        )));
         let mut material = self.output_material.clone();
-        material.fragment_node = Some(materials::output_fragment_node(&texture, self.tone_mapping));
+        material.fragment_node = Some(materials::dithered_output_fragment_node(
+            &texture,
+            self.tone_mapping,
+            self.dithering,
+        ));
 
         let items = [Renderable {
             object: None,
@@ -8309,8 +8343,8 @@ impl Renderer {
         self.output_color_space = color_space;
     }
 
-    /// `RenderPipeline.render()`'s save/set/restore of `renderer.toneMapping`
-    /// and `renderer.outputColorSpace`: with both neutral,
+    /// `RenderPipeline.render()`'s save/set/restore of `renderer.toneMapping`,
+    /// `renderer.outputColorSpace` and `renderer.dithering`: with all neutral,
     /// `needsFrameBufferTarget` is false, so the quad renders into the canvas
     /// and the colour transform comes from the quad's own `fragmentNode`.
     pub(crate) fn with_neutral_output<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -9275,7 +9309,8 @@ fn gather_light_state(
     camera_view: &Matrix4,
     shadow_map_enabled: bool,
 ) -> LightState {
-    let world_position = LightObject::world_position(&object.matrix_world);
+    let matrix_world = object.matrix_world;
+    let world_position = LightObject::world_position(&matrix_world);
     let shadow_rendered = object.cast_shadow && shadow_map_enabled;
     let light = object
         .light_mut()
@@ -9298,6 +9333,7 @@ fn gather_light_state(
     view_position.apply_matrix4(camera_view);
 
     let shadow = light.shadow.as_deref();
+    let [half_width, half_height] = light.half_axes(&matrix_world);
     LightState {
         color: light.color_intensity(),
         view_position,
@@ -9308,6 +9344,8 @@ fn gather_light_state(
         ground_color: light.ground_color_intensity(),
         cone_cos: light.cone_cos(),
         penumbra_cos: light.penumbra_cos(),
+        half_width,
+        half_height,
         shadow_matrix: shadow.map_or_else(Matrix4::identity, |s| s.matrix),
         shadow_camera_near: shadow.map_or(0.5, |s| s.camera.near()),
         shadow_camera_far: shadow.map_or(500.0, |s| s.camera.far()),

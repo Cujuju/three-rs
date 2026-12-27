@@ -72,6 +72,11 @@ pub enum Error {
         /// What is wrong with the range.
         reason: &'static str,
     },
+    /// An IES photometric profile `IesLoader` could not read.
+    Ies {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -252,6 +257,7 @@ impl fmt::Display for Error {
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),
+            Self::Ies { reason } => write!(f, "THREE.IESLoader: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }

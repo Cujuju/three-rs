@@ -9,15 +9,16 @@
 
 #![allow(dead_code)] // wired into `setup()` by the next step of rung 5
 
+use std::f64::consts::PI;
 use std::rc::Rc;
 
 use crate::lights::{
-    point_shadow, point_shadow_filtered, LightColorNode, LightKind, LightObject,
-    LightProbeGridNode, ShadowFilter, ShadowFilterInputs, ShadowFilterMap,
+    point_shadow, point_shadow_filtered, IesMap, LightColorNode, LightKind, LightObject,
+    LightProbeGridNode, LtcPair, ShadowFilter, ShadowFilterInputs, ShadowFilterMap,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
-use crate::nodes::{Node, NodeRef, Type};
+use crate::nodes::{Node, NodeRef, TextureSource, Type};
 use crate::textures::{CubeDepthTexture, DepthTexture, Texture};
 use crate::utils::warn_once;
 
@@ -250,6 +251,25 @@ impl std::hash::Hash for LightProjection {
     }
 }
 
+/// `RectAreaLightNode.setupDirectRectArea()`'s result, without the
+/// `reflectedLight` that `LightsNode.setupDirectRectAreaLight()` adds.
+#[derive(Clone, Debug)]
+pub struct RectAreaLightData {
+    /// The light's colour times its intensity. Nothing attenuates it: the
+    /// falloff is the solid angle's.
+    pub light_color: NodeRef,
+    /// The rectangle's centre, in view space.
+    pub light_position: NodeRef,
+    /// From the centre to the middle of its +x edge, in view space.
+    pub half_width: NodeRef,
+    /// From the centre to the middle of its +y edge, in view space.
+    pub half_height: NodeRef,
+    /// The inverse LTC matrix table.
+    pub ltc_1: Texture,
+    /// The LTC magnitude and Fresnel table.
+    pub ltc_2: Texture,
+}
+
 /// One entry of `LightsNode`'s light list, as the material setup sees it.
 ///
 /// `Hash` is the light's share of the render object's dynamic cache key
@@ -263,6 +283,8 @@ pub struct LightDesc {
     /// What a spot light projects through its shadow camera.
     pub projection: Option<LightProjection>,
     pub kind: LightKind,
+    /// `light.iesMap` of a [`LightKind::Spot`].
+    pub ies_map: Option<IesMap>,
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
     pub shadow_map: Option<ShadowMap>,
@@ -410,6 +432,11 @@ pub(crate) fn setup_light(
                 .setup(out);
             return None;
         }
+        // `RectAreaLightNode` has `setupDirectRectArea()` in place of
+        // `setupDirect()`: see `setup_rect_area_light`. The base
+        // `LightingModel.directRectArea()`, which Phong, Lambert and Toon
+        // keep, does nothing.
+        LightKind::RectArea => return None,
         _ => {}
     }
 
@@ -446,7 +473,11 @@ pub(crate) fn setup_light(
     }
 
     Some(match light.kind {
-        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe | LightKind::ProbeGrid => {
+        LightKind::Ambient
+        | LightKind::Hemisphere
+        | LightKind::Probe
+        | LightKind::ProbeGrid
+        | LightKind::RectArea => {
             unreachable!("three-rs: returned above")
         }
         LightKind::Point => {
@@ -464,7 +495,10 @@ pub(crate) fn setup_light(
             // `getSpotAttenuation( builder, angleCosine )`
             let spot_attenuation = projector_attenuation.unwrap_or_else(|| {
                 let angle_cos = light_direction.clone().dot(light_target_direction(index));
-                smoothstep(light_cone_cos(index), light_penumbra_cos(index), angle_cos)
+                match &light.ies_map {
+                    Some(IesMap(ies_map)) => ies_attenuation(index, ies_map, angle_cos),
+                    None => smoothstep(light_cone_cos(index), light_penumbra_cos(index), angle_cos),
+                }
             });
             let attenuation = distance_attenuation(
                 length(l_vector),
@@ -506,6 +540,73 @@ pub(crate) fn light_probe_irradiance_add(lights: &[LightDesc], out: &mut Vec<Nod
     {
         out.push(irradiance().assign(irradiance().add(light_probe_irradiance())));
     }
+}
+
+/// `IESSpotLightNode.getSpotAttenuation()`: the profile at the fragment's
+/// angle off the light's forward axis and its angle around it.
+fn ies_attenuation(index: usize, ies_map: &Texture, angle_cosine: NodeRef) -> NodeRef {
+    // the light space coordinate used for projected maps, centered on the
+    // forward axis twist calculation
+    let light_coord = light_projection_uv(index, position_world()).sub(0.5);
+
+    // half a texel in uv
+    let texel_inset = float(0.5)
+        .div(texture_size(TextureSource::Texture2D(ies_map.clone()), int(0)).to(Type::Vec2));
+
+    // the twist angle around the light's forward axis, mapping from [0, 359]deg
+    // texels, offset by half a texel so it starts at the center of the first
+    let twist_angle = light_coord
+        .y()
+        .atan2(light_coord.x())
+        .remap(-PI, PI, 0.0, 1.0)
+        .add(texel_inset.y());
+
+    // the tilt angle off the forward axis spanning [0, 180]deg, inset by half a
+    // texel on each side so it clamps to the center of the extreme texels
+    let tilt_angle =
+        angle_cosine
+            .acos()
+            .remap(0.0, PI, texel_inset.x(), float(1.0).sub(texel_inset.x()));
+
+    texture_level(
+        ies_map,
+        vec2_join(vec![tilt_angle, twist_angle]),
+        float(0.0),
+    )
+    .x()
+}
+
+/// `RectAreaLightNode.setupDirectRectArea()`: what `LightsNode` hands
+/// `lightingModel.directRectArea()` for a `RectAreaLight`; `None` for every
+/// other kind, and before `RectAreaLightNode::set_ltc()`.
+pub(crate) fn setup_rect_area_light(
+    light: &LightDesc,
+    ltc: Option<&LtcPair>,
+) -> Option<RectAreaLightData> {
+    if light.kind != LightKind::RectArea {
+        return None;
+    }
+    let Some(LtcPair { ltc_1, ltc_2 }) = ltc else {
+        warn_once(
+            "RectAreaLightNode: call `RectAreaLightNode::set_ltc( RectAreaLightTexturesLib::init() )` \
+             before rendering a RectAreaLight; it is skipped",
+        );
+        return None;
+    };
+    let index = light.index;
+    let to_view = |axis: NodeRef| {
+        camera_view_matrix()
+            .mul(vec4_join(vec![axis, float(0.0)]))
+            .xyz()
+    };
+    Some(RectAreaLightData {
+        light_color: light_color_intensity(index),
+        light_position: light_view_position(index),
+        half_width: to_view(light_half_width(index)),
+        half_height: to_view(light_half_height(index)),
+        ltc_1: ltc_1.clone(),
+        ltc_2: ltc_2.clone(),
+    })
 }
 
 /// `ShadowNode.setupShadowCoord()` + `setupShadowFilter()` + the

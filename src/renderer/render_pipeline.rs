@@ -14,7 +14,7 @@
 //! `OnAfterRenderPipeline` events: closures run around the quad's draw, which
 //! is where `TRAANode` jitters the camera and clears the jitter again.
 
-use crate::materials::{render_output, MeshBasicNodeMaterial, ToneMapping};
+use crate::materials::{render_output_with_dithering, MeshBasicNodeMaterial, ToneMapping};
 use crate::nodes::NodeRef;
 use crate::objects::QuadMesh;
 
@@ -36,13 +36,13 @@ pub struct RenderPipeline {
     quad_mesh: QuadMesh,
     /// What the quad material's `fragmentNode` was last built from: the
     /// `outputNode`'s identity, `outputColorTransform` and the renderer's
-    /// tone mapping (`_update()` compares `this._toneMapping !==
+    /// tone mapping and dithering (`_update()` compares `this._toneMapping !==
     /// this.renderer.toneMapping` and sets `needsUpdate`). `_updateContext()`
     /// assigns the node every render; here the assignment — a fresh
     /// `renderOutput( … )` graph — happens only when either changed, with
     /// `needsUpdate` set alongside, so a steady frame's program is a cache
     /// hit rather than a rebuild.
-    built_for: Option<(usize, bool, ToneMapping)>,
+    built_for: Option<(usize, bool, ToneMapping, bool)>,
     /// `_contextData.onBeforePipelineCallbacks`.
     before_render: Vec<RenderPipelineHook>,
     /// `_contextData.onAfterPipelineCallbacks`.
@@ -119,10 +119,16 @@ impl RenderPipeline {
         // the one the application set — that is how the radial-blur example's
         // `NeutralToneMapping` reaches the post-processing shader.
         let tone_mapping = renderer.tone_mapping;
-        let built_for = (output_node.key(), self.output_color_transform, tone_mapping);
+        let dithering = renderer.dithering;
+        let built_for = (
+            output_node.key(),
+            self.output_color_transform,
+            tone_mapping,
+            dithering,
+        );
         if self.built_for != Some(built_for) {
             self.quad_mesh.material.fragment_node = Some(if self.output_color_transform {
-                render_output(output_node, tone_mapping)
+                render_output_with_dithering(output_node, tone_mapping, true, dithering)
             } else {
                 output_node
             });
@@ -135,7 +141,7 @@ impl RenderPipeline {
         }
 
         // `renderer.toneMapping = NoToneMapping; renderer.outputColorSpace =
-        // workingColorSpace;` — restored after the draw.
+        // workingColorSpace; renderer.dithering = false;` — restored after the draw.
         let quad = &self.quad_mesh;
         renderer.with_neutral_output(|renderer| renderer.render_quad(quad));
 

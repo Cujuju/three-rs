@@ -49,6 +49,7 @@ fn the_displacement_matches_three() {
     ));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            ies_map: None,
             probe_grid: None,
             index: 0,
             projection: None,

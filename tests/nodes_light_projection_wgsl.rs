@@ -140,6 +140,7 @@ fn lit_fragment(kind: LightKind, projection: Option<LightProjection>) -> String 
     let ctx = SetupContext {
         lights: vec![
             LightDesc {
+                ies_map: None,
                 probe_grid: None,
                 index: 0,
                 projection: None,
@@ -147,6 +148,7 @@ fn lit_fragment(kind: LightKind, projection: Option<LightProjection>) -> String 
                 shadow_map: None,
             },
             LightDesc {
+                ies_map: None,
                 probe_grid: None,
                 index: 1,
                 projection,

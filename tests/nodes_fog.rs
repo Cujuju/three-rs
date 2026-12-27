@@ -31,6 +31,7 @@ fn fogged_standard(fog: &FogNode) -> Program {
             index: 0,
             projection: None,
             kind: LightKind::Directional,
+            ies_map: None,
             shadow_map: None,
             probe_grid: None,
         }],

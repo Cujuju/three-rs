@@ -24,7 +24,7 @@
 //! What the value holds and what it leaves out:
 //!
 //! * Three's `saveRendererState()` list, as far as the port has the field:
-//!   `toneMapping`, `toneMappingExposure`, `outputColorSpace`, the render
+//!   `toneMapping`, `toneMappingExposure`, `dithering`, `outputColorSpace`, the render
 //!   target with its active mipmap level and depth slice, the render-object function, the
 //!   pixel ratio, the MRT, the clear colour and alpha, `autoClear`,
 //!   `autoClearColor`, `autoClearDepth`, `opaque`, `transparent` and the
@@ -100,6 +100,7 @@ pub(crate) struct RendererState {
     render_objects: RenderObjects,
     tone_mapping: ToneMapping,
     tone_mapping_exposure: f64,
+    dithering: bool,
     output_color_space: ColorSpace,
     pixel_ratio: f64,
     scissor_test: bool,
@@ -159,6 +160,7 @@ impl HoldsRendererState for Renderer {
             },
             tone_mapping: self.tone_mapping,
             tone_mapping_exposure: self.tone_mapping_exposure,
+            dithering: self.dithering,
             output_color_space: self.output_color_space,
             pixel_ratio: self.pixel_ratio,
             scissor_test: self.scissor_test,
@@ -189,6 +191,7 @@ impl HoldsRendererState for Renderer {
         self.outline_selection = state.render_objects.outline_selection;
         self.tone_mapping = state.tone_mapping;
         self.tone_mapping_exposure = state.tone_mapping_exposure;
+        self.dithering = state.dithering;
         self.output_color_space = state.output_color_space;
         // `setPixelRatio()` also drops the canvas target, so it is only
         // called when the ratio really changed inside the scope.
@@ -329,6 +332,7 @@ mod tests {
             render_objects: RenderObjects::default(),
             tone_mapping: ToneMapping::None,
             tone_mapping_exposure: 1.0,
+            dithering: false,
             output_color_space: ColorSpace::Srgb,
             pixel_ratio: 1.0,
             scissor_test: false,
@@ -362,6 +366,7 @@ mod tests {
             },
             tone_mapping: ToneMapping::AcesFilmic,
             tone_mapping_exposure: 2.0,
+            dithering: true,
             output_color_space: ColorSpace::LinearSrgb,
             pixel_ratio: 2.0,
             scissor_test: true,
@@ -414,6 +419,7 @@ mod tests {
         );
         assert_eq!(a.tone_mapping, b.tone_mapping);
         assert_eq!(a.tone_mapping_exposure, b.tone_mapping_exposure);
+        assert_eq!(a.dithering, b.dithering);
         assert_eq!(a.output_color_space, b.output_color_space);
         assert_eq!(a.pixel_ratio, b.pixel_ratio);
         assert_eq!(a.scissor_test, b.scissor_test);

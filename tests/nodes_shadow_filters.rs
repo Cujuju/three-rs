@@ -33,6 +33,7 @@ fn spot(shadow_map: ShadowMap) -> SetupContext {
             index: 0,
             projection: None,
             kind: LightKind::Spot,
+            ies_map: None,
             shadow_map: Some(shadow_map),
             probe_grid: None,
         }],
@@ -136,6 +137,7 @@ fn point(filter: ShadowFilter) -> String {
             index: 0,
             projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: Some(ShadowMap::Filtered {
                 map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
                 filter,

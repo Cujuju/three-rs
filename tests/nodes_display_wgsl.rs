@@ -22,6 +22,12 @@
 
 #[path = "display/materials.rs"]
 mod materials;
+#[path = "../examples/webgpu_lights_ies_spotlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_ies_spotlight;
+#[path = "../examples/webgpu_lights_rectarealight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_rectarealight;
 #[path = "../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -31,8 +37,8 @@ mod webgpu_refraction;
 
 use std::collections::{BTreeMap, HashSet};
 
-use three_rs::lights::LightKind;
-use three_rs::materials::phong::LightDesc;
+use three_rs::lights::{IesMap, LightKind, ShadowFilter, ShadowFilterMap};
+use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::{setup, SetupContext};
 use three_rs::nodes::NodeBuilder;
 
@@ -466,6 +472,7 @@ fn refraction_backdrop_matches_three() {
                 index,
                 projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: None,
                 probe_grid: None,
             })
@@ -479,6 +486,180 @@ fn refraction_backdrop_matches_three() {
         Region::Body,
     );
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// `count` `RectAreaLight`s, with the float tables a device with
+/// `float32-filterable` samples: the dumps' device.
+fn rect_area_lights(count: usize) -> SetupContext {
+    let ltc = three_rs::addons::lights::RectAreaLightTexturesLib::init();
+    SetupContext {
+        lights: (0..count)
+            .map(|index| LightDesc {
+                projection: None,
+                probe_grid: None,
+                index,
+                kind: LightKind::RectArea,
+                ies_map: None,
+                shadow_map: None,
+            })
+            .collect(),
+        ltc: Some(three_rs::lights::LtcPair {
+            ltc_1: ltc.float_1,
+            ltc_2: ltc.float_2,
+        }),
+        ..SetupContext::default()
+    }
+}
+
+/// Not a display node: `RectAreaLightNode.setupDirectRectArea()` and
+/// `PhysicalLightingModel.directRectArea()`, over the whole `main()` of the
+/// two lit materials of `webgpu_lights_rectarealight`.
+#[test]
+fn rect_area_lights_match_three() {
+    for (material, fixture_name) in [
+        (
+            webgpu_lights_rectarealight::floor_material(),
+            "webgpu_lights_rectarealight_m01_floor.wgsl",
+        ),
+        (
+            webgpu_lights_rectarealight::knot_material(),
+            "webgpu_lights_rectarealight_m03_knot.wgsl",
+        ),
+    ] {
+        let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(3), None));
+        assert_eq!(
+            fingerprint(&program.fragment_wgsl, Region::Body),
+            fingerprint(&fixture(fixture_name), Region::Body),
+            "{fixture_name}\n{}",
+            program.fragment_wgsl
+        );
+        // The fingerprint drops operators, and which corner is which is only
+        // signs: the four corners of the first light in three's order.
+        let signs = |wgsl: &str| -> Vec<String> {
+            wgsl.lines()
+                .filter(|line| line.contains("cameraViewMatrix") && line.contains("0.0 ) ).xyz"))
+                .map(|line| {
+                    line.match_indices(" + ( ")
+                        .map(|(i, _)| (i, '+'))
+                        .chain(line.match_indices(" - ( ").map(|(i, _)| (i, '-')))
+                        .collect::<BTreeMap<_, _>>()
+                        .into_values()
+                        .collect()
+                })
+                .collect()
+        };
+        let three = signs(&fixture(fixture_name));
+        assert_eq!(three[..4], ["+-", "--", "-+", "++"], "{fixture_name}");
+        assert_eq!(signs(&program.fragment_wgsl), three, "{fixture_name}");
+    }
+}
+
+/// The clearcoat branch of `directRectArea()`, dumped from
+/// `tools/dump-pages/rect_area_clearcoat.html`.
+#[test]
+fn a_rect_area_light_on_a_clearcoat_matches_three() {
+    let mut material =
+        three_rs::MeshPhysicalNodeMaterial::physical(three_rs::Color::from_hex(0x804020), 0.6, 0.2);
+    material.clearcoat = 1.0;
+    material.clearcoat_roughness = 0.1;
+    let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(1), None));
+    let ours = fingerprint(&program.fragment_wgsl, Region::Body);
+    let three = fingerprint(&fixture("rect_area_clearcoat_m01.wgsl"), Region::Body);
+    assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// Not a display node: `IESSpotLightNode.getSpotAttenuation()`, over the whole
+/// `main()` of the page's two meshes, the floor with the lights' shadows.
+#[test]
+fn ies_spot_lights_match_three() {
+    let map = || {
+        let map = three_rs::Texture::data_r16float(2, 1, &[0, 0]);
+        map.set_min_filter(three_rs::textures::MinFilter::Linear);
+        map.set_mag_filter(three_rs::textures::TextureFilter::Linear);
+        map
+    };
+    for (receive_shadow, fixture_name) in [
+        (false, "webgpu_lights_ies_spotlight_m01_box.wgsl"),
+        (true, "webgpu_lights_ies_spotlight_m05_floor.wgsl"),
+    ] {
+        let ctx = SetupContext {
+            lights: (0..4)
+                .map(|index| LightDesc {
+                    projection: None,
+                    probe_grid: None,
+                    index,
+                    kind: LightKind::Spot,
+                    ies_map: Some(IesMap(map())),
+                    shadow_map: receive_shadow.then(|| ShadowMap::Filtered {
+                        map: ShadowFilterMap::Depth(three_rs::textures::DepthTexture::new()),
+                        filter: ShadowFilter::Pcf,
+                    }),
+                })
+                .collect(),
+            ..SetupContext::default()
+        };
+        let material = webgpu_lights_ies_spotlight::material();
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        assert_eq!(
+            fingerprint(&program.fragment_wgsl, Region::Body),
+            fingerprint(&fixture(fixture_name), Region::Body),
+            "{fixture_name}\n{}",
+            program.fragment_wgsl
+        );
+        // The fingerprint drops names and operators: the lookup itself.
+        let lookup = |wgsl: &str| {
+            let line = wgsl
+                .lines()
+                .find(|line| line.contains("atan2("))
+                .expect("a profile lookup");
+            let mut out = String::new();
+            let mut chars = line.trim().chars().peekable();
+            while let Some(c) = chars.next() {
+                out.push(c);
+                // The numbering of names is not compared.
+                if c.is_alphabetic() {
+                    while chars.next_if(char::is_ascii_digit).is_some() {}
+                }
+            }
+            // Three calls a `let` nodeConst, the port nodeVar.
+            out.replace("nodeConst", "nodeVar")
+        };
+        assert_eq!(
+            lookup(&program.fragment_wgsl),
+            lookup(&fixture(fixture_name)),
+            "{fixture_name}"
+        );
+    }
+}
+
+/// `webgpu_lights_ies_spotlight`'s output pass: `renderOutput()` with `renderer.dithering`, over the
+/// whole `main()`, and the noise's constants and operators.
+#[test]
+fn a_dithered_output_matches_three() {
+    let framebuffer = three_rs::Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float);
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(three_rs::materials::dithered_output_fragment_node(
+        &framebuffer,
+        three_rs::ToneMapping::None,
+        true,
+    ));
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let three = fixture("webgpu_lights_ies_spotlight_m07_output.wgsl");
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{}",
+        program.fragment_wgsl
+    );
+    let noise = "( ( fract( ( vec3<f32>( dot( vec2<f32>( 171.0, 231.0 ), fragCoord.xy ) ) / \
+                 vec3<f32>( 103.0, 71.0, 97.0 ) ) ) - vec3<f32>( 0.5 ) ) / vec3<f32>( 255.0 ) )";
+    for wgsl in [&three, &program.fragment_wgsl] {
+        assert!(wgsl.contains(noise), "{wgsl}");
+        assert!(
+            wgsl.contains("output.color = vec4<f32>( min( node"),
+            "{wgsl}"
+        );
+    }
 }
 
 /// Not a display node: `alphaMode: MASK` (#230). The gold leaf of
@@ -706,6 +887,7 @@ fn sss_shadow_context_matches_three() {
                 index: 0,
                 projection: None,
                 kind: LightKind::Hemisphere,
+                ies_map: None,
                 shadow_map: None,
                 probe_grid: None,
             },
@@ -713,6 +895,7 @@ fn sss_shadow_context_matches_three() {
                 index: 1,
                 projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: Some(ShadowMap::Context {
                     map: Box::new(ShadowMap::Planar(DepthTexture::new())),
                     shadow: sss_node.sample(screen_uv()).x(),
@@ -809,6 +992,7 @@ fn lit_accumulators_are_zeroed_once() {
         index,
         projection: None,
         kind,
+        ies_map: None,
         shadow_map: None,
         probe_grid: None,
     };
@@ -1451,6 +1635,7 @@ fn ssgi_beauty_matches_three() {
         );
         let ctx = SetupContext {
             lights: vec![LightDesc {
+                ies_map: None,
                 projection: None,
                 probe_grid: None,
                 index: 0,
@@ -1500,6 +1685,7 @@ fn oit_lights() -> Vec<LightDesc> {
             index,
             projection: None,
             kind,
+            ies_map: None,
             shadow_map: None,
             probe_grid: None,
         })
@@ -1742,6 +1928,7 @@ fn ssr_denoise_page_floor_matches_three() {
             index: 0,
             projection: None,
             kind: LightKind::Directional,
+            ies_map: None,
             shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
             probe_grid: None,
         }],
@@ -2093,6 +2280,7 @@ fn portal_lights() -> Vec<LightDesc> {
             index,
             projection: None,
             kind,
+            ies_map: None,
             shadow_map: None,
             probe_grid: None,
         })
@@ -2320,6 +2508,7 @@ fn materials_sss_matches_three() {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            ies_map: None,
             projection: None,
             probe_grid: None,
             index,
@@ -2382,6 +2571,7 @@ fn a_mapped_phong_material_matches_three() {
     material.map = Some(three_rs::Texture::new(1, 1, None));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            ies_map: None,
             projection: None,
             probe_grid: None,
             index: 0,
@@ -2438,6 +2628,7 @@ fn progressive_light_map_matches_three() {
     let lit = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                ies_map: None,
                 projection: None,
                 probe_grid: None,
                 index,

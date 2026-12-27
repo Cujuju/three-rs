@@ -3843,7 +3843,8 @@ of their own (Points, Sprite, and Basic standing in for a bare
 trait is how a model the port does not ship gets in; it does not replace the
 built-in path.
 
-Not ported: `directRectArea()`, because the port has no `RectAreaLight`, and
+`direct_rect_area()` is `directRectArea()`: a `RectAreaLight` reaches it
+instead of `direct()`, with its half axes and the LTC tables. Not ported:
 `ambientOcclusion()`, which is never called on a user model.
 
 ### 40.2 `ArrayCamera`: how three does it
@@ -7673,7 +7674,9 @@ The features they wait on:
 
 The anisotropic GGX terms, `Schlick_to_F0` and the three LTC functions are
 layout functions emitted under three's names, so a graph can call them.
-Nothing in the port's own lighting calls them yet:
+`PhysicalLightingModel.directRectArea()` calls `LTC_Uv` and `LTC_Evaluate`
+for a `RectAreaLight`. When this batch landed nothing in the port's own
+lighting called the others:
 
 - `BRDF_GGX`'s anisotropic branch is still not wired. §26.5 explains why:
   no rung lights an anisotropic material, so the lobe would go into the
@@ -7682,8 +7685,8 @@ Nothing in the port's own lighting calls them yet:
 - `Schlick_to_F0`'s only callers in three's nodes are in the iridescence
   block of `PhysicalLightingModel.start()`, which turns `evalIridescence`'s
   Fresnel into the iridescence F0s.
-- The LTC functions are what `RectAreaLightNode` calls, and the port has no
-  `RectAreaLight`.
+- `LTC_Evaluate_Volume` is called by three's `VolumetricLightingModel`, which
+  the port does not have.
 
 Because of this, the rows are Present, and each row's note says the function
 is standalone.

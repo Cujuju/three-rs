@@ -1,8 +1,8 @@
 //! The `Payload::Light` half of every light: what `AmbientLight`,
 //! `PointLight`, `SpotLight`, `ProjectorLight`, `DirectionalLight`,
-//! `HemisphereLight` and `LightProbe` add to `Object3D`.
+//! `HemisphereLight`, `RectAreaLight` and `LightProbe` add to `Object3D`.
 //!
-//! One struct covers all seven because the renderer's light list is uniform —
+//! One struct covers them all because the renderer's light list is uniform —
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
 
@@ -34,6 +34,8 @@ pub enum LightKind {
     Directional,
     /// `HemisphereLight`.
     Hemisphere,
+    /// `RectAreaLight`.
+    RectArea,
     /// `LightProbe` — irradiance from nine spherical-harmonic coefficients,
     /// added to `irradiance` like an ambient light and never a direct term.
     Probe,
@@ -100,8 +102,15 @@ pub struct LightObject {
     /// `None` for that of `map` (1 with no map). It overwrites
     /// `shadow.aspect`, so set it here.
     pub aspect: Option<f64>,
+    /// `IESSpotLight.iesMap` — the photometric profile that replaces a spot
+    /// light's cone. See [`IesSpotLight`](super::IesSpotLight).
+    pub ies_map: Option<Texture>,
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
+    /// `RectAreaLight.width`, default 10.
+    pub width: f64,
+    /// `RectAreaLight.height`, default 10.
+    pub height: f64,
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
     /// harmonics. Data only: no shader reads it since three.js r188.
     pub sh: SphericalHarmonics3,
@@ -134,7 +143,10 @@ impl Clone for LightObject {
             map: self.map.clone(),
             color_node: self.color_node.clone(),
             aspect: self.aspect,
+            ies_map: self.ies_map.clone(),
             ground_color: self.ground_color,
+            width: self.width,
+            height: self.height,
             sh: self.sh,
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
             cast_shadow: self.cast_shadow,
@@ -156,7 +168,10 @@ impl LightObject {
             map: None,
             color_node: None,
             aspect: None,
+            ies_map: None,
             ground_color: Color::new(0.0, 0.0, 0.0),
+            width: 10.0,
+            height: 10.0,
             sh: SphericalHarmonics3::default(),
             target: None,
             cast_shadow: false,
@@ -233,14 +248,43 @@ impl LightObject {
         Color::new(c.r * i, c.g * i, c.b * i)
     }
 
-    /// `set power( power )` — `PointLight` only.
-    pub fn set_power(&mut self, power: f64) {
-        self.light.intensity = power / (4.0 * std::f64::consts::PI);
+    /// `RectAreaLightNode.update()`'s `halfWidth` and `halfHeight`: half the
+    /// light's width along its local x and half its height along its local y,
+    /// turned by the rotation of `matrix_world` into world space. The light's
+    /// scale does not reach them.
+    pub(crate) fn half_axes(&self, matrix_world: &Matrix4) -> [Vector3; 2] {
+        let mut rotation = Matrix4::identity();
+        rotation.extract_rotation(matrix_world);
+        [
+            Vector3::new(self.width * 0.5, 0.0, 0.0),
+            Vector3::new(0.0, self.height * 0.5, 0.0),
+        ]
+        .map(|mut axis| {
+            axis.apply_matrix4(&rotation);
+            axis
+        })
     }
 
-    /// `get power()` — luminous power in lumens, `intensity * 4π`.
+    /// `power / intensity`: `4π` for a `PointLight`, and for a
+    /// `RectAreaLight`, whose intensity is a luminance in nits, its area
+    /// times π.
+    fn lumens_per_intensity(&self) -> f64 {
+        use std::f64::consts::PI;
+        match self.kind {
+            LightKind::RectArea => self.width * self.height * PI,
+            _ => 4.0 * PI,
+        }
+    }
+
+    /// `set power( power )` — `PointLight` and `RectAreaLight`.
+    pub fn set_power(&mut self, power: f64) {
+        self.light.intensity = power / self.lumens_per_intensity();
+    }
+
+    /// `get power()` — luminous power in lumens: `intensity * 4π` for a
+    /// `PointLight`, `intensity * width * height * π` for a `RectAreaLight`.
     pub fn power(&self) -> f64 {
-        self.light.intensity * 4.0 * std::f64::consts::PI
+        self.light.intensity * self.lumens_per_intensity()
     }
 
     /// `light.target.matrixWorld`'s translation, or the origin when the light
@@ -395,6 +439,28 @@ impl DirectionalLight {
     }
 }
 
+/// `class RectAreaLight extends Light` — a rectangle that emits evenly from
+/// its face towards local −z.
+///
+/// Only `MeshStandardNodeMaterial` and `MeshPhysicalNodeMaterial` are lit by
+/// one (and a custom [`LightingModel`](crate::materials::lighting_model::LightingModel) that
+/// implements `direct_rect_area`), it casts no shadow, and the lookup tables
+/// have to be handed over first with
+/// [`RectAreaLightNode::set_ltc`](super::RectAreaLightNode::set_ltc).
+pub struct RectAreaLight;
+
+impl RectAreaLight {
+    /// `new RectAreaLight( color, intensity = 1, width = 10, height = 10 )`.
+    /// Point it with [`ObjectRef::look_at`].
+    #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
+    pub fn new(color: Color, intensity: f64, width: f64, height: f64) -> ObjectRef {
+        let mut light = LightObject::base(LightKind::RectArea, color, intensity);
+        light.width = width;
+        light.height = height;
+        into_node("RectAreaLight", light)
+    }
+}
+
 /// `class LightProbe extends Light`, which three.js r188 deprecated.
 ///
 /// It still holds an environment's irradiance as nine spherical-harmonic
@@ -488,6 +554,25 @@ mod tests {
             assert_eq!(light.penumbra_cos(), expected);
             light.penumbra = 0.0;
             assert_eq!(light.penumbra_cos(), std::f64::consts::FRAC_PI_3.cos());
+        }
+    }
+
+    /// `RectAreaLightNode.update()` for a light turned a quarter about z under
+    /// a scale: the axes turn, their lengths stay the light's.
+    #[test]
+    fn half_axes_turn_with_the_light_and_ignore_its_scale() {
+        let mut light = LightObject::base(LightKind::RectArea, Color::new(1.0, 1.0, 1.0), 1.0);
+        light.width = 4.0;
+        light.height = 10.0;
+        let mut matrix_world = Matrix4::identity();
+        matrix_world
+            .make_rotation_z(std::f64::consts::FRAC_PI_2)
+            .scale(&Vector3::new(3.0, 3.0, 3.0));
+        let [w, h] = light.half_axes(&matrix_world);
+        for (axis, expected) in [(w, [0.0, 2.0, 0.0]), (h, [-5.0, 0.0, 0.0])] {
+            for (a, b) in [axis.x, axis.y, axis.z].into_iter().zip(expected) {
+                assert!((a - b).abs() < 1e-12, "{axis:?} is not {expected:?}");
+            }
         }
     }
 }

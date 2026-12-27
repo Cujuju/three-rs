@@ -468,6 +468,7 @@ fn clutter_transmission_map_matches_three() {
             index: 0,
             projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: None,
             probe_grid: None,
         }],

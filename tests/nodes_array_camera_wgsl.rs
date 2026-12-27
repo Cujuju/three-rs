@@ -182,6 +182,7 @@ fn a_point_lights_view_position_is_per_sub_camera() {
         index: 0,
         projection: None,
         kind: LightKind::Point,
+        ies_map: None,
         shadow_map: None,
         probe_grid: None,
     };

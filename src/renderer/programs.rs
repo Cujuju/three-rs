@@ -470,6 +470,10 @@ pub struct LightState {
     pub cone_cos: f64,
     /// `cos( light.angle * ( 1 - light.penumbra ) )`.
     pub penumbra_cos: f64,
+    /// `RectAreaLightNode.halfWidth`, in world space.
+    pub half_width: Vector3,
+    /// `RectAreaLightNode.halfHeight`, in world space.
+    pub half_height: Vector3,
     /// `light.shadow.matrix` — bias ∘ projection ∘ the shadow camera's
     /// `matrixWorldInverse`, or `makeTranslation( -lightWorldPos )` for a
     /// point light.
@@ -503,6 +507,8 @@ impl Default for LightState {
             ground_color: Color::new(0.0, 0.0, 0.0),
             cone_cos: 0.0,
             penumbra_cos: 0.0,
+            half_width: Vector3::new(0.0, 0.0, 0.0),
+            half_height: Vector3::new(0.0, 0.0, 0.0),
             shadow_matrix: Matrix4::identity(),
             shadow_camera_near: 0.5,
             shadow_camera_far: 500.0,
@@ -1128,6 +1134,14 @@ impl UniformContext<'_> {
                 }
                 UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
                 UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
+                UniformSource::LightHalfWidth(i) => {
+                    let v = self.lights[*i].half_width;
+                    vec![v.x as f32, v.y as f32, v.z as f32]
+                }
+                UniformSource::LightHalfHeight(i) => {
+                    let v = self.lights[*i].half_height;
+                    vec![v.x as f32, v.y as f32, v.z as f32]
+                }
                 UniformSource::ShadowMatrix(i) => {
                     self.lights[*i].shadow_matrix.to_f32_array().to_vec()
                 }

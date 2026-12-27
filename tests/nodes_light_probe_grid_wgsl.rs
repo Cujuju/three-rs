@@ -81,6 +81,7 @@ fn lit_by(grids: &[&LightProbeGrid]) -> String {
         .iter()
         .enumerate()
         .map(|(index, grid)| LightDesc {
+            ies_map: None,
             projection: None,
             index,
             kind: LightKind::ProbeGrid,

@@ -1788,6 +1788,26 @@ pub(crate) fn light_penumbra_cos(index: usize) -> NodeRef {
     )
 }
 
+/// `RectAreaLightNode.halfWidth` — a `vec3` in world space.
+pub(crate) fn light_half_width(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfWidth(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `RectAreaLightNode.halfHeight` — a `vec3` in world space.
+pub(crate) fn light_half_height(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfHeight(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `lightShadowMatrix( light )`.
 ///
 /// One node per light, as three caches it in `light.userData.shadowMatrix`:
@@ -7579,6 +7599,23 @@ pub fn reinhard_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
         })
     });
     call(&def, vec![color, exposure])
+}
+
+/// `dither( color )` — `three.js/src/nodes/display/DitherFunctions.js`: a
+/// little screen-space noise on a `vec4`'s colour, within half an 8-bit step
+/// either way, so a smooth gradient does not band. For the final colour, right
+/// before it is written to an 8-bit target; `Renderer::dithering` puts it
+/// there.
+pub fn dither(color: impl Into<NodeRef>) -> NodeRef {
+    let color = color.into();
+    let noise = fract(
+        dot(vec2(171.0, 231.0), frag_coord().xy())
+            .to(Type::Vec3)
+            .div(vec3(103.0, 71.0, 97.0)),
+    )
+    .sub(0.5)
+    .div(255.0);
+    vec4_join(vec![color.rgb().add(noise), color.a()])
 }
 
 /// `premultiplyAlpha` — `PremultiplyAlphaFunctions.js`.
