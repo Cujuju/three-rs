@@ -1040,6 +1040,9 @@ pub struct BufferNode {
     pub element_ty: Type,
     /// The number of elements.
     pub count: usize,
+    /// `node.setName( name )`: the binding's name in the WGSL, or `None` for
+    /// `nodeUniformN`. A `Cell` for the reason `UniformNode`'s is.
+    pub name: std::cell::Cell<Option<&'static str>>,
 }
 
 /// The texture a `TextureNode` / `CubeTextureNode` samples.

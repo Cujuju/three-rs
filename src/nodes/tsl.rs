@@ -326,7 +326,7 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         Some("v_modelViewProjection"),
         camera_projection_matrix().mul(view.clone()),
     );
-    let pair = (view, mvp);
+    let pair = (custom(PositionViewFn(view)), mvp);
     POSITION_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -3569,13 +3569,55 @@ pub fn clip_space() -> NodeRef {
         })
     })
 }
-/// `positionView` — `Position.js`' `Fn( builder =>
-/// builder.context.setupPositionView() ).once( [ 'POSITION', 'VERTEX' ] )`.
+/// `positionView` — `Position.js`' `Fn( builder => { … } ).once( [
+/// 'POSITION', 'VERTEX' ] )`: `builder.context.setupPositionView()` carried in
+/// `v_positionView`, except in the fragment stage of a material with a
+/// `vertexNode`. That node replaces the position the varying is computed
+/// from, so there it is recovered from the clip-space output instead:
+/// `cameraProjectionMatrixInverse.mul( clipSpace )`, divided by its `w`.
 pub fn position_view() -> NodeRef {
     if let Some(node) = override_node(|o| &o.position_view) {
         return node;
     }
     position_view_pair().0
+}
+
+/// The `Fn` behind [`position_view`], around the varying. Which arm it takes
+/// is read from the build, as three reads `builder.material.vertexNode`: a
+/// graph is made before the material it goes into.
+struct PositionViewFn(NodeRef);
+
+impl CustomNode for PositionViewFn {
+    fn type_name(&self) -> &'static str {
+        "PositionViewFn"
+    }
+    fn node_type(&self) -> Type {
+        self.0.ty()
+    }
+    // An inlined `Fn()` call, as `clipSpace`'s is.
+    fn is_cacheable(&self) -> bool {
+        false
+    }
+    fn setup(&self, builder: &crate::nodes::NodeBuilder) -> NodeRef {
+        if builder.is_fragment_stage() && current_context(|cx| cx.has_vertex_node) {
+            position_view_from_clip_space()
+        } else {
+            self.0.clone()
+        }
+    }
+}
+
+/// `viewPos.xyz.div( viewPos.w ).toVar( 'positionView' )`.
+fn position_view_from_clip_space() -> NodeRef {
+    thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| {
+            outside_sub_build(|| {
+                let view = camera_projection_matrix_inverse().mul(clip_space());
+                to_var(Some("positionView"), view.xyz().div(view.w()))
+            })
+        })
+    })
 }
 accessor!(
     /// `positionWorld` — `modelWorldMatrix * vec4( positionLocal, 1 )`, carried
@@ -5661,6 +5703,7 @@ pub fn instanced_array(count: usize, element_ty: Type) -> StorageArray {
             source: BufferSource::Storage,
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: false,
     }
@@ -5690,6 +5733,13 @@ pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> Nod
 }
 
 impl StorageArray {
+    /// `.setName( name )` — the storage buffer's name in the WGSL, set on the
+    /// node in place as three's `BufferNode` does and handed back.
+    pub fn set_name(&self, name: &'static str) -> StorageArray {
+        self.buffer.name.set(Some(name));
+        self.clone()
+    }
+
     /// `.element( index )` — `nodeUniformN.value[ index ]`.
     pub fn element(&self, index: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -5734,6 +5784,7 @@ impl StorageArray {
                 source: BufferSource::AtomicStorage,
                 element_ty: self.buffer.element_ty,
                 count: self.buffer.count,
+                name: self.buffer.name.clone(),
             }),
             per_vertex: self.per_vertex,
         }
@@ -5775,6 +5826,7 @@ pub fn storage_data(words: &[u32], element_ty: Type) -> StorageArray {
             },
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: false,
     }
@@ -5825,6 +5877,7 @@ pub fn storage(
             },
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: !attribute.is_instanced(),
     }
@@ -5847,6 +5900,7 @@ impl StorageArray {
                 source,
                 element_ty: self.buffer.element_ty,
                 count: self.buffer.count,
+                name: self.buffer.name.clone(),
             }),
             per_vertex: self.per_vertex,
         }
@@ -6096,6 +6150,7 @@ pub fn storage_struct(
         },
         element_ty: Type::U32,
         count: attribute.count(),
+        name: Default::default(),
     }))
 }
 
@@ -6247,6 +6302,7 @@ pub fn uniform_array_vec3(values: &[[f64; 3]]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
@@ -6263,6 +6319,7 @@ pub fn uniform_array_vec2(values: &[[f64; 2]]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
@@ -6278,6 +6335,7 @@ pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
@@ -6334,6 +6392,7 @@ pub(crate) fn uniform_array_live(
         source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
         element_ty: Type::Vec4,
         count,
+        name: Default::default(),
     }))
 }
 
@@ -6392,6 +6451,7 @@ fn buffer_element(source: BufferSource, element_ty: Type, count: usize, index: N
             source,
             element_ty,
             count,
+            name: Default::default(),
         }),
         index,
     })

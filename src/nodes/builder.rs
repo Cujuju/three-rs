@@ -639,6 +639,9 @@ pub(crate) struct BuildContext {
     /// `SpriteNodeMaterial` and `PointsNodeMaterial` override. `None` is the
     /// base class' `modelViewMatrix.mul( positionLocal ).xyz`.
     pub(crate) setup_position_view: Option<NodeRef>,
+    /// `builder.material.vertexNode` is set: what `positionView` branches on
+    /// in the fragment stage.
+    pub(crate) has_vertex_node: bool,
     /// `setupClearcoatNormal`: `MeshPhysicalNodeMaterial.setup()`'s clearcoat
     /// lobe normal, the clearcoat twin of `setup_normal`.
     pub(crate) setup_clearcoat_normal: Option<NodeRef>,
@@ -679,6 +682,7 @@ impl Default for BuildContext {
             has_tangent: false,
             orthographic_camera: false,
             setup_position_view: None,
+            has_vertex_node: false,
             setup_clearcoat_normal: None,
             material_metalness: None,
             material_roughness: None,
@@ -1816,7 +1820,7 @@ impl NodeBuilder {
                 }
             }
         }
-        let name = match fixed_name {
+        let name = match buffer.name.get().or(fixed_name) {
             Some(name) => name.to_string(),
             None => {
                 let name = format!("nodeUniform{}", self.uniform_counter);
@@ -3984,6 +3988,10 @@ pub struct MaterialFlow {
     /// ([`linear_depth_of`](crate::nodes::tsl::linear_depth_of)). `false` in
     /// [`MaterialFlow::new`].
     pub(crate) orthographic_camera: bool,
+    /// `builder.material.vertexNode` is set, for
+    /// [`position_view`](crate::nodes::tsl::position_view). `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) has_vertex_node: bool,
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -4029,6 +4037,7 @@ impl MaterialFlow {
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             orthographic_camera: false,
+            has_vertex_node: false,
         }
     }
 }
@@ -4179,6 +4188,7 @@ impl NodeBuilder {
                     source,
                     element_ty: Type::Mat4,
                     count,
+                    name: Default::default(),
                 }),
                 index: camera_index.clone(),
             })
@@ -4227,6 +4237,7 @@ impl NodeBuilder {
         let _clip_space = push_context(|cx| {
             cx.extra.insert("clipSpace", flow.position.clone());
             cx.orthographic_camera = flow.orthographic_camera;
+            cx.has_vertex_node = flow.has_vertex_node;
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
         self.geometry_attributes

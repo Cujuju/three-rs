@@ -925,6 +925,7 @@ fn setup_inner(
         geometry_attributes: ctx.geometry_attributes.clone(),
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         orthographic_camera: ctx.orthographic,
+        has_vertex_node: material.vertex_node.is_some(),
     }
 }
 

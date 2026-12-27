@@ -9781,3 +9781,32 @@ assigns, since the two arms then run together.
 
 `While()` has no counterpart in the port, so three's `dead code keeps loop
 condition` case is not in the tests.
+
+## 99. `webgpu_compute_birds`: `positionView` under a `vertexNode`, and named storage
+
+### 99.1 `positionView`
+
+`Position.js`' `positionView` is `builder.context.setupPositionView()` carried in
+`v_positionView`. A `material.vertexNode` replaces the position that varying is
+computed from, so in the fragment stage of such a material three goes back from
+the output instead:
+
+```wgsl
+let nodeConst3 = ( render.cameraProjectionMatrixInverse * v_clipSpace );
+positionView = ( nodeConst3.xyz / vec3<f32>( nodeConst3.w ) );
+```
+
+Before this the port read the varying, so a fogged bird was fogged by where its
+geometry sits, not by where the storage buffer put it.
+
+`position_view()` is made before the material it goes into, so it is a
+`CustomNode` around the varying and picks its arm from
+`BuildContext::has_vertex_node` when it is built. The vertex stage and
+`modelViewProjection` keep the varying, as in three. No other fixture changed.
+
+### 99.2 Named storage
+
+`StorageArray::set_name()` is `.setName()`: the struct, the variable and the
+binding take the name. The name is on the node, as three's is, so an array and
+its `to_atomic()` view share it; do not use both views of a named array in one
+shader, where the port declares each as a binding.
