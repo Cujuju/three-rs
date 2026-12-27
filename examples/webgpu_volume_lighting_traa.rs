@@ -39,6 +39,9 @@ use three_rs::{
 
 pub const INNER_WIDTH: f64 = 800.0;
 pub const INNER_HEIGHT: f64 = 500.0;
+/// The page leaves `setPixelRatio()` commented out, so its ratio is 1. The
+/// browser shell reads this.
+pub const DPR: f64 = 1.0;
 
 fn examples_dir() -> std::path::PathBuf {
     three_rs::testing::three_js_dir().join("examples")

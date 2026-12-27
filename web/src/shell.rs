@@ -389,8 +389,22 @@ Water, webgpu_water, "../../examples/webgpu_water.rs";
 PostprocessingSss, webgpu_postprocessing_sss, "../../examples/webgpu_postprocessing_sss.rs";
 PostprocessingDof, webgpu_postprocessing_dof, "../../examples/webgpu_postprocessing_dof.rs";
 MaterialsRetroreflection, webgpu_materials_retroreflection, "../../examples/webgpu_materials_retroreflection.rs";
-MaterialsEnvmapsBpcem, webgpu_materials_envmaps_bpcem, "../../examples/webgpu_materials_envmaps_bpcem.rs";
 LoaderGltfDispersion, webgpu_loader_gltf_dispersion, "../../examples/webgpu_loader_gltf_dispersion.rs";
+Caustics, webgpu_caustics, "../../examples/webgpu_caustics.rs";
+ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
+ComputePrefixSum, webgpu_compute_prefix_sum, "../../examples/webgpu_compute_prefix_sum.rs";
+ComputeWater, webgpu_compute_water, "../../examples/webgpu_compute_water.rs";
+GeometryLoft, webgpu_geometry_loft, "../../examples/webgpu_geometry_loft.rs";
+Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
+LightsDynamic, webgpu_lights_dynamic, "../../examples/webgpu_lights_dynamic.rs";
+LightsSunlight, webgpu_lights_sunlight, "../../examples/webgpu_lights_sunlight.rs";
+LodTransition, webgpu_lod_transition, "../../examples/webgpu_lod_transition.rs";
+Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
+PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
+TslOcclusionDither, webgpu_tsl_occlusion_dither, "../../examples/webgpu_tsl_occlusion_dither.rs";
+VolumeAurora, webgpu_volume_aurora, "../../examples/webgpu_volume_aurora.rs";
+VolumeCaustics, webgpu_volume_caustics, "../../examples/webgpu_volume_caustics.rs";
+VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
 }
 
 /// Where an example's assets come from: three.js at the commit this port is
