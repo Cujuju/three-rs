@@ -191,10 +191,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
-- **Replacing a `Background::Node` or other `NodeRef`-keyed node always draws
-  the new program** (#61): `NodeRef::key()` (and `MrtNode::set_deferred`) now
-  use never-reused monotonic ids instead of heap addresses, preventing stale
-  cache hits when a dropped node's allocation is reused.
+- **Replacing a `Background::Node` or other node-keyed cache entry always draws
+  the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
+  `ShadowFilterFn` now use never-reused monotonic ids instead of heap
+  addresses, preventing stale cache hits when a dropped allocation is reused.
 - **Undrawn variants of renderer-owned shared materials evict while another
   variant draws** (#62): `background_material`, `output_material`, and
   `default_material` now track freshness and compile-owner pins per variant, so

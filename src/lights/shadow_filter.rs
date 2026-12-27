@@ -6,6 +6,7 @@
 //! The point-light filters (`BasicPointShadowFilter`, `PointShadowFilter`)
 //! live beside `pointShadowFilter` in `point_shadow.rs`.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::nodes::tsl::{
@@ -102,32 +103,48 @@ pub struct ShadowFilterInputs {
 /// `renderer.shadowMap.type` picks (`ShadowNode.setupShadow()`'s
 /// `shadow.filterNode || this.getShadowFilterFn( type )`).
 ///
-/// Hashed by identity: the program depends on *which* function it is, the
-/// way a JS `Fn` contributes its own node to the cache key.
+/// Hashed by a never-reused monotonic id: the program depends on *which*
+/// function it is, the way a JS `Fn` contributes its own node to the cache key.
 #[derive(Clone)]
-pub struct ShadowFilterFn(Rc<dyn Fn(&ShadowFilterInputs) -> NodeRef>);
+pub struct ShadowFilterFn {
+    id: usize,
+    filter: Rc<dyn Fn(&ShadowFilterInputs) -> NodeRef>,
+}
 
 impl ShadowFilterFn {
     /// Wraps `filter` as a `shadow.filterNode`.
     pub fn new(filter: impl Fn(&ShadowFilterInputs) -> NodeRef + 'static) -> Self {
-        Self(Rc::new(filter))
+        thread_local! {
+            static FILTER_ID: Cell<usize> = const { Cell::new(1) };
+        }
+        let id = FILTER_ID.with(|cell| {
+            let next = cell.get();
+            cell.set(next + 1);
+            next
+        });
+        Self {
+            id,
+            filter: Rc::new(filter),
+        }
     }
 
     /// `filterFn( inputs )`.
     pub fn call(&self, inputs: &ShadowFilterInputs) -> NodeRef {
-        (self.0)(inputs)
+        (self.filter)(inputs)
     }
 }
 
 impl std::fmt::Debug for ShadowFilterFn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ShadowFilterFn")
+        f.debug_struct("ShadowFilterFn")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
     }
 }
 
 impl std::hash::Hash for ShadowFilterFn {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+        self.id.hash(state);
     }
 }
 

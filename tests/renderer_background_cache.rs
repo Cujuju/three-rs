@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use three_rs::geometries::plane_geometry;
+use three_rs::lights::{DirectionalLight, ShadowFilterFn};
 use three_rs::materials::environment::EnvironmentNode;
 use three_rs::materials::{MeshBasicNodeMaterial, ToneMapping};
 use three_rs::math::Color;
@@ -353,5 +354,118 @@ fn unused_output_quad_variants_evict_while_output_draws() {
         renderer.program_cache_lens(),
         baseline,
         "unused output quad tone-mapping variants must evict"
+    );
+}
+
+/// Same address-reuse check on `ShadowFilterFn` (`light.shadow.filter_node`):
+/// replacing the filter after dropping the previous one must always draw the
+/// new filter's output rather than hitting a stale cached program.
+#[test]
+fn replacing_shadow_filter_fn_always_draws_new_colour() {
+    const FRAMES: usize = 40;
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    renderer.shadow_map_enabled = true;
+    let mut cam = camera();
+
+    let scene = Scene::new();
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 1.0);
+    {
+        let mut obj = light.borrow_mut();
+        obj.position.set(0.0, 0.0, 5.0);
+        obj.cast_shadow = true;
+    }
+    scene.add(&light);
+
+    let receiver = Mesh::new(
+        Rc::new(plane_geometry(2.0, 2.0, 1, 1)),
+        MeshBasicNodeMaterial::lambert(Color::from_hex(0xffffff)),
+    );
+    receiver.borrow_mut().receive_shadow = true;
+    scene.add(&receiver);
+
+    // Alternate distinct shadow-factor levels across 40 frames, dropping each
+    // previous `ShadowFilterFn` before allocating the next.
+    let mut seen_levels = Vec::with_capacity(FRAMES);
+    for frame in 0..FRAMES {
+        let level = (frame % 4) as f64 / 3.0;
+        {
+            let mut obj = light.borrow_mut();
+            let shadow = obj.light_mut().unwrap().shadow.as_mut().unwrap();
+            shadow.filter_node = None;
+            shadow.filter_node = Some(ShadowFilterFn::new(move |_| float(level)));
+        }
+        renderer.render(&scene, &mut cam);
+        seen_levels.push(centre_rgb(&mut renderer)[0]);
+    }
+    // Check that each of the 4 cyclic levels consistently matches its first
+    // frame and is strictly ordered (0 < 1/3 < 2/3 < 1).
+    let expected = [
+        seen_levels[0],
+        seen_levels[1],
+        seen_levels[2],
+        seen_levels[3],
+    ];
+    assert!(
+        expected[0] < expected[1] && expected[1] < expected[2] && expected[2] < expected[3],
+        "shadow filter levels must produce distinct monotonic brightnesses: {expected:?}"
+    );
+    for (frame, &actual) in seen_levels.iter().enumerate() {
+        let want = expected[frame % 4];
+        assert!(
+            actual.abs_diff(want) <= 1,
+            "ShadowFilterFn frame {frame}: got red={actual}, expected {want}"
+        );
+    }
+}
+
+/// Issue #62 edge case: in a long-lived scene, compiling background A and
+/// replacing it with B before drawing (repeated 20 times) must evict the
+/// replaced dropped backgrounds once rendering resumes, rather than pinning
+/// them for the scene's whole lifetime.
+#[test]
+fn replaced_compiled_backgrounds_on_live_scene_evict() {
+    const ROUNDS: usize = 20;
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let mut cam = camera();
+
+    let mut scene = Scene::new();
+    renderer.render(&scene, &mut cam);
+    let output_only = renderer.program_cache_lens();
+    assert_eq!(output_only.0, 1, "output quad only");
+
+    for round in 0..ROUNDS {
+        let f = (round + 1) as f64 / (ROUNDS + 2) as f64;
+        scene.background = Some(Background::Node(vec3(f, 0.1, 0.2)));
+        renderer.compile(&scene, &mut cam);
+        scene.background = Some(Background::Node(vec3(0.2, 0.8, 0.3)));
+    }
+    assert!(
+        renderer.program_cache_lens().0 >= output_only.0 + ROUNDS,
+        "all {ROUNDS} replaced compiled backgrounds should enter the cache before sweep"
+    );
+
+    // Draw the final background B past the grace window: only output quad + B
+    // remain.
+    for _ in 0..GRACE + 4 {
+        renderer.render(&scene, &mut cam);
+    }
+    assert_eq!(
+        renderer.program_cache_lens().0,
+        output_only.0 + 1,
+        "replaced dropped compiled backgrounds must evict while B draws"
+    );
+
+    // Clear the background and keep rendering the live scene: back to output
+    // quad only.
+    scene.background = None;
+    for _ in 0..GRACE + 4 {
+        renderer.render(&scene, &mut cam);
+    }
+    assert_eq!(
+        renderer.program_cache_lens(),
+        output_only,
+        "clearing the background on a live scene must evict its program"
     );
 }

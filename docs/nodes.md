@@ -29,7 +29,8 @@ returns a replacement node, `TempNode` caches its generated snippet on itself,
 `nodeData[ node.uuid ][ shaderStage ]`. Three trade-offs, decided as follows.
 
 *Identity without an arena.* All of that per-node state is keyed on node
-identity. `Rc::as_ptr` is a stable `usize` key, so the builder keeps
+identity. Each `NodeRef` carries a never-reused monotonic `usize` id
+(`NodeRef::key()`, matching three.js' `Node.id`), so the builder keeps
 `HashMap<(usize, Stage), NodeData>` and nodes need no mutable fields at all. An
 arena with `NodeId`s would give the same keys but forces every TSL function to
 take the arena (or a thread-local), which destroys the reading order of ported
@@ -72,7 +73,7 @@ is how Three gets `nodeVar0 = textureSample(...)` ahead of three uses of it in
 *`getCacheKey()`.* A recursive hash over the variant discriminant plus child
 keys plus the *identity* of uniform/texture/attribute slots (not their values) —
 so two materials with the same graph shape share a program, and changing a
-uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
+uniform's value never rebuilds. Memoised per `NodeRef::key()` in the program cache.
 
 *Stacks and `Fn()`.* `builder.addStack()` / `removeStack()` become a
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
@@ -2157,9 +2158,9 @@ stores a closure instead of a node, and `MRTNode.setup()`'s port
 scene_mrt.set_deferred("normal", || pack_normal_to_rgb(normal_view()));
 ```
 
-`MrtNode`'s `Hash` takes the closure's `Rc` address, not its result: resolving
-it to hash it would build nodes outside any material's setup, the very thing it
-exists to avoid.
+`MrtNode`'s `Hash` takes a never-reused monotonic id assigned per
+`set_deferred()` call, not its result: resolving it to hash it would build
+nodes outside any material's setup, the very thing it exists to avoid.
 
 This is a **deliberate divergence in API shape, not in generated code**. The
 `mrt_background` and `mrt_helmet` sections of `dump_wgsl` match

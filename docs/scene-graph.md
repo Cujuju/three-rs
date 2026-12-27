@@ -272,7 +272,7 @@ correct form for each kind of key. It happens once, at the top of `render()`:
 | `interleaved_buffers` | `InterleavedBuffer.id` | a `Weak` beside the entry: strong count zero means every geometry and caller dropped it |
 | morph textures | `BufferGeometry.id` | the same `Weak`, swept on the next `get_entry()` |
 | `textures_2d`, `cube_textures` | `TextureId` (with a secondary `texture_2d_uploads` map from `(content_id, upload settings)` to `Weak<Texture2DUpload>` for sharing compatible 2D clones) | a `Weak` on the texture handle beside each entry; dead `Weak`s in `texture_2d_uploads` sweep when `textures_2d` drops an entry, and a shared GPU texture frees once the last live sibling drops (issues #158, #22) |
-| `node_builder_states` | `material.id` | unused for `CACHE_GRACE_FRAMES` (4) frames; see `docs/api.md` decision 13 |
+| `node_builder_states` | `material.id` | unused for `CACHE_GRACE_FRAMES` (4) frames (per material for user/VSM materials, per variant for renderer-owned shared materials); see `docs/api.md` decisions 13 and 15 |
 | `buffers` (`range()`) | `BufferId` | unused for `CACHE_GRACE_FRAMES` frames |
 | `attribute_buffers` (`instanceMatrix`, `instanceColor`) | attribute id + buffer usage; rewritten when the attribute's version moves | unused for `CACHE_GRACE_FRAMES` frames |
 | `slot_buffers` (a draw's uniform groups, bone matrices, morph influences) | `DrawKey` (`Object3D.id`, `BufferGeometry.id`, `material.id`, variant, occurrence in the pass) + group + binding | unused for `CACHE_GRACE_FRAMES` frames |
@@ -280,7 +280,7 @@ correct form for each kind of key. It happens once, at the top of `render()`:
 | `bind_group_cache` | layout + the `Serial` of each bound resource | binds a view swept for its `Weak`, or was made against an evicted program's layout; otherwise unused for `CACHE_GRACE_FRAMES` frames |
 | `programs` | content hash of the generated WGSL and bindings | no surviving `node_builder_states` entry names it, and none has for `CACHE_GRACE_FRAMES` frames (issue #237) |
 | `pipelines` | program key + pass state | its program is evicted |
-| `compute_programs` | the `ComputeFlow`'s statement-node addresses | a `Weak` on each statement: any one dead means the kernel was dropped |
+| `compute_programs` | the `ComputeFlow`'s statement-node ids (`NodeRef::key()`) | a `Weak` on each statement: any one dead means the kernel was dropped |
 | `compute_pipelines` | content hash of the kernel's WGSL and bindings | no live `compute_programs` entry names it, and it has not been dispatched for `CACHE_GRACE_FRAMES` frames |
 
 The three binding caches (issue #137) are three.js' `Bindings`: a draw keeps
