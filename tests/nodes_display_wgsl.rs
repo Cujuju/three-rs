@@ -31,6 +31,9 @@ mod webgpu_refraction;
 #[path = "../examples/webgpu_skinning_instancing.rs"]
 #[allow(dead_code)]
 mod webgpu_skinning_instancing;
+#[path = "../examples/webgpu_skinning_instancing_individual.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing_individual;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -902,6 +905,7 @@ fn gtao_is_valid_sample_matches_three() {
         "isValidSample",
     );
     // The comparisons and their operands, which the fingerprint leaves out.
+    // A compute `main()` past the count test, delimited as a vertex one is.
     let body = |wgsl: &str| {
         anonymise(&region(wgsl, Region::Function("isValidSample")))
             .split_whitespace()
@@ -2301,4 +2305,105 @@ fn previous_morph_matches_three() {
         fingerprint(&three, Region::Vertex),
         "\n{ours}"
     );
+}
+
+/// The lights of `webgpu_skinning_instancing_individual`: the hemisphere, the
+/// key light, whose shadow `receives` says the object takes, and the rim.
+fn individual_lights(receives: bool) -> Vec<LightDesc> {
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::textures::DepthTexture;
+
+    [
+        LightKind::Hemisphere,
+        LightKind::Directional,
+        LightKind::Directional,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, kind)| LightDesc {
+        index,
+        kind,
+        shadow_map: (index == 1 && receives).then(|| ShadowMap::Planar(DepthTexture::new())),
+    })
+    .collect()
+}
+
+/// `ShadowMaterial` under `ShadowMaskModel`: the key light's shadow factor and
+/// nothing of any light's colour or direction, then the mask over the alpha.
+#[test]
+fn shadow_mask_matches_three() {
+    let ctx = SetupContext {
+        lights: individual_lights(true),
+        ..SetupContext::default()
+    };
+    let material =
+        three_rs::materials::ShadowNodeMaterial::shadow(three_rs::Color::from_hex(0x5d6568), 0.3);
+    let ours = NodeBuilder::new()
+        .build(&setup(&material, &ctx, None))
+        .fragment_wgsl;
+    let three = fixture("webgpu_skinning_instancing_individual_m21_shadow_mask.wgsl");
+    assert_eq!(
+        fingerprint(&ours, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{ours}"
+    );
+}
+
+/// The same page's crowd: the kernel that skins every vertex of every
+/// instance, and the vertex stages that read what it wrote, in the main pass
+/// (position and normal) and the shadow pass (position).
+#[test]
+fn computed_instanced_skinning_matches_three() {
+    let crowd = webgpu_skinning_instancing_individual::Crowd::load(&three_rs::Scene::new());
+
+    // A compute `main()` past the count test, delimited as a vertex one is.
+    let body = |wgsl: &str| {
+        let main = &wgsl[wgsl.find("fn main(").expect("a compute main")..];
+        let main = &main[main.find("{ return; }").expect("the count's early return")..];
+        format!("@vertex\n// code\n{main}\nreturn varyings;")
+    };
+    let ours = NodeBuilder::new().build_compute(&crowd.skinning).wgsl;
+    let three = fixture("webgpu_skinning_instancing_individual_m13_compute.wgsl");
+    assert_eq!(
+        fingerprint(&body(&ours), Region::Vertex),
+        fingerprint(&body(&three), Region::Vertex),
+        "\n{ours}"
+    );
+    for wgsl in [&ours, &three] {
+        assert!(wgsl.contains("Compute Instanced Skinning"), "\n{wgsl}");
+        // Every input is read-only; the output alone is written.
+        assert_eq!(wgsl.matches("var<storage, read_write>").count(), 1);
+        assert_eq!(wgsl.matches("var<storage, read>").count(), 6);
+    }
+
+    let mesh = crowd.mesh.borrow();
+    let material = mesh.mesh().unwrap().material.as_ref().unwrap();
+    for (material, lights, name) in [
+        (
+            material.clone(),
+            individual_lights(false),
+            "m16_vertex_body",
+        ),
+        (
+            three_rs::materials::shadow_material(material),
+            Vec::new(),
+            "m18_vertex_shadow",
+        ),
+    ] {
+        let ctx = SetupContext {
+            lights,
+            ..SetupContext::default()
+        };
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &ctx, None))
+            .vertex_wgsl;
+        let three = fixture(&format!(
+            "webgpu_skinning_instancing_individual_{name}.wgsl"
+        ));
+        assert_eq!(
+            fingerprint(&ours, Region::Vertex),
+            fingerprint(&three, Region::Vertex),
+            "{name}\n{ours}"
+        );
+    }
 }
