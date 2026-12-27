@@ -7253,8 +7253,12 @@ fn steady_frame_builds_nothing() {
     // The mirror's and the framebuffer copy's targets are sized on the first
     // frame; the flow's advance is a uniform.
     rung!(webgpu_water);
-    // The volume is voxelized and lit on the first frame only.
-    rung!(webgpu_vxgi);
+    // The volume is voxelized and lit on the first frame only. TRAA's history
+    // and resolve swap as TAAU's do (`webgpu_upscaling_taau` below), and its
+    // previous depth is resized after the first resolve: three views and two
+    // bind groups on frame two, one bind group on frame three, and nothing on
+    // frames four and five.
+    rung!(webgpu_vxgi, 0, 3, webgpu_vxgi::init(), ["", "", "", ""]);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
     rung!(webgpu_refraction);
