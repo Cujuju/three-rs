@@ -37,6 +37,12 @@ use three_rs::Texture;
 #[path = "../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod compute_texture;
+#[path = "../examples/webgpu_compute_texture_3d.rs"]
+#[allow(dead_code)]
+mod compute_texture_3d;
+#[path = "../examples/webgpu_compute_texture_pingpong.rs"]
+#[allow(dead_code)]
+mod compute_texture_pingpong;
 #[path = "../examples/webgpu_texturegather.rs"]
 #[allow(dead_code)]
 mod texturegather;
@@ -194,6 +200,122 @@ fn compute_texture_material_matches_three() {
     );
 }
 
+/// `webgpu_compute_texture_pingpong`'s two kernels as whole modules: the hash
+/// noise with its `vec2` seed uniform, and the blur, which binds one
+/// `rgba16float` storage texture to write and another to read, and loads five
+/// texels through signed coordinates. The second direction is the same WGSL
+/// over the swapped pair.
+#[test]
+fn compute_texture_pingpong_kernels_match_three() {
+    use compute_texture_pingpong::{compute_init, compute_ping_pong, HEIGHT, WIDTH};
+    use three_rs::nodes::node::TextureSource;
+    use three_rs::nodes::{tsl::uniform_settable, StorageAccess, Type};
+
+    let (ping, pong) = (
+        Texture::storage(WIDTH, HEIGHT),
+        Texture::storage(WIDTH, HEIGHT),
+    );
+    for texture in [&ping, &pong] {
+        texture.set_texture_type(three_rs::TextureType::HalfFloat);
+    }
+
+    let (seed, _) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
+    let program = NodeBuilder::new().build_compute(&compute_init(&ping, &seed));
+    assert_same(
+        &program.wgsl,
+        include_str!("fixtures/textures/compute_texture_pingpong_init.compute.wgsl"),
+        "compute_texture_pingpong init kernel",
+    );
+    assert_eq!(program.dispatch, [4096, 1, 1]);
+
+    let name = "Ping-Pong Texture / Update, Ping to Pong";
+    let mut programs = Vec::new();
+    for (read, write) in [(&ping, &pong), (&pong, &ping)] {
+        let program = NodeBuilder::new().build_compute(&compute_ping_pong(read, write, name));
+        assert_same(
+            &program.wgsl,
+            include_str!("fixtures/textures/compute_texture_pingpong_update.compute.wgsl"),
+            "compute_texture_pingpong update kernel",
+        );
+        let bound: Vec<_> = program
+            .groups
+            .iter()
+            .flatten()
+            .filter_map(|b| match b {
+                BindingDesc::Texture {
+                    kind,
+                    source: TextureSource::Storage(texture, _),
+                    ..
+                } => Some((*kind, texture.id())),
+                _ => None,
+            })
+            .collect();
+        let storage = |access| TextureKind::Storage {
+            format: wgpu::TextureFormat::Rgba16Float,
+            access,
+            dim3: false,
+        };
+        assert_eq!(
+            bound,
+            [
+                (storage(StorageAccess::WriteOnly), write.id()),
+                (storage(StorageAccess::ReadOnly), read.id()),
+            ]
+        );
+        programs.push(program.wgsl);
+    }
+    assert_eq!(programs[0], programs[1]);
+}
+
+/// `webgpu_compute_texture_3d`'s kernel: the MaterialX noise library, `time`
+/// in the render group, and a `textureStore` into a
+/// `texture_storage_3d<rgba8unorm, write>`. Its 125000 workgroups do not fit
+/// one dimension.
+#[test]
+fn compute_texture_3d_kernel_matches_three() {
+    let size = compute_texture_3d::SIZE;
+    let volume = three_rs::Data3DTexture::storage(size, size, size);
+    let program = NodeBuilder::new().build_compute(&compute_texture_3d::compute_cloud(&volume));
+    let three = include_str!("fixtures/textures/compute_texture_3d.compute.wgsl");
+
+    assert_eq!(program.dispatch, [65535, 2, 1]);
+    assert_same(
+        &section(&program.wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "compute_texture_3d kernel uniforms",
+    );
+    // The noise library comes out in another order, so its functions are
+    // matched by their text and the flow's one call by its place.
+    let flow = |wgsl: &str| {
+        let main = wgsl.find("@compute").expect("an entry point");
+        section(&wgsl[main..], "// system", "textureStore")
+    };
+    assert_same(
+        &flow(&program.wgsl),
+        &flow(three),
+        "compute_texture_3d kernel flow",
+    );
+    let ours = functions(&program.wgsl, str::to_string);
+    let theirs = functions(three, str::to_string);
+    let failures = missing(&ours, &theirs);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(ours.len(), theirs.len());
+}
+
+/// `transparentRaymarchingTexture` over the volume the kernel writes: three
+/// taps a step, the `rgb` and `a` accumulation, `Break()`, and `setRGB()`.
+#[test]
+fn compute_texture_3d_fragment_matches_three() {
+    let size = compute_texture_3d::SIZE;
+    let volume = three_rs::Data3DTexture::storage(size, size, size);
+    let (material, _) = compute_texture_3d::material(&volume);
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/compute_texture_3d.fragment.wgsl");
+
+    assert_same(&program.fragment_wgsl, three, "compute_texture_3d fragment");
+}
+
 /// `opaqueRaymarchingTexture` on a `texture3D()`: the `hitBox` slab test, the
 /// float-stepped `Loop`, the four-step bisection with `select`, the
 /// `Texture3DNode.normal()` chain, `Break()`, and the `bool` uniform stored
@@ -279,9 +401,7 @@ fn validate(wgsl: &str, what: &str) {
     .unwrap_or_else(|e| panic!("{what}: {e:?}\n{wgsl}"));
 }
 
-/// `Storage3DTexture`, which no graded rung reaches yet (three's
-/// `webgpu_compute_texture_3d` also needs `CanvasTexture` and MaterialX noise,
-/// see `docs/nodes.md` §31): a kernel that `textureStore`s into it through a
+/// `Storage3DTexture` on its own, without a page: a kernel that `textureStore`s into it through a
 /// `vec3<u32>` coordinate, and a material that samples the same texture with
 /// `texture3D( t, null, 0 )`. Both modules must validate, the kernel's binding
 /// must be a write-only 3D storage texture of the texture's format, and the

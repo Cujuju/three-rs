@@ -20,7 +20,7 @@ use crate::core::{AttributeDesc, AttributeLayout};
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Interpolation, Node, NodeRef, Origin, SampleMode, TextureReference,
+    InstanceBuffer, Interpolation, LoopUpdate, Node, NodeRef, Origin, SampleMode, TextureReference,
     TextureRole, TextureSource, Type, UniformGroup, UniformNode, UniformSource, UpdateType, VarDef,
     VaryingDef,
 };
@@ -1286,7 +1286,7 @@ impl NodeBuilder {
                 let mut v = Vec::new();
                 v.extend(start.iter().cloned());
                 v.push(count.clone());
-                v.extend(update.iter().cloned());
+                v.extend(update.iter().filter_map(LoopUpdate::node).cloned());
                 v.extend(body.iter().cloned());
                 v
             }
@@ -2037,6 +2037,16 @@ impl NodeBuilder {
         self.generate_inner(node)
     }
 
+    /// The index in `ArrayElementNode.generateAccess()`, which builds a
+    /// non-integer one as `'uint'`: a float index comes out as `u32( … )`.
+    fn generate_element_index(&mut self, index: &NodeRef) -> String {
+        if index.ty() == Type::F32 {
+            self.format(index, Type::U32)
+        } else {
+            self.generate(index)
+        }
+    }
+
     fn format(&mut self, node: &NodeRef, want: Type) -> String {
         // `ConstNode.generate()`: a scalar number constant asked for as
         // another scalar number type is regenerated as that type's literal
@@ -2718,6 +2728,13 @@ impl NodeBuilder {
             None => wgsl::constant(index_ty, &[0.0]),
         };
         let scount = self.loop_bound(&count, index_ty);
+        // A `bool` parameter is `LoopNode`'s `isWhile`.
+        if index_ty == Type::Bool {
+            self.emit(String::new());
+            self.emit(format!("while ( {scount} ) {{"));
+            self.generate_loop_body(&body);
+            return String::new();
+        }
         let name = match index.node() {
             Node::Param { name, .. } => *name,
             _ => "i",
@@ -2733,23 +2750,29 @@ impl NodeBuilder {
             (_, false) => "-= 1.",
         };
         // `Loop( { update } )` — `i += update` in place of the
-        // default, `RaymarchingBox`'s float march.
+        // default, `RaymarchingBox`'s float march, or a string as it is.
         let step = match &update {
-            Some(update) => format!("{name} += {}", self.generate(update)),
+            Some(LoopUpdate::Step(update)) => format!("{name} += {}", self.generate(update)),
+            Some(LoopUpdate::Text(update)) => format!("{name} {update}"),
             None => format!("{name} {default_update}"),
         };
         self.emit(String::new());
         self.emit(format!(
             "for ( var {name} : {ty} = {sstart}; {name} {condition} {scount}; {step} ) {{"
         ));
+        self.generate_loop_body(&body);
+        String::new()
+    }
+
+    /// The body of a loop whose header is written, and its closing brace.
+    fn generate_loop_body(&mut self, body: &[NodeRef]) {
         self.emit(String::new());
         self.push_scope();
-        self.generate_statements(&body);
+        self.generate_statements(body);
         self.pop_scope();
         self.emit(String::new());
         self.emit("}".to_string());
         self.emit(String::new());
-        String::new()
     }
 
     #[inline(never)]
@@ -3238,22 +3261,12 @@ impl NodeBuilder {
         let (texture, coord, value) = (texture.clone(), coord.clone(), value.clone());
         let (name, kind) = self.texture_slots(&texture, None);
         let dim3 = matches!(kind, TextureKind::Storage { dim3: true, .. });
-        let scoord = self.generate(&coord);
-        let svalue = self.format(&value, Type::Vec4);
         // `uvNode.build( builder, 'uvec2' | 'uvec3' )`, whatever the
         // coordinate's own type: `textureStore( t, vec2<u32>( a, b ),
         // … )` for a `uvec2( a, b )`, `vec2<u32>( c )` for an `ivec2`
         // held in `c`.
-        let coord_ty = if dim3 { "vec3<u32>" } else { "vec2<u32>" };
-        let scoord = match coord.node() {
-            Node::Join { args, .. } => {
-                let parts: Vec<String> = args.iter().map(|a| self.generate(a)).collect();
-                format!("{coord_ty}( {} )", parts.join(", "))
-            }
-            // `builder.format()` returns a snippet of the asked type as it is.
-            _ if coord.ty() == if dim3 { Type::UVec3 } else { Type::UVec2 } => scoord,
-            _ => format!("{coord_ty}( {scoord} )"),
-        };
+        let scoord = self.format(&coord, if dim3 { Type::UVec3 } else { Type::UVec2 });
+        let svalue = self.format(&value, Type::Vec4);
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));
         String::new()
     }
@@ -3336,7 +3349,7 @@ impl NodeBuilder {
                 let buffer = buffer.clone();
                 let index = index.clone();
                 let name = self.buffer_snippet(&buffer);
-                let idx = self.generate(&index);
+                let idx = self.generate_element_index(&index);
                 format!("{name}.value[ {idx} ]")
             }
 
@@ -3498,13 +3511,7 @@ impl NodeBuilder {
             } => {
                 let (inner, index) = (inner.clone(), index.clone());
                 let snippet = self.generate(&inner);
-                // `ArrayElementNode.generate()` builds a non-integer index as
-                // `'uint'`, so a float index comes out as `u32( … )`.
-                let idx = if index.ty() == Type::F32 {
-                    self.format(&index, Type::U32)
-                } else {
-                    self.generate(&index)
-                };
+                let idx = self.generate_element_index(&index);
                 format!("{snippet}[ {idx} ]")
             }
 

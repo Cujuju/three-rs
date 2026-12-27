@@ -3126,10 +3126,9 @@ Issue #166. Two texture kinds and the node plumbing around them:
   `Storage3DTexture`. They share a type because a `Storage3DTexture` *is* a
   3-D texture with `isStorageTexture` set, and the renderer path is the same.
 
-`webgpu_compute_texture` grades the 2-D storage path and
-`webgpu_volume_perlin` the sampled 3-D path. `Storage3DTexture` has no graded
-rung (§31.6); `tests/nodes_texture_wgsl.rs` builds a kernel that writes one
-and a material that samples it, and validates both modules with naga.
+`webgpu_compute_texture` grades the 2-D storage path, `webgpu_volume_perlin`
+the sampled 3-D path, and `webgpu_compute_texture_3d` a `Storage3DTexture`
+that a kernel writes and a material samples.
 
 ### 31.1 A storage binding is a different binding
 
@@ -3226,6 +3225,18 @@ system did not have:
 `boolean( v )` is `bool( v )` of a literal, for the `false` / `true` the
 raymarcher assigns to its hit flag.
 
+`webgpu_compute_reduce` adds two more forms of `Loop`:
+
+* **a condition.** `loop_while( condition, body )` is `Loop( condition, () =>
+  { … } )`: a `bool` in place of the count makes it `while ( condition )`,
+  with no index. The condition is written into the header, so the body has to
+  assign one of the variables it reads.
+* **an update as text.** `loop_options_update( …, "<<= shift", body )` is
+  `Loop( { …, update: '<<= shift' } )`. The string goes after the index as it
+  stands, and names a variable the caller declared with `to_var( Some( … ) )`.
+
+`tests/nodes_compute_reduce_wgsl.rs` holds both to r188's dump.
+
 ### 31.5 What the WGSL gate compares
 
 `tests/nodes_texture_wgsl.rs` compares:
@@ -3245,21 +3256,24 @@ fill writes into a `Uint8Array`, whose `ToUint8` wraps rather than clamps, so a
 noise value of exactly 1 becomes 0, not 255. `volume_data()` wraps the same
 way (`trunc` then `rem_euclid( 256 )`).
 
-### 31.6 What was left out
+### 31.6 Two storage textures in one kernel (`webgpu_compute_texture_pingpong`)
 
-* **`webgpu_compute_texture_pingpong`.** Its first frame is a hash noise,
-  `fract( sin( dot( uv, seed ) ) * 43758.5453 )`, whose low bits are GPU `sin`
-  precision, not something the port controls. Its seed is `Math.random()`,
-  redrawn once a second from `performance.now()`. And it blurs between two
-  `HalfFloatType` storage textures, alternating which one `material.map`
-  shows. The frame the grader sees is not a function of the page's source, so
-  there is no rung to grade. The pieces it needs (a read-only storage binding
-  through `.load()`, an `rgba16float` storage format) are in the port.
-* **`webgpu_compute_texture_3d`.** It writes a `Storage3DTexture` from a
-  kernel, which is here and tested (§31), but it also needs `CanvasTexture`
-  for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
-  are other issues. The storage-3D path has a WGSL and naga test but no
-  graded frame until that rung lands.
+A storage binding's access is part of its layout entry, so a kernel that reads
+`ping` and writes `pong` and the one that goes the other way are two
+`ComputeNode`s, and the page makes both. Each takes its accesses from the node
+(`storageTexture( t ).setAccess( … )`), not from the texture, which is `read`
+in one and `write` in the other. `.load( ivec2 )` on a read-only storage
+texture is `textureLoad( t, coord )` with no level argument; a coordinate
+outside the texture reads zero, and three clamps nothing, so the blurred
+border darkens frame by frame. The written texture is binding 0: `textureStore`
+generates its target before the value it stores.
+
+The rung is ignored because three fails its own screenshot (the noise is a
+GPU's `sin()`); the port's frame is three's here, pixel for pixel.
+`docs/webgpu_compute_texture_pingpong-progress.md` has the numbers.
+
+### 31.7 What was left out
+
 * **KTX2** volumes, out of the issue's scope.
 
 ## 32. Shadow filters, `filterNode` / `shadowNode`, and VSM (`webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`)
@@ -3498,11 +3512,10 @@ gates that stand in for the image. `tests/renderer_compute_indirect.rs` also
 checks atomics, workgroup memory and an indirect dispatch in small kernels
 whose answers are known in closed form.
 
-`webgpu_compute_reduce`, the issue's third candidate, is not a rung. Its page
-runs two renderers on two half-width canvases under a DOM thread display, and
-its later reductions use `subgroupAdd`, which #167 leaves out with the rest
-of the subgroup functions. Its workgroup-memory kernels are the source of
-the spellings §33.4 asserts.
+`webgpu_compute_reduce`, the issue's third candidate, is ported, but its rung
+is ignored: three fails its own screenshot, and the page's HTML panel is not
+drawn. `docs/webgpu_compute_reduce-progress.md` has the numbers. Its
+workgroup-memory kernels are the source of the spellings §33.4 asserts.
 
 `texture.sample( uv ).offset( o ).gather( c )` is `SampleMode::Gather {
 component, offset }` (`tsl::texture_gather`), and the same on a
@@ -5592,6 +5605,11 @@ the loop by running its `update()` on the spot, so `nodeFrame.update()` has
 counted once before the first callback.
 `time` and `deltaTime` advance once per frame, as three's do. Under the
 pinned clock of the e2e harness they stay 0.
+
+A page whose kernel reads `time` before the first render calls
+`Renderer::update_frame()` (three's `updateFrame( deltaTime )`) at the top of
+its `animate()`: it closes the open frame and starts the next, and the renders
+that follow belong to it. `webgpu_compute_texture_3d` is one.
 
 `renderId` is a counter that never resets, taken at the start of every
 render and put back when a nested render returns. `info` resets only at the

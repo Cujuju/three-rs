@@ -1790,6 +1790,25 @@ impl std::fmt::Debug for DebugCallback {
     }
 }
 
+/// `Loop( { update } )`.
+#[derive(Clone, Debug)]
+pub enum LoopUpdate {
+    /// A node: `i += update`.
+    Step(NodeRef),
+    /// A string, written after the index as it stands: `i <<= shift`.
+    Text(&'static str),
+}
+
+impl LoopUpdate {
+    /// The node the update reads. A string names its variables itself.
+    pub(crate) fn node(&self) -> Option<&NodeRef> {
+        match self {
+            LoopUpdate::Step(step) => Some(step),
+            LoopUpdate::Text(_) => None,
+        }
+    }
+}
+
 /// The node set. Closed on purpose: an exhaustive `match` in the builder is
 /// what tells the next rung it has added something the generator cannot emit.
 /// [`Node::Custom`] is the one opening, and it can only compose the others.
@@ -2046,17 +2065,19 @@ pub enum Node {
         /// reaches the loop header as `i32( ( - nodeVar1 ) )`.
         start: Option<NodeRef>,
         /// `Loop( { start, end }, … )`'s `end`, or `Loop( count, … )`'s
-        /// count — the loop's exclusive upper bound.
+        /// count — the loop's exclusive upper bound. For a `while` it is the condition: see
+        /// `index`.
         count: NodeRef,
         /// The loop index, as it appears inside `body` (`Node::Param`). Its
         /// type is `Loop( { type } )`: `i32`, or `f32` for `hashBlur`'s
-        /// `type: 'float'`, which also changes the step to `i += 1.`.
+        /// `type: 'float'`, which also changes the step to `i += 1.`. `bool`
+        /// is three's `isWhile`: `while ( count )`, with no index at all.
         index: NodeRef,
         /// `Loop( { condition } )` — `"<"` unless the caller asked for
         /// another comparison (`boxBlur`'s `"<="`).
         condition: &'static str,
-        /// `Loop( { update } )` — `i += update` in place of the default step.
-        update: Option<NodeRef>,
+        /// `Loop( { update } )`, in place of the default step.
+        update: Option<LoopUpdate>,
         /// The loop body's statements.
         body: Vec<NodeRef>,
         /// When the body began to be built: a variable older than that was

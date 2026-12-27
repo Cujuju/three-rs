@@ -5236,7 +5236,7 @@ impl Renderer {
 
         // `time` and `deltaTime` are the render group's uniforms a kernel can
         // read; they are the `NodeFrame`'s, which the last `render()`
-        // advanced.
+        // advanced, or `update_frame()` for this one.
         let uniforms = UniformContext {
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
@@ -8032,6 +8032,23 @@ impl Renderer {
     fn end_frame(&mut self, (previous, to_screen): (u64, bool)) {
         self.call_depth -= 1;
         self.node_frame.end_render(previous, to_screen);
+    }
+
+    /// `Renderer.updateFrame( deltaTime )`: start the next frame, advancing
+    /// `time`, `deltaTime` and `frameId`. `delta_time` is in seconds; `None`
+    /// is the time since the last frame.
+    ///
+    /// Three's animation loop calls this before each callback. The port has no
+    /// loop of its own, so a frame otherwise starts at its first render, and
+    /// only a page that reads the clock *before* it renders, as a kernel using
+    /// `time` does, has to call this first. The renders that follow are part
+    /// of the frame it started, until one draws to the screen.
+    ///
+    /// Three also resets [`info`](Self::info) here. The port resets it at the
+    /// first render, so a dispatch made between the two is not counted in the
+    /// frame's `info`.
+    pub fn update_frame(&mut self, delta_time: Option<f64>) {
+        self.node_frame.start(crate::utils::now_ms(), delta_time);
     }
 
     /// Three's `NodeFrame`, as the renderer keeps it: `frameId`, `renderId`,

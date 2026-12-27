@@ -17,7 +17,7 @@ use std::rc::Rc;
 use super::builder::{current_context, push_context};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, Origin, SampleMode,
+    InstanceBuffer, Lazy, LiveValue, LoopUpdate, Node, NodeRef, Object3DScope, Origin, SampleMode,
     SettableValue, TextureReference, Type, UniformGroup, UniformNode, UniformSource, VarDef,
     VaryingDef,
 };
@@ -7777,6 +7777,53 @@ pub fn loop_options(
     })
 }
 
+/// `Loop( { start, end, type, condition, name, update }, ( { i } ) => { … } )`
+/// with a string `update`, which three writes after the index as it stands:
+/// `"<<= shift"` makes the loop's step `i <<= shift`. The variables it names
+/// are the caller's to declare.
+pub fn loop_options_update(
+    name: &'static str,
+    ty: Type,
+    start: NodeRef,
+    end: NodeRef,
+    condition: &'static str,
+    update: &'static str,
+    body: impl FnOnce(&NodeRef) -> Vec<NodeRef>,
+) -> NodeRef {
+    let index = NodeRef::new(Node::Param { name, ty });
+    let opened = Origin::now().time;
+    let body = body(&index);
+    NodeRef::new(Node::Loop {
+        start: Some(start),
+        count: end,
+        index,
+        condition,
+        update: Some(LoopUpdate::Text(update)),
+        body,
+        opened,
+    })
+}
+
+/// `Loop( condition, () => { … } )` — a `bool` node instead of a count is a
+/// `while ( condition )`, which has no index.
+pub fn loop_while(condition: NodeRef, body: impl FnOnce() -> Vec<NodeRef>) -> NodeRef {
+    let index = NodeRef::new(Node::Param {
+        name: "",
+        ty: Type::Bool,
+    });
+    let opened = Origin::now().time;
+    let body = body();
+    NodeRef::new(Node::Loop {
+        start: None,
+        count: condition,
+        index,
+        condition: "<",
+        update: None,
+        body,
+        opened,
+    })
+}
+
 /// `Loop( { type: 'float', start, end, update }, () => { … } )` — a float
 /// index stepped by `update`: `for ( var i : f32 = start; i < end; i +=
 /// update )`. `RaymarchingBox` is the one user.
@@ -7798,7 +7845,7 @@ pub fn loop_float(
         count: end,
         index,
         condition: "<",
-        update: Some(update),
+        update: Some(LoopUpdate::Step(update)),
         body,
         opened,
     })

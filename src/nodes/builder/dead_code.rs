@@ -383,7 +383,11 @@ impl NodeBuilder {
                 };
                 self.analyze_statements(body);
                 self.dead_code.depth = outer;
-                for bound in start.iter().chain(std::iter::once(count)).chain(update) {
+                for bound in start
+                    .iter()
+                    .chain(std::iter::once(count))
+                    .chain(update.iter().filter_map(LoopUpdate::node))
+                {
                     self.analyze_read(bound);
                 }
             }
@@ -597,7 +601,7 @@ impl NodeBuilder {
                     && !start
                         .iter()
                         .chain(std::iter::once(count))
-                        .chain(update)
+                        .chain(update.iter().filter_map(LoopUpdate::node))
                         .any(|bound| self.calls_impure(bound))
             }
             // `ShaderCallNodeInternal.isDeadCode()` is its output stack's.
