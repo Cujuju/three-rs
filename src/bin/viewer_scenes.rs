@@ -190,6 +190,7 @@ examples! {
     viewer WebgpuRendertarget2dArray3d, webgpu_rendertarget_2d_array_3d, "../../examples/webgpu_rendertarget_2d-array_3d.rs", "webgpu_rendertarget_2d-array_3d";
     viewer WebgpuCentroidSampling, webgpu_centroid_sampling, "../../examples/webgpu_centroid_sampling.rs";
     viewer CameraLogarithmicdepthbuffer, webgpu_camera_logarithmicdepthbuffer, "../../examples/webgpu_camera_logarithmicdepthbuffer.rs";
+    viewer ReversedDepthBuffer, webgpu_reversed_depth_buffer, "../../examples/webgpu_reversed_depth_buffer.rs";
     viewer VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
     viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
     viewer VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
