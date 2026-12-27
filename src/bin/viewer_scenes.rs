@@ -182,4 +182,7 @@ examples! {
     viewer Hdr, webgpu_hdr, "../../examples/webgpu_hdr.rs";
     viewer ParticlesSoft, webgpu_particles_soft, "../../examples/webgpu_particles_soft.rs";
     viewer MrtMask, webgpu_mrt_mask, "../../examples/webgpu_mrt_mask.rs";
+    viewer ShadowmapCsm, webgpu_shadowmap_csm, "../../examples/webgpu_shadowmap_csm.rs";
+    viewer ShadowmapArray, webgpu_shadowmap_array, "../../examples/webgpu_shadowmap_array.rs";
+    viewer ShadowContact, webgpu_shadow_contact, "../../examples/webgpu_shadow_contact.rs";
 }

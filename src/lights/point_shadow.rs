@@ -268,6 +268,7 @@ pub(crate) fn point_shadow_filtered(
         shadow_coord: shadow_position.normalize(),
         dp: Some(depth.at(view_z.div(distance.clone()))),
         distance: Some(distance),
+        depth_layer: None,
     });
 
     let node = if_node(

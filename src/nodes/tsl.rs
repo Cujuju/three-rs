@@ -1446,6 +1446,23 @@ pub fn logarithmic_depth_to_view_z(
     float(std::f64::consts::E).pow(exponent).mul(near).negate()
 }
 
+/// `depth` — `ViewportDepthNode.DEPTH`: the fragment's own depth, as the camera
+/// the building material is drawn with (`builder.camera`) writes it. It is
+/// linear under an orthographic one.
+pub fn depth() -> NodeRef {
+    call(
+        &inline_fn(0, Type::F32, move |_| {
+            let view_z = position_view().z();
+            if current_context(|cx| cx.orthographic_camera) {
+                view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
+            } else {
+                view_z_to_perspective_depth(view_z, camera_near(), camera_far())
+            }
+        }),
+        Vec::new(),
+    )
+}
+
 /// `linearDepth()` — `ViewportDepthNode.LINEAR_DEPTH` with no value: the
 /// fragment's own depth, `viewZToOrthographicDepth( positionView.z,
 /// cameraNear, cameraFar )`.
@@ -5299,9 +5316,8 @@ pub fn texture_gather(
 /// — `textureGatherCompare` on a depth texture with a comparison sampler:
 /// the four texels' results, as a `vec4`.
 ///
-/// The sampler is [`shadow_map_compare`]'s, `LessEqualCompare`: the one
-/// `compareFunction` a page on the ladder sets on its own `DepthTexture`, so
-/// the port's `DepthTexture` carries none (`docs/nodes.md` §44).
+/// The sampler is [`shadow_map_compare`]'s, with the texture's
+/// `compareFunction`, `LessEqualCompare` until it is set (`docs/nodes.md` §44).
 pub fn depth_texture_gather_compare(
     map: &DepthTexture,
     coord: NodeRef,
@@ -6597,6 +6613,26 @@ pub(crate) fn uniform_array_live(
     UniformArray(Rc::new(BufferNode {
         id: crate::nodes::node::BufferId::next(),
         source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
+        element_ty: Type::Vec4,
+        count,
+        name: Default::default(),
+    }))
+}
+
+/// `reference( 'array', 'vec2', object ).setGroup( renderGroup ).setName( name )`
+/// over an array of vectors: [`uniform_array_live`] in the render group under a
+/// name.
+pub(crate) fn uniform_array_render(
+    name: &'static str,
+    count: usize,
+    read: impl Fn() -> Vec<f64> + 'static,
+) -> UniformArray {
+    UniformArray(Rc::new(BufferNode {
+        id: crate::nodes::node::BufferId::next(),
+        source: BufferSource::RenderLive {
+            name,
+            value: crate::nodes::node::LiveValue::new(read),
+        },
         element_ty: Type::Vec4,
         count,
         name: Default::default(),
@@ -8061,6 +8097,27 @@ pub fn shadow_map_compare(map: &DepthTexture, coord: NodeRef, z: NodeRef) -> Nod
         TextureSource::ShadowMap(map.clone()),
         coord,
         SampleMode::Compare(z),
+        Type::F32,
+    )
+}
+
+/// `texture( depthTexture, uv ).depth( layer ).compare( z )` —
+/// [`shadow_map_compare`] on one layer of a depth array texture
+/// ([`DepthTexture::new_array`]). A layer that is not an `int` is cast to one.
+pub fn shadow_map_compare_layer(
+    map: &DepthTexture,
+    coord: NodeRef,
+    layer: NodeRef,
+    z: NodeRef,
+) -> NodeRef {
+    assert!(
+        map.is_array(),
+        "three-rs: shadow_map_compare_layer needs a depth array texture"
+    );
+    texture_node(
+        TextureSource::ShadowMap(map.clone()),
+        coord,
+        SampleMode::CompareLayer(layer, z),
         Type::F32,
     )
 }

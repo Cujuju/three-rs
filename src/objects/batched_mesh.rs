@@ -106,7 +106,7 @@ pub struct SubDraw {
 }
 
 /// The camera state [`BatchedMesh::update_draw_parameters`] needs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct BatchCamera {
     /// `camera.projectionMatrix`.
     pub projection_matrix: Matrix4,
@@ -118,6 +118,10 @@ pub struct BatchCamera {
     pub coordinate_system: CoordinateSystem,
     /// `camera.far`.
     pub far: f64,
+    /// `camera.cameras` of an `ArrayCamera`: the `projectionMatrix *
+    /// matrixWorldInverse` of each. An instance any of them sees is drawn.
+    /// Empty for every other camera, which culls with its own matrices.
+    pub sub_cameras: Vec<Matrix4>,
 }
 
 /// `BatchedMesh extends Mesh`.
@@ -781,12 +785,21 @@ impl BatchedMesh {
         let multi_draw_multiplier = if wireframe { 2 } else { 1 };
 
         // Prepare the frustum in the local frame.
-        let mut frustum = Frustum::default();
+        let mut frustums: Vec<Frustum> = Vec::new();
         if self.per_object_frustum_culled {
-            let mut m = Matrix4::identity();
-            m.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
-            m.multiply(matrix_world);
-            frustum.set_from_projection_matrix(&m, camera.coordinate_system, false);
+            let mut own = Matrix4::identity();
+            own.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+            let cameras = match camera.sub_cameras.as_slice() {
+                [] => std::slice::from_ref(&own),
+                sub_cameras => sub_cameras,
+            };
+            frustums.extend(cameras.iter().map(|m| {
+                let mut m = *m;
+                m.multiply(matrix_world);
+                let mut frustum = Frustum::default();
+                frustum.set_from_projection_matrix(&m, camera.coordinate_system, false);
+                frustum
+            }));
         }
 
         let mut list: Vec<MultiDrawItem> = Vec::new();
@@ -817,7 +830,9 @@ impl BatchedMesh {
                 };
                 sphere.apply_matrix4(&self.matrix_at(i));
 
-                if self.per_object_frustum_culled && !frustum.intersects_sphere(&sphere) {
+                if self.per_object_frustum_culled
+                    && !frustums.iter().any(|f| f.intersects_sphere(&sphere))
+                {
                     continue;
                 }
                 // The distance from the camera, used for sorting.

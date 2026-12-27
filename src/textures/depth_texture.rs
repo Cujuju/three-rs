@@ -65,6 +65,18 @@ pub enum TextureFilter {
     Linear,
 }
 
+/// `three.js/src/constants.js` texture compare functions, as far as the port
+/// needs them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextureCompareFunction {
+    /// `LessCompare`.
+    Less,
+    /// `LessEqualCompare`, what `ShadowNode.setupRenderTarget()` sets.
+    #[default]
+    LessEqual,
+}
+
 /// The state behind a [`DepthTexture`] handle.
 #[derive(Debug)]
 pub struct DepthTextureInner {
@@ -78,6 +90,12 @@ pub struct DepthTextureInner {
     pub width: u32,
     /// `texture.image.height`.
     pub height: u32,
+    /// `texture.image.depth` of an array texture; 0 for a plain 2-D one.
+    pub layers: u32,
+    /// `texture.compareFunction`, for the comparison sampler. Three leaves it
+    /// `null` until it is set, which is the choice between a comparison and an
+    /// ordinary read; the port makes that choice where the texture is bound.
+    pub compare_function: TextureCompareFunction,
     /// The GPU texture, created by the renderer when the owning render target
     /// is first used.
     pub(crate) gpu: Option<wgpu::Texture>,
@@ -136,6 +154,8 @@ impl DepthTexture {
                 min_filter: TextureFilter::Nearest,
                 width: 0,
                 height: 0,
+                layers: 0,
+                compare_function: TextureCompareFunction::default(),
                 gpu: None,
                 render_target: None,
                 multisample: false,
@@ -157,6 +177,36 @@ impl DepthTexture {
     /// Whether this is a [`new_framebuffer`](Self::new_framebuffer) texture.
     pub(crate) fn is_framebuffer(&self) -> bool {
         self.0.borrow().framebuffer
+    }
+
+    /// `new DepthTexture( width, height, …, depth )` with a depth: a 2-D array
+    /// of `layers` layers, sized by the render target it is attached to. A
+    /// shadow comparison reads one with
+    /// [`shadow_map_compare_layer`](crate::nodes::tsl::shadow_map_compare_layer).
+    pub fn new_array(layers: u32) -> Self {
+        assert!(
+            layers > 0,
+            "three-rs: an array texture has at least one layer"
+        );
+        let texture = Self::new();
+        texture.0.borrow_mut().layers = layers;
+        texture
+    }
+
+    /// `texture.image.depth` for an array texture, 0 for a plain 2-D one.
+    pub fn layers(&self) -> u32 {
+        self.0.borrow().layers
+    }
+
+    /// `texture.isArrayTexture`.
+    pub fn is_array(&self) -> bool {
+        self.layers() > 0
+    }
+
+    /// `depthTexture.compareFunction = …`, what a comparison sampler on this
+    /// texture tests with. `LessEqualCompare` until it is set.
+    pub fn set_compare_function(&self, compare_function: TextureCompareFunction) {
+        self.0.borrow_mut().compare_function = compare_function;
     }
 
     /// `depthTexture.minFilter = depthTexture.magFilter = LinearFilter` —
@@ -211,6 +261,7 @@ impl DepthTexture {
         let mut inner = self.0.borrow_mut();
         if inner.texture_type != other.texture_type
             || inner.multisample != other.multisample
+            || inner.layers != other.layers
             || (other.copyable && !inner.copyable)
         {
             inner.gpu = None;
@@ -218,6 +269,8 @@ impl DepthTexture {
         inner.texture_type = other.texture_type;
         inner.multisample = other.multisample;
         inner.copyable = other.copyable;
+        inner.layers = other.layers;
+        inner.compare_function = other.compare_function;
         inner.min_filter = other.min_filter;
         inner.mag_filter = other.mag_filter;
     }

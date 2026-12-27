@@ -18,6 +18,7 @@
 
 pub mod camera_utils;
 pub mod controls;
+pub mod csm;
 pub mod curve_modifier_gpu;
 pub mod demuxer_mp4;
 pub mod generators;
@@ -33,6 +34,7 @@ pub mod materials;
 pub mod misc;
 pub mod objects;
 pub mod raymarching;
+pub mod shadows;
 pub mod simplex_noise;
 pub mod text_geometry;
 pub mod textures;

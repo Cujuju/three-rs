@@ -14,7 +14,8 @@ use std::rc::Rc;
 
 use crate::lights::{
     point_shadow, point_shadow_filtered, IesMap, LightColorNode, LightKind, LightObject,
-    LightProbeGridNode, LtcPair, ShadowFilter, ShadowFilterInputs, ShadowFilterMap, CASCADE_COUNT,
+    LightProbeGridNode, LtcPair, PlanarShadow, ShadowBaseNode, ShadowFilter, ShadowFilterInputs,
+    ShadowFilterMap, ShadowReferences, ShadowSetup, CASCADE_COUNT,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
@@ -174,6 +175,20 @@ pub enum ShadowMap {
     /// it as the shadow factor in place of a `ShadowNode`, so no shadow
     /// position is assigned and no map is rendered.
     Node(NodeRef),
+    /// `light.shadow.shadowNode` as a `ShadowBaseNode` subclass: its own
+    /// lights' maps, each under the index its uniforms are keyed on, and the
+    /// node that combines them.
+    Base {
+        node: ShadowBaseNodeRef,
+        shadows: Vec<(usize, ShadowMap)>,
+    },
+    /// One layer of the depth array texture a `ShadowBaseNode`'s lights share
+    /// (`shadowNode.depthLayer`).
+    Layer {
+        map: DepthTexture,
+        filter: ShadowFilter,
+        layer: u32,
+    },
     /// `renderer.shadowMap.transmitted`: a spot or directional light's
     /// depth map (`Planar` or a non-cube `Filtered`) plus the colour target
     /// the shadow pass wrote each caster's `castShadowNode` into, which
@@ -212,6 +227,15 @@ impl std::hash::Hash for ShadowMap {
                 filter.hash(state);
             }
             ShadowMap::Node(node) => node.key().hash(state),
+            ShadowMap::Base { node, shadows } => {
+                node.hash(state);
+                shadows.hash(state);
+            }
+            ShadowMap::Layer { map, filter, layer } => {
+                map.id().hash(state);
+                filter.hash(state);
+                layer.hash(state);
+            }
             ShadowMap::Transmitted { map, color } => {
                 map.hash(state);
                 color.id().hash(state);
@@ -284,6 +308,32 @@ pub struct RectAreaLightData {
     pub ltc_2: Texture,
 }
 
+/// A [`ShadowBaseNode`] by identity, plus what its `setup()` branches on.
+#[derive(Clone)]
+#[doc(hidden)]
+pub struct ShadowBaseNodeRef(pub std::rc::Rc<dyn ShadowBaseNode>);
+
+impl ShadowBaseNodeRef {
+    fn address(&self) -> usize {
+        std::rc::Rc::as_ptr(&self.0).cast::<u8>() as usize
+    }
+}
+
+impl std::fmt::Debug for ShadowBaseNodeRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ShadowBaseNodeRef")
+            .field(&self.address())
+            .finish()
+    }
+}
+
+impl std::hash::Hash for ShadowBaseNodeRef {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.address().hash(state);
+        self.0.cache_key().hash(state);
+    }
+}
+
 /// One entry of `LightsNode`'s light list, as the material setup sees it.
 ///
 /// `Hash` is the light's share of the render object's dynamic cache key
@@ -337,6 +387,23 @@ pub(crate) fn shadow_node(
     };
     out.push(shadow_position_world().assign(position));
     match map {
+        // Each inner `ShadowNode` runs its own `setupShadowPosition()`, in the
+        // block that reads it.
+        ShadowMap::Base { node, shadows } => {
+            let shadows = shadows
+                .iter()
+                .map(|(index, map)| {
+                    let mut statements = Vec::new();
+                    let node = shadow_node(*index, map, received_shadow_position, &mut statements);
+                    ShadowSetup {
+                        statements,
+                        node,
+                        planar: planar_shadow(*index, map),
+                    }
+                })
+                .collect();
+            node.0.setup(&ShadowReferences { index }, shadows, out)
+        }
         ShadowMap::Planar(map) => shadow_factor(index, map),
         ShadowMap::Cube(map) => point_shadow(index, map),
         ShadowMap::Filtered {
@@ -345,6 +412,17 @@ pub(crate) fn shadow_node(
         } => point_shadow_filtered(index, map, filter),
         ShadowMap::Filtered { map, filter } => shadow_factor_filtered(index, map, filter),
         ShadowMap::Sun { map, filter } => sun_shadow(index, map, filter),
+        ShadowMap::Layer { map, filter, layer } => {
+            let coord = shadow_coord(index, &shadow_position(index));
+            let shadow = shadow_filter(
+                index,
+                &ShadowFilterMap::Depth(map.clone()),
+                filter,
+                &coord,
+                Some(int(i64::from(*layer))),
+            );
+            mix(float(1.0), shadow, shadow_intensity(index))
+        }
         ShadowMap::Transmitted { map, color } => match &**map {
             ShadowMap::Planar(depth) => shadow_factor_transmitted(
                 index,
@@ -362,6 +440,22 @@ pub(crate) fn shadow_node(
             unreachable!("three-rs: `setup_light` unwraps the shadow context")
         }
     }
+}
+
+/// The map and filter behind a spot or directional light's shadow.
+fn planar_shadow(index: usize, map: &ShadowMap) -> Option<PlanarShadow> {
+    let (map, filter) = match map {
+        ShadowMap::Planar(depth) => (ShadowFilterMap::Depth(depth.clone()), ShadowFilter::Pcf),
+        ShadowMap::Layer { map, filter, .. } => {
+            (ShadowFilterMap::Depth(map.clone()), filter.clone())
+        }
+        ShadowMap::Filtered { map, filter } if !matches!(map, ShadowFilterMap::Cube(_)) => {
+            (map.clone(), filter.clone())
+        }
+        ShadowMap::Transmitted { map, .. } => return planar_shadow(index, map),
+        _ => return None,
+    };
+    Some(PlanarShadow { index, map, filter })
 }
 
 /// `radianceAt( direction, roughness )`, a light's prefiltered radiance along
@@ -707,15 +801,8 @@ pub(crate) fn shadow_factor_transmitted(
     filter: &ShadowFilter,
     color: Option<&crate::textures::Texture>,
 ) -> NodeRef {
-    // `shadowPosition = shadowMatrix * vec4( shadowPositionWorld +
-    // normalWorld * normalBias, 1 )`.
-    let position = shadow_matrix(index).mul(vec4_join(vec![
-        shadow_position_world().add(normal_world().mul(shadow_normal_bias(index))),
-        float(1.0),
-    ]));
-
-    let coord = setup_shadow_coord(index, position);
-    let shadow = setup_shadow_filter(index, map, filter, &coord);
+    let coord = shadow_coord(index, &shadow_position(index));
+    let shadow = shadow_filter(index, map, filter, &coord, None);
 
     match color {
         None => mix(float(1.0), shadow, shadow_intensity(index)),
@@ -736,10 +823,19 @@ pub(crate) fn shadow_factor_transmitted(
     }
 }
 
+/// `shadowPosition = shadowMatrix * vec4( shadowPositionWorld + normalWorld *
+/// normalBias, 1 )`, for the light at `index`.
+pub(crate) fn shadow_position(index: usize) -> NodeRef {
+    shadow_matrix(index).mul(vec4_join(vec![
+        shadow_position_world().add(normal_world().mul(shadow_normal_bias(index))),
+        float(1.0),
+    ]))
+}
+
 /// `ShadowNode.setupShadowCoord()`: the perspective divide, then the Y flip
 /// WebGPU needs and `bias` added to the depth. Both cameras take this branch —
 /// `logarithmicDepthBuffer` is off.
-fn setup_shadow_coord(index: usize, position: NodeRef) -> NodeRef {
+pub(crate) fn shadow_coord(index: usize, position: &NodeRef) -> NodeRef {
     let divided = position.clone().xyz().div(position.w());
     vec3_join(vec![
         divided.clone().x(),
@@ -748,14 +844,15 @@ fn setup_shadow_coord(index: usize, position: NodeRef) -> NodeRef {
     ])
 }
 
-/// `ShadowNode.setupShadowFilter()`: `filter` where `coord` is inside the
-/// shadow frustum, lit elsewhere. Note there is no `z >= 0` term.
-fn setup_shadow_filter(
+/// `ShadowNode.setupShadowFilter()`: the filter inside the map, 1 outside.
+pub(crate) fn shadow_filter(
     index: usize,
     map: &ShadowFilterMap,
     filter: &ShadowFilter,
     coord: &NodeRef,
+    depth_layer: Option<NodeRef>,
 ) -> NodeRef {
+    // Note there is no `z >= 0` term.
     let frustum_test = coord
         .clone()
         .x()
@@ -771,6 +868,7 @@ fn setup_shadow_filter(
         shadow_coord: coord.clone(),
         dp: None,
         distance: None,
+        depth_layer,
     });
     frustum_test.select(filtered, float(1.0))
 }
@@ -804,11 +902,11 @@ fn sun_shadow(index: usize, map: &DepthTexture, filter: &ShadowFilter) -> NodeRe
         let covered = view_depth
             .greater_than_equal(cascade.x())
             .and(view_depth.less_than(cascade.y()));
-        let coord = setup_shadow_coord(
+        let coord = shadow_coord(
             index,
-            shadow_cascade_matrix(index, i).mul(shadow_position.clone()),
+            &shadow_cascade_matrix(index, i).mul(shadow_position.clone()),
         );
-        let cascade_shadow = setup_shadow_filter(index, &map, filter, &coord);
+        let cascade_shadow = shadow_filter(index, &map, filter, &coord, None);
         statements.push(if_then(
             covered,
             vec![shadow_value.assign(mix(

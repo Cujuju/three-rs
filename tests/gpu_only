@@ -48,6 +48,8 @@ three-rs/renderer_render_hooks
 three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
 three-rs/renderer_skinning_instancing_individual
+three-rs/renderer_shadowmap_array
+three-rs/renderer_shadowmap_csm
 three-rs/renderer_sprites
 three-rs/renderer_sun_light
 three-rs/renderer_textures

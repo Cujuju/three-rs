@@ -17,7 +17,9 @@ pub use cube_texture::{CubeTexture, CubeTextureInner, Image, Mapping};
 pub use data3d_texture::{Data3DTexture, Data3DTextureInner};
 pub use data_array_texture::{DataArrayTexture, DataArrayTextureInner};
 pub use data_texture::{DataTexture, DataTextureData, DataTextureInner};
-pub use depth_texture::{DepthTexture, DepthTextureInner, TextureFilter, TextureType};
+pub use depth_texture::{
+    DepthTexture, DepthTextureInner, TextureCompareFunction, TextureFilter, TextureType,
+};
 pub use texture::{MinFilter, Mipmap, Texture, TextureInner, Wrapping};
 pub use video_texture::{VideoFrameTexture, VideoTexture};
 

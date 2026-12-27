@@ -403,6 +403,7 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     TextureKind::Depth2D
                     | TextureKind::DepthMultisampled2D
                     | TextureKind::DepthCompare2D
+                    | TextureKind::DepthCompare2DArray
                     | TextureKind::DepthCube
                     | TextureKind::DepthRead2D
                     | TextureKind::DepthReadCube => wgpu::TextureSampleType::Depth,
@@ -412,9 +413,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     TextureKind::Cube | TextureKind::DepthCube | TextureKind::DepthReadCube => {
                         wgpu::TextureViewDimension::Cube
                     }
-                    TextureKind::Float2DArray | TextureKind::Sampled2DArray => {
-                        wgpu::TextureViewDimension::D2Array
-                    }
+                    TextureKind::Float2DArray
+                    | TextureKind::Sampled2DArray
+                    | TextureKind::DepthCompare2DArray => wgpu::TextureViewDimension::D2Array,
                     TextureKind::Float3D | TextureKind::FloatData3D => {
                         wgpu::TextureViewDimension::D3
                     }
@@ -433,9 +434,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                 TextureKind::Depth2D | TextureKind::DepthRead2D | TextureKind::DepthReadCube => {
                     wgpu::SamplerBindingType::NonFiltering
                 }
-                TextureKind::DepthCompare2D | TextureKind::DepthCube => {
-                    wgpu::SamplerBindingType::Comparison
-                }
+                TextureKind::DepthCompare2D
+                | TextureKind::DepthCompare2DArray
+                | TextureKind::DepthCube => wgpu::SamplerBindingType::Comparison,
                 _ => wgpu::SamplerBindingType::Filtering,
             }),
             count: None,

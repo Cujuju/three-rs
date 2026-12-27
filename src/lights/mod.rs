@@ -8,6 +8,7 @@ mod light_probe_grid_node;
 mod light_shadow;
 pub(crate) mod point_shadow;
 mod rect_area_light_node;
+mod shadow_base_node;
 mod shadow_filter;
 mod sun_light_shadow;
 
@@ -26,6 +27,8 @@ pub use light_shadow::{LightShadow, ShadowCamera};
 pub use point_shadow::{basic_point_shadow_filter, point_shadow_filter};
 pub(crate) use point_shadow::{point_shadow, point_shadow_filtered, CUBE_DIRECTIONS, CUBE_UPS};
 pub use rect_area_light_node::{LtcPair, LtcTextures, RectAreaLightNode};
+pub(crate) use shadow_base_node::PlanarShadow;
+pub use shadow_base_node::{ShadowBaseNode, ShadowReferences, ShadowSetup};
 pub use shadow_filter::{
     basic_shadow_filter, pcf_shadow_filter, vsm_pass_horizontal, vsm_pass_vertical,
     vsm_shadow_filter, ShadowFilter, ShadowFilterFn, ShadowFilterInputs, ShadowFilterMap,

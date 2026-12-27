@@ -244,6 +244,9 @@ pub enum TextureKind {
     /// A depth texture bound for `textureSampleCompare`: the same
     /// `texture_depth_2d`, but with a `sampler_comparison` beside it.
     DepthCompare2D,
+    /// `texture_depth_2d_array` with a `sampler_comparison`: a depth array
+    /// texture, compared one layer at a time.
+    DepthCompare2DArray,
     /// `texture_cube<f32>` — a `CubeTexture` read with `textureSample`.
     Cube,
     /// `texture_depth_cube` — a `CubeDepthTexture` read with `textureSample`.
@@ -287,6 +290,7 @@ impl TextureKind {
             TextureKind::Depth2D | TextureKind::DepthCompare2D | TextureKind::DepthRead2D => {
                 "texture_depth_2d"
             }
+            TextureKind::DepthCompare2DArray => "texture_depth_2d_array",
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
             TextureKind::DepthCube | TextureKind::DepthReadCube => "texture_depth_cube",
@@ -322,7 +326,9 @@ impl TextureKind {
     /// The declared WGSL type of the sampler beside the texture.
     pub(crate) fn sampler_wgsl(self) -> &'static str {
         match self {
-            TextureKind::DepthCompare2D | TextureKind::DepthCube => "sampler_comparison",
+            TextureKind::DepthCompare2D
+            | TextureKind::DepthCompare2DArray
+            | TextureKind::DepthCube => "sampler_comparison",
             _ => "sampler",
         }
     }

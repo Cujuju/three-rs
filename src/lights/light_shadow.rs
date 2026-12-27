@@ -2,11 +2,14 @@
 //! `DirectionalLightShadow.js` and `PointLightShadow.js`' defaults (its
 //! six-face `updateMatrices` lives in the renderer's shadow pass).
 
+use std::rc::Rc;
+
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::math::{Matrix4, Vector2, Vector3, RAD2DEG};
 use crate::nodes::NodeRef;
 use crate::textures::{CubeDepthTexture, DepthTexture};
 
+use super::shadow_base_node::ShadowBaseNode;
 use super::shadow_filter::ShadowFilterFn;
 use super::SunCascades;
 
@@ -168,6 +171,11 @@ pub struct LightShadow {
     /// `this.shadowNode` — a node used as the light's whole shadow factor
     /// instead of a `ShadowNode`; no shadow map is rendered for the light.
     pub shadow_node: Option<NodeRef>,
+    /// `this.shadowNode` when it is a `ShadowBaseNode` subclass such as
+    /// [`CsmShadowNode`](crate::addons::csm::CsmShadowNode), which renders
+    /// maps of its own. Read only where `shadow_node` is `None`; three has one
+    /// property for both.
+    pub shadow_base_node: Option<Rc<dyn ShadowBaseNode>>,
     /// `this.map.depthTexture` of a point light's shadow — the
     /// `CubeDepthTexture` the renderer draws the six faces into. Made on first
     /// ask, by [`LightShadow::point_depth_texture`] or by the renderer's first
@@ -187,6 +195,9 @@ pub struct LightShadow {
 /// without. Three's `LightShadow.copy()` never copies `map`, so a
 /// copied shadow renders into a map of its own; a derived `Clone` would share
 /// the `CubeDepthTexture` handle and have two lights draw into one texture.
+///
+/// `shadow_base_node` is left out too, as three's `copy()` leaves out
+/// `shadowNode`: it belongs to the light it was made for.
 impl Clone for LightShadow {
     fn clone(&self) -> Self {
         Self {
@@ -204,6 +215,7 @@ impl Clone for LightShadow {
             aspect: self.aspect,
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
+            shadow_base_node: None,
             point_depth_texture: None,
             map: None,
             cascades: self.cascades.clone(),
@@ -250,6 +262,7 @@ impl LightShadow {
             aspect: 1.0,
             filter_node: None,
             shadow_node: None,
+            shadow_base_node: None,
             point_depth_texture: None,
             map: None,
             cascades: None,
