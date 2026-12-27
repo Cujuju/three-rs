@@ -24,6 +24,7 @@ pub mod helpers;
 pub mod improved_noise;
 pub mod lights;
 pub mod lines;
+pub mod materials;
 pub mod objects;
 pub mod raymarching;
 pub mod simplex_noise;
