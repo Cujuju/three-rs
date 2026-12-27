@@ -172,6 +172,7 @@ examples! {
     viewer ComputeTexture3d, webgpu_compute_texture_3d, "../../examples/webgpu_compute_texture_3d.rs";
     viewer ComputeReduce, webgpu_compute_reduce, "../../examples/webgpu_compute_reduce.rs";
     viewer ComputeSortBitonic, webgpu_compute_sort_bitonic, "../../examples/webgpu_compute_sort_bitonic.rs";
+    viewer ComputePrefixSum, webgpu_compute_prefix_sum, "../../examples/webgpu_compute_prefix_sum.rs";
     viewer ComputeBirds, webgpu_compute_birds, "../../examples/webgpu_compute_birds.rs";
     viewer ComputeGeometry, webgpu_compute_geometry, "../../examples/webgpu_compute_geometry.rs";
     viewer TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
