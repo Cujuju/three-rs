@@ -829,7 +829,7 @@ impl SeamSystem {
         let mut system = Self::default();
         let mut unknown_of: HashMap<i64, i32> = HashMap::new();
 
-        for seam in seams.chunks_exact(8) {
+        for seam in seams.as_chunks::<8>().0 {
             let at = |i: usize| f64::from(seam[i]);
             let [ax, ay, bx, by, cx, cy, dx, dy] = std::array::from_fn(at);
             let length =

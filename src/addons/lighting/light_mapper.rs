@@ -76,13 +76,12 @@ pub struct LightMapperOptions {
 ///
 /// ```no_run
 /// # use three_rs::addons::lighting::{LightMapper, LightMapperOptions};
-/// # use three_rs::nodes::tsl::{float, vec3s};
 /// # fn f(renderer: &mut three_rs::Renderer, meshes: &[three_rs::ObjectRef])
 /// # -> Result<(), three_rs::Error> {
 /// let mut light_mapper = LightMapper::new(
 ///     renderer,
 ///     512,
-///     |_position, normal, _sample| vec3s(normal.y().mul(0.5).add(0.5)),
+///     |_position, normal, _sample| normal.y().mul(0.5).add(0.5).to_vec3(),
 ///     LightMapperOptions::default(),
 /// )?;
 /// light_mapper.add_objects(meshes);
@@ -149,7 +148,7 @@ impl LightMapper {
     }
 
     /// [`new`](Self::new) for a renderer that can or cannot blend floats, for
-    /// the WGSL gate.
+    /// the tests.
     #[doc(hidden)]
     pub fn with_float_sums(
         float_sums: bool,
@@ -672,15 +671,15 @@ fn create_bake_material(
         // Diffuse irradiance with a white albedo, leaving specular lighting
         // out. Three gives the lights alone a `positionView`; nothing else in
         // this material reads one.
-        material.context_overrides = Some({
-            let mut overrides = OverrideNodes::default();
-            overrides.position_view = Some(to_varying(
-                None,
-                model_view_matrix()
-                    .mul(vec4_join(vec![position_local(), float(1.0)]))
-                    .xyz(),
-            ));
-            overrides
+        let position_view = to_varying(
+            None,
+            model_view_matrix()
+                .mul(vec4_join(vec![position_local(), float(1.0)]))
+                .xyz(),
+        );
+        material.context_overrides = Some(OverrideNodes {
+            position_view: Some(position_view),
+            ..Default::default()
         });
         material.normal_node = Some(if flip_normal {
             normal_view_geometry().negate()

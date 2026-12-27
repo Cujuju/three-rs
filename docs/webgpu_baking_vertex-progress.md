@@ -12,7 +12,7 @@ find up at the triangles' vertices, and copies the result to the meshes.
 Its `trace` and `getPoint` functions come from `three-mesh-bvh/webgpu` 0.9.18
 (`BVHComputeData`, `rayStruct`, `rayIntersectionResultStruct`, `wgslTagFn`),
 which the page fetches from a CDN and three.js does not vendor. No copy was at
-hand, so three's own page could not run, be measured or be dumped. See
+hand (0.8.3 and 0.9.8 were, which have no `raycastFirstHit`), so three's own page could not run, be measured or be dumped. See
 [`webgpu_baking_lightmap`](webgpu_baking_lightmap-progress.md), which is blocked
 by the same package and says how to continue.
 
