@@ -19,7 +19,7 @@ use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Matrix4, Sphere};
 use crate::objects::{
-    BatchedMesh, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Mesh, Points,
+    BatchedMesh, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Lod, Mesh, Points,
     SkinnedMesh, Sprite,
 };
 
@@ -64,6 +64,9 @@ pub enum Payload {
     /// `ClippingGroup extends Group` — the planes `_projectObject()` folds
     /// into the clipping context of everything below it.
     ClippingGroup(ClippingGroup),
+    /// `LOD extends Object3D` — the levels, which are children too. Boxed as
+    /// the rarest of the variants.
+    Lod(Box<Lod>),
 }
 
 impl fmt::Debug for Payload {
@@ -87,6 +90,7 @@ impl fmt::Debug for Payload {
             Payload::Sprite(_) => "Sprite",
             Payload::Light(_) => "Light",
             Payload::ClippingGroup(_) => "ClippingGroup",
+            Payload::Lod(_) => "LOD",
         };
         f.write_str(name)
     }
@@ -175,6 +179,22 @@ impl Payload {
     pub fn clipping_group_mut(&mut self) -> Option<&mut ClippingGroup> {
         match self {
             Payload::ClippingGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// The `LOD` this node is, if it is one — `object.isLOD`.
+    pub fn lod(&self) -> Option<&Lod> {
+        match self {
+            Payload::Lod(lod) => Some(lod),
+            _ => None,
+        }
+    }
+
+    /// The `LOD` this node is, mutably, if it is one.
+    pub fn lod_mut(&mut self) -> Option<&mut Lod> {
+        match self {
+            Payload::Lod(lod) => Some(lod),
             _ => None,
         }
     }
