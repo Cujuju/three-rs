@@ -20,12 +20,22 @@
 //! with a `center`) gets, and the rotation matrix it feeds.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use three_rs::materials::{setup, SetupContext, SpriteNodeMaterial};
 use three_rs::nodes::tsl::{texture, uniform_object, uv};
 use three_rs::nodes::{NodeBuilder, Type};
 use three_rs::textures::Texture;
-use three_rs::{Color, OrthographicCamera, Renderer, RendererParameters, Scene, Sprite, Vector2};
+use three_rs::{
+    Color, OrthographicCamera, PerspectiveCamera, Renderer, RendererParameters, Scene, Sprite,
+    Vector2, Vector3,
+};
+
+static GPU: Mutex<()> = Mutex::new(());
+
+fn gpu() -> std::sync::MutexGuard<'static, ()> {
+    GPU.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Renumber `prefix<digits>` by order of first appearance. three's counters
 /// have been running for the whole page and the port's restart per build;
@@ -196,6 +206,7 @@ const BLACK: [u8; 3] = [0, 0, 0];
 /// position: world x and y in `[24, 40)` are covered, one pixel outside is not.
 #[test]
 fn centred_sprite_covers_its_square() {
+    let _gpu = gpu();
     let pixels = render_sprite(Vector2::new(0.5, 0.5));
     for (x, y) in [(32.5, 32.5), (24.5, 24.5), (39.5, 39.5), (24.5, 39.5)] {
         assert_eq!(rgb(&pixels, x, y), RED, "({x}, {y}) is inside the sprite");
@@ -214,6 +225,7 @@ fn centred_sprite_covers_its_square() {
 /// `alignedPosition.sub( center.sub( 0.5 ) )` step, per draw.
 #[test]
 fn center_moves_the_anchor() {
+    let _gpu = gpu();
     let pixels = render_sprite(Vector2::new(0.0, 0.0));
     for (x, y) in [(32.5, 32.5), (47.5, 47.5), (40.5, 40.5)] {
         assert_eq!(rgb(&pixels, x, y), RED, "({x}, {y}) is inside the sprite");
@@ -224,5 +236,196 @@ fn center_moves_the_anchor() {
             BLACK,
             "({x}, {y}) is outside the sprite"
         );
+    }
+}
+
+/// Issue #47 WGSL gate: `SpriteNodeMaterial.setupPositionView()` multiplies
+/// `scale` by `-mvPosition.z` only when `camera.isPerspectiveCamera &&
+/// sizeAttenuation === false` (`SpriteNodeMaterial.js:125`).
+#[test]
+fn size_attenuation_false_wgsl_only_under_perspective() {
+    let mut unatt = SpriteNodeMaterial::sprite();
+    unatt.size_attenuation = false;
+    let att = SpriteNodeMaterial::sprite();
+
+    let ortho_ctx = SetupContext {
+        sprite: true,
+        orthographic: true,
+        ..SetupContext::default()
+    };
+    let persp_ctx = SetupContext {
+        sprite: true,
+        orthographic: false,
+        ..SetupContext::default()
+    };
+
+    let ortho_unatt = NodeBuilder::new().build(&setup(&unatt, &ortho_ctx, None));
+    let ortho_att = NodeBuilder::new().build(&setup(&att, &ortho_ctx, None));
+    let persp_unatt = NodeBuilder::new().build(&setup(&unatt, &persp_ctx, None));
+    let persp_att = NodeBuilder::new().build(&setup(&att, &persp_ctx, None));
+
+    // Under orthographic cameras, `size_attenuation = false` emits the exact
+    // same vertex WGSL as `size_attenuation = true` (no depth scale).
+    assert_eq!(
+        ortho_unatt.vertex_wgsl, ortho_att.vertex_wgsl,
+        "orthographic sprite should ignore size_attenuation = false"
+    );
+    // Under perspective cameras, `size_attenuation = false` scales by `-mvPosition.z`.
+    assert_ne!(
+        persp_unatt.vertex_wgsl, persp_att.vertex_wgsl,
+        "perspective sprite should apply depth scale when size_attenuation = false"
+    );
+    assert_ne!(
+        ortho_unatt.vertex_wgsl, persp_unatt.vertex_wgsl,
+        "ortho and perspective programs for size_attenuation = false must differ"
+    );
+}
+
+fn count_red_pixels(pixels: &[u8]) -> usize {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[0] > 200 && px[1] < 30 && px[2] < 30)
+        .count()
+}
+
+/// Issue #47 GPU readback:
+/// - orthographic camera at view depth 32 with `size_attenuation = false` does
+///   not multiply sprite size by depth;
+/// - perspective camera with `size_attenuation = false` keeps constant screen
+///   size across depths, unlike `size_attenuation = true`;
+/// - a single `SpriteNodeMaterial` (`size_attenuation = false`) rendered with
+///   both orthographic and perspective cameras on the same `Renderer` produces
+///   the right size in both and caches both programs.
+#[test]
+fn size_attenuation_false_ortho_and_perspective_gpu() {
+    let _gpu = gpu();
+
+    // 1. Orthographic camera at view depth 32: a 4x4 sprite at `(32, 32, 0)`
+    // must cover 4x4 = 16 pixels, not 32x larger (4096 pixels).
+    {
+        let mut scene = Scene::new();
+        scene.set_background(Color::from_hex(0x000000));
+        let mut mat = SpriteNodeMaterial::sprite();
+        mat.color = Color::from_hex(0xff0000);
+        mat.size_attenuation = false;
+        let sprite = Sprite::new(mat);
+        {
+            let mut obj = sprite.borrow_mut();
+            obj.position.set(32.0, 32.0, 0.0);
+            obj.scale.set(4.0, 4.0, 1.0);
+        }
+        scene.add(&sprite);
+
+        let mut camera = OrthographicCamera::new(0.0, W as f64, H as f64, 0.0, 0.1, 100.0);
+        camera.node.borrow_mut().position.z = 32.0;
+        camera.update_matrix_world();
+
+        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        renderer.set_pixel_ratio(1.0);
+        renderer.set_size(W as f64, H as f64);
+        renderer.render(&scene, &mut camera);
+        let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+
+        assert_eq!(
+            count_red_pixels(&pixels),
+            16,
+            "ortho sprite at depth 32 with scale 4x4 must cover 16 px"
+        );
+        assert_eq!(rgb(&pixels, 32.5, 32.5), RED);
+        assert_eq!(rgb(&pixels, 29.5, 32.5), BLACK);
+        assert_eq!(rgb(&pixels, 34.5, 32.5), BLACK);
+    }
+
+    // 2. Perspective camera: `size_attenuation = false` stays 16x16 at both
+    // z = -5 and z = -20 (fov = 90 deg, scale = 0.5 => 0.5 / 2 = 1/4 of 64 = 16 px).
+    {
+        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        renderer.set_pixel_ratio(1.0);
+        renderer.set_size(W as f64, H as f64);
+
+        let mut camera = PerspectiveCamera::new(90.0, 1.0, 0.1, 100.0);
+        camera.node.borrow_mut().position.set(0.0, 0.0, 0.0);
+        camera.look_at(&Vector3::new(0.0, 0.0, -1.0));
+
+        let mut scene = Scene::new();
+        scene.set_background(Color::from_hex(0x000000));
+        let mut mat = SpriteNodeMaterial::sprite();
+        mat.color = Color::from_hex(0xff0000);
+        mat.size_attenuation = false;
+        let sprite = Sprite::new(mat);
+        sprite.borrow_mut().scale.set(0.5, 0.5, 1.0);
+        scene.add(&sprite);
+
+        sprite.borrow_mut().position.set(0.0, 0.0, -5.0);
+        renderer.render(&scene, &mut camera);
+        let near_count = count_red_pixels(&renderer.read_canvas_pixels().unwrap().2);
+
+        sprite.borrow_mut().position.set(0.0, 0.0, -20.0);
+        renderer.render(&scene, &mut camera);
+        let far_count = count_red_pixels(&renderer.read_canvas_pixels().unwrap().2);
+
+        assert_eq!(
+            near_count, 256,
+            "perspective unattenuated near sprite: 16x16"
+        );
+        assert_eq!(far_count, 256, "perspective unattenuated far sprite: 16x16");
+    }
+
+    // 3. One SpriteNodeMaterial (`size_attenuation = false`) rendered with BOTH
+    // camera kinds on the same Renderer, in both orders (persp->ortho and
+    // ortho->persp): perspective gives 16x16 (256 px), ortho gives 8x8 (64 px).
+    for ortho_first in [false, true] {
+        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        renderer.set_pixel_ratio(1.0);
+        renderer.set_size(W as f64, H as f64);
+
+        let mut scene = Scene::new();
+        scene.set_background(Color::from_hex(0x000000));
+        let mut mat = SpriteNodeMaterial::sprite();
+        mat.color = Color::from_hex(0xff0000);
+        mat.size_attenuation = false;
+        let sprite = Sprite::new(mat);
+        sprite.borrow_mut().scale.set(0.5, 0.5, 1.0);
+        scene.add(&sprite);
+
+        // Both cameras sit at z = 10 (view depth = 10):
+        // - Perspective (fov 90): scale 0.5 * depth 10 = 5 over viewport 20 => 1/4 => 16x16 = 256 px.
+        // - Orthographic ([-2, 2]): scale 0.5 over viewport 4 => 1/8 => 8x8 = 64 px.
+        let mut persp = PerspectiveCamera::new(90.0, 1.0, 0.1, 100.0);
+        persp.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+        persp.look_at(&Vector3::ZERO);
+
+        let mut ortho = OrthographicCamera::new(-2.0, 2.0, 2.0, -2.0, 0.1, 100.0);
+        ortho.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+        ortho.look_at(&Vector3::ZERO);
+
+        let order = if ortho_first {
+            [true, false, true, false]
+        } else {
+            [false, true, false, true]
+        };
+
+        for (step, &use_ortho) in order.iter().enumerate() {
+            if use_ortho {
+                renderer.render(&scene, &mut ortho);
+            } else {
+                renderer.render(&scene, &mut persp);
+            }
+            let count = count_red_pixels(&renderer.read_canvas_pixels().unwrap().2);
+            let expected = if use_ortho { 64 } else { 256 };
+            assert_eq!(
+                count, expected,
+                "ortho_first={ortho_first} step={step} use_ortho={use_ortho}: wrong sprite pixel count"
+            );
+            if step >= 2 {
+                assert_eq!(
+                    renderer.info().build.programs_compiled,
+                    0,
+                    "ortho_first={ortho_first} step={step}: both camera variants should stay cached"
+                );
+            }
+        }
     }
 }

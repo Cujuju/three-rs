@@ -191,6 +191,14 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Shadows honour `position_node` and `cast_shadow_position_node`** (#46):
+  `shadow_material_for` now forwards `cast_shadow_position_node ?? position_node`
+  to the shadow pass (`Renderer._getShadowNodes()`), and adds
+  `MeshBasicNodeMaterial::cast_shadow_position_node`. (Breaking for
+  `MeshBasicNodeMaterial` literals without `..`.)
+- **`SpriteNodeMaterial` `size_attenuation = false` under orthographic cameras** (#47):
+  `setup_position_view_sprite` now multiplies sprite scale by `-mvPosition.z`
+  only for perspective cameras, matching three.js `SpriteNodeMaterial.js`.
 - **`BatchedMesh` with no visible instances draws nothing** (#58): distinguish
   non-batched draws (`None`) from empty batched draws (`Some(vec![])`) across
   the main pass, planar and point shadow passes, `info()` draw counts and

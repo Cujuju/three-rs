@@ -187,3 +187,37 @@ fn vsm_keeps_the_side() {
         Side::Front
     );
 }
+
+/// Issue #46: `shadow_material_for` forwards `cast_shadow_position_node ??
+/// position_node` into the shadow vertex shader (`Renderer._getShadowNodes()`).
+#[test]
+fn shadow_material_forwards_cast_shadow_or_position_node() {
+    use three_rs::nodes::tsl::{position_local, vec3};
+
+    let vertex = |material: &MeshBasicNodeMaterial| {
+        let shadow = shadow_material_for(material, ShadowMapType::Pcf);
+        NodeBuilder::new()
+            .build(&setup(&shadow, &SetupContext::default(), None))
+            .vertex_wgsl
+    };
+
+    let plain = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+    let plain_wgsl = vertex(&plain);
+
+    let mut with_pos = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+    with_pos.position_node = Some(position_local().add(vec3(1.5, 0.0, 0.0)));
+    let pos_wgsl = vertex(&with_pos);
+    assert!(pos_wgsl.contains("1.5"), "{pos_wgsl}");
+    assert_ne!(pos_wgsl, plain_wgsl);
+
+    let mut with_cast = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+    with_cast.position_node = Some(position_local().add(vec3(1.5, 0.0, 0.0)));
+    with_cast.cast_shadow_position_node = Some(position_local().add(vec3(3.25, 0.0, 0.0)));
+    let cast_wgsl = vertex(&with_cast);
+    assert!(cast_wgsl.contains("3.25"), "{cast_wgsl}");
+    assert!(!cast_wgsl.contains("1.5"), "{cast_wgsl}");
+
+    let mut cast_only = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+    cast_only.cast_shadow_position_node = Some(position_local().add(vec3(3.25, 0.0, 0.0)));
+    assert_eq!(vertex(&cast_only), cast_wgsl);
+}
