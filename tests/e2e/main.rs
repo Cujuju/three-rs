@@ -373,6 +373,10 @@ mod webgpu_shadowmap_opacity;
 #[allow(dead_code)]
 mod webgpu_shadowmap_csm;
 
+#[path = "../../examples/webgpu_shadowmap_array.rs"]
+#[allow(dead_code)]
+mod webgpu_shadowmap_array;
+
 #[path = "../../examples/webgpu_loader_gltf_diffuse_roughness.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf_diffuse_roughness;
@@ -3866,6 +3870,51 @@ fn webgpu_shadowmap_csm() {
     });
 }
 
+/// The tiled-shadow rung: one directional light whose `shadow.shadowNode` is a
+/// `TileShadowNode` of two by two maps, the layers of a depth array texture
+/// drawn by one `ArrayCamera` render. Instanced, batched and plain casters.
+#[test]
+fn webgpu_shadowmap_array() {
+    let name = "webgpu_shadowmap_array";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_shadowmap_array::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_shadowmap_array::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_shadowmap_array::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// `KHR_materials_diffuse_roughness`: the EON rough-diffuse lobe of
 /// `PhysicalLightingModel`, lit only by a `RoomEnvironment` PMREM.
 ///
@@ -7238,6 +7287,10 @@ fn steady_frame_builds_nothing() {
     // helper is invisible, so the positions its `update()` marks are never
     // uploaded.
     rung!(webgpu_shadowmap_csm);
+    // The helper's displays and camera wireframes join the scene after the
+    // first frame, so frame two builds them. The batch of trees writes its
+    // indirect texture for the tiles and again for the camera, as in three.
+    rung!(webgpu_shadowmap_array, 2, 2);
     // The same two-frame cycle as `webgpu_postprocessing_difference`'s
     // above: `AfterImageNode`'s `_compRT` / `_oldRT` swap is the port's
     // `toggle_texture()` before every render, so frame two is the first to

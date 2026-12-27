@@ -36,6 +36,7 @@ three-rs/renderer_points
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
+three-rs/renderer_shadowmap_array
 three-rs/renderer_shadowmap_csm
 three-rs/renderer_sprites
 three-rs/renderer_textures

@@ -260,7 +260,7 @@ which sections describe it.
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
-| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §99 (`ShadowBaseNode`, cascades) |
+| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §99 (`ShadowBaseNode`, cascades, tiles) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
@@ -3512,9 +3512,9 @@ t_sampler, uv, z, offset )`, the component built as an `int`, the offset as
 an `ivec2` and the reference as a `float`. Both read mip level 0 and ignore
 the texture's filters. Three drops the space before the closing parenthesis
 when there is no offset, and so does the port. The depth form binds the
-comparison sampler `shadow_map_compare` binds (`LessEqualCompare`), the one
-`compareFunction` `webgpu_texturegather` sets; the port's `DepthTexture`
-carries no `compareFunction` of its own.
+comparison sampler `shadow_map_compare` binds, which compares with the
+`DepthTexture`'s `set_compare_function`: `LessEqualCompare` by default, the one
+`webgpu_texturegather` sets.
 
 One quirk kept: `TextureNode.generate()` types a gather's snippet from
 `texture.type`, and a `DepthTexture` is `UnsignedIntType` by default, so three
@@ -9799,7 +9799,7 @@ it builds a material, so the trait has a method for each half:
 * `update_before( camera )` places the lights to render and returns them.
   `Renderer::render_shadows` appends them to its loop, after the light list, and
   renders no map for the owning light.
-* `setup( shadows, out )` gets one `ShadowSetup` per returned light, in order,
+* `setup( shadow, shadows, out )` gets one `ShadowSetup` per returned light, in order,
   and combines them. A `ShadowSetup` holds the shadow factor and the statements
   that must run before it (`shadowPositionWorld`'s assignment). Three leaves
   those in the stack that is current when the shadow is first read, so a node
@@ -9836,3 +9836,45 @@ are the real ones.
   `update_frustums()` takes the camera as an argument.
 * `fade` is in the program key. In three a change waits for the next rebuild of
   the material.
+
+### 99.4 `TileShadowNode`: one depth array, one render
+
+`addons::shadows` ports `TileShadowNode` and `TileShadowNodeHelper`. The light's
+shadow camera is cut into a grid, and each tile gets a map of the full
+`mapSize`. The maps are the layers of one depth array texture, and all are drawn
+by one `renderer.render( scene, cameraArray )`.
+
+A node asks for that with `ShadowBaseNode::depth_array()`. `render_shadows` then
+places every light it returned and draws once, for the last of them:
+
+* `ProjectCamera::sub_frustums` holds each tile's frustum, so a caster any tile
+  sees is in the list, once (§40.3).
+* The vertex stage reads `cameraViewMatrices[ cameraIndex ]`, as for any
+  `ArrayCamera`.
+* `PassTarget::depth_layers` has a view per layer. `Renderer::draw` records a
+  pass for each, with only the sub-camera of that index.
+* A `BatchedMesh` culls against every sub-camera: `BatchCamera::sub_cameras` is
+  three's `_frustumArray`. Before this it culled an `ArrayCamera`'s instances
+  against the base camera, in the main pass too.
+
+In the shader one coordinate serves all the tiles. `ShadowReferences` gives
+`setup()` the owning light's `shadowMatrix`, `normalBias` and `intensity`, and
+`ShadowSetup::setup_shadow_coord` and `setup_shadow_filter` are the two halves
+of `ShadowNode.setup()` that three's class calls by hand. The layer reaches the
+sample as `SampleMode::CompareLayer`, `textureSampleCompare( t, t_sampler, uv,
+i32( layer ), z )`. The sampler compares with `less`, as three sets it; an
+ordinary shadow map has `less-equal`.
+
+What differs:
+
+* `renderer.shadowMap.transmitted` does not tint a tiled shadow, and warns. Three
+  gives the tiles a colour array texture then; the port has no array colour
+  attachment.
+* VSM warns, as in three, and is read as PCF. Three samples the depth texture as
+  if it held moments.
+* Three's helper rewrites the camera wireframes' vertices every frame. They
+  depend only on the projection, so the port rewrites them when it changes.
+
+`tests/nodes_tile_shadow_wgsl.rs` compares the shadow's shader with three's line
+for line. `tests/renderer_shadowmap_array.rs` divides the page's shadow four ways
+and checks that it does not move.
