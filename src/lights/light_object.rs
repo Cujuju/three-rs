@@ -1,15 +1,19 @@
 //! The `Payload::Light` half of every light: what `AmbientLight`,
-//! `PointLight`, `SpotLight`, `DirectionalLight`, `HemisphereLight` and
-//! `LightProbe` add to `Object3D`.
+//! `PointLight`, `SpotLight`, `ProjectorLight`, `DirectionalLight`,
+//! `HemisphereLight` and `LightProbe` add to `Object3D`.
 //!
-//! One struct covers all six because the renderer's light list is uniform —
+//! One struct covers all seven because the renderer's light list is uniform —
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
+
+use std::rc::Rc;
 
 use super::{Light, LightProbeGridNode, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
+use crate::nodes::NodeRef;
 use crate::objects::Payload;
+use crate::textures::Texture;
 use crate::utils::warn_once;
 
 /// Which `Light` subclass this is. `LightsNode` sorts and sets up lights by
@@ -23,6 +27,9 @@ pub enum LightKind {
     Point,
     /// `SpotLight`.
     Spot,
+    /// `ProjectorLight` — a `SpotLight` lighting its shadow camera's
+    /// rectangle rather than a cone.
+    Projector,
     /// `DirectionalLight`.
     Directional,
     /// `HemisphereLight`.
@@ -33,6 +40,38 @@ pub enum LightKind {
     /// `LightProbeGrid` — a grid of L2 irradiance probes in a 3-D atlas, a
     /// light like any other as far as `LightsNode` is concerned.
     ProbeGrid,
+}
+
+/// `SpotLight.colorNode`: a function from the light's projected coordinate (a
+/// `vec3`, its `xy` in `[0, 1]` across the light's frustum) to the node its
+/// colour is multiplied by.
+///
+/// A program is keyed on the function's identity, so keep one and clone it.
+#[derive(Clone)]
+pub struct LightColorNode(Rc<dyn Fn(NodeRef) -> NodeRef>);
+
+impl LightColorNode {
+    /// Wraps `color_node` as a `light.colorNode`.
+    pub fn new(color_node: impl Fn(NodeRef) -> NodeRef + 'static) -> Self {
+        Self(Rc::new(color_node))
+    }
+
+    /// `colorNode( lightCoord )`.
+    pub fn call(&self, light_coord: NodeRef) -> NodeRef {
+        (self.0)(light_coord)
+    }
+}
+
+impl std::fmt::Debug for LightColorNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LightColorNode")
+    }
+}
+
+impl std::hash::Hash for LightColorNode {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+    }
 }
 
 /// `class <X>Light extends Light extends Object3D`, minus the `Object3D` half
@@ -51,6 +90,16 @@ pub struct LightObject {
     pub angle: f64,
     /// `SpotLight.penumbra`.
     pub penumbra: f64,
+    /// `SpotLight.map` — a texture the light projects through its shadow
+    /// camera, modulating its colour. The light needs no `cast_shadow`.
+    pub map: Option<Texture>,
+    /// `SpotLight.colorNode` — a function of the light's projected coordinate
+    /// that modulates its colour, in place of `map`.
+    pub color_node: Option<LightColorNode>,
+    /// `ProjectorLight.aspect` — the aspect ratio of the lit rectangle, or
+    /// `None` for that of `map` (1 with no map). It overwrites
+    /// `shadow.aspect`, so set it here.
+    pub aspect: Option<f64>,
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
@@ -82,6 +131,9 @@ impl Clone for LightObject {
             decay: self.decay,
             angle: self.angle,
             penumbra: self.penumbra,
+            map: self.map.clone(),
+            color_node: self.color_node.clone(),
+            aspect: self.aspect,
             ground_color: self.ground_color,
             sh: self.sh,
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
@@ -101,6 +153,9 @@ impl LightObject {
             decay: 2.0,
             angle: std::f64::consts::FRAC_PI_3,
             penumbra: 0.0,
+            map: None,
+            color_node: None,
+            aspect: None,
             ground_color: Color::new(0.0, 0.0, 0.0),
             sh: SphericalHarmonics3::default(),
             target: None,
@@ -123,9 +178,42 @@ impl LightObject {
         self.angle.cos()
     }
 
-    /// `cos( light.angle * ( 1 - light.penumbra ) )`.
+    /// `cos( light.angle * ( 1 - light.penumbra ) )`, which
+    /// `ProjectorLightNode.update()` keeps under 1: its attenuation divides by
+    /// the angle.
     pub(crate) fn penumbra_cos(&self) -> f64 {
-        (self.angle * (1.0 - self.penumbra)).cos()
+        let penumbra_cos = (self.angle * (1.0 - self.penumbra)).cos();
+        if self.kind == LightKind::Projector {
+            penumbra_cos.min(0.99999)
+        } else {
+            penumbra_cos
+        }
+    }
+
+    /// `SpotLightShadow.updateMatrices()`'s projection half, for the lights
+    /// whose shadow is one, after `ProjectorLightNode.update()`'s
+    /// `shadow.aspect`.
+    ///
+    /// Three sets a projector's aspect after its shadow map is drawn, so a
+    /// changed aspect reaches a cast shadow a frame late there and at once
+    /// here.
+    pub(crate) fn update_spot_shadow_projection(&mut self) {
+        let aspect = match self.kind {
+            LightKind::Spot => None,
+            LightKind::Projector => Some(self.aspect.unwrap_or_else(|| {
+                self.map.as_ref().map_or(1.0, |map| {
+                    let (width, height) = map.size();
+                    f64::from(width) / f64::from(height)
+                })
+            })),
+            _ => return,
+        };
+        if let Some(shadow) = &mut self.shadow {
+            if let Some(aspect) = aspect {
+                shadow.aspect = aspect;
+            }
+            shadow.update_spot_projection(self.angle, self.distance);
+        }
     }
 
     /// The world-space position the lighting uniforms are built from
@@ -267,6 +355,28 @@ impl SpotLight {
     }
 }
 
+/// `class ProjectorLight extends SpotLight`.
+pub struct ProjectorLight;
+
+impl ProjectorLight {
+    /// `new ProjectorLight( color, intensity )` — a [`SpotLight`] that lights
+    /// its shadow camera's rectangle, faded towards the edges by `penumbra`,
+    /// and `aspect = null`.
+    #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
+    pub fn new(color: Color, intensity: f64) -> ObjectRef {
+        let node = SpotLight::new(color, intensity);
+        {
+            let mut object = node.borrow_mut();
+            object.object_type = "ProjectorLight";
+            let light = object
+                .light_mut()
+                .expect("three-rs: SpotLight::new makes a light");
+            light.kind = LightKind::Projector;
+        }
+        node
+    }
+}
+
 /// `class DirectionalLight extends Light`.
 pub struct DirectionalLight;
 
@@ -336,5 +446,48 @@ impl LightProbe {
             .expect("three-rs: LightProbe::copy writes a light");
         target.light = light;
         target.sh = sh;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shadow camera's aspect after `ProjectorLightNode.update()`.
+    fn aspect(light: &mut LightObject) -> f64 {
+        light.update_spot_shadow_projection();
+        match &light.shadow.as_ref().unwrap().camera {
+            crate::lights::ShadowCamera::Perspective(camera) => camera.aspect,
+            _ => panic!("a projector's shadow camera is a PerspectiveCamera"),
+        }
+    }
+
+    #[test]
+    fn a_projector_takes_its_aspect_from_itself_then_its_map() {
+        let node = ProjectorLight::new(Color::default(), 1.0);
+        let mut node = node.borrow_mut();
+        assert_eq!(node.object_type, "ProjectorLight");
+        let light = node.light_mut().unwrap();
+
+        assert_eq!(aspect(light), 1.0);
+        light.map = Some(Texture::new(4, 2, None));
+        assert_eq!(aspect(light), 2.0);
+        light.aspect = Some(0.5);
+        assert_eq!(aspect(light), 0.5);
+    }
+
+    #[test]
+    fn only_a_projector_keeps_its_penumbra_cosine_under_one() {
+        for (node, expected) in [
+            (SpotLight::new(Color::default(), 1.0), 1.0),
+            (ProjectorLight::new(Color::default(), 1.0), 0.99999),
+        ] {
+            let mut node = node.borrow_mut();
+            let light = node.light_mut().unwrap();
+            light.penumbra = 1.0;
+            assert_eq!(light.penumbra_cos(), expected);
+            light.penumbra = 0.0;
+            assert_eq!(light.penumbra_cos(), std::f64::consts::FRAC_PI_3.cos());
+        }
     }
 }

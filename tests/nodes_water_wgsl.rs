@@ -466,6 +466,7 @@ fn clutter_transmission_map_matches_three() {
         // lights drops the assignment as dead code.
         lights: vec![LightDesc {
             index: 0,
+            projection: None,
             kind: LightKind::Point,
             shadow_map: None,
             probe_grid: None,

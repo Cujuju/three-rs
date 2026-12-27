@@ -464,6 +464,7 @@ fn refraction_backdrop_matches_three() {
         lights: (0..4)
             .map(|index| LightDesc {
                 index,
+                projection: None,
                 kind: LightKind::Point,
                 shadow_map: None,
                 probe_grid: None,
@@ -703,12 +704,14 @@ fn sss_shadow_context_matches_three() {
         lights: vec![
             LightDesc {
                 index: 0,
+                projection: None,
                 kind: LightKind::Hemisphere,
                 shadow_map: None,
                 probe_grid: None,
             },
             LightDesc {
                 index: 1,
+                projection: None,
                 kind: LightKind::Directional,
                 shadow_map: Some(ShadowMap::Context {
                     map: Box::new(ShadowMap::Planar(DepthTexture::new())),
@@ -804,6 +807,7 @@ fn lit_accumulators_are_zeroed_once() {
 
     let light = |index, kind| LightDesc {
         index,
+        projection: None,
         kind,
         shadow_map: None,
         probe_grid: None,
@@ -1447,6 +1451,7 @@ fn ssgi_beauty_matches_three() {
         );
         let ctx = SetupContext {
             lights: vec![LightDesc {
+                projection: None,
                 probe_grid: None,
                 index: 0,
                 kind: LightKind::Point,
@@ -1493,6 +1498,7 @@ fn oit_lights() -> Vec<LightDesc> {
         .enumerate()
         .map(|(index, kind)| LightDesc {
             index,
+            projection: None,
             kind,
             shadow_map: None,
             probe_grid: None,
@@ -1734,6 +1740,7 @@ fn ssr_denoise_page_floor_matches_three() {
     let ctx = SetupContext {
         lights: vec![LightDesc {
             index: 0,
+            projection: None,
             kind: LightKind::Directional,
             shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
             probe_grid: None,
@@ -2084,6 +2091,7 @@ fn portal_lights() -> Vec<LightDesc> {
         .enumerate()
         .map(|(index, kind)| LightDesc {
             index,
+            projection: None,
             kind,
             shadow_map: None,
             probe_grid: None,
@@ -2312,6 +2320,7 @@ fn materials_sss_matches_three() {
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
+            projection: None,
             probe_grid: None,
             index,
             kind,
@@ -2373,6 +2382,7 @@ fn a_mapped_phong_material_matches_three() {
     material.map = Some(three_rs::Texture::new(1, 1, None));
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            projection: None,
             probe_grid: None,
             index: 0,
             kind: LightKind::Directional,
@@ -2428,6 +2438,7 @@ fn progressive_light_map_matches_three() {
     let lit = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                projection: None,
                 probe_grid: None,
                 index,
                 kind: LightKind::Directional,

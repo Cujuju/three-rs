@@ -18,6 +18,7 @@ mod lut_text;
 #[doc(hidden)]
 pub mod meshopt;
 mod obj_loader;
+mod ply_loader;
 pub(crate) mod texture_loader;
 mod ultra_hdr_loader;
 
@@ -35,5 +36,6 @@ pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use obj_loader::{Obj, ObjLoader};
+pub use ply_loader::PlyLoader;
 pub use texture_loader::TextureLoader;
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};

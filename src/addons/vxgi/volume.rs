@@ -611,7 +611,8 @@ impl VxgiVolume {
             }
             let kind = match light.kind {
                 LightKind::Directional => 0,
-                LightKind::Spot => 2,
+                // `ProjectorLight extends SpotLight`, so `isSpotLight` holds.
+                LightKind::Spot | LightKind::Projector => 2,
                 LightKind::Point => 1,
                 _ => return,
             };
@@ -632,7 +633,10 @@ impl VxgiVolume {
             let decay = if kind == 0 { 2.0 } else { light.decay };
             let color = light.color_intensity();
             let (cone_cos, penumbra_cos) = if kind == 2 {
-                (light.cone_cos(), light.penumbra_cos())
+                (
+                    light.cone_cos(),
+                    (light.angle * (1.0 - light.penumbra)).cos(),
+                )
             } else {
                 (0.0, 0.0)
             };

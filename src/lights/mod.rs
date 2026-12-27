@@ -1,4 +1,4 @@
-//! Ports of `three.js/src/lights`: `Light`, the six light types this port
+//! Ports of `three.js/src/lights`: `Light`, the seven light types this port
 //! uses, the `LightShadow` family and `PointShadowNode`.
 
 mod light;
@@ -13,7 +13,8 @@ pub(crate) use light_object::light_probe_grid;
 #[allow(deprecated)] // still exported, as three.js r188 still exports it
 pub use light_object::LightProbe;
 pub use light_object::{
-    AmbientLight, DirectionalLight, HemisphereLight, LightKind, LightObject, PointLight, SpotLight,
+    AmbientLight, DirectionalLight, HemisphereLight, LightColorNode, LightKind, LightObject,
+    PointLight, ProjectorLight, SpotLight,
 };
 pub(crate) use light_probe_grid_node::LightProbeGridState;
 pub use light_probe_grid_node::{evaluate_grid_irradiance, LightProbeGridNode, ATLAS_PADDING};

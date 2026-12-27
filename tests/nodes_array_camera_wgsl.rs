@@ -180,6 +180,7 @@ fn a_point_lights_view_position_is_per_sub_camera() {
     let material = MeshBasicNodeMaterial::phong(Color::from_hex(0x8080ff));
     let light = LightDesc {
         index: 0,
+        projection: None,
         kind: LightKind::Point,
         shadow_map: None,
         probe_grid: None,

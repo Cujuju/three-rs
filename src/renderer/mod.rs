@@ -61,7 +61,7 @@ use crate::lights::{
     LightKind, LightObject, LightProbeGridNode, LightShadow, ShadowCamera, ShadowFilter,
     ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
-use crate::materials::phong::{LightDesc, ShadowMap};
+use crate::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
@@ -2473,7 +2473,13 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool, Option<LightProbeGridNode>)> = render_list
+        type LightRow = (
+            LightKind,
+            bool,
+            Option<LightProbeGridNode>,
+            Option<LightProjection>,
+        );
+        let light_descs: Vec<LightRow> = render_list
             .lights
             .iter()
             .map(|node| {
@@ -2485,6 +2491,7 @@ impl Renderer {
                     light.kind,
                     object.cast_shadow && light.shadow.is_some(),
                     light.probe_grid.clone(),
+                    LightProjection::of(light),
                 )
             })
             .collect();
@@ -2910,8 +2917,9 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts, probe_grid))| LightDesc {
+                        .map(|(index, (kind, casts, probe_grid, projection))| LightDesc {
                             index,
+                            projection: projection.clone(),
                             kind: *kind,
                             shadow_map: (*casts
                                 && object.receive_shadow
@@ -3329,12 +3337,9 @@ impl Renderer {
                     let light = object
                         .light_mut()
                         .expect("three-rs: the light list only holds lights");
-                    let (kind, angle, distance) = (light.kind, light.angle, light.distance);
                     let target_position = light.target_world_position();
+                    light.update_spot_shadow_projection();
                     light.shadow.as_mut().map(|shadow| {
-                        if kind == LightKind::Spot {
-                            shadow.update_spot_projection(angle, distance);
-                        }
                         shadow.camera.update_projection_matrix();
                         shadow.update_matrices(light_position, target_position);
                         (
@@ -9282,13 +9287,9 @@ fn gather_light_state(
     }
 
     if !shadow_rendered {
-        let (kind, angle, distance) = (light.kind, light.angle, light.distance);
         let target_position = light.target_world_position();
+        light.update_spot_shadow_projection();
         if let Some(shadow) = light.shadow.as_deref_mut() {
-            // `SpotLightShadow.updateMatrices()`'s projection half.
-            if kind == LightKind::Spot {
-                shadow.update_spot_projection(angle, distance);
-            }
             shadow.update_matrices(world_position, target_position);
         }
     }
