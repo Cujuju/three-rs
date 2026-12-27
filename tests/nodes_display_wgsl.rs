@@ -22,6 +22,9 @@
 
 #[path = "display/materials.rs"]
 mod materials;
+#[path = "../examples/webgpu_lights_rectarealight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_rectarealight;
 #[path = "../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -476,6 +479,83 @@ fn refraction_backdrop_matches_three() {
         &fixture("webgpu_refraction_m06_refractor.wgsl"),
         Region::Body,
     );
+    assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// `count` `RectAreaLight`s, with the float tables a device with
+/// `float32-filterable` samples: the dumps' device.
+fn rect_area_lights(count: usize) -> SetupContext {
+    let ltc = three_rs::addons::lights::RectAreaLightTexturesLib::init();
+    SetupContext {
+        lights: (0..count)
+            .map(|index| LightDesc {
+                index,
+                kind: LightKind::RectArea,
+                shadow_map: None,
+            })
+            .collect(),
+        ltc: Some(three_rs::lights::LtcPair {
+            ltc_1: ltc.float_1,
+            ltc_2: ltc.float_2,
+        }),
+        ..SetupContext::default()
+    }
+}
+
+/// Not a display node: `RectAreaLightNode.setupDirectRectArea()` and
+/// `PhysicalLightingModel.directRectArea()`, over the whole `main()` of the
+/// two lit materials of `webgpu_lights_rectarealight`.
+#[test]
+fn rect_area_lights_match_three() {
+    for (material, fixture_name) in [
+        (
+            webgpu_lights_rectarealight::floor_material(),
+            "webgpu_lights_rectarealight_m01_floor.wgsl",
+        ),
+        (
+            webgpu_lights_rectarealight::knot_material(),
+            "webgpu_lights_rectarealight_m03_knot.wgsl",
+        ),
+    ] {
+        let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(3), None));
+        assert_eq!(
+            fingerprint(&program.fragment_wgsl, Region::Body),
+            fingerprint(&fixture(fixture_name), Region::Body),
+            "{fixture_name}\n{}",
+            program.fragment_wgsl
+        );
+        // The fingerprint drops operators, and which corner is which is only
+        // signs: the four corners of the first light in three's order.
+        let signs = |wgsl: &str| -> Vec<String> {
+            wgsl.lines()
+                .filter(|line| line.contains("cameraViewMatrix") && line.contains("0.0 ) ).xyz"))
+                .map(|line| {
+                    line.match_indices(" + ( ")
+                        .map(|(i, _)| (i, '+'))
+                        .chain(line.match_indices(" - ( ").map(|(i, _)| (i, '-')))
+                        .collect::<BTreeMap<_, _>>()
+                        .into_values()
+                        .collect()
+                })
+                .collect()
+        };
+        let three = signs(&fixture(fixture_name));
+        assert_eq!(three[..4], ["+-", "--", "-+", "++"], "{fixture_name}");
+        assert_eq!(signs(&program.fragment_wgsl), three, "{fixture_name}");
+    }
+}
+
+/// The clearcoat branch of `directRectArea()`, dumped from
+/// `tools/dump-pages/rect_area_clearcoat.html`.
+#[test]
+fn a_rect_area_light_on_a_clearcoat_matches_three() {
+    let mut material =
+        three_rs::MeshPhysicalNodeMaterial::physical(three_rs::Color::from_hex(0x804020), 0.6, 0.2);
+    material.clearcoat = 1.0;
+    material.clearcoat_roughness = 0.1;
+    let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(1), None));
+    let ours = fingerprint(&program.fragment_wgsl, Region::Body);
+    let three = fingerprint(&fixture("rect_area_clearcoat_m01.wgsl"), Region::Body);
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
 }
 

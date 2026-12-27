@@ -413,6 +413,10 @@ mod webgpu_lights_custom;
 #[allow(dead_code)]
 mod webgpu_lights_phong;
 
+#[path = "../../examples/webgpu_lights_rectarealight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_rectarealight;
+
 #[path = "../../examples/webgpu_lights_selective.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_selective;
@@ -5978,6 +5982,62 @@ fn webgpu_lights_phong() {
     assert!((first.position.x - expected).abs() < 1e-12);
 }
 
+/// Three rectangular area lights over a floor of alternating roughness.
+///
+/// Ignored: three.js itself scores 127 of 100000 pixels (0.127%) against its
+/// own `webgpu_lights_rectarealight.jpg` on this machine, over the 0.1%
+/// limit. The port scores the same 127, and its frame is three's own frame
+/// here to the last bit: 0 of 400000 pixels differ. The shading is gated in
+/// `tests/nodes_display_wgsl.rs`, the tables and the helper in
+/// `tests/rect_area_light.rs`. See
+/// `docs/webgpu_lights_rectarealight-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_lights_rectarealight() {
+    let name = "webgpu_lights_rectarealight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_rectarealight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_rectarealight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_lights_rectarealight::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Three `MeshStandardNodeMaterial` teapots, two of them lit by one light
 /// each through `lights( [ … ] )`, the middle one by all four.
 #[test]
@@ -7113,6 +7173,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_pixel);
     rung!(webgpu_lights_phong);
     rung!(webgpu_lights_selective);
+    rung!(webgpu_lights_rectarealight);
     rung!(webgpu_morphtargets);
     rung!(webgpu_morphtargets_face);
     rung!(webgpu_tsl_galaxy);
