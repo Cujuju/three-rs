@@ -1425,6 +1425,23 @@ pub fn logarithmic_depth_to_view_z(
     float(std::f64::consts::E).pow(exponent).mul(near).negate()
 }
 
+/// `depth` — `ViewportDepthNode.DEPTH`: the fragment's own depth, as the camera
+/// the building material is drawn with (`builder.camera`) writes it. It is
+/// linear under an orthographic one.
+pub fn depth() -> NodeRef {
+    call(
+        &inline_fn(0, Type::F32, move |_| {
+            let view_z = position_view().z();
+            if current_context(|cx| cx.orthographic_camera) {
+                view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
+            } else {
+                view_z_to_perspective_depth(view_z, camera_near(), camera_far())
+            }
+        }),
+        Vec::new(),
+    )
+}
+
 /// `linearDepth()` — `ViewportDepthNode.LINEAR_DEPTH` with no value: the
 /// fragment's own depth, `viewZToOrthographicDepth( positionView.z,
 /// cameraNear, cameraFar )`.

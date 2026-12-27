@@ -545,6 +545,43 @@ const VARIANT_RENDER_OBJECT_FUNCTION: u64 = 7;
 /// `MaterialKey::variant` (hashed with the pass material's id and the draw's
 /// side) for `OutlineNode._getPassMaterial( cache, base, source )`.
 const VARIANT_OUTLINE_PASS: u64 = 8;
+/// `MaterialKey::variant` (hashed with what [`override_material`] took from the
+/// source material) for `scene.overrideMaterial`.
+const VARIANT_OVERRIDE: u64 = 9;
+
+/// What `renderObject()` writes into `scene.overrideMaterial` before it draws
+/// an object whose own material is `source`: its `positionNode`, so that the
+/// object lands where it is drawn, its `alphaTest` and `alphaMap`, and whether
+/// it is transparent. Three restores the material afterwards. Here it is a
+/// clone per draw, whose key persists.
+///
+/// `overrideMaterial.transparent` is `material.transparent || … || (
+/// material.backdropNode && … )`, which for an opaque `source` is `null` and
+/// not `false`. `builder.isOpaque()` and the pipeline's blend gate both compare
+/// with `false`, so an override material always keeps its alpha and blends. The
+/// `DoubleSide` split compares with `true` and leaves it alone, and that is what
+/// `force_single_pass` says here.
+fn override_material(
+    base: &MeshBasicNodeMaterial,
+    source: &MeshBasicNodeMaterial,
+    side_variant: u64,
+) -> (MeshBasicNodeMaterial, MaterialKey) {
+    let mut material = base.clone();
+    if source.position_node.is_some() {
+        material.position_node = source.position_node.clone();
+    }
+    material.alpha_test = source.alpha_test;
+    material.alpha_map = source.alpha_map.clone();
+    material.transparent = true;
+    material.force_single_pass |= !source.in_transparent_list();
+
+    // Sources that bring nothing of their own share one key.
+    let brings =
+        source.position_node.is_some() || source.alpha_test > 0.0 || source.alpha_map.is_some();
+    let source = brings.then(|| (source.id.get(), source.version));
+    let variant = hash_of(&(VARIANT_OVERRIDE, source, side_variant));
+    (material, MaterialKey::of(base).variant(variant))
+}
 
 /// How [`Renderer::render`] holds its camera: a mutable borrow the caller
 /// lends for the call, or a `RefCell` the caller shares with a pass, which
@@ -2520,7 +2557,11 @@ impl Renderer {
                 };
                 // `material.transparent === true && material.side ===
                 // DoubleSide && material.forceSinglePass === false`.
-                let split = material.transparent
+                // An override material takes the object's own transparency,
+                // which is what put the item in this list.
+                let overridden =
+                    self.outline_selection.is_none() && scene.override_material.is_some();
+                let split = (material.transparent || overridden)
                     && material.side == Side::Double
                     && !material.force_single_pass;
                 drop(object);
@@ -2565,15 +2606,16 @@ impl Renderer {
             let (batch, sub_draws) = {
                 let flags = {
                     let object = item.node.borrow();
-                    match &self.outline_selection {
-                        Some(selection) => selection.material_for(&object),
-                        None => scene
-                            .override_material
-                            .as_ref()
-                            .or(item.material(&object))
-                            .or(Some(&self.default_material)),
+                    let own = || item.material(&object).unwrap_or(&self.default_material);
+                    match (&self.outline_selection, &scene.override_material) {
+                        (Some(selection), _) => selection
+                            .material_for(&object)
+                            .map(|material| (material.transparent, material.wireframe)),
+                        (None, Some(material)) => {
+                            Some((own().in_transparent_list(), material.wireframe))
+                        }
+                        (None, None) => Some((own().transparent, own().wireframe)),
                     }
-                    .map(|material| (material.transparent, material.wireframe))
                 };
                 match flags {
                     Some(flags) => batch_draws(item, &batch_camera, flags, call_depth),
@@ -2720,11 +2762,16 @@ impl Renderer {
                 Some(Side::Front) => VARIANT_FRONT_SIDE,
                 _ => 0,
             };
-            let (material, key) = match &self.outline_selection {
-                Some(_) => {
+            let (material, key) = match (&self.outline_selection, &scene.override_material) {
+                (Some(_), _) => {
                     OutlineSelection::pass_material(material, item.material(&object), side_variant)
                 }
-                None => (
+                (None, Some(base)) => {
+                    let source = item.material(&object).unwrap_or(&self.default_material);
+                    let (material, key) = override_material(base, source, side_variant);
+                    (Cow::Owned(material), key)
+                }
+                (None, None) => (
                     Cow::Borrowed(material),
                     MaterialKey::of(material).variant(side_variant),
                 ),

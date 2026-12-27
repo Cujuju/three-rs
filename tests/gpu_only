@@ -31,6 +31,7 @@ three-rs/renderer_lines
 three-rs/renderer_material_map
 three-rs/renderer_mrt
 three-rs/renderer_occlusion
+three-rs/renderer_override_material
 three-rs/renderer_pipeline_hooks
 three-rs/renderer_points
 three-rs/renderer_program_cache

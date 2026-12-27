@@ -260,7 +260,7 @@ which sections describe it.
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
-| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §99 (`ShadowBaseNode`, cascades, tiles) |
+| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array`; `webgpu_shadow_contact` without a light | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §99 (`ShadowBaseNode`, cascades, tiles), §100 (the override material) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
@@ -9878,3 +9878,36 @@ What differs:
 `tests/nodes_tile_shadow_wgsl.rs` compares the shadow's shader with three's line
 for line. `tests/renderer_shadowmap_array.rs` divides the page's shadow four ways
 and checks that it does not move.
+
+## 100. `scene.overrideMaterial`: what it takes from the object
+
+`renderObject()` writes four things from an object's own material into
+`scene.overrideMaterial` before it draws the object, and restores them after:
+`positionNode` when the object has one, `alphaTest`, `alphaMap` and
+`transparent`. `renderer::override_material` makes a clone with them for each
+draw. Its cache key names the source material only when the source brings a
+`positionNode`, an `alphaMap` or an `alphaTest`, so objects without them share a
+program.
+
+`transparent` is not simply copied:
+
+```js
+overrideMaterial.transparent = material.transparent || material.transmission > 0 ||
+    ( material.transmissionNode && … ) || ( material.backdropNode && … );
+```
+
+For an opaque object this is `null`. `NodeBuilder.isOpaque()` and the pipeline's
+blend gate compare it with `false`, so the override material keeps its alpha and
+blends over opaque objects too. `webgpu_shadow_contact` needs both: its override
+material is not marked transparent and writes a height into the alpha channel.
+The test for the two draws of a `DoubleSide` material compares with `true`, so
+only a transparent object gets two. The port has no third value: it sets
+`transparent`, and `force_single_pass` for an opaque object.
+
+`tests/renderer_override_material.rs` checks each of these. Not ported:
+`material.allowOverride`, and the displacement map, which node materials here do
+not have.
+
+`depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
+is linear under an orthographic camera, which is decided when the program is
+built, as in `ViewportDepthNode.setup()`.
