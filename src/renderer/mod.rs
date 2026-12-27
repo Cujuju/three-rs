@@ -1109,6 +1109,9 @@ pub struct Renderer {
     /// carried by every scene draw built while it is set. `None` outside such
     /// a pass.
     pub(crate) context_indirect_specular: Option<crate::nodes::NodeRef>,
+    /// `renderer.contextNode`'s `indirectDiffuse`, from
+    /// `builtinIndirectDiffuseContext( node )`, likewise.
+    pub(crate) context_indirect_diffuse: Option<crate::nodes::NodeRef>,
     /// `renderer.setRenderObjectFunction()` as `ToonOutlinePassNode` sets it
     /// for the duration of its own render: the outline material every
     /// `MeshToonNodeMaterial` draw is preceded by. `None` is three's default
@@ -1666,6 +1669,7 @@ impl Renderer {
             context_shadow: None,
             context_ao: None,
             context_indirect_specular: None,
+            context_indirect_diffuse: None,
             toon_outline: None,
             render_object_function: None,
             oit: None,
@@ -2176,6 +2180,7 @@ impl Renderer {
         renderer.context_shadow = None;
         renderer.context_ao = None;
         renderer.context_indirect_specular = None;
+        renderer.context_indirect_diffuse = None;
         renderer
     }
 
@@ -2769,6 +2774,11 @@ impl Renderer {
                         .context_indirect_specular
                         .clone()
                         .map(|node| materials::IndirectSpecularContext { node }),
+                    // `builder.context.indirectDiffuse`, likewise.
+                    indirect_diffuse: self
+                        .context_indirect_diffuse
+                        .clone()
+                        .map(|node| materials::IndirectDiffuseContext { node }),
                     viewport_opaque_mip: item_opaque_frame,
                     instance: instances.entry(&geometry),
                     instanced: instances.matrix.is_some(),
@@ -3351,6 +3361,7 @@ impl Renderer {
                         // `AmbientOcclusion` assignment would change nothing.
                         ambient_occlusion: None,
                         indirect_specular: None,
+                        indirect_diffuse: None,
                         // A `ClippingGroup` with `clipShadows` clips the
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
@@ -3784,6 +3795,7 @@ impl Renderer {
                         // `AmbientOcclusion` assignment would change nothing.
                         ambient_occlusion: None,
                         indirect_specular: None,
+                        indirect_diffuse: None,
                         // A `ClippingGroup` with `clipShadows` clips the
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),

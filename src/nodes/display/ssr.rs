@@ -684,6 +684,7 @@ impl NodeUpdate for SsrState {
             renderer.context_ao = None;
             renderer.context_shadow = None;
             renderer.context_indirect_specular = None;
+            renderer.context_indirect_diffuse = None;
             renderer.update_before_node(&pass);
         }
 

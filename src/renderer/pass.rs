@@ -131,6 +131,9 @@ pub struct PassState {
     /// `PassNode.contextNode`'s `getIndirectSpecular`, from
     /// `builtinIndirectSpecularContext( node )`.
     context_indirect_specular: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `indirectDiffuse`, from
+    /// `builtinIndirectDiffuseContext( node )`.
+    context_indirect_diffuse: RefCell<Option<NodeRef>>,
     /// `this.scene` / `this.camera`.
     scene: RefCell<Option<(SceneRef, CameraRef)>>,
 }
@@ -304,6 +307,7 @@ impl PassNode {
             context_shadow: RefCell::new(None),
             context_ao: RefCell::new(None),
             context_indirect_specular: RefCell::new(None),
+            context_indirect_diffuse: RefCell::new(None),
             scene: RefCell::new(None),
         }));
         // `PassTextureNode.passNode`: a draw that binds one of the pass's
@@ -464,6 +468,32 @@ impl PassNode {
     /// `passNode.contextNode = null`, for the indirect specular alone.
     pub fn clear_context_indirect_specular(&self) {
         *self.0.context_indirect_specular.borrow_mut() = None;
+    }
+
+    /// `passNode.contextNode = builtinIndirectDiffuseContext( node )` — the
+    /// indirect diffuse every non-transparent standard and physical material
+    /// this pass draws lays over the irradiance it gathered.
+    ///
+    /// `node` is a `vec4`: irradiance scaled by its coverage, and the
+    /// coverage. A material takes `irradiance * ( 1 - a ) + rgb` *before* its
+    /// BRDF, so ambient light shows through where the source is open. The
+    /// voxel cone tracing of [`vxgi`](crate::addons::vxgi) and the
+    /// screen-space global illumination of [`ssgi`](crate::nodes::ssgi) are
+    /// the sources it exists for:
+    ///
+    /// ```js
+    /// scenePass.contextNode = builtinIndirectDiffuseContext( vec4( gi.rgb, ao.oneMinus() ) );
+    /// ```
+    ///
+    /// The node is part of each material's program key, so replacing it
+    /// builds new programs; keep one node for the pass's lifetime.
+    pub fn set_context_indirect_diffuse(&self, node: NodeRef) {
+        *self.0.context_indirect_diffuse.borrow_mut() = Some(node);
+    }
+
+    /// `passNode.contextNode = null`, for the indirect diffuse alone.
+    pub fn clear_context_indirect_diffuse(&self) {
+        *self.0.context_indirect_diffuse.borrow_mut() = None;
     }
 
     /// `passNode.getTexture( 'depth' )` — the pass's own depth attachment.
@@ -856,6 +886,9 @@ impl PassState {
         }
         if let Some(node) = self.context_indirect_specular.borrow().clone() {
             renderer.context_indirect_specular = Some(node);
+        }
+        if let Some(node) = self.context_indirect_diffuse.borrow().clone() {
+            renderer.context_indirect_diffuse = Some(node);
         }
         renderer.camera_layers = *self.layers.borrow();
         if let Some(function) = self.render_object_function.borrow().clone() {

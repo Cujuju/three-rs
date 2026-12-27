@@ -890,7 +890,10 @@ impl Physical {
     /// took. The occlusion is applied here, before the BRDF, and multiplied
     /// back up for the light bounced between surfaces of this albedo; the
     /// sheen lobe takes it plain.
-    pub fn indirect_diffuse(&self, out: &mut Vec<NodeRef>) {
+    ///
+    /// `source` is `getIndirectDiffuseNode()`'s — irradiance scaled by its
+    /// coverage — which `applyIndirectCoverage()` lays over both.
+    pub fn indirect_diffuse(&self, source: Option<&NodeRef>, out: &mut Vec<NodeRef>) {
         let diffuse_brdf = match &self.eon_directional_albedo {
             Some(albedo) => albedo
                 .clone()
@@ -899,10 +902,15 @@ impl Physical {
             None => brdf_lambert(diffuse_contribution()),
         };
 
-        let diffuse_irradiance = irradiance().mul(multi_bounce_occlusion(
-            ambient_occlusion(),
-            diffuse_contribution(),
-        ));
+        // One `toVar()` for the two reads, written at the first.
+        let source = source.map(|source| to_var(None, source.clone()));
+        let diffuse_irradiance = apply_indirect_coverage(
+            irradiance().mul(multi_bounce_occlusion(
+                ambient_occlusion(),
+                diffuse_contribution(),
+            )),
+            source.as_ref(),
+        );
         let diffuse = to_var(
             None,
             diffuse_irradiance
@@ -918,11 +926,13 @@ impl Physical {
             out.push(
                 sheen_specular_indirect().assign(
                     sheen_specular_indirect().add(
-                        irradiance()
-                            .mul(ambient_occlusion())
-                            .mul(sheen())
-                            .mul(albedo.clone())
-                            .mul(RECIPROCAL_PI),
+                        apply_indirect_coverage(
+                            irradiance().mul(ambient_occlusion()),
+                            source.as_ref(),
+                        )
+                        .mul(sheen())
+                        .mul(albedo.clone())
+                        .mul(RECIPROCAL_PI),
                     ),
                 ),
             );
@@ -993,15 +1003,9 @@ impl Physical {
         } else {
             vec3(0.0, 0.0, 0.0)
         };
-        // `applyIndirectCoverage( value, source )`, the source a `toVar()`
-        // written at its first read.
-        let radiance = match source {
-            Some(source) => {
-                let source = to_var(None, source.clone());
-                radiance.mul(source.a().one_minus()).add(source.rgb())
-            }
-            None => radiance,
-        };
+        // The source is a `toVar()`, written at its first read.
+        let source = source.map(|source| to_var(None, source.clone()));
+        let radiance = apply_indirect_coverage(radiance, source.as_ref());
         let specular = to_var(None, radiance.mul(total_scattering));
         out.push(specular.clone());
 
@@ -1042,6 +1046,16 @@ impl Physical {
         out.push(indirect_specular().assign(
             indirect_specular().mul(multi_bounce_occlusion(occlusion, specular_color_blended())),
         ));
+    }
+}
+
+/// `applyIndirectCoverage( value, source )` — the RGB of an indirect source
+/// added to what the material gathered, that scaled down by the coverage in
+/// the source's alpha.
+fn apply_indirect_coverage(value: NodeRef, source: Option<&NodeRef>) -> NodeRef {
+    match source {
+        Some(source) => value.mul(source.a().one_minus()).add(source.rgb()),
+        None => value,
     }
 }
 

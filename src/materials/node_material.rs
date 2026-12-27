@@ -138,6 +138,10 @@ pub struct SetupContext {
     /// `builtinIndirectSpecularContext( node )`. See
     /// [`IndirectSpecularContext`].
     pub indirect_specular: Option<IndirectSpecularContext>,
+    /// `builder.context.indirectDiffuse` — the pass's
+    /// `builtinIndirectDiffuseContext( node )`. See
+    /// [`IndirectDiffuseContext`].
+    pub indirect_diffuse: Option<IndirectDiffuseContext>,
     /// `builder.clippingContext` — the planes of the `ClippingGroup`s above
     /// the object. Its plane *counts* and whether the device clips in
     /// hardware change the generated WGSL; the plane values do not, and stay
@@ -209,6 +213,27 @@ pub struct IndirectSpecularContext {
 }
 
 impl std::hash::Hash for IndirectSpecularContext {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.node.key().hash(state);
+    }
+}
+
+/// `builtinIndirectDiffuseContext( node )` — the indirect diffuse source a
+/// pass installs on the renderer's context node.
+///
+/// The node is a `vec4`: irradiance, already scaled by its coverage, and the
+/// coverage in alpha. `getIndirectDiffuseNode()` hands it to the physical
+/// lighting model of a material that is not transparent, and
+/// `applyIndirectCoverage()` lays it over the irradiance the material
+/// gathered. Keyed on the node's identity in the program's cache key, as
+/// [`IndirectSpecularContext`] is.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct IndirectDiffuseContext {
+    pub node: NodeRef,
+}
+
+impl std::hash::Hash for IndirectDiffuseContext {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.node.key().hash(state);
     }
@@ -1968,7 +1993,14 @@ fn setup_standard(
             ao_lighting_node(fragment);
         }
         // `PhysicalLightingModel.indirect()`.
-        model.indirect_diffuse(fragment);
+        // `getIndirectDiffuseNode()`: a transparent material keeps the
+        // irradiance it gathered alone.
+        let source = ctx
+            .indirect_diffuse
+            .as_ref()
+            .filter(|_| !material.transparent)
+            .map(|source| &source.node);
+        model.indirect_diffuse(source, fragment);
         // `builtinIndirectSpecularContext`'s `getIndirectSpecular`: a
         // transparent material keeps its environment alone.
         let source = ctx
@@ -2240,6 +2272,65 @@ mod tests {
         assert_ne!(
             with,
             hasher.hash_one(reflective(Some(indirect_specular_context())))
+        );
+        drop(source);
+    }
+
+    fn bounced(indirect_diffuse: Option<IndirectDiffuseContext>) -> SetupContext {
+        SetupContext {
+            indirect_diffuse,
+            ..lit(None)
+        }
+    }
+
+    fn indirect_diffuse_context() -> IndirectDiffuseContext {
+        IndirectDiffuseContext {
+            node: indirect_specular_context().node,
+        }
+    }
+
+    /// `applyIndirectCoverage( irradiance * multiBounceOcclusion(), source )`
+    /// goes in ahead of the BRDF, as `webgpu_vxgi`'s walls have it in three's
+    /// dump.
+    #[test]
+    fn builtin_indirect_diffuse_context_covers_the_irradiance() {
+        let wgsl = fragment(&standard(), &bounced(Some(indirect_diffuse_context())));
+        let body = lines(&wgsl);
+        let tap = position(&body, "( fragCoord.xy / render.");
+        let var = body[tap + 1].split(' ').next().unwrap();
+        assert!(var.starts_with("nodeVar"), "{wgsl}");
+        assert!(
+            body[tap..].iter().any(|line| line.contains(&format!(
+                "* vec3<f32>( ( 1.0 - {var}.w ) ) ) + {var}.xyz ) * ( DiffuseContribution * "
+            ))),
+            "{wgsl}"
+        );
+        // Read once, ahead of the specular half, which never sees it.
+        assert_eq!(wgsl.matches(&format!("{var}.xyz")).count(), 1, "{wgsl}");
+        assert!(tap < position(&body, "indirectDiffuse = ( indirectDiffuse + "));
+    }
+
+    #[test]
+    fn builtin_indirect_diffuse_context_skips_transparent_materials() {
+        let mut material = standard();
+        material.transparent = true;
+        assert_eq!(
+            fragment(&material, &bounced(Some(indirect_diffuse_context()))),
+            fragment(&material, &bounced(None))
+        );
+    }
+
+    #[test]
+    fn builtin_indirect_diffuse_context_is_part_of_the_cache_key() {
+        use std::hash::{BuildHasher, RandomState};
+        let hasher = RandomState::new();
+        let source = indirect_diffuse_context();
+        let with = hasher.hash_one(bounced(Some(source.clone())));
+        assert_eq!(with, hasher.hash_one(bounced(Some(source.clone()))));
+        assert_ne!(with, hasher.hash_one(bounced(None)));
+        assert_ne!(
+            with,
+            hasher.hash_one(bounced(Some(indirect_diffuse_context())))
         );
         drop(source);
     }
