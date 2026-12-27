@@ -197,4 +197,5 @@ examples! {
     web Postprocessing, webgpu_postprocessing, "../../examples/webgpu_postprocessing.rs";
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
+    viewer ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
 }

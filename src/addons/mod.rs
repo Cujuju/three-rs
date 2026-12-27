@@ -26,6 +26,7 @@ pub mod geometry_utils;
 pub mod grounded_skybox;
 pub mod helpers;
 pub mod improved_noise;
+pub mod inspector;
 pub mod libs;
 pub mod lighting;
 pub mod lights;

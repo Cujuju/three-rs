@@ -742,6 +742,10 @@ mod webgpu_texturegather;
 #[allow(dead_code)]
 mod webgpu_texturegrad;
 
+#[path = "../../examples/webgpu_color_grading.rs"]
+#[allow(dead_code)]
+mod webgpu_color_grading;
+
 #[path = "../../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -1823,6 +1827,52 @@ fn webgpu_postprocessing_sobel() {
         webgpu_postprocessing_sobel::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// Five spheres and a chart of gradients, through ACES, the sRGB transfer and
+/// a table of the Color Grading extension's: a preset exported to `.cube` text
+/// and parsed back. `tests/addons_color_grading.rs` checks the table's numbers
+/// for every preset, and `tests/color_grading_frames.rs` the other two views.
+#[test]
+fn webgpu_color_grading() {
+    let name = "webgpu_color_grading";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_color_grading::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_color_grading::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_color_grading::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// The coffee mug and its smoke through `renderOutput()` and `Lut3DNode`,
@@ -10757,6 +10807,9 @@ fn steady_frame_builds_nothing() {
     // uploaded, on frame one; `animate()` rewrites the size and intensity
     // uniforms in place and keeps the one `Lut3DNode`.
     rung!(webgpu_postprocessing_3dlut);
+    // The table is made, exported and parsed in `init()`; a frame only finds
+    // that no parameter has changed.
+    rung!(webgpu_color_grading);
     // An empty selection: `OutlineNode.updateBefore()` returns before its
     // first draw every frame, so only the scene pass and the output build.
     rung!(webgpu_postprocessing_outline);
