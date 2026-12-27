@@ -486,6 +486,10 @@ mod webgpu_tsl_procedural_terrain;
 #[allow(dead_code)]
 mod webgpu_tsl_wood;
 
+#[path = "../../examples/webgpu_tsl_vfx_tornado.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_vfx_tornado;
+
 #[path = "../../examples/webgpu_upscaling_taau.rs"]
 #[allow(dead_code)]
 mod webgpu_upscaling_taau;
@@ -6506,6 +6510,60 @@ fn webgpu_tsl_wood() {
     });
 }
 
+/// Two twisted cylinders and a floor of scrolled Perlin noise, through bloom.
+///
+/// Ignored: three.js itself scores 103 of 100000 pixels against its own
+/// `webgpu_tsl_vfx_tornado.jpg` on this machine, over the 0.1% limit, and the
+/// port scores the same 103. Against three's own frame here
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800x500) the port differs in
+/// 0 pixels. `tests/nodes_tornado_wgsl.rs` gates its WGSL. See
+/// `docs/webgpu_tsl_vfx_tornado-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_vfx_tornado() {
+    let name = "webgpu_tsl_vfx_tornado";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_vfx_tornado::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_vfx_tornado::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_tsl_vfx_tornado::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 #[test]
 fn webgpu_tsl_interoperability() {
     let name = "webgpu_tsl_interoperability";
@@ -7224,6 +7282,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_tsl_raging_sea);
     rung!(webgpu_tsl_procedural_terrain);
     rung!(webgpu_tsl_wood);
+    rung!(webgpu_tsl_vfx_tornado);
     rung!(webgpu_shadowmap);
     rung!(webgpu_shadowmap_vsm);
     rung!(webgpu_shadowmap_pointlight);
