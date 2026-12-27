@@ -235,6 +235,43 @@ pub enum MaterialKind {
     Matcap,
 }
 
+/// The own properties of a `NodeMaterial` subclass, where the subclass is not
+/// one of the crate's [`MaterialKind`]s: `WoodNodeMaterial`'s `centerSize` and
+/// the eighteen beside it.
+///
+/// In three such a class sets `this.centerSize`, and its nodes read it back
+/// per draw with `uniform( … ).onObjectUpdate( ( { material } ) =>
+/// material.centerSize )`, so every material of the class shares one graph and
+/// one program. Here the class puts one value of its own type `T` behind an
+/// `Rc` in [`MeshBasicNodeMaterial::subclass`], and a
+/// [`uniform_frame`](crate::nodes::tsl::uniform_frame) callback asks
+/// [`NodeFrame::material`](crate::nodes::NodeFrame::material) for it. A `T`
+/// that is a `RefCell` can be edited between frames, which reaches the next
+/// one. A material's clone shares the value.
+#[derive(Clone)]
+pub struct SubclassProperties(std::rc::Rc<dyn std::any::Any>);
+
+impl SubclassProperties {
+    /// Share `properties` with the material.
+    pub fn new<T: 'static>(properties: std::rc::Rc<T>) -> Self {
+        Self(properties)
+    }
+
+    /// The properties, if they are a `T`: whether the material is of the class
+    /// that defines `T`.
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl std::fmt::Debug for SubclassProperties {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SubclassProperties")
+            .field(&std::rc::Rc::as_ptr(&self.0).cast::<u8>())
+            .finish()
+    }
+}
+
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
 /// fields the ladder uses. Defaults mirror three.js: white, opaque,
 /// `FrontSide`, depth test on with `LessEqualDepth`, depth write on,
@@ -718,6 +755,19 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshSSSNodeMaterial.thicknessScaleNode` — the lobe's gain. `None` is
     /// three's `float( 10.0 )`.
     pub thickness_scale_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.clearcoatNode` / `.clearcoatRoughnessNode` —
+    /// the coat's two `setupVariants()` inputs, replacing the
+    /// `materialClearcoat` / `materialClearcoatRoughness` uniforms (and their
+    /// maps). Setting `clearcoat_node` turns the coat's lobe on whatever
+    /// `clearcoat` is, as `useClearcoat` is `clearcoat > 0 || clearcoatNode
+    /// !== null`.
+    pub clearcoat_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
+    /// [`clearcoat_node`](Self::clearcoat_node).
+    pub clearcoat_roughness_node: Option<NodeRef>,
+    /// The properties a subclass adds to the material, for the object-update
+    /// uniforms of its own nodes to read back — see [`SubclassProperties`].
+    pub subclass: Option<SubclassProperties>,
     /// `NodeMaterial.depthNode` — `setupDepth()`'s value, written to the
     /// fragment stage's `@builtin( frag_depth )` output. Set only when the
     /// material is drawn with a depth buffer (three checks
@@ -937,6 +987,9 @@ impl Default for MeshBasicNodeMaterial {
             thickness_attenuation_node: None,
             thickness_power_node: None,
             thickness_scale_node: None,
+            clearcoat_node: None,
+            clearcoat_roughness_node: None,
+            subclass: None,
             depth_node: None,
             context_overrides: None,
             context_node: None,

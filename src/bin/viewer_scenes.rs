@@ -173,4 +173,7 @@ examples! {
     viewer ComputeReduce, webgpu_compute_reduce, "../../examples/webgpu_compute_reduce.rs";
     viewer ComputeBirds, webgpu_compute_birds, "../../examples/webgpu_compute_birds.rs";
     viewer ComputeGeometry, webgpu_compute_geometry, "../../examples/webgpu_compute_geometry.rs";
+    viewer TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
+    viewer TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
+    viewer TslVfxTornado, webgpu_tsl_vfx_tornado, "../../examples/webgpu_tsl_vfx_tornado.rs";
 }

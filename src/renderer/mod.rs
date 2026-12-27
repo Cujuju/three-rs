@@ -4496,6 +4496,7 @@ impl Renderer {
             let uniforms = UniformContext {
                 velocity,
                 object: object.as_deref(),
+                material: Some(&item.material),
                 occluded: occluded.as_ref(),
                 model_world: item.model_world,
                 material_color: item.material.color,

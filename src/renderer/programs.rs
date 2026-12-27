@@ -530,6 +530,8 @@ pub struct UniformContext<'a> {
     /// for the passes three.js draws with its own internal `QuadMesh` or
     /// background mesh, which no application node can be attached to.
     pub object: Option<&'a crate::core::Object3D>,
+    /// `frame.material` — the material this draw uses, for the same source.
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
     /// `frame.renderer.isOccluded()`'s answers for the render context being
     /// drawn — see [`crate::nodes::NodeFrame`]. `None` outside a scene pass
     /// and before a query has resolved.
@@ -800,6 +802,7 @@ impl Default for UniformContext<'_> {
             velocity: Default::default(),
             camera_id: 0,
             object: None,
+            material: None,
             occluded: None,
             clipping: None,
         }
@@ -1192,6 +1195,7 @@ impl UniformContext<'_> {
                         object: self.object.expect(
                             "three-rs: an object-update uniform is only reachable from a draw that has a render object",
                         ),
+                        material: self.material,
                         occluded: self.occluded,
                     })
                     .iter()

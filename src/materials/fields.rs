@@ -128,12 +128,14 @@ pub(crate) enum Field {
     ThicknessAttenuationNode,
     ThicknessPowerNode,
     ThicknessScaleNode,
+    ClearcoatNode,
+    ClearcoatRoughnessNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 85] = {
+    pub(crate) const ALL: [Field; 87] = {
         use Field::*;
         [
             Color,
@@ -221,6 +223,8 @@ impl Field {
             ThicknessAttenuationNode,
             ThicknessPowerNode,
             ThicknessScaleNode,
+            ClearcoatNode,
+            ClearcoatRoughnessNode,
         ]
     };
 
@@ -313,6 +317,8 @@ impl Field {
             ThicknessAttenuationNode => "thicknessAttenuationNode",
             ThicknessPowerNode => "thicknessPowerNode",
             ThicknessScaleNode => "thicknessScaleNode",
+            ClearcoatNode => "clearcoatNode",
+            ClearcoatRoughnessNode => "clearcoatRoughnessNode",
         }
     }
 
@@ -365,6 +371,8 @@ impl Field {
             ThicknessAttenuationNode => m.thickness_attenuation_node.is_some(),
             ThicknessPowerNode => m.thickness_power_node.is_some(),
             ThicknessScaleNode => m.thickness_scale_node.is_some(),
+            ClearcoatNode => m.clearcoat_node.is_some(),
+            ClearcoatRoughnessNode => m.clearcoat_roughness_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -573,6 +581,8 @@ const PHYSICAL: &[Field] = &[
     ClearcoatRoughness,
     ClearcoatMap,
     ClearcoatRoughnessMap,
+    ClearcoatNode,
+    ClearcoatRoughnessNode,
     ClearcoatNormalMap,
     ClearcoatNormalScale,
     Sheen,
@@ -920,9 +930,11 @@ mod tests {
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
             NormalScale => vec![NormalMap],
-            ClearcoatRoughness | ClearcoatMap | ClearcoatRoughnessMap | ClearcoatNormalMap => {
-                vec![Clearcoat]
-            }
+            ClearcoatRoughness
+            | ClearcoatMap
+            | ClearcoatRoughnessMap
+            | ClearcoatRoughnessNode
+            | ClearcoatNormalMap => vec![Clearcoat],
             ClearcoatNormalScale => vec![Clearcoat, ClearcoatNormalMap],
             SheenColor | SheenRoughness => vec![Sheen],
             AnisotropyRotation | AnisotropyMap => vec![Anisotropy],
@@ -1052,6 +1064,10 @@ mod tests {
             ThicknessAttenuationNode => m.thickness_attenuation_node = t.node(field).map(|n| n.x()),
             ThicknessPowerNode => m.thickness_power_node = t.node(field).map(|n| n.x()),
             ThicknessScaleNode => m.thickness_scale_node = t.node(field).map(|n| n.x()),
+            ClearcoatNode => m.clearcoat_node = t.node(field).map(|n| n.x()),
+            ClearcoatRoughnessNode => {
+                m.clearcoat_roughness_node = t.node(field).map(|n| n.x());
+            }
         }
     }
 

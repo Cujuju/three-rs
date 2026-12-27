@@ -29,6 +29,7 @@ pub mod libs;
 pub mod lighting;
 pub mod lights;
 pub mod lines;
+pub mod materials;
 pub mod misc;
 pub mod objects;
 pub mod raymarching;
