@@ -262,18 +262,10 @@ fn rain_materials_match_three() {
     // The drop: `billboarding( { horizontalRotation: true } )` over the
     // `positionNode`, which moves the centre it turns about.
     let program = build(&rain::rain_material(&rain), &lit());
-    // The port keeps a `vertexNode` in a var before it is returned.
-    let (flow, tail) = flow_lines(&program.vertex_wgsl)
-        .split_once("\tnodeVar8 = ")
-        .map(|(flow, tail)| (flow.to_string(), tail.to_string()))
-        .expect("three-rs: the billboard's clip position");
-    let clip = tail.lines().next().unwrap();
-    let ours = format!(
-        "{flow}{}",
-        tail[clip.len() + 1..].replace("nodeVar8;", clip)
+    assert_flow(
+        &program.vertex_wgsl,
+        include_str!("fixtures/webgpu_compute_particles_rain/rain.vert.wgsl"),
     );
-    let three = include_str!("fixtures/webgpu_compute_particles_rain/rain.vert.wgsl");
-    assert_eq!(ours, flow_lines(three));
     assert_flow(
         &program.fragment_wgsl,
         &without_unlit_model(include_str!(
