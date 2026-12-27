@@ -697,6 +697,13 @@ impl ApplicationHandler for Viewer {
                 if let Example::PostprocessingSsgiBallpool(app) = scene {
                     app.pointer_down = pressed;
                 }
+                if let Example::VideoPanorama(app) = scene {
+                    if pressed {
+                        webgpu_video_panorama::pointer_down(app, self.cursor.0, self.cursor.1);
+                    } else {
+                        webgpu_video_panorama::pointer_up(app);
+                    }
+                }
             }
 
             WindowEvent::CursorMoved { position, .. } => {
@@ -707,6 +714,9 @@ impl ApplicationHandler for Viewer {
                 };
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.pointer_move(&mut camera, &event);
+                }
+                if let Example::VideoPanorama(app) = scene {
+                    webgpu_video_panorama::pointer_move(app, position.x, position.y);
                 }
                 if let (Example::PostprocessingSsgiBallpool(app), Some(gpu)) = (scene, &self.gpu) {
                     let (w, h) = (f64::from(gpu.size.0), f64::from(gpu.size.1));

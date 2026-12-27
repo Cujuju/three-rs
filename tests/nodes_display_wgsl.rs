@@ -2893,7 +2893,8 @@ fn a_mapped_phong_material_matches_three() {
 }
 
 /// `webgpu_video_frame`'s plane: a `MeshBasicMaterial` with a map and no
-/// lights, the whole of both stages.
+/// lights, the whole of both stages. `webgpu_video_panorama`'s sphere gets the
+/// same WGSL byte for byte.
 #[test]
 fn a_mapped_basic_material_matches_three() {
     let mut material = three_rs::MeshBasicNodeMaterial::new();

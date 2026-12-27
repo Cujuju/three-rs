@@ -198,4 +198,5 @@ examples! {
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer LoaderTextureKtx2, webgpu_loader_texture_ktx2, "../../examples/webgpu_loader_texture_ktx2.rs";
+    web VideoPanorama, webgpu_video_panorama, "../../examples/webgpu_video_panorama.rs";
 }

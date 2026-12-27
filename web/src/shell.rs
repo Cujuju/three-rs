@@ -379,6 +379,7 @@ Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
 TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
 TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
 VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
+VideoPanorama, webgpu_video_panorama, "../../examples/webgpu_video_panorama.rs";
 VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
 VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
 VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
@@ -903,6 +904,10 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
                 if let Some((controls, mut camera)) = page.example.controls_and_camera() {
                     controls.pointer_down(&mut camera, &pointer_event(&event));
                 };
+                if let Example::VideoPanorama(app) = &mut page.example {
+                    let (x, y) = (event.client_x(), event.client_y());
+                    webgpu_video_panorama::pointer_down(app, f64::from(x), f64::from(y));
+                }
             },
         );
     }
@@ -919,6 +924,10 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
                 if let Some((controls, mut camera)) = page.example.controls_and_camera() {
                     controls.pointer_move(&mut camera, &pointer_event(&event));
                 };
+                if let Example::VideoPanorama(app) = &mut page.example {
+                    let (x, y) = (event.client_x(), event.client_y());
+                    webgpu_video_panorama::pointer_move(app, f64::from(x), f64::from(y));
+                }
             },
         );
     }
@@ -931,6 +940,9 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
             let mut page = page.borrow_mut();
             if let Some(controls) = page.example.controls() {
                 controls.pointer_up(&pointer_event(&event));
+            }
+            if let Example::VideoPanorama(app) = &mut page.example {
+                webgpu_video_panorama::pointer_up(app);
             }
         });
     }

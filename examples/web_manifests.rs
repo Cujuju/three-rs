@@ -503,6 +503,9 @@ mod webgpu_tsl_wood;
 #[path = "webgpu_video_frame.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_video_frame;
+#[path = "webgpu_video_panorama.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_video_panorama;
 #[path = "webgpu_volume_cloud.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_volume_cloud;
@@ -873,6 +876,9 @@ const GRADED: &[(&str, fn())] = &[
     }),
     ("webgpu_tsl_wood", || drop(webgpu_tsl_wood::init())),
     ("webgpu_video_frame", || drop(webgpu_video_frame::init())),
+    ("webgpu_video_panorama", || {
+        drop(webgpu_video_panorama::init())
+    }),
     ("webgpu_volume_cloud", || drop(webgpu_volume_cloud::init())),
     ("webgpu_volume_fire", || drop(webgpu_volume_fire::init())),
     ("webgpu_volume_lighting", || {

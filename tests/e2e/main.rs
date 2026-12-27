@@ -565,6 +565,10 @@ mod webgpu_materials_video;
 #[allow(dead_code)]
 mod webgpu_video_frame;
 
+#[path = "../../examples/webgpu_video_panorama.rs"]
+#[allow(dead_code)]
+mod webgpu_video_panorama;
+
 #[path = "../../examples/webgpu_vxgi.rs"]
 #[allow(dead_code)]
 mod webgpu_vxgi;
@@ -8238,6 +8242,75 @@ fn webgpu_morphtargets() {
     });
 }
 
+/// `pano.webm` inside a sphere. Three's harness stops the clock on the video's
+/// first frame, which is VP8, and the port decodes that same frame from the
+/// file. No other rung has a mirrored geometry with a video for its map.
+#[test]
+fn webgpu_video_panorama() {
+    let name = "webgpu_video_panorama";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_video_panorama::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_video_panorama::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_video_panorama::animate, |app| {
+        app.renderer.device()
+    });
+
+    // Drag the view a quarter round and up past the limit, a second on: a new
+    // camera over a new frame, uploaded once.
+    webgpu_video_panorama::pointer_down(&mut app, 500.0, 100.0);
+    webgpu_video_panorama::pointer_move(&mut app, -400.0, 1100.0);
+    webgpu_video_panorama::pointer_up(&mut app);
+    webgpu_video_panorama::pointer_move(&mut app, 0.0, 0.0);
+    three_rs::testing::pin_time(Some(1000.0));
+    webgpu_video_panorama::animate(&mut app);
+    three_rs::testing::pin_time(Some(0.0));
+    assert_eq!((app.lon, app.lat), (90.0, -85.0));
+    assert_eq!(app.renderer.info().build.textures_uploaded, 1);
+    let (_, _, later) = app.renderer.read_canvas_pixels().unwrap();
+    three_rs::testing::write_png(
+        out.join("later.png").to_str().unwrap(),
+        width,
+        height,
+        &later,
+    );
+    assert_ne!(pixels, later);
+}
+
 /// `sintel.mp4` over 200 cubes of 200 Phong materials that share one
 /// `VideoTexture`. Three's harness stops the clock on the frame the page seeks
 /// to, 3 s, and the port decodes that same frame from the file.
@@ -10573,6 +10646,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_materials_video);
     // A decoded frame per rendered one, each uploaded once.
     rung!(webgpu_video_frame, 1);
+    rung!(webgpu_video_panorama);
     // The bake is steady from its fifth frame: the fourth packs the first pass
     // into the grid, and the fifth is the first to trace against those probes.
     rung!(
