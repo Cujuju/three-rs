@@ -13,24 +13,26 @@
 //! Only the point at which an intermediate is evaluated is not compared.
 
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
-use three_rs::materials::volume::VolumeNodeMaterial;
 use three_rs::materials::{
     setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
 };
-use three_rs::nodes::display::{bayer16, curl_noise};
+use three_rs::nodes::display::curl_noise;
 use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeRef, Type};
+use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
-use three_rs::{Color, Data3DTexture, MinFilter, Texture, TextureFilter};
+use three_rs::{Color, Texture};
 
 #[path = "../examples/webgpu_volume_fire.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_fire;
+
+#[path = "../examples/webgpu_volume_lighting.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting;
 
 use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
 
@@ -240,34 +242,6 @@ fn validate(wgsl: &str, what: &str) {
     .unwrap_or_else(|e| panic!("{what}: {e:?}\n{wgsl}"));
 }
 
-/// `webgpu_volume_lighting`'s volume.
-fn lighting_volume() -> MeshBasicNodeMaterial {
-    let noise = Data3DTexture::new(vec![0; 8], 2, 2, 2, wgpu::TextureFormat::R8Unorm);
-    noise.set_min_filter(MinFilter::Linear);
-    noise.set_mag_filter(TextureFilter::Linear);
-    let smoke_amount = uniform_value(Type::F32, vec![2.0]);
-    let depth = DepthTexture::new();
-    VolumeNodeMaterial {
-        offset_node: Some(bayer16(screen_coordinate()).x()),
-        scattering_anisotropy_node: Some(uniform_value(Type::F32, vec![0.0])),
-        scattering_node: Some(Rc::new(move |position_ray: &NodeRef| {
-            let time_scaled = vec3_join(vec![time(), float(0.0), time().mul(0.3)]);
-            let noise = texture_3d(&noise, float(0.0));
-            let sample_grain = |scale: f64, time_scale: f64| {
-                let at = position_ray.add(time_scaled.mul(time_scale)).mul(scale);
-                noise.sample(at.modulo(1.0)).x().add(0.5)
-            };
-            let density = sample_grain(0.1, 1.0)
-                .mul(sample_grain(0.05, 1.0))
-                .mul(sample_grain(0.02, 2.0));
-            mix(1.0, density, smoke_amount.clone())
-        })),
-        depth_node: Some(depth_texture_sample(&depth, screen_uv())),
-        ..VolumeNodeMaterial::default()
-    }
-    .build()
-}
-
 fn lighting_context() -> SetupContext {
     SetupContext {
         lights: vec![
@@ -292,7 +266,9 @@ fn lighting_context() -> SetupContext {
 
 #[test]
 fn volume_lighting_fragment_matches_three() {
-    let flow = setup(&lighting_volume(), &lighting_context(), None);
+    let noise = webgpu_volume_lighting::create_texture_3d();
+    let (volume, _) = webgpu_volume_lighting::volumetric_material(&noise, &DepthTexture::new());
+    let flow = setup(&volume, &lighting_context(), None);
     let program = NodeBuilder::new().build(&flow);
     let three = include_str!("fixtures/volume/lighting.fragment.wgsl");
     validate(&program.fragment_wgsl, "volume_lighting fragment");
@@ -301,6 +277,18 @@ fn volume_lighting_fragment_matches_three() {
         &section(three, "// flow", "output.color"),
         "volume_lighting fragment flow",
     );
+}
+
+/// `webgpu_volume_lighting`'s fill, by the checksum `tests/nodes_texture_wgsl.rs`
+/// uses: `( sum * 31 + byte ) >>> 0`, from the page's loop run under Node
+/// against r188's `ImprovedNoise.js`.
+#[test]
+fn volume_lighting_data_matches_three() {
+    let data = webgpu_volume_lighting::volume_data();
+    let checksum = data.iter().fold(0u32, |sum, &b| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(b))
+    });
+    assert_eq!(checksum, 2_916_720_150);
 }
 
 #[test]
