@@ -31,6 +31,12 @@ mod webgpu_lights_ies_spotlight;
 #[path = "../examples/webgpu_lights_rectarealight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_rectarealight;
+#[path = "../examples/webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_bpcem;
+#[path = "../examples/webgpu_materials_retroreflection.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_retroreflection;
 #[path = "../examples/webgpu_mrt_mask.rs"]
 #[allow(dead_code)]
 mod webgpu_mrt_mask;
@@ -53,8 +59,10 @@ mod webgpu_skinning_instancing_individual;
 use std::collections::{BTreeMap, HashSet};
 
 use three_rs::lights::{IesMap, LightKind, ShadowFilter, ShadowFilterMap};
+use three_rs::materials::environment::Environment;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::{setup, SetupContext};
+use three_rs::nodes::pmrem_node::PmremEnvironment;
 use three_rs::nodes::NodeBuilder;
 
 /// The part of a fragment module the fingerprint is taken over.
@@ -584,6 +592,68 @@ fn a_rect_area_light_on_a_clearcoat_matches_three() {
     let ours = fingerprint(&program.fragment_wgsl, Region::Body);
     let three = fingerprint(&fixture("rect_area_clearcoat_m01.wgsl"), Region::Body);
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// Not a display node: the retroreflective lobe of `PhysicalLightingModel`
+/// and `EnvironmentNode`, over the whole `main()` of the bands of
+/// `webgpu_materials_retroreflection`: two point lights, the night
+/// environment and the fog.
+#[test]
+fn retroreflective_bands_match_three() {
+    let light = |index| LightDesc {
+        color_node: None,
+        projection: None,
+        probe_grid: None,
+        index,
+        kind: LightKind::Point,
+        ies_map: None,
+        shadow_map: None,
+    };
+    let environment = PmremEnvironment::from_equirectangular(&three_rs::Texture::new(4, 2, None));
+    let context = SetupContext {
+        lights: vec![light(0), light(1)],
+        environment: Some(Environment::Pmrem(environment.handle())),
+        ..SetupContext::default()
+    };
+    let fog = three_rs::Fog::new(three_rs::Color::from_hex(0x0f131a), 4.0, 18.0);
+    let fog = three_rs::SceneFog::from(fog).node();
+    let material = webgpu_materials_retroreflection::band_material();
+    let program = NodeBuilder::new().build(&setup(&material, &context, Some(&fog)));
+
+    let three = fixture("webgpu_materials_retroreflection_m14_band.wgsl");
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}
+
+/// Not a display node: a material's own `envNode`, a PMREM read along an
+/// explicit uv for both the radiance and the irradiance, over the whole
+/// `main()` of `webgpu_materials_envmaps_bpcem`'s floor.
+#[test]
+fn box_projected_floor_matches_three() {
+    let environment = PmremEnvironment::new(&three_rs::CubeTexture::render_target(
+        4,
+        three_rs::textures::TextureType::HalfFloat,
+    ));
+    let material = webgpu_materials_envmaps_bpcem::ground_material(
+        &environment,
+        &three_rs::Texture::new(4, 4, None),
+        &three_rs::nodes::tsl::uniform_value(three_rs::nodes::Type::F32, vec![0.25]),
+        true,
+    );
+    let program = NodeBuilder::new().build(&setup(&material, &rect_area_lights(2), None));
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(
+            &fixture("webgpu_materials_envmaps_bpcem_m13_floor.wgsl"),
+            Region::Body
+        ),
+        "\n{}",
+        program.fragment_wgsl
+    );
 }
 
 /// Not a display node: `IESSpotLightNode.getSpotAttenuation()`, over the whole

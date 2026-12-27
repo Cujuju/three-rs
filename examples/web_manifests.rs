@@ -413,15 +413,24 @@ mod webgpu_lights_spotlight;
 #[path = "webgpu_lines_fat_wireframe.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_lines_fat_wireframe;
+#[path = "webgpu_loader_gltf_dispersion.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_loader_gltf_dispersion;
 #[path = "webgpu_materials_displacementmap.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_displacementmap;
+#[path = "webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_materials_envmaps_bpcem;
 #[path = "webgpu_materials_envmaps_groundprojected.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_envmaps_groundprojected;
 #[path = "webgpu_materials_lightmap.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_lightmap;
+#[path = "webgpu_materials_retroreflection.rs"]
+#[allow(dead_code)] // only `init()` is called here
+mod webgpu_materials_retroreflection;
 #[path = "webgpu_materials_sss.rs"]
 #[allow(dead_code)] // only `init()` is called here
 mod webgpu_materials_sss;
@@ -868,6 +877,15 @@ const GRADED: &[(&str, fn())] = &[
         drop(webgpu_textures_2d_array::init())
     }),
     ("webgpu_tonemapping", || drop(webgpu_tonemapping::init())),
+    ("webgpu_materials_retroreflection", || {
+        drop(webgpu_materials_retroreflection::init())
+    }),
+    ("webgpu_loader_gltf_dispersion", || {
+        drop(webgpu_loader_gltf_dispersion::init())
+    }),
+    ("webgpu_materials_envmaps_bpcem", || {
+        drop(webgpu_materials_envmaps_bpcem::init())
+    }),
     ("webgpu_tsl_procedural_terrain", || {
         drop(webgpu_tsl_procedural_terrain::init())
     }),

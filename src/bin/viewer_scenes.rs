@@ -217,4 +217,7 @@ examples! {
     viewer VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
     viewer VolumeAurora, webgpu_volume_aurora, "../../examples/webgpu_volume_aurora.rs";
     viewer Caustics, webgpu_caustics, "../../examples/webgpu_caustics.rs";
+    web MaterialsRetroreflection, webgpu_materials_retroreflection, "../../examples/webgpu_materials_retroreflection.rs";
+    web MaterialsEnvmapsBpcem, webgpu_materials_envmaps_bpcem, "../../examples/webgpu_materials_envmaps_bpcem.rs";
+    web LoaderGltfDispersion, webgpu_loader_gltf_dispersion, "../../examples/webgpu_loader_gltf_dispersion.rs";
 }

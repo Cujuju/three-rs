@@ -599,6 +599,10 @@ pub struct UniformContext<'a> {
     pub material_sheen: f64,
     pub material_sheen_color: Color,
     pub material_sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    pub material_retroreflectivity: f64,
+    /// `MeshPhysicalMaterial.dispersion`.
+    pub material_dispersion: f64,
     /// `MeshPhysicalMaterial.iridescence`.
     pub material_iridescence: f64,
     /// `MeshPhysicalMaterial.iridescenceIOR`.
@@ -774,6 +778,8 @@ impl Default for UniformContext<'_> {
             material_specular_intensity: 1.0,
             material_specular_color: Color::new(1.0, 1.0, 1.0),
             material_sheen: 0.0,
+            material_retroreflectivity: 0.0,
+            material_dispersion: 0.0,
             material_sheen_color: Color::new(0.0, 0.0, 0.0),
             material_sheen_roughness: 1.0,
             material_iridescence: 0.0,
@@ -1027,6 +1033,10 @@ impl UniformContext<'_> {
                     self.material_specular_color.g as f32,
                     self.material_specular_color.b as f32,
                 ],
+                UniformSource::MaterialRetroreflectivity => {
+                    vec![self.material_retroreflectivity as f32]
+                }
+                UniformSource::MaterialDispersion => vec![self.material_dispersion as f32],
                 UniformSource::MaterialSheen => vec![self.material_sheen as f32],
                 UniformSource::MaterialSheenColor => vec![
                     self.material_sheen_color.r as f32,

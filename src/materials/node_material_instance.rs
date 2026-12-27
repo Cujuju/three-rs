@@ -120,7 +120,7 @@ impl MeshBasicNodeMaterial {
             return;
         };
         let from = node_material.borrow();
-        copy_nodes!(from => self; color_node, opacity_node, alpha_test_node, emissive_node, lights_node, mask_node, mask_shadow_node, cast_shadow_node, cast_shadow_position_node, received_shadow_position_node, light_map_node, specular_node, normal_node, position_node, geometry_node, scale_node, rotation_node, size_node, vertex_node, fragment_node, output_node, backdrop_node, backdrop_alpha_node, mrt_node, metalness_node, roughness_node, thickness_color_node, thickness_distortion_node, thickness_ambient_node, thickness_attenuation_node, thickness_power_node, thickness_scale_node, clearcoat_node, clearcoat_roughness_node, depth_node, context_overrides, context_node);
+        copy_nodes!(from => self; env_node, color_node, opacity_node, alpha_test_node, emissive_node, lights_node, mask_node, mask_shadow_node, cast_shadow_node, cast_shadow_position_node, received_shadow_position_node, light_map_node, specular_node, normal_node, position_node, geometry_node, scale_node, rotation_node, size_node, vertex_node, fragment_node, output_node, backdrop_node, backdrop_alpha_node, mrt_node, metalness_node, roughness_node, thickness_color_node, thickness_distortion_node, thickness_ambient_node, thickness_attenuation_node, thickness_power_node, thickness_scale_node, clearcoat_node, clearcoat_roughness_node, retroreflectivity_node, dispersion_node, depth_node, context_overrides, context_node);
     }
 
     /// This material with its node fields as [`sync_nodes`](Self::sync_nodes)
@@ -159,6 +159,7 @@ impl MeshBasicNodeMaterial {
             refraction_ratio,
             env_map,
             pmrem_env,
+            env_node: _,
             color_node: _,
             opacity_node: _,
             alpha_test_node: _,
@@ -208,6 +209,8 @@ impl MeshBasicNodeMaterial {
             sheen,
             sheen_color: _,
             sheen_roughness,
+            retroreflectivity,
+            dispersion,
             diffuse_roughness,
             ior,
             specular_intensity,
@@ -258,6 +261,8 @@ impl MeshBasicNodeMaterial {
             thickness_scale_node: _,
             clearcoat_node: _,
             clearcoat_roughness_node: _,
+            retroreflectivity_node: _,
+            dispersion_node: _,
             subclass,
             depth_node: _,
             context_overrides: _,
@@ -313,6 +318,8 @@ impl MeshBasicNodeMaterial {
             clearcoat_roughness,
             sheen,
             sheen_roughness,
+            retroreflectivity,
+            dispersion,
             diffuse_roughness,
             ior,
             specular_intensity,
@@ -437,6 +444,8 @@ impl MeshBasicNodeMaterial {
             "sheen" => self.sheen.into(),
             "sheenColor" => self.sheen_color.into(),
             "sheenRoughness" => self.sheen_roughness.into(),
+            "retroreflectivity" => self.retroreflectivity.into(),
+            "dispersion" => self.dispersion.into(),
             "diffuseRoughness" => self.diffuse_roughness.into(),
             "ior" => self.ior.into(),
             "specularIntensity" => self.specular_intensity.into(),

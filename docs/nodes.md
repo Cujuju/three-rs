@@ -2700,7 +2700,7 @@ the glow missing. §26.6 lists the pixel counts.
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+* **Dispersion (§108), iridescence, sheen, retroreflection.** Other flags of the same
   lighting model; none is in this glTF.
 
 ### 26.6 What the pixels found
@@ -7707,10 +7707,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize`, `dispersion` and `retroreflectivity` are `PropertyNode`s, named
-  fragment vars that three's physical or line material assigns. In the port
-  each would be a var nothing assigns.
+- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`
+  and `gapSize` are `PropertyNode`s, named fragment vars that three's physical
+  or line material assigns. In the port each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7729,10 +7728,10 @@ The features they wait on:
   They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
   `Line2`'s `useDash` branch and its `instanceDistanceStart` /
   `instanceDistanceEnd` attributes.
-- **`dispersion` and `materialDispersion`.** They need a dispersion field and
-  the dispersion loop in `getIBLVolumeRefraction`.
-- **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
-  and the retroreflective lobe in `PhysicalLightingModel.direct()`.
+
+`retroreflectivity` and `materialRetroreflectivity` came with
+`webgpu_materials_retroreflection` (§106), `dispersion` and
+`materialDispersion` with `webgpu_loader_gltf_dispersion` (§108).
 
 ### 78.1 The BRDF and LTC functions are standalone
 
@@ -9657,8 +9656,7 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Dispersion and retroreflection, the last
-two `PhysicalLightingModel` flags, are still off for every material.
+The port makes the same three calls.
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9783,8 +9781,8 @@ The flip is static in both: the back half writes
 
 It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
-under a light is untested. So are dispersion and the multi-object
-`transparentDoublePass` order (§96.3).
+under a light is untested. So is the multi-object `transparentDoublePass` order
+(§96.3).
 
 ## 97. Component types in operators and math methods
 
@@ -10168,3 +10166,60 @@ fragment stage asserts that none does, because no graded page needs it.
 
 An `array()` held by `to_const()` or `to_var()` is indexed whole:
 `weights.element( gx ).x` reads one component of the `vec3` element.
+
+## 106. `webgpu_materials_retroreflection`: a lobe that points back
+
+`retroreflectivity` (and `retroreflectivityNode`) blends the physical
+material's specular lobe with one aimed at the viewer:
+
+- **Each light** evaluates `BRDF_GGX` twice, the second time with
+  `viewDirection: reflect( -positionViewDirection, normalView )`, whose half
+  vector meets the normal when the light is at the eye. The two are mixed by
+  `Retroreflectivity`, and so are their Fresnel terms, which decide what is
+  left for the diffuse lobe. `brdf_ggx_on` takes the view direction for this.
+- **The environment** is read a second time along the view direction instead of
+  its reflection, bent towards the normal by `roughness⁴` as the first read is.
+
+`tests/nodes_display_wgsl.rs` compares the page's bands with three's dump.
+
+### 106.1 A reflector that only a closure holds
+
+`hashBlur( reflection )` keeps the reflector in a closure until the material is
+first built. The registry of reflectors dropped one whose default texture no
+graph held, so the page's floor lost its reflector while the night environment
+was being drawn, before the floor was. `ReflectorNode` holds the texture now.
+
+## 107. `webgpu_materials_envmaps_bpcem`: a material's own `envNode`
+
+`MeshBasicNodeMaterial::env_node` is `material.envNode`. It comes before
+`pmrem_env`, the port's stand-in for `envMap`, and before `scene.environment`,
+and its intensity is the scene's, as `envMap`'s is not.
+
+It holds an `EnvironmentNode`, a closure that is given a direction and a level.
+`pmremTexture( texture, uvNode )` is one that ignores the direction: a `uvNode`
+wins over the direction `EnvironmentNode` would have used, for the radiance and
+for the irradiance alike. The page bends `reflectVector` with
+`getParallaxCorrectNormal()` there.
+
+`tests/nodes_display_wgsl.rs` compares the page's floor with three's dump.
+
+### 107.1 An ICC profile is applied to data too
+
+`textures/lava/lavatile.jpg` is an Adobe RGB JPEG, and the page reads it as a
+roughness map with no colour space. An `<img>` is converted to sRGB while it is
+decoded all the same, which moves its red channel by up to 59 of 255.
+`src/loaders/icc.rs` does it for everything `ImageLoader` loads. It is not done
+for glTF images, for which three asks for `colorSpaceConversion: 'none'`.
+
+## 108. `webgpu_loader_gltf_dispersion`: a refraction per channel
+
+`dispersion` (`KHR_materials_dispersion`) and `dispersionNode` spread a
+transmissive material's index of refraction: red refracts at
+`ior - spread`, green at `ior` and blue at `ior + spread`, with
+`spread = ( ior - 1 ) · dispersion · 0.025`. `ibl_volume_refraction` then does
+its work three times in a `Loop`, and keeps one channel of each pass: the ray,
+its exit point on the screen, the bicubic read of the opaque copy and the
+attenuation along the ray. The alpha is the mean of the three reads. An index of
+1 has no spread, whatever the dispersion is.
+
+`tests/nodes_transmission_wgsl.rs` compares the loop with three's dump.

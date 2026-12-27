@@ -344,6 +344,13 @@ pub struct MeshBasicNodeMaterial {
     /// owns the generated atlas; `scene.environment` reaches the same place by
     /// being copied onto every material that has none of its own.
     pub pmrem_env: Option<environment::PmremHandle>,
+    /// `NodeMaterial.envNode` on a PBR material: a graph over
+    /// `pmremTexture()`s, read ahead of the material's `envMap`
+    /// ([`pmrem_env`](Self::pmrem_env)) and of the scene's environment.
+    ///
+    /// Three's `MeshBasicNodeMaterial`, Lambert and Phong read an `envNode`
+    /// too, as a plain cube lookup; the port does not, and says so.
+    pub env_node: Option<environment::EnvironmentNode>,
     /// `NodeMaterial.colorNode` — replaces the `materialColor` uniform in
     /// `setupDiffuseColor()`.
     pub color_node: Option<NodeRef>,
@@ -573,6 +580,16 @@ pub struct MeshBasicNodeMaterial {
     pub sheen_color: Color,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     pub sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`, in `[0, 1]`: how far the
+    /// specular lobe is turned back towards the viewer. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useRetroreflection`, which builds a second
+    /// GGX lobe about the reflected view direction and blends by it.
+    pub retroreflectivity: f64,
+    /// `MeshPhysicalMaterial.dispersion`: how far the index of refraction
+    /// spreads between red and blue. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useDispersion`, which refracts each channel
+    /// on its own. Only a transmissive material reads it.
+    pub dispersion: f64,
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
@@ -775,6 +792,14 @@ pub struct MeshBasicNodeMaterial {
     /// `clearcoat` is, as `useClearcoat` is `clearcoat > 0 || clearcoatNode
     /// !== null`.
     pub clearcoat_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.retroreflectivityNode`, replacing the
+    /// `materialRetroreflectivity` uniform. Setting it turns the lobe on
+    /// whatever `retroreflectivity` is.
+    pub retroreflectivity_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.dispersionNode`, replacing the
+    /// `materialDispersion` uniform. Setting it turns dispersion on whatever
+    /// `dispersion` is.
+    pub dispersion_node: Option<NodeRef>,
     /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
     /// [`clearcoat_node`](Self::clearcoat_node).
     pub clearcoat_roughness_node: Option<NodeRef>,
@@ -968,6 +993,8 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
             anisotropy_map: None,
+            retroreflectivity: 0.0,
+            dispersion: 0.0,
             iridescence: 0.0,
             iridescence_ior: 1.3,
             iridescence_thickness_minimum: 100.0,
@@ -989,6 +1016,7 @@ impl Default for MeshBasicNodeMaterial {
             refraction_ratio: 0.98,
             env_map: None,
             pmrem_env: None,
+            env_node: None,
             color_node: None,
             opacity_node: None,
             alpha_test_node: None,
@@ -1013,6 +1041,8 @@ impl Default for MeshBasicNodeMaterial {
             thickness_power_node: None,
             thickness_scale_node: None,
             clearcoat_node: None,
+            retroreflectivity_node: None,
+            dispersion_node: None,
             clearcoat_roughness_node: None,
             subclass: None,
             depth_node: None,

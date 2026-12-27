@@ -12,6 +12,7 @@ mod gif;
 mod gltf_loader;
 mod hdr_cube_texture_loader;
 mod hdr_loader;
+mod icc;
 mod ies_loader;
 mod ktx2_loader;
 mod lut_3dl_loader;

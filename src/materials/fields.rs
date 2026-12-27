@@ -46,6 +46,7 @@ pub(crate) enum Field {
     RefractionRatio,
     EnvMap,
     PmremEnv,
+    EnvNode,
     ColorNode,
     OpacityNode,
     AlphaTestNode,
@@ -82,6 +83,8 @@ pub(crate) enum Field {
     Sheen,
     SheenColor,
     SheenRoughness,
+    Retroreflectivity,
+    Dispersion,
     DiffuseRoughness,
     Ior,
     SpecularIntensity,
@@ -130,12 +133,14 @@ pub(crate) enum Field {
     ThicknessScaleNode,
     ClearcoatNode,
     ClearcoatRoughnessNode,
+    RetroreflectivityNode,
+    DispersionNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 87] = {
+    pub(crate) const ALL: [Field; 92] = {
         use Field::*;
         [
             Color,
@@ -144,6 +149,7 @@ impl Field {
             RefractionRatio,
             EnvMap,
             PmremEnv,
+            EnvNode,
             ColorNode,
             OpacityNode,
             AlphaTestNode,
@@ -180,6 +186,8 @@ impl Field {
             Sheen,
             SheenColor,
             SheenRoughness,
+            Retroreflectivity,
+            Dispersion,
             DiffuseRoughness,
             Ior,
             SpecularIntensity,
@@ -225,6 +233,8 @@ impl Field {
             ThicknessScaleNode,
             ClearcoatNode,
             ClearcoatRoughnessNode,
+            RetroreflectivityNode,
+            DispersionNode,
         ]
     };
 
@@ -238,6 +248,7 @@ impl Field {
             RefractionRatio => "refractionRatio",
             EnvMap => "envMap",
             PmremEnv => "envMap (PMREM)",
+            EnvNode => "envNode",
             ColorNode => "colorNode",
             OpacityNode => "opacityNode",
             AlphaTestNode => "alphaTestNode",
@@ -274,6 +285,8 @@ impl Field {
             Sheen => "sheen",
             SheenColor => "sheenColor",
             SheenRoughness => "sheenRoughness",
+            Retroreflectivity => "retroreflectivity",
+            Dispersion => "dispersion",
             DiffuseRoughness => "diffuseRoughness",
             Ior => "ior",
             SpecularIntensity => "specularIntensity",
@@ -319,6 +332,8 @@ impl Field {
             ThicknessScaleNode => "thicknessScaleNode",
             ClearcoatNode => "clearcoatNode",
             ClearcoatRoughnessNode => "clearcoatRoughnessNode",
+            RetroreflectivityNode => "retroreflectivityNode",
+            DispersionNode => "dispersionNode",
         }
     }
 
@@ -331,6 +346,7 @@ impl Field {
         match self {
             EnvMap => m.env_map.is_some(),
             PmremEnv => m.pmrem_env.is_some(),
+            EnvNode => m.env_node.is_some(),
             ColorNode => m.color_node.is_some(),
             OpacityNode => m.opacity_node.is_some(),
             AlphaTestNode => m.alpha_test_node.is_some(),
@@ -373,6 +389,8 @@ impl Field {
             ThicknessScaleNode => m.thickness_scale_node.is_some(),
             ClearcoatNode => m.clearcoat_node.is_some(),
             ClearcoatRoughnessNode => m.clearcoat_roughness_node.is_some(),
+            RetroreflectivityNode => m.retroreflectivity_node.is_some(),
+            DispersionNode => m.dispersion_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -395,6 +413,8 @@ impl Field {
             | Sheen
             | SheenColor
             | SheenRoughness
+            | Retroreflectivity
+            | Dispersion
             | DiffuseRoughness
             | Ior
             | SpecularIntensity
@@ -565,6 +585,7 @@ const PHONG_SPECULAR: &[Field] = &[Specular, Shininess, SpecularNode, SpecularMa
 /// environment `PhysicalLightingModel` samples.
 const STANDARD: &[Field] = &[
     PmremEnv,
+    EnvNode,
     Metalness,
     Roughness,
     MetalnessMap,
@@ -591,6 +612,10 @@ const PHYSICAL: &[Field] = &[
     Sheen,
     SheenColor,
     SheenRoughness,
+    Retroreflectivity,
+    Dispersion,
+    RetroreflectivityNode,
+    DispersionNode,
     Iridescence,
     IridescenceIor,
     IridescenceThicknessMinimum,
@@ -642,7 +667,7 @@ impl MaterialKind {
                     &[EnvMap, Reflectivity, SpecularMap],
                     NORMAL,
                 ],
-                loud: &[PmremEnv],
+                loud: &[PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Phong => KindTable {
@@ -658,13 +683,13 @@ impl MaterialKind {
                 ],
                 // Phong and Lambert wrap the same environment node in their
                 // own lighting model, which is not ported.
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
                 reads: &[DIFFUSE, AO, LIGHT_MAP, NORMAL, LIT_EMISSIVE, BACKDROP],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Toon => KindTable {
@@ -678,13 +703,13 @@ impl MaterialKind {
                     BACKDROP,
                     &[GradientMap],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Matcap => KindTable {
                 flow: Flow::Unlit,
                 reads: &[DIFFUSE, NORMAL, UNLIT_EMISSIVE, BACKDROP, &[Matcap]],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Standard => KindTable {
@@ -699,7 +724,8 @@ impl MaterialKind {
                     STANDARD,
                 ],
                 // A plain cube three would PMREM on the fly; the port takes
-                // a PMREM through `pmrem_env` (or `scene.environment`).
+                // a PMREM through `pmrem_env` or `env_node` (or
+                // `scene.environment`).
                 loud: &[EnvMap],
                 draw: &[],
             },
@@ -725,7 +751,7 @@ impl MaterialKind {
                 // opacity reaches the packed normal's `w`.
                 reads: &[&[Opacity, OpacityNode, AlphaMap], NORMAL],
                 // No lighting step for a backdrop blend to sit in.
-                loud: &[EnvMap, PmremEnv, BackdropNode],
+                loud: &[EnvMap, PmremEnv, EnvNode, BackdropNode],
                 draw: &[],
             },
             MaterialKind::Sprite => KindTable {
@@ -737,7 +763,7 @@ impl MaterialKind {
                     BACKDROP,
                     &[ScaleNode, RotationNode, Rotation, SizeAttenuation],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Points => KindTable {
@@ -751,14 +777,14 @@ impl MaterialKind {
                     BACKDROP,
                     &[ScaleNode, RotationNode, SizeNode],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[DrawRule::SpriteSize],
             },
             MaterialKind::Line2 => KindTable {
                 flow: Flow::Unlit,
                 // `Line2NodeMaterial`'s screen-space quad and coverage.
                 reads: &[DIFFUSE, UNLIT_EMISSIVE, BACKDROP, &[Linewidth, WorldUnits]],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, PmremEnv, EnvNode],
                 draw: &[],
             },
         }
@@ -946,9 +972,8 @@ mod tests {
             }
             // Read only to interpolate by the map.
             IridescenceThicknessMinimum => vec![Iridescence, IridescenceThicknessMap],
-            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor => {
-                vec![Transmission]
-            }
+            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor
+            | Dispersion | DispersionNode => vec![Transmission],
             BackdropAlphaNode => vec![BackdropNode],
             ThicknessDistortionNode
             | ThicknessAmbientNode
@@ -988,6 +1013,12 @@ mod tests {
                     max_lod: float(8.0),
                 })
             }
+            EnvNode => {
+                let node = t.node(field).expect("a node marker").xyz();
+                m.env_node = Some(crate::materials::environment::EnvironmentNode::new(
+                    move |_, _| node.clone(),
+                ));
+            }
             ColorNode => m.color_node = t.node(field),
             OpacityNode => m.opacity_node = t.node(field).map(|n| n.x()),
             AlphaTestNode => m.alpha_test_node = t.node(field).map(|n| n.x()),
@@ -1024,6 +1055,8 @@ mod tests {
             Sheen => m.sheen = 1.0,
             SheenColor => m.sheen_color = c,
             SheenRoughness => m.sheen_roughness = 0.5,
+            Retroreflectivity => m.retroreflectivity = 0.5,
+            Dispersion => m.dispersion = 0.5,
             DiffuseRoughness => m.diffuse_roughness = 0.5,
             Ior => m.ior = 1.2,
             SpecularIntensity => m.specular_intensity = 0.5,
@@ -1071,6 +1104,8 @@ mod tests {
             ClearcoatRoughnessNode => {
                 m.clearcoat_roughness_node = t.node(field).map(|n| n.x());
             }
+            RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
+            DispersionNode => m.dispersion_node = t.node(field).map(|n| n.x()),
         }
     }
 
@@ -1105,6 +1140,8 @@ mod tests {
             Sheen => Probe::Uniform(&[U::MaterialSheen]),
             SheenColor => Probe::Uniform(&[U::MaterialSheenColor]),
             SheenRoughness => Probe::Uniform(&[U::MaterialSheenRoughness]),
+            Retroreflectivity => Probe::Uniform(&[U::MaterialRetroreflectivity]),
+            Dispersion => Probe::Uniform(&[U::MaterialDispersion]),
             DiffuseRoughness => Probe::Uniform(&[U::MaterialDiffuseRoughness]),
             Ior => Probe::Uniform(&[U::MaterialIor]),
             SpecularIntensity => Probe::Uniform(&[U::MaterialSpecularIntensity]),
@@ -1268,14 +1305,14 @@ mod tests {
         for kind in KINDS {
             let mut material = material(kind);
             assert!(material.unsupported_fields().is_empty(), "{kind:?}");
-            for field in [EnvMap, PmremEnv, BackdropNode, SpecularMap] {
+            for field in [EnvMap, PmremEnv, EnvNode, BackdropNode, SpecularMap] {
                 set(&mut material, field, &t);
             }
             let expected: &[&str] = match kind {
-                MaterialKind::Basic => &["envMap (PMREM)"],
+                MaterialKind::Basic => &["envMap (PMREM)", "envNode"],
                 MaterialKind::Standard | MaterialKind::Physical => &["envMap"],
-                MaterialKind::Normal => &["envMap", "envMap (PMREM)", "backdropNode"],
-                _ => &["envMap", "envMap (PMREM)"],
+                MaterialKind::Normal => &["envMap", "envMap (PMREM)", "envNode", "backdropNode"],
+                _ => &["envMap", "envMap (PMREM)", "envNode"],
             };
             assert_eq!(material.unsupported_fields(), expected, "{kind:?}");
         }

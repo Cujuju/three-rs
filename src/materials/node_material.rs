@@ -1986,8 +1986,11 @@ fn setup_standard(
     // The `float()` matters when the node is wider than a float, as a bare
     // `texture( map )` is: `DiffuseContribution` then takes `1 - map.x` on
     // every channel, not `1 - map.rgb` (`webgpu_lights_selective`, §46).
+    //
+    // It also makes a node of its own that the shader reads twice, so three
+    // hoists it into a `nodeConst` whatever is inside, a constant included.
     let metalness_node = match &material.metalness_node {
-        Some(node) => node.to_float(),
+        Some(node) => crate::nodes::tsl::to_const(None, node.to_float()),
         None => material_metalness_value(),
     };
     fragment.push(metalness().assign(metalness_node.clone()));
@@ -2053,7 +2056,7 @@ fn setup_standard(
 
     // `MeshPhysicalNodeMaterial.setupVariants()`, after
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
-    // iridescence, then anisotropy.
+    // retroreflection, iridescence, then anisotropy.
     //
     // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
     // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
@@ -2103,6 +2106,18 @@ fn setup_standard(
     if use_sheen {
         fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
         fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+    }
+
+    // RETROREFLECTION, gated on `useRetroreflection` — `this.retroreflectivity
+    // > 0 || this.retroreflectivityNode !== null`.
+    let use_retroreflection = table.reads(Field::Retroreflectivity)
+        && (material.retroreflectivity > 0.0 || material.retroreflectivity_node.is_some());
+    if use_retroreflection {
+        let value = match &material.retroreflectivity_node {
+            Some(node) => node.to_float(),
+            None => material_retroreflectivity(),
+        };
+        fragment.push(retroreflectivity().assign(value));
     }
 
     // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
@@ -2173,6 +2188,9 @@ fn setup_standard(
     } else {
         None
     };
+    // `useDispersion` — `this.dispersion > 0 || this.dispersionNode !== null`.
+    let use_dispersion = table.reads(Field::Dispersion)
+        && (material.dispersion > 0.0 || material.dispersion_node.is_some());
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
         let transmission_value = match &material.transmission_map {
@@ -2188,6 +2206,13 @@ fn setup_standard(
         fragment.push(thickness().assign(thickness_value));
         fragment.push(attenuation_distance().assign(material_attenuation_distance()));
         fragment.push(attenuation_color().assign(material_attenuation_color()));
+        if use_dispersion {
+            let value = match &material.dispersion_node {
+                Some(node) => node.to_float(),
+                None => material_dispersion(),
+            };
+            fragment.push(dispersion().assign(value));
+        }
     }
 
     fragment.push(emissive_color().assign(material_emissive_value(material)));
@@ -2202,10 +2227,17 @@ fn setup_standard(
     // lightsNode.getScope().hasLights ) )`. With neither, `setupOutgoingLight()`
     // stands as it is: `DiffuseColor.rgb`.
     let scene_lighting = material.lights && !ctx.lighting_disabled;
+    // `NodeMaterial.setupEnvironment()`: `envNode`, then `envMap`.
     let material_environment = material
-        .pmrem_env
+        .env_node
         .clone()
-        .map(environment::Environment::Pmrem);
+        .map(environment::Environment::Node)
+        .or_else(|| {
+            material
+                .pmrem_env
+                .clone()
+                .map(environment::Environment::Pmrem)
+        });
     let environment = material_environment
         .as_ref()
         .or(ctx.environment.as_ref())
@@ -2253,6 +2285,8 @@ fn setup_standard(
             use_diffuse_roughness,
             use_iridescence,
             use_anisotropy,
+            use_retroreflection,
+            use_dispersion,
             opaque_frame,
             fragment,
         );
@@ -2283,7 +2317,13 @@ fn setup_standard(
         // `EnvironmentNode` is a lighting node, so it adds to `radiance` and
         // `irradiance` after the scene's lights and before `indirect()`.
         if let Some(environment) = environment {
-            environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
+            environment::setup(
+                environment,
+                use_anisotropy,
+                use_clearcoat,
+                use_retroreflection,
+                fragment,
+            );
         }
         light_map_irradiance(material, fragment);
         // `AONode( context.ambientOcclusion )`, the last entry

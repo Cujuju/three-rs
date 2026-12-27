@@ -445,6 +445,18 @@ mod webgpu_shadowmap_array;
 #[allow(dead_code)]
 mod webgpu_shadow_contact;
 
+#[path = "../../examples/webgpu_materials_retroreflection.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_retroreflection;
+
+#[path = "../../examples/webgpu_loader_gltf_dispersion.rs"]
+#[allow(dead_code)]
+mod webgpu_loader_gltf_dispersion;
+
+#[path = "../../examples/webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_bpcem;
+
 #[path = "../../examples/webgpu_loader_gltf_diffuse_roughness.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf_diffuse_roughness;
@@ -5282,6 +5294,155 @@ fn webgpu_shadow_contact() {
     steady_frame(name, &mut app, webgpu_shadow_contact::animate, |app| {
         app.renderer.device()
     });
+}
+
+/// `MeshPhysicalMaterial.retroreflectivity`: the bands of five traffic cones
+/// send a lamp on the camera back to it, over a wet floor that is a
+/// `reflector()` blurred by `hashBlur()`.
+#[test]
+fn webgpu_materials_retroreflection() {
+    let name = "webgpu_materials_retroreflection";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_retroreflection::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_retroreflection::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_retroreflection::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// `KHR_materials_dispersion`: a grid of glass prisms whose index of refraction
+/// and dispersion both vary, in front of a cloth seen through them.
+#[test]
+fn webgpu_loader_gltf_dispersion() {
+    let name = "webgpu_loader_gltf_dispersion";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_loader_gltf_dispersion::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_loader_gltf_dispersion::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_loader_gltf_dispersion::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Box projected environment mapping: a floor whose `envNode` is a
+/// `pmremTexture()` read along `getParallaxCorrectNormal()`, between brick
+/// walls lit by two `RectAreaLight`s.
+///
+/// Ignored: three itself fails `webgpu_materials_envmaps_bpcem.jpg` on this
+/// machine by 2678 pixels. The port scores 2683, and no channel of its
+/// full-size frame is more than 2 from three's own. See
+/// `docs/webgpu_materials_envmaps_bpcem-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_envmaps_bpcem() {
+    let name = "webgpu_materials_envmaps_bpcem";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_envmaps_bpcem::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_envmaps_bpcem::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_envmaps_bpcem::animate,
+        |app| app.renderer.device(),
+    );
 }
 
 /// `KHR_materials_diffuse_roughness`: the EON rough-diffuse lobe of
@@ -11928,6 +12089,9 @@ fn steady_frame_builds_nothing() {
     // indirect texture for the tiles and again for the camera, as in three.
     rung!(webgpu_shadowmap_array, 2, 2);
     rung!(webgpu_shadow_contact);
+    rung!(webgpu_materials_retroreflection);
+    rung!(webgpu_loader_gltf_dispersion);
+    rung!(webgpu_materials_envmaps_bpcem);
     // The same two-frame cycle as `webgpu_postprocessing_difference`'s
     // above: `AfterImageNode`'s `_compRT` / `_oldRT` swap is the port's
     // `toggle_texture()` before every render, so frame two is the first to
