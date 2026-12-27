@@ -225,6 +225,7 @@ fn main() {
             geometry_attributes: Vec::new(),
             array_cameras: 0,
             orthographic: false,
+            perspective_shadows: Vec::new(),
             ambient_occlusion: None,
             indirect_specular: None,
             indirect_diffuse: None,

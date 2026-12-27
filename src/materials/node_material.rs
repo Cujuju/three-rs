@@ -11,6 +11,7 @@ use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::lights::LightKind;
 use crate::math::{ColorSpace, Transfer};
+use crate::nodes::builder::current_context;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
@@ -155,6 +156,11 @@ pub struct SetupContext {
     /// [`ClippingContext`]: crate::nodes::clipping::ClippingContext
     #[doc(hidden)]
     pub clipping: Option<std::rc::Rc<crate::nodes::clipping::ClippingContext>>,
+    /// The indices of the shadow-casting lights whose `shadow.camera` is not
+    /// orthographic, which `ShadowNode.setupShadowCoord()` branches on under a
+    /// logarithmic depth buffer. Empty without one, so it keys nothing there.
+    #[doc(hidden)]
+    pub perspective_shadows: Vec<usize>,
 }
 
 impl SetupContext {
@@ -641,9 +647,39 @@ pub fn setup(
     // `builder.camera.isOrthographicCamera`, which `positionViewDirection`
     // branches on, is in scope for the whole build in three.
     crate::nodes::tsl::with_orthographic_camera(ctx.orthographic, || {
+        let _shadows = (!ctx.perspective_shadows.is_empty()).then(|| {
+            crate::nodes::builder::push_context(|cx| {
+                cx.perspective_shadows = ctx.perspective_shadows.clone();
+            })
+        });
         with_tangent_attribute(ctx.has_tangent_attribute, || {
             setup_tangent(material, ctx, fog)
         })
+    })
+}
+
+/// `NodeMaterial.setupDepth()`, under the `depthWrite || depthTest` guard
+/// `setup()` puts on it: `depthNode`, else the renderer's MRT's `depth`
+/// output, else — with a logarithmic depth buffer — the fragment's own depth,
+/// which is linear under an orthographic camera.
+fn setup_depth(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Option<NodeRef> {
+    if !material.depth_write && !material.depth_test {
+        return None;
+    }
+    if let Some(node) = &material.depth_node {
+        return Some(node.clone());
+    }
+    let mrt = ctx.mrt.as_ref().and_then(|context| context.node.as_ref());
+    if let Some(node) = mrt.and_then(|node| node.get("depth")) {
+        return Some(node);
+    }
+    current_context(|cx| cx.logarithmic_depth_buffer).then(|| {
+        let view_z = position_view().z();
+        if ctx.orthographic {
+            view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
+        } else {
+            view_z_to_logarithmic_depth(view_z, camera_near(), camera_far())
+        }
     })
 }
 
@@ -975,14 +1011,7 @@ fn setup_inner(
 
     MaterialFlow {
         pre_vertex_statements: pre_vertex,
-        // `if ( this.depthWrite === true || this.depthTest === true )` —
-        // three's own guard on `setupDepth()`. The port carries only the
-        // explicit `depthNode` branch; the logarithmic / orthographic
-        // fallbacks want `renderer.logarithmicDepthBuffer`, which no rung sets.
-        depth: material
-            .depth_node
-            .clone()
-            .filter(|_| material.depth_write || material.depth_test),
+        depth: setup_depth(material, ctx),
         fragment_statements: fragment,
         output,
         output_assign,

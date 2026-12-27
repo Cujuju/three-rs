@@ -1486,32 +1486,45 @@ pub fn linear_depth() -> NodeRef {
 
 /// `projectionDepth( depth, near, far )` — `ViewportDepthNode.js`: a depth
 /// buffer value as `camera.projectionMatrix` would have produced it. Only a
-/// logarithmic depth buffer makes the two differ, and the port has none, so
-/// this is `depth` itself; `near` and `far` are the arguments that branch
-/// reads.
+/// logarithmic depth buffer makes the two differ; without one this is `depth`
+/// itself. Which it is, is the building renderer's, so it is read then.
 pub fn projection_depth(
     depth: impl Into<NodeRef>,
-    _near: impl Into<NodeRef>,
-    _far: impl Into<NodeRef>,
+    near: impl Into<NodeRef>,
+    far: impl Into<NodeRef>,
 ) -> NodeRef {
-    depth.into()
+    let (depth, near, far) = (depth.into(), near.into(), far.into());
+    call(
+        &inline_fn(0, Type::F32, move |_| {
+            if !current_context(|cx| cx.logarithmic_depth_buffer) {
+                return depth.clone();
+            }
+            let view_z = logarithmic_depth_to_view_z(depth.clone(), near.clone(), far.clone());
+            view_z_to_perspective_depth(view_z, near.clone(), far.clone())
+        }),
+        Vec::new(),
+    )
 }
 
 /// `depthToViewZ( depth, near, far, camera )` — `ViewportDepthNode.js`: a
 /// depth buffer value as a view-space z, by the kind of `camera` that wrote
-/// it: [`orthographic_depth_to_view_z`] or [`perspective_depth_to_view_z`].
-/// Three's third arm, `renderer.logarithmicDepthBuffer`, has no counterpart in
-/// the port's renderer.
+/// it: [`orthographic_depth_to_view_z`], or [`logarithmic_depth_to_view_z`]
+/// with a logarithmic depth buffer, or [`perspective_depth_to_view_z`].
 ///
-/// The kind is read here, when the graph is made; [`linear_depth_of`] is the
-/// form that asks the building material's camera.
+/// The camera's kind is read here, when the graph is made; [`linear_depth_of`]
+/// is the form that asks the building material's camera. The renderer's kind
+/// of depth buffer is read when a material is built.
 pub fn depth_to_view_z(
     depth: impl Into<NodeRef>,
     near: impl Into<NodeRef>,
     far: impl Into<NodeRef>,
     camera: &(impl RenderCamera + ?Sized),
 ) -> NodeRef {
-    depth_to_view_z_by_kind(depth, near, far, camera.is_orthographic_camera())
+    let orthographic = camera.is_orthographic_camera();
+    if orthographic {
+        return orthographic_depth_to_view_z(depth, near, far);
+    }
+    depth_to_view_z_deferred(depth.into(), near.into(), far.into(), || false)
 }
 
 fn depth_to_view_z_by_kind(
@@ -1522,13 +1535,16 @@ fn depth_to_view_z_by_kind(
 ) -> NodeRef {
     if orthographic {
         orthographic_depth_to_view_z(depth, near, far)
+    } else if current_context(|cx| cx.logarithmic_depth_buffer) {
+        logarithmic_depth_to_view_z(depth, near, far)
     } else {
         perspective_depth_to_view_z(depth, near, far)
     }
 }
 
 /// [`depth_to_view_z`] for a camera that is only known once a material is
-/// built: `orthographic` runs then. A `Fn()` without a layout, so it inlines
+/// built: `orthographic` runs then, beside the read of
+/// `renderer.logarithmicDepthBuffer`. A `Fn()` without a layout, so it inlines
 /// and leaves no trace in the shader.
 pub(crate) fn depth_to_view_z_deferred(
     depth: NodeRef,

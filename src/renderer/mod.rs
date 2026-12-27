@@ -1050,6 +1050,7 @@ struct ShadowView {
     projection: Matrix4,
     view: Matrix4,
     world: Matrix4,
+    near: f64,
     far: f64,
     orthographic: bool,
     coordinate_system: CoordinateSystem,
@@ -1157,6 +1158,9 @@ pub struct Renderer {
     samples: u32,
     /// `Renderer.stencil` — [`RendererParameters::stencil`].
     stencil: bool,
+    /// `Renderer.logarithmicDepthBuffer` —
+    /// [`RendererParameters::logarithmic_depth_buffer`].
+    logarithmic_depth_buffer: bool,
     /// `backend.hasFeature( 'clip-distances' )` on this device — what
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
@@ -1572,6 +1576,12 @@ pub struct RendererParameters {
     ///
     /// Not `outputBufferType`, the type of the buffer behind the output pass.
     pub output_type: Option<TextureType>,
+    /// `parameters.logarithmicDepthBuffer` — every material writes the
+    /// logarithm of its distance from the camera as its depth, which keeps the
+    /// precision the same over a huge near-far range. It costs the early depth
+    /// test: the depth is known only once the fragment has run. Off by
+    /// default, as in three.js.
+    pub logarithmic_depth_buffer: bool,
 }
 
 impl RendererParameters {
@@ -1841,6 +1851,7 @@ impl Renderer {
             adapter,
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
+            logarithmic_depth_buffer: parameters.logarithmic_depth_buffer,
             output_type: parameters.output_type,
             canvas_format,
             clip_distances,
@@ -2069,6 +2080,7 @@ impl Renderer {
                 antialias: self.samples > 0,
                 stencil: self.stencil,
                 output_type: self.output_type,
+                logarithmic_depth_buffer: self.logarithmic_depth_buffer,
             },
             instance,
         )?;
@@ -2650,6 +2662,25 @@ impl Renderer {
             })
             .collect();
 
+        // `shadow.camera.isOrthographicCamera !== true`, by the index each
+        // light's shadow is read under.
+        let perspective_shadows: Vec<usize> = if self.logarithmic_depth_buffer {
+            render_list
+                .lights
+                .iter()
+                .chain(&shadow_base_lights)
+                .enumerate()
+                .filter(|(_, node)| {
+                    let object = node.borrow();
+                    let shadow = object.light().and_then(|light| light.shadow.as_ref());
+                    shadow.is_some_and(|shadow| !shadow.camera.is_orthographic())
+                })
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         // `RectAreaLightNode.setupDirectRectArea()`'s `ltc_1` / `ltc_2`, for a
         // list with such a light in it.
         let ltc = light_descs
@@ -3096,6 +3127,7 @@ impl Renderer {
                         })
                         .collect(),
                     ltc: ltc.clone(),
+                    perspective_shadows: perspective_shadows.clone(),
                     morph: morph.clone(),
                     skin: skin.as_ref().map(|s| s.0),
                     batch: batch.clone(),
@@ -3668,6 +3700,7 @@ impl Renderer {
                             projection: camera_of.projection_matrix,
                             view: camera_of.matrix_world_inverse,
                             world: camera_of.object.matrix_world,
+                            near: camera_of.near,
                             far: camera_of.far,
                             orthographic: true,
                             coordinate_system: camera.coordinate_system(),
@@ -3690,6 +3723,7 @@ impl Renderer {
                         projection,
                         view,
                         world,
+                        near: shadow.camera.near(),
                         far: shadow.camera.far(),
                         // An `ArrayCamera` is a `PerspectiveCamera`; a
                         // directional light's own camera is an
@@ -3988,6 +4022,7 @@ impl Renderer {
                     // Only a depth array is drawn through an `ArrayCamera`.
                     array_cameras: array_cameras.len(),
                     orthographic: shadow_view.orthographic,
+                    perspective_shadows: Vec::new(),
                     environment: None,
                     lighting_disabled: false,
                     viewport_opaque_mip: None,
@@ -4062,6 +4097,8 @@ impl Renderer {
             },
             camera_view: view,
             camera_world: world,
+            camera_near: shadow_view.near,
+            camera_far: shadow_view.far,
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
             frame_id: self.node_frame.frame_id as u32,
@@ -4388,6 +4425,7 @@ impl Renderer {
                         // six are `PerspectiveCamera`s.
                         array_cameras: 0,
                         orthographic: false,
+                        perspective_shadows: Vec::new(),
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
@@ -4504,6 +4542,8 @@ impl Renderer {
                 },
                 camera_view: face_camera.matrix_world_inverse,
                 camera_world: face_camera.node.borrow().matrix_world,
+                camera_near: near,
+                camera_far: far,
                 time: self.node_frame.time,
                 delta_time: self.node_frame.delta_time,
                 frame_id: self.node_frame.frame_id as u32,
@@ -4647,6 +4687,8 @@ impl Renderer {
             camera_projection_inverse: self.quad_camera.projection_matrix_inverse,
             camera_view: self.quad_camera.matrix_world_inverse,
             camera_world: self.quad_camera.object.matrix_world,
+            camera_near: self.quad_camera.near,
+            camera_far: self.quad_camera.far,
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
             frame_id: self.node_frame.frame_id as u32,
@@ -5659,6 +5701,9 @@ impl Renderer {
                 self.compute_programs.retain(|_, entry| entry.is_live());
                 self.info.build.programs_compiled += 1;
                 let limit = self.device.limits().max_compute_workgroups_per_dimension;
+                let _renderer = crate::nodes::builder::push_context(|cx| {
+                    cx.logarithmic_depth_buffer = self.logarithmic_depth_buffer;
+                });
                 let program = Rc::new(NodeBuilder::new().build_compute_for_limit(flow, limit));
                 self.compute_programs
                     .insert(key, ComputeEntry::new(flow, program.clone()));
@@ -6521,6 +6566,7 @@ impl Renderer {
 
         let _samples = crate::nodes::builder::push_context(|cx| {
             cx.alpha_to_coverage_samples = alpha_to_coverage_samples;
+            cx.logarithmic_depth_buffer = self.logarithmic_depth_buffer;
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.

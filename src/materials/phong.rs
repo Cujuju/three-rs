@@ -17,6 +17,7 @@ use crate::lights::{
     LightObject, LightProbeGridNode, LtcPair, PlanarShadow, ShadowBaseNode, ShadowFilter,
     ShadowFilterInputs, ShadowFilterMap, ShadowReferences, ShadowSetup, CASCADE_COUNT,
 };
+use crate::nodes::builder::current_context;
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
 use crate::nodes::{Node, NodeRef, TextureSource, Type};
@@ -930,9 +931,27 @@ pub(crate) fn shadow_position(index: usize) -> NodeRef {
 }
 
 /// `ShadowNode.setupShadowCoord()`: the perspective divide, then the Y flip
-/// WebGPU needs and `bias` added to the depth. Both cameras take this branch —
-/// `logarithmicDepthBuffer` is off.
+/// WebGPU needs and `bias` added to the depth. With a logarithmic depth buffer
+/// a perspective shadow camera's depth is not the projected one: it is worked
+/// out from `w`, the distance in front of that camera.
 pub(crate) fn shadow_coord(index: usize, position: &NodeRef) -> NodeRef {
+    let logarithmic = current_context(|cx| {
+        cx.logarithmic_depth_buffer && cx.perspective_shadows.contains(&index)
+    });
+    if logarithmic {
+        let w = position.w();
+        let divided = position.clone().xy().div(w.clone());
+        let depth = view_z_to_logarithmic_depth(
+            w.negate(),
+            shadow_camera_near(index),
+            shadow_camera_far(index),
+        );
+        return vec3_join(vec![
+            divided.clone().x(),
+            float(1.0).sub(divided.y()),
+            depth.add(shadow_bias(index)),
+        ]);
+    }
     let divided = position.clone().xyz().div(position.w());
     vec3_join(vec![
         divided.clone().x(),

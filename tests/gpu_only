@@ -25,9 +25,11 @@ three-rs/renderer_array_texture
 three-rs/renderer_blending
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_geometry
+three-rs/renderer_camera_logarithmicdepthbuffer
 three-rs/renderer_centroid_sampling
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points
+three-rs/renderer_depth_buffers
 three-rs/renderer_compute_subgroups
 three-rs/renderer_cube_camera
 three-rs/renderer_dynamic_cubemap
