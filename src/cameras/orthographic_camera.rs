@@ -229,8 +229,9 @@ impl OrthographicCamera {
 
     /// `Object3D.lookAt()` for a camera: the matrix looks *from* the camera
     /// position *at* the target (`PerspectiveCamera::look_at` is the same on
-    /// its node).
+    /// its node, and like this one brings the world matrix up to date first).
     pub fn look_at(&mut self, target: &Vector3) {
+        self.update_matrix_world();
         let mut m = Matrix4::identity();
         m.look_at(&self.object.position, target, &self.object.up);
         self.object.quaternion.set_from_rotation_matrix(&m);

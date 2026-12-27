@@ -2262,11 +2262,8 @@ fn materials_displacementmap_matches_three() {
     use three_rs::Texture;
 
     let map = || Some(Texture::new(1, 1, Some(vec![255; 4])));
-    let mut material = three_rs::MeshBasicNodeMaterial::standard(
-        three_rs::Color::from_hex(0xc1c1c1),
-        0.4,
-        1.0,
-    );
+    let mut material =
+        three_rs::MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xc1c1c1), 0.4, 1.0);
     material.normal_map = map();
     material.ao_map = map();
     material.displacement_map = map();
