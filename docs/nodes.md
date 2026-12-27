@@ -1175,9 +1175,11 @@ the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
 `ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
-guard, and the workgroup counts come with the dispatch. As in three, a dispatch
-takes its size from one or the other. `compute_indirect()` refuses a counted
-flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
+guard, and the workgroup counts come with the dispatch:
+`compute_workgroups( flow, [ x, y, z ] )` is three's
+`compute( flow, [ x, y, z ] )`. As in three, a dispatch takes its size from one
+or the other. `compute_workgroups()` and `compute_indirect()` refuse a counted
+flow and `compute()` a countless one, all with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.
@@ -10127,3 +10129,22 @@ whose `value` is an `Option`.
 A `select()` over a uniform flow takes a `bvecN` where the condition is a vector.
 
 `tests/nodes_compute_cloth_wgsl.rs` compares both with three's kernel.
+
+## 105. Arrays of structs: `instancedArray( count, struct )`
+
+`tsl::instanced_struct_array(count, &layout)` is `instancedArray( count,
+struct( … ) )`, and `instanced_struct_array_f32(&data, &layout)` the form given
+a `Float32Array`. `buffer.element(i).get("member")` is an lvalue as well as a
+value: `particleBuffer.element( i ).get( 'C' ).assign( … )` and
+`atomicAdd( cell.get( 'x' ), … )` both work. Members are laid out by WGSL's
+storage rules, padding included, which is what `StructTypeNode.getLength()`
+counts; `StructArray::stride()` is the result in bytes. `set_name()` names the
+buffer in the WGSL, as `StorageArray`'s does.
+
+A struct with no name (`struct_type("", …)`) is numbered as three numbers it,
+`StructType0` on, in the order the builder meets them. Each stage declares the
+structs it uses. Only compute and vertex stages may read such an array; the
+fragment stage asserts that none does, because no graded page needs it.
+
+An `array()` held by `to_const()` or `to_var()` is indexed whole:
+`weights.element( gx ).x` reads one component of the `vec3` element.
