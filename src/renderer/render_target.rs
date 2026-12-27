@@ -573,6 +573,7 @@ impl RenderTarget {
         let inner = self.0.borrow();
         let format = match inner.texture_type {
             TextureType::HalfFloat => wgpu::TextureFormat::Rg16Float,
+            TextureType::Float => wgpu::TextureFormat::Rg32Float,
             _ => wgpu::TextureFormat::Rg8Unorm,
         };
         inner.texture.set_format(format);
@@ -628,7 +629,7 @@ impl RenderTarget {
     ///
     /// The match is spelled out rather than defaulting to `R8Unorm`, so a
     /// type with no red format here can never be quantised to eight bits:
-    /// `FloatType` / `UnsignedIntType` colour targets are refused by
+    /// `UnsignedIntType` colour targets are refused by
     /// [`RenderTarget::new_with_options`], as they are for `RGBAFormat`, so
     /// they cannot reach this setter.
     pub fn set_red_format(&self) {
@@ -636,9 +637,10 @@ impl RenderTarget {
         let format = match inner.texture_type {
             TextureType::UnsignedByte => wgpu::TextureFormat::R8Unorm,
             TextureType::HalfFloat => wgpu::TextureFormat::R16Float,
+            TextureType::Float => wgpu::TextureFormat::R32Float,
             other => panic!(
-                "three-rs: a RedFormat render target needs an UnsignedByteType \
-                 or HalfFloatType colour attachment, got {other:?}"
+                "three-rs: a RedFormat render target needs an UnsignedByteType, \
+                 HalfFloatType or FloatType colour attachment, got {other:?}"
             ),
         };
         inner.texture.set_format(format);
