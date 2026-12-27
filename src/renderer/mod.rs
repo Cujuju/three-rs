@@ -5858,6 +5858,19 @@ impl Renderer {
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
+    /// [`read_storage_buffer`](Self::read_storage_buffer) for an array of
+    /// structs: the raw words, [`StructArray::stride`] bytes per element.
+    #[doc(hidden)]
+    pub fn read_struct_buffer(
+        &mut self,
+        array: &crate::nodes::tsl::StructArray,
+    ) -> Result<Vec<u32>, Error> {
+        let size = (array.count() * array.stride()) as u64;
+        let buffer = self.storage_buffer(array.id().get(), size, None).gpu;
+        let bytes = self.read_buffer(&buffer)?;
+        Ok(bytemuck::cast_slice(&bytes).to_vec())
+    }
+
     /// Replace the contents of a float storage array: writing
     /// `StorageBufferAttribute.array` and setting `needsUpdate = true`, which
     /// has `WebGPUAttributeUtils.updateAttribute()` upload the whole array
@@ -6932,6 +6945,11 @@ impl Renderer {
             BufferSource::Struct { init, .. } | BufferSource::StorageData { init, .. } => {
                 self.storage_buffer(id, (init.len() * 4) as u64, Some(init))
             }
+            BufferSource::StructArray { layout, init } => self.storage_buffer(
+                id,
+                (count * layout.stride()) as u64,
+                init.as_deref().map(|v| v.as_slice()),
+            ),
             _ => self.storage_buffer(id, (count * storage_stride(element_ty)) as u64, None),
         }
     }
@@ -7011,6 +7029,7 @@ impl Renderer {
             | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage
             | BufferSource::Struct { .. }
+            | BufferSource::StructArray { .. }
             | BufferSource::StorageData { .. } => {
                 unreachable!("three-rs: this buffer source is resolved by node_buffer")
             }

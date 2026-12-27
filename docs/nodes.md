@@ -10114,3 +10114,23 @@ not have.
 `depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
 is linear under an orthographic camera, which is decided when the program is
 built, as in `ViewportDepthNode.setup()`.
+
+## 104. Arrays of structs: `instancedArray( count, struct )`
+
+`tsl::instanced_struct_array(count, &layout)` is `instancedArray( count,
+struct( … ) )`, and `instanced_struct_array_f32(&data, &layout)` the form given
+a `Float32Array`. `buffer.element(i).get("member")` is an lvalue as well as a
+value: `particleBuffer.element( i ).get( 'C' ).assign( … )` and
+`atomicAdd( cell.get( 'x' ), … )` both work. Members are laid out by WGSL's
+storage rules, padding included, which is what `StructTypeNode.getLength()`
+counts; `StructArray::stride()` is the result in bytes.
+
+A struct with no name (`struct_type("", …)`) is numbered as three numbers it,
+`StructType0` on, in the order the builder meets them. Each stage declares the
+structs it uses. Only compute and vertex stages may read such an array; the
+fragment stage asserts that none does, because no graded page needs it.
+
+`tsl::return_void()` is `Return()` in an `Fn` with no output, a bare `return;`.
+
+An `array()` held by `to_const()` or `to_var()` is indexed whole:
+`weights.element( gx ).x` reads one component of the `vec3` element.

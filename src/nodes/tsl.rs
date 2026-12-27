@@ -2691,6 +2691,16 @@ impl NodeRef {
         self.element_node(constant(Type::U32, vec![index as f64]))
     }
 
+    /// Whether this is an `array< T, N >`, itself or in a var or a `let`:
+    /// [`ty`](Self::ty) is then the element's type.
+    fn is_array(&self) -> bool {
+        match self.node() {
+            Node::ConstArray { .. } | Node::ArrayVar { .. } | Node::Array { .. } => true,
+            Node::Var(v) | Node::Let(v) => v.value.is_array(),
+            _ => false,
+        }
+    }
+
     /// `array( … ).element( node )`.
     pub fn element_node(&self, index: NodeRef) -> NodeRef {
         let ty = match self.ty() {
@@ -2703,14 +2713,7 @@ impl NodeRef {
             // Without the distinction a `vec2`'s `[ 0 ]` claims to be a
             // `vec2`, which `NodeBuilder.format()` then swizzles down —
             // `nodeVar1[ 0 ].x`, which three does not emit.
-            other
-                if matches!(
-                    self.node(),
-                    Node::ConstArray { .. } | Node::ArrayVar { .. } | Node::Array { .. }
-                ) =>
-            {
-                other
-            }
+            other if self.is_array() => other,
             other => other.component_type(),
         };
         NodeRef::new(Node::Element {
@@ -6311,7 +6314,9 @@ pub use super::node::StructLayout;
 pub use super::node::StructMember;
 
 /// `struct( { name: type, … }, 'Name' )` — `StructTypeNode`, a named WGSL
-/// struct laid out in the members' order.
+/// struct laid out in the members' order. `""` is a `struct( … )` without a
+/// name, which each program numbers `StructTypeN`; only a [`StructArray`]
+/// takes one.
 pub fn struct_type(name: &'static str, members: Vec<StructMember>) -> Rc<StructLayout> {
     Rc::new(StructLayout { name, members })
 }
@@ -6418,6 +6423,98 @@ impl StorageStruct {
         NodeRef::new(Node::StructMember {
             buffer: self.0.clone(),
             member: layout.member(member),
+        })
+    }
+}
+
+/// `instancedArray( count | typedArray, struct( … ) )` — a
+/// `StorageBufferNode` whose elements are structs. Held like a
+/// [`StorageArray`]: the GPU buffer is made on first use, zeroed or filled
+/// from the typed array, and shared by every kernel and material that reads it.
+#[derive(Clone)]
+pub struct StructArray(Rc<BufferNode>);
+
+/// `instancedArray( count, struct( … ) )`: `count` zeroed structs, each at the
+/// struct's stride in WGSL (`getMemoryLengthFromType()` over the padded
+/// members).
+pub fn instanced_struct_array(count: usize, layout: &Rc<StructLayout>) -> StructArray {
+    StructArray::new(count, layout, None)
+}
+
+/// `instancedArray( float32Array, struct( … ) )`. `array` is the typed array as
+/// the page fills it, padding and all: `StructTypeNode.getLength()` floats per
+/// element.
+///
+/// # Panics
+///
+/// If `array` is not a whole number of structs.
+pub fn instanced_struct_array_f32(array: &[f32], layout: &Rc<StructLayout>) -> StructArray {
+    let words = layout.stride() / 4;
+    assert_eq!(
+        array.len() % words,
+        0,
+        "three-rs: {} floats are not a whole number of {words}-word structs",
+        array.len()
+    );
+    let init = array.iter().map(|v| v.to_bits()).collect();
+    StructArray::new(array.len() / words, layout, Some(Rc::new(init)))
+}
+
+impl StructArray {
+    fn new(count: usize, layout: &Rc<StructLayout>, init: Option<Rc<Vec<u32>>>) -> Self {
+        Self(Rc::new(BufferNode {
+            id: crate::nodes::node::BufferId::next(),
+            source: BufferSource::StructArray {
+                layout: layout.clone(),
+                init,
+            },
+            // Only the members have a type the port names.
+            element_ty: Type::Void,
+            count,
+            name: Default::default(),
+        }))
+    }
+
+    /// `.element( index )` — `StorageArrayElementNode`.
+    pub fn element(&self, index: impl Into<NodeRef>) -> StructElement {
+        StructElement {
+            buffer: self.0.clone(),
+            index: index.into(),
+        }
+    }
+
+    /// The identity of the GPU buffer.
+    pub fn id(&self) -> crate::nodes::node::BufferId {
+        self.0.id
+    }
+
+    /// `node.bufferCount`.
+    pub fn count(&self) -> usize {
+        self.0.count
+    }
+
+    /// Bytes from one element to the next.
+    pub fn stride(&self) -> usize {
+        self.0.source.struct_array_layout().stride()
+    }
+}
+
+/// `structArray.element( i )`: one struct of the array, of which the port reads
+/// and writes members only.
+#[derive(Clone)]
+pub struct StructElement {
+    buffer: Rc<BufferNode>,
+    index: NodeRef,
+}
+
+impl StructElement {
+    /// `.get( 'member' )` — `MemberNode`: `nodeUniformN.value[ i ].member`, an
+    /// l-value for `assign()` and a pointer for the atomics.
+    pub fn get(&self, member: &str) -> NodeRef {
+        NodeRef::new(Node::BufferMember {
+            buffer: self.buffer.clone(),
+            index: self.index.clone(),
+            member: self.buffer.source.struct_array_layout().member(member),
         })
     }
 }
@@ -8070,7 +8167,12 @@ pub fn if_else_if(
 /// `return value;` inside a `Fn()` body — the statement an early-out `If(
 /// cond, () => { return x; } )` compiles to.
 pub fn return_statement(value: NodeRef) -> NodeRef {
-    NodeRef::new(Node::Return { value })
+    NodeRef::new(Node::Return { value: Some(value) })
+}
+
+/// `Return()` — a bare `return;`, which ends the kernel for this invocation.
+pub fn return_void() -> NodeRef {
+    NodeRef::new(Node::Return { value: None })
 }
 
 /// `Discard()`.

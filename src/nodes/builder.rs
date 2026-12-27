@@ -867,6 +867,11 @@ pub struct NodeBuilder {
     /// under `// locals`, in first-use order.
     workgroup_names: HashMap<usize, String>,
     workgroup_locals: Vec<String>,
+    /// `this.structs`: the name each struct a storage array is made of goes by
+    /// in this program, in the order the flow met them.
+    struct_names: Vec<(Rc<super::node::StructLayout>, String)>,
+    /// `this.structs.index`.
+    struct_counter: usize,
     /// The key of the statement [`generate_statement`](Self::generate_statement)
     /// is generating.
     statement: Option<usize>,
@@ -1046,6 +1051,8 @@ impl NodeBuilder {
             varying_counter: 0,
             workgroup_names: HashMap::new(),
             workgroup_locals: Vec::new(),
+            struct_names: Vec::new(),
+            struct_counter: 0,
             statement: None,
             attribute_counter: 0,
             attribute_names: HashMap::new(),
@@ -1224,7 +1231,9 @@ impl NodeBuilder {
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
             Node::Compute { output, .. } => output.iter().cloned().collect(),
-            Node::BufferElement { index, .. } => vec![index.clone()],
+            Node::BufferElement { index, .. } | Node::BufferMember { index, .. } => {
+                vec![index.clone()]
+            }
             Node::Var(v) => vec![v.value.clone()],
             Node::Assignable(v) => vec![v.value.clone()],
             Node::Let(v) => vec![v.value.clone()],
@@ -1339,7 +1348,7 @@ impl NodeBuilder {
             Node::TextureStore { coord, value, .. } => vec![coord.clone(), value.clone()],
             Node::TextureSize { level, .. } => vec![level.clone()],
             Node::VaryingProperty { .. } => vec![],
-            Node::Return { value } => vec![value.clone()],
+            Node::Return { value } => value.iter().cloned().collect(),
             Node::Not { node } | Node::BitNot { node, .. } => vec![node.clone()],
             Node::StructMember { .. } | Node::Workgroup(_) | Node::Barrier { .. } => vec![],
             // `Node.analyze()` over `nodeProperties`: what `setup` returned.
@@ -1845,6 +1854,68 @@ impl NodeBuilder {
         }
     }
 
+    /// `NodeBuilder.getStructTypeNode()`: the name a `StructTypeNode` goes by
+    /// in this program, its own or `StructType${ this.structs.index ++ }`.
+    fn struct_name(&mut self, layout: &Rc<super::node::StructLayout>) {
+        if self.struct_names.iter().any(|(l, _)| Rc::ptr_eq(l, layout)) {
+            return;
+        }
+        let name = if layout.name.is_empty() {
+            let name = format!("StructType{}", self.struct_counter);
+            self.struct_counter += 1;
+            name
+        } else {
+            layout.name.to_string()
+        };
+        self.struct_names.push((layout.clone(), name));
+    }
+
+    /// The name [`struct_name`](Self::struct_name) gave `layout`.
+    fn struct_name_of(&self, layout: &Rc<super::node::StructLayout>) -> &str {
+        self.struct_names
+            .iter()
+            .find(|(l, _)| Rc::ptr_eq(l, layout))
+            .map(|(_, name)| name.as_str())
+            .expect("three-rs: a struct array is named when its buffer is declared")
+    }
+
+    /// `WGSLNodeBuilder.getStructs( shaderStage )`: the structs of the storage
+    /// buffers `stage` reads, `\n` + the structs + `\n` when there are any.
+    fn struct_declarations(&self, stage: Stage) -> String {
+        let mut structs: Vec<String> = Vec::new();
+        for group in UniformGroup::ORDER {
+            let Some(g) = self.groups.get(&group) else {
+                continue;
+            };
+            for desc in &g.bindings {
+                let BindingDesc::Buffer {
+                    source, visibility, ..
+                } = desc
+                else {
+                    continue;
+                };
+                if !Self::visible(*visibility, stage) {
+                    continue;
+                }
+                let text = match source {
+                    BufferSource::Struct { layout, .. } => layout.wgsl(),
+                    BufferSource::StructArray { layout, .. } => {
+                        layout.wgsl_as(self.struct_name_of(layout))
+                    }
+                    _ => continue,
+                };
+                if !structs.contains(&text) {
+                    structs.push(text);
+                }
+            }
+        }
+        if structs.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}\n", structs.join("\n\n"))
+        }
+    }
+
     fn buffer_snippet(&mut self, buffer: &Rc<BufferNode>) -> String {
         let stage = self.stage;
         let buffer_id = buffer.id.get();
@@ -1863,6 +1934,9 @@ impl NodeBuilder {
                     return name.clone();
                 }
             }
+        }
+        if let BufferSource::StructArray { layout, .. } = &buffer.source {
+            self.struct_name(layout);
         }
         let name = match buffer.name.get().or(fixed_name) {
             Some(name) => name.to_string(),
@@ -3422,6 +3496,20 @@ impl NodeBuilder {
                 format!("{name}.value[ {idx} ]")
             }
 
+            // `MemberNode.generate()` over an `ArrayElementNode` of a
+            // `StorageBufferNode` whose type is a struct.
+            Node::BufferMember {
+                buffer,
+                index,
+                member,
+            } => {
+                let (buffer, index, member) = (buffer.clone(), index.clone(), *member);
+                let name = self.buffer_snippet(&buffer);
+                let idx = self.generate_element_index(&index);
+                let field = buffer.source.struct_array_layout().members[member].name;
+                format!("{name}.value[ {idx} ].{field}")
+            }
+
             Node::Attribute { name, ty } => {
                 if let Some(constant) = self.missing_attribute(name, *ty) {
                     return constant;
@@ -3715,9 +3803,11 @@ impl NodeBuilder {
             // `return value;` — only legal inside an emitted `fn`, which is
             // the only place Three's `Fn()` bodies put one.
             Node::Return { value } => {
-                let value = value.clone();
-                let snippet = self.generate(&value);
-                self.emit(format!("return {snippet};"));
+                let line = match value.clone() {
+                    Some(value) => format!("return {};", self.generate(&value)),
+                    None => "return;".to_string(),
+                };
+                self.emit(line);
                 String::new()
             }
 
@@ -4732,6 +4822,10 @@ impl NodeBuilder {
                         "@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {};\n",
                         layout.name
                     )),
+                    BufferSource::StructArray { layout, .. } => out.push_str(&format!(
+                        "\nstruct {name}Struct {{\n\tvalue : array< {} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n",
+                        self.struct_name_of(layout)
+                    )),
                     // A runtime-sized array — no element count.
                     BufferSource::Storage
                     | BufferSource::ReadOnlyStorage
@@ -4829,29 +4923,7 @@ impl NodeBuilder {
             "// locals\n{}\n\n",
             self.workgroup_locals.join("\n")
         ));
-        let mut structs: Vec<String> = Vec::new();
-        for group in UniformGroup::ORDER {
-            let Some(g) = self.groups.get(&group) else {
-                continue;
-            };
-            for desc in &g.bindings {
-                if let BindingDesc::Buffer {
-                    source: BufferSource::Struct { layout, .. },
-                    ..
-                } = desc
-                {
-                    let text = layout.wgsl();
-                    if !structs.contains(&text) {
-                        structs.push(text);
-                    }
-                }
-            }
-        }
-        let structs = if structs.is_empty() {
-            String::new()
-        } else {
-            format!("\n{}\n", structs.join("\n\n"))
-        };
+        let structs = self.struct_declarations(Stage::Compute);
         out.push_str(&format!("// structs\n{structs}\n\n"));
 
         out.push_str("// uniforms\n");
@@ -4964,6 +5036,10 @@ impl NodeBuilder {
             if s.subgroups {
                 out.push_str(&format!("// directives\n{}\n\n", directives(s)));
             }
+            assert!(
+                self.struct_declarations(stage).is_empty(),
+                "three-rs: a storage array of structs is not ported for the fragment stage"
+            );
             match mrt_members {
                 Some(types) => {
                     out.push_str("// structs\n\nstruct OutputType {\n");
@@ -4984,7 +5060,10 @@ impl NodeBuilder {
                 Stage::Vertex => vertex_directives(s, self.clip_distances),
                 _ => directives(s).to_string(),
             };
-            out.push_str(&format!("// directives\n{directives}\n\n// structs\n\n\n"));
+            let structs = self.struct_declarations(stage);
+            out.push_str(&format!(
+                "// directives\n{directives}\n\n// structs\n{structs}\n\n"
+            ));
         }
 
         out.push_str("// uniforms\n");
