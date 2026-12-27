@@ -88,6 +88,10 @@ meshopt-rs = { version = "0.1.2", features = ["experimental"] }
 # Chromium's own libwebp decode of every WebP image in the three.js examples,
 # byte for byte: lossy, lossy with alpha and lossless.
 image-webp = "0.2.4"
+# `unzipSync()` (`src/addons/libs/fflate.rs`), for the volume pages' zipped
+# voxels. Already in the tree through `png`, and pure Rust with its default
+# `miniz_oxide` backend.
+flate2 = "1.1"
 
 # Everything that only makes sense on a desktop.
 #
