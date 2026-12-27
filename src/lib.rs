@@ -186,8 +186,8 @@ pub use loaders::{
 pub use materials::{
     Line2NodeMaterial, LineBasicNodeMaterial, MaterialKind, MeshBasicNodeMaterial,
     MeshLambertNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
-    MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial, PointsNodeMaterial,
-    SpriteNodeMaterial, ToneMapping,
+    MeshPhysicalNodeMaterial, MeshSSSNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial,
+    PointsNodeMaterial, SpriteNodeMaterial, ToneMapping,
 };
 pub use math::{Color, ColorSpace, Euler, Matrix3, Matrix4, Quaternion, Vector2, Vector3};
 pub use objects::{

@@ -1937,7 +1937,7 @@ fn setup_standard(
         fragment.push(irradiance());
         fragment.push(ambient_occlusion());
 
-        let model = Physical::start(
+        let mut model = Physical::start(
             use_sheen,
             use_clearcoat,
             use_diffuse_roughness,
@@ -1946,6 +1946,8 @@ fn setup_standard(
             opaque_frame,
             fragment,
         );
+        // `MeshSSSNodeMaterial.setupLightingModel()`.
+        model.sss = physical::Sss::of(material);
 
         for light in &lights {
             physical::direct_light(
