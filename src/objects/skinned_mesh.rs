@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::core::{BufferGeometry, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Box3, Matrix4, Sphere, Vector3, Vector4};
-use crate::objects::{Mesh, Payload, Skeleton};
+use crate::objects::{InstancedBufferAttribute, Mesh, Payload, Skeleton};
 
 /// `AttachedBindMode` / `DetachedBindMode` from `src/constants.js`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -29,6 +29,16 @@ pub enum BindMode {
 pub struct SkinnedMesh {
     /// The `Mesh` it extends: `geometry` and `material`.
     pub mesh: Mesh,
+    /// `skinnedMesh.instanceMatrix`, 16 floats an instance: three.js' way to
+    /// draw one skinned mesh many times, every copy in the same pose.
+    /// `SkinnedMesh` has no such field in three.js; a page sets it next to
+    /// `isInstancedMesh = true` and `count` on the object it already has
+    /// (`webgpu_skinning_instancing`, "TODO: Resolve this hack"). `Some` is
+    /// both of the first two here, and [`Mesh::count`] is the third.
+    ///
+    /// The matrices are applied after the skin, in the mesh's own space. The
+    /// bounding sphere stays that of the one posed skin, as in three.js.
+    pub instance_matrix: Option<InstancedBufferAttribute>,
     /// `SkinnedMesh.skeleton`.
     pub skeleton: Option<Rc<RefCell<Skeleton>>>,
     /// `SkinnedMesh.bindMode`.
@@ -83,6 +93,7 @@ impl SkinnedMesh {
                 line_segments: None,
                 count: None,
             },
+            instance_matrix: None,
             skeleton: None,
             bind_mode: BindMode::Attached,
             bind_matrix: Matrix4::identity(),
