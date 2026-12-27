@@ -72,6 +72,10 @@ impl CubeCamera {
     /// in three); the cube carries no mipmaps unless it was made with them,
     /// and then they are regenerated after the last face, which is when
     /// three's `mipmapsAutoUpdate` dance has them built.
+    ///
+    /// The texture is left with `needsPMREMUpdate` set, so a
+    /// [`PmremEnvironment`](crate::nodes::pmrem_node::PmremEnvironment) made
+    /// from it filters the new capture on its next `update`.
     pub fn update(&mut self, renderer: &mut Renderer, scene: &mut Scene) {
         // `if ( this.parent === null ) this.updateMatrixWorld();`
         if self.node.parent().is_none() {
@@ -96,5 +100,8 @@ impl CubeCamera {
         if mips > 1 {
             renderer.generate_cube_mipmaps(&self.render_target.texture);
         }
+
+        // `renderTarget.texture.needsPMREMUpdate = true`
+        self.render_target.texture.set_needs_pmrem_update();
     }
 }

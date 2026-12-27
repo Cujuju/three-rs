@@ -1485,8 +1485,10 @@ camera looks at.
   during the render. A node here is an immutable `Rc` graph with no
   back-reference to the renderer, and `Renderer` methods take `&mut self`, so
   the trigger moved out: the application calls
-  `PmremEnvironment::update( &mut renderer )` before it renders. It is
-  idempotent, and since 2f80402 the PMREM cube is allocated up front (its size
+  `PmremEnvironment::update( &mut renderer )` before it renders. It
+  filters when the source's `pmremVersion` has moved, which
+  `CubeCamera::update` does for its target, and is free otherwise. Since
+  2f80402 the PMREM cube is allocated up front (its size
   is known from the source), so the `maxLod` uniform the read needs is set
   before anything samples it. A `PmremEnvironment` built from a scene has no
   source and builds at construction, so its `update()` is free.
