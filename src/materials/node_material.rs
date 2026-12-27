@@ -341,6 +341,12 @@ pub fn shadow_material_for(
     material.alpha_map = source.alpha_map.clone();
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
+    // `Renderer._getShadowNodes()` (`src/renderers/common/Renderer.js:3628-3634`
+    // and `:3827`): `castShadowPositionNode ?? positionNode`.
+    material.position_node = source
+        .cast_shadow_position_node
+        .clone()
+        .or_else(|| source.position_node.clone());
     material
 }
 
@@ -569,7 +575,11 @@ fn setup_overridden(
     // builder )` — the seam `SpriteNodeMaterial` overrides. Built here, before
     // either stage is flowed, exactly as `NodeMaterial.setup()` installs it.
     let position_view = match material.kind {
-        MaterialKind::Sprite => Some(setup_position_view_sprite(material, ctx.sprite)),
+        MaterialKind::Sprite => Some(setup_position_view_sprite(
+            material,
+            ctx.sprite,
+            !ctx.orthographic,
+        )),
         MaterialKind::Points => Some(setup_position_view_points(material)),
         _ => None,
     };
@@ -881,7 +891,11 @@ fn to_vec2(node: NodeRef) -> NodeRef {
 ///
 /// `object.center` exists only on a [`Sprite`](crate::objects::Sprite), so
 /// `has_center` is [`SetupContext::sprite`].
-fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool) -> NodeRef {
+fn setup_position_view_sprite(
+    material: &MeshBasicNodeMaterial,
+    has_center: bool,
+    perspective: bool,
+) -> NodeRef {
     let position = match &material.position_node {
         Some(node) => to_vec3(node.clone()),
         None => vec3(0.0, 0.0, 0.0),
@@ -898,9 +912,7 @@ fn setup_position_view_sprite(material: &MeshBasicNodeMaterial, has_center: bool
     if let Some(scale_node) = &material.scale_node {
         scale = scale.mul(to_vec2(scale_node.clone()));
     }
-    if !material.size_attenuation {
-        // The perspective-camera branch; the ladder's only sprite material
-        // leaves `sizeAttenuation` at its default `true`, which omits it.
+    if perspective && !material.size_attenuation {
         scale = scale.mul(mv_position.z().negate());
     }
 
@@ -2305,6 +2317,43 @@ mod tests {
             // The same program as with no env map at all.
             material.env_map = None;
             assert_eq!(wgsl, binds_cube(&material).1, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn shadow_program_cache_key_distinguishes_position_nodes() {
+        let base = MeshBasicNodeMaterial::new();
+        let mut with_pos_a = MeshBasicNodeMaterial::new();
+        with_pos_a.position_node = Some(position_local().add(vec3(1.0, 0.0, 0.0)));
+        let mut with_pos_b = MeshBasicNodeMaterial::new();
+        with_pos_b.position_node = Some(position_local().add(vec3(2.0, 0.0, 0.0)));
+        let mut with_cast_override = MeshBasicNodeMaterial::new();
+        with_cast_override.position_node = Some(position_local().add(vec3(1.0, 0.0, 0.0)));
+        with_cast_override.cast_shadow_position_node =
+            Some(position_local().add(vec3(3.0, 0.0, 0.0)));
+
+        let build_shadow = |m: &MeshBasicNodeMaterial| {
+            let shadow = shadow_material(m);
+            NodeBuilder::new().build(&setup(&shadow, &SetupContext::default(), None))
+        };
+        let p_base = build_shadow(&base);
+        let p_a = build_shadow(&with_pos_a);
+        let p_b = build_shadow(&with_pos_b);
+        let p_cast = build_shadow(&with_cast_override);
+
+        let keys = [
+            p_base.cache_key,
+            p_a.cache_key,
+            p_b.cache_key,
+            p_cast.cache_key,
+        ];
+        for i in 0..keys.len() {
+            for j in (i + 1)..keys.len() {
+                assert_ne!(
+                    keys[i], keys[j],
+                    "shadow programs {i} and {j} must not share a cache_key"
+                );
+            }
         }
     }
 }

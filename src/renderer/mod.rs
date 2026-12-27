@@ -472,8 +472,20 @@ impl MaterialKey {
     }
 }
 
-/// `MaterialKey::variant` for `materials::shadow_material( source )`.
-const VARIANT_SHADOW: u64 = 1;
+/// `MaterialKey::variant` for `materials::shadow_material_for( source, shadow_type )`,
+/// split by resolved shadow `Side` because VSM keeps `source.side` while other
+/// shadow map types flip it (and `side` reaches `faceDirection` / normals).
+const VARIANT_SHADOW_FRONT: u64 = 1;
+const VARIANT_SHADOW_BACK: u64 = 8;
+const VARIANT_SHADOW_DOUBLE: u64 = 9;
+
+fn shadow_variant(side: Side) -> u64 {
+    match side {
+        Side::Front => VARIANT_SHADOW_FRONT,
+        Side::Back => VARIANT_SHADOW_BACK,
+        Side::Double => VARIANT_SHADOW_DOUBLE,
+    }
+}
 /// `MaterialKey::variant` for `QuadMesh.render()`'s copy with the full-screen
 /// `vertexNode`.
 const VARIANT_QUAD: u64 = 2;
@@ -3320,7 +3332,9 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = geometry
+                    .instance_count
+                    .map_or_else(|| object.instance_count(), |count| count as u32);
 
                 // The shadow pass is `renderer.render()` with an
                 // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
@@ -3356,12 +3370,14 @@ impl Renderer {
                 });
 
                 let (batch, sub_draws) = batch_draw_data(&object, mode);
-
+                let shadow_material = materials::shadow_material_for(source, shadow_type);
+                let shadow_key =
+                    MaterialKey::of(source).variant(shadow_variant(shadow_material.side));
                 items.push(Renderable {
                     object: Some(item.node.clone()),
                     geometry: geometry.clone(),
-                    material: materials::shadow_material_for(source, shadow_type),
-                    key: MaterialKey::of(source).variant(VARIANT_SHADOW),
+                    material: shadow_material,
+                    key: shadow_key,
                     setup: SetupContext {
                         // A shadow camera is never an `ArrayCamera`; a
                         // directional light's is an `OrthographicCamera`.
@@ -3370,7 +3386,9 @@ impl Renderer {
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
-                        instance_count: instance_matrix.as_ref().map(|_| instance_count as usize),
+                        // `InstanceNode.setup()` branches on the `instanceMatrix`
+                        // array length, not the draw count (see the main pass).
+                        instance_count: instance_matrix.as_ref().map(|a| a.count()),
                         instanced: instance_matrix.is_some(),
                         instance_color: instance_color.as_ref().map(|a| a.count()),
                         // The shadow pass draws into the shadow map, which is
@@ -3832,13 +3850,18 @@ impl Renderer {
                 let instance_color = object
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
-                let instance_count = object.instance_count();
+                let instance_count = geometry
+                    .instance_count
+                    .map_or_else(|| object.instance_count(), |count| count as u32);
                 let (batch, sub_draws) = batch_draw_data(&object, mode);
+                let shadow_material = materials::shadow_material_for(source, shadow_type);
+                let shadow_key =
+                    MaterialKey::of(source).variant(shadow_variant(shadow_material.side));
                 items.push(Renderable {
                     object: Some(item.node.clone()),
                     geometry: geometry.clone(),
-                    material: materials::shadow_material_for(source, shadow_type),
-                    key: MaterialKey::of(source).variant(VARIANT_SHADOW),
+                    material: shadow_material,
+                    key: shadow_key,
                     setup: SetupContext {
                         // A shadow camera is never an `ArrayCamera`; a point light's
                         // six are `PerspectiveCamera`s.
@@ -3847,7 +3870,9 @@ impl Renderer {
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
-                        instance_count: instance_matrix.as_ref().map(|_| instance_count as usize),
+                        // `InstanceNode.setup()` branches on the `instanceMatrix`
+                        // array length, not the draw count (see the main pass).
+                        instance_count: instance_matrix.as_ref().map(|a| a.count()),
                         instanced: instance_matrix.is_some(),
                         instance_color: instance_color.as_ref().map(|a| a.count()),
                         // The shadow pass draws into the shadow map, which is

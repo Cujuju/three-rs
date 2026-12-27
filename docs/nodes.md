@@ -4188,12 +4188,14 @@ Three pieces were missing from the port:
   map the light would have had. `phong::shadow_factor_transmitted` builds the
   receiver side. `Renderer::render_shadows` wraps each spot or directional map
   in it when `shadow_map_transmitted` is set.
-* **`material.castShadowNode`.** `Renderer._getShadowNodes()` makes the
-  override material's colour `vec4( castShadowNode.rgb, castShadowNode.a )`.
-  That alpha is then multiplied by the map's and the `colorNode`'s alphas, as
-  before. For a `vec3` node, `.a` is `vec4( node, 1 ).w`, which is what three
-  emits. The port has `MeshBasicNodeMaterial::cast_shadow_node` and
-  `shadow_material_for`.
+* **`material.castShadowNode` and `material.castShadowPositionNode`.**
+  `Renderer._getShadowNodes()` makes the override material's colour
+  `vec4( castShadowNode.rgb, castShadowNode.a )` and its position
+  `castShadowPositionNode ?? positionNode`. That alpha is then multiplied by
+  the map's and the `colorNode`'s alphas, as before. For a `vec3` node, `.a`
+  is `vec4( node, 1 ).w`, which is what three emits. The port has
+  `MeshBasicNodeMaterial::cast_shadow_node`,
+  `MeshBasicNodeMaterial::cast_shadow_position_node` and `shadow_material_for`.
 * **`AgXToneMapping`.** `ToneMappingFunctions.js`' `agxToneMapping` is
   `tsl::agx_tone_mapping`, statement for statement: the Rec.2020 matrices,
   the log2 encoding and the polynomial contrast approximation. The matrices

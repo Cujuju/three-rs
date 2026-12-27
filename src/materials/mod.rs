@@ -254,7 +254,7 @@ pub enum MaterialKind {
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
 ///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
-///   `blending`, `alpha_to_coverage`, `world_units`, `dashed`, `size_attenuation`, `mask_node`, `cast_shadow_node`,
+///   `blending`, `alpha_to_coverage`, `world_units`, `dashed`, `size_attenuation`, `mask_node`, `cast_shadow_node`, `cast_shadow_position_node`,
 ///   and toggling `dash_offset` between `0.0` and non-zero — needs
 ///   [`set_needs_update`](Self::set_needs_update) after it changes, which is
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
@@ -424,6 +424,11 @@ pub struct MeshBasicNodeMaterial {
     /// `renderer.shadowMap.transmitted` is on (`docs/nodes.md` §43).
     /// `Renderer._getShadowNodes()` reads its `.rgb` and `.a`.
     pub cast_shadow_node: Option<NodeRef>,
+    /// `NodeMaterial.castShadowPositionNode` — overrides the local-space
+    /// position used when rendering this material into shadow maps.
+    /// `Renderer._getShadowNodes()` falls back to [`position_node`](Self::position_node)
+    /// when this is `None`.
+    pub cast_shadow_position_node: Option<NodeRef>,
     /// `material.receivedShadowPositionNode` —
     /// `ShadowBaseNode.setupShadowPosition()` assigns it to
     /// `shadowPositionWorld` instead of `positionWorld`.
@@ -678,8 +683,9 @@ pub struct MeshBasicNodeMaterial {
     /// perspective camera, `true` scales `pointSize` by
     /// `( 0.5 * renderer.size().1 ) / -positionView.z`; on an orthographic
     /// camera or when `false`, no distance attenuation is applied. On a
-    /// `SpriteNodeMaterial`, `true` omits the `mvPosition.z.negate()` scale
-    /// factor.
+    /// `SpriteNodeMaterial`, `false` multiplies the scale by `-mvPosition.z`
+    /// under a perspective camera only; under an orthographic camera or when
+    /// `true`, that factor is omitted.
     pub size_attenuation: bool,
     /// `NodeMaterial.vertexNode` — replaces the whole clip-position flow.
     pub vertex_node: Option<NodeRef>,
@@ -863,6 +869,7 @@ impl Default for MeshBasicNodeMaterial {
             environment_specular: true,
             mask_node: None,
             cast_shadow_node: None,
+            cast_shadow_position_node: None,
             received_shadow_position_node: None,
             fog: true,
             // `MeshStandardMaterial` defaults.
