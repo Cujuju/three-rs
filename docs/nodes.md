@@ -5868,7 +5868,13 @@ it has to name the texture the copy will fill.
   `textureSample`. `generateMipmaps` stays false, so it has one level, as
   in three.
 * `viewport_depth_texture` binds a thread-local `DepthTexture` as
-  `texture_depth_2d`, read with `textureLoad`.
+  `texture_depth_2d`, read with `textureLoad`. In a multisampled pass it is
+  `texture_depth_multisampled_2d` and the read takes sample 0. The texture has
+  no render target, so three's `getTextureSampleData()` gives it
+  `renderer.currentSamples`, and the port allocates the copy with the pass's
+  sample count. A program that reads it carries the kind of pass it was built
+  for (`NodeProgram::framebuffer_depth`), and only such a program is built
+  again for the other kind. Gate: `tests/renderer_viewport_depth.rs`.
 
 The guard is per node, as in three. Each `viewportSharedTexture()` call is
 its own node, so `webgpu_backdrop`'s eight spheres copy the frame eight
@@ -5893,8 +5899,8 @@ scene has lights. That path now starts with three's
 * **One texture per node, not per render target.** Three keeps a texture
   per target the node is drawn into (`getTextureForReference`). The port
   resizes the node's one texture to whichever pass copies into it. A node
-  read in two passes of different sizes in one frame reallocates twice a
-  frame. A request keeps the `wgpu::Texture` it allocated, so the second
+  read in two passes of different sizes or sample counts in one frame
+  reallocates twice a frame. A request keeps the `wgpu::Texture` it allocated, so the second
   resize cannot redirect the first copy.
 * **A shared texture outlives its renderer.** The shared colour and depth
   textures are thread-locals, so a second renderer on the same thread sees
@@ -5903,11 +5909,6 @@ scene has lights. That path now starts with three's
   `backend.get( texture )`), and it reuses the handle's texture only when it
   made it. The steady-frame strip, which renders every rung on one thread,
   is the gate.
-* **No depth copy under MSAA.** WebGPU copies only between textures of
-  equal sample count, and the destination is bound as a single-sampled
-  `texture_depth_2d`. Under MSAA the depth copy is skipped, and the reading
-  draw sees the depth texture's previous contents. No page on the ladder
-  reads depth under MSAA.
 * **Occlusion queries go only in the first segment** (§39,
   last bullet). No page on the ladder puts an occlusion test on a pass that
   splits.

@@ -23,13 +23,14 @@
 //! * [`viewport_depth_texture`] — one `DepthTexture` shared by every such
 //!   node (`_sharedDepthbuffer`), bound `texture_depth_2d` and read with
 //!   `textureLoad`. Like the shared colour texture, each node copies on its
-//!   own guard.
+//!   own guard. In a multisampled pass the copy is multisampled too, bound
+//!   `texture_depth_multisampled_2d`, and the read takes sample 0.
 //!
 //! **Divergence**: three keeps one texture per render target the node is
 //! drawn into (`getTextureForReference`); the port keeps one per node and
 //! resizes it to whichever pass copies into it. A node read in two passes of
-//! different sizes in one frame reallocates its texture twice a frame rather
-//! than holding two.
+//! different sizes or sample counts in one frame reallocates its texture twice
+//! a frame rather than holding two.
 
 use std::cell::RefCell;
 
@@ -181,7 +182,7 @@ pub fn viewport_depth_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
         framebuffer: Framebuffer::Depth(SHARED_DEPTHBUFFER.with(|shared| {
             shared
                 .borrow_mut()
-                .get_or_insert_with(DepthTexture::new)
+                .get_or_insert_with(DepthTexture::new_framebuffer)
                 .clone()
         })),
         uv: uv.into(),

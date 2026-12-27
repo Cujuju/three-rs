@@ -5740,8 +5740,20 @@ impl Renderer {
             states.by_dynamic_key.clear();
             states.version = item.key.version;
         }
-        if let Some(node) = states.by_dynamic_key.get(&dynamic_key) {
-            return node.clone();
+        // A program that reads `viewportDepthTexture()` is good for one kind of
+        // pass: the framebuffer copy is as multisampled as the pass is. Only
+        // such a program is keyed on it, so no other material is built twice
+        // for being drawn at two sample counts.
+        let multisampled = sample_count > 1;
+        let mut state_key = dynamic_key;
+        if let Some(node) = states.by_dynamic_key.get(&state_key) {
+            if node.framebuffer_depth.is_none_or(|of| of == multisampled) {
+                return node.clone();
+            }
+            state_key = hash_of(&(dynamic_key, multisampled));
+            if let Some(node) = states.by_dynamic_key.get(&state_key) {
+                return node.clone();
+            }
         }
 
         materials::fields::warn_unsupported(item.key.id, &item.material, &item.setup);
@@ -5763,6 +5775,7 @@ impl Renderer {
             NodeBuilder::new()
                 .with_output_components(output_components as u32)
                 .with_array_cameras(item.setup.array_cameras)
+                .with_framebuffer_multisampled(multisampled)
                 .build(&flow),
         );
         self.info.build.programs_compiled += 1;
@@ -5779,7 +5792,7 @@ impl Renderer {
                     last_named: frames,
                 });
         }
-        states.by_dynamic_key.insert(dynamic_key, node.clone());
+        states.by_dynamic_key.insert(state_key, node.clone());
         self.count_programs();
         node
     }

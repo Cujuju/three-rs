@@ -420,6 +420,10 @@ pub struct NodeProgram {
     /// history only for such a draw, so a frame with no `velocity` output does
     /// no previous-frame bookkeeping at all.
     pub(crate) reads_velocity: bool,
+    /// `Some( multisampled )` for a program that reads `viewportDepthTexture()`:
+    /// the kind of pass it was built for, and so the only kind it can be drawn
+    /// in. `None` when nothing in it depends on the pass's sample count.
+    pub(crate) framebuffer_depth: Option<bool>,
 }
 
 impl NodeProgram {
@@ -923,6 +927,13 @@ pub struct NodeBuilder {
     /// `ArrayCamera`, which stand in for the plain uniforms wherever the
     /// graph reaches them. See [`with_array_cameras`](Self::with_array_cameras).
     array_cameras: Option<ArrayCameraNodes>,
+    /// `renderer.currentSamples > 1`: the pass being built for is
+    /// multisampled. See [`with_framebuffer_multisampled`](
+    /// Self::with_framebuffer_multisampled).
+    framebuffer_multisampled: bool,
+    /// The flow reads the framebuffer's depth, so the program depends on
+    /// `framebuffer_multisampled`.
+    reads_framebuffer_depth: bool,
     /// [`MaterialFlow::geometry_has_tangent`] for the flow being built.
     geometry_has_tangent: bool,
     /// [`MaterialFlow::geometry_attributes`] for the flow being built.
@@ -1048,6 +1059,8 @@ impl NodeBuilder {
             dead_code: Default::default(),
             output_type: Type::Vec4,
             array_cameras: None,
+            framebuffer_multisampled: false,
+            reads_framebuffer_depth: false,
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
@@ -1602,6 +1615,18 @@ impl NodeBuilder {
         }
     }
 
+    /// `WebGPUUtils.getTextureSampleData( texture ).primarySamples > 1` for a
+    /// depth texture: `renderer.currentSamples` for a framebuffer copy, which
+    /// has no `renderTarget`, and the target's own `samples` for the rest.
+    fn depth_is_multisampled(&mut self, texture: &crate::textures::DepthTexture) -> bool {
+        if texture.is_framebuffer() {
+            self.reads_framebuffer_depth = true;
+            self.framebuffer_multisampled
+        } else {
+            texture.is_multisample()
+        }
+    }
+
     fn texture_slots(
         &mut self,
         source: &Rc<TextureSource>,
@@ -1631,7 +1656,7 @@ impl NodeBuilder {
             ),
             TextureSource::Depth(t) => (
                 t.id(),
-                if t.is_multisample() {
+                if self.depth_is_multisampled(t) {
                     TextureKind::DepthMultisampled2D
                 } else {
                     TextureKind::Depth2D
@@ -4210,6 +4235,15 @@ impl NodeBuilder {
         }
     }
 
+    /// `renderer.currentSamples > 1` for the pass the material is built for:
+    /// `viewportDepthTexture()` is then a multisampled copy of a multisampled
+    /// depth buffer, bound `texture_depth_multisampled_2d`.
+    #[doc(hidden)]
+    pub fn with_framebuffer_multisampled(mut self, multisampled: bool) -> Self {
+        self.framebuffer_multisampled = multisampled;
+        self
+    }
+
     #[doc(hidden)]
     pub fn with_output_components(mut self, components: u32) -> Self {
         self.output_type = match components {
@@ -4445,6 +4479,9 @@ impl NodeBuilder {
             update,
             update_after,
             reads_velocity,
+            framebuffer_depth: self
+                .reads_framebuffer_depth
+                .then_some(self.framebuffer_multisampled),
         }
     }
 
