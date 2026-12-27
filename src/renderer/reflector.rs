@@ -15,10 +15,10 @@
 
 use std::collections::HashSet;
 
-use crate::cameras::{PerspectiveCamera, RenderCamera};
+use crate::cameras::RenderCamera;
 use crate::core::ObjectRef;
 use crate::math::{CoordinateSystem, Matrix4, Plane, Vector3, Vector4};
-use crate::nodes::reflector_node::{self, Reflector};
+use crate::nodes::reflector_node::{self, clone_camera, Reflector};
 use crate::nodes::{BindingDesc, TextureSource};
 use crate::objects::Scene;
 use crate::textures::{DepthTexture, MinFilter, TextureType};
@@ -364,17 +364,6 @@ fn js_sign(x: f64) -> f64 {
 /// The key `virtualCameras` is a `WeakMap` on: the camera's object id.
 fn camera_id(camera: &dyn RenderCamera) -> u32 {
     camera.id()
-}
-
-/// `camera.clone()`, as far as the virtual camera reads it: everything that
-/// `updateBefore()` does not overwrite on every call is the layers and the
-/// projection matrix's inverse.
-fn clone_camera(camera: &dyn RenderCamera) -> PerspectiveCamera {
-    let mut virtual_camera = PerspectiveCamera::new(50.0, 1.0, camera.near(), camera.far());
-    virtual_camera.node.borrow_mut().layers = camera.layers();
-    virtual_camera.projection_matrix = camera.projection_matrix();
-    virtual_camera.projection_matrix_inverse = camera.projection_matrix_inverse();
-    virtual_camera
 }
 
 /// `material.visible = …` on the object whose material carries the

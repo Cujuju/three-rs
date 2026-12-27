@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::cameras::PerspectiveCamera;
+use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::{Object3D, ObjectRef};
 use crate::nodes::tsl::{depth_texture_sample, screen_uv, texture_bicubic, texture_uv};
 use crate::nodes::{NodeRef, TextureSource};
@@ -141,6 +141,27 @@ impl Reflector {
         self.0.borrow().value.clone()
     }
 
+    /// `getVirtualCamera( camera )`: the camera the reflection of `camera` is
+    /// drawn from, a clone of it made the first time it is asked for. Its
+    /// layers are the page's to change, so that a mirror can show what the
+    /// camera itself does not see
+    /// (`reflection.reflector.getVirtualCamera( camera ).layers.enable( 1 )`).
+    ///
+    /// The layers are copied from `camera` once; the transform and the
+    /// projection are overwritten every time the reflector renders.
+    ///
+    /// The borrow must end before the next render, which takes the camera.
+    pub fn virtual_camera(
+        &self,
+        camera: &dyn RenderCamera,
+    ) -> std::cell::RefMut<'_, PerspectiveCamera> {
+        std::cell::RefMut::map(self.0.borrow_mut(), |base| {
+            base.virtual_cameras
+                .entry(camera.id())
+                .or_insert_with(|| clone_camera(camera))
+        })
+    }
+
     /// The textures this reflector's nodes were built over, each with the
     /// one it stands for now.
     pub(crate) fn overrides(&self) -> Vec<(usize, TextureSource)> {
@@ -157,6 +178,17 @@ impl Reflector {
         }
         overrides
     }
+}
+
+/// `camera.clone()`, as far as the virtual camera reads it: everything that
+/// `updateBefore()` does not overwrite on every call is the layers and the
+/// projection matrix's inverse.
+pub(crate) fn clone_camera(camera: &dyn RenderCamera) -> PerspectiveCamera {
+    let mut virtual_camera = PerspectiveCamera::new(50.0, 1.0, camera.near(), camera.far());
+    virtual_camera.node.borrow_mut().layers = camera.layers();
+    virtual_camera.projection_matrix = camera.projection_matrix();
+    virtual_camera.projection_matrix_inverse = camera.projection_matrix_inverse();
+    virtual_camera
 }
 
 thread_local! {
@@ -350,5 +382,33 @@ pub fn reflector(parameters: ReflectorParameters) -> ReflectorNode {
     ReflectorNode {
         uv_node: DEFAULT_UV.with(|uv| uv.clone()),
         reflector: Reflector(base),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `getVirtualCamera()` clones the camera once and keeps the clone, so the
+    /// layers a page gives it stay, and the camera's own do not change.
+    #[test]
+    fn a_virtual_camera_keeps_its_own_layers() {
+        let reflection = reflector(ReflectorParameters::default());
+        let camera = PerspectiveCamera::new(60.0, 1.6, 0.5, 1500.0);
+        camera.node.borrow_mut().layers.enable(2);
+        let other = PerspectiveCamera::new(60.0, 1.6, 0.5, 1500.0);
+
+        let virtual_layers = |camera: &PerspectiveCamera| {
+            let virtual_camera = reflection.reflector().virtual_camera(camera);
+            let layers = virtual_camera.node.borrow().layers.mask;
+            layers
+        };
+        {
+            let virtual_camera = reflection.reflector().virtual_camera(&camera);
+            virtual_camera.node.borrow_mut().layers.enable(1);
+        }
+        assert_eq!(virtual_layers(&camera), 0b111);
+        assert_eq!(camera.node.borrow().layers.mask, 0b101);
+        assert_eq!(virtual_layers(&other), 0b1);
     }
 }

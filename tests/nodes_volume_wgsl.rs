@@ -26,6 +26,10 @@ use three_rs::nodes::{ComputeFlow, NodeBuilder, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
 use three_rs::{Color, Texture};
 
+#[path = "../examples/webgpu_volume_aurora.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_aurora;
+
 #[path = "../examples/webgpu_volume_fire.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_fire;
@@ -293,6 +297,59 @@ fn volume_lighting_data_matches_three() {
         sum.wrapping_mul(31).wrapping_add(u32::from(b))
     });
     assert_eq!(checksum, 2_916_720_150);
+}
+
+/// `webgpu_volume_aurora`'s glow, which nothing lights, and the two surfaces
+/// under it.
+#[test]
+fn volume_aurora_fragments_match_three() {
+    let noise = Texture::new(256, 256, None);
+    let (volume, _) = webgpu_volume_aurora::aurora_material(&noise);
+    let (_reflection, lake) = webgpu_volume_aurora::lake_material(&noise);
+    for (what, material, three) in [
+        (
+            "aurora",
+            &volume,
+            include_str!("fixtures/volume/aurora.fragment.wgsl"),
+        ),
+        (
+            "aurora mountains",
+            &webgpu_volume_aurora::mountain_material(),
+            include_str!("fixtures/volume/aurora_mountains.fragment.wgsl"),
+        ),
+        (
+            "aurora lake",
+            &lake,
+            include_str!("fixtures/volume/aurora_lake.fragment.wgsl"),
+        ),
+    ] {
+        let flow = setup(material, &SetupContext::default(), None);
+        let wgsl = NodeBuilder::new().build(&flow).fragment_wgsl;
+        validate(&wgsl, what);
+        // The port brackets `flipX()`'s subtraction.
+        let flow = canonical(&section(&wgsl, "// flow", "output.color")).replace(
+            "( 1.0 - ( fragCoord.xy / render. u1 ).x )",
+            "1.0 - ( fragCoord.xy / render. u1 ).x",
+        );
+        let three = canonical(&section(three, "// flow", "output.color"));
+        assert_same(&flow, &three, what);
+    }
+}
+
+/// `createMountains()`, by a checksum over the bits of each `Float32Array`,
+/// from the page's own function run under Node against r188.
+#[test]
+fn volume_aurora_mountains_match_three() {
+    let geometry = webgpu_volume_aurora::create_mountains();
+    for (name, three) in [("position", 1_479_519_694), ("normal", 977_526_540)] {
+        let attribute = geometry.get_attribute(name).unwrap();
+        let checksum = (0..attribute.count())
+            .flat_map(|i| [attribute.get_x(i), attribute.get_y(i), attribute.get_z(i)])
+            .fold(0u32, |sum, v| {
+                sum.wrapping_mul(31).wrapping_add((v as f32).to_bits())
+            });
+        assert_eq!(checksum, three, "{name}");
+    }
 }
 
 #[test]
