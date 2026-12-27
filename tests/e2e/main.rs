@@ -557,6 +557,10 @@ mod webgpu_instancing_morph;
 #[allow(dead_code)]
 mod webgpu_lights_sunlight;
 
+#[path = "../../examples/webgpu_lights_dynamic.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_dynamic;
+
 #[path = "../../examples/webgpu_materials_video.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_video;
@@ -2536,6 +2540,112 @@ fn lights_sunlight_settings_change_the_frame() {
     app.params.elevation = 10.;
     app.update_sun();
     assert_eq!(frame(&mut app), page);
+}
+
+/// A field of standard materials under two point lights that
+/// `DynamicLighting` reads from uniform arrays. See
+/// `docs/webgpu_lights_dynamic-progress.md`.
+#[test]
+fn webgpu_lights_dynamic() {
+    let name = "webgpu_lights_dynamic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_dynamic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_dynamic::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_dynamic::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The GUI's buttons and its two switches. In dynamic mode
+/// no light that comes or goes compiles a program for the lit materials.
+#[test]
+fn lights_dynamic_settings_change_the_frame() {
+    use webgpu_lights_dynamic::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        let compiled = app.renderer.info().build.programs_compiled;
+        (app.renderer.read_canvas_pixels().unwrap().2, compiled)
+    };
+    let differ = |a: &[u8], b: &[u8], by: u8| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > by))
+            .count()
+    };
+    let (page, _) = frame(&mut app);
+
+    app.add_light();
+    let (three_lights, compiled) = frame(&mut app);
+    // The new light's marker is a new material.
+    assert_eq!(compiled, 1, "a third light compiled");
+    let moved = differ(&page, &three_lights, 8);
+    assert!(moved > 20_000, "the third light moved {moved} pixels");
+
+    app.set_dynamic(false);
+    let (one_by_one, compiled) = frame(&mut app);
+    assert!(compiled > 0, "the lights were still batched");
+    // The ambient light's own node adds to the radiance as well, which its
+    // data node does not: the metals are a little brighter.
+    let moved = differ(&three_lights, &one_by_one, 8);
+    assert!(moved < 5_000, "the modes differ in {moved} pixels");
+    app.set_dynamic(true);
+
+    app.remove_light();
+    let (again, compiled) = frame(&mut app);
+    assert_eq!((again == page, compiled), (true, 0));
+
+    app.remove_all_lights();
+    let (dark, compiled) = frame(&mut app);
+    assert_eq!(compiled, 0, "no lights compiled");
+    assert!(dark.as_chunks::<4>().0.iter().all(|p| p[0] < 80));
+
+    app.set_auto_add(true);
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 0);
+    three_rs::testing::pin_time(Some(500.));
+    animate(&mut app);
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 1);
+    app.set_auto_add(false);
+    three_rs::testing::pin_time(Some(5000.));
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 1);
+    three_rs::testing::pin_time(Some(0.));
 }
 
 /// The GUI's fog, its forest cull, its sun and its new terrain. Every step
@@ -10671,6 +10781,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_skinning_instancing_individual);
     rung!(webgpu_instancing_morph);
     rung!(webgpu_lights_sunlight);
+    rung!(webgpu_lights_dynamic);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its
     // matrices texture every `animateMeshes()`; three.js uploads the same two.
