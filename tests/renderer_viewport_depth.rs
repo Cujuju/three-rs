@@ -63,7 +63,7 @@ fn grey(renderer: &mut Renderer) -> u8 {
         r == g && g == b && r > 0 && r < 255,
         "pixel 0 is {first:?}, not a grey"
     );
-    for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         assert_eq!(&pixel[..3], &first, "pixel {i}");
     }
     r

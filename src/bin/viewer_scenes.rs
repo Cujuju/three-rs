@@ -136,4 +136,5 @@ examples! {
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer Hdr, webgpu_hdr, "../../examples/webgpu_hdr.rs";
+    viewer ParticlesSoft, webgpu_particles_soft, "../../examples/webgpu_particles_soft.rs";
 }

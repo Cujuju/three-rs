@@ -25,6 +25,9 @@ mod materials;
 #[path = "../examples/webgpu_hdr.rs"]
 #[allow(dead_code)]
 mod webgpu_hdr;
+#[path = "../examples/webgpu_particles_soft.rs"]
+#[allow(dead_code)]
+mod webgpu_particles_soft;
 #[path = "../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -61,7 +64,8 @@ enum Region {
 /// The layout functions a [`Region::Function`] names by their name in three's
 /// source. Since r188 they are emitted as `fnN`, so each is found by the start
 /// of its parameter list instead, in the port's module and in three's.
-const LAYOUT_PARAMETERS: [(&str, &str); 7] = [
+const LAYOUT_PARAMETERS: [(&str, &str); 8] = [
+    ("contrastCurve", "( value : f32, power : f32 )"),
     ("getScreenPositionFromClip", "( clipPosition : vec4<f32> )"),
     ("SampleGGXVNDF", "( V : vec3<f32>, ax : f32"),
     ("equirectUvToDir", "( uv : vec2<f32> ) -> vec3<f32>"),
@@ -671,7 +675,54 @@ fn hdr_brush_matches_three() {
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
 }
 
-/// The one vertex-stage gate: webgpu_postprocessing_3dlut's smoke
+/// `webgpu_particles_soft`'s smoke, `softParticles()` in a sprite's opacity:
+/// the billboarded `positionView`, the multisampled depth of an antialiased
+/// canvas, and the exponential fog after them. The vertex stage is compared as
+/// well, since the four `range()`s it hashes place the sprites.
+#[test]
+fn soft_particles_match_three() {
+    let texture = three_rs::textures::Texture::new(1, 1, Some(vec![255; 4]));
+    let material = webgpu_particles_soft::smoke_material(&texture);
+    let fog = three_rs::SceneFog::from(three_rs::FogExp2::new(
+        three_rs::Color::from_hex(0x000000),
+        0.025,
+    ));
+    let ctx = SetupContext {
+        sprite: true,
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new()
+        .with_framebuffer_multisampled(true)
+        .build(&setup(&material, &ctx, Some(&fog.node())));
+    let fragment = fixture("webgpu_particles_soft_m04_smoke.wgsl");
+    let vertex = fixture("webgpu_particles_soft_m03_smoke_vertex.wgsl");
+    for (ours, three, region) in [
+        (&program.fragment_wgsl, &fragment, Region::Body),
+        (
+            &program.fragment_wgsl,
+            &fragment,
+            Region::Function("contrastCurve"),
+        ),
+        (&program.vertex_wgsl, &vertex, Region::Vertex),
+    ] {
+        assert_eq!(
+            fingerprint(ours, region),
+            fingerprint(three, region),
+            "\n{ours}"
+        );
+    }
+    let depth = "var nodeUniform11 : texture_depth_multisampled_2d;";
+    assert!(fragment.contains(depth));
+    assert!(program
+        .fragment_wgsl
+        .contains(" : texture_depth_multisampled_2d;"));
+
+    // Out of a multisampled pass, the same graph reads a single-sampled copy.
+    let single = NodeBuilder::new().build(&setup(&material, &ctx, Some(&fog.node())));
+    assert!(single.fragment_wgsl.contains(" : texture_depth_2d;"));
+}
+
+/// webgpu_postprocessing_3dlut's smoke
 /// (`m03`), whose `positionNode` twists and bends the plane by three plain
 /// texture samples. Outside the fragment stage three's builder emits them as
 /// `textureSampleLevel( …, 0 )`, and so must the port.

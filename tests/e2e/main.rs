@@ -203,6 +203,10 @@ mod webgpu_postprocessing_sobel;
 #[allow(dead_code)]
 mod webgpu_hdr;
 
+#[path = "../../examples/webgpu_particles_soft.rs"]
+#[allow(dead_code)]
+mod webgpu_particles_soft;
+
 #[path = "../../examples/webgpu_postprocessing_afterimage.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_afterimage;
@@ -1758,6 +1762,52 @@ fn webgpu_hdr() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_hdr::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Fifty smoke sprites that fade out where they meet the statue and the
+/// ground, reading the opaque scene's depth from a copy of the antialiased
+/// canvas's own depth buffer. At the pinned time every sprite is mid-life, so
+/// the fade decides the picture.
+#[test]
+fn webgpu_particles_soft() {
+    let name = "webgpu_particles_soft";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_particles_soft::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_particles_soft::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_particles_soft::animate, |app| {
         app.renderer.device()
     });
 }
@@ -7247,6 +7297,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_afterimage, 0, 2);
     // The same swap.
     rung!(webgpu_hdr, 0, 2);
+    rung!(webgpu_particles_soft);
     rung!(webgpu_tsl_halftone);
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);
