@@ -1019,6 +1019,10 @@ impl Rect {
 /// the pipeline. Constructed with [`Renderer::new`], [`Renderer::with_instance`]
 /// or [`Renderer::with_device`] — see `docs/api.md` decision 6 on the last.
 pub struct Renderer {
+    /// `light.shadow.matrix` before the shadow render that no `ShadowNode`
+    /// has been drawn for yet, by light object id; see
+    /// [`early_shadow_matrices`](Self::early_shadow_matrices).
+    pending_shadow_matrices: HashMap<u32, Matrix4>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     adapter_info: wgpu::AdapterInfo,
@@ -1739,6 +1743,7 @@ impl Renderer {
             vsm_passes: HashMap::new(),
             shadow_maps: HashMap::new(),
             shadow_targets: HashMap::new(),
+            pending_shadow_matrices: HashMap::new(),
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
             info: Info::new(),
@@ -2367,6 +2372,24 @@ impl Renderer {
         // scene from its own camera before the main pass builds any material,
         // because `LightDesc.shadow_map` is what decides whether a Phong
         // program carries the filter at all.
+        //
+        // The matrices as they were are kept for the draws that three makes
+        // before the `ShadowNode` runs; see `early_shadow_matrices()`.
+        let previous_shadow_matrices: Vec<Option<Matrix4>> = render_list
+            .lights
+            .iter()
+            .map(|node| {
+                let object = node.borrow();
+                let matrix = object.light()?.shadow.as_ref()?.matrix;
+                if object.cast_shadow && self.shadow_map_enabled {
+                    let pending = &mut self.pending_shadow_matrices;
+                    Some(*pending.entry(object.id).or_insert(matrix))
+                } else {
+                    self.pending_shadow_matrices.remove(&object.id);
+                    None
+                }
+            })
+            .collect();
         if self.outline_selection.is_none() {
             self.render_shadows(scene, &render_list, camera);
         }
@@ -2947,8 +2970,12 @@ impl Renderer {
         let lights: Vec<LightState> = render_list
             .lights
             .iter()
-            .map(|node| {
-                gather_light_state(&mut node.borrow_mut(), &camera_view, shadow_map_enabled)
+            .zip(&previous_shadow_matrices)
+            .map(|(node, previous)| {
+                let mut light =
+                    gather_light_state(&mut node.borrow_mut(), &camera_view, shadow_map_enabled);
+                light.previous_shadow_matrix = previous.unwrap_or(light.shadow_matrix);
+                light
             })
             .collect();
 
@@ -4094,6 +4121,60 @@ impl Renderer {
         }
     }
 
+    /// The lights whose shadow matrix the draw of `items[ index ]` reads
+    /// before it is this frame's.
+    ///
+    /// `ShadowNode.updateBefore()` updates `light.shadow.matrix`, and three
+    /// calls it from `_renderObjectDirect()`, on the first item of the list
+    /// that has the node. A material that projects through the matrix
+    /// (`SpotLight.map`) and receives no shadow has no `ShadowNode`, so when
+    /// it is drawn ahead of every receiver its render group is written with
+    /// the matrix as last frame left it, which on the first frame is the
+    /// identity. The port renders the shadows ahead of the whole list, so it
+    /// keeps the old matrix in `pending_shadow_matrices` until a receiver is
+    /// drawn, and hands it to these draws. The receiver can be in another
+    /// render: a scene pass rendered from inside a draw comes before the
+    /// `ShadowNode`s of the render it is nested in.
+    ///
+    /// Three shares one render group between the draws whose groups hold the
+    /// same uniforms, and rewrites it after a nested render has advanced
+    /// `renderId`. All of a frame's writes land before its pass is submitted,
+    /// so one draw at or after the first receiver brings the whole group up
+    /// to date, the earlier draws included.
+    fn early_shadow_matrices(
+        &mut self,
+        items: &[Renderable],
+        index: usize,
+        program: &crate::nodes::NodeProgram,
+        lights: &[LightState],
+        target: &PassTarget,
+    ) -> Vec<usize> {
+        let mut early: Vec<usize> = program
+            .projects_without_shadow
+            .iter()
+            .copied()
+            .filter(|&light| lights[light].previous_shadow_matrix != lights[light].shadow_matrix)
+            .collect();
+        if early.is_empty() {
+            return early;
+        }
+
+        let group = render_group_key(program);
+        let mut updated: Vec<usize> = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let program = self.node_builder_state(
+                item,
+                target.color_format.components(),
+                target.sample_count,
+            );
+            updated.extend(program.groups.iter().flatten().flat_map(shadow_nodes));
+            if at >= index && render_group_key(&program) == group {
+                early.retain(|light| !updated.contains(light));
+            }
+        }
+        early
+    }
+
     /// One render pass: every renderable is built, bound and drawn.
     fn draw(
         &mut self,
@@ -4150,7 +4231,7 @@ impl Renderer {
             .screen_reads
             .replace(screen_reads::ScreenReads::new(target));
 
-        for item in items {
+        for (index, item) in items.iter().enumerate() {
             if let Some(reads) = self.screen_reads.as_mut() {
                 reads.draw_index = draws.len();
             }
@@ -4185,6 +4266,14 @@ impl Renderer {
             }
             for entry in &node.update {
                 self.update_node(entry);
+            }
+            // The item's `ShadowNode`s have run. Three's place among the
+            // other update-before nodes is the build's order; here they come
+            // last, so a pass the item samples is rendered before them.
+            for light in node.groups.iter().flatten().flat_map(shadow_nodes) {
+                if let Some(light) = camera_uniforms.lights.get(light) {
+                    self.pending_shadow_matrices.remove(&light.id);
+                }
             }
 
             let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
@@ -4261,7 +4350,11 @@ impl Renderer {
                 Default::default()
             };
 
+            let early_shadow_matrices =
+                self.early_shadow_matrices(items, index, &node, camera_uniforms.lights, target);
+
             let uniforms = UniformContext {
+                early_shadow_matrices: &early_shadow_matrices,
                 velocity,
                 object: object.as_deref(),
                 occluded: occluded.as_ref(),
@@ -9006,6 +9099,42 @@ fn compute_flow_key(flow: &ComputeFlow) -> u64 {
     hasher.finish()
 }
 
+/// The lights whose `ShadowNode` a program has, by the uniform every one of
+/// them reads.
+fn shadow_nodes(binding: &BindingDesc) -> Vec<usize> {
+    let BindingDesc::Uniforms { members, .. } = binding else {
+        return Vec::new();
+    };
+    members
+        .iter()
+        .filter_map(|member| match member.source {
+            crate::nodes::UniformSource::ShadowIntensity(light) => Some(light),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What `Bindings.getSharedBindGroup()` finds a render group by: the uniforms
+/// in it, whatever order the build met them in.
+fn render_group_key(program: &crate::nodes::NodeProgram) -> Vec<u64> {
+    let mut key: Vec<u64> = program
+        .groups
+        .iter()
+        .flatten()
+        .flat_map(|binding| match binding {
+            BindingDesc::Uniforms {
+                group: crate::nodes::UniformGroup::Render,
+                members,
+                ..
+            } => members.as_slice(),
+            _ => &[],
+        })
+        .map(|member| hash_of(&member.source))
+        .collect();
+    key.sort_unstable();
+    key
+}
+
 /// One light's [`LightState`] for the render: `LightsNode.setupLights()`'s
 /// colour and view-space position, plus every per-light uniform the light's
 /// nodes read.
@@ -9027,6 +9156,7 @@ fn gather_light_state(
     shadow_map_enabled: bool,
 ) -> LightState {
     let world_position = LightObject::world_position(&object.matrix_world);
+    let id = object.id;
     let shadow_rendered = object.cast_shadow && shadow_map_enabled;
     let light = object
         .light_mut()
@@ -9049,6 +9179,7 @@ fn gather_light_state(
 
     let shadow = light.shadow.as_deref();
     LightState {
+        id,
         color: light.color_intensity(),
         view_position,
         distance: light.distance,
@@ -9059,6 +9190,7 @@ fn gather_light_state(
         cone_cos: light.cone_cos(),
         penumbra_cos: light.penumbra_cos(),
         shadow_matrix: shadow.map_or_else(Matrix4::identity, |s| s.matrix),
+        previous_shadow_matrix: shadow.map_or_else(Matrix4::identity, |s| s.matrix),
         shadow_camera_near: shadow.map_or(0.5, |s| s.camera.near()),
         shadow_camera_far: shadow.map_or(500.0, |s| s.camera.far()),
         shadow_bias: shadow.map_or(0.0, |s| s.bias),

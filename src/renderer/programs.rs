@@ -442,6 +442,8 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
 pub struct LightState {
+    /// The light object's id.
+    pub id: u32,
     /// `light.color * light.intensity`, in the working colour space.
     pub color: Color,
     /// The light's world position through the camera's view matrix.
@@ -464,6 +466,10 @@ pub struct LightState {
     /// `matrixWorldInverse`, or `makeTranslation( -lightWorldPos )` for a
     /// point light.
     pub shadow_matrix: Matrix4,
+    /// `light.shadow.matrix` as this render found it, before the light's
+    /// shadow was rendered: last frame's, or the identity on the first. What
+    /// a draw in [`UniformContext::early_shadow_matrices`] reads.
+    pub previous_shadow_matrix: Matrix4,
     /// `light.shadow.camera.near` / `.far` — `PointShadowNode`'s depth test.
     pub shadow_camera_near: f64,
     pub shadow_camera_far: f64,
@@ -484,6 +490,7 @@ pub struct LightState {
 impl Default for LightState {
     fn default() -> Self {
         Self {
+            id: 0,
             color: Color::new(0.0, 0.0, 0.0),
             view_position: Vector3::new(0.0, 0.0, 0.0),
             distance: 0.0,
@@ -494,6 +501,7 @@ impl Default for LightState {
             cone_cos: 0.0,
             penumbra_cos: 0.0,
             shadow_matrix: Matrix4::identity(),
+            previous_shadow_matrix: Matrix4::identity(),
             shadow_camera_near: 0.5,
             shadow_camera_far: 500.0,
             shadow_bias: 0.0,
@@ -624,6 +632,9 @@ pub struct UniformContext<'a> {
     /// The lights of the pass, in `Scene.lights` order. Borrowed so the context
     /// stays `Copy` and can be spread with `..camera_uniforms` per draw.
     pub lights: &'a [LightState],
+    /// The lights whose shadow this draw comes before; see
+    /// [`LightState::previous_shadow_matrix`].
+    pub early_shadow_matrices: &'a [usize],
     /// `Morph.js`' `base` uniform: `1 - Σ morphTargetInfluences`.
     pub morph_base: f64,
     /// `mesh.morphTargetInfluences` — the `uniformArray` contents.
@@ -769,6 +780,7 @@ impl Default for UniformContext<'_> {
             frame_id: 0,
             tone_mapping_exposure: 1.0,
             lights: &[],
+            early_shadow_matrices: &[],
             morph_base: 1.0,
             morph_influences: &[],
             previous_morph_base: 1.0,
@@ -1119,7 +1131,12 @@ impl UniformContext<'_> {
                 UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
                 UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
                 UniformSource::ShadowMatrix(i) => {
-                    self.lights[*i].shadow_matrix.to_f32_array().to_vec()
+                    let light = &self.lights[*i];
+                    if self.early_shadow_matrices.contains(i) {
+                        light.previous_shadow_matrix.to_f32_array().to_vec()
+                    } else {
+                        light.shadow_matrix.to_f32_array().to_vec()
+                    }
                 }
                 UniformSource::ShadowCameraNear(i) => {
                     vec![self.lights[*i].shadow_camera_near as f32]

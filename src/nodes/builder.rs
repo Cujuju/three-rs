@@ -420,6 +420,11 @@ pub struct NodeProgram {
     /// history only for such a draw, so a frame with no `velocity` output does
     /// no previous-frame bookkeeping at all.
     pub(crate) reads_velocity: bool,
+    /// The lights whose shadow matrix the program reads without having their
+    /// `ShadowNode`: a `SpotLight.map` on an object that receives no shadow.
+    /// Such a draw can come before the matrix is this frame's; see
+    /// `Renderer::early_shadow_matrices`.
+    pub(crate) projects_without_shadow: Vec<usize>,
 }
 
 impl NodeProgram {
@@ -4433,6 +4438,23 @@ impl NodeBuilder {
             _ => false,
         });
 
+        let uniform_sources = || {
+            groups.iter().flatten().flat_map(|binding| match binding {
+                BindingDesc::Uniforms { members, .. } => members.as_slice(),
+                _ => &[],
+            })
+        };
+        let projects_without_shadow = uniform_sources()
+            .filter_map(|member| match member.source {
+                UniformSource::ShadowMatrix(light) => Some(light),
+                _ => None,
+            })
+            .filter(|light| {
+                !uniform_sources()
+                    .any(|member| member.source == UniformSource::ShadowIntensity(*light))
+            })
+            .collect();
+
         NodeProgram {
             vertex_wgsl,
             fragment_wgsl,
@@ -4445,6 +4467,7 @@ impl NodeBuilder {
             update,
             update_after,
             reads_velocity,
+            projects_without_shadow,
         }
     }
 
