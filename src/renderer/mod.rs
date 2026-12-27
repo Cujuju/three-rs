@@ -1308,6 +1308,11 @@ pub struct Renderer {
 
     /// `Renderer._outputBufferType`, `HalfFloatType` by default.
     output_buffer_type: TextureType,
+    /// [`RendererParameters::output_type`], for [`Self::rebuilt_on`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    output_type: Option<TextureType>,
+    /// The canvas' colour format, which `output_type` picked.
+    canvas_format: wgpu::TextureFormat,
 
     mipmap_shader: MipmapShader,
     /// Compiled programs, keyed by the node builder's cache key — one per
@@ -1544,6 +1549,30 @@ pub struct RendererParameters {
     /// fields only take effect with it on. A render target's own depth buffer
     /// never has one (three's `RenderTarget.stencilBuffer` is not ported).
     pub stencil: bool,
+    /// `parameters.outputType` — the texture type of the canvas. `None` is
+    /// three's `undefined`, the platform's preferred 8-bit format, and so is
+    /// `UnsignedByteType`; [`TextureType::HalfFloat`] makes the canvas
+    /// `rgba16float`, which three pairs with the canvas context's
+    /// `toneMapping: { mode: 'extended' }`: values above 1 reach the
+    /// compositor instead of being clamped by the format. Any other type is
+    /// refused, as `WebGPUUtils.getPreferredCanvasFormat()` refuses it.
+    ///
+    /// Not `outputBufferType`, the type of the buffer behind the output pass.
+    pub output_type: Option<TextureType>,
+}
+
+impl RendererParameters {
+    /// `WebGPUUtils.getPreferredCanvasFormat()`.
+    fn canvas_format(&self) -> Result<wgpu::TextureFormat, Error> {
+        match self.output_type {
+            None | Some(TextureType::UnsignedByte) => Ok(CANVAS_FORMAT),
+            Some(TextureType::HalfFloat) => Ok(wgpu::TextureFormat::Rgba16Float),
+            Some(texture_type) => Err(Error::UnsupportedTextureType {
+                what: "canvas",
+                texture_type,
+            }),
+        }
+    }
 }
 
 /// The wgpu backend every entry point in this crate asks an instance for, in
@@ -1636,6 +1665,7 @@ impl Renderer {
         let adopted = ADOPTED_DEVICE.with(|slot| slot.borrow().clone());
         match adopted {
             Some((adapter, device, queue)) => {
+                parameters.canvas_format()?;
                 Ok(Self::with_device(parameters, adapter, device, queue))
             }
             None => Err(Error::NoAdoptedDevice),
@@ -1682,6 +1712,8 @@ impl Renderer {
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
     ) -> Result<Self, Error> {
+        parameters.canvas_format()?;
+
         // `FLOAT32_FILTERABLE` is what lets an `r32float` texture be sampled
         // through a filtering sampler — the SDF atlas is
         // `DataTexture( Float32Array, RedFormat, FloatType )` with
@@ -1759,12 +1791,20 @@ impl Renderer {
     /// frame. So a host that renders sdf-text must pass that feature in its own
     /// `DeviceDescriptor::required_features`; a host that does not can leave it
     /// out and everything else works.
+    ///
+    /// # Panics
+    ///
+    /// When [`RendererParameters::output_type`] is not a canvas type. The
+    /// constructors that return a `Result` return the error instead.
     pub fn with_device(
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
         device: wgpu::Device,
         queue: wgpu::Queue,
     ) -> Self {
+        let canvas_format = parameters
+            .canvas_format()
+            .unwrap_or_else(|error| panic!("three-rs: {error}"));
         let adapter_info = adapter.get_info();
         let float32_filterable = device
             .features()
@@ -1788,6 +1828,8 @@ impl Renderer {
             adapter,
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
+            output_type: parameters.output_type,
+            canvas_format,
             clip_distances,
             pixel_ratio: 1.0,
             width: 300.0,
@@ -2011,9 +2053,11 @@ impl Renderer {
             RendererParameters {
                 antialias: self.samples > 0,
                 stencil: self.stencil,
+                output_type: self.output_type,
             },
             instance,
         )?;
+        renderer.output_color_space = self.output_color_space;
         renderer.shadow_map_enabled = self.shadow_map_enabled;
         renderer.shadow_map_type = self.shadow_map_type;
         renderer.shadow_map_transmitted = self.shadow_map_transmitted;
@@ -5597,9 +5641,36 @@ impl Renderer {
     /// Reads the canvas's colour attachment back as `(width, height, rgba8)`.
     /// Blocks until the GPU is done, which native callers can afford and
     /// wasm32 cannot — see [`read_canvas_pixels_async`](Self::read_canvas_pixels_async).
+    ///
+    /// A half-float canvas ([`RendererParameters::output_type`]) is clamped to
+    /// 0..1 and rounded to eight bits, which is what a screenshot of the page
+    /// on a standard-range display holds.
+    /// [`read_canvas_pixels_rgba16f`](Self::read_canvas_pixels_rgba16f) gives
+    /// the values the canvas has.
     pub fn read_canvas_pixels(&mut self) -> Result<(u32, u32, Vec<u8>), Error> {
         let (texture, width, height) = self.canvas_color();
+        if texture.format() == wgpu::TextureFormat::Rgba16Float {
+            return Ok(standard_range(
+                self.read_texture_bytes(&texture, width, height)?,
+            ));
+        }
         self.read_texture_pixels(&texture, width, height)
+    }
+
+    /// The half-float canvas of [`RendererParameters::output_type`] decoded to
+    /// `f32`, four channels a pixel, top-down: the extended-range values,
+    /// before a display clamps them. An 8-bit canvas is an error.
+    #[doc(hidden)]
+    pub fn read_canvas_pixels_rgba16f(&mut self) -> Result<(u32, u32, Vec<f32>), Error> {
+        let (texture, width, height) = self.canvas_color();
+        let format = texture.format();
+        if format != wgpu::TextureFormat::Rgba16Float {
+            return Err(Error::Readback {
+                reason: format!("{format:?} is not rgba16float"),
+            });
+        }
+        let (width, height, bytes) = self.read_texture_bytes(&texture, width, height)?;
+        Ok((width, height, decode_rgba16f(&bytes)))
     }
 
     /// [`read_canvas_pixels`](Self::read_canvas_pixels) for a caller that
@@ -5618,7 +5689,11 @@ impl Renderer {
         {
             let (texture, width, height) = self.canvas_color();
             let readback = self.submit_readback(&texture, width, height)?;
-            self.await_readback(readback).await
+            let pixels = self.await_readback(readback).await?;
+            Ok(match texture.format() {
+                wgpu::TextureFormat::Rgba16Float => standard_range(pixels),
+                _ => pixels,
+            })
         }
     }
 
@@ -6100,8 +6175,20 @@ impl Renderer {
             states.by_dynamic_key.clear();
             states.version = item.key.version;
         }
-        if let Some(node) = states.by_dynamic_key.get(&dynamic_key) {
-            return node.clone();
+        // A program that reads `viewportDepthTexture()` is good for one kind of
+        // pass: the framebuffer copy is as multisampled as the pass is. Only
+        // such a program is keyed on it, so no other material is built twice
+        // for being drawn at two sample counts.
+        let multisampled = sample_count > 1;
+        let mut state_key = dynamic_key;
+        if let Some(node) = states.by_dynamic_key.get(&state_key) {
+            if node.framebuffer_depth.is_none_or(|of| of == multisampled) {
+                return node.clone();
+            }
+            state_key = hash_of(&(dynamic_key, multisampled));
+            if let Some(node) = states.by_dynamic_key.get(&state_key) {
+                return node.clone();
+            }
         }
 
         materials::fields::warn_unsupported(item.key.id, &item.material, &item.setup);
@@ -6123,6 +6210,7 @@ impl Renderer {
             NodeBuilder::new()
                 .with_output_components(output_components as u32)
                 .with_array_cameras(item.setup.array_cameras)
+                .with_framebuffer_multisampled(multisampled)
                 .build(&flow),
         );
         self.info.build.programs_compiled += 1;
@@ -6139,7 +6227,7 @@ impl Renderer {
                     last_named: frames,
                 });
         }
-        states.by_dynamic_key.insert(dynamic_key, node.clone());
+        states.by_dynamic_key.insert(state_key, node.clone());
         self.count_programs();
         node
     }
@@ -8940,7 +9028,7 @@ impl Renderer {
             color_texture: Some(canvas.color.clone()),
             depth: depth.clone(),
             depth_texture: canvas.depth.clone(),
-            color_format: CANVAS_FORMAT,
+            color_format: self.canvas_format,
             depth_format: depth.map(|_| depth_buffer_format(self.stencil)),
             sample_count: canvas.sample_count,
             width: canvas.width,
@@ -8984,7 +9072,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: CANVAS_FORMAT,
+            format: self.canvas_format,
             // `TEXTURE_BINDING` is the viewer's: `Renderer::present()` samples
             // the canvas to blit it into a surface texture.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -9004,7 +9092,7 @@ impl Renderer {
                 mip_level_count: 1,
                 sample_count,
                 dimension: wgpu::TextureDimension::D2,
-                format: CANVAS_FORMAT,
+                format: self.canvas_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             })
@@ -9254,6 +9342,16 @@ fn decode_rgba16f(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
+/// `rgba16float` bytes as the RGBA8 a standard-range display shows of them:
+/// each channel clamped to 0..1 and rounded.
+fn standard_range((width, height, bytes): (u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
+    let pixels = decode_rgba16f(&bytes)
+        .into_iter()
+        .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect();
+    (width, height, pixels)
+}
+
 /// A submitted texture-to-buffer copy, waiting for its buffer to be mapped.
 /// See [`Renderer::submit_readback`].
 struct PendingReadback {
@@ -9324,6 +9422,7 @@ impl std::future::Future for MapFuture {
 /// The canvas colour format. Chrome's preferred WebGPU canvas format on this
 /// platform is `bgra8unorm`; `rgba8unorm` is the same 8-bit-per-channel unorm
 /// target with the channels already in readback order.
+/// [`RendererParameters::output_type`] can ask for `rgba16float` instead.
 const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// `WebGPUUtils.getCurrentDepthStencilFormat()` for an auto-allocated depth

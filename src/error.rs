@@ -91,10 +91,11 @@ pub enum Error {
         /// The unsupported value.
         value: String,
     },
-    /// A texture type that is not a legal depth format (`gpu_format`) or not a
-    /// legal colour format (`color_gpu_format`).
+    /// A texture type that is not a legal depth format (`gpu_format`), not a
+    /// legal colour format (`color_gpu_format`) or not a canvas format
+    /// (`canvas`, for `RendererParameters::output_type`).
     UnsupportedTextureType {
-        /// Which check failed (`gpu_format` or `color_gpu_format`).
+        /// Which check failed (`gpu_format`, `color_gpu_format` or `canvas`).
         what: &'static str,
         /// The texture type that failed it.
         texture_type: crate::textures::TextureType,

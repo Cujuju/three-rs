@@ -398,7 +398,7 @@ pub(super) fn is_js_whitespace(c: char) -> bool {
 }
 
 /// `string.split( /\s+/ )`: empty pieces at either end are kept.
-fn split_whitespace_runs(s: &str) -> Vec<&str> {
+pub(super) fn split_whitespace_runs(s: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut start = 0;
     let mut chars = s.char_indices().peekable();

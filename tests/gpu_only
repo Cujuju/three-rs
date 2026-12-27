@@ -74,6 +74,7 @@ three-rs/traa_frames
 three-rs/temporal_reproject_frames
 three-rs/texture_sampler_rebuild
 three-rs/gtao_frames
+three-rs/hdr_canvas_frames
 three-rs/denoise_frames
 three-rs/ssao_frames
 three-rs/ssr_mirror_frames

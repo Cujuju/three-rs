@@ -22,12 +22,21 @@
 
 #[path = "display/materials.rs"]
 mod materials;
+#[path = "../examples/webgpu_hdr.rs"]
+#[allow(dead_code)]
+mod webgpu_hdr;
 #[path = "../examples/webgpu_lights_ies_spotlight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_ies_spotlight;
 #[path = "../examples/webgpu_lights_rectarealight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_rectarealight;
+#[path = "../examples/webgpu_mrt_mask.rs"]
+#[allow(dead_code)]
+mod webgpu_mrt_mask;
+#[path = "../examples/webgpu_particles_soft.rs"]
+#[allow(dead_code)]
+mod webgpu_particles_soft;
 #[path = "../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -70,7 +79,8 @@ enum Region {
 /// The layout functions a [`Region::Function`] names by their name in three's
 /// source. Since r188 they are emitted as `fnN`, so each is found by the start
 /// of its parameter list instead, in the port's module and in three's.
-const LAYOUT_PARAMETERS: [(&str, &str); 7] = [
+const LAYOUT_PARAMETERS: [(&str, &str); 8] = [
+    ("contrastCurve", "( value : f32, power : f32 )"),
     ("getScreenPositionFromClip", "( clipPosition : vec4<f32> )"),
     ("SampleGGXVNDF", "( V : vec3<f32>, ax : f32"),
     ("equirectUvToDir", "( uv : vec2<f32> ) -> vec3<f32>"),
@@ -841,7 +851,177 @@ fn outline_output_matches_three() {
     check("outline_output", Region::Body);
 }
 
-/// The one vertex-stage gate: webgpu_postprocessing_3dlut's smoke
+/// Not a display node: `webgpu_hdr`'s brush, whose float `colorNode` becomes
+/// all four channels of `DiffuseColor`, so the alpha the additive blend scales
+/// by is `intensity * a * a`.
+#[test]
+fn hdr_brush_matches_three() {
+    let uniform = |name, value| {
+        three_rs::nodes::tsl::uniform_value(three_rs::nodes::Type::F32, vec![value]).set_name(name)
+    };
+    let material = webgpu_hdr::brush_material(
+        uniform("intensity", 4.0),
+        uniform("hardness", 0.4),
+        uniform("radius", 0.5),
+    );
+    let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));
+    let ours = fingerprint(&program.fragment_wgsl, Region::Body);
+    let three = fingerprint(&fixture("webgpu_hdr_m01_brush.wgsl"), Region::Body);
+    assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// `webgpu_mrt_mask`: what each material writes to `output` and `mask` under
+/// the pass's MRT, the merged-tap blur of the mask, and the output the
+/// pipeline draws. `output.renderOutput()` in the pass is the alpha clamp
+/// between an unpremultiply and a premultiply; in the pipeline it is the
+/// renderer's tone mapping and sRGB as well.
+#[test]
+fn mrt_mask_matches_three() {
+    let michelle = {
+        let mut material = three_rs::MeshBasicNodeMaterial::standard(
+            three_rs::Color::from_hex(0xffffff),
+            1.0,
+            0.0,
+        );
+        // The maps Michelle.glb gives her, for the bindings.
+        let map = || Some(three_rs::textures::Texture::new(1, 1, Some(vec![255; 4])));
+        material.map = map();
+        material.metalness_map = map();
+        material.roughness_map = map();
+        material.normal_map = map();
+        material.emissive_map = map();
+        material.mrt_node = Some(webgpu_mrt_mask::michelle_mrt());
+        material
+    };
+    let spheres = webgpu_mrt_mask::sphere_materials();
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            color_node: None,
+            ies_map: None,
+            projection: None,
+            probe_grid: None,
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: None,
+        }],
+        mrt: Some(three_rs::materials::MrtContext {
+            node: Some(webgpu_mrt_mask::scene_mrt()),
+            attachments: ["output", "mask"].map(String::from).to_vec(),
+            output_types: Vec::new(),
+        }),
+        ..SetupContext::default()
+    };
+    // From `Output` on: the lighting above it is graded elsewhere.
+    for (material, three, mask) in [
+        (
+            &spheres[0],
+            "webgpu_mrt_mask_m04_masked_sphere.wgsl",
+            "output.m1 = Output;",
+        ),
+        (
+            &spheres[1],
+            "webgpu_mrt_mask_m03_sphere.wgsl",
+            "output.m1 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );",
+        ),
+        (
+            &michelle,
+            "webgpu_mrt_mask_m07_michelle.wgsl",
+            "( Output + vec4<f32>( 1.0 ) );",
+        ),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(material, &ctx, None))
+            .fragment_wgsl;
+        let three = fixture(three);
+        let tail = Region::From("Output = max(");
+        assert_eq!(
+            fingerprint(&ours, tail),
+            fingerprint(&three, tail),
+            "\n{ours}"
+        );
+        assert!(
+            three.contains(mask) && ours.contains(mask),
+            "{mask}\n{ours}"
+        );
+    }
+
+    let texture =
+        || three_rs::textures::Texture::render_target(4, 4, wgpu::TextureFormat::Rgba16Float);
+    let blur = three_rs::nodes::display::gaussian_blur(
+        &texture(),
+        None,
+        20,
+        three_rs::nodes::display::GaussianBlurOptions::default(),
+    );
+    let mut pipeline = three_rs::MeshBasicNodeMaterial::new();
+    pipeline.fragment_node = Some(webgpu_mrt_mask::output_node(
+        three_rs::nodes::tsl::texture_uv(&texture(), three_rs::nodes::tsl::uv()),
+        blur.node(),
+        three_rs::ToneMapping::Neutral,
+    ));
+    for (material, three) in [
+        (blur.quad_materials()[0], "webgpu_mrt_mask_m09_blur.wgsl"),
+        (&pipeline, "webgpu_mrt_mask_m11_output.wgsl"),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(material, &SetupContext::default(), None))
+            .fragment_wgsl;
+        assert_eq!(
+            fingerprint(&ours, Region::Body),
+            fingerprint(&fixture(three), Region::Body),
+            "\n{ours}"
+        );
+    }
+}
+
+/// `webgpu_particles_soft`'s smoke, `softParticles()` in a sprite's opacity:
+/// the billboarded `positionView`, the multisampled depth of an antialiased
+/// canvas, and the exponential fog after them. The vertex stage is compared as
+/// well, since the four `range()`s it hashes place the sprites.
+#[test]
+fn soft_particles_match_three() {
+    let texture = three_rs::textures::Texture::new(1, 1, Some(vec![255; 4]));
+    let material = webgpu_particles_soft::smoke_material(&texture);
+    let fog = three_rs::SceneFog::from(three_rs::FogExp2::new(
+        three_rs::Color::from_hex(0x000000),
+        0.025,
+    ));
+    let ctx = SetupContext {
+        sprite: true,
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new()
+        .with_framebuffer_multisampled(true)
+        .build(&setup(&material, &ctx, Some(&fog.node())));
+    let fragment = fixture("webgpu_particles_soft_m04_smoke.wgsl");
+    let vertex = fixture("webgpu_particles_soft_m03_smoke_vertex.wgsl");
+    for (ours, three, region) in [
+        (&program.fragment_wgsl, &fragment, Region::Body),
+        (
+            &program.fragment_wgsl,
+            &fragment,
+            Region::Function("contrastCurve"),
+        ),
+        (&program.vertex_wgsl, &vertex, Region::Vertex),
+    ] {
+        assert_eq!(
+            fingerprint(ours, region),
+            fingerprint(three, region),
+            "\n{ours}"
+        );
+    }
+    let depth = "var nodeUniform11 : texture_depth_multisampled_2d;";
+    assert!(fragment.contains(depth));
+    assert!(program
+        .fragment_wgsl
+        .contains(" : texture_depth_multisampled_2d;"));
+
+    // Out of a multisampled pass, the same graph reads a single-sampled copy.
+    let single = NodeBuilder::new().build(&setup(&material, &ctx, Some(&fog.node())));
+    assert!(single.fragment_wgsl.contains(" : texture_depth_2d;"));
+}
+
+/// webgpu_postprocessing_3dlut's smoke
 /// (`m03`), whose `positionNode` twists and bends the plane by three plain
 /// texture samples. Outside the fragment stage three's builder emits them as
 /// `textureSampleLevel( …, 0 )`, and so must the port.

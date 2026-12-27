@@ -92,6 +92,12 @@ pub struct DepthTextureInner {
     /// Whether the GPU texture is also a copy source and destination — see
     /// `DepthTexture::set_copyable`.
     pub copyable: bool,
+    /// A copy of the framebuffer's depth, not an attachment: the
+    /// `DepthTexture` of `viewportDepthTexture()`, which has no
+    /// `renderTarget`. `WebGPUUtils.getTextureSampleData()` gives such a
+    /// texture `renderer.currentSamples`, so whether a shader binds it
+    /// multisampled follows the pass being drawn, not `multisample`.
+    pub(crate) framebuffer: bool,
 }
 
 /// three.js' `DepthTexture`.
@@ -134,9 +140,23 @@ impl DepthTexture {
                 render_target: None,
                 multisample: false,
                 copyable: false,
+                framebuffer: false,
             })),
             TextureId::next(),
         )
+    }
+
+    /// The `DepthTexture` `ViewportDepthTextureNode` copies the framebuffer's
+    /// depth into; see [`DepthTextureInner::framebuffer`].
+    pub(crate) fn new_framebuffer() -> Self {
+        let texture = Self::new();
+        texture.0.borrow_mut().framebuffer = true;
+        texture
+    }
+
+    /// Whether this is a [`new_framebuffer`](Self::new_framebuffer) texture.
+    pub(crate) fn is_framebuffer(&self) -> bool {
+        self.0.borrow().framebuffer
     }
 
     /// `depthTexture.minFilter = depthTexture.magFilter = LinearFilter` —

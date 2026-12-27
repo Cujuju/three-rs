@@ -6,7 +6,7 @@
 //! be rebased past it — the only hooks into `mod.rs` are the `mod present;`
 //! line, the `present` cache field, and `Renderer::with_instance()`.
 
-use super::{Renderer, CANVAS_FORMAT};
+use super::Renderer;
 
 /// The fullscreen blit that copies the finished canvas texture into a surface
 /// texture view, cached per target format.
@@ -70,7 +70,10 @@ impl Renderer {
     /// The canvas holds sRGB-encoded bytes in an `rgba8unorm` texture (the
     /// output pass already applied the colour transform), so the bytes must be
     /// written through verbatim: pass a view whose format is *not* `-srgb`, or
-    /// the hardware encodes them a second time.
+    /// the hardware encodes them a second time. A half-float canvas
+    /// ([`RendererParameters::output_type`](super::RendererParameters::output_type))
+    /// holds the same encoding extended past 1; a unorm `target` clamps it, as
+    /// a standard-range display does.
     ///
     /// Returns false when there is nothing to present yet (no frame rendered).
     pub fn present(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
@@ -174,10 +177,7 @@ impl Renderer {
             .canvas
             .as_ref()
             .expect("three-rs: present() returns early when there is no canvas");
-        let canvas_view = canvas.color.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(CANVAS_FORMAT),
-            ..Default::default()
-        });
+        let canvas_view = canvas.color.create_view(&Default::default());
 
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("three-rs present bind group"),

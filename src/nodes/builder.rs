@@ -421,6 +421,10 @@ pub struct NodeProgram {
     /// history only for such a draw, so a frame with no `velocity` output does
     /// no previous-frame bookkeeping at all.
     pub(crate) reads_velocity: bool,
+    /// `Some( multisampled )` for a program that reads `viewportDepthTexture()`:
+    /// the kind of pass it was built for, and so the only kind it can be drawn
+    /// in. `None` when nothing in it depends on the pass's sample count.
+    pub(crate) framebuffer_depth: Option<bool>,
 }
 
 impl NodeProgram {
@@ -928,6 +932,13 @@ pub struct NodeBuilder {
     /// `ArrayCamera`, which stand in for the plain uniforms wherever the
     /// graph reaches them. See [`with_array_cameras`](Self::with_array_cameras).
     array_cameras: Option<ArrayCameraNodes>,
+    /// `renderer.currentSamples > 1`: the pass being built for is
+    /// multisampled. See [`with_framebuffer_multisampled`](
+    /// Self::with_framebuffer_multisampled).
+    framebuffer_multisampled: bool,
+    /// The flow reads the framebuffer's depth, so the program depends on
+    /// `framebuffer_multisampled`.
+    reads_framebuffer_depth: bool,
     /// [`MaterialFlow::geometry_has_tangent`] for the flow being built.
     geometry_has_tangent: bool,
     /// [`MaterialFlow::geometry_attributes`] for the flow being built.
@@ -1053,6 +1064,8 @@ impl NodeBuilder {
             dead_code: Default::default(),
             output_type: Type::Vec4,
             array_cameras: None,
+            framebuffer_multisampled: false,
+            reads_framebuffer_depth: false,
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
@@ -1610,6 +1623,18 @@ impl NodeBuilder {
         }
     }
 
+    /// `WebGPUUtils.getTextureSampleData( texture ).primarySamples > 1` for a
+    /// depth texture: `renderer.currentSamples` for a framebuffer copy, which
+    /// has no `renderTarget`, and the target's own `samples` for the rest.
+    fn depth_is_multisampled(&mut self, texture: &crate::textures::DepthTexture) -> bool {
+        if texture.is_framebuffer() {
+            self.reads_framebuffer_depth = true;
+            self.framebuffer_multisampled
+        } else {
+            texture.is_multisample()
+        }
+    }
+
     fn texture_slots(
         &mut self,
         source: &Rc<TextureSource>,
@@ -1639,7 +1664,7 @@ impl NodeBuilder {
             ),
             TextureSource::Depth(t) => (
                 t.id(),
-                if t.is_multisample() {
+                if self.depth_is_multisampled(t) {
                     TextureKind::DepthMultisampled2D
                 } else {
                     TextureKind::Depth2D
@@ -4070,6 +4095,11 @@ pub struct MaterialFlow {
     /// [`position_view`](crate::nodes::tsl::position_view). `false` in
     /// [`MaterialFlow::new`].
     pub(crate) has_vertex_node: bool,
+    /// `builder.context.setupPositionView()`'s result, for a `positionView`
+    /// that is only reached inside the build, in the body of an inline `Fn()`
+    /// ([`soft_particles`](crate::nodes::tsl::soft_particles)). `None` is the
+    /// base class'.
+    pub(crate) position_view: Option<NodeRef>,
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -4116,6 +4146,7 @@ impl MaterialFlow {
             clip_distances: 0,
             orthographic_camera: false,
             has_vertex_node: false,
+            position_view: None,
         }
     }
 }
@@ -4294,6 +4325,15 @@ impl NodeBuilder {
         }
     }
 
+    /// `renderer.currentSamples > 1` for the pass the material is built for:
+    /// `viewportDepthTexture()` is then a multisampled copy of a multisampled
+    /// depth buffer, bound `texture_depth_multisampled_2d`.
+    #[doc(hidden)]
+    pub fn with_framebuffer_multisampled(mut self, multisampled: bool) -> Self {
+        self.framebuffer_multisampled = multisampled;
+        self
+    }
+
     /// The fragment output type for a render target whose colour attachment
     /// has `components` channels — `NodeBuilder.getOutputType()`, which maps
     /// the target texture's format to a vector length: `f32` for one channel,
@@ -4316,6 +4356,7 @@ impl NodeBuilder {
             cx.extra.insert("clipSpace", flow.position.clone());
             cx.orthographic_camera = flow.orthographic_camera;
             cx.has_vertex_node = flow.has_vertex_node;
+            cx.setup_position_view.clone_from(&flow.position_view);
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
         self.geometry_attributes
@@ -4535,6 +4576,9 @@ impl NodeBuilder {
             update,
             update_after,
             reads_velocity,
+            framebuffer_depth: self
+                .reads_framebuffer_depth
+                .then_some(self.framebuffer_multisampled),
         }
     }
 
