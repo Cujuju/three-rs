@@ -905,7 +905,6 @@ fn gtao_is_valid_sample_matches_three() {
         "isValidSample",
     );
     // The comparisons and their operands, which the fingerprint leaves out.
-    // A compute `main()` past the count test, delimited as a vertex one is.
     let body = |wgsl: &str| {
         anonymise(&region(wgsl, Region::Function("isValidSample")))
             .split_whitespace()
@@ -2479,5 +2478,88 @@ fn instanced_morph_matches_three() {
                 program.fragment_wgsl
             );
         }
+    }
+}
+
+/// `webgpu_instancing_morph`'s two lit fragment stages. The horses take no
+/// shadow: `SunLightNode`'s direction is its position's, with no target. The
+/// ground's sun is shadowed by `SunShadowNode`: both cascades of one atlas,
+/// far one first, each behind its own depth test and blended over the last.
+#[test]
+fn sun_light_matches_three() {
+    use three_rs::lights::{ShadowFilter, ShadowMapType};
+    use three_rs::materials::phong::ShadowMap;
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::textures::DepthTexture;
+
+    let lights = |shadow_map| {
+        vec![
+            LightDesc {
+                index: 0,
+                kind: LightKind::Sun,
+                shadow_map,
+            },
+            LightDesc {
+                index: 1,
+                kind: LightKind::Hemisphere,
+                shadow_map: None,
+            },
+        ]
+    };
+    let fog = three_rs::SceneFog::Linear(three_rs::Fog::new(
+        three_rs::Color::from_hex(0x99ddff),
+        5000.0,
+        10000.0,
+    ))
+    .node();
+    let texture = three_rs::textures::Texture::data_r32float(16, 1024, &vec![0.0; 16 * 1024]);
+    let mut horse = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xffffff), 1.0, 0.0);
+    horse.flat_shading = true;
+    let ground = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0x669933), 1.0, 0.0);
+    let atlas = ShadowMap::Sun {
+        map: DepthTexture::new(),
+        filter: ShadowFilter::of(ShadowMapType::Pcf, None),
+    };
+    for (material, ctx, name) in [
+        (
+            horse,
+            SetupContext {
+                lights: lights(None),
+                ..instanced_morph_context(&texture)
+            },
+            "m01_fragment_horse",
+        ),
+        (
+            ground,
+            SetupContext {
+                lights: lights(Some(atlas)),
+                ..SetupContext::default()
+            },
+            "m05_fragment_ground",
+        ),
+    ] {
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &ctx, Some(&fog)))
+            .fragment_wgsl;
+        let three = fixture(&format!("webgpu_instancing_morph_{name}.wgsl"));
+        // The port's hemisphere light normalises its direction once for the
+        // irradiance and once for the radiance; three shares one node.
+        let mut expected = fingerprint(&three, Region::Body);
+        *expected.calls.get_mut("normalize").unwrap() += 1;
+        assert_eq!(fingerprint(&ours, Region::Body), expected, "{name}\n{ours}");
+        // The fingerprint has no order: each cascade is read before the next,
+        // from the far one's depths to the near one's, and only then mixed.
+        let order = |wgsl: &str| {
+            let body = region(wgsl, Region::Body);
+            let mut at: Vec<(usize, &str)> = ["shadowValue = 1.0", "if (", "smoothstep("]
+                .iter()
+                .flat_map(|what| body.match_indices(what))
+                .collect();
+            at.sort();
+            at.into_iter()
+                .map(|(_, what)| what.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&ours), order(&three), "{name}\n{ours}");
     }
 }

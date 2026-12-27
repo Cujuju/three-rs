@@ -1898,6 +1898,29 @@ pub(crate) fn shadow_map_size(index: usize) -> NodeRef {
     )
 }
 
+/// `SunShadowNode`'s `uniform( 'mat4' ).onRenderUpdate( () =>
+/// shadow.getMatrix( i ) )`.
+pub(crate) fn shadow_cascade_matrix(index: usize, cascade: usize) -> NodeRef {
+    uniform(
+        UniformSource::ShadowCascadeMatrix(index, cascade),
+        Type::Mat4,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `SunShadowNode`'s `uniform( 'vec4' ).onRenderUpdate( () =>
+/// shadow._cascadeData[ i ] )`: the cascade's `( begin, end, fade start )`
+/// view depths.
+pub(crate) fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
+    uniform(
+        UniformSource::ShadowCascadeData(index, cascade),
+        Type::Vec4,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `reference( 'intensity', 'float', shadow )`.
 pub(crate) fn shadow_intensity(index: usize) -> NodeRef {
     uniform(

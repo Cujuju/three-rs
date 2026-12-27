@@ -1,8 +1,8 @@
 //! The `Payload::Light` half of every light: what `AmbientLight`,
-//! `PointLight`, `SpotLight`, `DirectionalLight`, `HemisphereLight` and
-//! `LightProbe` add to `Object3D`.
+//! `PointLight`, `SpotLight`, `DirectionalLight`, `HemisphereLight`,
+//! `LightProbe` and `SunLight` add to `Object3D`.
 //!
-//! One struct covers all six because the renderer's light list is uniform —
+//! One struct covers them all because the renderer's light list is uniform —
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
 
@@ -30,6 +30,9 @@ pub enum LightKind {
     /// `LightProbe` — irradiance from nine spherical-harmonic coefficients,
     /// added to `irradiance` like an ambient light and never a direct term.
     Probe,
+    /// `SunLight` — a directional light with no target, whose shadow is
+    /// cascaded over the view frustum.
+    Sun,
 }
 
 /// `class <X>Light extends Light extends Object3D`, minus the `Object3D` half
@@ -265,6 +268,28 @@ impl DirectionalLight {
         light.target = Some(Object3D::new_node());
         light.shadow = Some(Box::new(LightShadow::directional()));
         let node = into_node("DirectionalLight", light);
+        node.borrow_mut().position.set(0.0, 1.0, 0.0);
+        node
+    }
+}
+
+/// Port of `three.js/examples/jsm/lights/SunLight.js` — `class SunLight
+/// extends Light`: a light at infinity, like a [`DirectionalLight`] that has
+/// no target and always shines from its position towards the origin. Its shadow
+/// needs no fitting: two cascades follow the view camera.
+///
+/// `shadow.camera`'s `near` and `far` are the only planes of it the cascades
+/// read; `far` is how far from the camera shadows are drawn.
+pub struct SunLight;
+
+impl SunLight {
+    /// `new SunLight( color, intensity )` — a `SunLightShadow`, and
+    /// `this.position.copy( Object3D.DEFAULT_UP )`.
+    #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
+    pub fn new(color: Color, intensity: f64) -> ObjectRef {
+        let mut light = LightObject::base(LightKind::Sun, color, intensity);
+        light.shadow = Some(Box::new(LightShadow::sun()));
+        let node = into_node("SunLight", light);
         node.borrow_mut().position.set(0.0, 1.0, 0.0);
         node
     }

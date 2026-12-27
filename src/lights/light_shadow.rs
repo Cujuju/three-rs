@@ -8,6 +8,7 @@ use crate::nodes::NodeRef;
 use crate::textures::CubeDepthTexture;
 
 use super::shadow_filter::ShadowFilterFn;
+use super::SunCascades;
 
 /// `LightShadow.camera` — a `PerspectiveCamera` for `SpotLightShadow`, an
 /// `OrthographicCamera` for `DirectionalLightShadow`.
@@ -164,6 +165,9 @@ pub struct LightShadow {
     /// shadow render, whichever comes first, so a node built before the first
     /// frame (`GodraysNode`) and the renderer name the same texture.
     pub(crate) point_depth_texture: Option<CubeDepthTexture>,
+    /// What `SunLightShadow` adds — its cameras, matrices and depth ranges.
+    /// `None` on every other light's shadow (`shadow.isSunLightShadow`).
+    pub cascades: Option<SunCascades>,
 }
 
 /// Field for field, except the point light's cube depth texture, which the
@@ -186,6 +190,7 @@ impl Clone for LightShadow {
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
             point_depth_texture: None,
+            cascades: self.cascades.clone(),
         }
     }
 }
@@ -228,7 +233,18 @@ impl LightShadow {
             filter_node: None,
             shadow_node: None,
             point_depth_texture: None,
+            cascades: None,
         }
+    }
+
+    /// The size of the texture this shadow is rendered into: `mapSize`, times
+    /// a `SunLightShadow`'s `getFrameExtents()`.
+    pub(crate) fn atlas_size(&self) -> Vector2 {
+        let mut size = self.map_size;
+        if self.cascades.is_some() {
+            size.multiply(&SunCascades::frame_extents());
+        }
+        size
     }
 
     /// `light.shadow.map.depthTexture` for a point light: the cube depth

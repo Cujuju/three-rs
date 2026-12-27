@@ -58,12 +58,12 @@ use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
-    ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    LightKind, LightObject, LightShadow, ShadowFilter, ShadowFilterMap, ShadowMapType,
+    CASCADE_COUNT, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
-use crate::math::{Color, Matrix4, Vector2, Vector4};
+use crate::math::{Color, CoordinateSystem, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
 use crate::nodes::node::{BufferSource, TextureSource};
 use crate::nodes::tsl::FogNode;
@@ -962,6 +962,18 @@ impl ClearOps {
             stencil: true,
         }
     }
+}
+
+/// The camera one planar shadow render goes through: `shadow.camera`, or one of
+/// a `SunLightShadow`'s cascades.
+struct ShadowView {
+    layers: Layers,
+    projection: Matrix4,
+    view: Matrix4,
+    world: Matrix4,
+    far: f64,
+    orthographic: bool,
+    coordinate_system: CoordinateSystem,
 }
 
 /// `ShadowNode`'s VSM state for one light: the two `RGFormat` /
@@ -3208,10 +3220,14 @@ impl Renderer {
                         if kind == LightKind::Spot {
                             shadow.update_spot_projection(angle, distance);
                         }
-                        shadow.camera.update_projection_matrix();
-                        shadow.update_matrices(light_position, target_position);
+                        if kind == LightKind::Sun {
+                            shadow.update_sun_matrices(light_position, camera);
+                        } else {
+                            shadow.camera.update_projection_matrix();
+                            shadow.update_matrices(light_position, target_position);
+                        }
                         (
-                            shadow.map_size,
+                            shadow.atlas_size(),
                             shadow.camera.projection_matrix(),
                             shadow.camera.matrix_world_inverse(),
                             shadow.camera.matrix_world(),
@@ -3224,6 +3240,18 @@ impl Renderer {
                 continue;
             };
             let vsm = shadow_type == ShadowMapType::Vsm;
+
+            // `SunShadowNode.setupShadow()`: "the cascade atlas cannot be
+            // blurred as one map".
+            let sun = shadow.cascades.is_some();
+            let filter_type = if sun && vsm {
+                crate::utils::warn_once(
+                    "SunShadowNode: VSM is not supported, falling back to PCF.",
+                );
+                ShadowMapType::Pcf
+            } else {
+                shadow_type
+            };
 
             // `ShadowNode.setupRenderTarget()`: the `depth24plus`
             // `ShadowDepthTexture` every `textureSampleCompare` reads and,
@@ -3253,13 +3281,14 @@ impl Renderer {
                     target
                 })
                 .clone();
-            target.set_count(usize::from(self.shadow_map_transmitted));
+            // `SunShadowNode.setupRenderTarget()` never has a colour target.
+            target.set_count(usize::from(self.shadow_map_transmitted && !sun));
             target.set_size(width, height);
             // `ShadowNode.setupShadow()`: `LinearFilter` only for
             // `PCFShadowMap` (the comparison sampler then gives four
             // bilinear-weighted comparisons per tap), `NearestFilter`
             // otherwise.
-            let depth_filter = if shadow_type == ShadowMapType::Pcf {
+            let depth_filter = if filter_type == ShadowMapType::Pcf {
                 TextureFilter::Linear
             } else {
                 TextureFilter::Nearest
@@ -3269,195 +3298,76 @@ impl Renderer {
                 .expect("three-rs: the shadow target has a depth texture")
                 .set_filters(depth_filter, depth_filter);
 
-            // `renderer.render( scene, shadow.camera )` — a full
-            // `_projectObject` walk against the shadow camera's own frustum,
-            // then `getShadowRenderObjectFunction`'s `object.castShadow` filter.
-            let mut shadow_list = RenderList::new();
-            project_object(
-                &scene.node,
-                &ProjectCamera::from_parts(
-                    camera.layers(),
-                    &projection,
-                    &view,
-                    camera.coordinate_system(),
-                    self.clip_distances,
-                ),
-                0.0,
-                &mut shadow_list,
-                self.sort_objects,
-            );
-            shadow_list.sort();
-
-            let mut items = Vec::with_capacity(shadow_list.len());
-            // A shadow render is nested in the one it is for: one call deeper.
-            let call_depth = self.call_depth;
-            let batch_camera = crate::objects::BatchCamera {
-                projection_matrix: projection,
-                matrix_world_inverse: view,
-                matrix_world: world,
-                coordinate_system: camera.coordinate_system(),
-                far: shadow.camera.far(),
-            };
-            for item in shadow_list.items() {
-                let object = item.node.borrow();
-                // `getShadowRenderObjectFunction`: VSM also draws the objects
-                // that only *receive* a shadow, so their own depth is in the
-                // moments they are compared against.
-                if !(object.cast_shadow || (vsm && object.receive_shadow)) {
-                    continue;
-                }
-                // `batch()`'s `OnObjectUpdate` with the shadow camera: the
-                // casters are the instances *it* sees, in its own table. It
-                // takes the object mutably, so the borrow starts over.
-                let transparent = item
-                    .material(&object)
-                    .is_some_and(|material| material.transparent);
-                drop(object);
-                let (batch, sub_draws) =
-                    batch_draws(item, &batch_camera, (transparent, false), call_depth);
-                let object = item.node.borrow();
-                // A `Line` casts a shadow in three.js too — the shadow pass is
-                // an ordinary `renderer.render()` with `overrideMaterial` — so
-                // it goes through the same plumbing, topology and all.
-                let geometry = object
-                    .geometry()
-                    .expect("three-rs: the render list only holds drawables")
-                    .clone();
-                let source = item.material(&object).unwrap_or(&self.default_material);
-                // The shadow material is never `wireframe`, so neither is the
-                // draw.
-                let primitive = Primitive::of(&object, &geometry, false);
-                let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
-                let instances = InstanceAttributes::of(&object);
-                let instance_count = draw_instance_count(&object, &geometry);
-
-                // The shadow pass is `renderer.render()` with an
-                // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
-                // runs `skinning( object )` for a skinned caster: its shadow is
-                // the posed mesh, not the bind pose. This pass runs ahead of the
-                // main item loop, so the skeleton is brought up to date here;
-                // the main loop's call is then a claimed no-op.
-                let skeleton = object
-                    .payload
-                    .skinned_mesh()
-                    .and_then(|mesh| mesh.skeleton.clone());
-                if let Some(skeleton) = &skeleton {
-                    update_skeleton(&mut self.node_frame, skeleton);
-                }
-                let skin = object.payload.skinned_mesh().and_then(|mesh| {
-                    let bone_texture = skeleton.as_ref()?.borrow_mut().ensure_bone_texture();
-                    Some((
-                        crate::nodes::skinning::SkinEntry { previous: false },
-                        mesh.bind_matrix,
-                        mesh.bind_matrix_inverse,
-                        BoneTextures {
-                            current: Some(bone_texture),
-                            previous: None,
+            let mut pass_target = self.render_target_pass(&target);
+            let clear = ClearOps::all([0.0, 0.0, 0.0, 0.0]);
+            if let Some(cascades) = &shadow.cascades {
+                // `SunShadowNode.renderShadow()`: clear once, then one render
+                // per cascade, each confined to its tile of the atlas.
+                for cascade in 0..CASCADE_COUNT {
+                    let camera_of = cascades.camera(cascade);
+                    let viewport = cascades.viewport(cascade);
+                    // Viewports are measured from the top, and the shadow
+                    // matrices bake their offsets bottom-up: flip the rows.
+                    let (tile_width, tile_height) = (shadow.map_size.x, shadow.map_size.y);
+                    pass_target.viewport = Rect::of(
+                        Vector4::new(
+                            tile_width * viewport.x,
+                            f64::from(height) - tile_height * (viewport.y + viewport.w),
+                            tile_width * viewport.z,
+                            tile_height * viewport.w,
+                        ),
+                        1.0,
+                        width,
+                        height,
+                    );
+                    self.draw_shadow_map(
+                        scene,
+                        &ShadowView {
+                            // `updateShadow()` hands the view camera's layers
+                            // to `shadow.camera`, which no cascade renders
+                            // with; theirs stay a new camera's.
+                            layers: Layers::default(),
+                            projection: camera_of.projection_matrix,
+                            view: camera_of.matrix_world_inverse,
+                            world: camera_of.object.matrix_world,
+                            far: camera_of.far,
+                            orthographic: true,
+                            coordinate_system: camera.coordinate_system(),
                         },
-                    ))
-                });
-
-                items.push(Renderable {
-                    object: Some(item.node.clone()),
-                    geometry: geometry.clone(),
-                    material: materials::shadow_material_for(source, shadow_type),
-                    key: MaterialKey::of(source).variant(VARIANT_SHADOW),
-                    setup: SetupContext {
-                        // A shadow camera is never an `ArrayCamera`; a
-                        // directional light's is an `OrthographicCamera`.
-                        array_cameras: 0,
-                        orthographic: matches!(shadow.camera, ShadowCamera::Orthographic(_)),
-                        environment: None,
-                        lighting_disabled: false,
-                        viewport_opaque_mip: None,
-                        instance: instances.entry(&geometry),
-                        instanced: instances.matrix.is_some(),
-                        instance_color: instances.color.is_some(),
-                        // The shadow pass draws into the shadow map, which is
-                        // `renderer.isOutputTarget === false`: no hook.
-                        output: None,
-                        // No `builtinAOContext` on a depth-only draw: the
-                        // shadow material is never lit, so three's dead
-                        // `AmbientOcclusion` assignment would change nothing.
-                        ambient_occlusion: None,
-                        indirect_specular: None,
-                        // A `ClippingGroup` with `clipShadows` clips the
-                        // shadow draw too; the walk left the others out.
-                        clipping: item.clipping.clone(),
-                        lights: Vec::new(),
-                        // `setupPosition()` morphs the caster as it does
-                        // the mesh.
-                        morph,
-                        skin: skin.as_ref().map(|s| s.0),
-                        batch,
-                        // A fat line does not cast a shadow: three's shadow
-                        // material takes the plain MVP path, which the quad
-                        // geometry is not in.
-                        sprite: false,
-                        // A shadow pass renders into a depth-only target; MRT
-                        // is a colour-attachment feature and three.js's
-                        // `renderer._mrt` is null for it either way.
-                        mrt: None,
-                        // `shadow_material()` leaves `vertexColors` false, so
-                        // the shadow program never reads the attribute.
-                        vertex_color_size: 0,
-                        // A shadow material is `MeshBasicNodeMaterial`: it has
-                        // no roughness, so the flag cannot reach any code.
-                        geometry_missing_normal: !geometry.has_attribute("normal"),
-                        // What `AttributeNode` checks: a cast-shadow or
-                        // position node that reads `tangent` gets the
-                        // attribute, or a zero on a geometry without one.
-                        has_tangent_attribute: geometry.has_attribute("tangent"),
-                        geometry_attributes: geometry.attribute_descs(),
+                        shadow_type,
+                        &pass_target,
+                        if cascade == 0 {
+                            clear
+                        } else {
+                            ClearOps::default()
+                        },
+                    );
+                }
+            } else {
+                self.draw_shadow_map(
+                    scene,
+                    &ShadowView {
+                        layers: camera.layers(),
+                        projection,
+                        view,
+                        world,
+                        far: shadow.camera.far(),
+                        orthographic: shadow.camera.is_orthographic(),
+                        coordinate_system: camera.coordinate_system(),
                     },
-                    fog: None,
-                    model_world: item.matrix_world,
-                    instances,
-                    instance_count,
-                    morph_influences,
-                    morph_base,
-                    previous_morph_influences: Vec::new(),
-                    previous_morph_base: 1.0,
-                    bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
-                    bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
-                    object_center: Vector2::new(0.5, 0.5),
-                    bone_textures: skin.map(|s| s.3).unwrap_or_default(),
-                    previous_bind_matrix_inverse: Matrix4::identity(),
-                    primitive,
-                    sub_draws,
-                    texture_overrides: Vec::new(),
-                    group: item.group,
-                });
+                    shadow_type,
+                    &pass_target,
+                    clear,
+                );
             }
-
-            let uniforms = UniformContext {
-                camera_projection: projection,
-                camera_projection_inverse: {
-                    let mut inverse = projection;
-                    inverse.invert();
-                    inverse
-                },
-                camera_view: view,
-                camera_world: world,
-                time: self.node_frame.time,
-                delta_time: self.node_frame.delta_time,
-                frame_id: self.node_frame.frame_id as u32,
-                ..Default::default()
-            };
-
-            let pass_target = self.render_target_pass(&target);
-            self.draw(
-                &items,
-                uniforms,
-                &pass_target,
-                ClearOps::all([0.0, 0.0, 0.0, 0.0]),
-            );
 
             let depth = target
                 .depth_texture()
                 .expect("three-rs: the shadow target has a depth texture");
-            let filter = ShadowFilter::of(shadow_type, shadow.filter_node.as_ref());
-            let shadow_map = if vsm {
+            let filter = ShadowFilter::of(filter_type, shadow.filter_node.as_ref());
+            let shadow_map = if sun {
+                ShadowMap::Sun { map: depth, filter }
+            } else if vsm {
                 // `ShadowNode.vsmPass()`, and the filter reads the second
                 // pass's target instead of the depth texture.
                 let moments = self.render_vsm_passes(index, &depth, &shadow);
@@ -3477,7 +3387,7 @@ impl Renderer {
             // receivers also sample `shadowMap.texture`, the colour target
             // the pass above cleared to `( 0, 0, 0, 0 )` and drew into; without
             // it that pass is depth-only and there is no such texture.
-            let shadow_map = if self.shadow_map_transmitted {
+            let shadow_map = if self.shadow_map_transmitted && !sun {
                 ShadowMap::Transmitted {
                     map: Box::new(shadow_map),
                     color: target.texture(),
@@ -3487,6 +3397,200 @@ impl Renderer {
             };
             self.shadow_maps.insert(index, shadow_map);
         }
+    }
+
+    /// `ShadowNode.renderShadow()`'s `renderer.render( scene, shadow.camera )`
+    /// for one camera of a planar shadow map: the casters `shadow_view` sees,
+    /// through the shadow material, into `pass_target`.
+    fn draw_shadow_map(
+        &mut self,
+        scene: &Scene,
+        shadow_view: &ShadowView,
+        shadow_type: ShadowMapType,
+        pass_target: &PassTarget,
+        clear: ClearOps,
+    ) {
+        let (projection, view, world) =
+            (shadow_view.projection, shadow_view.view, shadow_view.world);
+        let vsm = shadow_type == ShadowMapType::Vsm;
+
+        // `renderer.render( scene, shadow.camera )` — a full
+        // `_projectObject` walk against the shadow camera's own frustum,
+        // then `getShadowRenderObjectFunction`'s `object.castShadow` filter.
+        let mut shadow_list = RenderList::new();
+        project_object(
+            &scene.node,
+            &ProjectCamera::from_parts(
+                shadow_view.layers,
+                &projection,
+                &view,
+                shadow_view.coordinate_system,
+                self.clip_distances,
+            ),
+            0.0,
+            &mut shadow_list,
+            self.sort_objects,
+        );
+        shadow_list.sort();
+
+        let mut items = Vec::with_capacity(shadow_list.len());
+        // A shadow render is nested in the one it is for: one call deeper.
+        let call_depth = self.call_depth;
+        let batch_camera = crate::objects::BatchCamera {
+            projection_matrix: projection,
+            matrix_world_inverse: view,
+            matrix_world: world,
+            coordinate_system: shadow_view.coordinate_system,
+            far: shadow_view.far,
+        };
+        for item in shadow_list.items() {
+            let object = item.node.borrow();
+            // `getShadowRenderObjectFunction`: VSM also draws the objects
+            // that only *receive* a shadow, so their own depth is in the
+            // moments they are compared against.
+            if !(object.cast_shadow || (vsm && object.receive_shadow)) {
+                continue;
+            }
+            // `batch()`'s `OnObjectUpdate` with the shadow camera: the
+            // casters are the instances *it* sees, in its own table. It
+            // takes the object mutably, so the borrow starts over.
+            let transparent = item
+                .material(&object)
+                .is_some_and(|material| material.transparent);
+            drop(object);
+            let (batch, sub_draws) =
+                batch_draws(item, &batch_camera, (transparent, false), call_depth);
+            let object = item.node.borrow();
+            // A `Line` casts a shadow in three.js too — the shadow pass is
+            // an ordinary `renderer.render()` with `overrideMaterial` — so
+            // it goes through the same plumbing, topology and all.
+            let geometry = object
+                .geometry()
+                .expect("three-rs: the render list only holds drawables")
+                .clone();
+            let source = item.material(&object).unwrap_or(&self.default_material);
+            // The shadow material is never `wireframe`, so neither is the
+            // draw.
+            let primitive = Primitive::of(&object, &geometry, false);
+            let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
+            let instances = InstanceAttributes::of(&object);
+            let instance_count = draw_instance_count(&object, &geometry);
+
+            // The shadow pass is `renderer.render()` with an
+            // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
+            // runs `skinning( object )` for a skinned caster: its shadow is
+            // the posed mesh, not the bind pose. This pass runs ahead of the
+            // main item loop, so the skeleton is brought up to date here;
+            // the main loop's call is then a claimed no-op.
+            let skeleton = object
+                .payload
+                .skinned_mesh()
+                .and_then(|mesh| mesh.skeleton.clone());
+            if let Some(skeleton) = &skeleton {
+                update_skeleton(&mut self.node_frame, skeleton);
+            }
+            let skin = object.payload.skinned_mesh().and_then(|mesh| {
+                let bone_texture = skeleton.as_ref()?.borrow_mut().ensure_bone_texture();
+                Some((
+                    crate::nodes::skinning::SkinEntry { previous: false },
+                    mesh.bind_matrix,
+                    mesh.bind_matrix_inverse,
+                    BoneTextures {
+                        current: Some(bone_texture),
+                        previous: None,
+                    },
+                ))
+            });
+
+            items.push(Renderable {
+                object: Some(item.node.clone()),
+                geometry: geometry.clone(),
+                material: materials::shadow_material_for(source, shadow_type),
+                key: MaterialKey::of(source).variant(VARIANT_SHADOW),
+                setup: SetupContext {
+                    // A shadow camera is never an `ArrayCamera`; a
+                    // directional light's is an `OrthographicCamera`.
+                    array_cameras: 0,
+                    orthographic: shadow_view.orthographic,
+                    environment: None,
+                    lighting_disabled: false,
+                    viewport_opaque_mip: None,
+                    instance: instances.entry(&geometry),
+                    instanced: instances.matrix.is_some(),
+                    instance_color: instances.color.is_some(),
+                    // The shadow pass draws into the shadow map, which is
+                    // `renderer.isOutputTarget === false`: no hook.
+                    output: None,
+                    // No `builtinAOContext` on a depth-only draw: the
+                    // shadow material is never lit, so three's dead
+                    // `AmbientOcclusion` assignment would change nothing.
+                    ambient_occlusion: None,
+                    indirect_specular: None,
+                    // A `ClippingGroup` with `clipShadows` clips the
+                    // shadow draw too; the walk left the others out.
+                    clipping: item.clipping.clone(),
+                    lights: Vec::new(),
+                    // `setupPosition()` morphs the caster as it does
+                    // the mesh.
+                    morph,
+                    skin: skin.as_ref().map(|s| s.0),
+                    batch,
+                    // A fat line does not cast a shadow: three's shadow
+                    // material takes the plain MVP path, which the quad
+                    // geometry is not in.
+                    sprite: false,
+                    // A shadow pass renders into a depth-only target; MRT
+                    // is a colour-attachment feature and three.js's
+                    // `renderer._mrt` is null for it either way.
+                    mrt: None,
+                    // `shadow_material()` leaves `vertexColors` false, so
+                    // the shadow program never reads the attribute.
+                    vertex_color_size: 0,
+                    // A shadow material is `MeshBasicNodeMaterial`: it has
+                    // no roughness, so the flag cannot reach any code.
+                    geometry_missing_normal: !geometry.has_attribute("normal"),
+                    // What `AttributeNode` checks: a cast-shadow or
+                    // position node that reads `tangent` gets the
+                    // attribute, or a zero on a geometry without one.
+                    has_tangent_attribute: geometry.has_attribute("tangent"),
+                    geometry_attributes: geometry.attribute_descs(),
+                },
+                fog: None,
+                model_world: item.matrix_world,
+                instances,
+                instance_count,
+                morph_influences,
+                morph_base,
+                previous_morph_influences: Vec::new(),
+                previous_morph_base: 1.0,
+                bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
+                bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
+                object_center: Vector2::new(0.5, 0.5),
+                bone_textures: skin.map(|s| s.3).unwrap_or_default(),
+                previous_bind_matrix_inverse: Matrix4::identity(),
+                primitive,
+                sub_draws,
+                texture_overrides: Vec::new(),
+                group: item.group,
+            });
+        }
+
+        let uniforms = UniformContext {
+            camera_projection: projection,
+            camera_projection_inverse: {
+                let mut inverse = projection;
+                inverse.invert();
+                inverse
+            },
+            camera_view: view,
+            camera_world: world,
+            time: self.node_frame.time,
+            delta_time: self.node_frame.delta_time,
+            frame_id: self.node_frame.frame_id as u32,
+            ..Default::default()
+        };
+
+        self.draw(&items, uniforms, pass_target, clear);
     }
 
     /// `ShadowNode.vsmPass( renderer )`: the vertical blur of the shadow
@@ -9096,7 +9200,11 @@ fn gather_light_state(
             if kind == LightKind::Spot {
                 shadow.update_spot_projection(angle, distance);
             }
-            shadow.update_matrices(world_position, target_position);
+            // A `SunLight`'s cascades follow the view camera, which three's
+            // `onRenderUpdate` does not pass: `updateMatrices()` returns.
+            if kind != LightKind::Sun {
+                shadow.update_matrices(world_position, target_position);
+            }
         }
     }
 
@@ -9104,6 +9212,7 @@ fn gather_light_state(
     view_position.apply_matrix4(camera_view);
 
     let shadow = light.shadow.as_deref();
+    let cascades = shadow.and_then(|s| s.cascades.as_ref());
     LightState {
         color: light.color_intensity(),
         view_position,
@@ -9121,8 +9230,14 @@ fn gather_light_state(
         shadow_normal_bias: shadow.map_or(0.0, |s| s.normal_bias),
         shadow_radius: shadow.map_or(1.0, |s| s.radius),
         shadow_blur_samples: shadow.map_or(8.0, |s| s.blur_samples as f64),
-        shadow_map_size: shadow.map_or(Vector2::new(512.0, 512.0), |s| s.map_size),
+        shadow_map_size: shadow.map_or(Vector2::new(512.0, 512.0), |s| s.atlas_size()),
         shadow_intensity: shadow.map_or(1.0, |s| s.intensity),
+        shadow_cascade_matrices: std::array::from_fn(|i| {
+            cascades.map_or_else(Matrix4::identity, |c| *c.matrix(i))
+        }),
+        shadow_cascade_data: std::array::from_fn(|i| {
+            cascades.map_or(Vector4::new(0.0, 0.0, 0.0, 0.0), |c| c.cascade_data(i))
+        }),
     }
 }
 
