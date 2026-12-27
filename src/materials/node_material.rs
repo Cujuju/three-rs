@@ -400,6 +400,12 @@ pub fn shadow_material_for(
     material.alpha_map = source.alpha_map.clone();
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
+    // `if ( material.positionNode && material.positionNode.isNode )
+    // overrideMaterial.positionNode = material.positionNode`, which
+    // `renderObject()` does for every override material: what the vertex stage
+    // displaces casts its shadow from where it is drawn. (The port has no
+    // `material.castShadowPositionNode` to replace it.)
+    material.position_node = source.position_node.clone();
     material
 }
 
