@@ -161,6 +161,9 @@ fn texture_type_of(map: &Texture) -> TextureType {
         wgpu::TextureFormat::Rgba16Float
         | wgpu::TextureFormat::Rg16Float
         | wgpu::TextureFormat::R16Float => TextureType::HalfFloat,
+        wgpu::TextureFormat::Rgba32Float
+        | wgpu::TextureFormat::Rg32Float
+        | wgpu::TextureFormat::R32Float => TextureType::Float,
         _ => TextureType::UnsignedByte,
     }
 }
