@@ -60,6 +60,7 @@ three-rs/denoise_frames
 three-rs/ssao_frames
 three-rs/ssr_mirror_frames
 three-rs/velocity_frames
+three-rs/vxgi_frames
 three-rs/water2_frames
 sdf-text/batched_text_culling
 sdf-text/batched_text_refill
