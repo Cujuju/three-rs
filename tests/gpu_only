@@ -15,6 +15,7 @@ three-rs/baking_lightprobes_frames
 three-rs/lightprobes_frames
 three-rs/color_grading_frames
 three-rs/lensflare_frames
+three-rs/impostor_frames
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/oit_frames

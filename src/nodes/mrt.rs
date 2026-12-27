@@ -193,6 +193,11 @@ impl MrtNode {
             .map(|(_, c)| *c)
     }
 
+    /// `Object.keys( mrtNode.outputNodes )`.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.outputs.iter().map(|(name, _)| name.as_str())
+    }
+
     /// `mrtNode.has( name )`.
     pub fn has(&self, name: &str) -> bool {
         self.outputs.iter().any(|(n, _)| n == name)
@@ -207,11 +212,6 @@ impl MrtNode {
     }
 
     /// The names this MRT writes, in insertion order.
-    #[cfg(test)]
-    fn names(&self) -> impl Iterator<Item = &str> {
-        self.outputs.iter().map(|(n, _)| n.as_str())
-    }
-
     /// `mrtNode.merge( other )` — `{ ...this.outputNodes, ...other.outputNodes }`,
     /// and the same for the blend modes and the clear colours.
     /// The material's entries overwrite the pass's, which is how

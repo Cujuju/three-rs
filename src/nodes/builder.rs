@@ -685,6 +685,9 @@ pub(crate) struct BuildContext {
     /// build time; the renderer pushes their conjunction around the build and
     /// keys the program on it.
     pub(crate) alpha_to_coverage_samples: bool,
+    /// `builder.needsPreviousData()`: the renderer's MRT has a `velocity`
+    /// output, which is part of the program's key already.
+    pub(crate) needs_previous_data: bool,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -714,6 +717,7 @@ impl Default for BuildContext {
             material_metalness: None,
             material_roughness: None,
             alpha_to_coverage_samples: false,
+            needs_previous_data: false,
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,

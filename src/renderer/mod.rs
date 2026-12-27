@@ -2438,7 +2438,7 @@ impl Renderer {
     /// nested in set — an MRT, a layer mask, a render-object function, a
     /// context node — would change or lose the bake's own draws. Three clears
     /// the MRT; the rest it either keeps on the camera or does not guard.
-    fn background_bake_state(&mut self) -> renderer_state::RendererStateScope<'_> {
+    pub(crate) fn background_bake_state(&mut self) -> renderer_state::RendererStateScope<'_> {
         let mut renderer = self.reset_state();
         renderer.camera_layers = None;
         renderer.context_shadow = None;
@@ -6715,8 +6715,10 @@ impl Renderer {
         // steady frame still walks no registry.
         crate::nodes::frame::sync_before_build(self.samples);
 
+        let needs_previous_data = self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"));
         let _samples = crate::nodes::builder::push_context(|cx| {
             cx.alpha_to_coverage_samples = alpha_to_coverage_samples;
+            cx.needs_previous_data = needs_previous_data;
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.

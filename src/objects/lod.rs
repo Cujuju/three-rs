@@ -87,6 +87,12 @@ impl Lod {
         &self.levels
     }
 
+    /// `lod.levels[ i ].distance = …`: the levels in place, to change their
+    /// distances and hystereses. Keep the distances in order.
+    pub fn levels_mut(&mut self) -> &mut [LodLevel] {
+        &mut self.levels
+    }
+
     /// `lod.getCurrentLevel()` — the index of the level [`Lod::update`] chose.
     pub fn current_level(&self) -> usize {
         self.current_level
