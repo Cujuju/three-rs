@@ -15,18 +15,19 @@ from Three's node graph (TSL) by a port of Three's `NodeBuilder`, the way
 correctness is judged by Three's own examples and reference screenshots, not
 by scenes written for the port.
 
-**Status: 146 of 240 gradeable three.js WebGPU pages graded (14 N.A.).** Early,
-working, incomplete. Three ships 254 `webgpu_*` pages at r188; 14 cannot grade
-against a reference frame (XR sessions, editor UIs, benchmarks, audio and DOM
-layout: the page table in [`docs/parity.md`](docs/parity.md) says which and
-why), 33 more are ported but ignored because Three fails its own reference on
-the grading machine (the same page lists them), two are ported with no e2e test
-because Three's own suite skips them, and the `webgpu_*` examples in the
-gallery below pass the grader. The rest (and Three's 600-odd examples overall)
-have not been attempted. The API follows Three's object model but is not
-stable. Vulkan on Linux is the reference backend; Metal on macOS has been run
-once, on an Apple M4 before the move to r188: 97 of the 100 examples graded
-then passed, and three missed by 116 to 240 pixels.
+**Status: 165 of 242 gradeable three.js WebGPU pages graded (12 N.A.).** Early,
+working, incomplete. Three ships 254 `webgpu_*` pages at r188; 12 cannot grade
+against a reference frame (XR sessions, editor UIs, a leak test and a
+compile-time comparison, audio and DOM layout: the page table in
+[`docs/parity.md`](docs/parity.md) says which and why), 46 more are ported but
+ignored because Three fails its own reference on the grading machine (the same
+page lists them), two are ported with no e2e test because Three's own suite
+skips them, and the `webgpu_*` examples in the gallery below pass the grader.
+The rest (and Three's 600-odd examples overall) have not been attempted. The
+API follows Three's object model but is not stable. Vulkan on Linux is the
+reference backend; Metal on macOS has been run once, on an Apple M4 before the
+move to r188: 97 of the 100 examples graded then passed, and three missed by
+116 to 240 pixels.
 
 [`docs/parity.md`](docs/parity.md) judges every three.js export, row by row,
 as present, partial or absent in the port, with the test or graded example
@@ -39,21 +40,21 @@ gaps. [`docs/parity.md`](docs/parity.md) is the row-level truth: every
 three.js export, its verdict and the test or graded example that checks it.
 
 **Math and core.** The math library whole: vectors, `Matrix2`/`3`/`4`,
-`Quaternion`, `Euler`, `Color` with `ColorManagement`, `Box2`/`Box3`,
-`Sphere`, `Plane`, `Ray`, `Line3`, `Triangle`, `Frustum`, `Spherical`,
-`Cylindrical`, `SphericalHarmonics3` and the interpolants, each with its
-QUnit port. `MathUtils` has the interpolation and power-of-two helpers
-and `seededRandom` (as `SeededRandom`), but not the other random, UUID or
-`normalize` ones. The `Object3D` scene graph with layers, typed scene
-events and render hooks; `BufferGeometry` with groups, draw ranges, morph
-and instanced attributes; typed `BufferAttribute`s (every array type three
-uses, `normalized`) and interleaved buffers; `Raycaster` and `Timer`. All
-the cameras (perspective, orthographic, array, cube, stereo), `Scene`, `Fog`
-and `FogExp2`. The objects: `Mesh`, `Sprite`, `Points`, `Line`,
-`LineSegments`, `InstancedMesh`, `BatchedMesh`, `SkinnedMesh` with
-`Skeleton` and `Bone`, `Group` and `ClippingGroup`; not `LOD`. The core
-helpers (axes, arrow, grid, polar grid, box, `Box3`, plane, camera,
-skeleton, and the directional, hemisphere, point and spot light helpers).
+`Quaternion`, `Euler`, `Color` with `ColorManagement`, `Box2`/`Box3`, `Sphere`,
+`Plane`, `Ray`, `Line3`, `Triangle`, `Frustum`, `Spherical`, `Cylindrical`,
+`SphericalHarmonics3` and the interpolants, each with its QUnit port.
+`MathUtils` has the interpolation and power-of-two helpers and `seededRandom`
+(as `SeededRandom`), but not the other random, UUID or `normalize` ones. The
+`Object3D` scene graph with layers, typed scene events and render hooks;
+`BufferGeometry` with groups, draw ranges, morph and instanced attributes;
+typed `BufferAttribute`s (every array type three uses, `normalized`) and
+interleaved buffers; `Raycaster` and `Timer`. All the cameras (perspective,
+orthographic, array, cube, stereo), `Scene`, `Fog` and `FogExp2`. The objects:
+`Mesh`, `Sprite`, `Points`, `Line`, `LineSegments`, `InstancedMesh`,
+`BatchedMesh`, `SkinnedMesh` with `Skeleton` and `Bone`, `Group`,
+`ClippingGroup`, `BundleGroup` and `LOD`. The core helpers (axes, arrow, grid,
+polar grid, box, `Box3`, plane, camera, skeleton, and the directional,
+hemisphere, point and spot light helpers).
 
 **Geometries.** Every core geometry: box, plane, sphere, circle, ring,
 cylinder, cone, torus, torus knot, capsule, lathe, the polyhedra, shape,
@@ -64,40 +65,44 @@ splines, `CatmullRomCurve3`), `Path` / `Shape` / `ShapePath` and `ShapeUtils`
 with Earcut, with their QUnit ports and a 1e-6 oracle against three's own
 output.
 
-**Node system (TSL).** A `NodeBuilder` that generates both WGSL stages and
-the bind group layouts from a node graph, following three's `nodes/` and
+**Node system (TSL).** A `NodeBuilder` that generates both WGSL stages and the
+bind group layouts from a node graph, following three's `nodes/` and
 `renderers/webgpu/nodes/`, and most of the `three/tsl` exports, with the
 generated WGSL gated against three's own dumps; deliberate divergences are
-listed in [`docs/nodes.md`](docs/nodes.md). It covers the material and
-lighting flow, morphing, skinning and batching, MRT, velocity, clipping,
-PMREM, the reflector, screen reads, compute (storage buffers and textures,
-atomics, barriers, workgroup memory, subgroups, indirect dispatch), the
-MaterialX noise library, `wgslFn` / `code` and user-defined nodes through
-`Node::Custom`. The post-processing nodes of `examples/jsm/tsl/display`
-(bloom, GTAO, SSAO, SSR, SSGI, SSS, TRAA, TAAU, FSR1, SMAA, FXAA, depth of
-field, outline, OIT, the stereo passes, the denoisers and the rest) live in
-`nodes::display`. Missing: `reference()` / `materialReference()` by name,
-custom tone mapping, and JSON node loading.
+listed in [`docs/nodes.md`](docs/nodes.md). It covers the material and lighting
+flow, morphing, skinning and batching, MRT, velocity, clipping, PMREM, the
+reflector, screen reads, compute (storage buffers and textures, atomics,
+barriers, workgroup memory, subgroups, indirect dispatch), the MaterialX noise
+library, `wgslFn` / `code` and user-defined nodes through `Node::Custom`. The
+post-processing nodes of `examples/jsm/tsl/display` (bloom, GTAO, SSAO, SSR,
+SSGI, SSS, TRAA, TAAU, FSR1, SMAA, FXAA, depth of field, outline, OIT, the
+stereo passes, the denoisers and the rest) live in `nodes::display`.
+`materialReference()` takes the type as an argument and reads numbers, colours
+and vectors. Missing: `reference()` by name, custom tone mapping, and JSON node
+loading.
 
 **Materials.** Basic, Lambert, Phong, Standard, Physical (clearcoat, sheen,
 anisotropy, transmission and volume, iridescence, specular and ior, diffuse
-roughness), SSS, Toon, Matcap, Normal, Shadow, Points, Sprite, `LineBasic`, the
-fat `Line2NodeMaterial` (no dashes) and `VolumeNodeMaterial`, as node materials
-with their node slots. Bump, normal, displacement, light and specular maps,
-environment maps, blending modes and `BlendMode`, alpha test and alpha hash,
-wireframe, stencil state, backdrop nodes, fog and tone mapping. Absent: depth,
-distance and dashed-line materials, dispersion and retroreflection. A field the
-port does not read is reported, not silently dropped (`docs/api.md` §7).
+roughness, dispersion, retroreflectivity), SSS, Toon, Matcap, Normal, Shadow,
+Points, Sprite, `LineBasic`, the fat `Line2NodeMaterial` (no dashes) and
+`VolumeNodeMaterial`, as node materials with their node slots. Bump, normal,
+displacement, light and specular maps, environment maps, blending modes and
+`BlendMode`, alpha test and alpha hash, wireframe, stencil state, backdrop
+nodes, fog and tone mapping. Instances of one material (`NodeMaterialInstance`)
+share its shader build. Absent: depth, distance and dashed-line materials. A
+field the port does not read is reported, not silently dropped (`docs/api.md`
+§7).
 
 **Lights and shadows.** Ambient, hemisphere, point, spot (with a projected
 `map`), directional, `SunLight`, `RectAreaLight`, `IESSpotLight` and
-`ProjectorLight`, and a user `LightingModel`. Indirect light from a baked
-`LightProbeGrid` or from voxel cone tracing (`addons::vxgi`); r188's
-`LightProbe` lights nothing, in three or here. Planar and cube
-shadow maps with three's filters: basic, PCF on the Vogel disk (PCFSoft
-resolves to it, as in three's WebGPU renderer) and VSM, plus shadow
-opacity, skinned and displaced casters, custom `shadowNode` / `filterNode`,
-and cascaded and tiled shadow maps (`addons::csm`, `addons::shadows`).
+`ProjectorLight`, and a user `LightingModel`. `DynamicLighting` reads the
+lights from uniform arrays, so that adding one compiles nothing. Indirect light
+from a baked `LightProbeGrid` or from voxel cone tracing (`addons::vxgi`);
+r188's `LightProbe` lights nothing, in three or here. Planar and cube shadow
+maps with three's filters: basic, PCF on the Vogel disk (PCFSoft resolves to
+it, as in three's WebGPU renderer) and VSM, plus shadow opacity, skinned and
+displaced casters, custom `shadowNode` / `filterNode`, and cascaded and tiled
+shadow maps (`addons::csm`, `addons::shadows`).
 
 **Renderer.** One `Renderer` on wgpu: Vulkan natively (Metal on Apple targets),
 the browser's WebGPU in the web shell. Render lists, instancing, morph targets,
@@ -109,17 +114,18 @@ post-processing and `QuadMesh`, `PmremGenerator`, `CubeCamera` /
 storage-buffer readback. Compute with indirect dispatch and indirect draws,
 storage textures (2D and 3D) and storage buffers. The texture family:
 `Texture`, `DataTexture`, `DataArrayTexture`, `Data3DTexture`, `VideoTexture`
-(H.264 Constrained Baseline in MP4 only), `CubeTexture`, `DepthTexture` and
-compressed 2D and array textures uploaded from KTX2 (compressed cube and 3D
+(H.264 Constrained Baseline in MP4, VP8 in WebM), `CubeTexture`, `DepthTexture`
+and compressed 2D and array textures uploaded from KTX2 (compressed cube and 3D
 textures parse but do not upload). Velocity as an MRT output, with three's
 previous-frame matrices, under temporal anti-aliasing and motion blur; weighted
 blended order-independent transparency on per-attachment blend modes; a
 `PassNode` that draws at a fraction of the canvas and swaps each draw's
 material (`retroPass`); clipping planes through `ClippingGroup` (union and
 intersection, hardware `clip_distances` where the device has them,
-alpha-to-coverage edges) and per-material stencil state. Not ported:
-`BundleGroup`, `compileAsync`, a public `copyFramebufferToTexture`, storage
-array textures, and cache eviction.
+alpha-to-coverage edges) and per-material stencil state. Render bundles through
+`BundleGroup`, and logarithmic and reversed depth buffers. Not ported:
+`compileAsync`, a public `copyFramebufferToTexture`, storage array textures,
+and cache eviction.
 
 **Addons.** `src/addons/` holds the `three/addons/…` tier that the graded
 examples import: `controls` (`OrbitControls`, `FirstPersonControls`,
@@ -127,30 +133,33 @@ examples import: `controls` (`OrbitControls`, `FirstPersonControls`,
 `lines` (fat lines: `LineSegmentsGeometry`, `LineGeometry`, `LineSegments2`,
 `Line2`, `WireframeGeometry2`), `text_geometry`, `curve_modifier_gpu` (`Flow`),
 `helpers` (`LightProbeGridHelper`, `RectAreaLightHelper`), `lighting`
-(`LightProbeGrid` and its bakers), `vxgi`, `csm`, `shadows` (`TileShadowNode`),
-`generators` (forest, terrain, tree), `materials` (`WoodNodeMaterial`), `misc`
-(`ProgressiveLightMap`), `objects` (`SkyMesh`, `WaterMesh`, `Water2Mesh`),
-`voronoi_noise`, `camera_utils`, `improved_noise`, `simplex_noise`,
-`raymarching` (`RaymarchingBox`), `textures` (`FlakesTexture`) and
-`geometry_utils` (`hilbert3D` only). `RoomEnvironment` is in `environments`,
-`SortUtils`' radix sort in `utils`, and the `tsl/display` effect nodes in
-`nodes::display` (above). They live in the root crate for the harness reason
-given under [Addons](#addons).
+(`LightProbeGrid` and its bakers, `DynamicLighting`, `LightMapper` without
+direct-light shadows), `vxgi`, `csm`, `shadows` (`TileShadowNode`), `gpgpu`
+(`BitonicSort`, `PrefixSum`), `inspector` (`ColorGrading`), `generators`
+(forest, terrain, tree), `materials` (`WoodNodeMaterial`), `misc`
+(`ProgressiveLightMap`), `objects` (`SkyMesh`, `WaterMesh`, `Water2Mesh`,
+`LensflareMesh`, `Impostor`), `loft_geometry`, `halton`, `voronoi_noise`,
+`camera_utils`, `improved_noise`, `simplex_noise`, `raymarching`
+(`RaymarchingBox`), `textures` (`FlakesTexture`) and `geometry_utils`
+(`hilbert3D` only). `RoomEnvironment` is in `environments`, `SortUtils`' radix
+sort, `ImpostorAtlas` and the light map's gutter and seam generators in
+`utils`, and the `tsl/display` effect nodes in `nodes::display` (above). They
+live in the root crate for the harness reason given under [Addons](#addons).
 
 **Loaders.** glTF/GLB: every accessor type, skins, animations,
 `KHR_mesh_quantization`, `KHR_draco_mesh_compression`,
 `EXT_meshopt_compression`, `KHR_texture_basisu`, `KHR_texture_transform`,
 `EXT_texture_webp`, and the `KHR_materials_*` extensions (specular, ior,
-clearcoat, sheen, transmission, volume, anisotropy, iridescence, diffuse
-roughness, emissive strength, unlit); not cameras, `KHR_lights_punctual`,
-cubic-spline animation (linearised) or AVIF. Textures from PNG, JPEG, GIF and
-WebP (an AVIF image is refused with an error), cube textures, KTX2,
-`HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`, `ExrLoader`
-(uncompressed, RLE, ZIP), `IesLoader`, `BufferGeometryLoader`, `ObjectLoader`
-(the objects the ported pages load), `ObjLoader` (faces, no MTL), `PlyLoader`,
-`FbxLoader` (ASCII static meshes), the LUT loaders (`.cube`, `.3dl`, image) and
-typeface.json fonts (`FontLoader`). Every loader is synchronous; there is no
-`LoadingManager` or `Cache`.
+clearcoat, sheen, transmission, volume, anisotropy, iridescence, dispersion,
+diffuse roughness, emissive strength, unlit); not cameras,
+`KHR_lights_punctual`, cubic-spline animation (linearised) or AVIF. Textures
+from PNG, JPEG, GIF and WebP (an AVIF image is refused with an error), cube
+textures, KTX2, `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
+`ExrLoader` (uncompressed, RLE, ZIP), `IesLoader`, `BufferGeometryLoader`,
+`ObjectLoader` (the objects the ported pages load), `ObjLoader` (faces, no
+MTL), `PlyLoader`, `FbxLoader` (ASCII static meshes), the LUT loaders (`.cube`,
+`.3dl`, image) and typeface.json fonts (`FontLoader`). Every loader is
+synchronous; there is no `LoadingManager` or `Cache`.
 
 **Animation.** Keyframe tracks of every value type, clips, `PropertyMixer`,
 `PropertyBinding` (position, quaternion, scale and morph influences),
@@ -237,12 +246,22 @@ a port of d3-hierarchy 3.1.2 that began in this repository.
 | [`webgpu_reflection_roughness`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_reflection_roughness.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_reflection_roughness-progress.md) | [`webgpu_sandbox`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_sandbox.rs) | [`webgpu_shadow_contact`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_shadow_contact.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_shadow_contact-progress.md) | [`webgpu_shadowmap_array`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_shadowmap_array.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_shadowmap_array-progress.md) |
 | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_shadowmap_csm.jpg" alt="webgpu_shadowmap_csm" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_shadowmap_csm) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_skinning_instancing.jpg" alt="webgpu_skinning_instancing" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_skinning_instancing) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_textures_2d-array.jpg" alt="webgpu_textures_2d-array" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_textures_2d-array) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tonemapping.jpg" alt="webgpu_tonemapping" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tonemapping) |
 | [`webgpu_shadowmap_csm`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_shadowmap_csm.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_shadowmap_csm-progress.md) | [`webgpu_skinning_instancing`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_skinning_instancing.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_skinning_instancing-progress.md) | [`webgpu_textures_2d-array`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_textures_2d-array.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_textures_2d-array-progress.md) | [`webgpu_tonemapping`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tonemapping.rs) |
-| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tsl_procedural_terrain.jpg" alt="webgpu_tsl_procedural_terrain" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tsl_procedural_terrain) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tsl_wood.jpg" alt="webgpu_tsl_wood" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tsl_wood) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_video_frame.jpg" alt="webgpu_video_frame" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_video_frame) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_cloud.jpg" alt="webgpu_volume_cloud" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_cloud) |
-| [`webgpu_tsl_procedural_terrain`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_procedural_terrain.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_procedural_terrain-progress.md) | [`webgpu_tsl_wood`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_wood.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_wood-progress.md) | [`webgpu_video_frame`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_video_frame.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_video_frame-progress.md) | [`webgpu_volume_cloud`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_cloud.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_cloud-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_materials_retroreflection.jpg" alt="webgpu_materials_retroreflection" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_materials_retroreflection) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_loader_gltf_dispersion.jpg" alt="webgpu_loader_gltf_dispersion" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_loader_gltf_dispersion) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tsl_procedural_terrain.jpg" alt="webgpu_tsl_procedural_terrain" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tsl_procedural_terrain) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tsl_wood.jpg" alt="webgpu_tsl_wood" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tsl_wood) |
+| [`webgpu_materials_retroreflection`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_retroreflection.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_retroreflection-progress.md) | [`webgpu_loader_gltf_dispersion`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_loader_gltf_dispersion.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_loader_gltf_dispersion-progress.md) | [`webgpu_tsl_procedural_terrain`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_procedural_terrain.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_procedural_terrain-progress.md) | [`webgpu_tsl_wood`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_wood.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_wood-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_unwrap.jpg" alt="webgpu_unwrap" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_unwrap) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_video_frame.jpg" alt="webgpu_video_frame" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_video_frame) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_video_panorama.jpg" alt="webgpu_video_panorama" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_video_panorama) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_cloud.jpg" alt="webgpu_volume_cloud" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_cloud) |
+| [`webgpu_unwrap`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_unwrap.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_unwrap-progress.md) | [`webgpu_video_frame`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_video_frame.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_video_frame-progress.md) | [`webgpu_video_panorama`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_video_panorama.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_video_panorama-progress.md) | [`webgpu_volume_cloud`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_cloud.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_cloud-progress.md) |
 | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_fire.jpg" alt="webgpu_volume_fire" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_fire) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_lighting.jpg" alt="webgpu_volume_lighting" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_lighting) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_vxgi.jpg" alt="webgpu_vxgi" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_vxgi) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_water.jpg" alt="webgpu_water" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_water) |
 | [`webgpu_volume_fire`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_fire.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_fire-progress.md) | [`webgpu_volume_lighting`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_lighting.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_lighting-progress.md) | [`webgpu_vxgi`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_vxgi.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_vxgi-progress.md) | [`webgpu_water`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_water.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_water-progress.md) |
-| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_postprocessing_sss.jpg" alt="webgpu_postprocessing_sss" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_postprocessing_sss) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_postprocessing_dof.jpg" alt="webgpu_postprocessing_dof" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_postprocessing_dof) |  |  |
-| [`webgpu_postprocessing_sss`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_sss.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_sss-progress.md) | [`webgpu_postprocessing_dof`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_dof.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_dof-progress.md) |  |  |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_postprocessing_sss.jpg" alt="webgpu_postprocessing_sss" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_postprocessing_sss) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_postprocessing_dof.jpg" alt="webgpu_postprocessing_dof" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_postprocessing_dof) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_caustics.jpg" alt="webgpu_caustics" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_caustics) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_color_grading.jpg" alt="webgpu_color_grading" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_color_grading) |
+| [`webgpu_postprocessing_sss`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_sss.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_sss-progress.md) | [`webgpu_postprocessing_dof`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_dof.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_dof-progress.md) | [`webgpu_caustics`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_caustics.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_caustics-progress.md) | [`webgpu_color_grading`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_color_grading.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_color_grading-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_compute_prefix_sum.jpg" alt="webgpu_compute_prefix_sum" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_compute_prefix_sum) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_compute_water.jpg" alt="webgpu_compute_water" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_compute_water) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_geometry_loft.jpg" alt="webgpu_geometry_loft" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_geometry_loft) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_lensflares.jpg" alt="webgpu_lensflares" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_lensflares) |
+| [`webgpu_compute_prefix_sum`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_prefix_sum.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_prefix_sum-progress.md) | [`webgpu_compute_water`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_water.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_water-progress.md) | [`webgpu_geometry_loft`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_geometry_loft.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_geometry_loft-progress.md) | [`webgpu_lensflares`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lensflares.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lensflares-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_lights_dynamic.jpg" alt="webgpu_lights_dynamic" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_lights_dynamic) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_lights_sunlight.jpg" alt="webgpu_lights_sunlight" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_lights_sunlight) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_lod_transition.jpg" alt="webgpu_lod_transition" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_lod_transition) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_performance.jpg" alt="webgpu_performance" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_performance) |
+| [`webgpu_lights_dynamic`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lights_dynamic.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lights_dynamic-progress.md) | [`webgpu_lights_sunlight`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lights_sunlight.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lights_sunlight-progress.md) | [`webgpu_lod_transition`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lod_transition.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lod_transition-progress.md) | [`webgpu_performance`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_performance.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_performance-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_performance_renderbundle.jpg" alt="webgpu_performance_renderbundle" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_performance_renderbundle) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_tsl_occlusion_dither.jpg" alt="webgpu_tsl_occlusion_dither" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_tsl_occlusion_dither) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_aurora.jpg" alt="webgpu_volume_aurora" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_aurora) | [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_caustics.jpg" alt="webgpu_volume_caustics" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_caustics) |
+| [`webgpu_performance_renderbundle`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_performance_renderbundle.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_performance_renderbundle-progress.md) | [`webgpu_tsl_occlusion_dither`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_occlusion_dither.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_occlusion_dither-progress.md) | [`webgpu_volume_aurora`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_aurora.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_aurora-progress.md) | [`webgpu_volume_caustics`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_caustics.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_caustics-progress.md) |
+| [<img src="https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery/webgpu_volume_lighting_traa.jpg" alt="webgpu_volume_lighting_traa" width="200">](https://oneilltomhq.github.io/three-rs/?example=webgpu_volume_lighting_traa) |  |  |  |
+| [`webgpu_volume_lighting_traa`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_lighting_traa.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_lighting_traa-progress.md) |  |  |  |
 
 <sub>Our own rendered frames, one per graded example. Each thumbnail opens the example running in your browser on WebGPU ([all of them](https://oneilltomhq.github.io/three-rs/)); the caption links the ported source. See [`docs/gallery.md`](https://github.com/oneilltomhq/three-rs/blob/main/docs/gallery.md).</sub>
 <!-- gallery:end -->
@@ -395,9 +414,13 @@ same screenshots at the same threshold (see
 | webgpu_skinning_instancing | 29 | 4.4 | 5 | 843185 | yes |
 | webgpu_textures_2d-array | 0 | 0.9 | 2 | 3 | yes |
 | webgpu_tonemapping | 1 | 4.7 | 7 | 297585 | yes |
+| webgpu_materials_retroreflection | 0 | — | 54 | 11655 | yes |
+| webgpu_loader_gltf_dispersion | 1 | — | 29 | 53812 | yes |
 | webgpu_tsl_procedural_terrain | 0 | 14.8 | 5 | 1001987 | yes |
 | webgpu_tsl_wood | 23 | 8.4 | 58 | 273377 | yes |
+| webgpu_unwrap | 15 | — | 4 | 15456 | yes |
 | webgpu_video_frame | 0 | 11.1 | 2 | 3 | yes |
+| webgpu_video_panorama | 9 | — | 2 | 4681 | yes |
 | webgpu_volume_cloud | 0 | 4.9 | 3 | 973 | yes |
 | webgpu_volume_fire | 0 | 78.5 | 21 | 50017 | yes |
 | webgpu_volume_lighting | 4 | 4.7 | 14 | 185345 | yes |
@@ -405,6 +428,21 @@ same screenshots at the same threshold (see
 | webgpu_water | 3 | 11.6 | 29 | 48560 | yes |
 | webgpu_postprocessing_sss | 44 | 7.1 | 9 | 1281415 | yes |
 | webgpu_postprocessing_dof | 0 | 5.3 | 11 | 635050 | yes |
+| webgpu_caustics | 0 | — | 5 | 12639 | yes |
+| webgpu_color_grading | 19 | — | 7 | 7363 | yes |
+| webgpu_compute_prefix_sum | 0 | — | 2 | 3 | yes |
+| webgpu_compute_water | 0 | — | 6 | 487797 | yes |
+| webgpu_geometry_loft | 2 | — | 106 | 449749 | yes |
+| webgpu_lensflares | 15 | — | 136 | 1521 | yes |
+| webgpu_lights_dynamic | 0 | — | 71 | 1917411 | yes |
+| webgpu_lights_sunlight | 0 | — | 9 | 6495 | yes |
+| webgpu_lod_transition | 2 | — | 856 | 9501521 | yes |
+| webgpu_performance | 38 | — | 799 | 72138 | yes |
+| webgpu_performance_renderbundle | 5 | — | 1 | 1 | yes |
+| webgpu_tsl_occlusion_dither | 0 | — | 40 | 118281 | yes |
+| webgpu_volume_aurora | 1 | — | 12 | 280097 | yes |
+| webgpu_volume_caustics | 0 | — | 19 | 16875 | yes |
+| webgpu_volume_lighting_traa | 1 | — | 15 | 205938 | yes |
 
 `webgpu_compute_points` is graded like the rest and its 4 pixels mean less
 than the rest: its frame is black apart from a 2x2 block at the centre, so
@@ -427,11 +465,16 @@ call and triangle columns of the two do not include it.
 plane gone, before the page's one animation frame. Its rung checks the frames
 in between as well (`docs/webgpu_video_frame-progress.md`).
 
+`webgpu_performance_renderbundle` shows one draw call and one triangle, the
+output pass to the canvas: `renderer.info()` leaves out the draws a render
+bundle replays, as three's does. `tests/renderer_bundle.rs` checks the bundles
+themselves.
+
 Some pages are ported but cannot be graded. Either three's own e2e harness
 skips them, or three.js itself misses its own reference screenshot on this
 machine, so a matching port would miss it too. The first two pages below are in
 three's exception list (`test/e2e/puppeteer.js`) and have no e2e test. The
-other 33 are `#[ignore]`d rungs in `tests/e2e/main.rs`, with three's own score
+other 46 are `#[ignore]`d rungs in `tests/e2e/main.rs`, with three's own score
 and the port's against three's reference JPEG, in pixels of 100000 with a limit
 of 100; `docs/parity.md` compares the port with three's own frame here. The
 notes say what gates each page instead. They are not in the gallery or the
@@ -444,10 +487,14 @@ browser shell:
 | [`webgpu_baking_lightprobes`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_baking_lightprobes.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_baking_lightprobes-progress.md) | three.js scores 24025, the port 23705: the port's frame is identical to three's own frame here, on the first frame and on the finished bake; gated by tests/baking_lightprobes_frames.rs |
 | [`webgpu_baking_shadowmap`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_baking_shadowmap.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_baking_shadowmap-progress.md) | three.js scores 46249, the port 46249: gated by tests/baking_shadowmap_frames.rs |
 | [`webgpu_camera`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_camera.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_camera-progress.md) | three.js scores 922, the port 922: the port's frame is identical to three's own frame here |
+| [`webgpu_camera_logarithmicdepthbuffer`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_camera_logarithmicdepthbuffer.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_camera_logarithmicdepthbuffer-progress.md) | three.js scores 1085, the port 1919: the rest is HTML captions, which the port does not draw; outside them 2 pixels of 400000 differ from three's own frame here. Gated by tests/renderer_camera_logarithmicdepthbuffer.rs |
 | [`webgpu_centroid_sampling`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_centroid_sampling.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_centroid_sampling-progress.md) | three.js scores 637, the port 571: 578 of three's pixels are two HTML captions, which the port does not draw; below them the port's frame is identical to three's own frame here |
 | [`webgpu_compute_birds`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_birds.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_birds-progress.md) | three.js scores 477, the port 477: the port's frame is identical to three's own frame here; gated by tests/renderer_compute_birds.rs and tests/nodes_compute_birds_wgsl.rs |
+| [`webgpu_compute_cloth`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_cloth.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_cloth-progress.md) | three.js scores 99468, the port 99461: three also lists the page in its e2e exceptions; the reference shows the cloth draped over the ball, and the harness takes the first frame. The port is within 2 of 255 of three's own frame here; gated by tests/renderer_compute_cloth.rs |
 | [`webgpu_compute_particles`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_particles.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_particles-progress.md) | three.js scores 536, the port 536: the port's frame is identical to three's own frame here |
+| [`webgpu_compute_particles_fluid`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_particles_fluid.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_particles_fluid-progress.md) | three.js scores 39897, the port 39840: three also lists the page in its e2e exceptions; the reference is a fluid that has run for a while. The port is within 2 of 255 of three's own frame here; gated by tests/renderer_compute_particles_fluid.rs |
 | [`webgpu_compute_reduce`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_reduce.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_reduce-progress.md) | three.js scores 2875, the port 34981: the port does not draw the HTML panel over the lower half; with the HTML hidden the port's frame is identical to three's own frame here. Gated by tests/compute_reduce_frames.rs |
+| [`webgpu_compute_sort_bitonic`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_sort_bitonic.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_sort_bitonic-progress.md) | three.js scores 23288, the port 32: three also lists the page in its e2e exceptions. The step on screen depends on the machine: three is at step 27 here, the reference and the rung at step 26. At step 27 the port's frame is identical to three's own frame here; gated by tests/bitonic_sort_frames.rs |
 | [`webgpu_compute_texture_pingpong`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_compute_texture_pingpong.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_compute_texture_pingpong-progress.md) | three.js scores 11207, the port 11207: the port's frame is identical to three's own frame here; gated by tests/compute_texture_pingpong_frames.rs |
 | [`webgpu_hdr`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_hdr.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_hdr-progress.md) | three.js scores 3593, the port 11200: the canvas is white in both, and the picture's text is a DOM notice the port does not draw; gated by tests/hdr_canvas_frames.rs |
 | [`webgpu_instance_path`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_instance_path.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_modifier_curve-progress.md) | three.js scores 314, the port 314: the port's frame is identical to three's own frame here |
@@ -455,9 +502,13 @@ browser shell:
 | [`webgpu_lights_custom`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lights_custom.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lights_custom-progress.md) | three.js scores 416, the port 416: the port's frame is identical to three's own frame here |
 | [`webgpu_lights_pointlights`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lights_pointlights.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lights_pointlights-progress.md) | three.js scores 208, the port 208: the port's frame is identical to three's own frame here; gated by tests/nodes_lights_pointlights_wgsl.rs |
 | [`webgpu_lights_rectarealight`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_lights_rectarealight.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_lights_rectarealight-progress.md) | three.js scores 127, the port 127: the port's frame is identical to three's own frame here; gated by tests/rect_area_light.rs |
+| [`webgpu_loader_texture_ktx2`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_loader_texture_ktx2.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_loader_texture_ktx2-progress.md) | three.js scores 2078, the port 3676: the headings and labels are HTML in the machine's own fonts, which the port does not draw; gated by tests/loader_texture_ktx2_frames.rs |
 | [`webgpu_materials_alphahash`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_alphahash.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_alphahash-progress.md) | three.js scores 3782, the port 3637: both noise patterns come from `fract( 10000 * sin( … ) )`; three's score is from the previous pin |
 | [`webgpu_materials_arrays`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_arrays.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_arrays-progress.md) | three.js scores 251, the port 216: all on MSAA-resolved silhouette edges; three's score is from the previous pin |
+| [`webgpu_materials_envmaps_bpcem`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_envmaps_bpcem.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_envmaps_bpcem-progress.md) | three.js scores 2678, the port 2683: the port is within 2 of 255 of three's own frame here |
 | [`webgpu_materials_matcap`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_matcap.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_matcap-progress.md) | three.js scores 131, the port 131: the port is within 5 of 255 of three's own frame here |
+| [`webgpu_materials_node_instance`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materials_node_instance.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materials_node_instance-progress.md) | three.js scores 143, the port 143: the port's frame is identical to three's own frame here; gated by tests/nodes_material_instance_wgsl.rs |
+| [`webgpu_materialx_noise`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_materialx_noise.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_materialx_noise-progress.md) | three.js scores 154, the port 154: the port's frame is identical to three's own frame here; gated by tests/nodes_materialx_noise_wgsl.rs |
 | [`webgpu_multisampled_renderbuffers`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_multisampled_renderbuffers.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_multisampled_renderbuffers-progress.md) | three.js scores 2405, the port 2405: the port's frame is identical to three's own frame here |
 | [`webgpu_postprocessing_afterimage`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_afterimage.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_afterimage-progress.md) | three.js scores 562, the port 562: the port's frame is identical to three's own frame here |
 | [`webgpu_postprocessing_pixel`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_pixel.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_pixel-progress.md) | three.js scores 405, the port 405: the port's frame is identical to three's own frame here |
@@ -468,12 +519,17 @@ browser shell:
 | [`webgpu_postprocessing_ssr_mirror`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_postprocessing_ssr_mirror.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_postprocessing_ssr_mirror-progress.md) | three.js scores 5388, the port 5368: the port's frame is identical to three's own frame here; gated by tests/ssr_mirror_frames.rs |
 | [`webgpu_refraction`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_refraction.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_refraction-progress.md) | three.js scores 344, the port 336: 13 pixels of 400000 differ from three's own frame here by more than 2 of 255 |
 | [`webgpu_rendertarget_2d-array_3d`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_rendertarget_2d-array_3d.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_rendertarget_2d-array_3d-progress.md) | three.js scores 739, the port 1629: all of three's pixels are four HTML captions, which the port does not draw; outside them the port's frame is identical to three's own frame here |
+| [`webgpu_reversed_depth_buffer`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_reversed_depth_buffer.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_reversed_depth_buffer-progress.md) | three.js scores 1329, the port 2590: the port's frame differs from three's own frame here only in the HTML captions, which the port does not draw; gated by tests/renderer_reversed_depth_buffer.rs |
 | [`webgpu_skinning_instancing_individual`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_skinning_instancing_individual.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_skinning_instancing_individual-progress.md) | three.js scores 140, the port 140: the port's frame is identical to three's own frame here |
 | [`webgpu_storage_buffer`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_storage_buffer.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_storage_buffer-progress.md) | three.js scores 818, the port 818: three also lists the page in its e2e exceptions |
 | [`webgpu_textures_anisotropy`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_textures_anisotropy.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_textures_anisotropy-progress.md) | three.js scores 9234, the port 9234: the port's frame is identical to three's own frame here |
+| [`webgpu_tsl_compute_attractors_particles`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_compute_attractors_particles.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_compute_attractors_particles-progress.md) | three.js scores 1960, the port 1960: 2 pixels of 400000 differ from three's own frame here |
+| [`webgpu_tsl_noise_smoothing`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_noise_smoothing.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_noise_smoothing-progress.md) | three.js scores 30358, the port 29974: the reference is the average of many frames, and the harness takes the first. Outside two HTML captions the port's frame is identical to three's own frame here; gated by tests/renderer_tsl_noise_smoothing.rs |
+| [`webgpu_tsl_vfx_linkedparticles`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_vfx_linkedparticles.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_vfx_linkedparticles-progress.md) | three.js scores 25246, the port 25246: three also lists the page in its e2e exceptions; the reference shows a trail of particles, and the harness takes the first frame. The port's frame is identical to three's own frame here; gated by tests/renderer_linked_particles.rs |
 | [`webgpu_tsl_vfx_tornado`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_tsl_vfx_tornado.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_tsl_vfx_tornado-progress.md) | three.js scores 103, the port 103: the port's frame is identical to three's own frame here; gated by tests/nodes_tornado_wgsl.rs |
 | [`webgpu_upscaling_fsr1`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_upscaling_fsr1.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_upscaling_fsr1-progress.md) | three.js scores 703, the port 686: three's score is from the previous pin; gated by its EASU and RCAS shaders in tests/nodes_display_wgsl.rs and by tests/fsr1_frames.rs |
 | [`webgpu_upscaling_taau`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_upscaling_taau.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_upscaling_taau-progress.md) | three.js scores 612, the port 611: 252 pixels of 400000 differ from three's own frame here by more than 2 of 255; gated by its shaders in tests/nodes_display_wgsl.rs and by tests/taau_frames.rs |
+| [`webgpu_volume_lighting_rectarea`](https://github.com/oneilltomhq/three-rs/blob/main/examples/webgpu_volume_lighting_rectarea.rs) · [notes](https://github.com/oneilltomhq/three-rs/blob/main/docs/webgpu_volume_lighting_rectarea-progress.md) | three.js scores 912, the port 912: the port's frame is identical to three's own frame here; gated by tests/nodes_volume_wgsl.rs |
 
 Measured on Intel Iris Xe, Mesa 25.3.6, Fedora 43, against three.js r188.
 Other GPUs and drivers will land somewhere else on the pass threshold; the
@@ -483,10 +539,11 @@ The steady frame is the whole cost of a frame once the first has built and
 uploaded everything — the example's `animate()` through to the GPU finishing
 it, at 800x500, mean of 30 frames after a 10-frame warm-up in a release build
 (`viewer <example> --headless --frames 40`, below). The same machine caveat
-applies. The e2e grader renders three more frames after the graded one and
-fails a rung whose steady frame is over a ceiling set well above these
-(`STEADY_FRAME_CEILING` in `tests/e2e/main.rs`), so a per-frame cost the single
-graded frame cannot see fails the ladder.
+applies. A dash is a page whose time has not been measured yet. The e2e grader
+renders three more frames after the graded one and fails a rung whose steady
+frame is over a ceiling set well above these (`STEADY_FRAME_CEILING` in
+`tests/e2e/main.rs`), so a per-frame cost the single graded frame cannot see
+fails the ladder.
 
 The draw call and triangle columns are `renderer.info()` for a whole steady
 frame, the third the grader renders — draw calls and the triangles they drew,
