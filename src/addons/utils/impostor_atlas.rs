@@ -173,7 +173,9 @@ struct Frame {
     tile_size: NodeRef,
 }
 
-/// `new ImpostorAtlas( object )`; see the [module docs](self).
+/// `new ImpostorAtlas( object )`: the views of an object around its y axis,
+/// baked into one atlas per output for [`Impostor`](crate::addons::objects::Impostor)s
+/// to draw.
 pub struct ImpostorAtlas {
     bake: Rc<Bake>,
     frame: Frame,

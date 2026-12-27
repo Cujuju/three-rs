@@ -37,7 +37,7 @@ use crate::objects::Mesh;
 const CARD_X: [f32; 6] = [-1.0, 1.0, 1.0, -1.0, 1.0, -1.0];
 const CARD_Y: [f32; 6] = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
 
-/// `new Impostor( atlas )`; see the [module docs](self).
+/// `new Impostor( atlas )`: a card that draws the views of an [`ImpostorAtlas`].
 pub struct Impostor;
 
 impl Impostor {
