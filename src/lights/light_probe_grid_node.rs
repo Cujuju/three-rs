@@ -49,6 +49,9 @@ pub struct LightProbeGridNode(Rc<Inner>);
 
 #[derive(Debug)]
 struct Inner {
+    /// `light.id`, which `LightsNode.customCacheKey()` hashes: from a
+    /// never-reused counter, see [`LightProbeGridNode`]'s `Hash`.
+    id: usize,
     state: Rc<LightProbeGridState>,
     min: NodeRef,
     max: NodeRef,
@@ -58,9 +61,13 @@ struct Inner {
 }
 
 /// By identity: the uniforms and the atlas a program binds are this node's.
+///
+/// The identity is a counter and not the node's address. A material keeps the
+/// programs built for grids that are gone, and a later grid can be allocated
+/// where one of those was: it would be drawn with the dead grid's atlas.
 impl std::hash::Hash for LightProbeGridNode {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (Rc::as_ptr(&self.0) as usize).hash(state);
+        self.0.id.hash(state);
     }
 }
 
@@ -94,7 +101,12 @@ impl LightProbeGridNode {
         let priority = live(Type::F32, UniformGroup::Render, |state| {
             vec![state.priority.get()]
         });
+        thread_local! {
+            static GRID_ID: Cell<usize> = const { Cell::new(0) };
+        }
+        let id = GRID_ID.with(|next| next.replace(next.get() + 1));
         Self(Rc::new(Inner {
+            id,
             state,
             min,
             max,
@@ -122,6 +134,7 @@ impl LightProbeGridNode {
             resolution: res,
             intensity,
             priority,
+            ..
         } = &*self.0;
 
         let spacing = max.sub(min.clone()).div(res.clone());
@@ -243,4 +256,26 @@ fn get_grid_irradiance(
 
     let atlas = texture_3d(texture, float(0.0));
     evaluate_grid_irradiance(&atlas, uvw, res.clone(), normal).mul(intensity.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+    use crate::addons::lighting::LightProbeGrid;
+
+    /// Each grid is dropped before the next is made, so the allocator is free
+    /// to hand its address on; the program cache must still tell them apart.
+    #[test]
+    fn a_later_grid_never_hashes_as_a_dropped_one() {
+        let hasher = BuildHasherDefault::<DefaultHasher>::default();
+        let hashes: HashSet<u64> = (0..64)
+            .map(|_| {
+                let grid = LightProbeGrid::with_resolution(1.0, 1.0, 1.0, (2, 2, 2)).unwrap();
+                hasher.hash_one(grid.node())
+            })
+            .collect();
+        assert_eq!(hashes.len(), 64);
+    }
 }
