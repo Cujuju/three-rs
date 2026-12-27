@@ -740,6 +740,14 @@ impl ApplicationHandler for Viewer {
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.wheel(&mut camera, &event);
                 }
+                if let Example::LoaderTextureKtx2(app) = scene {
+                    // A document scrolls by about 40 pixels a line.
+                    let pixels = match event.delta_mode {
+                        WheelDelta::Line => event.delta_y * 40.0,
+                        _ => event.delta_y,
+                    };
+                    webgpu_loader_texture_ktx2::scroll_by(app, pixels);
+                }
             }
 
             WindowEvent::RedrawRequested => {

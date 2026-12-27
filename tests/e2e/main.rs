@@ -203,6 +203,10 @@ mod webgpu_postprocessing_sobel;
 #[allow(dead_code)]
 mod webgpu_hdr;
 
+#[path = "../../examples/webgpu_loader_texture_ktx2.rs"]
+#[allow(dead_code)]
+mod webgpu_loader_texture_ktx2;
+
 #[path = "../../examples/webgpu_particles_soft.rs"]
 #[allow(dead_code)]
 mod webgpu_particles_soft;
@@ -1970,6 +1974,58 @@ fn webgpu_hdr() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_hdr::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Sixteen KTX2 files, each drawn through its own scissored viewport.
+///
+/// Ignored: three.js itself scores 2078 of 100000 pixels (2.1%) against its
+/// own `webgpu_loader_texture_ktx2.jpg` on this machine, over the 0.1% limit.
+/// Most of the picture is the page's headings, descriptions and labels, which
+/// the browser lays out in the machine's own fonts. The port has no DOM, so
+/// it scores 3676. What the page draws, all sixteen textures of it, is gated
+/// by `tests/loader_texture_ktx2_frames.rs` instead. See
+/// `docs/webgpu_loader_texture_ktx2-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_loader_texture_ktx2() {
+    let name = "webgpu_loader_texture_ktx2";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_loader_texture_ktx2::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_loader_texture_ktx2::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_loader_texture_ktx2::animate, |app| {
         app.renderer.device()
     });
 }
@@ -10651,6 +10707,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_afterimage, 0, 2);
     // The same swap.
     rung!(webgpu_hdr, 0, 2);
+    rung!(webgpu_loader_texture_ktx2);
     rung!(webgpu_particles_soft);
     // `skeleton.update()` marks Michelle's bone texture `needsUpdate` every
     // frame; three.js uploads the same one.
