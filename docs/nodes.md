@@ -261,7 +261,7 @@ which sections describe it.
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
 | shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array`; `webgpu_shadow_contact` without a light | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §102 (`ShadowBaseNode`, cascades, tiles), §103 (the override material) |
-| morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
+| morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §49 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
 | compute | `webgpu_compute_points` (rung 12) | §11; indirect draws, struct storage and atomics in §33 |
@@ -4645,7 +4645,7 @@ On the way, `tools/dump-webgpu.mjs` had stopped working: a merge had left a
 second read of the `--html` page behind, naming a variable that no longer
 exists. Every dump died with a `ReferenceError` before Chrome started. The
 stray line is gone.
-## 42. `FXAANode`, `textureSampleBias`, and a float `uniformArray` (`webgpu_postprocessing_fxaa`, `webgpu_postprocessing`)
+## 47. `FXAANode`, `textureSampleBias`, and a float `uniformArray` (`webgpu_postprocessing_fxaa`, `webgpu_postprocessing`)
 
 `fxaa( node )` is `examples/jsm/tsl/display/FXAANode.js`, ported line by
 line into `src/nodes/display/fxaa.rs`. Like `sobel()`, it takes the texture
@@ -4686,7 +4686,7 @@ loop's `i`, as in three.
 `i < 6`, the bound's value in the index type, so the port passes
 `loop_range( "i", int( 1 ), int( 6 ), … )`.
 
-### 42.1 `webgpu_postprocessing` sits on three's own line
+### 47.1 `webgpu_postprocessing` sits on three's own line
 
 This page builds nothing new. `dot_screen` and `rgb_shift` were already gated
 against its `m03` and `m05`, and the page wires them as `rgbShift( rtt(
@@ -4700,7 +4700,7 @@ difference of one LSB between two GPUs moves a dot's rim by a pixel. At 5f610f5
 the differing pixels were exactly those single-pixel dot rims, scattered across
 the frame.
 
-### 42.2 Divergences
+### 47.2 Divergences
 
 * **None left of its own.** At 5f610f5 three inlined `max( pixelBlend,
   edgeBlend )` in both arms of the final `If( edge.isHorizontal )`, where the
@@ -4812,9 +4812,9 @@ the port's `dump_wgsl` section `background_equirect`.
 Nothing else was missing. `equirect_uv`, `texture_level`, the meshopt
 decoder, `KHR_mesh_quantization`, the `KHR_texture_basisu` transcode and
 `KHR_texture_transform` were all already in place.
-## 44. Compute skinning and points on a `Sprite` (`webgpu_skinning_points`)
+## 49. Compute skinning and points on a `Sprite` (`webgpu_skinning_points`)
 
-### 44.1 A `ComputeNode` read as a value
+### 49.1 A `ComputeNode` read as a value
 
 `Fn( () => { …; return pointPositionArray.toAttribute() } )().compute( n )`
 set as a material's `positionNode` does two things in three. Outside the
@@ -4833,7 +4833,7 @@ existing `compute_dispatch` runs it the first time the kernel's pipeline is
 built, so the order is `onInit`, the kernel, then the pass, as in three's
 dump.
 
-### 44.2 `computeSkinning( mesh )`
+### 49.2 `computeSkinning( mesh )`
 
 `SkinningNode` in compute mode is `getSkinnedPosition()` over storage copies
 of the geometry's `position` (`vec3`, padded to 16 bytes), `skinIndex`
@@ -4857,7 +4857,7 @@ result is `bindMatrixInverse * Σ w·B·(bindMatrix * p)`, as a `vec3`.
   carries the skeleton, and resolving it updates the skeleton once per frame
   and gives its bone texture, as `computeSkinning()`'s object update does.
 
-### 44.3 `.toAttribute()` and `Sprite.count`
+### 49.3 `.toAttribute()` and `Sprite.count`
 
 `StorageArray::to_attribute()` is an `InstanceBuffer` with the storage node's
 own `BufferId`. The renderer therefore finds the storage buffer the kernel
@@ -4866,7 +4866,7 @@ the storage stride, so a `vec3` array is read 16 bytes apart (three's dump
 declares it `float32x4`). `Sprite.count` (default 1) is the instance count
 in `Payload::count()`.
 
-### 44.4 `PointsNodeMaterial.setupVertexSprite()` and `shapeCircle()`
+### 49.4 `PointsNodeMaterial.setupVertexSprite()` and `shapeCircle()`
 
 A points material on anything but `Points` offsets the clip position:
 `mvp + vec4( positionGeometry.xy * sizeNode * screenDPR / ( viewport.zw / 2 )
@@ -4883,7 +4883,7 @@ it around `setup()` and `build()` and adds it to the program's dynamic key.
 `PointsNodeMaterial.alphaToCoverage` is `undefined` (false) by default, so
 this page takes the hard edge.
 
-### 44.5 Divergences
+### 49.5 Divergences
 
 * **WGSL shape.** Three writes the skinned `bindMatrix * p` product and the
   world position as `let` constants. The port writes them as private vars.
@@ -4893,7 +4893,7 @@ this page takes the hard edge.
 * **`subgroup_size`.** Three's kernels declare `enable subgroups` and a
   `subgroup_size` builtin they never read. The port does not.
 
-### 44.6 `webgpu_instance_points`: a `StorageInstancedBufferAttribute`
+### 49.6 `webgpu_instance_points`: a `StorageInstancedBufferAttribute`
 
 The second page has a kernel that writes each point's size into
 `storage( new StorageInstancedBufferAttribute( sizes, 1 ), 'float', n )`. The
@@ -5579,7 +5579,7 @@ the renderer rather than the frame, and reads the clock back through
   the program, so a steady frame walks three short lists and no graph:
   `steady_frame_builds_nothing` and `STEADY_FRAME_CEILING` do not move. The
   nodes that take part are:
-  * a `ComputeFlow` read as a value (§44.1, `FRAME`, before);
+  * a `ComputeFlow` read as a value (§49.1, `FRAME`, before);
   * a `CustomNode` that overrides the new trait methods (§45);
   * a pass whose texture the material samples (below).
 * **Order.** `Renderer::draw()` runs each item's update-before list, then its
@@ -8631,7 +8631,7 @@ of its own: a miss is left to the material's.
 The noise is gated from `r_sequence` and `analytic_noise` in
 `tests/nodes_tsl_batch.rs`.
 
-## 86. `SharpenNode` (`webgpu_postprocessing_ssr_denoise`)
+## 86. `SharpenNode`
 
 ### 86.1 What three does
 
@@ -8708,7 +8708,7 @@ the edge moves less in total than at 0. With `denoise`, no pixel moves
 further than without it. After a resize the target follows the drawing
 buffer.
 
-## 87. `TemporalReprojectNode` (`webgpu_postprocessing_ssr_denoise`)
+## 87. `TemporalReprojectNode` (`webgpu_postprocessing_ssr_stochastic`, `webgpu_postprocessing_ssr_animation`)
 
 ### 87.1 What three does
 
@@ -8980,7 +8980,7 @@ following:
   (4.1, 1.1, 0.6, 0.4), and no texel is NaN.
 - A resize restarts the target at the new size.
 
-## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain
+## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain of r187
 
 three.js r188 deleted this page and the port's example went with it;
 `webgpu_postprocessing_ssr_stochastic` is what replaces it. The changes to the

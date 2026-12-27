@@ -33,11 +33,11 @@ now a committed fixture that `tests/nodes_display_wgsl.rs` gates against.
 | `tests/nodes_display_wgsl.rs` | `Region::Function( name )`, which takes the fingerprint over one named `fn`; `fxaa_matches_three` |
 | `examples/` | `webgpu_postprocessing_fxaa.rs`, viewer, web shell and manifest registration |
 
-`docs/nodes.md` §42 is the long form.
+`docs/nodes.md` §47 is the long form.
 
 ## What the pixels found
 
 Nothing to chase. The first full render was already at 56 pixels and
 byte-identical to three's own frame. The 56 are the reference JPEG's
 compression against both renderers alike. At r188 the FXAA `main()` is
-three's statement for statement (§42).
+three's statement for statement (§47).

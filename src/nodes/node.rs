@@ -490,7 +490,7 @@ pub enum UniformSource {
     /// whose `OBJECT` update reads `object3d.matrixWorld`). Unlike
     /// [`UniformSource::ObjectUpdate`] it does not need a render object, so a
     /// compute kernel can read it: `computeSkinning()` and
-    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §44.
+    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §49.
     Live(LiveValue),
     /// `cameraNormalMatrix` — `uniform( camera.normalMatrix )`. Nothing in
     /// `WebGPURenderer` ever writes a camera's `normalMatrix` (only
@@ -1912,7 +1912,7 @@ pub enum Node {
     /// itself runs from `updateBefore()` (`NodeUpdateType.FRAME`), which the
     /// builder records in
     /// [`NodeProgram::update_before`](crate::nodes::NodeProgram) for the
-    /// renderer to dispatch. See `docs/nodes.md` §44 and §57.
+    /// renderer to dispatch. See `docs/nodes.md` §49 and §57.
     Compute {
         /// The compute kernel's statements and dispatch size.
         flow: Rc<crate::nodes::ComputeFlow>,

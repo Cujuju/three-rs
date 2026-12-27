@@ -34,7 +34,7 @@ diffed against `examples/dump_wgsl.rs`'s new `skinning_points_*` sections.
 | `src/renderer/` | a `ComputeNode`'s kernel dispatched once per frame before the pass that reads it; skeleton bone matrices for a kernel; storage buffers usable as vertex buffers |
 | `examples/` | `webgpu_skinning_points.rs`; `dump_wgsl` sections `skinning_points_{init,update,material}` |
 
-`docs/nodes.md` §44 has the design.
+`docs/nodes.md` §49 has the design.
 
 ## What the pixels found
 
