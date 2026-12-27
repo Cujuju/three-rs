@@ -137,4 +137,5 @@ examples! {
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer CubemapAdjustments, webgpu_cubemap_adjustments, "../../examples/webgpu_cubemap_adjustments.rs";
     viewer CubemapDynamic, webgpu_cubemap_dynamic, "../../examples/webgpu_cubemap_dynamic.rs";
+    viewer MaterialsEnvmapsGroundprojected, webgpu_materials_envmaps_groundprojected, "../../examples/webgpu_materials_envmaps_groundprojected.rs";
 }

@@ -6,6 +6,9 @@
 //!   (`m08`) and `sphere.fragment.wgsl` (`m10`): the page's
 //!   `getEnvironmentNode()` as `scene.backgroundNode` and as
 //!   `scene.environmentNode`.
+//! - `tests/fixtures/webgpu_materials_envmaps_groundprojected/skybox.fragment.wgsl`
+//!   (`m14`): `getGroundProjectedNormal()` as the direction of the skybox's
+//!   cube map.
 //!
 //! A stretch of `main()` is compared as if it were a function body
 //! (`tests/wgsl/functions.rs`): every local that takes one value is replaced
@@ -25,11 +28,13 @@ mod webgpu_cubemap_adjustments;
 
 use std::collections::HashMap;
 
+use three_rs::addons::grounded_skybox::get_ground_projected_normal;
 use three_rs::materials::environment::Environment;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext, Side};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
+use three_rs::nodes::tsl::{cube_texture, float};
 use three_rs::nodes::NodeBuilder;
-use three_rs::{Background, Color, Texture};
+use three_rs::{Background, Color, CubeRenderTarget, Texture, TextureType};
 
 /// `nodeUniformN` renumbered by order of first appearance.
 fn renumber_uniforms(text: &str) -> String {
@@ -174,4 +179,33 @@ fn adjustments_environment_matches_three() {
         members(&ours, "renderStruct"),
         members(three, "renderStruct")
     );
+}
+
+/// `cubeTexture( cubeMap, getGroundProjectedNormal( float( 100 ), float( 15 ) ) )`:
+/// the sphere's exit, then the ground disk below it inside its two `If`s.
+#[test]
+fn ground_projected_normal_matches_three() {
+    let cube = CubeRenderTarget::new(8, TextureType::HalfFloat).unwrap();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.side = Side::Double;
+    material.color_node = Some(cube_texture(
+        &cube.texture,
+        get_ground_projected_normal(float(100.0), float(15.0)),
+    ));
+    let ours = NodeBuilder::new()
+        .build(&setup(&material, &SetupContext::default(), None))
+        .fragment_wgsl;
+    let three =
+        include_str!("fixtures/webgpu_materials_envmaps_groundprojected/skybox.fragment.wgsl");
+    // Nothing is inlined here: `camPos` is a var of which only `y` is written
+    // after its declaration, so its value cannot stand for it. The two agree
+    // line for line but for `const`, three's word for a `toConst()` whose
+    // value is constant.
+    let verbatim = |wgsl: &str| {
+        let main = wgsl.find("@fragment").expect("a fragment entry point");
+        let from = main + wgsl[main..].find("let nodeConst0 = ").expect("the ray");
+        let to = from + wgsl[from..].find("DiffuseColor = ").expect("the colour");
+        renumber_uniforms(&wgsl[from..to].replace("const nodeConst", "let nodeConst"))
+    };
+    assert_eq!(verbatim(&ours), verbatim(three));
 }
