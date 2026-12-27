@@ -155,10 +155,8 @@ impl CubeTexture {
     /// `new CubeRenderTarget( size ).texture` — six faces of the right shape
     /// and no pixels, to be rendered into rather than uploaded.
     ///
-    /// `generateMipmaps` is false and both filters are `LinearFilter`, which is
-    /// what `fromEquirectangularTexture` copies off an `HDRLoader` texture, and
-    /// what three's own dump of `webgpu_postprocessing_bloom_emissive` shows:
-    /// the 512² cube it converts the 1024×512 HDR into has `mipLevelCount: 1`.
+    /// `generateMipmaps` is false and both filters are `LinearFilter`,
+    /// `RenderTarget`'s defaults; `fromEquirectangularTexture` sets its own.
     pub fn render_target(size: u32, texture_type: TextureType) -> Self {
         let face = Image {
             width: size,
