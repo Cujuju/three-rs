@@ -571,7 +571,7 @@ impl LightProbeGrid {
         for batch_start in probes.clone().step_by(PROBES_PER_BATCH as usize) {
             let batch_count = PROBES_PER_BATCH.min(probes.end - batch_start);
 
-            let slots = capture.camera.cameras.chunks_exact_mut(6);
+            let slots = capture.camera.cameras.as_chunks_mut::<6>().0.iter_mut();
             for (probe_index, cameras) in (batch_start..).zip(slots) {
                 // Unused slots draw nothing, keeping the camera count fixed.
                 if probe_index >= probes.end {

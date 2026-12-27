@@ -1125,7 +1125,7 @@ impl LightProbeGridVoxelBaker {
         let root = |sum: u32, count: u32| {
             js_round((f64::from(sum) / (f64::from(count) * 255.0)).sqrt() * 255.0).min(255.0) as u8
         };
-        for (i, voxel) in self.voxels.chunks_exact_mut(4).enumerate() {
+        for (i, voxel) in self.voxels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let count = rasterizer.counts[i];
             let [r, g, b] = rasterizer.albedo[i];
             voxel.copy_from_slice(&match count {

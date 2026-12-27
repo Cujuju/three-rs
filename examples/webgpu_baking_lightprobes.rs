@@ -177,7 +177,7 @@ pub fn reset(app: &mut App) {
 /// The page's `animate()`.
 pub fn animate(app: &mut App) {
     app.probe_baker.step(&mut app.renderer);
-    app.renderer.render(&mut app.scene, &mut app.camera);
+    app.renderer.render(&app.scene, &mut app.camera);
 }
 
 /// The page's `onWindowResize()`.

@@ -252,7 +252,7 @@ pub fn animate(app: &mut App) {
     if let Some(helper) = &app.probes_helper {
         helper.node.borrow_mut().visible = app.params.show_probes;
     }
-    app.renderer.render(&mut app.scene, &mut app.camera);
+    app.renderer.render(&app.scene, &mut app.camera);
 }
 
 /// The page's `onWindowResize()`.

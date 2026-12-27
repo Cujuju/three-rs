@@ -350,7 +350,7 @@ pub fn animate(app: &mut App) {
     for helper in app.probes_helpers.iter().flatten() {
         helper.node.borrow_mut().visible = app.params.show_probes;
     }
-    app.renderer.render(&mut app.scene, &mut app.camera);
+    app.renderer.render(&app.scene, &mut app.camera);
 }
 
 /// The page's `onWindowResize()`.
