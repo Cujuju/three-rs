@@ -2186,6 +2186,26 @@ pub(crate) fn material_bump_scale() -> NodeRef {
     )
 }
 
+/// `materialReference( 'displacementScale', 'float' )`.
+pub(crate) fn material_displacement_scale() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementScale,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialReference( 'displacementBias', 'float' )`.
+pub(crate) fn material_displacement_bias() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementBias,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
 /// `toneMappingExposure` — `RenderOutputNode`'s render-group `f32`.
 pub fn tone_mapping_exposure() -> NodeRef {
     uniform(

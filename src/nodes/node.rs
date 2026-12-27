@@ -381,6 +381,10 @@ pub enum UniformSource {
     MaterialRoughness,
     /// `MeshStandardMaterial.bumpScale`.
     MaterialBumpScale,
+    /// `material.displacementScale`.
+    MaterialDisplacementScale,
+    /// `material.displacementBias`.
+    MaterialDisplacementBias,
     /// `MeshPhysicalMaterial`'s `ior` / `specularIntensity` / `specularColor`,
     /// and `MeshStandardMaterial.normalScale`.
     MaterialIor,
@@ -703,6 +707,8 @@ impl UniformSource {
             | UniformSource::MaterialMetalness
             | UniformSource::MaterialRoughness
             | UniformSource::MaterialBumpScale
+            | UniformSource::MaterialDisplacementScale
+            | UniformSource::MaterialDisplacementBias
             | UniformSource::MaterialIor
             | UniformSource::MaterialSpecularIntensity
             | UniformSource::MaterialSpecularColor

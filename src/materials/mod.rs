@@ -253,7 +253,7 @@ pub enum MaterialKind {
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
-///   `roughness`, `bump_scale`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
+///   `roughness`, `bump_scale`, `displacement_scale`, `displacement_bias`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
 ///   fields and the blend factors are pipeline state, keyed per draw, and need
@@ -475,6 +475,17 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshStandardMaterial.bumpScale` — scales [`bump_map`](Self::bump_map)'s
     /// derivative before it perturbs the normal.
     pub bump_scale: f64,
+    /// `material.displacementMap` — its red channel moves each vertex along
+    /// the object-space normal, in the vertex stage, after morphing and
+    /// skinning and before batching and instancing. Three's Standard,
+    /// Physical, Phong, Lambert, Toon, Normal and Matcap materials have the
+    /// property, but `NodeMaterial.setupPosition()` tests it on every kind,
+    /// and so does the port. The shadow pass displaces the caster too.
+    pub displacement_map: Option<Texture>,
+    /// `material.displacementScale` — how far a white texel moves the vertex.
+    pub displacement_scale: f64,
+    /// `material.displacementBias` — added to the scaled texel.
+    pub displacement_bias: f64,
     /// `MeshPhysicalMaterial`'s own fields. Nothing on this rung sets them, but
     /// rung 10's glTF materials will: `KHR_materials_specular` is
     /// `specularIntensity` + `specularColor`, and `ior` drives the dielectric
@@ -815,6 +826,9 @@ impl Default for MeshBasicNodeMaterial {
             specular_map: None,
             bump_map: None,
             bump_scale: 1.0,
+            displacement_map: None,
+            displacement_scale: 1.0,
+            displacement_bias: 0.0,
             // `MeshPhysicalMaterial` defaults.
             clearcoat: 0.0,
             clearcoat_roughness: 0.0,
@@ -1373,6 +1387,7 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.light_map,
             &m.specular_map,
             &m.bump_map,
+            &m.displacement_map,
             &m.clearcoat_map,
             &m.clearcoat_roughness_map,
             &m.normal_map,

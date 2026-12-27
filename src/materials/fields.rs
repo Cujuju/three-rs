@@ -22,6 +22,7 @@
 //!
 //! What is not here: fields every kind treats alike — the flow-replacing
 //! nodes (`fragment_node`, `vertex_node`, `output_node`, `position_node`,
+//! `displacement_map` with its scale and bias,
 //! `mask_node`, `depth_node`, `mrt_node`, the context and lighting
 //! overrides), `fog`, and the pipeline state (`side`, blending, depth,
 //! stencil, `wireframe`). A field three's own class for a kind lacks is

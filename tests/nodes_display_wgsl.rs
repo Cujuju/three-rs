@@ -2252,3 +2252,55 @@ fn materials_matcap_matches_three() {
         program.fragment_wgsl
     );
 }
+
+/// `webgpu_materials_displacementmap`'s ninja head, the whole vertex stage:
+/// the displacement map read at level 0 through its own matrix, scaled, biased
+/// and added along the normalized object-space normal, ahead of everything
+/// that reads `positionLocal`.
+#[test]
+fn materials_displacementmap_matches_three() {
+    use three_rs::Texture;
+
+    let map = || Some(Texture::new(1, 1, Some(vec![255; 4])));
+    let mut material = three_rs::MeshBasicNodeMaterial::standard(
+        three_rs::Color::from_hex(0xc1c1c1),
+        0.4,
+        1.0,
+    );
+    material.normal_map = map();
+    material.ao_map = map();
+    material.displacement_map = map();
+    material.side = three_rs::materials::Side::Double;
+    let context = SetupContext {
+        orthographic: true,
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &context, None));
+    let ours = &program.vertex_wgsl;
+    let three = &fixture("materials_displacementmap_vertex.wgsl");
+    assert_eq!(
+        fingerprint(ours, Region::Vertex),
+        fingerprint(three, Region::Vertex),
+        "\n{ours}"
+    );
+    // An orthographic camera looks along one direction everywhere.
+    assert!(
+        program
+            .fragment_wgsl
+            .contains("positionViewDirection = vec3<f32>( 0.0, 0.0, 1.0 );"),
+        "\n{}",
+        program.fragment_wgsl
+    );
+
+    // The shadow pass moves the caster the same way.
+    let caster = three_rs::materials::shadow_material(&material);
+    let program = NodeBuilder::new().build(&setup(&caster, &context, None));
+    let displaced = |wgsl: &str| {
+        wgsl.lines()
+            .find(|line| line.contains("normalize( normalLocal )"))
+            .map(str::trim)
+            .map(|line| line.split("nodeUniform").count())
+    };
+    assert!(displaced(three).is_some());
+    assert_eq!(displaced(&program.vertex_wgsl), displaced(three));
+}

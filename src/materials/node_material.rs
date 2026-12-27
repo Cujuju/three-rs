@@ -398,6 +398,11 @@ pub fn shadow_material_for(
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
     material.alpha_map = source.alpha_map.clone();
+    // `overrideMaterial.displacementMap = material.displacementMap`, and its
+    // scale and bias: the caster is displaced as it is drawn.
+    material.displacement_map = source.displacement_map.clone();
+    material.displacement_scale = source.displacement_scale;
+    material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
     material
@@ -732,7 +737,17 @@ fn setup_inner(
         ));
     }
 
-    //
+    // `if ( this.displacementMap )` — `positionLocal.addAssign(
+    // normalLocal.normalize().mul( displacementMap.x.mul( displacementScale
+    // ).add( displacementBias ) ) )`.
+    if let Some(map) = &material.displacement_map {
+        let offset = material_texture("displacementMap", map)
+            .x()
+            .mul(material_displacement_scale())
+            .add(material_displacement_bias());
+        pre_vertex.push(position_local().add_assign(normal_local().normalize().mul(offset)));
+    }
+
     // `material.positionNode` is applied *before* the instance transform. three
     // r186 does the reverse (`NodeMaterial.js:798` instancing, then `:804`
     // `positionLocal.assign( positionNode )`), which throws the instance matrix

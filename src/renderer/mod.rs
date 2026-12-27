@@ -4280,6 +4280,8 @@ impl Renderer {
                 material_metalness: item.material.metalness,
                 material_roughness: item.material.roughness,
                 material_bump_scale: item.material.bump_scale,
+                material_displacement_scale: item.material.displacement_scale,
+                material_displacement_bias: item.material.displacement_bias,
                 material_ior: item.material.ior,
                 material_specular_intensity: item.material.specular_intensity,
                 material_specular_color: item.material.specular_color,
