@@ -92,12 +92,29 @@ impl PmremEnvironment {
         sigma: f64,
     ) -> Result<Self, crate::error::Error> {
         let mut environment = Self::with_size(None, cube_size_for(SCENE_SIZE));
-        let texture = environment.texture.clone();
-        environment
-            .generator
-            .from_scene(renderer, scene, sigma, Some(texture))?;
-        environment.built = Some(0);
+        environment.rebuild_from_scene(renderer, scene, sigma)?;
         Ok(environment)
+    }
+
+    /// `pmremGenerator.fromScene( envScene, sigma, near, far, { renderTarget }
+    /// )` with the target an earlier `fromScene` returned: the PMREM is drawn
+    /// again into the texture this environment already holds, so a
+    /// [`handle`](Self::handle) taken before stays valid and no program is
+    /// rebuilt.
+    ///
+    /// Only for an environment made by [`from_scene`](Self::from_scene): the
+    /// target of a texture's PMREM is sized for that texture.
+    pub fn rebuild_from_scene(
+        &mut self,
+        renderer: &mut Renderer,
+        scene: &mut crate::objects::Scene,
+        sigma: f64,
+    ) -> Result<(), crate::error::Error> {
+        let texture = self.texture.clone();
+        self.generator
+            .from_scene(renderer, scene, sigma, Some(texture))?;
+        self.built = Some(0);
+        Ok(())
     }
 
     fn from_source(source: CubeMapSource) -> Self {

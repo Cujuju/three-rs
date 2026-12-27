@@ -159,4 +159,7 @@ examples! {
     viewer Vxgi, webgpu_vxgi, "../../examples/webgpu_vxgi.rs";
     viewer LightsRectarealight, webgpu_lights_rectarealight, "../../examples/webgpu_lights_rectarealight.rs";
     viewer LightsIesSpotlight, webgpu_lights_ies_spotlight, "../../examples/webgpu_lights_ies_spotlight.rs";
+    viewer PostprocessingFog, webgpu_postprocessing_fog, "../../examples/webgpu_postprocessing_fog.rs";
+    viewer CustomFog, webgpu_custom_fog, "../../examples/webgpu_custom_fog.rs";
+    viewer CustomFogScattering, webgpu_custom_fog_scattering, "../../examples/webgpu_custom_fog_scattering.rs";
 }

@@ -132,7 +132,8 @@ impl ShadowCamera {
 pub struct LightShadow {
     /// `this.autoUpdate` — whether the shadow map is rendered again for every
     /// camera the scene is rendered with. `true` by default; with `false` it
-    /// is rendered only when [`needs_update`](Self::needs_update) asks.
+    /// is rendered only when [`needs_update`](Self::needs_update) asks, and
+    /// [`matrix`](Self::matrix) keeps its last state with it.
     pub auto_update: bool,
     /// `this.needsUpdate` — renders the shadow map in the next render even
     /// when [`auto_update`](Self::auto_update) is `false`, which sets this

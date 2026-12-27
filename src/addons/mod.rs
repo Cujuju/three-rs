@@ -20,6 +20,7 @@ pub mod camera_utils;
 pub mod controls;
 pub mod curve_modifier_gpu;
 pub mod demuxer_mp4;
+pub mod generators;
 pub mod geometry_utils;
 pub mod grounded_skybox;
 pub mod helpers;
