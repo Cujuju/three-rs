@@ -520,6 +520,34 @@ struct Renderable {
     /// mesh's render item, whose `start` / `count` `getDrawParameters()`
     /// intersects with `geometry.drawRange`. `None` for every other draw.
     group: Option<Group>,
+    /// The `copyFramebufferToTexture( texture, position )` calls a hook made
+    /// between the draw before this one and this one; see [`HookOp`].
+    copies_before: Vec<(Texture, [u32; 2])>,
+}
+
+/// What an `onBeforeRender` asked of the pass it was called in, in the order
+/// it asked. Three carries each out at once, in the open pass, ahead of the
+/// object the hook is on. The port calls every hook before it records the
+/// pass, so [`Renderer::render_scene`] puts them at that place in its list.
+enum HookOp {
+    /// [`Renderer::copy_framebuffer_to_texture_at`].
+    Copy(Texture, [u32; 2]),
+    /// [`Renderer::render_object`].
+    Draw {
+        object: ObjectRef,
+        geometry: Rc<BufferGeometry>,
+        material: Box<MeshBasicNodeMaterial>,
+        key: MaterialKey,
+        texture_overrides: Vec<(usize, TextureSource)>,
+    },
+}
+
+/// One item of a pass whose object has a render hook.
+struct HookedItem {
+    /// Its place in the pass's draws.
+    index: usize,
+    node: ObjectRef,
+    group: Option<Group>,
 }
 
 /// The material's half of `RenderObject.getCacheKey()`: `material.id` and
@@ -1405,6 +1433,8 @@ pub struct Renderer {
     /// [`Renderer::set_output_hook`] and
     /// [`DirectRenderPipeline`](super::DirectRenderPipeline).
     output_hook: Option<crate::materials::OutputContext>,
+    /// What the `on_before_render` being called has asked for; see [`HookOp`].
+    hook_ops: std::cell::RefCell<Vec<HookOp>>,
     /// `Renderer._renderOutput()`'s `outputColorTransform` quad material,
     /// minus the `fragmentNode` the frame's target and tone mapping supply.
     output_material: MeshBasicNodeMaterial,
@@ -1886,6 +1916,7 @@ impl Renderer {
         crate::nodes::builder::set_uniform_buffer_limit(
             device.limits().max_uniform_buffer_binding_size as usize,
         );
+        crate::nodes::builder::set_float32_filterable(float32_filterable);
 
         let mipmap_shader = MipmapShader::new(&device);
         let clip_distances = device.features().contains(wgpu::Features::CLIP_DISTANCES);
@@ -1964,6 +1995,7 @@ impl Renderer {
             in_reflector: false,
             default_material: MeshBasicNodeMaterial::new(),
             output_hook: None,
+            hook_ops: std::cell::RefCell::new(Vec::new()),
             background_material: {
                 let mut material = MeshBasicNodeMaterial::new();
                 material.name = "Background.material";
@@ -2037,6 +2069,11 @@ impl Renderer {
     /// texture-compression ones.
     pub fn features(&self) -> wgpu::Features {
         self.device.features()
+    }
+
+    /// `renderer.getPixelRatio()`.
+    pub fn pixel_ratio(&self) -> f64 {
+        self.pixel_ratio
     }
 
     /// `renderer.setPixelRatio( pixelRatio )`.
@@ -2484,7 +2521,7 @@ impl Renderer {
     /// nested in set — an MRT, a layer mask, a render-object function, a
     /// context node — would change or lose the bake's own draws. Three clears
     /// the MRT; the rest it either keeps on the camera or does not guard.
-    fn background_bake_state(&mut self) -> renderer_state::RendererStateScope<'_> {
+    pub(crate) fn background_bake_state(&mut self) -> renderer_state::RendererStateScope<'_> {
         let mut renderer = self.reset_state();
         renderer.camera_layers = None;
         renderer.context_shadow = None;
@@ -2661,6 +2698,7 @@ impl Renderer {
                 sub_draws: None,
                 texture_overrides: Vec::new(),
                 group: None,
+                copies_before: Vec::new(),
             });
         }
 
@@ -2944,12 +2982,40 @@ impl Renderer {
         // `DoubleSide` split, so once for both halves. The port records the
         // whole pass after this, so every item's hook runs before any draw.
         let hooked = self.hooked_items(&draws);
-        self.call_object_hooks(&hooked, scene, camera, false);
+        let mut hook_ops = self
+            .call_object_hooks(&hooked, scene, camera, false)
+            .into_iter()
+            .peekable();
+        let mut copies_before = Vec::new();
 
         // `renderer._callDepth`, which starts at -1 and counts this render.
         let call_depth = self.call_depth.saturating_sub(1);
 
-        for (item, side) in draws {
+        for (index, (item, side)) in draws.into_iter().enumerate() {
+            while let Some((_, op)) = hook_ops.next_if(|(at, _)| *at == index) {
+                match op {
+                    HookOp::Copy(texture, origin) => copies_before.push((texture, origin)),
+                    HookOp::Draw {
+                        object,
+                        geometry,
+                        material,
+                        key,
+                        texture_overrides,
+                    } => items.push(self.hook_renderable(
+                        scene,
+                        camera,
+                        object,
+                        geometry,
+                        (*material, key),
+                        texture_overrides,
+                        std::mem::take(&mut copies_before),
+                        fog_node.clone(),
+                        output_context.clone(),
+                        &mrt_for,
+                    )),
+                }
+            }
+
             // `batch()`'s `OnObjectUpdate`, with the material this item is
             // drawn with (chosen as below). It takes the object mutably, so it
             // goes ahead of the borrow the rest of the item is built under.
@@ -3286,6 +3352,7 @@ impl Renderer {
                 sub_draws,
                 texture_overrides: Vec::new(),
                 group: item.group,
+                copies_before: std::mem::take(&mut copies_before),
             };
 
             // `ToonOutlinePassNode`'s render-object function: a toon material
@@ -3488,12 +3555,9 @@ impl Renderer {
     /// but one `renderObject()` call), with the group the draw uses. Skips
     /// what the outline pass's render-object function does not draw.
     #[inline(never)]
-    fn hooked_items(
-        &self,
-        draws: &[(&RenderItem, Option<Side>)],
-    ) -> Vec<(ObjectRef, Option<Group>)> {
+    fn hooked_items(&self, draws: &[(&RenderItem, Option<Side>)]) -> Vec<HookedItem> {
         let mut hooked = Vec::new();
-        for (item, side) in draws {
+        for (index, (item, side)) in draws.iter().enumerate() {
             if *side == Some(Side::Front) {
                 continue;
             }
@@ -3507,7 +3571,11 @@ impl Renderer {
                 }
             }
             drop(object);
-            hooked.push((item.node.clone(), item.group));
+            hooked.push(HookedItem {
+                index,
+                node: item.node.clone(),
+                group: item.group,
+            });
         }
         hooked
     }
@@ -3515,15 +3583,19 @@ impl Renderer {
     /// Calls `on_before_render` (or, with `after`, `on_after_render`) on each
     /// of `hooked`. The hook is taken out of its object for the call, so it
     /// can borrow its own node, and put back unless it installed another.
+    ///
+    /// Returns what the `on_before_render`s queued, each with the place in the
+    /// pass of the item it goes before.
     #[inline(never)]
     fn call_object_hooks(
         &self,
-        hooked: &[(ObjectRef, Option<Group>)],
+        hooked: &[HookedItem],
         scene: &Scene,
         camera: &dyn RenderCamera,
         after: bool,
-    ) {
-        for (node, group) in hooked {
+    ) -> Vec<(usize, HookOp)> {
+        let mut ops = Vec::new();
+        for HookedItem { index, node, group } in hooked {
             let taken = {
                 let mut object = node.borrow_mut();
                 if after {
@@ -3533,7 +3605,9 @@ impl Renderer {
                 }
             };
             let Some(mut hook) = taken else { continue };
+            self.hook_ops.borrow_mut().clear();
             hook(node, self, scene, camera, group.as_ref());
+            ops.extend(self.hook_ops.borrow_mut().drain(..).map(|op| (*index, op)));
             let mut object = node.borrow_mut();
             let slot = if after {
                 &mut object.on_after_render
@@ -3543,6 +3617,120 @@ impl Renderer {
             if slot.is_none() {
                 *slot = Some(hook);
             }
+        }
+        ops
+    }
+
+    /// `renderer.copyFramebufferToTexture( texture, position )`, called from
+    /// an `on_before_render`: the part of the frame drawn so far that
+    /// `texture` covers with its top left corner at `x`, `y`, in physical
+    /// pixels. Three floors the position, and so does this.
+    pub(crate) fn copy_framebuffer_to_texture_at(&self, texture: &Texture, x: f64, y: f64) {
+        let origin = [x.floor() as u32, y.floor() as u32];
+        self.hook_ops
+            .borrow_mut()
+            .push(HookOp::Copy(texture.clone(), origin));
+    }
+
+    /// `renderer.renderObject( object, scene, camera, geometry, material,
+    /// null, lightsNode )`, called from an `on_before_render`, with a
+    /// `lightsNode` that has no lights: draw `object` before the object the
+    /// hook is on.
+    ///
+    /// `material` is taken as it is now. `texture_overrides` is the texture
+    /// this draw binds in place of one its material names, by id. A
+    /// transparent `DoubleSide` material is drawn once, not split.
+    pub(crate) fn render_object(
+        &self,
+        object: &ObjectRef,
+        geometry: &Rc<BufferGeometry>,
+        material: &MeshBasicNodeMaterial,
+        texture_overrides: Vec<(usize, TextureSource)>,
+    ) {
+        self.hook_ops.borrow_mut().push(HookOp::Draw {
+            object: object.clone(),
+            geometry: geometry.clone(),
+            material: Box::new(material.clone()),
+            key: MaterialKey::of(material),
+            texture_overrides,
+        });
+    }
+
+    /// The [`Renderable`] of a [`HookOp::Draw`]. Three goes straight to
+    /// `renderObject()`, so no render-object function sees the draw, but
+    /// `scene.overrideMaterial` still replaces its material.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn hook_renderable(
+        &self,
+        scene: &Scene,
+        camera: &dyn RenderCamera,
+        object: ObjectRef,
+        geometry: Rc<BufferGeometry>,
+        (material, key): (MeshBasicNodeMaterial, MaterialKey),
+        texture_overrides: Vec<(usize, TextureSource)>,
+        copies_before: Vec<(Texture, [u32; 2])>,
+        fog: Option<FogNode>,
+        output: Option<crate::materials::OutputContext>,
+        mrt_for: &dyn Fn(&MeshBasicNodeMaterial) -> Option<MrtContext>,
+    ) -> Renderable {
+        let (material, key) = match &scene.override_material {
+            Some(base) => {
+                // `override_material()` keys on the source's own id, which
+                // the snapshot does not have.
+                let (material, over) = override_material(base, &material, 0);
+                (
+                    material,
+                    over.variant(hash_of(&(VARIANT_OVERRIDE, key.id, key.version))),
+                )
+            }
+            None => (material, key),
+        };
+        let (primitive, instance_count, model_world) = {
+            let node = object.borrow();
+            (
+                Primitive::of(&node, &geometry, material.wireframe),
+                draw_instance_count(&node, &geometry),
+                node.matrix_world,
+            )
+        };
+        let setup = SetupContext {
+            array_cameras: camera.sub_cameras().len(),
+            orthographic: camera.is_orthographic_camera(),
+            mrt: mrt_for(&material),
+            output,
+            vertex_color_size: geometry
+                .get_attribute("color")
+                .map_or(0, |attribute| attribute.item_size),
+            geometry_missing_normal: !geometry.has_attribute("normal"),
+            has_tangent_attribute: geometry.has_attribute("tangent"),
+            geometry_attributes: geometry.attribute_descs(),
+            ..SetupContext::default()
+        };
+        Renderable {
+            object: Some(object),
+            geometry,
+            material,
+            key,
+            setup,
+            fog,
+            model_world,
+            instances: InstanceAttributes::default(),
+            instance_count,
+            morph_influences: Vec::new(),
+            morph_base: 1.0,
+            previous_morph_influences: Vec::new(),
+            previous_morph_base: 1.0,
+            bind_matrix: Matrix4::identity(),
+            bind_matrix_inverse: Matrix4::identity(),
+            object_center: Vector2::new(0.5, 0.5),
+            bone_textures: BoneTextures::default(),
+            previous_bind_matrix_inverse: Matrix4::identity(),
+            primitive,
+            sub_draws: None,
+            texture_overrides,
+            group: None,
+            copies_before,
         }
     }
 
@@ -4226,6 +4414,7 @@ impl Renderer {
                 sub_draws,
                 texture_overrides: Vec::new(),
                 group: item.group,
+                copies_before: Vec::new(),
             });
         }
 
@@ -4361,6 +4550,7 @@ impl Renderer {
                     sub_draws: None,
                     texture_overrides: Vec::new(),
                     group: None,
+                    copies_before: Vec::new(),
                     object_center: Vector2::new(0.5, 0.5),
                 }];
                 let uniforms = UniformContext {
@@ -4635,6 +4825,7 @@ impl Renderer {
                     sub_draws,
                     texture_overrides: Vec::new(),
                     group: item.group,
+                    copies_before: Vec::new(),
                 });
             }
 
@@ -4812,6 +5003,7 @@ impl Renderer {
             sub_draws: None,
             texture_overrides: Vec::new(),
             group: None,
+            copies_before: Vec::new(),
         }];
 
         let camera_uniforms = self.quad_camera_uniforms();
@@ -5018,6 +5210,9 @@ impl Renderer {
         for (index, item) in items.iter().enumerate() {
             if let Some(reads) = self.screen_reads.as_mut() {
                 reads.draw_index = draws.len();
+            }
+            for (texture, [x, y]) in &item.copies_before {
+                self.copy_framebuffer_region(texture, *x, *y);
             }
             let geometry_id = item.geometry.id();
             self.ensure_geometry(&item.geometry);
@@ -5750,6 +5945,7 @@ impl Renderer {
             sub_draws: None,
             texture_overrides: Vec::new(),
             group: None,
+            copies_before: Vec::new(),
         }];
 
         let camera_uniforms = self.quad_camera_uniforms();
@@ -6784,11 +6980,13 @@ impl Renderer {
         // steady frame still walks no registry.
         crate::nodes::frame::sync_before_build(self.samples);
 
+        let needs_previous_data = self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"));
         let _samples = crate::nodes::builder::push_context(|cx| {
             cx.alpha_to_coverage_samples = alpha_to_coverage_samples;
             cx.without_depth_buffer = without_depth_buffer;
             cx.logarithmic_depth_buffer = self.logarithmic_depth_buffer;
             cx.reversed_depth_buffer = self.reversed_depth_buffer;
+            cx.needs_previous_data = needs_previous_data;
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.

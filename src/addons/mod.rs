@@ -28,6 +28,7 @@ pub mod grounded_skybox;
 pub mod halton;
 pub mod helpers;
 pub mod improved_noise;
+pub mod inspector;
 pub mod libs;
 pub mod lighting;
 pub mod lights;

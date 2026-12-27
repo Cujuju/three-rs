@@ -597,11 +597,21 @@ fn setup_diffuse_color(
         None if material.alpha_test > 0.0 => Some(material_alpha_test()),
         None => None,
     };
-    if let Some(alpha_test) = alpha_test {
-        fragment.push(if_then(
-            diffuse_color().w().less_than_equal(alpha_test),
-            vec![discard()],
-        ));
+    //
+    // With `alphaToCoverage` the test is an edge as wide as a pixel instead,
+    // which the coverage antialiases, and only what it empties is discarded.
+    // That reads the material alone, not the samples of the target.
+    if let Some(mut alpha_test) = alpha_test {
+        let alpha = diffuse_color().w();
+        if material.alpha_to_coverage {
+            fragment.push(alpha.assign(smoothstep(
+                alpha_test.clone(),
+                alpha_test.add(fwidth(alpha.clone())),
+                alpha.clone(),
+            )));
+            alpha_test = float(0.0);
+        }
+        fragment.push(if_then(alpha.less_than_equal(alpha_test), vec![discard()]));
     }
 
     // `if ( this.alphaHash === true ) diffuseColor.a.lessThan(

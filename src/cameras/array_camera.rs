@@ -60,6 +60,9 @@ impl DerefMut for ArrayCamera {
 }
 
 impl RenderCamera for ArrayCamera {
+    fn zoom(&self) -> f64 {
+        self.camera.zoom
+    }
     fn far(&self) -> f64 {
         self.camera.far
     }

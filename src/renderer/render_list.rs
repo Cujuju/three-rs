@@ -12,9 +12,9 @@ use std::rc::Rc;
 use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::{CoordinateSystem, Frustum, Matrix4};
+use crate::math::{CoordinateSystem, Frustum, Matrix4, Vector3};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
-use crate::objects::Payload;
+use crate::objects::{Lod, Payload};
 
 /// One entry of `RenderList.opaque` / `RenderList.transparent`.
 ///
@@ -161,6 +161,10 @@ pub(crate) struct ProjectCamera {
     /// this is a shadow pass (where only `clipShadows` groups clip), and
     /// whether the device has `clip-distances`.
     pub clipping: ClippingView,
+    /// What `lod.update( camera )` reads of the camera, its world position and
+    /// its zoom. `None` in a shadow pass, which leaves every `LOD` as the view
+    /// set it.
+    pub lod_view: Option<(Vector3, f64)>,
 }
 
 impl ProjectCamera {
@@ -198,6 +202,7 @@ impl ProjectCamera {
             // Every caller is a shadow pass, which three renders with a
             // `ShadowPassMaterial` as the scene's `overrideMaterial`.
             clipping: ClippingView::new(*matrix_world_inverse, true, hardware_clipping),
+            lod_view: None,
         }
     }
 
@@ -223,6 +228,9 @@ impl ProjectCamera {
             Matrix4::identity()
         };
 
+        let mut position = Vector3::ZERO;
+        position.set_from_matrix_position(&camera.matrix_world());
+
         Self {
             layers: camera.layers(),
             proj_screen_matrix,
@@ -230,6 +238,7 @@ impl ProjectCamera {
             reversed_depth: camera.reversed_depth(),
             sub_frustums: camera.sub_cameras().iter().map(sub_frustum).collect(),
             clipping: ClippingView::new(clipping_matrix, false, hardware_clipping),
+            lod_view: Some((position, camera.zoom())),
         }
     }
 }
@@ -284,10 +293,11 @@ fn project(
     let visible = object.borrow().layers.test(&camera.layers);
 
     if visible {
-        let (is_group, is_light, is_drawable) = {
+        let (is_group, is_lod, is_light, is_drawable) = {
             let o = object.borrow();
             (
                 o.is_group,
+                o.payload.lod().is_some_and(|lod| lod.auto_update),
                 o.is_light,
                 o.is_mesh() || o.is_line() || o.is_points() || o.payload.is_sprite(),
             )
@@ -302,6 +312,12 @@ fn project(
                 if group.enabled {
                     clipping = ClippingContext::group_context(&clipping, group, &camera.clipping);
                 }
+            }
+        } else if is_lod {
+            // `if ( object.autoUpdate && clippingContext.shadowPass !== true )
+            //      object.update( camera )`
+            if let Some((position, zoom)) = &camera.lod_view {
+                Lod::update_for(object, position, *zoom);
             }
         } else if is_light {
             render_list.push_light(object.clone());

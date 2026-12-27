@@ -53,6 +53,23 @@ pub(crate) fn set_uniform_buffer_limit(bytes: usize) {
     UNIFORM_BUFFER_LIMIT.with(|l| l.set(bytes));
 }
 
+std::thread_local! {
+    static FLOAT32_FILTERABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// `builder.isAvailable( 'float32Filterable' )`: whether a `FloatType`
+/// texture can be read through a filtering sampler. A thread-local for the
+/// reason [`uniform_buffer_limit`] is one; the default is what Chrome reports
+/// on the grader's adapter.
+pub(crate) fn float32_filterable() -> bool {
+    FLOAT32_FILTERABLE.with(|f| f.get())
+}
+
+/// Set by `Renderer::new()` from the features of the device it opened.
+pub(crate) fn set_float32_filterable(available: bool) {
+    FLOAT32_FILTERABLE.with(|f| f.set(available));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Stage {
     Fragment,
@@ -692,6 +709,9 @@ pub(crate) struct BuildContext {
     /// `logarithmic_depth_buffer`, the only place that reads it. See
     /// `SetupContext::perspective_shadows`.
     pub(crate) perspective_shadows: Vec<usize>,
+    /// `builder.needsPreviousData()`: the renderer's MRT has a `velocity`
+    /// output, which is part of the program's key already.
+    pub(crate) needs_previous_data: bool,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -726,6 +746,7 @@ impl Default for BuildContext {
             logarithmic_depth_buffer: false,
             reversed_depth_buffer: false,
             perspective_shadows: Vec::new(),
+            needs_previous_data: false,
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,

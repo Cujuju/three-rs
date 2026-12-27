@@ -308,6 +308,26 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         .node(),
     ));
 
+    // webgpu_color_grading `m08`: the exported table after ACES and the sRGB
+    // transfer, with the page's plain number for an intensity. The table is
+    // `FloatType`, which is still sampled through its `LinearFilter`.
+    let lut = LutCubeLoader::new()
+        .set_type(TextureType::Float)
+        .unwrap()
+        .parse("LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n")
+        .unwrap();
+    quads.push(quad(
+        "lut_3d_aces",
+        "webgpu_color_grading_m08_lut_3d.wgsl",
+        lut_3d(
+            render_output(texture_uv(&input(), uv()), ToneMapping::AcesFilmic),
+            &texture_3d_sampled(&lut.texture_3d),
+            f64::from(lut.size),
+            float(1.0),
+        )
+        .node(),
+    ));
+
     // tools/dump-pages/outline_selected.html — webgpu_postprocessing_outline
     // with the torus selected before the first frame — `m01` to `m09`:
     // `OutlineNode`'s depth and prepare-mask scene materials and its quads,

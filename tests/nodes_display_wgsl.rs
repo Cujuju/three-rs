@@ -876,6 +876,13 @@ fn lut_3d_matches_three() {
     check("lut_3d", Region::Body);
 }
 
+/// `webgpu_color_grading`'s: tone mapped before the table, at an intensity
+/// that is a number in the shader.
+#[test]
+fn lut_3d_after_tone_mapping_matches_three() {
+    check("lut_3d_aces", Region::Body);
+}
+
 #[test]
 fn toon_outline_matches_three() {
     check("toon_outline", Region::Body);

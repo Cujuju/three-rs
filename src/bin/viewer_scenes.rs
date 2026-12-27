@@ -220,4 +220,7 @@ examples! {
     web MaterialsRetroreflection, webgpu_materials_retroreflection, "../../examples/webgpu_materials_retroreflection.rs";
     web MaterialsEnvmapsBpcem, webgpu_materials_envmaps_bpcem, "../../examples/webgpu_materials_envmaps_bpcem.rs";
     web LoaderGltfDispersion, webgpu_loader_gltf_dispersion, "../../examples/webgpu_loader_gltf_dispersion.rs";
+    viewer ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
+    viewer Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
+    viewer LodTransition, webgpu_lod_transition, "../../examples/webgpu_lod_transition.rs";
 }

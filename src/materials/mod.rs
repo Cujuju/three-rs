@@ -67,6 +67,13 @@ impl MaterialId {
     pub fn get(&self) -> usize {
         self.0
     }
+
+    /// The same id again, for meshes that draw one material: three's hold the
+    /// one object, the port's a copy each, and the renderer then sets the
+    /// material up once for all of them. Only for copies nothing edits.
+    pub(crate) fn share(&self) -> Self {
+        Self(self.0)
+    }
 }
 
 /// A fresh id, never a copy — see the type's docs.
