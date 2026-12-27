@@ -2203,3 +2203,86 @@ fn previous_morph_matches_three() {
         "\n{ours}"
     );
 }
+
+/// `MeshSSSNodeMaterial` on `webgpu_materials_sss`'s bunny: the light that
+/// comes through the object is added to `directDiffuse` before each light's
+/// BRDF terms, and the thickness texture is read once for the three lights.
+#[test]
+fn materials_sss_matches_three() {
+    use three_rs::nodes::{tsl, Type};
+    use three_rs::Texture;
+
+    let map = Texture::new(1, 1, Some(vec![255; 4]));
+    let uniform = |value| tsl::uniform_value(Type::F32, vec![value]);
+    let mut material = three_rs::materials::MeshSSSNodeMaterial::physical(
+        three_rs::Color::new(1.0, 0.2, 0.2),
+        0.3,
+        0.0,
+    );
+    material.thickness_color_node = Some(tsl::texture(&map).mul(tsl::vec3(0.5, 0.3, 0.0)));
+    material.thickness_distortion_node = Some(uniform(0.1));
+    material.thickness_ambient_node = Some(uniform(0.4));
+    material.thickness_attenuation_node = Some(uniform(0.8));
+    material.thickness_power_node = Some(uniform(2.0));
+    material.thickness_scale_node = Some(uniform(16.0));
+
+    let ctx = SetupContext {
+        lights: [
+            LightKind::Ambient,
+            LightKind::Directional,
+            LightKind::Point,
+            LightKind::Point,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| LightDesc {
+            index,
+            kind,
+            shadow_map: None,
+        })
+        .collect(),
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    let ours = &program.fragment_wgsl;
+    let three = &fixture("materials_sss_fragment.wgsl");
+
+    // A statement's text, generated numbers blanked. The port writes
+    // `nodeVarN` where three writes `let nodeConstN`.
+    let spelled = |line: &str| -> String {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some(at) = ["nodeConst", "nodeVar", "nodeUniform", "fn"]
+            .iter()
+            .filter_map(|name| rest.find(name).map(|at| at + name.len()))
+            .min()
+        {
+            out += &rest[..at];
+            rest = rest[at..].trim_start_matches(|c: char| c.is_ascii_digit());
+        }
+        (out + rest).replace("nodeConst", "nodeVar")
+    };
+
+    // Every statement that adds to `directDiffuse`, scattering and BRDF
+    // alternating, in order.
+    let terms = |wgsl: &str| -> Vec<String> {
+        wgsl.lines()
+            .filter(|line| line.contains("directDiffuse = ( directDiffuse +"))
+            .map(|line| line.trim().to_string())
+            .collect()
+    };
+    let (ours_terms, three_terms) = (terms(ours), terms(three));
+    assert_eq!(three_terms.len(), 6);
+    assert_eq!(ours_terms.len(), 6, "\n{ours}");
+    for (term, (o, t)) in ours_terms.iter().zip(&three_terms).enumerate() {
+        assert_eq!(o.contains("pow("), term % 2 == 0, "{o}");
+        assert_eq!(t.contains("pow("), term % 2 == 0, "{t}");
+        assert_eq!(spelled(o), spelled(t), "\n{o}\n{t}");
+    }
+    assert_eq!(
+        fingerprint(ours, Region::Statement("vec3<f32>( 0.5, 0.3, 0.0 )")),
+        fingerprint(three, Region::Statement("vec3<f32>( 0.5, 0.3, 0.0 )")),
+        "\n{ours}"
+    );
+    assert_eq!(ours.matches("textureSample( ").count(), 1, "\n{ours}");
+}

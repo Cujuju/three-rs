@@ -383,7 +383,7 @@ impl ParserState {
 
 /// ECMAScript `WhiteSpace` and `LineTerminator`: what `\s` and `trimStart()`
 /// match.
-fn is_js_whitespace(c: char) -> bool {
+pub(super) fn is_js_whitespace(c: char) -> bool {
     matches!(
         c,
         '\u{9}' | '\u{a}' | '\u{b}' | '\u{c}' | '\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
@@ -428,7 +428,7 @@ fn digit_run(s: &str) -> usize {
 /// `parseFloat( s )`: leading whitespace skipped, then the longest prefix
 /// that is a `StrDecimalLiteral` (`Infinity` included); NaN when there is
 /// none.
-fn parse_float(s: &str) -> f64 {
+pub(super) fn parse_float(s: &str) -> f64 {
     let s = s.trim_start_matches(is_js_whitespace);
     let (sign, body) = match s.as_bytes().first() {
         Some(b'-') => (-1.0, &s[1..]),
@@ -463,7 +463,7 @@ fn parse_float(s: &str) -> f64 {
 
 /// `parseInt( s, 10 )`: leading whitespace and a sign, then the longest run of
 /// digits; NaN when there is none.
-fn parse_int(s: &str) -> f64 {
+pub(super) fn parse_int(s: &str) -> f64 {
     let s = s.trim_start_matches(is_js_whitespace);
     let (sign, body) = match s.as_bytes().first() {
         Some(b'-') => (-1.0, &s[1..]),

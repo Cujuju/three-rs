@@ -121,12 +121,18 @@ pub(crate) enum Field {
     BackdropAlphaNode,
     MetalnessNode,
     RoughnessNode,
+    ThicknessColorNode,
+    ThicknessDistortionNode,
+    ThicknessAmbientNode,
+    ThicknessAttenuationNode,
+    ThicknessPowerNode,
+    ThicknessScaleNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 77] = {
+    pub(crate) const ALL: [Field; 83] = {
         use Field::*;
         [
             Color,
@@ -206,6 +212,12 @@ impl Field {
             BackdropAlphaNode,
             MetalnessNode,
             RoughnessNode,
+            ThicknessColorNode,
+            ThicknessDistortionNode,
+            ThicknessAmbientNode,
+            ThicknessAttenuationNode,
+            ThicknessPowerNode,
+            ThicknessScaleNode,
         ]
     };
 
@@ -290,6 +302,12 @@ impl Field {
             BackdropAlphaNode => "backdropAlphaNode",
             MetalnessNode => "metalnessNode",
             RoughnessNode => "roughnessNode",
+            ThicknessColorNode => "thicknessColorNode",
+            ThicknessDistortionNode => "thicknessDistortionNode",
+            ThicknessAmbientNode => "thicknessAmbientNode",
+            ThicknessAttenuationNode => "thicknessAttenuationNode",
+            ThicknessPowerNode => "thicknessPowerNode",
+            ThicknessScaleNode => "thicknessScaleNode",
         }
     }
 
@@ -334,6 +352,12 @@ impl Field {
             BackdropAlphaNode => m.backdrop_alpha_node.is_some(),
             MetalnessNode => m.metalness_node.is_some(),
             RoughnessNode => m.roughness_node.is_some(),
+            ThicknessColorNode => m.thickness_color_node.is_some(),
+            ThicknessDistortionNode => m.thickness_distortion_node.is_some(),
+            ThicknessAmbientNode => m.thickness_ambient_node.is_some(),
+            ThicknessAttenuationNode => m.thickness_attenuation_node.is_some(),
+            ThicknessPowerNode => m.thickness_power_node.is_some(),
+            ThicknessScaleNode => m.thickness_scale_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -568,6 +592,16 @@ const PHYSICAL: &[Field] = &[
     AttenuationColor,
 ];
 
+/// `MeshSSSNodeMaterial`'s scattering, which the port keeps on Physical.
+const SSS: &[Field] = &[
+    ThicknessColorNode,
+    ThicknessDistortionNode,
+    ThicknessAmbientNode,
+    ThicknessAttenuationNode,
+    ThicknessPowerNode,
+    ThicknessScaleNode,
+];
+
 impl MaterialKind {
     /// The kind's flow, the fields it reads, the fields it is loud about and
     /// its draw-time rules — the single source the flow dispatch,
@@ -633,6 +667,7 @@ impl MaterialKind {
                     BACKDROP,
                     STANDARD,
                     PHYSICAL,
+                    SSS,
                 ],
                 loud: &[EnvMap],
                 draw: &[DrawRule::DirectAnisotropy],
@@ -867,6 +902,11 @@ mod tests {
                 vec![Transmission]
             }
             BackdropAlphaNode => vec![BackdropNode],
+            ThicknessDistortionNode
+            | ThicknessAmbientNode
+            | ThicknessAttenuationNode
+            | ThicknessPowerNode
+            | ThicknessScaleNode => vec![ThicknessColorNode],
             _ => Vec::new(),
         };
         if kind == MaterialKind::Basic
@@ -965,6 +1005,12 @@ mod tests {
             BackdropAlphaNode => m.backdrop_alpha_node = t.node(field).map(|n| n.x()),
             MetalnessNode => m.metalness_node = t.node(field).map(|n| n.x()),
             RoughnessNode => m.roughness_node = t.node(field).map(|n| n.x()),
+            ThicknessColorNode => m.thickness_color_node = t.node(field),
+            ThicknessDistortionNode => m.thickness_distortion_node = t.node(field).map(|n| n.x()),
+            ThicknessAmbientNode => m.thickness_ambient_node = t.node(field).map(|n| n.x()),
+            ThicknessAttenuationNode => m.thickness_attenuation_node = t.node(field).map(|n| n.x()),
+            ThicknessPowerNode => m.thickness_power_node = t.node(field).map(|n| n.x()),
+            ThicknessScaleNode => m.thickness_scale_node = t.node(field).map(|n| n.x()),
         }
     }
 

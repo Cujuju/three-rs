@@ -7114,9 +7114,9 @@ hemisphere and directional light, PCF shadow map, linear fog, context)
 against fixture `webgpu_postprocessing_sss_m10_ground.wgsl`.
 
 **The march.** `nodes::display::trace_linear` is `traceLinear`, with its
-bisection (`refine`), which `SSSNode` leaves off. Upstream always declares
-variables for the hit's uv, depth and parameter and its builder drops the
-unread ones; the port's caller says which it reads (`TraceReads`).
+bisection (`refine`), which `SSSNode` leaves off. It declares variables for the
+hit's uv, depth and parameter, as upstream does, and the node builder drops
+those nothing reads (§98.1).
 
 **The pre-pass's RG target.** The page's pre-pass is an `RGFormat` pass with
 an MRT whose `output` is the velocity. The builder types the `Output`
@@ -9790,3 +9790,33 @@ assigns, since the two arms then run together.
 
 `While()` has no counterpart in the port, so three's `dead code keeps loop
 condition` case is not in the tests.
+
+## 99. `MeshSSSNodeMaterial` (`webgpu_materials_sss`)
+
+`MeshSSSNodeMaterial` is `MeshPhysicalNodeMaterial` with a different lighting
+model: `SSSLightingModel.direct()` adds one term to `directDiffuse` and then
+calls the physical `direct()`. For each light, with `L` its direction and `V`
+the view direction,
+
+```
+scatteringHalf  = normalize( L + normalView * distortion )
+scatteringDot   = pow( saturate( dot( V, -scatteringHalf ) ), power ) * scale
+scatteringIllu  = ( scatteringDot + ambient ) * thicknessColor
+directDiffuse  += scatteringIllu * attenuation * lightColor
+```
+
+`useSSS` is `thicknessColorNode !== null`, so a material without that node is a
+plain physical one.
+
+The port has no separate type: `MeshSSSNodeMaterial` is an alias, as the other
+kinds are, and the six nodes are `thickness_*_node` fields of a physical
+material. `thickness_color_node` turns the term on; each other field left `None`
+is three's default.
+
+The term multiplies the light's colour after its shadow and attenuation, not the
+irradiance, so it has no `dotNL`: that is what lights the side facing away.
+
+`materials_sss_matches_three` (`tests/nodes_display_wgsl.rs`) compares the six
+`directDiffuse` statements of the page's directional and two point lights with
+three's text, generated numbers aside. The page also needed `FbxLoader`, graded
+against three's loader in `tests/loaders_fbx.rs`.

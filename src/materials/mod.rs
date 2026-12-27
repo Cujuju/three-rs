@@ -659,6 +659,27 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshStandardNodeMaterial.roughnessNode` — see
     /// [`metalness_node`](Self::metalness_node).
     pub roughness_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessColorNode` — the colour light scatters
+    /// through the object with, which turns the subsurface term on. A
+    /// [`physical`](Self::physical) material with this set is three's
+    /// `MeshSSSNodeMaterial`; left `None`, as in three, it is a plain
+    /// physical one and the five nodes below are not read.
+    pub thickness_color_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessDistortionNode` — how far the light
+    /// bends along the normal. `None` is three's `float( 0.1 )`.
+    pub thickness_distortion_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessAmbientNode` — scattering seen from
+    /// every angle. `None` is three's `float( 0.0 )`.
+    pub thickness_ambient_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessAttenuationNode` — the scattered
+    /// light's strength. `None` is three's `float( 0.1 )`.
+    pub thickness_attenuation_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessPowerNode` — the tightness of the lobe
+    /// around the light. `None` is three's `float( 2.0 )`.
+    pub thickness_power_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessScaleNode` — the lobe's gain. `None` is
+    /// three's `float( 10.0 )`.
+    pub thickness_scale_node: Option<NodeRef>,
     /// `NodeMaterial.depthNode` — `setupDepth()`'s value, written to the
     /// fragment stage's `@builtin( frag_depth )` output. Set only when the
     /// material is drawn with a depth buffer (three checks
@@ -862,6 +883,12 @@ impl Default for MeshBasicNodeMaterial {
             vertex_node: None,
             metalness_node: None,
             roughness_node: None,
+            thickness_color_node: None,
+            thickness_distortion_node: None,
+            thickness_ambient_node: None,
+            thickness_attenuation_node: None,
+            thickness_power_node: None,
+            thickness_scale_node: None,
             depth_node: None,
             context_overrides: None,
             context_node: None,
@@ -1269,6 +1296,10 @@ pub type MeshStandardNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Physical` — see
 /// [`MeshBasicNodeMaterial::physical`].
 pub type MeshPhysicalNodeMaterial = MeshBasicNodeMaterial;
+/// three.js' name for a physical `NodeMaterial` that scatters light through
+/// itself: [`MeshBasicNodeMaterial::physical`] with
+/// [`thickness_color_node`](MeshBasicNodeMaterial::thickness_color_node) set.
+pub type MeshSSSNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Normal` — see
 /// [`MeshBasicNodeMaterial::normal`].

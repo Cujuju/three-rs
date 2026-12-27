@@ -4138,10 +4138,6 @@ impl NodeBuilder {
         }
     }
 
-    /// The fragment output type for a render target whose colour attachment
-    /// has `components` channels — `NodeBuilder.getOutputType()`, which maps
-    /// the target texture's format to a vector length. Only the two-channel
-    /// case differs from the default `vec4`.
     /// Build for an `ArrayCamera` of `count` sub-cameras (0: an ordinary
     /// camera, and nothing changes).
     ///
@@ -4210,6 +4206,10 @@ impl NodeBuilder {
         }
     }
 
+    /// The fragment output type for a render target whose colour attachment
+    /// has `components` channels — `NodeBuilder.getOutputType()`, which maps
+    /// the target texture's format to a vector length: `f32` for one channel,
+    /// `vec2` for two, and `vec4` for the rest.
     #[doc(hidden)]
     pub fn with_output_components(mut self, components: u32) -> Self {
         self.output_type = match components {

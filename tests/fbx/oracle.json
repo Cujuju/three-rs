@@ -1,0 +1,1565 @@
+{
+	"bunny": {
+		"type": "Group",
+		"name": "",
+		"originalName": null,
+		"unitScaleFactor": 1,
+		"position": [
+			0,
+			0,
+			0
+		],
+		"quaternion": [
+			0,
+			0,
+			0,
+			1
+		],
+		"scale": [
+			1,
+			1,
+			1
+		],
+		"children": [
+			{
+				"type": "Mesh",
+				"name": "Stanford_Bunny",
+				"originalName": "Stanford Bunny",
+				"unitScaleFactor": null,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					0,
+					0,
+					0,
+					1
+				],
+				"scale": [
+					100,
+					100,
+					100
+				],
+				"attributes": {
+					"position": {
+						"count": 91014,
+						"hash": "62453306a13373f7",
+						"head": [
+							3278289509,
+							1083569265,
+							1115633525,
+							3278077348,
+							1064239679,
+							1114360219,
+							3278014493,
+							1061597703,
+							1115627809,
+							3277874496,
+							3225538085,
+							1114890824,
+							3278014493,
+							1061597703,
+							1115627809,
+							3278077348,
+							1064239679,
+							1114360219
+						]
+					},
+					"normal": {
+						"count": 91014,
+						"hash": "fc0a96ecc4f9bfea",
+						"head": [
+							3206391112,
+							3208972705,
+							1043104561,
+							3208660357,
+							3207019571,
+							1036253068,
+							3208590712,
+							3206773960,
+							1044225150,
+							3211297799,
+							3201193290,
+							1038506468,
+							3208590712,
+							3206773960,
+							1044225150,
+							3208660357,
+							3207019571,
+							1036253068
+						]
+					},
+					"uv": {
+						"count": 91014,
+						"hash": "1b0ceaf52e0d2add",
+						"head": [
+							1061729898,
+							1041212097,
+							1061660677,
+							1040998169,
+							1061729600,
+							1040989164,
+							1061689521,
+							1040772348,
+							1061729600,
+							1040989164,
+							1061660677,
+							1040998169,
+							1061729898,
+							1041212097,
+							1061729600,
+							1040989164,
+							1061792003,
+							1041228409
+						]
+					}
+				},
+				"groups": [],
+				"array": false,
+				"materials": [
+					{
+						"type": "MeshPhongMaterial",
+						"color": [
+							1,
+							1,
+							1
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"emissiveIntensity": 1,
+						"opacity": 1,
+						"transparent": false,
+						"reflectivity": 1,
+						"bumpScale": 0.0299999993294477,
+						"vertexColors": false,
+						"shininess": 19,
+						"specular": [
+							0.2140411404715882,
+							0.2140411404715882,
+							0.2140411404715882
+						]
+					}
+				],
+				"children": []
+			}
+		]
+	},
+	"synthetic": {
+		"layers_and_groups": {
+			"text": "; FBX 7.5.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7500\n}\nGlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n\t}\n}\n\n; Object properties\n;------------------------------------------------------------------\n\nObjects:  {\n\tGeometry: 10, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *39 {\n\t\t\ta: -1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1,0,1,0,2,1,0,2,3,0,1,1.5,0,0,3,0\n\t\t}\n\t\tPolygonVertexIndex: *29 {\n\t\t\ta: 0,3,2,-2,4,5,6,-8,0,1,5,-5,2,3,7,-7,1,2,6,-6,0,4,7,-4,8,9,10,11,-13\n\t\t}\n\t\tLayerElementNormal: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygon\"\n\t\t\tReferenceInformationType: \"Direct\"\n\t\t\tNormals: *21 {\n\t\t\t\ta: 0,0,-1,0,0,1,0,-1,0,0,1,0,1,0,0,-1,0,0,0,0,1\n\t\t\t}\n\t\t}\n\t\tLayerElementColor: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByVertice\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tColors: *8 {\n\t\t\t\ta: 1,0.5,0,1,0.2,0.2,0.8,1\n\t\t\t}\n\t\t\tColorIndex: *13 {\n\t\t\t\ta: 0,1,0,1,1,0,1,0,0,0,1,1,0\n\t\t\t}\n\t\t}\n\t\tLayerElementUV: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygonVertex\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tUV: *10 {\n\t\t\t\ta: 0,0,1,0,1,1,0,1,0.5,0.25\n\t\t\t}\n\t\t\tUVIndex: *29 {\n\t\t\t\ta: 0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,4,3\n\t\t\t}\n\t\t}\n\t\tLayerElementUV: 1 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByVertice\"\n\t\t\tReferenceInformationType: \"Direct\"\n\t\t\tUV: *26 {\n\t\t\t\ta: 0,0.038461538461538464,0.07692307692307693,0.11538461538461539,0.15384615384615385,0.19230769230769232,0.23076923076923078,0.2692307692307692,0.3076923076923077,0.34615384615384615,0.38461538461538464,0.4230769230769231,0.46153846153846156,0.5,0.5384615384615384,0.5769230769230769,0.6153846153846154,0.6538461538461539,0.6923076923076923,0.7307692307692307,0.7692307692307693,0.8076923076923077,0.8461538461538461,0.8846153846153846,0.9230769230769231,0.9615384615384616\n\t\t\t}\n\t\t}\n\t\tLayerElementMaterial: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygon\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tMaterials: *7 {\n\t\t\t\ta: 0,0,1,1,-1,1,0\n\t\t\t}\n\t\t}\n\t}\n\tModel: 20, \"Model::Two parts.[a] b\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tMaterial: 30, \"Material::m30\", \"\" {\n\t\tShadingModel: \"Phong\"\n\t\tProperties70:  {\n\t\t\tP: \"DiffuseColor\", \"Color\", \"\", \"A\",0.8,0.4,0.2\n\t\t\tP: \"SpecularColor\", \"Color\", \"\", \"A\",0.3,0.3,0.3\n\t\t\tP: \"EmissiveColor\", \"Color\", \"\", \"A\",0.1,0,0.5\n\t\t\tP: \"EmissiveFactor\", \"Number\", \"\", \"A\",0.25\n\t\t\tP: \"Shininess\", \"double\", \"\", \"A\",12.5\n\t\t\tP: \"ReflectionFactor\", \"Number\", \"\", \"A\",0.5\n\t\t\tP: \"BumpFactor\", \"double\", \"\", \"A\",2\n\t\t}\n\t}\n\tMaterial: 31, \"Material::m31\", \"\" {\n\t\tShadingModel: \"lambert\"\n\t\tProperties70:  {\n\t\t\tP: \"Diffuse\", \"Vector3D\", \"\", \"A\",0.1,0.9,0.3\n\t\t\tP: \"TransparencyFactor\", \"Number\", \"\", \"A\",0.75\n\t\t\tP: \"Shininess\", \"double\", \"\", \"A\",3\n\t\t}\n\t}\n\tMaterial: 32, \"Material::m32\", \"\" {\n\t\tShadingModel: \"phong\"\n\t\tProperties70:  {\n\t\t}\n\t}\n}\n\nConnections:  {\n\t;a comment\n\tC: \"OO\",20,0\n\n\t;a comment\n\tC: \"OO\",10,20\n\n\t;a comment\n\tC: \"OO\",31,20\n\n\t;a comment\n\tC: \"OO\",30,20\n}\n",
+			"scene": {
+				"type": "Group",
+				"name": "",
+				"originalName": null,
+				"unitScaleFactor": null,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					0,
+					0,
+					0,
+					1
+				],
+				"scale": [
+					1,
+					1,
+					1
+				],
+				"children": [
+					{
+						"type": "Mesh",
+						"name": "Two_partsa_b",
+						"originalName": "Two parts.[a] b",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 45,
+								"hash": "3d71122fd4c068a5",
+								"head": [
+									1065353216,
+									1065353216,
+									3212836864,
+									1065353216,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									3212836864,
+									1065353216,
+									3212836864,
+									1065353216,
+									1065353216,
+									3212836864
+								]
+							},
+							"color": {
+								"count": 45,
+								"hash": "0365bf8b656b1bd8",
+								"head": [
+									1065353216,
+									1046162842,
+									0,
+									1023908061,
+									1023908061,
+									1058706542,
+									1065353216,
+									1046162842,
+									0,
+									1065353216,
+									1046162842,
+									0,
+									1023908061,
+									1023908061,
+									1058706542,
+									1065353216,
+									1046162842,
+									0
+								]
+							},
+							"normal": {
+								"count": 45,
+								"hash": "613b58490d0c4dd8",
+								"head": [
+									0,
+									0,
+									3212836864,
+									0,
+									0,
+									3212836864,
+									0,
+									0,
+									3212836864,
+									0,
+									0,
+									3212836864,
+									0,
+									0,
+									3212836864,
+									0,
+									0,
+									3212836864
+								]
+							},
+							"uv": {
+								"count": 45,
+								"hash": "2b9800898ce652bb",
+								"head": [
+									1065353216,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									1065353216,
+									1065353216,
+									1065353216,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0
+								]
+							},
+							"uv1": {
+								"count": 45,
+								"hash": "bb2f543b3d580b54",
+								"head": [
+									1042123225,
+									1044704335,
+									1033734617,
+									1038896837,
+									0,
+									1025346009,
+									0,
+									1025346009,
+									1047285445,
+									1049221278,
+									1042123225,
+									1044704335,
+									1055674053,
+									1056964608,
+									1057609886,
+									1058255163,
+									1050511833,
+									1051802388
+								]
+							}
+						},
+						"groups": [
+							[
+								0,
+								12,
+								0
+							],
+							[
+								12,
+								12,
+								1
+							],
+							[
+								24,
+								6,
+								0
+							],
+							[
+								30,
+								6,
+								1
+							],
+							[
+								36,
+								9,
+								0
+							]
+						],
+						"array": true,
+						"materials": [
+							{
+								"type": "MeshLambertMaterial",
+								"color": [
+									0.01002282557165656,
+									0.7874122893910657,
+									0.07323895587043372
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 0.25,
+								"transparent": true,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": true
+							},
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									0.6038273388475408,
+									0.13286832154414627,
+									0.033104766565152086
+								],
+								"emissive": [
+									0.01002282557165656,
+									0,
+									0.2140411404715882
+								],
+								"emissiveIntensity": 0.25,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 0.5,
+								"bumpScale": 2,
+								"vertexColors": true,
+								"shininess": 12.5,
+								"specular": [
+									0.07323895587043372,
+									0.07323895587043372,
+									0.07323895587043372
+								]
+							}
+						],
+						"children": []
+					}
+				]
+			}
+		},
+		"group_past_the_materials": {
+			"text": "; FBX 7.5.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7500\n}\nGlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n\t}\n}\n\n; Object properties\n;------------------------------------------------------------------\n\nObjects:  {\n\tGeometry: 10, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *12 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0,1,1,0\n\t\t}\n\t\tPolygonVertexIndex: *9 {\n\t\t\ta: 0,1,-3,1,3,-3,0,3,-2\n\t\t}\n\t\tLayerElementMaterial: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygon\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tMaterials: *3 {\n\t\t\t\ta: 0,5,1\n\t\t\t}\n\t\t}\n\t}\n\tGeometry: 11, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}\n\t\tPolygonVertexIndex: *6 {\n\t\t\ta: 0,1,-3,2,1,-1\n\t\t}\n\t\tLayerElementMaterial: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygon\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tMaterials: *2 {\n\t\t\t\ta: 0,1\n\t\t\t}\n\t\t}\n\t}\n\tModel: 20, \"Model::array\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 21, \"Model::single\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 22, \"Model::none\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tMaterial: 30, \"Material::m30\", \"\" {\n\t\tShadingModel: \"phong\"\n\t\tProperties70:  {\n\t\t\tP: \"Opacity\", \"double\", \"\", \"A\",0.5\n\t\t}\n\t}\n\tMaterial: 31, \"Material::m31\", \"\" {\n\t\tShadingModel: \"unheard of\"\n\t\tProperties70:  {\n\t\t}\n\t}\n}\n\nConnections:  {\n\t;a comment\n\tC: \"OO\",20,0\n\n\t;a comment\n\tC: \"OO\",21,0\n\n\t;a comment\n\tC: \"OO\",22,0\n\n\t;a comment\n\tC: \"OO\",10,20\n\n\t;a comment\n\tC: \"OO\",30,20\n\n\t;a comment\n\tC: \"OO\",31,20\n\n\t;a comment\n\tC: \"OO\",11,21\n\n\t;a comment\n\tC: \"OO\",30,21\n\n\t;a comment\n\tC: \"OO\",11,22\n}\n",
+			"scene": {
+				"type": "Group",
+				"name": "",
+				"originalName": null,
+				"unitScaleFactor": null,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					0,
+					0,
+					0,
+					1
+				],
+				"scale": [
+					1,
+					1,
+					1
+				],
+				"children": [
+					{
+						"type": "Mesh",
+						"name": "array",
+						"originalName": "array",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 9,
+								"hash": "1aaced818d019f08",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0,
+									1065353216,
+									1065353216,
+									0,
+									0,
+									1065353216,
+									0
+								]
+							}
+						},
+						"groups": [
+							[
+								0,
+								3,
+								0
+							],
+							[
+								3,
+								3,
+								2
+							],
+							[
+								6,
+								3,
+								1
+							]
+						],
+						"array": true,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 0.5,
+								"transparent": true,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							},
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							},
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					},
+					{
+						"type": "Mesh",
+						"name": "single",
+						"originalName": "single",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 6,
+								"hash": "9c032a980d1efee5",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									0,
+									0
+								]
+							}
+						},
+						"groups": [
+							[
+								0,
+								3,
+								0
+							],
+							[
+								3,
+								3,
+								1
+							]
+						],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 0.5,
+								"transparent": true,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					},
+					{
+						"type": "Mesh",
+						"name": "none",
+						"originalName": "none",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 6,
+								"hash": "9c032a980d1efee5",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									0,
+									0
+								]
+							}
+						},
+						"groups": [
+							[
+								0,
+								3,
+								0
+							],
+							[
+								3,
+								3,
+								1
+							]
+						],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									0.6038273388475408,
+									0.6038273388475408,
+									0.6038273388475408
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					}
+				]
+			}
+		},
+		"shared_colored_material": {
+			"text": "; FBX 7.5.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7500\n}\nGlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n\t}\n}\n\n; Object properties\n;------------------------------------------------------------------\n\nObjects:  {\n\tGeometry: 10, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}\n\t\tPolygonVertexIndex: *3 {\n\t\t\ta: 0,1,-3\n\t\t}\n\t\tLayerElementNormal: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByVertice\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tNormals: *6 {\n\t\t\t\ta: 0,0,1,0,1,0\n\t\t\t}\n\t\t\tNormalsIndex: *3 {\n\t\t\t\ta: 0,1,0\n\t\t\t}\n\t\t}\n\t}\n\tGeometry: 11, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}\n\t\tPolygonVertexIndex: *3 {\n\t\t\ta: 0,1,-3\n\t\t}\n\t\tLayerElementColor: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"AllSame\"\n\t\t\tReferenceInformationType: \"IndexToDirect\"\n\t\t\tColors: *4 {\n\t\t\t\ta: 0.25,0.5,0.75,1\n\t\t\t}\n\t\t\tColorIndex: *1 {\n\t\t\t\ta: 0\n\t\t\t}\n\t\t}\n\t\tLayerElementMaterial: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"NoMappingInformation\"\n\t\t\tReferenceInformationType: \"Direct\"\n\t\t\tMaterials: *1 {\n\t\t\t\ta: 0\n\t\t\t}\n\t\t}\n\t}\n\tModel: 20, \"Model::plain\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 21, \"Model::colored\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 22, \"Model::colored without a material\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tMaterial: 30, \"Material::m30\", \"\" {\n\t\tShadingModel: \"phong\"\n\t\tProperties70:  {\n\t\t}\n\t}\n}\n\nConnections:  {\n\t;a comment\n\tC: \"OO\",20,0\n\n\t;a comment\n\tC: \"OO\",21,0\n\n\t;a comment\n\tC: \"OO\",22,0\n\n\t;a comment\n\tC: \"OO\",10,20\n\n\t;a comment\n\tC: \"OO\",30,20\n\n\t;a comment\n\tC: \"OO\",11,21\n\n\t;a comment\n\tC: \"OO\",30,21\n\n\t;a comment\n\tC: \"OO\",11,22\n}\n",
+			"scene": {
+				"type": "Group",
+				"name": "",
+				"originalName": null,
+				"unitScaleFactor": null,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					0,
+					0,
+					0,
+					1
+				],
+				"scale": [
+					1,
+					1,
+					1
+				],
+				"children": [
+					{
+						"type": "Mesh",
+						"name": "plain",
+						"originalName": "plain",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 3,
+								"hash": "1d3535e07c06fa35",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0
+								]
+							},
+							"normal": {
+								"count": 3,
+								"hash": "87db6d287c001938",
+								"head": [
+									0,
+									0,
+									1065353216,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216
+								]
+							}
+						},
+						"groups": [],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": true,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					},
+					{
+						"type": "Mesh",
+						"name": "colored",
+						"originalName": "colored",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 3,
+								"hash": "1d3535e07c06fa35",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0
+								]
+							},
+							"color": {
+								"count": 3,
+								"hash": "2be4cb3a5bfebaf1",
+								"head": [
+									1028678514,
+									1046162842,
+									1057342457,
+									1028678514,
+									1046162842,
+									1057342457,
+									1028678514,
+									1046162842,
+									1057342457
+								]
+							}
+						},
+						"groups": [],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									1,
+									1,
+									1
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": true,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					},
+					{
+						"type": "Mesh",
+						"name": "colored_without_a_material",
+						"originalName": "colored without a material",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 3,
+								"hash": "1d3535e07c06fa35",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0
+								]
+							},
+							"color": {
+								"count": 3,
+								"hash": "2be4cb3a5bfebaf1",
+								"head": [
+									1028678514,
+									1046162842,
+									1057342457,
+									1028678514,
+									1046162842,
+									1057342457,
+									1028678514,
+									1046162842,
+									1057342457
+								]
+							}
+						},
+						"groups": [],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									0.6038273388475408,
+									0.6038273388475408,
+									0.6038273388475408
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": true,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					}
+				]
+			}
+		},
+		"transforms": {
+			"text": "; FBX 7.5.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7500\n}\nGlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n\t\tP: \"UpAxis\", \"int\", \"Integer\", \"\",2\n\t\tP: \"UnitScaleFactor\", \"double\", \"Number\", \"\",2.54\n\t\tP: \"AmbientColor\", \"ColorRGB\", \"Color\", \"\",0.5,0.25,0\n\t}\n}\n\n; Object properties\n;------------------------------------------------------------------\n\nObjects:  {\n\tGeometry: 10, \"Geometry::\", \"Mesh\" {\n\t\tVertices: *24 {\n\t\t\ta: -1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1\n\t\t}\n\t\tPolygonVertexIndex: *24 {\n\t\t\ta: 0,3,2,-2,4,5,6,-8,0,1,5,-5,2,3,7,-7,1,2,6,-6,0,4,7,-4\n\t\t}\n\t\tLayerElementNormal: 0 {\n\t\t\tVersion: 101\n\t\t\tName: \"\"\n\t\t\tMappingInformationType: \"ByPolygon\"\n\t\t\tReferenceInformationType: \"Direct\"\n\t\t\tNormals: *18 {\n\t\t\t\ta: 0,0,-1,0,0,1,0,-1,0,0,1,0,1,0,0,-1,0,0\n\t\t\t}\n\t\t}\n\t}\n\tModel: 99999999999, \"Model::late\", \"Null\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",1,2,3\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 88888888888, \"Model::later\", \"Null\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 25, \"Model::root\", \"Null\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",1,2,3\n\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",10,20,30\n\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",1,2,3\n\t\t\tP: \"RotationOrder\", \"enum\", \"\", \"A\",2\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 20, \"Model::inherit 0\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"InheritType\", \"enum\", \"\", \"A\",0\n\t\t\tP: \"RotationOrder\", \"enum\", \"\", \"A\",0\n\t\t\tP: \"RotationOffset\", \"Vector3D\", \"\", \"A\",0.1,0.2,0.3\n\t\t\tP: \"RotationPivot\", \"Vector3D\", \"\", \"A\",1,0.5,-0.5\n\t\t\tP: \"ScalingOffset\", \"Vector3D\", \"\", \"A\",-0.1,0,0.4\n\t\t\tP: \"ScalingPivot\", \"Vector3D\", \"\", \"A\",0.5,0.25,0\n\t\t\tP: \"PreRotation\", \"Vector3D\", \"\", \"A\",-90,0,15\n\t\t\tP: \"PostRotation\", \"Vector3D\", \"\", \"A\",5,10,0\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",0,1,-2\n\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",40,50,60\n\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",2,1,0.5\n\t\t\tP: \"GeometricTranslation\", \"Vector3D\", \"\", \"A\",0,0,1\n\t\t\tP: \"GeometricRotation\", \"Vector3D\", \"\", \"A\",0,45,0\n\t\t\tP: \"GeometricScaling\", \"Vector3D\", \"\", \"A\",1,3,1\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 21, \"Model::inherit 1\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"InheritType\", \"enum\", \"\", \"A\",1\n\t\t\tP: \"RotationOrder\", \"enum\", \"\", \"A\",3\n\t\t\tP: \"RotationOffset\", \"Vector3D\", \"\", \"A\",0.1,0.2,0.3\n\t\t\tP: \"RotationPivot\", \"Vector3D\", \"\", \"A\",1,0.5,-0.5\n\t\t\tP: \"ScalingOffset\", \"Vector3D\", \"\", \"A\",-0.1,0,0.4\n\t\t\tP: \"ScalingPivot\", \"Vector3D\", \"\", \"A\",0.5,0.25,0\n\t\t\tP: \"PreRotation\", \"Vector3D\", \"\", \"A\",-90,0,15\n\t\t\tP: \"PostRotation\", \"Vector3D\", \"\", \"A\",5,10,0\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",1,1,-2\n\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",40,50,60\n\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",2,1,0.5\n\t\t\tP: \"GeometricTranslation\", \"Vector3D\", \"\", \"A\",0,0,1\n\t\t\tP: \"GeometricRotation\", \"Vector3D\", \"\", \"A\",0,45,0\n\t\t\tP: \"GeometricScaling\", \"Vector3D\", \"\", \"A\",1,3,1\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n\tModel: 22, \"Model::inherit 2\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"InheritType\", \"enum\", \"\", \"A\",2\n\t\t\tP: \"RotationOrder\", \"enum\", \"\", \"A\",6\n\t\t\tP: \"RotationOffset\", \"Vector3D\", \"\", \"A\",0.1,0.2,0.3\n\t\t\tP: \"RotationPivot\", \"Vector3D\", \"\", \"A\",1,0.5,-0.5\n\t\t\tP: \"ScalingOffset\", \"Vector3D\", \"\", \"A\",-0.1,0,0.4\n\t\t\tP: \"ScalingPivot\", \"Vector3D\", \"\", \"A\",0.5,0.25,0\n\t\t\tP: \"PreRotation\", \"Vector3D\", \"\", \"A\",-90,0,15\n\t\t\tP: \"PostRotation\", \"Vector3D\", \"\", \"A\",5,10,0\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",2,1,-2\n\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",40,50,60\n\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",2,1,0.5\n\t\t\tP: \"GeometricTranslation\", \"Vector3D\", \"\", \"A\",0,0,1\n\t\t\tP: \"GeometricRotation\", \"Vector3D\", \"\", \"A\",0,45,0\n\t\t\tP: \"GeometricScaling\", \"Vector3D\", \"\", \"A\",1,3,1\n\t\t}\n\t\tCulling: \"CullingOff\"\n\t}\n}\n\nConnections:  {\n\t;a comment\n\tC: \"OO\",99999999999,0\n\n\t;a comment\n\tC: \"OO\",88888888888,0\n\n\t;a comment\n\tC: \"OO\",25,0\n\n\t;a comment\n\tC: \"OO\",20,25\n\n\t;a comment\n\tC: \"OO\",21,25\n\n\t;a comment\n\tC: \"OO\",22,25\n\n\t;a comment\n\tC: \"OO\",10,20\n\n\t;a comment\n\tC: \"OO\",10,21\n\n\t;a comment\n\tC: \"OO\",10,22\n}\n",
+			"scene": {
+				"type": "Group",
+				"name": "",
+				"originalName": null,
+				"unitScaleFactor": 2.54,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					-0.7071067811865475,
+					0,
+					0,
+					0.7071067811865476
+				],
+				"scale": [
+					1,
+					1,
+					1
+				],
+				"children": [
+					{
+						"type": "Group",
+						"name": "root",
+						"originalName": "root",
+						"unitScaleFactor": null,
+						"position": [
+							1,
+							2,
+							3
+						],
+						"quaternion": [
+							0.038134576474850156,
+							0.14487812541736916,
+							0.2685358227515692,
+							0.9515485246437886
+						],
+						"scale": [
+							1,
+							2,
+							3
+						],
+						"children": [
+							{
+								"type": "Mesh",
+								"name": "inherit_0",
+								"originalName": "inherit 0",
+								"unitScaleFactor": null,
+								"position": [
+									0.8965962873853068,
+									3.1599221283345234,
+									-0.9969811685207273
+								],
+								"quaternion": [
+									-0.3587410005681266,
+									0.3839604313422726,
+									0.18342081581371195,
+									0.704721504594397
+								],
+								"scale": [
+									1.3903411611012122,
+									1.2738145925464035,
+									1.030750047176575
+								],
+								"attributes": {
+									"position": {
+										"count": 36,
+										"hash": "61ba2457f336624d",
+										"head": [
+											620756992,
+											1077936128,
+											3201569741,
+											620756992,
+											3225419776,
+											3201569741,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											1077936128,
+											1065353216,
+											620756992,
+											1077936128,
+											3201569741
+										]
+									},
+									"normal": {
+										"count": 36,
+										"hash": "e7837e784fe4e925",
+										"head": [
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931
+										]
+									}
+								},
+								"groups": [],
+								"array": false,
+								"materials": [
+									{
+										"type": "MeshPhongMaterial",
+										"color": [
+											0.6038273388475408,
+											0.6038273388475408,
+											0.6038273388475408
+										],
+										"emissive": [
+											0,
+											0,
+											0
+										],
+										"emissiveIntensity": 1,
+										"opacity": 1,
+										"transparent": false,
+										"reflectivity": 1,
+										"bumpScale": 1,
+										"vertexColors": false,
+										"shininess": 30,
+										"specular": [
+											0.005605391621829107,
+											0.005605391621829107,
+											0.005605391621829107
+										]
+									}
+								],
+								"children": []
+							},
+							{
+								"type": "Mesh",
+								"name": "inherit_1",
+								"originalName": "inherit 1",
+								"unitScaleFactor": null,
+								"position": [
+									2.7540737288705013,
+									2.9625304609004472,
+									-0.9357989113673632
+								],
+								"quaternion": [
+									-0.5223759995402829,
+									0.6308242899895629,
+									0.1801943833284795,
+									0.544714617465259
+								],
+								"scale": [
+									2,
+									0.9999999999999997,
+									0.5000000000000001
+								],
+								"attributes": {
+									"position": {
+										"count": 36,
+										"hash": "61ba2457f336624d",
+										"head": [
+											620756992,
+											1077936128,
+											3201569741,
+											620756992,
+											3225419776,
+											3201569741,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											1077936128,
+											1065353216,
+											620756992,
+											1077936128,
+											3201569741
+										]
+									},
+									"normal": {
+										"count": 36,
+										"hash": "e7837e784fe4e925",
+										"head": [
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931
+										]
+									}
+								},
+								"groups": [],
+								"array": false,
+								"materials": [
+									{
+										"type": "MeshPhongMaterial",
+										"color": [
+											0.6038273388475408,
+											0.6038273388475408,
+											0.6038273388475408
+										],
+										"emissive": [
+											0,
+											0,
+											0
+										],
+										"emissiveIntensity": 1,
+										"opacity": 1,
+										"transparent": false,
+										"reflectivity": 1,
+										"bumpScale": 1,
+										"vertexColors": false,
+										"shininess": 30,
+										"specular": [
+											0.005605391621829107,
+											0.005605391621829107,
+											0.005605391621829107
+										]
+									}
+								],
+								"children": []
+							},
+							{
+								"type": "Mesh",
+								"name": "inherit_2",
+								"originalName": "inherit 2",
+								"unitScaleFactor": null,
+								"position": [
+									2.8965962873853073,
+									3.159922128334524,
+									-0.9969811685207274
+								],
+								"quaternion": [
+									-0.3587410005681267,
+									0.3839604313422726,
+									0.18342081581371195,
+									0.704721504594397
+								],
+								"scale": [
+									1.3903411611012122,
+									0.6369072962732018,
+									0.34358334905885823
+								],
+								"attributes": {
+									"position": {
+										"count": 36,
+										"hash": "61ba2457f336624d",
+										"head": [
+											620756992,
+											1077936128,
+											3201569741,
+											620756992,
+											3225419776,
+											3201569741,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											3225419776,
+											1065353216,
+											3216311539,
+											1077936128,
+											1065353216,
+											620756992,
+											1077936128,
+											3201569741
+										]
+									},
+									"normal": {
+										"count": 36,
+										"hash": "e7837e784fe4e925",
+										"head": [
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931,
+											3207922931,
+											0,
+											3207922931
+										]
+									}
+								},
+								"groups": [],
+								"array": false,
+								"materials": [
+									{
+										"type": "MeshPhongMaterial",
+										"color": [
+											0.6038273388475408,
+											0.6038273388475408,
+											0.6038273388475408
+										],
+										"emissive": [
+											0,
+											0,
+											0
+										],
+										"emissiveIntensity": 1,
+										"opacity": 1,
+										"transparent": false,
+										"reflectivity": 1,
+										"bumpScale": 1,
+										"vertexColors": false,
+										"shininess": 30,
+										"specular": [
+											0.005605391621829107,
+											0.005605391621829107,
+											0.005605391621829107
+										]
+									}
+								],
+								"children": []
+							}
+						]
+					},
+					{
+						"type": "Group",
+						"name": "late",
+						"originalName": "late",
+						"unitScaleFactor": null,
+						"position": [
+							1,
+							2,
+							3
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"children": []
+					},
+					{
+						"type": "Group",
+						"name": "later",
+						"originalName": "later",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"children": []
+					},
+					{
+						"type": "AmbientLight",
+						"name": "",
+						"originalName": null,
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"color": [
+							0.2140411404715882,
+							0.050876088164650994,
+							0
+						],
+						"intensity": 1,
+						"children": []
+					}
+				]
+			}
+		},
+		"single_group": {
+			"text": "; FBX 7.5.0 project file\r\nFBXHeaderExtension:  {\r\n\tFBXHeaderVersion: 1003\r\n\tFBXVersion: 7500\r\n}\r\nGlobalSettings:  {\r\n\tVersion: 1000\r\n\tProperties70:  {\r\n\t\tP: \"UpAxis\", \"int\", \"Integer\", \"\",1\r\n\t\tP: \"UnitScaleFactor\", \"double\", \"Number\", \"\",1\r\n\t\tP: \"AmbientColor\", \"ColorRGB\", \"Color\", \"\",0,0,0\r\n\t}\r\n}\r\n\r\n; Object properties\r\n;------------------------------------------------------------------\r\n\r\nObjects:  {\r\n\tGeometry: 10, \"Geometry::\", \"Mesh\" {\r\n\t\tVertices: *7 {\r\n\t\t\ta: 0,0,0,1,0,\r\n0,0,1,\r\n0\r\n\t\t}\r\n\t\tPolygonVertexIndex: *8 {\r\n\t\t\ta: 0,1,-3,0,9,-3,0,-2\r\n\t\t}\r\n\t}\r\n\tModel: 20, \"Model::only\", \"Null\" {\r\n\t\tVersion: 232\r\n\t\tProperties70:  {\r\n\t\t}\r\n\t\tCulling: \"CullingOff\"\r\n\t}\r\n\tModel: 21, \"Model::child\", \"Mesh\" {\r\n\t\tVersion: 232\r\n\t\tProperties70:  {\r\n\t\t}\r\n\t\tCulling: \"CullingOff\"\r\n\t}\r\n}\r\n\r\nConnections:  {\r\n\t;a comment\r\n\tC: \"OO\",20,0\r\n\r\n\t;a comment\r\n\tC: \"OO\",21,20\r\n\r\n\t;a comment\r\n\tC: \"OO\",10,21\r\n}\r\n",
+			"scene": {
+				"type": "Group",
+				"name": "only",
+				"originalName": "only",
+				"unitScaleFactor": 1,
+				"position": [
+					0,
+					0,
+					0
+				],
+				"quaternion": [
+					0,
+					0,
+					0,
+					1
+				],
+				"scale": [
+					1,
+					1,
+					1
+				],
+				"children": [
+					{
+						"type": "Mesh",
+						"name": "child",
+						"originalName": "child",
+						"unitScaleFactor": null,
+						"position": [
+							0,
+							0,
+							0
+						],
+						"quaternion": [
+							0,
+							0,
+							0,
+							1
+						],
+						"scale": [
+							1,
+							1,
+							1
+						],
+						"attributes": {
+							"position": {
+								"count": 9,
+								"hash": "a174d9a7b64f6aa5",
+								"head": [
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									1065353216,
+									0,
+									0,
+									0,
+									0,
+									2143289344,
+									2143289344,
+									2143289344,
+									0,
+									1065353216,
+									0
+								]
+							}
+						},
+						"groups": [],
+						"array": false,
+						"materials": [
+							{
+								"type": "MeshPhongMaterial",
+								"color": [
+									0.6038273388475408,
+									0.6038273388475408,
+									0.6038273388475408
+								],
+								"emissive": [
+									0,
+									0,
+									0
+								],
+								"emissiveIntensity": 1,
+								"opacity": 1,
+								"transparent": false,
+								"reflectivity": 1,
+								"bumpScale": 1,
+								"vertexColors": false,
+								"shininess": 30,
+								"specular": [
+									0.005605391621829107,
+									0.005605391621829107,
+									0.005605391621829107
+								]
+							}
+						],
+						"children": []
+					}
+				]
+			}
+		}
+	}
+}
