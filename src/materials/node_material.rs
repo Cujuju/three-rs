@@ -400,6 +400,10 @@ pub fn shadow_material_for(
     material.alpha_map = source.alpha_map.clone();
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = source.mask_node.clone();
+    // `overrideMaterial.positionNode = material.positionNode`
+    // (`Renderer.renderObject()`): a caster whose graph moves its vertices
+    // casts the shadow of where they went.
+    material.position_node = source.position_node.clone();
     material
 }
 
