@@ -193,9 +193,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - **Shadows honour `position_node` and `cast_shadow_position_node`** (#46):
   `shadow_material_for` now forwards `cast_shadow_position_node ?? position_node`
-  to the shadow pass (`Renderer._getShadowNodes()`), and adds
-  `MeshBasicNodeMaterial::cast_shadow_position_node`. (Breaking for
-  `MeshBasicNodeMaterial` literals without `..`.)
+  to the shadow pass (`Renderer._getShadowNodes()`), adds
+  `MeshBasicNodeMaterial::cast_shadow_position_node`, and shadow passes now
+  honour `BufferGeometry::instance_count` while sizing `InstanceNode` from the
+  `instanceMatrix` array length. (Breaking for `MeshBasicNodeMaterial` literals
+  without `..`.)
 - **`SpriteNodeMaterial` `size_attenuation = false` under orthographic cameras** (#47):
   `setup_position_view_sprite` now multiplies sprite scale by `-mvPosition.z`
   only for perspective cameras, matching three.js `SpriteNodeMaterial.js`.

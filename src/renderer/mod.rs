@@ -3386,7 +3386,9 @@ impl Renderer {
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
-                        instance_count: instance_matrix.as_ref().map(|_| instance_count as usize),
+                        // `InstanceNode.setup()` branches on the `instanceMatrix`
+                        // array length, not the draw count (see the main pass).
+                        instance_count: instance_matrix.as_ref().map(|a| a.count()),
                         instanced: instance_matrix.is_some(),
                         instance_color: instance_color.as_ref().map(|a| a.count()),
                         // The shadow pass draws into the shadow map, which is
@@ -3868,7 +3870,9 @@ impl Renderer {
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
-                        instance_count: instance_matrix.as_ref().map(|_| instance_count as usize),
+                        // `InstanceNode.setup()` branches on the `instanceMatrix`
+                        // array length, not the draw count (see the main pass).
+                        instance_count: instance_matrix.as_ref().map(|a| a.count()),
                         instanced: instance_matrix.is_some(),
                         instance_color: instance_color.as_ref().map(|a| a.count()),
                         // The shadow pass draws into the shadow map, which is
