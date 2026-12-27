@@ -1,10 +1,11 @@
 //! Port of `three.js/src/nodes/core/` — the node graph itself.
 //!
 //! Three's nodes are mutable JS objects that grow builder state as they are
-//! visited. Here a node is an immutable `Rc<Node>`; `Rc::as_ptr` gives it a
-//! stable identity, and every piece of per-build state the builder would have
-//! hung off the node (usage count, property name, varying slot, uniform slot)
-//! lives in the builder keyed by that identity. See `docs/nodes.md` §1.
+//! visited. Here a node is an immutable `Rc<Node>` paired with a never-reused
+//! monotonic id (`NodeRef::key()`, matching three.js' `Node.id`), and every
+//! piece of per-build state the builder would have hung off the node (usage
+//! count, property name, varying slot, uniform slot) lives in the builder
+//! keyed by that id. See `docs/nodes.md` §1.
 
 use std::cell::{Cell, RefCell};
 use std::hash::Hash;
@@ -2046,12 +2047,20 @@ pub enum Node {
 
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
 #[derive(Clone, Debug)]
-pub struct NodeRef(Rc<Node>);
+pub struct NodeRef(Rc<Node>, usize);
 
 impl NodeRef {
-    /// Wraps a node in a new handle.
+    /// Wraps a node in a new handle with a never-reused identity.
     pub fn new(node: Node) -> Self {
-        NodeRef(Rc::new(node))
+        thread_local! {
+            static NODE_ID: Cell<usize> = const { Cell::new(1) };
+        }
+        let id = NODE_ID.with(|cell| {
+            let next = cell.get();
+            cell.set(next + 1);
+            next
+        });
+        NodeRef(Rc::new(node), id)
     }
 
     /// The `Rc<Node>` this handle wraps.
@@ -2064,9 +2073,10 @@ impl NodeRef {
         &self.0
     }
 
-    /// The identity the builder keys its per-node state on.
+    /// The never-reused identity the builder and program caches key per-node
+    /// state on — the port's equivalent of three.js' `Node.id`.
     pub fn key(&self) -> usize {
-        Rc::as_ptr(&self.0) as *const u8 as usize
+        self.1
     }
 
     /// `Node.getNodeType( builder )`.
@@ -2409,6 +2419,30 @@ impl std::fmt::Debug for BufferSource {
                 .finish(),
             BufferSource::LightProbe(index) => f.debug_tuple("LightProbe").field(index).finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn node_ref_key_is_stable_on_clone_and_never_reused_after_drop() {
+        let mut seen = HashSet::new();
+        for i in 0..256 {
+            let node = NodeRef::new(Node::Const {
+                ty: Type::F32,
+                values: vec![i as f64],
+            });
+            let cloned = node.clone();
+            assert_eq!(node.key(), cloned.key());
+            assert!(
+                seen.insert(node.key()),
+                "NodeRef::key() reused id {} on iteration {i}",
+                node.key()
+            );
         }
     }
 }
