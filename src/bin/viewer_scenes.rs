@@ -137,4 +137,5 @@ examples! {
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer ComputeParticles, webgpu_compute_particles, "../../examples/webgpu_compute_particles.rs";
     viewer ComputeParticlesRain, webgpu_compute_particles_rain, "../../examples/webgpu_compute_particles_rain.rs";
+    viewer ComputeParticlesSnow, webgpu_compute_particles_snow, "../../examples/webgpu_compute_particles_snow.rs";
 }

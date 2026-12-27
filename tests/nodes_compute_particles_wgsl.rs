@@ -23,6 +23,9 @@ mod particles;
 #[path = "../examples/webgpu_compute_particles_rain.rs"]
 #[allow(dead_code)]
 mod rain;
+#[path = "../examples/webgpu_compute_particles_snow.rs"]
+#[allow(dead_code)]
+mod snow;
 
 /// The render struct with its members in the order the flow reads them, which
 /// is what is left once they are ordered by type and renumbered.
@@ -133,8 +136,11 @@ fn build(material: &MeshBasicNodeMaterial, context: &SetupContext) -> NodeProgra
 
 /// The rain page's two lights, which an unlit material does not read.
 fn lit() -> SetupContext {
-    let mut context = SetupContext::default();
-    context.lights = [LightKind::Directional, LightKind::Ambient]
+    lit_by([LightKind::Directional, LightKind::Ambient])
+}
+
+fn lit_by(kinds: [LightKind; 2]) -> SetupContext {
+    let lights = kinds
         .into_iter()
         .enumerate()
         .map(|(index, kind)| LightDesc {
@@ -143,7 +149,10 @@ fn lit() -> SetupContext {
             shadow_map: None,
         })
         .collect();
-    context
+    SetupContext {
+        lights,
+        ..SetupContext::default()
+    }
 }
 
 #[test]
@@ -298,4 +307,77 @@ fn rain_collision_material_matches_three() {
             "fixtures/webgpu_compute_particles_rain/collision.frag.wgsl"
         ))
     );
+}
+
+#[test]
+fn snow_kernels_match_three() {
+    let snow = snow::snow(&snow::collision_target().texture());
+    // `ceil( 100000 / 64 )`.
+    assert_kernel(
+        &snow.compute_init,
+        include_str!("fixtures/webgpu_compute_particles_snow/init_particles.compute.wgsl"),
+        1563,
+    );
+    assert_kernel(
+        &snow.compute_particles,
+        include_str!("fixtures/webgpu_compute_particles_snow/update_particles.compute.wgsl"),
+        1563,
+    );
+}
+
+/// The settled flakes in the collision pass: the override's fragment into the
+/// red target, with the flakes' `positionNode` as `Renderer.renderObject()`
+/// gives it.
+#[test]
+fn snow_collision_material_matches_three() {
+    let snow = snow::snow(&snow::collision_target().texture());
+    let mut material = snow::collision_pos_material();
+    material.position_node = snow::particle_material(&snow, true).position_node;
+    let program =
+        NodeBuilder::new()
+            .with_output_components(1)
+            .build(&setup(&material, &lit(), None));
+    assert_flow(
+        &program.vertex_wgsl,
+        &include_str!("fixtures/webgpu_compute_particles_snow/collision_flakes.vert.wgsl")
+            .replace("VERTEX_", ""),
+    );
+    assert_flow(
+        &program.fragment_wgsl,
+        &without_unlit_model(include_str!(
+            "fixtures/webgpu_compute_particles_snow/collision_flakes.frag.wgsl"
+        )),
+    );
+}
+
+/// `DiffuseColor` of the flakes and of the floor: the opaque clamp on the one,
+/// the `opacityNode` on the other. The standard model after it is the port's
+/// own order of three's statements, which the material tests gate.
+#[test]
+fn snow_diffuse_colors_match_three() {
+    let diffuse = |wgsl: &str| -> Vec<String> {
+        flow_lines(wgsl)
+            .lines()
+            .filter(|line| line.starts_with("\tDiffuseColor"))
+            .map(str::to_string)
+            .collect()
+    };
+    let snow = snow::snow(&snow::collision_target().texture());
+    let context = lit_by([LightKind::Directional, LightKind::Hemisphere]);
+    for (material, three, count) in [
+        (
+            snow::particle_material(&snow, false),
+            include_str!("fixtures/webgpu_compute_particles_snow/flakes.frag.wgsl"),
+            3,
+        ),
+        (
+            snow::floor_material(),
+            include_str!("fixtures/webgpu_compute_particles_snow/floor.frag.wgsl"),
+            2,
+        ),
+    ] {
+        let three = diffuse(three);
+        assert_eq!(three.len(), count, "{three:?}");
+        assert_eq!(diffuse(&build(&material, &context).fragment_wgsl), three);
+    }
 }
