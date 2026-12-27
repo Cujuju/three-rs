@@ -260,7 +260,7 @@ which sections describe it.
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
-| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`) |
+| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §99 (`ShadowBaseNode`, cascades) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
@@ -9781,3 +9781,58 @@ assigns, since the two arms then run together.
 
 `While()` has no counterpart in the port, so three's `dead code keeps loop
 condition` case is not in the tests.
+
+## 99. `ShadowBaseNode`: a shadow made of other shadows
+
+An addon can replace a light's `ShadowNode` with a class that builds the light's
+shadow from `ShadowNode`s of its own. In three it extends `ShadowBaseNode` and is
+assigned to `light.shadow.shadowNode`. In the port it implements
+`lights::ShadowBaseNode` and is assigned to `LightShadow::shadow_base_node`,
+beside `shadow_node`, which takes a plain node.
+
+### 99.1 Two halves
+
+Three's subclass makes its `ShadowNode`s in `setup()`, and each of those renders
+its map from its own `updateBefore()`. The port renders every shadow map before
+it builds a material, so the trait has a method for each half:
+
+* `update_before( camera )` places the lights to render and returns them.
+  `Renderer::render_shadows` appends them to its loop, after the light list, and
+  renders no map for the owning light.
+* `setup( shadows, out )` gets one `ShadowSetup` per returned light, in order,
+  and combines them. A `ShadowSetup` holds the shadow factor and the statements
+  that must run before it (`shadowPositionWorld`'s assignment). Three leaves
+  those in the stack that is current when the shadow is first read, so a node
+  that reads a shadow in an `If` pushes them into that `If`.
+
+The returned lights are three's `LwLight`s. Their uniforms are keyed on the
+index after the light list, so they need no slot in the scene. The material sees
+`ShadowMap::Base`, whose hash is the node's address, its `cache_key()` and the
+inner maps.
+
+### 99.2 `CSMShadowNode`
+
+`addons::csm` ports `CSMShadowNode`, `CSMFrustum` and `CSMHelper`. Each cascade
+is a directional shadow fitted to a slice of the camera's frustum. The shader
+compares `linearDepth` with each cascade's range in turn and assigns
+`shadowValue` in the one that matches; with `fade` the ranges overlap and each
+subtracts its share.
+
+`shadowValue`, `cascade` and the fade graph's four variables are pushed as
+statements where three calls `toVar()`. A variable first used inside an `if` is
+initialised there, so without that every cascade reset the one before it, and
+only the last had shadows (§98.4 has the same rule for loops). The page's rung
+is a weak test of this: with the shadows gone it is 115 pixels off, against a
+limit of 100. `tests/nodes_csm_wgsl.rs` and `tests/renderer_shadowmap_csm.rs`
+are the real ones.
+
+### 99.3 Divergences
+
+* `setup()` returns `shadowValue.xyz`. Three returns the `vec4` and widens the
+  light colour, as in §43.6.
+* Three adds each `LwLight` to the light's parent, where the port's would shine.
+  They stay out of the scene and take the parent's world matrix by hand.
+* Three holds the camera object. The port copies its state at each render, and
+  `update_frustums()` takes the camera as an argument.
+* `fade` is in the program key. In three a change waits for the next rebuild of
+  the material.
