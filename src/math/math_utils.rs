@@ -6,11 +6,35 @@
 //! deliberately absent: the e2e harness overrides `Math.random` with the
 //! grader's deterministic generator (see `testing.rs`), so a faithful port of
 //! them would have to go through that, and no rung needs them yet.
+//! `seededRandom` does not read `Math.random`, and is [`SeededRandom`].
 
 /// `MathUtils.DEG2RAD`.
 pub const DEG2RAD: f64 = std::f64::consts::PI / 180.0;
 /// `MathUtils.RAD2DEG`.
 pub const RAD2DEG: f64 = 180.0 / std::f64::consts::PI;
+
+/// `MathUtils.seededRandom()`: the Mulberry32 generator, as a value the caller
+/// owns instead of three's module-level `_seed`. `seededRandom( s )` both resets
+/// the seed and draws, so its port is `SeededRandom::new( s )` and one
+/// [`draw`](Self::draw) whose result is usually dropped.
+#[derive(Clone, Copy, Debug)]
+pub struct SeededRandom(u32);
+
+impl SeededRandom {
+    /// A stream that starts from `seed`.
+    pub const fn new(seed: u32) -> Self {
+        Self(seed)
+    }
+
+    /// The next value, in `[ 0, 1 )`.
+    pub fn draw(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x6d2b_79f5);
+        let mut t = self.0;
+        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
+        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+        f64::from(t ^ (t >> 14)) / 4294967296.0
+    }
+}
 
 /// `MathUtils.clamp()` — `Math.max( min, Math.min( max, value ) )`.
 pub fn clamp(value: f64, min: f64, max: f64) -> f64 {
@@ -132,5 +156,26 @@ pub(crate) fn js_max(a: f64, b: f64) -> f64 {
         a
     } else {
         b
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The values r188's `MathUtils.seededRandom` returns under node:
+    /// `seededRandom( 25 )`, two more, and the thousandth after those.
+    #[test]
+    fn seeded_random_is_three_s_stream() {
+        let mut random = SeededRandom::new(25);
+        let first: Vec<f64> = (0..3).map(|_| random.draw()).collect();
+        assert_eq!(
+            first,
+            [0.5979374819435179, 0.8292901203967631, 0.5748988559935242]
+        );
+        for _ in 0..1000 {
+            random.draw();
+        }
+        assert_eq!(random.draw(), 0.5969414745923132);
     }
 }
