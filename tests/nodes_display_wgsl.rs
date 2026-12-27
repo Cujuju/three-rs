@@ -22,6 +22,9 @@
 
 #[path = "display/materials.rs"]
 mod materials;
+#[path = "../examples/webgpu_lights_ies_spotlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_ies_spotlight;
 #[path = "../examples/webgpu_lights_rectarealight.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_rectarealight;
@@ -34,8 +37,8 @@ mod webgpu_refraction;
 
 use std::collections::{BTreeMap, HashSet};
 
-use three_rs::lights::LightKind;
-use three_rs::materials::phong::LightDesc;
+use three_rs::lights::{IesMap, LightKind, ShadowFilter, ShadowFilterMap};
+use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::{setup, SetupContext};
 use three_rs::nodes::NodeBuilder;
 
@@ -559,6 +562,68 @@ fn a_rect_area_light_on_a_clearcoat_matches_three() {
     let ours = fingerprint(&program.fragment_wgsl, Region::Body);
     let three = fingerprint(&fixture("rect_area_clearcoat_m01.wgsl"), Region::Body);
     assert_eq!(ours, three, "\n{}", program.fragment_wgsl);
+}
+
+/// Not a display node: `IESSpotLightNode.getSpotAttenuation()`, over the whole
+/// `main()` of the page's two meshes, the floor with the lights' shadows.
+#[test]
+fn ies_spot_lights_match_three() {
+    let map = || {
+        let map = three_rs::Texture::data_r16float(2, 1, &[0, 0]);
+        map.set_min_filter(three_rs::textures::MinFilter::Linear);
+        map.set_mag_filter(three_rs::textures::TextureFilter::Linear);
+        map
+    };
+    for (receive_shadow, fixture_name) in [
+        (false, "webgpu_lights_ies_spotlight_m01_box.wgsl"),
+        (true, "webgpu_lights_ies_spotlight_m05_floor.wgsl"),
+    ] {
+        let ctx = SetupContext {
+            lights: (0..4)
+                .map(|index| LightDesc {
+                    index,
+                    kind: LightKind::Spot,
+                    ies_map: Some(IesMap(map())),
+                    shadow_map: receive_shadow.then(|| ShadowMap::Filtered {
+                        map: ShadowFilterMap::Depth(three_rs::textures::DepthTexture::new()),
+                        filter: ShadowFilter::Pcf,
+                    }),
+                })
+                .collect(),
+            ..SetupContext::default()
+        };
+        let material = webgpu_lights_ies_spotlight::material();
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        assert_eq!(
+            fingerprint(&program.fragment_wgsl, Region::Body),
+            fingerprint(&fixture(fixture_name), Region::Body),
+            "{fixture_name}\n{}",
+            program.fragment_wgsl
+        );
+        // The fingerprint drops names and operators: the lookup itself.
+        let lookup = |wgsl: &str| {
+            let line = wgsl
+                .lines()
+                .find(|line| line.contains("atan2("))
+                .expect("a profile lookup");
+            let mut out = String::new();
+            let mut chars = line.trim().chars().peekable();
+            while let Some(c) = chars.next() {
+                out.push(c);
+                // The numbering of names is not compared.
+                if c.is_alphabetic() {
+                    while chars.next_if(char::is_ascii_digit).is_some() {}
+                }
+            }
+            // Three calls a `let` nodeConst, the port nodeVar.
+            out.replace("nodeConst", "nodeVar")
+        };
+        assert_eq!(
+            lookup(&program.fragment_wgsl),
+            lookup(&fixture(fixture_name)),
+            "{fixture_name}"
+        );
+    }
 }
 
 /// `webgpu_lights_ies_spotlight`'s output pass: `renderOutput()` with `renderer.dithering`, over the

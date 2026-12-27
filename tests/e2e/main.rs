@@ -409,6 +409,10 @@ mod webgpu_camera_array;
 #[allow(dead_code)]
 mod webgpu_lights_custom;
 
+#[path = "../../examples/webgpu_lights_ies_spotlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_ies_spotlight;
+
 #[path = "../../examples/webgpu_lights_phong.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_phong;
@@ -6038,6 +6042,54 @@ fn webgpu_lights_rectarealight() {
     );
 }
 
+/// Four `IESSpotLight`s with shadows, each shaped by the profile `IesLoader`
+/// reads. See `docs/webgpu_lights_ies_spotlight-progress.md`.
+#[test]
+fn webgpu_lights_ies_spotlight() {
+    let name = "webgpu_lights_ies_spotlight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_ies_spotlight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_ies_spotlight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_lights_ies_spotlight::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Three `MeshStandardNodeMaterial` teapots, two of them lit by one light
 /// each through `lights( [ … ] )`, the middle one by all four.
 #[test]
@@ -7174,6 +7226,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_lights_phong);
     rung!(webgpu_lights_selective);
     rung!(webgpu_lights_rectarealight);
+    rung!(webgpu_lights_ies_spotlight);
     rung!(webgpu_morphtargets);
     rung!(webgpu_morphtargets_face);
     rung!(webgpu_tsl_galaxy);
