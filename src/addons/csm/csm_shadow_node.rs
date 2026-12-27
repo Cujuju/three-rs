@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use crate::cameras::RenderCamera;
 use crate::core::{ObjectRef, WeakObjectRef};
-use crate::lights::{DirectionalLight, LightShadow, ShadowBaseNode, ShadowCamera, ShadowSetup};
+use crate::lights::{
+    DirectionalLight, LightShadow, ShadowBaseNode, ShadowCamera, ShadowReferences, ShadowSetup,
+};
 use crate::math::math_utils::lerp;
 use crate::math::{Box3, Color, Matrix4, Quaternion, Vector2, Vector3};
 use crate::nodes::node::{SettableValue, UniformGroup, UniformSource};
@@ -537,7 +539,12 @@ impl ShadowBaseNode for CsmShadowNode {
         state.lights.clone()
     }
 
-    fn setup(&self, shadows: Vec<ShadowSetup>, out: &mut Vec<NodeRef>) -> NodeRef {
+    fn setup(
+        &self,
+        _shadow: &ShadowReferences,
+        shadows: Vec<ShadowSetup>,
+        out: &mut Vec<NodeRef>,
+    ) -> NodeRef {
         // Three returns the `vec4`, which widens the whole direct term; the
         // light colour stays a `vec3` here, as in `docs/nodes.md` §43.
         if self.fade.get() {

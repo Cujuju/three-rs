@@ -1243,6 +1243,11 @@ pub enum SampleMode {
     /// `textureSampleCompare( t, t_sampler, uv, depth )` — the depth-compare
     /// read `ShadowFilterNode`'s `depthCompare` lowers to.
     Compare(NodeRef),
+    /// `textureSampleCompare( t, t_sampler, uv, i32( layer ), depth )` —
+    /// [`Compare`](Self::Compare) on one layer of a depth array texture,
+    /// `texture( depthTexture, uv ).depth( layer ).compare( depth )`. The
+    /// layer comes first.
+    CompareLayer(NodeRef, NodeRef),
     /// `textureLoad( t, coord, u32( 0u ) )` — an unclamped texel fetch at an
     /// integer coordinate, what `Batch.js` reads its data textures with. When
     /// the node's type is a scalar the snippet is swizzled (`.x`), which is

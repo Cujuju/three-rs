@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::CACHE_GRACE_FRAMES;
 use crate::nodes::node::TextureSource;
-use crate::textures::{MinFilter, TextureFilter, Wrapping};
+use crate::textures::{MinFilter, TextureCompareFunction, TextureFilter, Wrapping};
 
 /// One draw's identity, for the buffers that hold its per-draw data — its
 /// uniform groups, its bone matrices and morph influences, its instance
@@ -175,8 +175,8 @@ impl SamplerKey {
                 }
             }
             // `ShadowNode.setupShadow()`: `LinearFilter` on both when the
-            // shadow type is `PCFShadowMap`, and `compareFunction =
-            // LessEqualCompare`, which `WebGPUTextureUtils.updateSampler()`
+            // shadow type is `PCFShadowMap`, and the texture's
+            // `compareFunction`, which `WebGPUTextureUtils.updateSampler()`
             // turns into a comparison sampler.
             TextureSource::ShadowMap(depth) => {
                 let inner = depth.inner().borrow();
@@ -186,7 +186,10 @@ impl SamplerKey {
                     min_filter: filter(inner.min_filter),
                     mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                     anisotropy_clamp: 1,
-                    compare: Some(wgpu::CompareFunction::LessEqual),
+                    compare: Some(match inner.compare_function {
+                        TextureCompareFunction::Less => wgpu::CompareFunction::Less,
+                        TextureCompareFunction::LessEqual => wgpu::CompareFunction::LessEqual,
+                    }),
                 }
             }
             // `compareFunction = LessEqualCompare` makes this a comparison

@@ -200,6 +200,6 @@ pub use renderer::{
     Renderer, RendererParameters, SceneRef, SsaaPassNode, BACKENDS,
 };
 pub use textures::{
-    CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,
-    TextureType,
+    CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureCompareFunction,
+    TextureFilter, TextureType,
 };

@@ -5098,9 +5098,8 @@ pub fn texture_gather(
 /// — `textureGatherCompare` on a depth texture with a comparison sampler:
 /// the four texels' results, as a `vec4`.
 ///
-/// The sampler is [`shadow_map_compare`]'s, `LessEqualCompare`: the one
-/// `compareFunction` a page on the ladder sets on its own `DepthTexture`, so
-/// the port's `DepthTexture` carries none (`docs/nodes.md` §44).
+/// The sampler is [`shadow_map_compare`]'s, with the texture's
+/// `compareFunction`, `LessEqualCompare` until it is set (`docs/nodes.md` §44).
 pub fn depth_texture_gather_compare(
     map: &DepthTexture,
     coord: NodeRef,
@@ -7755,6 +7754,27 @@ pub fn shadow_map_compare(map: &DepthTexture, coord: NodeRef, z: NodeRef) -> Nod
         TextureSource::ShadowMap(map.clone()),
         coord,
         SampleMode::Compare(z),
+        Type::F32,
+    )
+}
+
+/// `texture( depthTexture, uv ).depth( layer ).compare( z )` —
+/// [`shadow_map_compare`] on one layer of a depth array texture
+/// ([`DepthTexture::new_array`]). A layer that is not an `int` is cast to one.
+pub fn shadow_map_compare_layer(
+    map: &DepthTexture,
+    coord: NodeRef,
+    layer: NodeRef,
+    z: NodeRef,
+) -> NodeRef {
+    assert!(
+        map.is_array(),
+        "three-rs: shadow_map_compare_layer needs a depth array texture"
+    );
+    texture_node(
+        TextureSource::ShadowMap(map.clone()),
+        coord,
+        SampleMode::CompareLayer(layer, z),
         Type::F32,
     )
 }

@@ -94,6 +94,7 @@ fn batched_mesh_matches_threes_state() {
         matrix_world: camera.matrix_world(),
         coordinate_system: camera.coordinate_system(),
         far: camera.far,
+        sub_cameras: Vec::new(),
     };
     let update = |batched: &mut BatchedMesh| {
         batched.update_draw_parameters(&Matrix4::identity(), &batch_camera, false, false, 0);
@@ -182,6 +183,7 @@ fn ortho(left: f64, right: f64) -> BatchCamera {
         matrix_world: camera.matrix_world(),
         coordinate_system: camera.coordinate_system(),
         far: 10.0,
+        sub_cameras: Vec::new(),
     }
 }
 

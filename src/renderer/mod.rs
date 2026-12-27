@@ -325,6 +325,13 @@ impl Primitive {
     }
 }
 
+/// `projectionMatrix * matrixWorldInverse`.
+fn view_projection(projection: &Matrix4, view: &Matrix4) -> Matrix4 {
+    let mut matrix = Matrix4::identity();
+    matrix.multiply_matrices(projection, view);
+    matrix
+}
+
 /// `batch()`'s `OnObjectUpdate` for one render item: the draw parameters for
 /// this camera and material (`( transparent, wireframe )`), then the textures
 /// and draws they left. `( None, None )` for an object that is not a
@@ -849,6 +856,9 @@ struct Draw {
 /// pixelRatio ) )`, if it has a viewport, and `pass.setBindGroup( indexPos,
 /// indexesGPU[ i ] )`.
 struct SubCameraDraw {
+    /// The sub-camera's index, which is also the layer it draws into when the
+    /// target is an array.
+    index: usize,
     viewport: Option<[f32; 4]>,
     camera_index: Option<(u32, wgpu::BindGroup)>,
 }
@@ -889,6 +899,10 @@ struct PassTarget {
     /// out of it, which an MSAA texture cannot be.
     color_texture: Option<wgpu::Texture>,
     depth: Option<wgpu::TextureView>,
+    /// A depth array texture's layers, one view each, in place of `depth`:
+    /// `renderContextData.descriptor`'s per-layer attachments. An
+    /// `ArrayCamera` draws sub-camera `i` into layer `i`, one pass per layer.
+    depth_layers: Vec<wgpu::TextureView>,
     /// The depth attachment's texture, which `viewportDepthTexture()`'s
     /// `copyFramebufferToTexture()` copies out of. `None` where there is no
     /// depth buffer, and on the cube shadow faces, which nothing reads back.
@@ -2428,6 +2442,11 @@ impl Renderer {
             matrix_world: camera.matrix_world(),
             coordinate_system: camera.coordinate_system(),
             far: camera.far(),
+            sub_cameras: camera
+                .sub_cameras()
+                .iter()
+                .map(|c| view_projection(&c.projection_matrix, &c.matrix_world_inverse))
+                .collect(),
         };
         // `LineSegments2.onBeforeRender( renderer )`:
         // `renderer.getViewport( _viewport )`, then `_resolution.set( _viewport.z,
@@ -3212,7 +3231,80 @@ impl Renderer {
             let Some((map_size, projection, view, world, shadow)) = prepared else {
                 continue;
             };
+
+            // `ShadowBaseNode::depth_array`: `renderer.render( scene,
+            // cameraArray )`, once, when the last of the lights has its
+            // matrices. The base camera is `new ArrayCamera()`'s, which only
+            // sorts.
+            let array = base_nodes
+                .iter()
+                .find(|(.., lights)| lights.contains(&index))
+                .and_then(|(_, node, lights)| Some((node.0.depth_array()?, lights.clone())));
+            if array.as_ref().is_some_and(|(_, l)| index + 1 < l.end) {
+                continue;
+            }
+            let array_cameras: Vec<[Matrix4; 3]> = match &array {
+                Some((depth, lights)) => {
+                    assert_eq!(
+                        depth.layers() as usize,
+                        lights.len(),
+                        "three-rs: a ShadowBaseNode's depth array has a layer per light"
+                    );
+                    lights
+                        .clone()
+                        .filter_map(|i| {
+                            let object = casters[i - render_list.lights.len()].borrow();
+                            let camera = &object.light()?.shadow.as_ref()?.camera;
+                            Some([
+                                camera.projection_matrix(),
+                                camera.matrix_world_inverse(),
+                                camera.matrix_world(),
+                            ])
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
+            };
+            let (projection, view, world) = if array.is_some() {
+                let camera = crate::cameras::ArrayCamera::new(Vec::new());
+                (
+                    camera.projection_matrix,
+                    Matrix4::identity(),
+                    Matrix4::identity(),
+                )
+            } else {
+                (projection, view, world)
+            };
+            let sub_cameras: Vec<SubCamera> = array_cameras
+                .iter()
+                .map(|_| SubCamera {
+                    viewport: None,
+                    layers: camera.layers(),
+                    frustum: None,
+                })
+                .collect();
+            let matrices_of = |which: usize| -> Vec<f32> {
+                array_cameras
+                    .iter()
+                    .flat_map(|camera| camera[which].to_f32_array())
+                    .collect()
+            };
+            let camera_projection_matrices = matrices_of(0);
+            let camera_view_matrices = matrices_of(1);
+            let camera_world_matrices = matrices_of(2);
+            // Three warns too, then samples the depth as if it were moments.
+            let mut shadow_type = shadow_type;
+            if array.is_some() && shadow_type == ShadowMapType::Vsm {
+                shadow_type = ShadowMapType::Pcf;
+                crate::utils::warn_once(
+                    "ShadowBaseNode: a depth array has no VSM; it is read through PCF",
+                );
+            }
+            if array.is_some() && self.shadow_map_transmitted {
+                crate::utils::warn_once("ShadowBaseNode: a depth array has no transmitted colour");
+            }
             let vsm = shadow_type == ShadowMapType::Vsm;
+            let transmitted = self.shadow_map_transmitted && array.is_none();
 
             // `ShadowNode.setupRenderTarget()`: the `depth24plus`
             // `ShadowDepthTexture` every `textureSampleCompare` reads and,
@@ -3242,7 +3334,12 @@ impl Renderer {
                     target
                 })
                 .clone();
-            target.set_count(usize::from(self.shadow_map_transmitted));
+            if let Some((depth, _)) = &array {
+                if target.depth_texture().map(|t| t.id()) != Some(depth.id()) {
+                    target.set_depth_texture(depth.clone());
+                }
+            }
+            target.set_count(usize::from(transmitted));
             target.set_size(width, height);
             // `ShadowNode.setupShadow()`: `LinearFilter` only for
             // `PCFShadowMap` (the comparison sampler then gives four
@@ -3262,15 +3359,28 @@ impl Renderer {
             // `_projectObject` walk against the shadow camera's own frustum,
             // then `getShadowRenderObjectFunction`'s `object.castShadow` filter.
             let mut shadow_list = RenderList::new();
+            let mut project_camera = ProjectCamera::from_parts(
+                camera.layers(),
+                &projection,
+                &view,
+                camera.coordinate_system(),
+                self.clip_distances,
+            );
+            let sub_view_projections: Vec<Matrix4> = array_cameras
+                .iter()
+                .map(|[projection, view, _]| view_projection(projection, view))
+                .collect();
+            project_camera.sub_frustums = sub_view_projections
+                .iter()
+                .map(|m| {
+                    let mut frustum = crate::math::Frustum::default();
+                    frustum.set_from_projection_matrix(m, camera.coordinate_system(), false);
+                    frustum
+                })
+                .collect();
             project_object(
                 &scene.node,
-                &ProjectCamera::from_parts(
-                    camera.layers(),
-                    &projection,
-                    &view,
-                    camera.coordinate_system(),
-                    self.clip_distances,
-                ),
+                &project_camera,
                 0.0,
                 &mut shadow_list,
                 self.sort_objects,
@@ -3286,6 +3396,7 @@ impl Renderer {
                 matrix_world: world,
                 coordinate_system: camera.coordinate_system(),
                 far: shadow.camera.far(),
+                sub_cameras: sub_view_projections,
             };
             for item in shadow_list.items() {
                 let object = item.node.borrow();
@@ -3351,10 +3462,12 @@ impl Renderer {
                     material: materials::shadow_material_for(source, shadow_type),
                     key: MaterialKey::of(source).variant(VARIANT_SHADOW),
                     setup: SetupContext {
-                        // A shadow camera is never an `ArrayCamera`; a
-                        // directional light's is an `OrthographicCamera`.
-                        array_cameras: 0,
-                        orthographic: matches!(shadow.camera, ShadowCamera::Orthographic(_)),
+                        // Only a depth array is drawn through an `ArrayCamera`,
+                        // a `PerspectiveCamera`; a directional light's own
+                        // camera is an `OrthographicCamera`.
+                        array_cameras: array_cameras.len(),
+                        orthographic: array.is_none()
+                            && matches!(shadow.camera, ShadowCamera::Orthographic(_)),
                         environment: None,
                         lighting_disabled: false,
                         viewport_opaque_mip: None,
@@ -3430,6 +3543,10 @@ impl Renderer {
                 time: self.node_frame.time,
                 delta_time: self.node_frame.delta_time,
                 frame_id: self.node_frame.frame_id as u32,
+                camera_view_matrices: &camera_view_matrices,
+                camera_projection_matrices: &camera_projection_matrices,
+                camera_world_matrices: &camera_world_matrices,
+                sub_cameras: &sub_cameras,
                 ..Default::default()
             };
 
@@ -3445,6 +3562,19 @@ impl Renderer {
                 .depth_texture()
                 .expect("three-rs: the shadow target has a depth texture");
             let filter = ShadowFilter::of(shadow_type, shadow.filter_node.as_ref());
+            if let Some((depth, lights)) = array {
+                for (layer, light) in lights.enumerate() {
+                    self.shadow_maps.insert(
+                        light,
+                        ShadowMap::Layer {
+                            map: depth.clone(),
+                            filter: filter.clone(),
+                            layer: layer as u32,
+                        },
+                    );
+                }
+                continue;
+            }
             let shadow_map = if vsm {
                 // `ShadowNode.vsmPass()`, and the filter reads the second
                 // pass's target instead of the depth texture.
@@ -3465,7 +3595,7 @@ impl Renderer {
             // receivers also sample `shadowMap.texture`, the colour target
             // the pass above cleared to `( 0, 0, 0, 0 )` and drew into; without
             // it that pass is depth-only and there is no such texture.
-            let shadow_map = if self.shadow_map_transmitted {
+            let shadow_map = if transmitted {
                 ShadowMap::Transmitted {
                     map: Box::new(shadow_map),
                     color: target.texture(),
@@ -3783,6 +3913,7 @@ impl Renderer {
                 matrix_world: face_camera.matrix_world(),
                 coordinate_system: camera.coordinate_system(),
                 far,
+                sub_cameras: Vec::new(),
             };
             for item in face_list.items() {
                 let object = item.node.borrow();
@@ -3916,6 +4047,7 @@ impl Renderer {
                 resolve: None,
                 color_texture: None,
                 depth: Some(depth_view),
+                depth_layers: Vec::new(),
                 depth_texture: None,
                 color_format: wgpu::TextureFormat::Rgba8Unorm,
                 depth_format: Some(depth_texture.gpu_format()),
@@ -4151,6 +4283,7 @@ impl Renderer {
         target: &PassTarget,
         clear: ClearOps,
     ) {
+        let sub_camera_count = camera_uniforms.sub_cameras.len();
         let mut draws = Vec::with_capacity(items.len());
         let mut occurrences = Occurrences::default();
 
@@ -4564,13 +4697,19 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("three-rs pass"),
             });
-        self.record_pass(
-            &mut encoder,
-            &draws[..first_copy],
-            target,
-            clear,
-            query_set.as_ref(),
-        );
+        // An array target is one pass per layer: an `ArrayCamera` fills one
+        // per sub-camera, any other camera draws into the first.
+        let layers = target.depth_layers.len().min(sub_camera_count.max(1));
+        for layer in 0..layers.max(1) {
+            self.record_pass(
+                &mut encoder,
+                &draws[..first_copy],
+                target,
+                clear,
+                query_set.as_ref(),
+                (layers > 0).then_some(layer),
+            );
+        }
         if let (Some(key), Some(set)) = (occlusion_context, &query_set) {
             self.occlusion
                 .finish(&self.device, &mut encoder, key, set, query_objects);
@@ -4604,6 +4743,7 @@ impl Renderer {
                 target,
                 ClearOps::default(),
                 None,
+                None,
             );
             self.queue.submit(Some(encoder.finish()));
         }
@@ -4615,7 +4755,8 @@ impl Renderer {
         }
     }
 
-    /// One render pass over already-resolved draws.
+    /// One render pass over already-resolved draws; `layer` is the layer of an
+    /// array target, and the one sub-camera of an `ArrayCamera` drawn into it.
     fn record_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -4623,6 +4764,7 @@ impl Renderer {
         target: &PassTarget,
         clear: ClearOps,
         occlusion_query_set: Option<&wgpu::QuerySet>,
+        layer: Option<usize>,
     ) {
         // One attachment per `renderTarget.textures` entry. They share the
         // pass's load op but not its clear *value*: `WebGPUBackend.beginRender()`
@@ -4677,10 +4819,14 @@ impl Renderer {
             }));
         }
 
+        let depth = match layer {
+            Some(layer) => target.depth_layers.get(layer),
+            None => target.depth.as_ref(),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("three-rs pass"),
             color_attachments: &color_attachments,
-            depth_stencil_attachment: target.depth.as_ref().map(|view| {
+            depth_stencil_attachment: depth.map(|view| {
                 wgpu::RenderPassDepthStencilAttachment {
                     view,
                     depth_ops: Some(wgpu::Operations {
@@ -4772,6 +4918,9 @@ impl Renderer {
             // sub-camera that sees it, each into its own viewport. The last
             // viewport set stays set, as it does in three.js.
             for sub in sub_cameras {
+                if layer.is_some_and(|layer| layer != sub.index) {
+                    continue;
+                }
                 if let Some([x, y, width, height]) = sub.viewport {
                     pass.set_viewport(x, y, width, height, 0.0, 1.0);
                 }
@@ -5903,6 +6052,7 @@ impl Renderer {
                     (group as u32, bind_group)
                 });
                 SubCameraDraw {
+                    index: i,
                     viewport: sub_camera.viewport.map(|vp| {
                         [vp.x, vp.y, vp.z, vp.w].map(|v| (v * pixel_ratio).floor() as f32)
                     }),
@@ -6352,7 +6502,10 @@ impl Renderer {
                     .gpu
                     .clone()
                     .expect("three-rs: the depth texture has not been rendered into yet");
-                (depth.id(), gpu, None)
+                let dimension = depth
+                    .is_array()
+                    .then_some(wgpu::TextureViewDimension::D2Array);
+                (depth.id(), gpu, dimension)
             }
             TextureSource::DataArray(data) => {
                 assert_eq!(kind, TextureKind::Float2DArray);
@@ -8404,9 +8557,22 @@ impl Renderer {
             ),
             (None, None) => (None, None),
         };
+        let layers = inner.depth_texture.as_ref().map_or(0, |t| t.layers());
         let depth = depth_texture
             .as_ref()
+            .filter(|_| layers == 0)
             .map(|texture| texture.create_view(&Default::default()));
+        let depth_layers = (0..layers)
+            .filter_map(|layer| {
+                let texture = depth_texture.as_ref()?;
+                Some(texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                }))
+            })
+            .collect();
 
         PassTarget {
             color,
@@ -8417,6 +8583,7 @@ impl Renderer {
             resolve,
             color_texture: (!inner.depth_only).then(|| inner.texture.with_gpu(|gpu| gpu.clone())),
             depth,
+            depth_layers,
             depth_texture,
             color_format,
             depth_format,
@@ -8487,6 +8654,7 @@ impl Renderer {
             resolve,
             color_texture: Some(canvas.color.clone()),
             depth: depth.clone(),
+            depth_layers: Vec::new(),
             depth_texture: canvas.depth.clone(),
             color_format: CANVAS_FORMAT,
             depth_format: depth.map(|_| depth_buffer_format(self.stencil)),
@@ -8751,7 +8919,7 @@ impl Renderer {
             size: wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: depth.layers.max(1),
             },
             mip_level_count: 1,
             sample_count,
