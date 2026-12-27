@@ -6475,6 +6475,12 @@ impl StructArray {
         }))
     }
 
+    /// `.setName( name )` — see [`StorageArray::set_name`].
+    pub fn set_name(&self, name: &'static str) -> StructArray {
+        self.0.name.set(Some(name));
+        self.clone()
+    }
+
     /// `.element( index )` — `StorageArrayElementNode`.
     pub fn element(&self, index: impl Into<NodeRef>) -> StructElement {
         StructElement {

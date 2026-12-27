@@ -10125,7 +10125,8 @@ a `Float32Array`. `buffer.element(i).get("member")` is an lvalue as well as a
 value: `particleBuffer.element( i ).get( 'C' ).assign( … )` and
 `atomicAdd( cell.get( 'x' ), … )` both work. Members are laid out by WGSL's
 storage rules, padding included, which is what `StructTypeNode.getLength()`
-counts; `StructArray::stride()` is the result in bytes.
+counts; `StructArray::stride()` is the result in bytes. `set_name()` names the
+buffer in the WGSL, as `StorageArray`'s does.
 
 A struct with no name (`struct_type("", …)`) is numbered as three numbers it,
 `StructType0` on, in the order the builder meets them. Each stage declares the
