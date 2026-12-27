@@ -489,7 +489,7 @@ impl PassNode {
     /// the coverage. A material takes `radiance * ( 1 - a ) + rgb`, *then*
     /// applies its own scattering, so where the source found nothing the
     /// environment shows through. The screen-space reflections of
-    /// [`ssr`](crate::nodes::ssr) are the source it exists for:
+    /// `ssr` are the source it exists for:
     ///
     /// ```js
     /// beautyPass.contextNode = builtinIndirectSpecularContext( ssrNode.sample( screenUV ) );

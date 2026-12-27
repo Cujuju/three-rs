@@ -21,7 +21,7 @@
 //!    (every texel of the source's 16² level, weighted).
 //!
 //! The cube camera, the box and the copy of the environment into the source
-//! target are [`CubeMapGenerator`]'s, which the background blur shares.
+//! target are `CubeMapGenerator`'s, which the background blur shares.
 
 use crate::error::Error;
 use crate::materials::MeshBasicNodeMaterial;

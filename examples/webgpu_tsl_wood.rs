@@ -7,7 +7,7 @@
 //!
 //! Forty rounded blocks, ten woods by four finishes, and a forty-first the
 //! page's GUI edits, all with
-//! [`WoodNodeMaterial`](three_rs::addons::materials::WoodNodeMaterial) over
+//! [`WoodNodeMaterial`] over
 //! one grain graph. Each block takes its slice of the grain from
 //! `Math.random()`. The grid under them is a `CircleGeometry( 40 )` with an
 //! antialiased line pattern in its `colorNode`.

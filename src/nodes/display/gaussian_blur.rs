@@ -78,7 +78,7 @@ pub struct GaussianBlurNode {
 /// `direction` is `directionNode`: `None` is three's `null`, which becomes
 /// `vec2( 1 )`. `None` is also the literal `1`, which three treats alike: both
 /// step one texel at a time, so the pass may merge its taps
-/// ([`can_merge_taps`]), where a node — even `vec2( 1 )` — may not.
+/// (`can_merge_taps`), where a node — even `vec2( 1 )` — may not.
 ///
 /// `sigma` is a whole number of texels, as in every three.js
 /// call site: it sets the kernel size `3 + 2σ`, a JS loop bound.
