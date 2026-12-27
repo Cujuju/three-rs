@@ -6337,6 +6337,25 @@ pub(crate) fn uniform_array_live(
     }))
 }
 
+/// `reference( 'array', 'vec2', object ).setGroup( renderGroup ).setName( name )`
+/// over an array of vectors: [`uniform_array_live`] in the render group under a
+/// name.
+pub(crate) fn uniform_array_render(
+    name: &'static str,
+    count: usize,
+    read: impl Fn() -> Vec<f64> + 'static,
+) -> UniformArray {
+    UniformArray(Rc::new(BufferNode {
+        id: crate::nodes::node::BufferId::next(),
+        source: BufferSource::RenderLive {
+            name,
+            value: crate::nodes::node::LiveValue::new(read),
+        },
+        element_ty: Type::Vec4,
+        count,
+    }))
+}
+
 /// `getShIrradianceAt( normal, shCoefficients )` — the irradiance an order-2
 /// spherical-harmonic environment delivers to a surface facing `normal`,
 /// which is assumed unit length.
