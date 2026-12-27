@@ -12,13 +12,13 @@
 use std::rc::Rc;
 
 use crate::lights::{
-    point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
-    ShadowFilterMap,
+    point_shadow, point_shadow_filtered, LightColorNode, LightKind, LightObject, ShadowFilter,
+    ShadowFilterInputs, ShadowFilterMap,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
-use crate::nodes::{NodeRef, Type};
-use crate::textures::{CubeDepthTexture, DepthTexture};
+use crate::nodes::{Node, NodeRef, Type};
+use crate::textures::{CubeDepthTexture, DepthTexture, Texture};
 use crate::utils::warn_once;
 
 /// `1 / π` — three.js' `RECIPROCAL_PI`, which prints as
@@ -174,6 +174,39 @@ impl std::hash::Hash for ShadowMap {
     }
 }
 
+/// What a [`LightKind::Spot`] multiplies its colour by inside its frustum:
+/// `SpotLightNode.setupDirect()`'s `projected`.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub enum LightProjection {
+    /// `light.colorNode( lightCoord )`, which wins over a `map`.
+    ColorNode(LightColorNode),
+    /// `texture( light.map, lightCoord.xy )`.
+    Map(Texture),
+}
+
+impl LightProjection {
+    /// The branch `SpotLightNode.setupDirect()` takes for `light`.
+    pub(crate) fn of(light: &LightObject) -> Option<Self> {
+        match (&light.color_node, &light.map) {
+            (Some(color_node), _) => Some(Self::ColorNode(color_node.clone())),
+            (None, Some(map)) => Some(Self::Map(map.clone())),
+            (None, None) => None,
+        }
+    }
+}
+
+/// By identity, as [`ShadowMap`] is.
+impl std::hash::Hash for LightProjection {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::ColorNode(color_node) => color_node.hash(state),
+            Self::Map(map) => map.id().hash(state),
+        }
+    }
+}
+
 /// One entry of `LightsNode`'s light list, as the material setup sees it.
 ///
 /// `Hash` is the light's share of the render object's dynamic cache key
@@ -184,6 +217,8 @@ pub struct LightDesc {
     /// The light's index in the renderer's light list, which is what every
     /// `UniformSource::Light*` / `Shadow*` variant keys on.
     pub index: usize,
+    /// What a spot light projects through its shadow camera.
+    pub projection: Option<LightProjection>,
     pub kind: LightKind,
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
@@ -324,19 +359,30 @@ pub(crate) fn setup_light(
     }
 
     // `AnalyticLightNode.setupShadow()`'s `colorNode = colorNode.mul( shadow )`
-    // — before the light's own attenuation.
+    // — before the light's own attenuation. A projecting spot light reads its
+    // colour in both arms of a `select`, so what the shadow assigns has to be
+    // built inside each of them rather than ahead of the light.
+    let mut shadow_statements = Vec::new();
     let mut color = light_color_intensity(index);
     if let Some(map) = &light.shadow_map {
         let (map, context) = match map {
             ShadowMap::Context { map, shadow } => (&**map, Some(shadow)),
             map => (map, None),
         };
-        color = color.mul(shadow_node(index, map, received_shadow_position, out));
+        color = color.mul(shadow_node(
+            index,
+            map,
+            received_shadow_position,
+            &mut shadow_statements,
+        ));
         // `builder.context.getShadow( this, builder )` —
         // `builtinShadowContext`'s `shadowColorNode.mul( shadowNode )`.
         if let Some(shadow) = context {
             color = color.mul(shadow.clone());
         }
+    }
+    if light.projection.is_none() {
+        out.append(&mut shadow_statements);
     }
 
     Some(match light.kind {
@@ -363,10 +409,26 @@ pub(crate) fn setup_light(
                 light_cutoff_distance(index),
                 light_decay(index),
             );
-            (
-                light_direction,
-                color.mul(spot_attenuation).mul(attenuation),
-            )
+            let light_color = color.mul(spot_attenuation).mul(attenuation);
+            let light_color = match &light.projection {
+                None => light_color,
+                Some(projection) => {
+                    let light_color = NodeRef::new(Node::Block {
+                        statements: shadow_statements,
+                        result: to_const(None, light_color),
+                    });
+                    let light_coord = light_projection_uv(index, position_world());
+                    let projected = match projection {
+                        LightProjection::ColorNode(color_node) => {
+                            color_node.call(light_coord.clone())
+                        }
+                        LightProjection::Map(map) => texture_uv(map, light_coord.xy()),
+                    };
+                    let in_spot_light_map = all(light_coord.mul(2.0).sub(1.0).abs().less_than(1.0));
+                    in_spot_light_map.select(light_color.mul(projected), light_color)
+                }
+            };
+            (light_direction, light_color)
         }
         LightKind::Directional => (light_target_direction(index), color),
     })

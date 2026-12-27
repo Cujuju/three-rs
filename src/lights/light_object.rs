@@ -6,10 +6,14 @@
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
 
+use std::rc::Rc;
+
 use super::{Light, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
+use crate::nodes::NodeRef;
 use crate::objects::Payload;
+use crate::textures::Texture;
 use crate::utils::warn_once;
 
 /// Which `Light` subclass this is. `LightsNode` sorts and sets up lights by
@@ -32,6 +36,38 @@ pub enum LightKind {
     Probe,
 }
 
+/// `SpotLight.colorNode`: a function from the light's projected coordinate (a
+/// `vec3`, its `xy` in `[0, 1]` across the light's frustum) to the node its
+/// colour is multiplied by.
+///
+/// A program is keyed on the function's identity, so keep one and clone it.
+#[derive(Clone)]
+pub struct LightColorNode(Rc<dyn Fn(NodeRef) -> NodeRef>);
+
+impl LightColorNode {
+    /// Wraps `color_node` as a `light.colorNode`.
+    pub fn new(color_node: impl Fn(NodeRef) -> NodeRef + 'static) -> Self {
+        Self(Rc::new(color_node))
+    }
+
+    /// `colorNode( lightCoord )`.
+    pub fn call(&self, light_coord: NodeRef) -> NodeRef {
+        (self.0)(light_coord)
+    }
+}
+
+impl std::fmt::Debug for LightColorNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LightColorNode")
+    }
+}
+
+impl std::hash::Hash for LightColorNode {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+    }
+}
+
 /// `class <X>Light extends Light extends Object3D`, minus the `Object3D` half
 /// (which is the scene-graph [`ObjectRef`] carrying this as a [`Payload`]).
 pub struct LightObject {
@@ -48,6 +84,12 @@ pub struct LightObject {
     pub angle: f64,
     /// `SpotLight.penumbra`.
     pub penumbra: f64,
+    /// `SpotLight.map` — a texture the light projects through its shadow
+    /// camera, modulating its colour. The light needs no `cast_shadow`.
+    pub map: Option<Texture>,
+    /// `SpotLight.colorNode` — a function of the light's projected coordinate
+    /// that modulates its colour, in place of `map`.
+    pub color_node: Option<LightColorNode>,
     /// `HemisphereLight.groundColor`.
     pub ground_color: Color,
     /// `LightProbe.sh` — the probe's irradiance as order-2 spherical
@@ -77,6 +119,8 @@ impl Clone for LightObject {
             decay: self.decay,
             angle: self.angle,
             penumbra: self.penumbra,
+            map: self.map.clone(),
+            color_node: self.color_node.clone(),
             ground_color: self.ground_color,
             sh: self.sh,
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
@@ -95,6 +139,8 @@ impl LightObject {
             decay: 2.0,
             angle: std::f64::consts::FRAC_PI_3,
             penumbra: 0.0,
+            map: None,
+            color_node: None,
             ground_color: Color::new(0.0, 0.0, 0.0),
             sh: SphericalHarmonics3::default(),
             target: None,

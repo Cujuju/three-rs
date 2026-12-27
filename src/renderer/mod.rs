@@ -61,7 +61,7 @@ use crate::lights::{
     LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
     ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
-use crate::materials::phong::{LightDesc, ShadowMap};
+use crate::materials::phong::{LightDesc, LightProjection, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
@@ -2375,7 +2375,7 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool)> = render_list
+        let light_descs: Vec<(LightKind, bool, Option<LightProjection>)> = render_list
             .lights
             .iter()
             .map(|node| {
@@ -2383,7 +2383,11 @@ impl Renderer {
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (light.kind, object.cast_shadow && light.shadow.is_some())
+                (
+                    light.kind,
+                    object.cast_shadow && light.shadow.is_some(),
+                    LightProjection::of(light),
+                )
             })
             .collect();
 
@@ -2776,8 +2780,9 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts))| LightDesc {
+                        .map(|(index, (kind, casts, projection))| LightDesc {
                             index,
+                            projection: projection.clone(),
                             kind: *kind,
                             shadow_map: (*casts
                                 && object.receive_shadow

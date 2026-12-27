@@ -2025,6 +2025,7 @@ mod tests {
         SetupContext {
             lights: vec![LightDesc {
                 index: 0,
+                projection: None,
                 kind: LightKind::Directional,
                 shadow_map: None,
             }],

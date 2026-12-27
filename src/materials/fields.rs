@@ -821,6 +821,7 @@ mod tests {
         SetupContext {
             lights: vec![crate::materials::phong::LightDesc {
                 index: 0,
+                projection: None,
                 kind: crate::lights::LightKind::Directional,
                 shadow_map: None,
             }],
