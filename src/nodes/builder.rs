@@ -1648,14 +1648,14 @@ impl NodeBuilder {
                 // `NearestFilter` colour texture is bound `non-filtering`,
                 // with no sampler, and read with `textureLoad`.
                 if t.is_array() {
-                    // `CompressedArrayTexture` — `getTextureType()`'s
-                    // `texture_2d_array`, sampled. An unfilterable array
-                    // (three's `textureLoad` on it) has no page yet.
-                    assert!(
-                        !t.is_unfilterable(),
-                        "three-rs: a NearestFilter array texture is not supported yet"
-                    );
-                    TextureKind::Sampled2DArray
+                    // `getTextureType()`'s `texture_2d_array`: sampled for a
+                    // `CompressedArrayTexture`, and with no sampler for a
+                    // `DataArrayTexture` left at its `NearestFilter`s.
+                    if t.is_unfilterable() {
+                        TextureKind::Float2DArray
+                    } else {
+                        TextureKind::Sampled2DArray
+                    }
                 } else if t.is_unfilterable() {
                     TextureKind::FloatData2D
                 } else {
@@ -2391,7 +2391,10 @@ impl NodeBuilder {
                 | SampleMode::Level(_)
                 | SampleMode::Bias(_)
                 | SampleMode::Load
-        ) && matches!(*texture, TextureSource::Texture2D(_));
+                | SampleMode::SampleLayer(_)
+        ) && matches!(*texture, TextureSource::Texture2D(_))
+            || matches!(mode, SampleMode::Sample)
+                && matches!(*texture, TextureSource::Texture3D(_));
         let (name, kind) = self.texture_slots(&texture, *reference);
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
@@ -2428,7 +2431,7 @@ impl NodeBuilder {
             {
                 self.format(&grad_x, Type::Vec2);
                 self.format(&grad_y, Type::Vec2);
-                self.generate_texture_load(&texture, &name, kind, &suv)
+                self.generate_texture_load(&texture, &name, kind, &suv, None)
             }
             SampleMode::Grad(grad_x, grad_y) => {
                 let sx = self.format(&grad_x, Type::Vec2);
@@ -2535,7 +2538,12 @@ impl NodeBuilder {
                 } else {
                     format!("i32( {slayer} )")
                 };
-                format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                // `generateTexture()` on an unfilterable array.
+                if kind == TextureKind::Float2DArray {
+                    self.generate_texture_load(&texture, &name, kind, &suv, Some(&slayer))
+                } else {
+                    format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                }
             }
             SampleMode::Compare(depth) => {
                 let sdepth = self.generate(&depth);
@@ -2583,7 +2591,7 @@ impl NodeBuilder {
                     _ => snippet,
                 }
             }
-            SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
+            SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv, None),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad => {
                 let snippet = format!("textureLoad( {name}, {suv} )");
@@ -2602,7 +2610,7 @@ impl NodeBuilder {
     }
 
     /// `WGSLNodeBuilder.generateTexture()` on an unfilterable texture: the
-    /// wrapped, clamped texel fetch at level 0.
+    /// wrapped, clamped texel fetch at level 0, of `slayer` for an array.
     #[inline(never)]
     fn generate_texture_load(
         &mut self,
@@ -2610,6 +2618,7 @@ impl NodeBuilder {
         name: &str,
         kind: TextureKind,
         suv: &str,
+        slayer: Option<&str>,
     ) -> String {
         // `generateWrapFunction( texture )`: one `tsl_coord_<S>S_<T>T_2d` per
         // wrapping pair, each built from a per-axis polyfill. A depth texture
@@ -2631,7 +2640,7 @@ impl NodeBuilder {
                 dims
             }
         };
-        wgsl::texture_load(name, &wrap_fn, suv, &dims)
+        wgsl::texture_load(name, &wrap_fn, suv, &dims, slayer)
     }
 
     /// `WGSLNodeBuilder.generateTextureLod()` with a level snippet — a
@@ -2695,6 +2704,12 @@ impl NodeBuilder {
                 // three.js emits for `v_normalViewGeometry` on the
                 // background material.
                 let snippet = self.generate(&v.value);
+                // `uv()` and `vertexColor()` are varyings around their
+                // attribute here and an `AttributeNode` in three, which the
+                // vertex stage reads where it lies: `varyings.testUV = uv`.
+                if v.name.is_none() && matches!(v.value.node(), Node::Attribute { .. }) {
+                    return snippet;
+                }
                 let name = self.declare_var(v.name, v.ty);
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(CacheKey::node(node), name.clone());

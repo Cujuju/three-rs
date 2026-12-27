@@ -132,9 +132,9 @@ pub struct TextureInner {
     /// `needsUpdate` is set to true". Part of the renderer's texture cache
     /// key, exactly as `Material.version` is part of the program cache key.
     pub version: u32,
-    /// `image.depth` of a `CompressedArrayTexture` — the layer count. Zero
-    /// for every 2-D texture, which is what marks this one as an array: it
-    /// is bound as `texture_2d_array<f32>` and sampled with a layer index.
+    /// `image.depth` of a `CompressedArrayTexture` or a `DataArrayTexture` —
+    /// the layer count. Zero for every 2-D texture, which is what marks this
+    /// one as an array: it is bound as `texture_2d_array<f32>` and sampled with a layer index.
     pub depth: u32,
     /// `Texture.premultiplyAlpha`. Only `KTX2Loader` sets it, from the DFD's
     /// `KHR_DF_FLAG_ALPHA_PREMULTIPLIED`; it is recorded, not acted on — three's
@@ -210,14 +210,15 @@ impl Texture {
     }
 
     /// The texture behind a render target's colour attachment: no image data,
-    /// no mipmaps, `flipY` irrelevant, and `minFilter = LinearFilter` (which is
-    /// what `RenderTarget`'s options set).
+    /// no mipmaps, `flipY = false` and `minFilter = LinearFilter`, as
+    /// `RenderTarget._setTextureOptions()` sets them.
     pub fn render_target(width: u32, height: u32, format: wgpu::TextureFormat) -> Self {
         let texture = Self::new(width, height, None);
         {
             let mut inner = texture.0.borrow_mut();
             inner.generate_mipmaps = false;
             inner.min_filter = MinFilter::Linear;
+            inner.flip_y = false;
             inner.own_gpu = false;
             inner.format = format;
         }
@@ -399,6 +400,46 @@ impl Texture {
             inner.min_filter = MinFilter::Nearest;
             inner.format = wgpu::TextureFormat::R8Unorm;
         }
+        texture
+    }
+
+    /// `new DataArrayTexture( data, width, height, depth )` with its `format`
+    /// (`DataArrayTexture.js`): `depth` images of `width` by `height`, one
+    /// after another in `data`, read with
+    /// [`texture_array`](crate::nodes::tsl::texture_array).
+    ///
+    /// The constructor's own defaults: `NearestFilter` on both sides,
+    /// `ClampToEdgeWrapping`, `generateMipmaps = false`, `flipY = false`. A
+    /// texture left at the filters is unfilterable, so it has no sampler and
+    /// is read with `textureLoad`.
+    ///
+    /// The crate's [`DataArrayTexture`](crate::textures::DataArrayTexture) is
+    /// a different, narrower thing: the float array the renderer packs morph
+    /// targets into.
+    pub fn data_array(
+        width: u32,
+        height: u32,
+        depth: u32,
+        format: wgpu::TextureFormat,
+        data: Vec<u8>,
+    ) -> Self {
+        assert!(depth > 0, "three-rs: an array texture has layers");
+        let texture = Self::new(width, height, None);
+        {
+            let mut inner = texture.0.borrow_mut();
+            inner.flip_y = false;
+            inner.generate_mipmaps = false;
+            inner.mag_filter = TextureFilter::Nearest;
+            inner.min_filter = MinFilter::Nearest;
+            inner.format = format;
+            inner.depth = depth;
+        }
+        assert_eq!(
+            data.len(),
+            texture.data_len(),
+            "three-rs: a DataArrayTexture's data is width * height * depth texels"
+        );
+        texture.0.borrow_mut().data = Some(data);
         texture
     }
 
@@ -799,9 +840,15 @@ impl Texture {
         inner.height = height;
     }
 
+    /// `texture.image.depth` of a render target's texture: its layers, or 0
+    /// for one that is not an array.
+    pub(crate) fn set_depth(&self, depth: u32) {
+        self.0.borrow_mut().depth = depth;
+    }
+
     /// The byte length one full mip-0 image of this texture takes: `width *
-    /// height * the format's texel size`, which is what [`set_data`] asserts
-    /// and what the renderer uploads.
+    /// height * the format's texel size`, times the layers of an array, which
+    /// is what [`set_data`] asserts and what the renderer uploads.
     ///
     /// [`set_data`]: Self::set_data
     pub fn data_len(&self) -> usize {
@@ -811,7 +858,7 @@ impl Texture {
             .block_copy_size(None)
             .expect("three-rs: the texture format has no single block size")
             as usize;
-        inner.width as usize * inner.height as usize * bytes_per_texel
+        inner.width as usize * inner.height as usize * inner.depth.max(1) as usize * bytes_per_texel
     }
 
     /// `texture.image.data.set( data ); texture.needsUpdate = true` — new
@@ -1038,6 +1085,16 @@ mod tests {
 
         let atlas = Texture::data_r32float(3, 5, &[0.0; 15]);
         assert_eq!(atlas.data_len(), 3 * 5 * 4);
+    }
+
+    #[test]
+    fn a_data_array_counts_its_layers_and_is_unfilterable() {
+        let format = wgpu::TextureFormat::R8Unorm;
+        let map = Texture::data_array(4, 2, 3, format, vec![0; 24]);
+        assert!(map.is_array() && map.is_unfilterable());
+        assert_eq!((map.data_len(), map.mip_level_count()), (24, 1));
+        map.set_data(vec![1; 24]);
+        assert_eq!(map.version(), 1);
     }
 
     #[test]

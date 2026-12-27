@@ -37,6 +37,7 @@ pub mod raymarching;
 pub mod shadows;
 pub mod simplex_noise;
 pub mod text_geometry;
+pub mod texture_helper;
 pub mod textures;
 pub mod utils;
 pub mod voronoi_noise;

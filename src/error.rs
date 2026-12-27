@@ -63,6 +63,12 @@ pub enum Error {
         /// The decoder's message.
         reason: String,
     },
+    /// A zip archive [`unzip_sync`](crate::addons::libs::fflate::unzip_sync)
+    /// cannot read.
+    Zip {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// A colour lookup table `LUTCubeLoader`, `LUT3dlLoader` or
     /// `LUTImageLoader` rejected. `loader` is the three.js class name and
     /// `reason` its own message, less the `THREE.<loader>: ` prefix.
@@ -263,6 +269,7 @@ impl fmt::Display for Error {
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Exr { reason } => write!(f, "THREE.EXRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
+            Self::Zip { reason } => write!(f, "cannot read the zip archive: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),
             Self::Ies { reason } => write!(f, "THREE.IESLoader: {reason}"),

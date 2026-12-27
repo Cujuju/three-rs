@@ -1405,7 +1405,7 @@ impl LightProbeGridVoxelBaker {
                     slices.push(base + ATLAS_PADDING + nz);
                 }
                 for slice in slices {
-                    renderer.set_render_target_3d(grid_target, slice);
+                    renderer.set_render_target_layer(Some(grid_target.clone()), slice);
                     renderer.render_quad(&self.pack);
                 }
             }

@@ -456,8 +456,22 @@ pub fn array_var(values: Vec<f64>) -> NodeRef {
 }
 
 /// `attribute( name, type )`.
+///
+/// Every call with the same arguments returns the same node.
+/// `AttributeNode.getHash()` is the attribute's name, so three's builder takes
+/// all the nodes that read one attribute for one node, with one varying.
 pub fn attribute(name: &'static str, ty: Type) -> NodeRef {
-    NodeRef::new(Node::Attribute { name, ty })
+    thread_local! {
+        static NODES: RefCell<HashMap<(&'static str, Type), NodeRef>> =
+            RefCell::new(HashMap::new());
+    }
+    NODES.with(|nodes| {
+        nodes
+            .borrow_mut()
+            .entry((name, ty))
+            .or_insert_with(|| NodeRef::new(Node::Attribute { name, ty }))
+            .clone()
+    })
 }
 
 /// `uniform( value )` — a plain value uniform in the object group.
@@ -5380,8 +5394,12 @@ pub fn texture_bias(map: &Texture, coord: NodeRef, bias: NodeRef) -> NodeRef {
     )
 }
 
-/// `texture( map, uv ).depth( layer )` — one layer of a
-/// `CompressedArrayTexture`, sampled (`webgpu_textures_2d-array_compressed`).
+/// `texture( map, uv ).depth( layer )` — one layer of an array texture:
+/// sampled for a filterable one (`webgpu_textures_2d-array_compressed`), and a
+/// `textureLoad` for one whose filters are both `NearestFilter`, as
+/// [`Texture::data_array`]'s are (`webgpu_textures_2d-array`).
+/// The node's type is the format's, as for [`texture_uv`]: a `RedFormat`
+/// array is a `float`.
 /// The uv is taken as given, with no uv matrix, as for [`texture_uv`].
 pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
     assert!(
@@ -5392,7 +5410,17 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::SampleLayer(layer),
-        Type::Vec4,
+        texture_type_for(map),
+    )
+}
+
+/// `texture( map ).depth( layer )` — [`texture_array`] at the default
+/// coordinate, `uv()` through the map's uv matrix, as [`texture`] reads it.
+pub fn texture_layer(map: &Texture, layer: NodeRef) -> NodeRef {
+    texture_array(
+        map,
+        transformed_uv(default_uv(map), texture_matrix_of(map, None)),
+        layer,
     )
 }
 
@@ -5643,6 +5671,18 @@ pub fn texture_3d_load_level(
         TextureSource::Texture3D(volume.clone()),
         coord.to_ivec3(),
         SampleMode::LoadTexelLevel(level.into()),
+        texture_3d_type(volume),
+    )
+}
+
+/// `texture3D( volume ).sample( uv )` — a `textureSample` of the volume at `uv`
+/// in `[ 0, 1 ]³`, typed by the volume's format as [`texture_3d_load`] is,
+/// where [`Texture3DNode::sample`] is a `vec4` whatever the format.
+pub fn texture_3d_sample(volume: &crate::textures::Data3DTexture, uv: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::Texture3D(volume.clone()),
+        uv,
+        SampleMode::Sample,
         texture_3d_type(volume),
     )
 }

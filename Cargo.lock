@@ -1809,6 +1809,7 @@ dependencies = [
  "basisu",
  "bytemuck",
  "draco-core",
+ "flate2",
  "image-webp",
  "jpeg-encoder",
  "js-sys",

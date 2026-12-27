@@ -7,7 +7,7 @@ use crate::core::ObjectRef;
 use crate::error::Error;
 use crate::lights::{light_probe_grid, LightProbeGridNode, LightProbeGridState, ATLAS_PADDING};
 use crate::math::{Box3, Vector3};
-use crate::renderer::RenderTarget3D;
+use crate::renderer::{RenderTarget, RenderTargetOptions};
 use crate::textures::{Data3DTexture, TextureType};
 
 use super::light_probe_grid_bake::BakeResources;
@@ -30,7 +30,7 @@ pub(super) struct Inner {
     size: Vector3,
     pub(super) state: Rc<LightProbeGridState>,
     node: LightProbeGridNode,
-    render_target: RenderTarget3D,
+    render_target: RenderTarget,
     pub(super) bake: RefCell<BakeResources>,
 }
 
@@ -74,13 +74,25 @@ impl LightProbeGrid {
         // `_ensureTextures()`. Atlas depth: 7 sub-volumes, each with
         // ATLAS_PADDING slices at both ends.
         let atlas_depth = 7 * (nz + 2 * ATLAS_PADDING);
-        let render_target = RenderTarget3D::new(nx, ny, atlas_depth, TextureType::HalfFloat)?;
+        let render_target = RenderTarget::new_3d(
+            nx,
+            ny,
+            atlas_depth,
+            RenderTargetOptions {
+                texture_type: TextureType::HalfFloat,
+                depth_buffer: false,
+                ..Default::default()
+            },
+        )?;
+        let texture = render_target
+            .texture_3d()
+            .expect("three-rs: a 3D render target has a volume");
         let state = Rc::new(LightProbeGridState {
             bounding_box: Cell::new(Box3::default()),
             resolution,
             priority: Cell::new(0.0),
             intensity: Cell::new(1.0),
-            texture: render_target.texture(),
+            texture,
         });
         let node = LightProbeGridNode::new(state.clone());
         let grid = Self(Rc::new(Inner {
@@ -138,7 +150,7 @@ impl LightProbeGrid {
     }
 
     /// `grid._renderTarget`.
-    pub(crate) fn render_target(&self) -> &RenderTarget3D {
+    pub(crate) fn render_target(&self) -> &RenderTarget {
         &self.0.render_target
     }
 

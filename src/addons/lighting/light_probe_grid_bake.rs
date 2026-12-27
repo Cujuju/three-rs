@@ -495,7 +495,7 @@ impl LightProbeGrid {
 
         let mut renderer = renderer.save_state();
         let auto_clear = renderer.auto_clear;
-        let atlas = self.render_target().target();
+        let atlas = self.render_target();
         let viewport = atlas.viewport();
         let visible = std::mem::replace(&mut self.object().borrow_mut().visible, false);
         scene.node.update_matrix_world(true);
@@ -636,7 +636,7 @@ impl LightProbeGrid {
                         slices.push(base + ATLAS_PADDING + nz);
                     }
                     for slice in slices {
-                        renderer.set_render_target_3d(atlas, slice);
+                        renderer.set_render_target_layer(Some(atlas.clone()), slice);
                         renderer.render_quad(quad);
                     }
                 }

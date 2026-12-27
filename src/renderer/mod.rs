@@ -49,7 +49,7 @@ use programs::{
 pub use programs::{LightState, SubCamera, UniformContext};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
-pub use render_target::{RenderTarget, RenderTarget3D, RenderTargetOptions, OUTPUT_ATTACHMENT};
+pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
 pub use ssaa_pass::SsaaPassNode;
 
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
@@ -950,9 +950,7 @@ struct PassTarget {
     /// ([`RenderTarget::set_count`] 0), whose pipelines have no colour target;
     /// `color_format` then says only what type the fragment stage writes.
     color: Option<wgpu::TextureView>,
-    /// `colorAttachment.depthSlice` — the slice of a [`RenderTarget3D`]
-    /// attachment 0 is drawn into (`WebGPUBackend._getRenderPassDescriptor()`,
-    /// `renderTarget.isRenderTarget3D`).
+    /// `depthSlice` — the slice of a 3D `color` view the pass draws into.
     depth_slice: Option<u32>,
     /// The MRT colour attachments past the first, in
     /// `renderTarget.textures` order — so an attachment's position here is the
@@ -1276,9 +1274,9 @@ pub struct Renderer {
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
     active_mipmap_level: u32,
-    /// `renderer._activeCubeFace`, for a [`RenderTarget3D`] its depth slice;
-    /// see [`Renderer::set_render_target_3d`].
-    active_slice: u32,
+    /// `Renderer._activeCubeFace` — the layer or slice of `render_target`'s
+    /// colour texture a pass draws into, where it has several.
+    active_cube_face: u32,
     /// `Renderer._mrt` — the MRT configuration the *pass* sets, which
     /// `NodeMaterial.setup()` merges each material's own `mrtNode` over.
     /// The pass's `updateBefore()` sets it from its own `set_mrt` and
@@ -1871,7 +1869,7 @@ impl Renderer {
             canvas: None,
             render_target: None,
             active_mipmap_level: 0,
-            active_slice: 0,
+            active_cube_face: 0,
             mrt: None,
             frame_buffer_target: None,
             opaque_frame: None,
@@ -2105,16 +2103,32 @@ impl Renderer {
         active_mipmap_level: u32,
     ) {
         self.render_target = render_target;
+        self.active_cube_face = 0;
         self.active_mipmap_level = active_mipmap_level;
-        self.active_slice = 0;
     }
 
-    /// `renderer.setRenderTarget( target, slice )` for a [`RenderTarget3D`]:
-    /// the passes that follow draw into depth slice `slice` of its texture.
-    /// Three passes the slice as `activeCubeFace`.
-    pub fn set_render_target_3d(&mut self, render_target: &RenderTarget3D, slice: u32) {
-        self.set_render_target(Some(render_target.target().clone()));
-        self.active_slice = slice;
+    /// `renderer.setRenderTarget( target, activeCubeFace )` for an array
+    /// target ([`RenderTarget::set_depth`]) or a 3D one
+    /// ([`RenderTarget::new_3d`]): the passes that follow, clears included,
+    /// draw into that one layer or slice.
+    ///
+    /// `WebGPUBackend.beginRender()` views the layer as `baseArrayLayer:
+    /// activeCubeFace, arrayLayerCount: 1`, and gives a 3D attachment
+    /// `depthSlice: activeCubeFace`. A pass into a layer that does not exist
+    /// panics. An ordinary target ignores the argument.
+    pub fn set_render_target_layer(
+        &mut self,
+        render_target: Option<RenderTarget>,
+        active_cube_face: u32,
+    ) {
+        self.render_target = render_target;
+        self.active_cube_face = active_cube_face;
+        self.active_mipmap_level = 0;
+    }
+
+    /// `renderer.getActiveCubeFace()`.
+    pub fn active_cube_face(&self) -> u32 {
+        self.active_cube_face
     }
 
     /// `renderer.getActiveMipmapLevel()`.
@@ -5978,6 +5992,32 @@ impl Renderer {
         self.read_texture_pixels(&texture, width, height)
     }
 
+    /// [`read_target_pixels`](Self::read_target_pixels) of one layer or slice
+    /// of an array or 3D target — `readRenderTargetPixelsAsync()`'s
+    /// `faceIndex`.
+    #[doc(hidden)]
+    pub fn read_target_layer_pixels(
+        &mut self,
+        render_target: &RenderTarget,
+        layer: u32,
+    ) -> Result<(u32, u32, Vec<u8>), Error> {
+        self.prepare_render_target(render_target);
+
+        let inner = render_target.inner().borrow();
+        let (width, height) = (inner.width, inner.height);
+        let texture = inner.texture.with_gpu(|gpu| gpu.clone());
+        drop(inner);
+
+        let format = texture.format();
+        if format.block_copy_size(None) != Some(4) {
+            return Err(Error::Readback {
+                reason: format!("{format:?} is not a four-byte-per-pixel format"),
+            });
+        }
+        let readback = self.submit_readback_at(&texture, 0, layer, width, height)?;
+        self.finish_readback(readback)
+    }
+
     /// `renderer.readRenderTargetPixelsAsync( renderTarget, x, y, width,
     /// height, textureIndex )`: the `width` x `height` rectangle at `( x, y )`
     /// of `renderTarget.textures[ textureIndex ]`, as tightly packed RGBA8
@@ -6102,7 +6142,11 @@ impl Renderer {
         height: u32,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
         let readback = self.submit_readback(texture, width, height)?;
+        self.finish_readback(readback)
+    }
 
+    /// The blocking half of a readback: wait for the copy, strip the padding.
+    fn finish_readback(&self, readback: PendingReadback) -> Result<(u32, u32, Vec<u8>), Error> {
         let slice = readback.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
         self.device
@@ -7589,8 +7633,7 @@ impl Renderer {
                     gpu,
                     format,
                     level as u32,
-                    image.width,
-                    image.height,
+                    (image.width, image.height, 1),
                     &image.data,
                     inner.flip_y,
                 );
@@ -7602,18 +7645,19 @@ impl Renderer {
             .data
             .as_ref()
             .expect("three-rs: the texture has no image data");
-        self.write_texture_level(gpu, format, 0, width, height, data, inner.flip_y);
+        let size = (width, height, inner.depth.max(1));
+        self.write_texture_level(gpu, format, 0, size, data, inner.flip_y);
     }
 
-    /// One level of [`upload_texture_2d`](Self::upload_texture_2d).
-    #[allow(clippy::too_many_arguments)]
+    /// One level of [`upload_texture_2d`](Self::upload_texture_2d), with
+    /// every layer of it: `_copyBufferToTexture()` and its `flipY` are run
+    /// once per layer.
     fn write_texture_level(
         &self,
         gpu: &wgpu::Texture,
         format: wgpu::TextureFormat,
         mip_level: u32,
-        width: u32,
-        height: u32,
+        (width, height, layers): (u32, u32, u32),
         data: &[u8],
         flip_y: bool,
     ) {
@@ -7630,8 +7674,10 @@ impl Renderer {
         let rows: Vec<u8> = if flip_y {
             let stride = (width * bytes_per_texel) as usize;
             let mut flipped = Vec::with_capacity(data.len());
-            for row in (0..height as usize).rev() {
-                flipped.extend_from_slice(&data[row * stride..(row + 1) * stride]);
+            for layer in data.chunks_exact(stride * height as usize) {
+                for row in layer.chunks_exact(stride).rev() {
+                    flipped.extend_from_slice(row);
+                }
             }
             flipped
         } else {
@@ -7654,7 +7700,7 @@ impl Renderer {
             wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
         );
     }
@@ -7834,21 +7880,25 @@ impl Renderer {
     }
 
     /// `renderer.copyTextureToTexture( source.texture, destination.texture )`
-    /// for two [`RenderTarget3D`]s of one size and type: the whole volume,
-    /// every slice.
+    /// for two [`RenderTarget::new_3d`] targets of one size and type: the
+    /// whole volume, every slice.
     ///
     /// # Panics
     ///
-    /// If the two sizes differ.
-    pub fn copy_render_target_3d(&mut self, source: &RenderTarget3D, destination: &RenderTarget3D) {
+    /// If either is not a 3D target, or the two sizes differ.
+    pub fn copy_render_target_3d(&mut self, source: &RenderTarget, destination: &RenderTarget) {
+        let [source, destination] = [source, destination].map(|target| {
+            target
+                .texture_3d()
+                .expect("three-rs: copy_render_target_3d() copies between 3D render targets")
+        });
         let size = source.size();
         assert_eq!(
             size,
             destination.size(),
             "three-rs: copy_render_target_3d() copies between targets of one size"
         );
-        let [source, destination] = [source, destination].map(|target| {
-            let texture = target.texture();
+        let [source, destination] = [source, destination].map(|texture| {
             self.create_data3d_texture(&texture);
             texture.with_gpu(|gpu| gpu.clone())
         });
@@ -9064,12 +9114,30 @@ impl Renderer {
              depth buffer, no depth texture, no MSAA (samples <= 1) and no extra MRT \
              attachments; per-level depth and MSAA textures are not ported",
         );
+        // `baseArrayLayer: activeCubeFace, arrayLayerCount: 1`, or for a 3D
+        // attachment the whole volume and `depthSlice: activeCubeFace`.
+        let layered = inner.is_layered();
+        let volume = inner.texture_3d.is_some();
+        if layered {
+            inner.assert_layered();
+            assert!(
+                self.active_cube_face < inner.depth_layers,
+                "three-rs: active cube face {} is past the render target's {} layer(s)",
+                self.active_cube_face,
+                inner.depth_layers,
+            );
+        }
+        let layer = (layered && !volume).then_some(self.active_cube_face);
+        let depth_slice = volume.then_some(self.active_cube_face);
         // `renderTarget.textures` is empty for a depth-only target.
         let single = (!inner.depth_only).then(|| {
             inner.texture.with_gpu(|gpu| {
                 gpu.create_view(&wgpu::TextureViewDescriptor {
                     base_mip_level: level,
                     mip_level_count: Some(1),
+                    dimension: layer.map(|_| wgpu::TextureViewDimension::D2),
+                    base_array_layer: layer.unwrap_or(0),
+                    array_layer_count: layer.map(|_| 1),
                     ..Default::default()
                 })
             })
@@ -9163,13 +9231,16 @@ impl Renderer {
 
         PassTarget {
             color,
-            depth_slice: inner.volume.is_some().then_some(self.active_slice),
+            depth_slice,
             extra_colors,
             extra_color_targets,
             color_blend,
             clear_colors,
             resolve,
-            color_texture: (!inner.depth_only).then(|| inner.texture.with_gpu(|gpu| gpu.clone())),
+            // The framebuffer copies read layer 0 of what they are given, so a
+            // layered target offers none.
+            color_texture: (!inner.depth_only && !layered)
+                .then(|| inner.texture.with_gpu(|gpu| gpu.clone())),
             depth,
             depth_layers,
             depth_texture,
@@ -9360,8 +9431,9 @@ impl Renderer {
 
         let format = inner.texture.format();
 
-        // A `RenderTarget3D`'s attachment is its volume.
-        if let Some(volume) = &inner.volume {
+        // A 3D target's attachment is its volume, which a shader or a copy may
+        // have created before the first pass into it.
+        if let Some(volume) = &inner.texture_3d {
             self.create_data3d_texture(volume);
             if !inner.texture.has_gpu() {
                 inner.texture.set_gpu(volume.with_gpu(|gpu| gpu.clone()));
@@ -9369,31 +9441,30 @@ impl Renderer {
         }
 
         if !inner.depth_only && !inner.texture.has_gpu() {
-            inner
-                .texture
-                .set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("three-rs render target"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
+            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("three-rs render target"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: inner.depth_layers,
+                },
+                mip_level_count: inner.color_mip_level_count(),
+                // The resolved, sampleable texture is always single-sample;
+                // `samples > 1` adds the MSAA texture below.
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC
+                    | if inner.copy_destination {
+                        wgpu::TextureUsages::COPY_DST
+                    } else {
+                        wgpu::TextureUsages::empty()
                     },
-                    mip_level_count: inner.color_mip_level_count(),
-                    // The resolved, sampleable texture is always single-sample;
-                    // `samples > 1` adds the MSAA texture below.
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | if inner.copy_destination {
-                            wgpu::TextureUsages::COPY_DST
-                        } else {
-                            wgpu::TextureUsages::empty()
-                        },
-                    view_formats: &[],
-                }));
+                view_formats: &[],
+            });
+            inner.texture.set_gpu(gpu);
         }
 
         // `renderTarget.textures` past the first: the same descriptor, one GPU

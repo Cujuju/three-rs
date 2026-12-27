@@ -21,9 +21,11 @@ three-rs/toon_outline_frames
 three-rs/pmrem_equirect
 three-rs/pmrem_scene
 three-rs/renderer_array_camera
+three-rs/renderer_array_texture
 three-rs/renderer_blending
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_geometry
+three-rs/renderer_centroid_sampling
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points
 three-rs/renderer_compute_subgroups
@@ -45,6 +47,7 @@ three-rs/renderer_procedural_terrain
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
+three-rs/renderer_render_target_layers
 three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
 three-rs/renderer_skinning_instancing_individual
@@ -52,6 +55,7 @@ three-rs/renderer_shadowmap_array
 three-rs/renderer_shadowmap_csm
 three-rs/renderer_sprites
 three-rs/renderer_sun_light
+three-rs/renderer_storage_buffer
 three-rs/renderer_textures
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes

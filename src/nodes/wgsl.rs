@@ -496,11 +496,21 @@ pub(crate) const INVERSE_MAT3_SNIPPET: &str = "fn tsl_inverse_mat3( m : mat3x3<f
 /// `WGSLNodeBuilder.generateTextureLoad()` for the non-filterable path: the
 /// texel coordinate is the UV through the texture's wrap function
 /// ([`wrap_function_2d`]), scaled by `textureDimensions` and clamped.
-pub(crate) fn texture_load(texture: &str, wrap: &str, uv: &str, dims: &str) -> String {
+///
+/// `layer` is the `depthSnippet` of an array texture, an argument of its own
+/// between the coordinate and the level.
+pub(crate) fn texture_load(
+    texture: &str,
+    wrap: &str,
+    uv: &str,
+    dims: &str,
+    layer: Option<&str>,
+) -> String {
+    let layer = layer.map_or(String::new(), |layer| format!("{layer}, "));
     format!(
         "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
          vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
-         u32( 0 ) )"
+         {layer}u32( 0 ) )"
     )
 }
 

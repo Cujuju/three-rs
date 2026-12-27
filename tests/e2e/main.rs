@@ -750,9 +750,21 @@ mod webgpu_postprocessing_outline;
 #[allow(dead_code)]
 mod webgpu_clipping;
 
+#[path = "../../examples/webgpu_centroid_sampling.rs"]
+#[allow(dead_code)]
+mod webgpu_centroid_sampling;
 #[path = "../../examples/webgpu_clipping_stencil.rs"]
 #[allow(dead_code)]
 mod webgpu_clipping_stencil;
+#[path = "../../examples/webgpu_rendertarget_2d-array_3d.rs"]
+#[allow(dead_code)]
+mod webgpu_rendertarget_2d_array_3d;
+#[path = "../../examples/webgpu_storage_buffer.rs"]
+#[allow(dead_code)]
+mod webgpu_storage_buffer;
+#[path = "../../examples/webgpu_textures_2d-array.rs"]
+#[allow(dead_code)]
+mod webgpu_textures_2d_array;
 
 /// The two clipping rungs' pixel tests.
 mod clipping;
@@ -9967,6 +9979,217 @@ fn webgpu_postprocessing_lensflare() {
     );
 }
 
+/// Not graded: three.js itself scores 0.818% (818 pixels) against its own
+/// `webgpu_storage_buffer.jpg` on this machine, over the 0.1% limit, and lists
+/// the page in `test/e2e/puppeteer.js`' exceptions. See
+/// `docs/webgpu_storage_buffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_storage_buffer() {
+    let name = "webgpu_storage_buffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_storage_buffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_storage_buffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_storage_buffer::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_textures_2d-array`: one slice of a `DataArrayTexture`, a head scan
+/// of 109 `RedFormat` layers read with `textureLoad`. The layer is
+/// `( oscTriangle( time * 0.5 ) + 1 ) / 2 * 109`, 109 at time 0, which the
+/// driver clamps to the last. Three's own frame differs in 0 pixels, and so
+/// does this.
+#[test]
+fn webgpu_textures_2d_array() {
+    let name = "webgpu_textures_2d-array";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_textures_2d_array::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_textures_2d_array::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_textures_2d_array::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A scan as an array texture and a volume, and the two render targets a quad
+/// copies it into, one slice every 50 ms.
+///
+/// The pinned clock would leave one slice in the targets. `setInterval()` is
+/// not pinned in three's harness: its screenshot here, and its reference, both
+/// hold 53, so the interval is fired that often before the frame.
+///
+/// Ignored: three itself fails `webgpu_rendertarget_2d-array_3d.jpg` on this
+/// machine by 739 pixels, all in the four HTML captions, whose font is not the
+/// reference machine's, and lists the page as an exception. The port does not
+/// draw the captions and scores 1629. Outside their boxes it is identical to
+/// three's own frame. See `docs/webgpu_rendertarget_2d-array_3d-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_rendertarget_2d_array_3d() {
+    let name = "webgpu_rendertarget_2d-array_3d";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_rendertarget_2d_array_3d::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    for _ in 1..53 {
+        webgpu_rendertarget_2d_array_3d::write_slice(&mut app);
+    }
+    webgpu_rendertarget_2d_array_3d::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_rendertarget_2d_array_3d::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The same hundred squares without and with multisampling, their uvs ending on
+/// the edge of an atlas tile.
+///
+/// Ignored: three itself fails `webgpu_centroid_sampling.jpg` on this machine
+/// by 637 pixels: 578 in the two HTML captions, whose font is not the reference
+/// machine's, and 59 on the outlines of the multisampled squares. The port does
+/// not draw the captions and scores 571. Below them it is identical to three's
+/// own frame. See
+/// `docs/webgpu_centroid_sampling-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_centroid_sampling() {
+    let name = "webgpu_centroid_sampling";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_centroid_sampling::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_centroid_sampling::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_centroid_sampling::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -10396,6 +10619,10 @@ fn steady_frame_builds_nothing() {
     // Two transmission copies a frame, at the first back-side and the first
     // front-side draw: both textures exist from frame one.
     rung!(webgpu_materials_transmission);
+    rung!(webgpu_textures_2d_array);
+    rung!(webgpu_storage_buffer);
+    rung!(webgpu_centroid_sampling);
+    rung!(webgpu_rendertarget_2d_array_3d);
 }
 
 // ---------------------------------------------------------------------------

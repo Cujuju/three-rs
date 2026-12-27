@@ -49,8 +49,8 @@ pub struct Data3DTextureInner {
     /// `texture.isStorageTexture` — created with `STORAGE_BINDING` and bound
     /// as `texture_storage_3d` by `storageTexture()` / `textureStore()`.
     pub is_storage: bool,
-    /// `texture.isRenderTargetTexture` — the volume of a
-    /// [`RenderTarget3D`](crate::renderer::RenderTarget3D): created with
+    /// `texture.isRenderTargetTexture` — the attachment of a
+    /// [`RenderTarget::new_3d`](crate::RenderTarget::new_3d): created with
     /// `RENDER_ATTACHMENT`, drawn into slice by slice, never uploaded to.
     pub is_render_target: bool,
     /// `texture.generateMipmaps` — see
@@ -131,9 +131,11 @@ impl Data3DTexture {
         texture
     }
 
-    /// `renderTarget3D.texture`: `new Data3DTexture( null, width, height,
-    /// depth )` with `isRenderTargetTexture = true` and the render target
-    /// options' `LinearFilter` pair.
+    /// The `new Data3DTexture( null, width, height, depth )` a `RenderTarget3D`
+    /// puts in `renderTarget.textures`, with `_setTextureOptions()`' minifying
+    /// filter: `LinearFilter` unless the options say otherwise. The magnifying
+    /// one stays `Data3DTexture`'s own `NearestFilter` until
+    /// [`set_mag_filter`](Self::set_mag_filter).
     pub(crate) fn render_target(
         width: u32,
         height: u32,
@@ -143,9 +145,8 @@ impl Data3DTexture {
         let texture = Self::with(None, width, height, depth, format, false);
         {
             let mut inner = texture.0.borrow_mut();
-            inner.is_render_target = true;
-            inner.mag_filter = TextureFilter::Linear;
             inner.min_filter = MinFilter::Linear;
+            inner.is_render_target = true;
         }
         texture
     }
@@ -307,7 +308,7 @@ impl Data3DTexture {
         let mut inner = self.0.borrow_mut();
         assert!(
             !inner.is_storage && !inner.is_render_target,
-            "three-rs: a Storage3DTexture or a RenderTarget3D's texture is written by the GPU, not from the CPU"
+            "three-rs: a Storage3DTexture or a render target is written by the GPU, not from the CPU"
         );
         let expected = inner.data.as_ref().map_or(0, Vec::len);
         assert_eq!(
@@ -325,6 +326,15 @@ impl Data3DTexture {
         self.0.borrow().version
     }
 
+    /// Drops a render target's GPU texture, and takes the size the next one
+    /// will have.
+    pub(crate) fn reset_gpu(&self, width: u32, height: u32) {
+        let mut inner = self.0.borrow_mut();
+        inner.width = width;
+        inner.height = height;
+        inner.gpu = None;
+    }
+
     pub(crate) fn set_gpu(&self, gpu: wgpu::Texture) {
         self.0.borrow_mut().gpu = Some(gpu);
     }
@@ -334,12 +344,12 @@ impl Data3DTexture {
     }
 
     /// True when the GPU texture is missing, or — for a data texture — the
-    /// bytes have moved on since the last upload. A storage or a render target
-    /// texture is never uploaded to, so once it exists it is current.
+    /// bytes have moved on since the last upload. A storage texture is never
+    /// uploaded to, nor is a render target's, so once one exists it is current.
     pub(crate) fn needs_upload(&self) -> bool {
         let inner = self.0.borrow();
-        inner.gpu.is_none()
-            || (!inner.is_storage && !inner.is_render_target && inner.uploaded != inner.version)
+        let from_cpu = !inner.is_storage && !inner.is_render_target;
+        inner.gpu.is_none() || (from_cpu && inner.uploaded != inner.version)
     }
 
     pub(crate) fn mark_uploaded(&self) {
