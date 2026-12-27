@@ -137,4 +137,5 @@ examples! {
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer PostprocessingFog, webgpu_postprocessing_fog, "../../examples/webgpu_postprocessing_fog.rs";
     viewer CustomFog, webgpu_custom_fog, "../../examples/webgpu_custom_fog.rs";
+    viewer CustomFogScattering, webgpu_custom_fog_scattering, "../../examples/webgpu_custom_fog_scattering.rs";
 }

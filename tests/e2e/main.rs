@@ -292,6 +292,9 @@ mod webgpu_postprocessing_pixel;
 #[path = "../../examples/webgpu_custom_fog.rs"]
 #[allow(dead_code)]
 mod webgpu_custom_fog;
+#[path = "../../examples/webgpu_custom_fog_scattering.rs"]
+#[allow(dead_code)]
+mod webgpu_custom_fog_scattering;
 #[path = "../../examples/webgpu_postprocessing_fog.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_fog;
@@ -2016,6 +2019,94 @@ fn custom_fog_settings_change_the_frame() {
     app.new_seed();
     let moved = differ(&page, &frame(&mut app));
     assert!(moved > 20_000, "the new seed moved {moved} pixels");
+}
+
+/// Bare trees in exponential fog, with a half-size blur of the frame mixed in
+/// by the fog's own factor. See `docs/webgpu_custom_fog_scattering-progress.md`.
+#[test]
+fn webgpu_custom_fog_scattering() {
+    let name = "webgpu_custom_fog_scattering";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_custom_fog_scattering::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_custom_fog_scattering::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_custom_fog_scattering::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The GUI: the blur in or out, the density, which also moves the far plane,
+/// and the blur's spread.
+#[test]
+fn custom_fog_scattering_settings_change_the_frame() {
+    use webgpu_custom_fog_scattering::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.set_scattering_enabled(false);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 1000, "the scattering moved {moved} pixels");
+    app.set_scattering_enabled(true);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.scattering.factor.set(vec![5.]);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 1000, "the spread moved {moved} pixels");
+    app.scattering.factor.set(vec![2.]);
+
+    app.set_density(0.05);
+    let far = app.camera.borrow().far;
+    assert!(((-(0.05 * far).powi(2)).exp() - 0.001).abs() < 1e-12);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 20_000, "the density moved {moved} pixels");
+    app.set_density(0.11);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
 }
 
 /// The steampunk camera on a mirror disc, reflecting the previous frame.
@@ -7409,6 +7500,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
     rung!(webgpu_postprocessing_fog);
     rung!(webgpu_custom_fog);
+    rung!(webgpu_custom_fog_scattering);
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
     // `Reprojection.update()` does. The history and the resolve also swap
