@@ -41,7 +41,7 @@ pub type VolumeFn = Rc<dyn Fn(&NodeRef) -> NodeRef>;
 /// let mut volume = VolumeNodeMaterial::default();
 /// volume.steps.set(vec![12.0]);
 /// volume.scattering_node = Some(Rc::new(|position_ray| {
-///     position_ray.y().negate().exp()
+///     exp(position_ray.y().negate())
 /// }));
 /// let material = volume.build();
 /// ```

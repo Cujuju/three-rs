@@ -200,7 +200,11 @@ impl Renderer {
                         wgpu::RenderBundleDepthStencil {
                             format,
                             depth_read_only: false,
-                            stencil_read_only: false,
+                            // As the pass has it, which gives `stencil_ops`
+                            // only to a stencil aspect: a browser refuses a
+                            // bundle that differs, and wgpu-core works it
+                            // out from the format.
+                            stencil_read_only: !format.has_stencil_aspect(),
                         }
                     }),
                     sample_count: target.sample_count,
