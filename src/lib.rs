@@ -145,6 +145,7 @@ pub mod lights;
 pub mod loaders;
 pub mod materials;
 pub mod math;
+pub mod media;
 pub mod nodes;
 pub mod objects;
 pub mod renderer;
