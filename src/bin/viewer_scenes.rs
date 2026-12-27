@@ -136,4 +136,5 @@ examples! {
     viewer PostprocessingSsrMirror, webgpu_postprocessing_ssr_mirror, "../../examples/webgpu_postprocessing_ssr_mirror.rs";
     viewer MorphtargetsFace, webgpu_morphtargets_face, "../../examples/webgpu_morphtargets_face.rs";
     viewer VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
+    viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
 }

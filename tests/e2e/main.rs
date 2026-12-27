@@ -490,6 +490,10 @@ mod webgpu_volume_perlin;
 #[allow(dead_code)]
 mod webgpu_volume_cloud;
 
+#[path = "../../examples/webgpu_volume_fire.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_fire;
+
 #[path = "../../examples/webgpu_struct_drawindirect.rs"]
 #[allow(dead_code)]
 mod webgpu_struct_drawindirect;
@@ -4841,6 +4845,51 @@ fn webgpu_volume_cloud() {
     });
 }
 
+/// The fire on its first frame. The clock is pinned, so the fluid has not
+/// stepped and nothing burns: what is graded is the curl-noise kernel, both
+/// volume passes, the transmitted shadow and the composite, over empty fields.
+#[test]
+fn webgpu_volume_fire() {
+    let name = "webgpu_volume_fire";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_fire::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_fire::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_fire::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -7230,6 +7279,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_struct_drawindirect);
     rung!(webgpu_volume_perlin);
     rung!(webgpu_volume_cloud);
+    rung!(webgpu_volume_fire);
     rung!(webgpu_compute_texture);
     rung!(webgpu_textures_2d_array_compressed);
     rung!(webgpu_tsl_angular_slicing);

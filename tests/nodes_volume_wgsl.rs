@@ -18,17 +18,32 @@ use std::rc::Rc;
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::volume::VolumeNodeMaterial;
-use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
-use three_rs::nodes::display::bayer16;
+use three_rs::materials::{
+    setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, SetupContext,
+};
+use three_rs::nodes::display::{bayer16, curl_noise};
+use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{NodeBuilder, NodeRef, Type};
+use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeRef, Type};
 use three_rs::textures::{CubeDepthTexture, DepthTexture};
-use three_rs::{Data3DTexture, MinFilter, Texture, TextureFilter};
+use three_rs::{Color, Data3DTexture, MinFilter, Texture, TextureFilter};
 
-/// `X = value;` or `let X = value;`, for a plain name.
+#[path = "../examples/webgpu_volume_fire.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_fire;
+
+use webgpu_volume_fire::{Fields, Uniforms, VolumeMaterials};
+
+/// `X = value;`, `let X = value;` or `var X : T = value;`, for a plain name.
 fn assignment(line: &str) -> Option<(&str, &str)> {
-    let line = line.strip_prefix("let ").unwrap_or(line);
-    let (name, value) = line.strip_suffix(';')?.split_once(" = ")?;
+    let declared = line.strip_prefix("var ");
+    let line = declared
+        .or_else(|| line.strip_prefix("let "))
+        .unwrap_or(line);
+    let (mut name, value) = line.strip_suffix(';')?.split_once(" = ")?;
+    if declared.is_some() {
+        name = name.split_once(" : ")?.0;
+    }
     name.chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_')
         .then_some((name, value))
@@ -101,6 +116,8 @@ fn canonical(wgsl: &str) -> String {
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
+        // `var X : T;` says nothing its assignments do not.
+        .filter(|line| !line.starts_with("var ") || line.contains(" = "))
         .collect();
     let kept = stateful(&lines);
     let mut values: HashMap<String, String> = HashMap::new();
@@ -283,5 +300,161 @@ fn volume_lighting_fragment_matches_three() {
         &section(&program.fragment_wgsl, "// flow", "output.color"),
         &section(three, "// flow", "output.color"),
         "volume_lighting fragment flow",
+    );
+}
+
+#[test]
+fn volume_fire_curl_noise_matches_three() {
+    let flow = webgpu_volume_fire::compute_curl_noise(&Uniforms::default(), &Fields::default());
+    let wgsl = NodeBuilder::new().build_compute(&flow).wgsl;
+    let three = include_str!("fixtures/volume/fire_curl_noise.compute.wgsl");
+    validate(&wgsl, "fire curl noise");
+    for (what, from) in [
+        ("permute", "( x : vec4<f32> ) -> vec4<f32> {"),
+        ("snoise", "( v : vec3<f32> ) -> f32 {"),
+        ("snoiseVec3", "( x : vec3<f32> ) -> vec3<f32> {"),
+    ] {
+        let body = |wgsl: &str| {
+            let (_, rest) = wgsl.split_once(from).expect(what);
+            section(&format!("{{\n{rest}"), "{", "}")
+        };
+        assert_same(&body(&wgsl), &body(three), what);
+    }
+    // The port casts a held coordinate to the type it already has.
+    let store = |wgsl: &str| wgsl.replace("vec3<u32>( nodeConst0 )", "nodeConst0");
+    assert_same(
+        &section(&store(&wgsl), "if ( instanceIndex", "textureStore"),
+        &section(three, "if ( instanceIndex", "textureStore"),
+        "fire curl noise main",
+    );
+}
+
+/// `curlNoise` itself is what the page writes out by hand, for its own `e`.
+#[test]
+fn curl_noise_is_valid_wgsl() {
+    let out = storage_f32(&[0.0; 3], Type::Vec3);
+    let noise = curl_noise(vec3(0.1, 0.2, 0.3));
+    let flow = ComputeFlow::new(vec![out.element(instance_index()).assign(noise)], 1);
+    validate(
+        &NodeBuilder::new().build_compute(&flow).wgsl,
+        "curlNoise in a kernel",
+    );
+}
+
+/// The page's two lights, the fire's own and then the key light, with the
+/// transmitted shadow map of the latter if the material receives shadows.
+fn fire_context(uniforms: &Uniforms) -> SetupContext {
+    SetupContext {
+        lights: vec![
+            LightDesc {
+                index: 0,
+                kind: LightKind::Point,
+                shadow_map: None,
+                color_node: Some(webgpu_volume_fire::point_light_color(uniforms)),
+                map: None,
+            },
+            LightDesc {
+                index: 1,
+                kind: LightKind::Spot,
+                shadow_map: Some(ShadowMap::Transmitted {
+                    map: Box::new(ShadowMap::Planar(DepthTexture::new())),
+                    color: Texture::new(4, 4, None),
+                }),
+                color_node: None,
+                map: None,
+            },
+        ],
+        ..SetupContext::default()
+    }
+}
+
+/// Put a transmitted shadow's terms side by side: three carries the light's
+/// colour through them as a `vec4` and takes `.xyz` at the end, the port takes
+/// it from the shadow (`docs/nodes.md` section 43). On the statements that
+/// read one, widths and the brackets they add are left out.
+fn without_transmitted_width(wgsl: &str) -> String {
+    canonical(wgsl)
+        .lines()
+        .map(|line| {
+            if !line.contains("mix( vec4<f32>( 1.0") {
+                return line.to_string();
+            }
+            line.replace("vec4<f32>( 1.0, 1.0, 1.0, 1.0 )", "1.0")
+                .replace("vec4<f32>", "")
+                .replace("vec3<f32>", "")
+                .replace(".xyz", "")
+                .replace(", 1.0 )", " )")
+                .replace(['(', ')', ' '], "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Compare the flow up to the first line starting with `to`.
+fn assert_fire_fragment(
+    material: &MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+    three: &str,
+    to: &str,
+) {
+    let flow = setup(material, ctx, None);
+    let wgsl = NodeBuilder::new().build(&flow).fragment_wgsl;
+    validate(&wgsl, "volume_fire fragment");
+    assert_same(
+        &without_transmitted_width(&section(&wgsl, "// flow", to)),
+        &without_transmitted_width(&section(three, "// flow", to)),
+        "volume_fire fragment flow",
+    );
+}
+
+/// Both states of the ping-pong, which read different textures through the
+/// same graph.
+#[test]
+fn volume_fire_fragments_match_three() {
+    let (uniforms, fields) = (Uniforms::default(), Fields::default());
+    let steps = SettableValue::new(vec![16.0]);
+    for current in [0, 1] {
+        let materials = VolumeMaterials::new(&uniforms, &fields, current, &steps);
+        assert_fire_fragment(
+            &materials.volumetric,
+            &fire_context(&uniforms),
+            include_str!("fixtures/volume/fire.fragment.wgsl"),
+            "output.color",
+        );
+        // `VolumeNodeMaterial` has no `colorNode`; the port's is the black
+        // that a missing `color` reads as, whose alpha of 1 the shadow pass
+        // would multiply in.
+        let mut shadow = materials.shadow;
+        shadow.color_node = None;
+        assert_fire_fragment(
+            &shadow_material(&shadow),
+            &SetupContext::default(),
+            include_str!("fixtures/volume/fire_shadow.fragment.wgsl"),
+            "output.color",
+        );
+    }
+}
+
+/// The surfaces the fire lights: the other branch of the light's `colorNode`,
+/// up to the diffuse term that reads it. What follows is the standard
+/// material's own, which other fixtures cover.
+#[test]
+fn volume_fire_surfaces_match_three() {
+    const POINT_LIGHT: &str = "directDiffuse = ( directDiffuse";
+    let uniforms = Uniforms::default();
+    let floor = MeshStandardNodeMaterial::standard(Color::from_hex(0x111115), 0.8, 0.0);
+    assert_fire_fragment(
+        &floor,
+        &fire_context(&uniforms),
+        include_str!("fixtures/volume/fire_floor.fragment.wgsl"),
+        POINT_LIGHT,
+    );
+    let mut teapot = MeshStandardNodeMaterial::standard(Color::from_hex(0x000000), 1.0, 1.0);
+    teapot.emissive_node = Some(webgpu_volume_fire::teapot_emissive(&uniforms));
+    assert_fire_fragment(
+        &teapot,
+        &fire_context(&uniforms),
+        include_str!("fixtures/volume/fire_teapot.fragment.wgsl"),
+        POINT_LIGHT,
     );
 }
