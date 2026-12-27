@@ -751,3 +751,35 @@ fn iridescence_lamp_materials() {
     assert_eq!(iridescent.3, [485.0, 515.0]);
     assert_eq!(iridescent.4, Some(ColorSpace::NoColorSpace));
 }
+
+/// `DispersionTest.glb`, the asset `webgpu_loader_gltf_dispersion` draws:
+/// `GLTFMaterialsDispersionExtension` copies `dispersion` beside the index of
+/// refraction, the transmission and the thickness.
+#[test]
+fn dispersion_test_materials() {
+    use three_rs::materials::MaterialKind;
+
+    let gltf = GltfLoader::load(models().join("DispersionTest.glb")).unwrap();
+
+    let mut dispersions = Vec::new();
+    gltf.scene.traverse(&mut |node| {
+        let node = node.borrow();
+        if let Some(material) = node.mesh().and_then(|mesh| mesh.material.as_ref()) {
+            if material.transmission > 0.0 {
+                assert_eq!(material.kind, MaterialKind::Physical);
+                assert!((material.thickness - 0.018478).abs() < 1e-6);
+                dispersions.push(material.dispersion);
+            }
+        }
+    });
+    assert_eq!(dispersions.len() % 5, 0);
+    let rows = dispersions.len() / 5;
+    assert!(rows > 0);
+    for value in [0.0, 0.5, 1.0, 2.0, 5.0] {
+        assert_eq!(
+            dispersions.iter().filter(|d| **d == value).count(),
+            rows,
+            "{value}"
+        );
+    }
+}

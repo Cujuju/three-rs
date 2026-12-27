@@ -2698,7 +2698,7 @@ the glow missing. §26.6 lists the pixel counts.
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+* **Dispersion (§106), iridescence, sheen, retroreflection.** Other flags of the same
   lighting model; none is in this glTF.
 
 ### 26.6 What the pixels found
@@ -7683,10 +7683,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize` and `dispersion` are `PropertyNode`s, named
-  fragment vars that three's physical or line material assigns. In the port
-  each would be a var nothing assigns.
+- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`
+  and `gapSize` are `PropertyNode`s, named fragment vars that three's physical
+  or line material assigns. In the port each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7705,11 +7704,10 @@ The features they wait on:
   They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
   `Line2`'s `useDash` branch and its `instanceDistanceStart` /
   `instanceDistanceEnd` attributes.
-- **`dispersion` and `materialDispersion`.** They need a dispersion field and
-  the dispersion loop in `getIBLVolumeRefraction`.
 
 `retroreflectivity` and `materialRetroreflectivity` came with
-`webgpu_materials_retroreflection` (§104).
+`webgpu_materials_retroreflection` (§104), `dispersion` and
+`materialDispersion` with `webgpu_loader_gltf_dispersion` (§106).
 
 ### 78.1 The BRDF and LTC functions are standalone
 
@@ -9634,8 +9632,7 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Dispersion and retroreflection, the last
-two `PhysicalLightingModel` flags, are still off for every material.
+The port makes the same three calls.
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9760,8 +9757,8 @@ The flip is static in both: the back half writes
 
 It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
-under a light is untested. So are dispersion and the multi-object
-`transparentDoublePass` order (§96.3).
+under a light is untested. So is the multi-object `transparentDoublePass` order
+(§96.3).
 
 ## 97. Component types in operators and math methods
 
@@ -10159,3 +10156,16 @@ roughness map with no colour space. An `<img>` is converted to sRGB while it is
 decoded all the same, which moves its red channel by up to 59 of 255.
 `src/loaders/icc.rs` does it for everything `ImageLoader` loads. It is not done
 for glTF images, for which three asks for `colorSpaceConversion: 'none'`.
+
+## 106. `webgpu_loader_gltf_dispersion`: a refraction per channel
+
+`dispersion` (`KHR_materials_dispersion`) and `dispersionNode` spread a
+transmissive material's index of refraction: red refracts at
+`ior - spread`, green at `ior` and blue at `ior + spread`, with
+`spread = ( ior - 1 ) · dispersion · 0.025`. `ibl_volume_refraction` then does
+its work three times in a `Loop`, and keeps one channel of each pass: the ray,
+its exit point on the screen, the bicubic read of the opaque copy and the
+attenuation along the ray. The alpha is the mean of the three reads. An index of
+1 has no spread, whatever the dispersion is.
+
+`tests/nodes_transmission_wgsl.rs` compares the loop with three's dump.

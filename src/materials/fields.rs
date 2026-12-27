@@ -84,6 +84,7 @@ pub(crate) enum Field {
     SheenColor,
     SheenRoughness,
     Retroreflectivity,
+    Dispersion,
     DiffuseRoughness,
     Ior,
     SpecularIntensity,
@@ -133,12 +134,13 @@ pub(crate) enum Field {
     ClearcoatNode,
     ClearcoatRoughnessNode,
     RetroreflectivityNode,
+    DispersionNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 90] = {
+    pub(crate) const ALL: [Field; 92] = {
         use Field::*;
         [
             Color,
@@ -185,6 +187,7 @@ impl Field {
             SheenColor,
             SheenRoughness,
             Retroreflectivity,
+            Dispersion,
             DiffuseRoughness,
             Ior,
             SpecularIntensity,
@@ -231,6 +234,7 @@ impl Field {
             ClearcoatNode,
             ClearcoatRoughnessNode,
             RetroreflectivityNode,
+            DispersionNode,
         ]
     };
 
@@ -282,6 +286,7 @@ impl Field {
             SheenColor => "sheenColor",
             SheenRoughness => "sheenRoughness",
             Retroreflectivity => "retroreflectivity",
+            Dispersion => "dispersion",
             DiffuseRoughness => "diffuseRoughness",
             Ior => "ior",
             SpecularIntensity => "specularIntensity",
@@ -328,6 +333,7 @@ impl Field {
             ClearcoatNode => "clearcoatNode",
             ClearcoatRoughnessNode => "clearcoatRoughnessNode",
             RetroreflectivityNode => "retroreflectivityNode",
+            DispersionNode => "dispersionNode",
         }
     }
 
@@ -384,6 +390,7 @@ impl Field {
             ClearcoatNode => m.clearcoat_node.is_some(),
             ClearcoatRoughnessNode => m.clearcoat_roughness_node.is_some(),
             RetroreflectivityNode => m.retroreflectivity_node.is_some(),
+            DispersionNode => m.dispersion_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -407,6 +414,7 @@ impl Field {
             | SheenColor
             | SheenRoughness
             | Retroreflectivity
+            | Dispersion
             | DiffuseRoughness
             | Ior
             | SpecularIntensity
@@ -603,7 +611,9 @@ const PHYSICAL: &[Field] = &[
     SheenColor,
     SheenRoughness,
     Retroreflectivity,
+    Dispersion,
     RetroreflectivityNode,
+    DispersionNode,
     Iridescence,
     IridescenceIor,
     IridescenceThicknessMinimum,
@@ -960,9 +970,8 @@ mod tests {
             }
             // Read only to interpolate by the map.
             IridescenceThicknessMinimum => vec![Iridescence, IridescenceThicknessMap],
-            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor => {
-                vec![Transmission]
-            }
+            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor
+            | Dispersion | DispersionNode => vec![Transmission],
             BackdropAlphaNode => vec![BackdropNode],
             ThicknessDistortionNode
             | ThicknessAmbientNode
@@ -1045,6 +1054,7 @@ mod tests {
             SheenColor => m.sheen_color = c,
             SheenRoughness => m.sheen_roughness = 0.5,
             Retroreflectivity => m.retroreflectivity = 0.5,
+            Dispersion => m.dispersion = 0.5,
             DiffuseRoughness => m.diffuse_roughness = 0.5,
             Ior => m.ior = 1.2,
             SpecularIntensity => m.specular_intensity = 0.5,
@@ -1093,6 +1103,7 @@ mod tests {
                 m.clearcoat_roughness_node = t.node(field).map(|n| n.x());
             }
             RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
+            DispersionNode => m.dispersion_node = t.node(field).map(|n| n.x()),
         }
     }
 
@@ -1128,6 +1139,7 @@ mod tests {
             SheenColor => Probe::Uniform(&[U::MaterialSheenColor]),
             SheenRoughness => Probe::Uniform(&[U::MaterialSheenRoughness]),
             Retroreflectivity => Probe::Uniform(&[U::MaterialRetroreflectivity]),
+            Dispersion => Probe::Uniform(&[U::MaterialDispersion]),
             DiffuseRoughness => Probe::Uniform(&[U::MaterialDiffuseRoughness]),
             Ior => Probe::Uniform(&[U::MaterialIor]),
             SpecularIntensity => Probe::Uniform(&[U::MaterialSpecularIntensity]),

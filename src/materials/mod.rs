@@ -573,6 +573,11 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhysicalNodeMaterial.useRetroreflection`, which builds a second
     /// GGX lobe about the reflected view direction and blends by it.
     pub retroreflectivity: f64,
+    /// `MeshPhysicalMaterial.dispersion`: how far the index of refraction
+    /// spreads between red and blue. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useDispersion`, which refracts each channel
+    /// on its own. Only a transmissive material reads it.
+    pub dispersion: f64,
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
@@ -779,6 +784,10 @@ pub struct MeshBasicNodeMaterial {
     /// `materialRetroreflectivity` uniform. Setting it turns the lobe on
     /// whatever `retroreflectivity` is.
     pub retroreflectivity_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.dispersionNode`, replacing the
+    /// `materialDispersion` uniform. Setting it turns dispersion on whatever
+    /// `dispersion` is.
+    pub dispersion_node: Option<NodeRef>,
     /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
     /// [`clearcoat_node`](Self::clearcoat_node).
     pub clearcoat_roughness_node: Option<NodeRef>,
@@ -961,6 +970,7 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy_rotation: 0.0,
             anisotropy_map: None,
             retroreflectivity: 0.0,
+            dispersion: 0.0,
             iridescence: 0.0,
             iridescence_ior: 1.3,
             iridescence_thickness_minimum: 100.0,
@@ -1008,6 +1018,7 @@ impl Default for MeshBasicNodeMaterial {
             thickness_scale_node: None,
             clearcoat_node: None,
             retroreflectivity_node: None,
+            dispersion_node: None,
             clearcoat_roughness_node: None,
             subclass: None,
             depth_node: None,

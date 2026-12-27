@@ -29,7 +29,7 @@
 //! `coffeeMug.glb` is one.
 //!
 //! The PBR material extensions `KHR_materials_anisotropy`, `_clearcoat`,
-//! `_diffuse_roughness`, `_emissive_strength`, `_ior`, `_iridescence`,
+//! `_diffuse_roughness`, `_dispersion`, `_emissive_strength`, `_ior`, `_iridescence`,
 //! `_sheen`, `_specular`, `_transmission` and `_volume` are read into
 //! [`GltfMaterial`] and onto the built material, as three's
 //! `GLTFMaterials*Extension.extendMaterialParams` do. `KHR_texture_transform`
@@ -44,7 +44,7 @@
 //! that merely uses it loads without it, as in three.
 //!
 //! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_lights_punctual`, `KHR_materials_dispersion`, `EXT_texture_avif` and
+//! `KHR_lights_punctual`, `EXT_texture_avif` and
 //! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
 //! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
 //! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
@@ -298,6 +298,10 @@ pub struct GltfMaterial {
     pub attenuation_distance: f64,
     /// `KHR_materials_volume.attenuationColor`, default white.
     pub attenuation_color: [f64; 3],
+    /// `KHR_materials_dispersion.dispersion` (default 0). `Some` is the
+    /// extension being present, which promotes the material to a
+    /// `MeshPhysicalMaterial` even at 0.
+    pub dispersion: Option<f64>,
 }
 
 /// `KHR_materials_iridescence`'s scalar factors, with the extension's own
@@ -1796,6 +1800,10 @@ impl GltfLoader {
                     material_def
                         .pointer("/extensions/KHR_materials_transmission/transmissionTexture"),
                 ),
+                // `GLTFMaterialsDispersionExtension.extendMaterialParams`
+                dispersion: material_def
+                    .pointer("/extensions/KHR_materials_dispersion")
+                    .map(|ext| ext.get("dispersion").and_then(Value::as_f64).unwrap_or(0.0)),
                 // `GLTFMaterialsVolume.extendMaterialParams`
                 thickness_factor: material_def
                     .pointer("/extensions/KHR_materials_volume")
@@ -2216,7 +2224,8 @@ impl GltfLoader {
             || material.iridescence.is_some()
             || material.clearcoat_factor.is_some()
             || material.transmission_factor.is_some()
-            || material.thickness_factor.is_some();
+            || material.thickness_factor.is_some()
+            || material.dispersion.is_some();
         let mut out = if physical {
             MeshBasicNodeMaterial::physical(
                 Color::new(r, g, b),
@@ -2383,6 +2392,11 @@ impl GltfLoader {
                 self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
             let scale = material.clearcoat_normal_scale;
             out.clearcoat_normal_scale = Vector2::new(scale, scale);
+        }
+
+        // `GLTFMaterialsDispersionExtension.extendMaterialParams`.
+        if let Some(dispersion) = material.dispersion {
+            out.dispersion = dispersion;
         }
 
         // `GLTFMaterialsTransmission` / `GLTFMaterialsVolume`.
@@ -2694,6 +2708,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_roughness",
+    "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_iridescence",

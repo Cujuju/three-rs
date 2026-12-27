@@ -410,6 +410,8 @@ pub enum UniformSource {
     MaterialSheenRoughness,
     /// `MeshPhysicalMaterial.retroreflectivity`.
     MaterialRetroreflectivity,
+    /// `MeshPhysicalMaterial.dispersion`.
+    MaterialDispersion,
     /// `MeshPhysicalMaterial.diffuseRoughness`.
     MaterialDiffuseRoughness,
     /// `MeshPhysicalMaterial.iridescence` — `KHR_materials_iridescence`.
@@ -732,6 +734,7 @@ impl UniformSource {
             | UniformSource::MaterialSheenColor
             | UniformSource::MaterialSheenRoughness
             | UniformSource::MaterialRetroreflectivity
+            | UniformSource::MaterialDispersion
             | UniformSource::MaterialDiffuseRoughness
             | UniformSource::MaterialIridescence
             | UniformSource::MaterialIridescenceIor

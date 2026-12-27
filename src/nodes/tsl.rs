@@ -2121,6 +2121,16 @@ pub fn material_iridescence_thickness_min() -> NodeRef {
     )
 }
 
+/// `materialDispersion` — `MaterialNode.DISPERSION`.
+pub fn material_dispersion() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDispersion,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
 /// `materialRetroreflectivity` — `MaterialNode.RETROREFLECTIVITY`, the raw
 /// uniform; the lighting model clamps it where it reads it.
 pub fn material_retroreflectivity() -> NodeRef {
@@ -4590,6 +4600,13 @@ prop!(
     /// `retroreflectivity` — the `Retroreflectivity` property.
     retroreflectivity,
     "Retroreflectivity",
+    Type::F32
+);
+
+prop!(
+    /// `dispersion` — the `Dispersion` property.
+    dispersion,
+    "Dispersion",
     Type::F32
 );
 

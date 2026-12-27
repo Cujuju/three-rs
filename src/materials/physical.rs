@@ -562,7 +562,7 @@ fn multi_bounce_occlusion(visibility: NodeRef, albedo: NodeRef) -> NodeRef {
 
 /// `new PhysicalLightingModel( clearcoat, sheen, iridescence, anisotropy,
 /// transmission, dispersion, retroreflection, diffuseRoughness )`.
-/// Dispersion is still off for every material; iridescence is
+/// Dispersion only matters to [`Physical::start`]; iridescence is
 /// `MeshPhysicalNodeMaterial.useIridescence`,
 /// which `webgpu_loader_gltf_iridescence`'s lamp turns on;
 /// `sheen` is `MeshPhysicalNodeMaterial.useSheen`, which
@@ -671,6 +671,7 @@ impl Physical {
     /// compensation are `toConst`, so they materialise where they are first
     /// used; the accumulators and `totalScatteringDielectric` are `toVar` and
     /// so land here.
+    #[allow(clippy::too_many_arguments)] // one flag per `PhysicalLightingModel` argument
     pub fn start(
         sheen: bool,
         clearcoat: bool,
@@ -678,6 +679,7 @@ impl Physical {
         iridescence: bool,
         anisotropy: bool,
         retroreflection: bool,
+        dispersion: bool,
         opaque_frame: Option<&transmission::OpaqueFrame>,
         out: &mut Vec<NodeRef>,
     ) -> Self {
@@ -717,6 +719,7 @@ impl Physical {
                     normal_world(),
                     v,
                     position_world(),
+                    dispersion,
                     Self::environment_brdf,
                 ),
             );

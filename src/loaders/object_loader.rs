@@ -483,6 +483,7 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
         sheen = "sheen",
         sheen_roughness = "sheenRoughness",
         retroreflectivity = "retroreflectivity",
+        dispersion = "dispersion",
         specular_intensity = "specularIntensity",
         shininess = "shininess",
         clearcoat = "clearcoat",
@@ -706,7 +707,7 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, value));
         }
     }
-    for key in ["dispersion", "blendColor", "blendAlpha", "normalMapType"] {
+    for key in ["blendColor", "blendAlpha", "normalMapType"] {
         if number(json, key)?.is_some_and(|value| value != 0.0) {
             return Err(unsupported(key, &json[key]));
         }

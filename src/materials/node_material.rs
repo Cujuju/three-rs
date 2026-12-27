@@ -2093,6 +2093,9 @@ fn setup_standard(
     } else {
         None
     };
+    // `useDispersion` — `this.dispersion > 0 || this.dispersionNode !== null`.
+    let use_dispersion = table.reads(Field::Dispersion)
+        && (material.dispersion > 0.0 || material.dispersion_node.is_some());
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
         let transmission_value = match &material.transmission_map {
@@ -2108,6 +2111,13 @@ fn setup_standard(
         fragment.push(thickness().assign(thickness_value));
         fragment.push(attenuation_distance().assign(material_attenuation_distance()));
         fragment.push(attenuation_color().assign(material_attenuation_color()));
+        if use_dispersion {
+            let value = match &material.dispersion_node {
+                Some(node) => node.to_float(),
+                None => material_dispersion(),
+            };
+            fragment.push(dispersion().assign(value));
+        }
     }
 
     fragment.push(emissive_color().assign(material_emissive_value(material)));
@@ -2172,6 +2182,7 @@ fn setup_standard(
             use_iridescence,
             use_anisotropy,
             use_retroreflection,
+            use_dispersion,
             opaque_frame,
             fragment,
         );
