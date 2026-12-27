@@ -212,6 +212,7 @@ fn main() {
             instanced: true,
             instance_color: false,
             lights: Vec::new(),
+            ltc: None,
             morph: None,
             skin: None,
             batch: None,

@@ -15,6 +15,7 @@ use super::dfg_lut::dfg_lut;
 use super::environment::reflect_vector_of_roughness;
 use super::phong::{self, LightDesc};
 use super::transmission;
+use crate::lights::LtcPair;
 use crate::nodes::node::{FnDef, Lazy, Type};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
@@ -750,6 +751,118 @@ impl Physical {
             .add(specular_f90_value.mul(fab.y()))
     }
 
+    /// `PhysicalLightingModel.directRectArea()`: the rectangle's integral
+    /// over the specular lobe, taken by transforming its corners with the
+    /// inverse LTC matrix the tables give for this roughness and view angle,
+    /// and over the diffuse one, whose matrix is the identity.
+    pub fn direct_rect_area(&self, data: &phong::RectAreaLightData, out: &mut Vec<NodeRef>) {
+        let phong::RectAreaLightData {
+            light_color,
+            light_position,
+            half_width,
+            half_height,
+            ltc_1,
+            ltc_2,
+        } = data;
+
+        // counterclockwise; light shines in local neg z direction
+        let p0 = light_position
+            .add(half_width.clone())
+            .sub(half_height.clone());
+        let p1 = light_position
+            .sub(half_width.clone())
+            .sub(half_height.clone());
+        let p2 = light_position
+            .sub(half_width.clone())
+            .add(half_height.clone());
+        let p3 = light_position
+            .add(half_width.clone())
+            .add(half_height.clone());
+
+        let evaluate = |n: NodeRef, p: NodeRef, m_inv: NodeRef| {
+            ltc_evaluate(
+                n,
+                position_view_direction(),
+                p,
+                m_inv,
+                p0.clone(),
+                p1.clone(),
+                p2.clone(),
+                p3.clone(),
+            )
+        };
+        let inverse_matrix = |t1: &NodeRef| {
+            mat3_join(vec![
+                vec3_join(vec![t1.x(), float(0.0), t1.y()]),
+                vec3(0.0, 1.0, 0.0),
+                vec3_join(vec![t1.z(), float(0.0), t1.w()]),
+            ])
+        };
+        // LTC Fresnel approximation by Stephen Hill:
+        // http://blog.selfshadow.com/publications/s2016-advances/s2016_ltc_fresnel.pdf
+        let fresnel = |f0: NodeRef, f90: NodeRef, t2: &NodeRef| {
+            f0.mul(t2.x()).add(f90.sub(f0.clone()).mul(t2.y()))
+        };
+
+        let p = to_var(None, position_view());
+        let uv = ltc_uv(normal_view(), position_view_direction(), roughness());
+        let t1 = to_var(None, texture_level(ltc_1, uv.clone(), float(0.0)));
+        let t2 = to_var(None, texture_level(ltc_2, uv, float(0.0)));
+        let m_inv = to_var(None, inverse_matrix(&t1));
+        let specular_fresnel = to_var(None, fresnel(specular_color_blended(), specular_f90(), &t2));
+
+        // `toVar()` puts each at the head of the stack, in this order,
+        // whatever reads it first.
+        out.extend([p.clone(), t1, t2, m_inv.clone(), specular_fresnel.clone()]);
+
+        out.push(
+            direct_specular().add_assign(light_color.mul(specular_fresnel).mul(evaluate(
+                normal_view(),
+                p.clone(),
+                m_inv,
+            ))),
+        );
+
+        let identity = mat3_join(vec![
+            float(1.0),
+            float(0.0),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+            float(0.0),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+        ]);
+        out.push(direct_diffuse().add_assign(
+            light_color.mul(diffuse_contribution()).mul(evaluate(
+                normal_view(),
+                p.clone(),
+                identity,
+            )),
+        ));
+
+        if self.clearcoat {
+            let ncc = clearcoat_normal_view();
+            let uv = ltc_uv(
+                ncc.clone(),
+                position_view_direction(),
+                clearcoat_roughness(),
+            );
+            let t1 = texture_level(ltc_1, uv.clone(), float(0.0));
+            let t2 = texture_level(ltc_2, uv, float(0.0));
+            // `clearcoatF0` is `vec3( 0.04 )` and `clearcoatF90` `float( 1 )`.
+            let fresnel = fresnel(vec3(0.04, 0.04, 0.04), float(1.0), &t2);
+            out.push(
+                clearcoat_specular_direct().add_assign(light_color.mul(fresnel).mul(evaluate(
+                    ncc,
+                    p,
+                    inverse_matrix(&t1),
+                ))),
+            );
+        }
+    }
+
     /// `PhysicalLightingModel.direct( { lightDirection, lightColor } )`.
     pub fn direct(&self, light_direction: NodeRef, light_color: NodeRef, out: &mut Vec<NodeRef>) {
         let dot_nl = normal_view().dot(light_direction.clone()).clamp(0.0, 1.0);
@@ -1072,13 +1185,19 @@ pub fn brdf_lambert(diffuse: NodeRef) -> NodeRef {
 /// One light of `LightsNode`'s list through `PhysicalLightingModel`: the
 /// ambient and hemisphere lights add to `irradiance` and are reflected through
 /// `indirectRadiance()`, the analytic ones go through `direct()` with
-/// `LightNode.setup()`'s direction/colour pair.
+/// `LightNode.setup()`'s direction/colour pair, and a `RectAreaLight` through
+/// `directRectArea()`.
 pub(crate) fn direct_light(
     model: &Physical,
     light: &LightDesc,
+    ltc: Option<&LtcPair>,
     received_shadow_position: Option<&NodeRef>,
     out: &mut Vec<NodeRef>,
 ) {
+    if let Some(data) = phong::setup_rect_area_light(light, ltc) {
+        model.direct_rect_area(&data, out);
+        return;
+    }
     if let Some((light_direction, light_color)) =
         phong::setup_light(light, received_shadow_position, out)
     {

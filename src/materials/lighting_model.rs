@@ -22,7 +22,8 @@
 
 use std::fmt::Debug;
 
-use super::phong::{self, LightDesc};
+use super::phong::{self, LightDesc, RectAreaLightData};
+use crate::lights::LtcPair;
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
 
@@ -69,6 +70,18 @@ pub struct DirectLightData {
     pub reflected_light: ReflectedLight,
 }
 
+/// `LightingModel.directRectArea()`'s argument:
+/// `RectAreaLightNode.setupDirectRectArea()`'s light, tables and half axes
+/// with the context's `reflectedLight`, by
+/// `LightsNode.setupDirectRectAreaLight()`.
+#[derive(Clone, Debug)]
+pub struct DirectRectAreaData {
+    /// The light, its half axes and the two LTC tables.
+    pub light: RectAreaLightData,
+    /// The accumulators this light's contribution is added to.
+    pub reflected_light: ReflectedLight,
+}
+
 /// The part of `NodeBuilder` a lighting model sees: the statement stack its
 /// methods append to, the `reflectedLight` context and `builder.lightsNode`'s
 /// list of lights.
@@ -79,6 +92,7 @@ pub struct LightingBuilder<'a> {
     /// The four running accumulators every light's contribution is added to.
     pub reflected_light: ReflectedLight,
     lights: &'a [LightDesc],
+    ltc: Option<&'a LtcPair>,
     received_shadow_position: Option<&'a NodeRef>,
 }
 
@@ -90,11 +104,20 @@ impl LightingBuilder<'_> {
 
     /// `builder.lightsNode.setupLights( builder, lightNodes )`: every light
     /// is built in `LightsNode` order, and each direct one ends in
-    /// `lightingModel.direct()`. Ambient and hemisphere lights add to the
+    /// `lightingModel.direct()`, or `directRectArea()` for a `RectAreaLight`.
+    /// Ambient and hemisphere lights add to the
     /// `irradiance` property and call `lightingModel.indirectRadiance()`
     /// instead, as their `setup()`s do.
     pub fn setup_lights<M: LightingModel + ?Sized>(&mut self, model: &M) {
         for light in self.lights {
+            if let Some(rect_area) = phong::setup_rect_area_light(light, self.ltc) {
+                let data = DirectRectAreaData {
+                    light: rect_area,
+                    reflected_light: self.reflected_light.clone(),
+                };
+                model.direct_rect_area(&data, self);
+                continue;
+            }
             let Some((light_direction, light_color)) =
                 phong::setup_light(light, self.received_shadow_position, &mut self.stack)
             else {
@@ -117,9 +140,8 @@ impl LightingBuilder<'_> {
 /// defaults to three's base implementation: `start()` sets up the lights and
 /// then calls `indirect()`, and the rest do nothing.
 ///
-/// `directRectArea()` and `ambientOcclusion()` are not here: the port has no
-/// `RectAreaLight`, and nothing calls `ambientOcclusion()` on a model the
-/// port does not ship.
+/// `ambientOcclusion()` is not here: nothing calls it on a model the port does
+/// not ship.
 pub trait LightingModel: Debug {
     /// `isRequired( lightsNode )` — whether the lighting pass runs at all.
     /// `has_lights` is `lightsNode.hasLights`, three's default answer; a model
@@ -139,6 +161,9 @@ pub trait LightingModel: Debug {
 
     /// `direct( lightData, builder )`.
     fn direct(&self, _data: &DirectLightData, _builder: &mut LightingBuilder) {}
+
+    /// `directRectArea( lightData, builder )`.
+    fn direct_rect_area(&self, _data: &DirectRectAreaData, _builder: &mut LightingBuilder) {}
 
     /// `indirectRadiance( radianceAt, builder )` — an ambient or hemisphere
     /// light as a distant environment. `radiance_at( direction, roughness )`
@@ -162,6 +187,7 @@ pub trait LightingModel: Debug {
 pub(crate) fn lights_node(
     model: &dyn LightingModel,
     lights: &[LightDesc],
+    ltc: Option<&LtcPair>,
     received_shadow_position: Option<&NodeRef>,
     backdrop: &dyn Fn(NodeRef) -> NodeRef,
     out: &mut Vec<NodeRef>,
@@ -170,6 +196,7 @@ pub(crate) fn lights_node(
         stack: Vec::new(),
         reflected_light: ReflectedLight::new(),
         lights,
+        ltc,
         received_shadow_position,
     };
 

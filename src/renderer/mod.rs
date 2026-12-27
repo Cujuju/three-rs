@@ -58,8 +58,8 @@ use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
-    ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    LightKind, LightObject, LightShadow, RectAreaLightNode, ShadowCamera, ShadowFilter,
+    ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
@@ -2387,6 +2387,14 @@ impl Renderer {
             })
             .collect();
 
+        // `RectAreaLightNode.setupDirectRectArea()`'s `ltc_1` / `ltc_2`, for a
+        // list with such a light in it.
+        let ltc = light_descs
+            .iter()
+            .any(|(kind, _)| *kind == LightKind::RectArea)
+            .then(|| RectAreaLightNode::ltc(self.float32_filterable))
+            .flatten();
+
         // `builtinShadowContext( shadow, light )` of the pass being rendered,
         // resolved to the light's index in the list: its `getShadow` hook
         // matches the light by identity.
@@ -2798,6 +2806,7 @@ impl Renderer {
                                 }),
                         })
                         .collect(),
+                    ltc: ltc.clone(),
                     morph: morph.clone(),
                     skin: skin.as_ref().map(|s| s.0),
                     batch: batch.clone(),
@@ -3355,6 +3364,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
+                        ltc: None,
                         // The shadow pass does not carry morph targets yet:
                         // nothing in the ladder both morphs and casts a shadow.
                         morph: None,
@@ -3788,6 +3798,7 @@ impl Renderer {
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
                         lights: Vec::new(),
+                        ltc: None,
                         morph: None,
                         skin: None,
                         batch,
@@ -9019,7 +9030,8 @@ fn gather_light_state(
     camera_view: &Matrix4,
     shadow_map_enabled: bool,
 ) -> LightState {
-    let world_position = LightObject::world_position(&object.matrix_world);
+    let matrix_world = object.matrix_world;
+    let world_position = LightObject::world_position(&matrix_world);
     let shadow_rendered = object.cast_shadow && shadow_map_enabled;
     let light = object
         .light_mut()
@@ -9041,6 +9053,7 @@ fn gather_light_state(
     view_position.apply_matrix4(camera_view);
 
     let shadow = light.shadow.as_deref();
+    let [half_width, half_height] = light.half_axes(&matrix_world);
     LightState {
         color: light.color_intensity(),
         view_position,
@@ -9051,6 +9064,8 @@ fn gather_light_state(
         ground_color: light.ground_color_intensity(),
         cone_cos: light.cone_cos(),
         penumbra_cos: light.penumbra_cos(),
+        half_width,
+        half_height,
         shadow_matrix: shadow.map_or_else(Matrix4::identity, |s| s.matrix),
         shadow_camera_near: shadow.map_or(0.5, |s| s.camera.near()),
         shadow_camera_far: shadow.map_or(500.0, |s| s.camera.far()),

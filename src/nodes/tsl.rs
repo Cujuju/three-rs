@@ -1770,6 +1770,26 @@ pub(crate) fn light_penumbra_cos(index: usize) -> NodeRef {
     )
 }
 
+/// `RectAreaLightNode.halfWidth` — a `vec3` in world space.
+pub(crate) fn light_half_width(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfWidth(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `RectAreaLightNode.halfHeight` — a `vec3` in world space.
+pub(crate) fn light_half_height(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfHeight(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `lightShadowMatrix( light )`.
 ///
 /// One node per light, as three caches it in `light.userData.shadowMatrix`:

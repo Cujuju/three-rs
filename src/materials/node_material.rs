@@ -48,6 +48,10 @@ pub struct SetupContext {
     /// both change the generated code, so they are part of the program's cache
     /// key by construction.
     pub lights: Vec<LightDesc>,
+    /// `RectAreaLightNode`'s `ltc_1` and `ltc_2`, when a light in the pass is
+    /// a `RectAreaLight`. Which pair it is depends on the device
+    /// (`float32Filterable`), so the renderer picks it.
+    pub ltc: Option<crate::lights::LtcPair>,
     /// `getEntry( geometry )` when the geometry has morph attributes: what
     /// `NodeMaterial.setupPosition()` needs to emit `morphReference()`.
     pub morph: Option<crate::nodes::morph::MorphEntry>,
@@ -1356,6 +1360,7 @@ fn setup_unlit_flow(
         crate::materials::lighting_model::lights_node(
             model.as_ref(),
             &lights,
+            ctx.ltc.as_ref(),
             material.received_shadow_position_node.as_ref(),
             &|base| backdrop_blend(material, base),
             fragment,
@@ -1951,6 +1956,7 @@ fn setup_standard(
             physical::direct_light(
                 &model,
                 light,
+                ctx.ltc.as_ref(),
                 material.received_shadow_position_node.as_ref(),
                 fragment,
             );

@@ -12,13 +12,13 @@
 use std::rc::Rc;
 
 use crate::lights::{
-    point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
+    point_shadow, point_shadow_filtered, LightKind, LtcPair, ShadowFilter, ShadowFilterInputs,
     ShadowFilterMap,
 };
 use crate::nodes::node::{FnDef, Lazy};
 use crate::nodes::tsl::*;
 use crate::nodes::{NodeRef, Type};
-use crate::textures::{CubeDepthTexture, DepthTexture};
+use crate::textures::{CubeDepthTexture, DepthTexture, Texture};
 use crate::utils::warn_once;
 
 /// `1 / π` — three.js' `RECIPROCAL_PI`, which prints as
@@ -174,6 +174,25 @@ impl std::hash::Hash for ShadowMap {
     }
 }
 
+/// `RectAreaLightNode.setupDirectRectArea()`'s result, without the
+/// `reflectedLight` that `LightsNode.setupDirectRectAreaLight()` adds.
+#[derive(Clone, Debug)]
+pub struct RectAreaLightData {
+    /// The light's colour times its intensity. Nothing attenuates it: the
+    /// falloff is the solid angle's.
+    pub light_color: NodeRef,
+    /// The rectangle's centre, in view space.
+    pub light_position: NodeRef,
+    /// From the centre to the middle of its +x edge, in view space.
+    pub half_width: NodeRef,
+    /// From the centre to the middle of its +y edge, in view space.
+    pub half_height: NodeRef,
+    /// The inverse LTC matrix table.
+    pub ltc_1: Texture,
+    /// The LTC magnitude and Fresnel table.
+    pub ltc_2: Texture,
+}
+
 /// One entry of `LightsNode`'s light list, as the material setup sees it.
 ///
 /// `Hash` is the light's share of the render object's dynamic cache key
@@ -320,6 +339,11 @@ pub(crate) fn setup_light(
             warn_once("LightsNode.setupNodeLights: Light node not found for LightProbe");
             return None;
         }
+        // `RectAreaLightNode` has `setupDirectRectArea()` in place of
+        // `setupDirect()`: see `setup_rect_area_light`. The base
+        // `LightingModel.directRectArea()`, which Phong, Lambert and Toon
+        // keep, does nothing.
+        LightKind::RectArea => return None,
         _ => {}
     }
 
@@ -340,7 +364,7 @@ pub(crate) fn setup_light(
     }
 
     Some(match light.kind {
-        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
+        LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe | LightKind::RectArea => {
             unreachable!("three-rs: returned above")
         }
         LightKind::Point => {
@@ -369,6 +393,39 @@ pub(crate) fn setup_light(
             )
         }
         LightKind::Directional => (light_target_direction(index), color),
+    })
+}
+
+/// `RectAreaLightNode.setupDirectRectArea()`: what `LightsNode` hands
+/// `lightingModel.directRectArea()` for a `RectAreaLight`; `None` for every
+/// other kind, and before `RectAreaLightNode::set_ltc()`.
+pub(crate) fn setup_rect_area_light(
+    light: &LightDesc,
+    ltc: Option<&LtcPair>,
+) -> Option<RectAreaLightData> {
+    if light.kind != LightKind::RectArea {
+        return None;
+    }
+    let Some(LtcPair { ltc_1, ltc_2 }) = ltc else {
+        warn_once(
+            "RectAreaLightNode: call `RectAreaLightNode::set_ltc( RectAreaLightTexturesLib::init() )` \
+             before rendering a RectAreaLight; it is skipped",
+        );
+        return None;
+    };
+    let index = light.index;
+    let to_view = |axis: NodeRef| {
+        camera_view_matrix()
+            .mul(vec4_join(vec![axis, float(0.0)]))
+            .xyz()
+    };
+    Some(RectAreaLightData {
+        light_color: light_color_intensity(index),
+        light_position: light_view_position(index),
+        half_width: to_view(light_half_width(index)),
+        half_height: to_view(light_half_height(index)),
+        ltc_1: ltc_1.clone(),
+        ltc_2: ltc_2.clone(),
     })
 }
 
