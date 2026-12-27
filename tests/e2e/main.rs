@@ -428,6 +428,9 @@ mod webgpu_morphtargets_face;
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
+#[path = "../../examples/webgpu_compute_reduce.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_reduce;
 #[path = "../../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_texture;
@@ -4901,6 +4904,60 @@ fn webgpu_compute_texture_pingpong() {
     );
 }
 
+/// Two reductions of 262144 ones, side by side after their first run.
+///
+/// Ignored: three.js itself scores 2875 of 100000 pixels (2.9%) against its
+/// own `webgpu_compute_reduce.jpg` on this machine, over the 0.1% limit, in
+/// the text of an HTML panel over the bottom half of the frame.
+///
+/// The port scores 34981, and that is its own shortfall: it does not draw the
+/// panel. Against three's own frame here with the page's HTML hidden it
+/// differs in 0 of the 400000 pixels at 800x500.
+/// `tests/compute_reduce_frames.rs` checks every algorithm's sums. See
+/// `docs/webgpu_compute_reduce-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_reduce() {
+    let name = "webgpu_compute_reduce";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_reduce::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_reduce::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_reduce::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on `Storage3DTexture` and on a dispatch of more than 65535
 /// workgroups: a kernel fills a 200³ volume with MaterialX noise and a box of
 /// raymarched cloud, in front of a canvas-gradient sky, samples it. A second
@@ -7293,6 +7350,7 @@ fn steady_frame_builds_nothing() {
     // the first to run the second kernel and to sample `ping`.
     rung!(webgpu_compute_texture_pingpong, 0, 2);
     rung!(webgpu_compute_texture_3d);
+    rung!(webgpu_compute_reduce, 0, 1);
     rung!(webgpu_textures_2d_array_compressed);
     rung!(webgpu_tsl_angular_slicing);
     rung!(webgpu_fog_height);
