@@ -26,7 +26,10 @@ pub enum TextureType {
 impl TextureType {
     /// Whether this type can back a render target's colour attachment.
     pub(crate) fn is_color(self) -> bool {
-        matches!(self, TextureType::UnsignedByte | TextureType::HalfFloat)
+        matches!(
+            self,
+            TextureType::UnsignedByte | TextureType::HalfFloat | TextureType::Float
+        )
     }
 
     /// Whether this type can back a depth attachment.
@@ -44,6 +47,7 @@ impl TextureType {
         match self {
             TextureType::UnsignedByte => wgpu::TextureFormat::Rgba8Unorm,
             TextureType::HalfFloat => wgpu::TextureFormat::Rgba16Float,
+            TextureType::Float => wgpu::TextureFormat::Rgba32Float,
             other => panic!(
                 "three-rs: the render target's texture type is a colour type \
                  (RenderTarget::new_with_options checks it), got {other:?}"

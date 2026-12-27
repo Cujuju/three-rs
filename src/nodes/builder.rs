@@ -1212,6 +1212,7 @@ impl NodeBuilder {
             Node::Cast { node, .. } => vec![node.clone()],
             Node::Neg { node, .. } => vec![node.clone()],
             Node::Join { args, .. } => args.clone(),
+            Node::Array { elements, .. } => elements.clone(),
             Node::Element { node, index, .. } => vec![node.clone(), index.clone()],
             Node::Texture { uv, mode, .. } => {
                 let mut v = vec![uv.clone()];
@@ -1973,9 +1974,11 @@ impl NodeBuilder {
             // `negate()` is `MathNode.NEGATE`, so it is shared like any
             // other math node (`GodraysNode`'s ray-plane `t`, read three
             // times).
-            Node::Op { .. } | Node::Math { .. } | Node::Neg { .. } | Node::Join { .. } => {
-                self.usage_of(node) > 1
-            }
+            Node::Op { .. }
+            | Node::Math { .. }
+            | Node::Neg { .. }
+            | Node::Join { .. }
+            | Node::Array { .. } => self.usage_of(node) > 1,
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
             Node::Call { def, .. } if def.layout => {
@@ -2009,7 +2012,18 @@ impl NodeBuilder {
         self.debug_assert_analyzed(node);
         if self.needs_var(node) {
             let snippet = self.generate_inner(node);
-            let name = self.declare_var(None, node.ty());
+            let name = match node.node() {
+                // `ty()` is an array's *element* type.
+                Node::Array {
+                    element_ty,
+                    elements,
+                } => {
+                    let element = wgsl::type_name(*element_ty);
+                    let ty = format!("array< {element}, {} >", elements.len());
+                    self.declare_var_typed(None, ty)
+                }
+                _ => self.declare_var(None, node.ty()),
+            };
             self.emit(format!("{name} = {snippet};"));
             self.cache_put(CacheKey::node(node), name.clone());
             return name;
@@ -3227,6 +3241,23 @@ impl NodeBuilder {
                 format!(
                     "array< {}, {} >( {} )",
                     wgsl::type_name(*element_ty),
+                    parts.len(),
+                    parts.join(", ")
+                )
+            }
+
+            Node::Array {
+                element_ty,
+                elements,
+            } => {
+                let (element_ty, elements) = (*element_ty, elements.clone());
+                let parts: Vec<String> = elements
+                    .iter()
+                    .map(|element| self.format(element, element_ty))
+                    .collect();
+                format!(
+                    "array< {}, {} >( {} )",
+                    wgsl::type_name(element_ty),
                     parts.len(),
                     parts.join(", ")
                 )

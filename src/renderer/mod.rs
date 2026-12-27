@@ -49,7 +49,7 @@ use programs::{
 pub use programs::{LightState, SubCamera, UniformContext};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
-pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
+pub use render_target::{RenderTarget, RenderTarget3D, RenderTargetOptions, OUTPUT_ATTACHMENT};
 pub use ssaa_pass::SsaaPassNode;
 
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
@@ -58,8 +58,8 @@ use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
-    ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    LightKind, LightObject, LightProbeGridNode, LightShadow, ShadowCamera, ShadowFilter,
+    ShadowFilterMap, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
@@ -858,6 +858,10 @@ struct PassTarget {
     /// ([`RenderTarget::set_count`] 0), whose pipelines have no colour target;
     /// `color_format` then says only what type the fragment stage writes.
     color: Option<wgpu::TextureView>,
+    /// `colorAttachment.depthSlice` — the slice of a [`RenderTarget3D`]
+    /// attachment 0 is drawn into (`WebGPUBackend._getRenderPassDescriptor()`,
+    /// `renderTarget.isRenderTarget3D`).
+    depth_slice: Option<u32>,
     /// The MRT colour attachments past the first, in
     /// `renderTarget.textures` order — so an attachment's position here is the
     /// `@location` the fragment stage writes it from. Empty for every
@@ -1145,6 +1149,9 @@ pub struct Renderer {
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
     active_mipmap_level: u32,
+    /// `renderer._activeCubeFace`, for a [`RenderTarget3D`] its depth slice;
+    /// see [`Renderer::set_render_target_3d`].
+    active_slice: u32,
     /// `Renderer._mrt` — the MRT configuration the *pass* sets, which
     /// `NodeMaterial.setup()` merges each material's own `mrtNode` over.
     /// The pass's `updateBefore()` sets it from its own `set_mrt` and
@@ -1675,6 +1682,7 @@ impl Renderer {
             canvas: None,
             render_target: None,
             active_mipmap_level: 0,
+            active_slice: 0,
             mrt: None,
             frame_buffer_target: None,
             opaque_frame: None,
@@ -1902,6 +1910,15 @@ impl Renderer {
     ) {
         self.render_target = render_target;
         self.active_mipmap_level = active_mipmap_level;
+        self.active_slice = 0;
+    }
+
+    /// `renderer.setRenderTarget( target, slice )` for a [`RenderTarget3D`]:
+    /// the passes that follow draw into depth slice `slice` of its texture.
+    /// Three passes the slice as `activeCubeFace`.
+    pub fn set_render_target_3d(&mut self, render_target: &RenderTarget3D, slice: u32) {
+        self.set_render_target(Some(render_target.target().clone()));
+        self.active_slice = slice;
     }
 
     /// `renderer.getActiveMipmapLevel()`.
@@ -2375,7 +2392,7 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool)> = render_list
+        let light_descs: Vec<(LightKind, bool, Option<LightProbeGridNode>)> = render_list
             .lights
             .iter()
             .map(|node| {
@@ -2383,7 +2400,11 @@ impl Renderer {
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (light.kind, object.cast_shadow && light.shadow.is_some())
+                (
+                    light.kind,
+                    object.cast_shadow && light.shadow.is_some(),
+                    light.probe_grid.clone(),
+                )
             })
             .collect();
 
@@ -2776,7 +2797,7 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts))| LightDesc {
+                        .map(|(index, (kind, casts, probe_grid))| LightDesc {
                             index,
                             kind: *kind,
                             shadow_map: (*casts
@@ -2796,6 +2817,7 @@ impl Renderer {
                                     }
                                     _ => map,
                                 }),
+                            probe_grid: probe_grid.clone(),
                         })
                         .collect(),
                     morph: morph.clone(),
@@ -3853,6 +3875,7 @@ impl Renderer {
 
             let pass_target = PassTarget {
                 color: Some(color_view),
+                depth_slice: None,
                 extra_colors: Vec::new(),
                 extra_color_targets: Vec::new(),
                 color_blend: None,
@@ -4600,7 +4623,7 @@ impl Renderer {
             .map(|view| {
                 Some(wgpu::RenderPassColorAttachment {
                     view,
-                    depth_slice: None,
+                    depth_slice: target.depth_slice,
                     resolve_target: target.resolve.as_ref(),
                     ops: wgpu::Operations {
                         load,
@@ -6455,29 +6478,7 @@ impl Renderer {
     fn ensure_data3d_texture(&mut self, texture: &Data3DTexture) -> wgpu::Texture {
         let (width, height, depth) = texture.size();
         let format = texture.format();
-        let storage = texture.is_storage();
-        if !texture.has_gpu() {
-            let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
-            if storage {
-                self.assert_storage_format(format);
-                usage |= wgpu::TextureUsages::STORAGE_BINDING;
-            }
-            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs data 3d texture"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: depth,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D3,
-                format,
-                usage,
-                view_formats: &[],
-            });
-            texture.set_gpu(gpu);
-        }
+        self.create_data3d_texture(texture);
 
         if texture.needs_upload() {
             let bytes_per_texel = format
@@ -6514,6 +6515,38 @@ impl Renderer {
         }
 
         texture.with_gpu(|gpu| gpu.clone())
+    }
+
+    /// `WebGPUTextureUtils.createTexture()` for a 3-D texture, unless it has
+    /// its GPU object already.
+    fn create_data3d_texture(&self, texture: &Data3DTexture) {
+        if texture.has_gpu() {
+            return;
+        }
+        let (width, height, depth) = texture.size();
+        let format = texture.format();
+        let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        if texture.is_storage() {
+            self.assert_storage_format(format);
+            usage |= wgpu::TextureUsages::STORAGE_BINDING;
+        }
+        if texture.is_render_target() {
+            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        }
+        texture.set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs data 3d texture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: depth,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format,
+            usage,
+            view_formats: &[],
+        }));
     }
 
     /// `WebGPUTextureUtils`' storage check: a storage texture must be in a
@@ -7054,7 +7087,8 @@ impl Renderer {
     /// and the destination must be a
     /// [copy destination](RenderTarget::set_copy_destination).
     pub(crate) fn copy_render_texture(&mut self, source: &Texture, destination: &Texture) {
-        let size = source.size();
+        let (width, height) = source.size();
+        let size = (width, height, 1);
         let source = source.with_gpu(|gpu| gpu.clone());
         let destination = destination.with_gpu(|gpu| gpu.clone());
         self.copy_whole_texture(&source, &destination, size, "three-rs texture copy");
@@ -7071,15 +7105,37 @@ impl Renderer {
         let (Some(source), Some(destination)) = (source, destination) else {
             return;
         };
-        let size = (source.width(), source.height());
+        let size = (source.width(), source.height(), 1);
         self.copy_whole_texture(&source, &destination, size, "three-rs depth copy");
+    }
+
+    /// `renderer.copyTextureToTexture( source.texture, destination.texture )`
+    /// for two [`RenderTarget3D`]s of one size and type: the whole volume,
+    /// every slice.
+    ///
+    /// # Panics
+    ///
+    /// If the two sizes differ.
+    pub fn copy_render_target_3d(&mut self, source: &RenderTarget3D, destination: &RenderTarget3D) {
+        let size = source.size();
+        assert_eq!(
+            size,
+            destination.size(),
+            "three-rs: copy_render_target_3d() copies between targets of one size"
+        );
+        let [source, destination] = [source, destination].map(|target| {
+            let texture = target.texture();
+            self.create_data3d_texture(&texture);
+            texture.with_gpu(|gpu| gpu.clone())
+        });
+        self.copy_whole_texture(&source, &destination, size, "three-rs 3d texture copy");
     }
 
     fn copy_whole_texture(
         &mut self,
         source: &wgpu::Texture,
         destination: &wgpu::Texture,
-        (width, height): (u32, u32),
+        (width, height, depth): (u32, u32, u32),
         label: &'static str,
     ) {
         let mut encoder = self
@@ -7091,7 +7147,7 @@ impl Renderer {
             wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: depth,
             },
         );
         self.queue.submit([encoder.finish()]);
@@ -8353,6 +8409,7 @@ impl Renderer {
 
         PassTarget {
             color,
+            depth_slice: inner.volume.is_some().then_some(self.active_slice),
             extra_colors,
             extra_color_targets,
             color_blend,
@@ -8423,6 +8480,7 @@ impl Renderer {
 
         PassTarget {
             color,
+            depth_slice: None,
             extra_colors: Vec::new(),
             extra_color_targets: Vec::new(),
             color_blend: None,
@@ -8545,6 +8603,14 @@ impl Renderer {
         let sample_count = inner.samples.max(1);
 
         let format = inner.texture.format();
+
+        // A `RenderTarget3D`'s attachment is its volume.
+        if let Some(volume) = &inner.volume {
+            self.create_data3d_texture(volume);
+            if !inner.texture.has_gpu() {
+                inner.texture.set_gpu(volume.with_gpu(|gpu| gpu.clone()));
+            }
+        }
 
         if !inner.depth_only && !inner.texture.has_gpu() {
             inner
@@ -9024,6 +9090,11 @@ fn gather_light_state(
     let light = object
         .light_mut()
         .expect("three-rs: the light list only holds lights");
+
+    // `LightProbeGridNode.update()`, once per render.
+    if let Some(grid) = &light.probe_grid {
+        grid.update(light.light.intensity);
+    }
 
     if !shadow_rendered {
         let (kind, angle, distance) = (light.kind, light.angle, light.distance);

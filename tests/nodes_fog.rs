@@ -31,6 +31,7 @@ fn fogged_standard(fog: &FogNode) -> Program {
             index: 0,
             kind: LightKind::Directional,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };

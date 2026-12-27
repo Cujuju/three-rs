@@ -182,6 +182,7 @@ fn a_point_lights_view_position_is_per_sub_camera() {
         index: 0,
         kind: LightKind::Point,
         shadow_map: None,
+        probe_grid: None,
     };
     let port = build(&material, 0, false, vec![light]).fragment_wgsl;
     let to_light = |wgsl: &str| {

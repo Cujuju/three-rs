@@ -6,7 +6,7 @@
 //! `LightsNode.setupLights()` switches on the light's type, which `kind`
 //! records.
 
-use super::{Light, LightShadow};
+use super::{Light, LightProbeGridNode, LightShadow};
 use crate::core::{Object3D, ObjectRef};
 use crate::math::{Color, Matrix4, SphericalHarmonics3, Vector3};
 use crate::objects::Payload;
@@ -30,6 +30,9 @@ pub enum LightKind {
     /// `LightProbe` — irradiance from nine spherical-harmonic coefficients,
     /// added to `irradiance` like an ambient light and never a direct term.
     Probe,
+    /// `LightProbeGrid` — a grid of L2 irradiance probes in a 3-D atlas, a
+    /// light like any other as far as `LightsNode` is concerned.
+    ProbeGrid,
 }
 
 /// `class <X>Light extends Light extends Object3D`, minus the `Object3D` half
@@ -63,6 +66,8 @@ pub struct LightObject {
     /// because the shadow owns a camera, which owns an `Object3D`, which can
     /// own a light.
     pub shadow: Option<Box<LightShadow>>,
+    /// The `LightProbeGridNode` of a [`LightKind::ProbeGrid`].
+    pub(crate) probe_grid: Option<LightProbeGridNode>,
 }
 
 /// `SpotLight.copy()` / `DirectionalLight.copy()` clone the target rather
@@ -82,6 +87,7 @@ impl Clone for LightObject {
             target: self.target.as_ref().map(|t| t.borrow().clone().into_node()),
             cast_shadow: self.cast_shadow,
             shadow: self.shadow.clone(),
+            probe_grid: self.probe_grid.clone(),
         }
     }
 }
@@ -100,6 +106,7 @@ impl LightObject {
             target: None,
             cast_shadow: false,
             shadow: None,
+            probe_grid: None,
         }
     }
 
@@ -159,6 +166,14 @@ impl LightObject {
             None => Vector3::new(0.0, 0.0, 0.0),
         }
     }
+}
+
+/// `new LightProbeGrid( … )`'s `Light( 0xffffff, 1 )` half, with the node the
+/// grid is lit through.
+pub(crate) fn light_probe_grid(node: LightProbeGridNode) -> ObjectRef {
+    let mut light = LightObject::base(LightKind::ProbeGrid, Color::new(1.0, 1.0, 1.0), 1.0);
+    light.probe_grid = Some(node);
+    into_node("LightProbeGrid", light)
 }
 
 fn into_node(object_type: &'static str, light: LightObject) -> ObjectRef {

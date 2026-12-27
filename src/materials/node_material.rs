@@ -1527,6 +1527,8 @@ fn setup_phong(
             ao_lighting_node(fragment);
         }
 
+        phong::light_probe_irradiance_add(&lights, fragment);
+
         // The tail every lit material shares: `PhongLightingModel.indirect()`
         // occludes the irradiance before the BRDF.
         fragment.push(
@@ -1967,6 +1969,7 @@ fn setup_standard(
         if has_ao {
             ao_lighting_node(fragment);
         }
+        phong::light_probe_irradiance_add(&lights, fragment);
         // `PhysicalLightingModel.indirect()`.
         model.indirect_diffuse(fragment);
         // `builtinIndirectSpecularContext`'s `getIndirectSpecular`: a
@@ -2027,6 +2030,7 @@ mod tests {
                 index: 0,
                 kind: LightKind::Directional,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ambient_occlusion,
             ..SetupContext::default()
