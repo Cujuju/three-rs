@@ -425,6 +425,10 @@ mod webgpu_morphtargets;
 #[allow(dead_code)]
 mod webgpu_morphtargets_face;
 
+#[path = "../../examples/webgpu_skinning_instancing.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing;
+
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
@@ -6206,6 +6210,59 @@ fn webgpu_morphtargets_face() {
     });
 }
 
+/// Thirty Michelles drawn from one `SkinnedMesh` with an `instanceMatrix`:
+/// one skeleton poses them all and the instance places each, under two point
+/// lights, blurred by a `gaussianBlur()` whose direction is the pass's own
+/// linear depth. The clip is at its first keyframe and `oscSine( 0 )` is zero,
+/// so the `range()` colours are generated but weighted out of the frame;
+/// `skinned_instances_match_three` in `tests/nodes_display_wgsl.rs` covers
+/// them.
+#[test]
+fn webgpu_skinning_instancing() {
+    let name = "webgpu_skinning_instancing";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_skinning_instancing::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_skinning_instancing::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_skinning_instancing::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The rung whose pixels prove the least.
 ///
 /// Three's own frame is black apart from the particle cloud, which at 400x250
@@ -7132,6 +7189,9 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_furnace_test);
     rung!(webgpu_pmrem_scene);
     rung!(webgpu_skinning);
+    // `Skeleton.update()` sets `boneTexture.needsUpdate` every frame, moved or
+    // not; three.js uploads the same one.
+    rung!(webgpu_skinning_instancing, 1);
     rung!(webgpu_skinning_points);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its

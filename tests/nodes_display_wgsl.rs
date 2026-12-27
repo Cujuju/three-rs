@@ -28,6 +28,9 @@ mod webgpu_postprocessing_3dlut;
 #[path = "../examples/webgpu_refraction.rs"]
 #[allow(dead_code)]
 mod webgpu_refraction;
+#[path = "../examples/webgpu_skinning_instancing.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -2177,6 +2180,102 @@ fn morph_normals_match_three() {
     );
     let head = |wgsl: &str| wgsl.contains("i < 52;") && wgsl.contains("array< vec4<f32>, 52 >");
     assert!(head(&ours) && head(&three), "\n{ours}");
+}
+
+/// `webgpu_skinning_instancing`'s Michelles: `skinning( object )` and then
+/// `instancedMesh( object )` in one vertex stage, for the position and the
+/// normal, and a fragment stage whose colour and metalness are both mixed
+/// towards a `range()` of the instance.
+#[test]
+fn skinned_instances_match_three() {
+    use three_rs::nodes::skinning::SkinEntry;
+    use three_rs::nodes::tsl::InstanceEntry;
+
+    let ctx = SetupContext {
+        skin: Some(SkinEntry { previous: false }),
+        // `position`, `normal`, `skinIndex` and `skinWeight`.
+        instance: Some(InstanceEntry::new(
+            webgpu_skinning_instancing::INSTANCE_COUNT,
+            4,
+            false,
+            false,
+        )),
+        instanced: true,
+        lights: (0..2)
+            .map(|index| LightDesc {
+                index,
+                kind: LightKind::Point,
+                shadow_map: None,
+            })
+            .collect(),
+        ..SetupContext::default()
+    };
+    let material = webgpu_skinning_instancing::material();
+    let ours = NodeBuilder::new().build(&setup(&material, &ctx, None));
+
+    let vertex = &ours.vertex_wgsl;
+    let three = fixture("webgpu_skinning_instancing_m00_skin.wgsl");
+    // `setupPosition()` alone: past it the port writes `v_positionView` out
+    // twice, once for each stage that reads it, where three reads it back.
+    let positioned = |wgsl: &str| {
+        let main = region(wgsl, Region::Vertex);
+        let end = main.find("varyings.").expect("a varying");
+        format!("@vertex\n{}\nreturn varyings;", &main[..end])
+    };
+    assert_eq!(
+        fingerprint(&positioned(vertex), Region::Vertex),
+        fingerprint(&positioned(&three), Region::Vertex),
+        "\n{vertex}"
+    );
+    // The bones first, the instance second.
+    for wgsl in [vertex, &three] {
+        let main = region(wgsl, Region::Vertex);
+        let skinned = main.rfind("skinWeight").expect("the skinned normal");
+        let instanced = main
+            .find("vec4<f32>( positionLocal, 1.0 ) ).xyz;")
+            .expect("the instanced position");
+        assert!(skinned < instanced, "\n{main}");
+    }
+
+    let fragment = &ours.fragment_wgsl;
+    let three = fixture("webgpu_skinning_instancing_m01_skin.wgsl");
+    assert_eq!(
+        fingerprint(fragment, Region::Body),
+        fingerprint(&three, Region::Body),
+        "\n{fragment}"
+    );
+}
+
+/// The same page's `gaussianBlur()` with the pass's own linear depth as its
+/// direction: the depth attachment of a multisampled pass, read with
+/// `textureLoad` in both passes of the blur.
+#[test]
+fn depth_directed_gaussian_blur_matches_three() {
+    use std::{cell::RefCell, rc::Rc};
+    use three_rs::{pass, PerspectiveCamera, Scene};
+
+    let scene_pass = pass(
+        Rc::new(RefCell::new(Scene::new())),
+        Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.6, 0.01, 40.0))),
+    );
+    // `PassNode.setup()`: `renderTarget.samples = renderer.samples`, 4 here.
+    scene_pass.depth_texture().set_multisample(true);
+    let blur = webgpu_skinning_instancing::blur(&scene_pass);
+    for (material, name) in blur.quad_materials().into_iter().zip([
+        "webgpu_skinning_instancing_m05_gaussian_blur_horizontal.wgsl",
+        "webgpu_skinning_instancing_m06_gaussian_blur_vertical.wgsl",
+    ]) {
+        let mut material = material.clone();
+        material.vertex_node = Some(three_rs::materials::quad_vertex_node());
+        let ours = NodeBuilder::new()
+            .build(&setup(&material, &SetupContext::default(), None))
+            .fragment_wgsl;
+        assert_eq!(
+            fingerprint(&ours, Region::Body),
+            fingerprint(&fixture(name), Region::Body),
+            "{name}\n{ours}"
+        );
+    }
 }
 
 /// `webgpu_postprocessing_motion_blur`'s morphing boxes: with a `velocity` in
