@@ -1175,9 +1175,11 @@ the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
 `ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
-guard, and the workgroup counts come with the dispatch. As in three, a dispatch
-takes its size from one or the other. `compute_indirect()` refuses a counted
-flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
+guard, and the workgroup counts come with the dispatch:
+`compute_workgroups( flow, [ x, y, z ] )` is three's
+`compute( flow, [ x, y, z ] )`. As in three, a dispatch takes its size from one
+or the other. `compute_workgroups()` and `compute_indirect()` refuse a counted
+flow and `compute()` a countless one, all with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.

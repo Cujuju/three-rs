@@ -1651,6 +1651,15 @@ pub fn adopt_device(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Q
     ADOPTED_DEVICE.with(|slot| *slot.borrow_mut() = Some((adapter, device, queue)));
 }
 
+/// `renderer.compute()`'s `dispatchSize`.
+#[derive(Clone, Copy)]
+enum DispatchSize<'a> {
+    /// `null`: sized to fit the kernel's own count.
+    Count,
+    Workgroups([u32; 3]),
+    Indirect(&'a crate::core::IndirectStorageBufferAttribute),
+}
+
 impl Renderer {
     /// `new WebGPURenderer( parameters )`, plus the `init()` three.js does
     /// lazily: picking an adapter and creating a device, either of which the
@@ -5578,7 +5587,39 @@ impl Renderer {
         if flow.count.is_none() {
             return Err(Error::ComputeDispatchSize { count: None });
         }
-        self.compute_dispatch(flow, None)
+        self.compute_dispatch(flow, DispatchSize::Count)
+    }
+
+    /// `renderer.compute( computeNode, [ x, y, z ] )` — the same kernel over
+    /// `x * y * z` workgroups. As in three, a `y` or `z` of 0 is 1.
+    ///
+    /// The kernel must be a [`ComputeFlow::kernel`]. Three throws for one made
+    /// with `compute( count )`, and this returns
+    /// [`Error::ComputeDispatchSize`]. [`Error::ComputeDispatch`] is a
+    /// dimension over the device's `max_compute_workgroups_per_dimension`,
+    /// which WebGPU rejects.
+    pub fn compute_workgroups(
+        &mut self,
+        flow: &ComputeFlow,
+        workgroups: [u32; 3],
+    ) -> Result<(), Error> {
+        if flow.count.is_some() {
+            return Err(Error::ComputeDispatchSize { count: flow.count });
+        }
+        let [x, y, z] = workgroups;
+        let workgroups = [x, y.max(1), z.max(1)];
+        let limit = self.device.limits().max_compute_workgroups_per_dimension;
+        if workgroups.iter().any(|&n| n > limit) {
+            let invocations = workgroups
+                .into_iter()
+                .chain(flow.workgroup_size)
+                .fold(1usize, |total, n| total.saturating_mul(n as usize));
+            return Err(Error::ComputeDispatch {
+                count: invocations,
+                workgroup_size: flow.workgroup_size,
+            });
+        }
+        self.compute_dispatch(flow, DispatchSize::Workgroups(workgroups))
     }
 
     /// `renderer.compute( computeNode, indirectAttribute )` — the same kernel
@@ -5603,7 +5644,7 @@ impl Renderer {
         if flow.count.is_some() {
             return Err(Error::ComputeDispatchSize { count: flow.count });
         }
-        self.compute_dispatch(flow, Some(dispatch))
+        self.compute_dispatch(flow, DispatchSize::Indirect(dispatch))
     }
 
     /// `WGSLNodeBuilder.enableSubGroups()` on a device without
@@ -5631,7 +5672,7 @@ impl Renderer {
     fn compute_dispatch(
         &mut self,
         flow: &ComputeFlow,
-        indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
+        size: DispatchSize<'_>,
     ) -> Result<(), Error> {
         let invalid_dispatch = || Error::ComputeDispatch {
             count: flow.count.unwrap_or_default(),
@@ -5666,8 +5707,8 @@ impl Renderer {
             }
         };
 
-        // An indirect dispatch supplies its own dimensions.
-        if indirect.is_none() && !program.direct_dispatch_valid {
+        // The other two bring their own dimensions.
+        if matches!(size, DispatchSize::Count) && !program.direct_dispatch_valid {
             return Err(invalid_dispatch());
         }
         if self.subgroups_unsupported(program.subgroups) {
@@ -5712,7 +5753,14 @@ impl Renderer {
             ..Default::default()
         };
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);
-        let indirect = indirect.map(|attribute| self.indirect_buffer(attribute).gpu);
+        let indirect = match size {
+            DispatchSize::Indirect(attribute) => Some(self.indirect_buffer(attribute).gpu),
+            _ => None,
+        };
+        let [x, y, z] = match size {
+            DispatchSize::Workgroups(workgroups) => workgroups,
+            _ => program.dispatch,
+        };
 
         let mut encoder = self
             .device
@@ -5731,10 +5779,7 @@ impl Renderer {
             }
             match &indirect {
                 Some(buffer) => pass.dispatch_workgroups_indirect(buffer, 0),
-                None => {
-                    let [x, y, z] = program.dispatch;
-                    pass.dispatch_workgroups(x, y, z);
-                }
+                None => pass.dispatch_workgroups(x, y, z),
             }
         }
         self.queue.submit(Some(encoder.finish()));

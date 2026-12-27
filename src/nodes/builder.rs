@@ -282,7 +282,8 @@ pub struct ComputeFlow {
     /// unless the kernel has a barrier (`docs/nodes.md` §84.6). `None` is a
     /// `computeKernel()`: no bounds check, and the workgroup counts come with
     /// the dispatch
-    /// ([`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
+    /// ([`Renderer::compute_workgroups`](crate::Renderer::compute_workgroups),
+    /// [`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
     pub count: Option<usize>,
     /// `ComputeNode`'s `workgroupSize`, padded to three components exactly as
     /// `computeKernel( node, workgroupSize = [ 64 ] )` pads it.

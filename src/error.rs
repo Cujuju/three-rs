@@ -314,7 +314,8 @@ impl fmt::Display for Error {
             Self::ComputeDispatchSize { count: None } => write!(
                 f,
                 "a kernel created without a count needs a dispatch size; \
-                 use Renderer::compute_indirect() or ComputeFlow::new()"
+                 use Renderer::compute_workgroups(), Renderer::compute_indirect() \
+                 or ComputeFlow::new()"
             ),
             Self::Unsupported { field, kind } => {
                 write!(
