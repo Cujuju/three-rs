@@ -118,6 +118,7 @@ pub use ssgi::{ssgi, SsgiNode};
 pub use ssr::{ssr, SampleFn, SsrNode, SsrOptions};
 pub use sss::{sss, SssNode};
 pub use stereo_pass::{stereo_pass, StereoPassNode};
+pub(crate) use taa_utils::halton;
 pub use taau::{taau, TaauNode};
 pub use temporal_reproject::{
     temporal_reproject, NormalDecode, TemporalReprojectMode, TemporalReprojectNode,

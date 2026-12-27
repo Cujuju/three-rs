@@ -18,12 +18,16 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use three_rs::addons::lighting::{LightMapper, LightMapperOptions};
 use three_rs::addons::utils::{GutterFillGenerator, SeamStitchGenerator};
 use three_rs::geometries::sphere_geometry;
+use three_rs::lights::{DirectionalLight, LightKind, PointLight};
+use three_rs::materials::phong::LightDesc;
 use three_rs::materials::{setup, SetupContext};
-use three_rs::nodes::{ComputeFlow, NodeBuilder};
+use three_rs::nodes::tsl::{float, fract, to_var, vec3, vec3_join};
+use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeRef};
 use three_rs::objects::Mesh;
-use three_rs::{MeshBasicNodeMaterial, Texture};
+use three_rs::{Color, MeshBasicNodeMaterial, Texture};
 
 macro_rules! three {
     ($name:literal) => {
@@ -156,11 +160,118 @@ fn check_fragment(material: &MeshBasicNodeMaterial, three: &str, what: &str) {
     assert_same(&program.fragment_wgsl, three, what);
 }
 
+/// Two spellings of the port's vertex stage, as three has them. `flipY()` is
+/// `( 1.0 - v.y )` in the port and bare in three (`NodeRef::flip_y`). A varying
+/// that the vertex stage reads before the fragment stage has asked for it is
+/// computed twice in the port, into a private and into the varying
+/// (`Node::Varying` in `src/nodes/builder.rs`).
+fn as_three_spells(vertex: &str) -> String {
+    const VARYING: &str = "v_normalViewGeometry";
+    let twice = vertex.contains(&format!("\tvaryings.{VARYING} = "));
+    let mut wgsl = String::new();
+    for line in vertex.lines() {
+        let value = |line: &str| line.split_once(" = ").map(|(_, value)| value.to_string());
+        if twice && line.starts_with(&format!("\t{VARYING} = ")) {
+            let again = vertex
+                .lines()
+                .find(|l| l.starts_with(&format!("\tvaryings.{VARYING} = ")))
+                .and_then(value);
+            assert_eq!(value(line), again, "the same value twice");
+            wgsl.push_str(&line.replacen(VARYING, &format!("varyings.{VARYING}"), 1));
+        } else if twice && line.starts_with(&format!("\tvaryings.{VARYING} = ")) {
+            continue;
+        } else if twice {
+            wgsl.push_str(&line.replace(
+                &format!("( {VARYING} )"),
+                &format!("( varyings.{VARYING} )"),
+            ));
+        } else {
+            wgsl.push_str(line);
+        }
+        wgsl.push('\n');
+    }
+    let Some(at) = wgsl.find("( 1.0 - nodeVar") else {
+        return wgsl;
+    };
+    let end = at + wgsl[at..].find(".y )").expect("the flipped component");
+    format!(
+        "{}{}{}",
+        &wgsl[..at],
+        &wgsl[at + 2..end + 2],
+        &wgsl[end + 4..]
+    )
+}
+
 #[track_caller]
 fn check_vertex(material: &MeshBasicNodeMaterial, three: &str, what: &str) {
     let flow = setup(material, &SetupContext::default(), None);
     let program = NodeBuilder::new().build(&flow);
-    assert_same(&program.vertex_wgsl, three, what);
+    assert_same(&as_three_spells(&program.vertex_wgsl), three, what);
+}
+
+/// A fragment module up to the naming classes of `docs/nodes.md` §8: what three
+/// caches with `let nodeConstN` is a `nodeVarN` in the port, also in a
+/// function's body, a function has another number, and the varyings are listed
+/// in the order the two builders come upon them.
+fn up_to_temporaries(wgsl: &str) -> String {
+    // A `let` is a name of its own from there on: two blocks can have one of
+    // the same number.
+    let mut wgsl = wgsl.to_string();
+    let mut constants = 1000;
+    while let Some(at) = wgsl.find("let nodeConst") {
+        let name = wgsl[at + 4..].split(' ').next().unwrap().to_string();
+        let block = wgsl[at..]
+            .find("\n\t}")
+            .filter(|_| wgsl[..at].ends_with("\n\t\t"));
+        let end = block.map_or(wgsl.len(), |length| at + length);
+        let temporary = format!("nodeVar{constants}");
+        let renamed: String = wgsl[at + 4..end]
+            .split_inclusive(|c: char| !c.is_ascii_alphanumeric())
+            .map(|word| match word.strip_prefix(&name) {
+                Some(rest) if rest.len() <= 1 && !rest.starts_with(char::is_numeric) => {
+                    format!("{temporary}{rest}")
+                }
+                _ => word.to_string(),
+            })
+            .collect();
+        wgsl = format!("{}{renamed}{}", &wgsl[..at], &wgsl[end..]);
+        constants += 1;
+    }
+    let (text, _) = code(&wgsl);
+    let mut varyings = Vec::new();
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        // Every parameter of `main` is on a line of its own.
+        if let Some((_, varying)) = line.split_once("@location( ") {
+            let (_, varying) = varying.split_once(" ) ").expect("a location");
+            let end = varying.find("f32").expect("floats");
+            let end = end + varying[end..].find([',', ' ']).expect("more follows");
+            varyings.push(varying[..end].to_string());
+            lines.push(varying[end..].trim_start_matches(',').to_string());
+        } else if !(line.starts_with("\tvar nodeVar") && line.ends_with(" : f32;")) {
+            lines.push(line.to_string());
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    let mut text = lines.join("\n");
+    if let Some(at) = text.find("fn fn") {
+        let name = text[at + 3..].split(' ').next().unwrap().to_string();
+        text = text.replace(&name, "function");
+    }
+    // Numbered once more, now that both sides have the same names, and a
+    // function apart from `main`: the numbers of the port start again there.
+    let text = text.replace('#', "");
+    let (functions, main) = text.split_once("@fragment").expect("a fragment stage");
+    let text = canonical(functions) + &canonical(main);
+    let mut varyings: Vec<_> = varyings.iter().map(|v| v.replace('#', "")).collect();
+    varyings.sort();
+    format!("{}\n{text}", varyings.join("\n"))
+}
+
+#[track_caller]
+fn assert_same_computation(port: &str, three: &str, what: &str) {
+    let (a, b) = (up_to_temporaries(port), up_to_temporaries(three));
+    assert_eq!(a, b, "{what}: generated WGSL differs from three.js r188");
 }
 
 /// A sphere, whose own `uv` has a seam from pole to pole.
@@ -218,4 +329,98 @@ fn gutter_fill_matches_three() {
         three!("gutter_resolve.fragment"),
         "gutter resolve",
     );
+}
+
+/// The dump page's `irradiance()`.
+fn irradiance(position: NodeRef, normal: NodeRef, sample: NodeRef) -> NodeRef {
+    let to_light = to_var(None, vec3(0.0, 4.5, 0.0).sub(position.clone()));
+    let lambert = to_light.normalize().dot(normal).max(0.0);
+    let direct = lambert
+        .mul(24.0)
+        .div(to_light.dot(to_light.clone()).add(1.0));
+    let tint = vec3_join(vec![
+        position.x().mul(-0.1).add(0.4),
+        float(0.4),
+        position.x().mul(0.1).add(0.4),
+    ]);
+    tint.add(direct).mul(fract(sample.mul(0.618)).add(0.5))
+}
+
+#[test]
+fn light_mapper_matches_three() {
+    let options = LightMapperOptions {
+        variance: true,
+        guides: true,
+        ..Default::default()
+    };
+    let mapper = LightMapper::with_float_sums(true, 200, irradiance, options).unwrap();
+    let materials = mapper.materials();
+    let [front, back] = materials.guides.expect("the guides are on");
+    check_vertex(materials.front, three!("light_mapper.vertex"), "bake");
+    check_vertex(front, three!("light_mapper_guides.vertex"), "guides");
+    for (material, three, what) in [
+        (
+            materials.front,
+            three!("light_mapper_front.fragment"),
+            "front",
+        ),
+        (materials.back, three!("light_mapper_back.fragment"), "back"),
+        (
+            front,
+            three!("light_mapper_guides_front.fragment"),
+            "front guides",
+        ),
+        (
+            back,
+            three!("light_mapper_guides_back.fragment"),
+            "back guides",
+        ),
+        (
+            materials.resolve,
+            three!("light_mapper_resolve_variance.fragment"),
+            "resolve with variance",
+        ),
+    ] {
+        let program = NodeBuilder::new().build(&setup(material, &SetupContext::default(), None));
+        assert_same_computation(&program.fragment_wgsl, three, what);
+    }
+}
+
+#[test]
+fn a_lit_light_mapper_matches_three() {
+    let options = LightMapperOptions {
+        lights: vec![
+            DirectionalLight::new(Color::from_hex(0xffeecc), 2.0),
+            PointLight::new(Color::from_hex(0x88aaff), 30.0, 0.0),
+        ],
+        ..Default::default()
+    };
+    let mapper = LightMapper::with_float_sums(true, 200, irradiance, options).unwrap();
+    let context = || SetupContext {
+        lights: [LightKind::Directional, LightKind::Point]
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| LightDesc {
+                color_node: None,
+                projection: None,
+                probe_grid: None,
+                ies_map: None,
+                index,
+                kind,
+                shadow_map: None,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let materials = mapper.materials();
+    let build = |material| NodeBuilder::new().build(&setup(material, &context(), None));
+    let front = build(materials.front);
+    let three = three!("light_mapper_lit.vertex");
+    assert_same(&as_three_spells(&front.vertex_wgsl), three, "lit bake");
+    let three = three!("light_mapper_lit_front.fragment");
+    assert_same_computation(&front.fragment_wgsl, three, "lit front");
+    let three = three!("light_mapper_lit_back.fragment");
+    assert_same_computation(&build(materials.back).fragment_wgsl, three, "lit back");
+    let three = three!("light_mapper_resolve.fragment");
+    check_fragment(materials.resolve, three, "resolve");
 }

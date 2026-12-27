@@ -3,6 +3,12 @@
 	<head>
 		<title>three-rs dump page - LightMapper, SeamStitchGenerator and GutterFillGenerator</title>
 		<meta charset="utf-8">
+		<style>
+			body {
+				margin: 0;
+				overflow: hidden;
+			}
+		</style>
 	</head>
 	<body>
 		<!--
@@ -115,6 +121,11 @@
 			sun.position.set( 1, 2, 3 );
 			const lamp = new THREE.PointLight( 0x88aaff, 30 );
 			lamp.position.set( 1, 3, 1 );
+
+			// they are in no scene that would do it
+
+			sun.updateMatrixWorld();
+			lamp.updateMatrixWorld();
 
 			const litMapper = new LightMapper( renderer, size, irradiance, { lights: [ sun, lamp ] } );
 			litMapper.addObjects( meshes );

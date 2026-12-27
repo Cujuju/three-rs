@@ -32,7 +32,7 @@ pub(crate) fn halton_offsets() -> [(f64, f64); JITTER_COUNT] {
 
 /// `Halton.js`' `halton( index, base )`, in the same operation order so the
 /// doubles are the same bits.
-fn halton(mut index: u32, base: u32) -> f64 {
+pub(crate) fn halton(mut index: u32, base: u32) -> f64 {
     let mut fraction = 1.0;
     let mut result = 0.0;
     while index > 0 {

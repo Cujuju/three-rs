@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 use serde_json::Value;
+use three_rs::addons::lighting::compute_charts;
 use three_rs::addons::utils::{unwrap_uvs, SeamStitchGenerator, UnwrapUvsOptions};
 use three_rs::core::{BufferGeometry, ObjectRef};
 use three_rs::geometries::{
@@ -101,6 +102,21 @@ fn check(name: &str, object: &ObjectRef, channel: usize) -> SeamStitchGenerator 
             );
         }
     }
+
+    // The charts of the light mapper's guides are those of `uv1`.
+    let mut charts = expected["charts"].as_array().unwrap().iter();
+    object.traverse(&mut |object| {
+        if let Some(mesh) = object.borrow().mesh() {
+            if mesh.geometry.get_attribute("uv1").is_none() {
+                return;
+            }
+            let expected = charts.next().expect("charts of every mesh");
+            let (array, count) = compute_charts(&mesh.geometry);
+            assert_eq!(count as u64, expected["count"], "{name}: the charts");
+            assert_digest(&bits(&array), &expected["array"], &format!("{name}: chart"));
+        }
+    });
+    assert!(charts.next().is_none(), "{name}: a mesh for all charts");
     generator
 }
 
