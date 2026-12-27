@@ -385,6 +385,9 @@ mod webgpu_pmrem_equirectangular;
 #[allow(dead_code)]
 mod webgpu_mrt;
 
+#[path = "../../examples/webgpu_geometry_loft.rs"]
+#[allow(dead_code)]
+mod webgpu_geometry_loft;
 #[path = "../../examples/webgpu_loader_gltf.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf;
@@ -4299,6 +4302,50 @@ fn webgpu_performance_renderbundle() {
         webgpu_performance_renderbundle::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// `LoftGeometry`: 51 lofted meshes with procedural materials, under a 4096²
+/// PCF shadow map and the room environment.
+#[test]
+fn webgpu_geometry_loft() {
+    let name = "webgpu_geometry_loft";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_geometry_loft::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_geometry_loft::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_geometry_loft::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// `KHR_materials_sheen`: the sheen half of `PhysicalLightingModel`, lit by
@@ -10677,6 +10724,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_performance);
     // One render bundle, recorded on the first frame.
     rung!(webgpu_performance_renderbundle);
+    // Every mesh turns with the group: the uniforms, and nothing else.
+    rung!(webgpu_geometry_loft);
     rung!(webgpu_loader_gltf_sheen);
     rung!(webgpu_mrt);
     rung!(webgpu_custom_fog_background);

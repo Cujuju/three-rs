@@ -199,4 +199,5 @@ examples! {
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
     viewer PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
+    viewer GeometryLoft, webgpu_geometry_loft, "../../examples/webgpu_geometry_loft.rs";
 }
