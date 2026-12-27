@@ -116,6 +116,8 @@ pub struct BatchCamera {
     pub matrix_world: Matrix4,
     /// `camera.coordinateSystem`.
     pub coordinate_system: CoordinateSystem,
+    /// `camera.reversedDepth`.
+    pub reversed_depth: bool,
     /// `camera.far`.
     pub far: f64,
     /// `camera.cameras` of an `ArrayCamera`: the `projectionMatrix *
@@ -797,7 +799,11 @@ impl BatchedMesh {
                 let mut m = *m;
                 m.multiply(matrix_world);
                 let mut frustum = Frustum::default();
-                frustum.set_from_projection_matrix(&m, camera.coordinate_system, false);
+                frustum.set_from_projection_matrix(
+                    &m,
+                    camera.coordinate_system,
+                    camera.reversed_depth,
+                );
                 frustum
             }));
         }

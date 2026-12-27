@@ -39,6 +39,11 @@ impl Renderer {
         let output_components = self.scene_pass_color_format().components();
         // ... and its sample count, `builder.renderer.currentSamples`.
         let sample_count = self.current_samples().max(1);
+        // ... and whether it has a depth buffer.
+        let depth_buffer = self
+            .render_target
+            .as_ref()
+            .is_none_or(|target| target.depth_buffer());
 
         // `nodeUpdateBeforeMap.renderId !== this.renderId`: once per render.
         // Three keys the map on `updateReference()`, which for a reflector is
@@ -56,7 +61,8 @@ impl Renderer {
                 continue;
             };
 
-            let program = self.node_builder_state(item, output_components, sample_count);
+            let program =
+                self.node_builder_state(item, output_components, sample_count, depth_buffer);
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {

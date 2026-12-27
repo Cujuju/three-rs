@@ -72,6 +72,7 @@ struct CsmCamera {
     far: f64,
     projection_matrix: Matrix4,
     matrix_world: Matrix4,
+    reversed_depth: bool,
     node: Option<ObjectRef>,
 }
 
@@ -83,6 +84,7 @@ impl CsmCamera {
             far: camera.far(),
             projection_matrix: camera.projection_matrix(),
             matrix_world: camera.matrix_world(),
+            reversed_depth: camera.reversed_depth(),
             node: camera.node().cloned(),
         }
     }
@@ -279,6 +281,7 @@ impl CsmShadowNode {
         state.breaks = breaks(&self.mode.borrow(), self.cascades, camera.near, far);
 
         // `_initCascades()`
+        state.main_frustum.reversed_depth = camera.reversed_depth;
         state
             .main_frustum
             .set_from_projection_matrix(&camera.projection_matrix, self.max_far.get());

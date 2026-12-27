@@ -708,6 +708,17 @@ impl ApplicationHandler for Viewer {
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.pointer_move(&mut camera, &event);
                 }
+                if let Example::CameraLogarithmicdepthbuffer(app) = scene {
+                    if self.dragging == Some(MouseButton::Left) {
+                        let (width, _) = app.renderer.size();
+                        webgpu_camera_logarithmicdepthbuffer::set_split(app, position.x / width);
+                    } else {
+                        webgpu_camera_logarithmicdepthbuffer::pointer_move(
+                            app, position.x, position.y,
+                        );
+                    }
+                    return;
+                }
                 if let (Example::PostprocessingSsgiBallpool(app), Some(gpu)) = (scene, &self.gpu) {
                     let (w, h) = (f64::from(gpu.size.0), f64::from(gpu.size.1));
                     webgpu_postprocessing_ssgi_ballpool::pointer_move(
@@ -739,6 +750,9 @@ impl ApplicationHandler for Viewer {
                 };
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.wheel(&mut camera, &event);
+                }
+                if let Example::CameraLogarithmicdepthbuffer(app) = scene {
+                    webgpu_camera_logarithmicdepthbuffer::wheel(app, delta_y);
                 }
             }
 

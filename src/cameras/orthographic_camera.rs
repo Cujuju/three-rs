@@ -36,6 +36,11 @@ pub struct OrthographicCamera {
     /// The coordinate system [`update_projection_matrix`](Self::update_projection_matrix)
     /// builds the projection for.
     pub coordinate_system: CoordinateSystem,
+    /// `Camera._reversedDepth`: whether the projection puts the near plane at
+    /// depth 1 and the far plane at 0. A renderer with
+    /// [`reversed_depth_buffer`](crate::RendererParameters::reversed_depth_buffer)
+    /// sets it on every camera it renders with.
+    pub(crate) reversed_depth: bool,
     /// `Camera.projectionMatrix`.
     pub projection_matrix: Matrix4,
     /// `Camera.projectionMatrixInverse`.
@@ -58,6 +63,7 @@ impl OrthographicCamera {
             zoom: 1.0,
             view: None,
             coordinate_system: CoordinateSystem::WebGpu,
+            reversed_depth: false,
             projection_matrix: Matrix4::identity(),
             projection_matrix_inverse: Matrix4::identity(),
             matrix_world_inverse: Matrix4::identity(),
@@ -124,7 +130,7 @@ impl OrthographicCamera {
             bottom = top - scale_h * view.height;
         }
 
-        self.projection_matrix.make_orthographic(
+        self.projection_matrix.make_orthographic_with_depth(
             left,
             right,
             top,
@@ -132,6 +138,7 @@ impl OrthographicCamera {
             self.near,
             self.far,
             self.coordinate_system,
+            self.reversed_depth,
         );
 
         self.projection_matrix_inverse = self.projection_matrix;

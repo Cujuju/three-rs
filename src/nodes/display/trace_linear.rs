@@ -21,8 +21,8 @@
 //! the previous sample's parameter in a march that is not refined.
 //!
 //! `projectionDepth( raw, near, far )` is the raw depth itself: it only
-//! converts a logarithmic depth buffer, which the port's renderer does not
-//! have.
+//! converts a logarithmic depth buffer, which none of the port's
+//! post-processing nodes do.
 
 use crate::nodes::tsl::{
     boolean, break_loop, float, if_else, if_then, int, is_depth_in_front, loop_n,

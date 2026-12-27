@@ -49,8 +49,8 @@ arithmetic, so the test allows a few such pixels instead of asserting none.
 
 ## What is left out
 
-`docs/nodes.md` §63.3 lists them: orthographic cameras, logarithmic or
-reversed depth, a beauty that is an `RTTNode`, a non-global `velocity`, and
+`docs/nodes.md` §63.3 lists them: orthographic cameras, a
+logarithmic depth buffer, a beauty that is an `RTTNode`, a non-global `velocity`, and
 the tuning properties, which are constants at three's defaults.
 
 The page is not in the browser shell. The shell builds only the README's

@@ -277,7 +277,8 @@ impl Program {
             depth_stencil: state.depth_format.map(|format| wgpu::DepthStencilState {
                 format,
                 depth_write_enabled: Some(state.depth_write),
-                // `_getDepthCompare()`: `Material.depthFunc` one-to-one,
+                // `_getDepthCompare()`: `Material.depthFunc` one-to-one
+                // (already swapped by `reversed_depth_func` where it has to be),
                 // and `'always'` with `depthTest` off.
                 depth_compare: Some(if state.depth_test {
                     match state.depth_func {
@@ -1303,5 +1304,20 @@ impl ComputeProgramGpu {
         });
 
         ComputeProgramGpu { layouts, pipeline }
+    }
+}
+
+/// `ReversedDepthFuncs` — `WebGPUPipelineUtils.js`: the depth function that
+/// keeps a material's meaning when near is 1 and far is 0.
+pub(super) fn reversed_depth_func(depth_func: DepthFunc) -> DepthFunc {
+    match depth_func {
+        DepthFunc::Never => DepthFunc::Never,
+        DepthFunc::Always => DepthFunc::Always,
+        DepthFunc::Less => DepthFunc::Greater,
+        DepthFunc::LessEqual => DepthFunc::GreaterEqual,
+        DepthFunc::Equal => DepthFunc::Equal,
+        DepthFunc::GreaterEqual => DepthFunc::LessEqual,
+        DepthFunc::Greater => DepthFunc::Less,
+        DepthFunc::NotEqual => DepthFunc::NotEqual,
     }
 }

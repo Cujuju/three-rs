@@ -208,4 +208,6 @@ examples! {
     viewer TslNoiseSmoothing, webgpu_tsl_noise_smoothing, "../../examples/webgpu_tsl_noise_smoothing.rs";
     viewer TslOcclusionDither, webgpu_tsl_occlusion_dither, "../../examples/webgpu_tsl_occlusion_dither.rs";
     viewer MaterialxNoise, webgpu_materialx_noise, "../../examples/webgpu_materialx_noise.rs";
+    viewer CameraLogarithmicdepthbuffer, webgpu_camera_logarithmicdepthbuffer, "../../examples/webgpu_camera_logarithmicdepthbuffer.rs";
+    viewer ReversedDepthBuffer, webgpu_reversed_depth_buffer, "../../examples/webgpu_reversed_depth_buffer.rs";
 }

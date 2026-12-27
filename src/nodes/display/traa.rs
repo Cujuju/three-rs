@@ -45,7 +45,7 @@
 //! guard makes the pass's own later reach a no-op.
 //!
 //! Not ported: an orthographic camera (`viewZToOrthographicDepth`), a
-//! logarithmic or reversed depth buffer, a beauty node that is an `RTTNode`
+//! logarithmic depth buffer, a beauty node that is an `RTTNode`
 //! rather than a pass attachment, and a `velocity` other than the global one
 //! (`builder.context.velocity`).
 

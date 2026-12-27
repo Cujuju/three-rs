@@ -28,8 +28,8 @@
 //! the top of `update_before()`; three's `setup()` builds the pass's nodes
 //! before itself, so the pass has rendered by then.
 //!
-//! Not ported: an orthographic camera, a logarithmic or reversed depth
-//! buffer, a beauty node that is an `RTTNode` rather than a pass attachment,
+//! Not ported: an orthographic camera, a logarithmic depth buffer,
+//! a beauty node that is an `RTTNode` rather than a pass attachment,
 //! and a `velocity` other than the global one.
 
 use std::cell::RefCell;

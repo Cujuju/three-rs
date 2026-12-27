@@ -669,6 +669,25 @@ pub(crate) struct BuildContext {
     /// build time; the renderer pushes their conjunction around the build and
     /// keys the program on it.
     pub(crate) alpha_to_coverage_samples: bool,
+    /// The pass has no depth attachment (`renderTarget.depthBuffer ===
+    /// false`), so `NodeMaterial.setup()` skips `setupDepth()`. The renderer
+    /// keys the program on it where it can matter.
+    pub(crate) without_depth_buffer: bool,
+    /// `renderer.logarithmicDepthBuffer`: what `NodeMaterial.setupDepth()`,
+    /// the shadow coordinates and the depth conversions of
+    /// `ViewportDepthNode.js` branch on. Fixed for a renderer's life, so it
+    /// keys no program; the renderer pushes it around every build.
+    pub(crate) logarithmic_depth_buffer: bool,
+    /// `renderer.reversedDepthBuffer`, read where the depth conversions, the
+    /// background tests and the shadow nodes branch on it. Pushed with
+    /// `logarithmic_depth_buffer`, which is never on beside it.
+    pub(crate) reversed_depth_buffer: bool,
+    /// The indices of the lights whose `shadow.camera` is a perspective one,
+    /// `!shadow.camera.isOrthographicCamera` in
+    /// `ShadowNode.setupShadowCoord()`. Only filled under
+    /// `logarithmic_depth_buffer`, the only place that reads it. See
+    /// `SetupContext::perspective_shadows`.
+    pub(crate) perspective_shadows: Vec<usize>,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -698,6 +717,10 @@ impl Default for BuildContext {
             material_metalness: None,
             material_roughness: None,
             alpha_to_coverage_samples: false,
+            without_depth_buffer: false,
+            logarithmic_depth_buffer: false,
+            reversed_depth_buffer: false,
+            perspective_shadows: Vec::new(),
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,
@@ -785,6 +808,29 @@ fn take_context_node_name() -> Option<&'static str> {
 #[doc(hidden)]
 pub fn with_alpha_to_coverage_samples<R>(on: bool, f: impl FnOnce() -> R) -> R {
     let _guard = push_context(|cx| cx.alpha_to_coverage_samples = on);
+    f()
+}
+
+/// Run `f` with [`RendererParameters::logarithmic_depth_buffer`] (`on`) as the
+/// context a renderer with that parameter installs around a material's setup
+/// and build. For a test that drives
+/// [`materials::setup`](crate::materials::setup) and [`NodeBuilder::build`]
+/// without a renderer.
+///
+/// [`RendererParameters::logarithmic_depth_buffer`]: crate::RendererParameters::logarithmic_depth_buffer
+#[doc(hidden)]
+pub fn with_logarithmic_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.logarithmic_depth_buffer = on);
+    f()
+}
+
+/// [`with_logarithmic_depth_buffer`], for
+/// [`RendererParameters::reversed_depth_buffer`].
+///
+/// [`RendererParameters::reversed_depth_buffer`]: crate::RendererParameters::reversed_depth_buffer
+#[doc(hidden)]
+pub fn with_reversed_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.reversed_depth_buffer = on);
     f()
 }
 
@@ -5057,7 +5103,14 @@ impl NodeBuilder {
                         let ty = wgsl::type_name(*ty);
                         out.push_str(&format!("\t@location( {index} ) m{index} : {ty},\n"));
                     }
-                    out.push_str("\t\n};\nvar<private> output : OutputType;\n\n");
+                    // `getStructMembers()` ends an output struct with
+                    // `getBuiltins( 'output' )`, empty without a depth.
+                    if depth {
+                        out.push_str("\t@builtin( frag_depth ) depth : f32\n");
+                    } else {
+                        out.push_str("\t\n");
+                    }
+                    out.push_str("};\nvar<private> output : OutputType;\n\n");
                 }
                 // `NodeBuilder.getOutputStructName()`'s depth member:
                 // `@builtin( frag_depth )`, with the comma and the spacing

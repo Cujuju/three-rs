@@ -15,8 +15,8 @@ use crate::cameras::PerspectiveCamera;
 use crate::math::Matrix4;
 use crate::nodes::node::{FnDef, StructLayout, StructMember, TextureSource, Type};
 use crate::nodes::tsl::{
-    block, depth_texture_load, float, if_then, int, luminance, max, shader_fn, struct_new,
-    struct_type, texture_size, to_const, to_var, vec2, vec4_join,
+    block, by_depth_direction, depth_texture_load, float, if_then, int, luminance, max, shader_fn,
+    struct_new, struct_type, texture_size, to_const, to_var, vec2, vec4_join,
 };
 use crate::nodes::NodeRef;
 use crate::renderer::Renderer;
@@ -169,7 +169,19 @@ pub(crate) fn sample_current_depth(
                     .add(vec2(x as f64, y as f64))
                     .clamp(vec2(0.0, 0.0), max_texel.clone()),
             );
-            let depth = to_const(None, depth_texture_load(depth, neighbor.clone()));
+            let depth = {
+                let load = depth_texture_load(depth, neighbor.clone());
+                to_const(
+                    None,
+                    by_depth_direction(Type::F32, move |reversed| {
+                        if reversed {
+                            load.one_minus()
+                        } else {
+                            load.clone()
+                        }
+                    }),
+                )
+            };
             statements.push(neighbor.clone());
             statements.push(depth.clone());
             statements.push(if_then(

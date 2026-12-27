@@ -800,6 +800,10 @@ mod webgpu_tsl_occlusion_dither;
 #[allow(dead_code)]
 mod webgpu_materialx_noise;
 
+#[path = "../../examples/webgpu_camera_logarithmicdepthbuffer.rs"]
+#[allow(dead_code)]
+mod webgpu_camera_logarithmicdepthbuffer;
+
 #[path = "../../examples/webgpu_centroid_sampling.rs"]
 #[allow(dead_code)]
 mod webgpu_centroid_sampling;
@@ -809,6 +813,9 @@ mod webgpu_clipping_stencil;
 #[path = "../../examples/webgpu_rendertarget_2d-array_3d.rs"]
 #[allow(dead_code)]
 mod webgpu_rendertarget_2d_array_3d;
+#[path = "../../examples/webgpu_reversed_depth_buffer.rs"]
+#[allow(dead_code)]
+mod webgpu_reversed_depth_buffer;
 #[path = "../../examples/webgpu_storage_buffer.rs"]
 #[allow(dead_code)]
 mod webgpu_storage_buffer;
@@ -10964,6 +10971,113 @@ fn webgpu_centroid_sampling() {
     });
 }
 
+/// A micrometre to a thousand light years in one scene, without and with a
+/// logarithmic depth buffer.
+///
+/// Ignored: three itself fails `webgpu_camera_logarithmicdepthbuffer.jpg` on
+/// this machine by 1085 pixels. The port scores 1919, 834 of them the HTML
+/// captions. See `docs/webgpu_camera_logarithmicdepthbuffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_camera_logarithmicdepthbuffer() {
+    let name = "webgpu_camera_logarithmicdepthbuffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_camera_logarithmicdepthbuffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_camera_logarithmicdepthbuffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_camera_logarithmicdepthbuffer::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Surfaces a fraction of a unit apart, up to 3200 units away, in the usual, a
+/// logarithmic and a reversed depth buffer.
+///
+/// Ignored: three itself fails `webgpu_reversed_depth_buffer.jpg` on this
+/// machine by 1329 pixels. The port scores 2590. It differs from three's own
+/// frame here only in the captions, which are HTML. See
+/// `docs/webgpu_reversed_depth_buffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_reversed_depth_buffer() {
+    let name = "webgpu_reversed_depth_buffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reversed_depth_buffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reversed_depth_buffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_reversed_depth_buffer::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -11423,6 +11537,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_tsl_occlusion_dither, 1);
     rung!(webgpu_materialx_noise);
     rung!(webgpu_centroid_sampling);
+    rung!(webgpu_camera_logarithmicdepthbuffer);
+    rung!(webgpu_reversed_depth_buffer);
     rung!(webgpu_rendertarget_2d_array_3d);
 }
 

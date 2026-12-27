@@ -26,11 +26,13 @@ three-rs/renderer_blending
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
+three-rs/renderer_camera_logarithmicdepthbuffer
 three-rs/renderer_centroid_sampling
 three-rs/renderer_tsl_noise_smoothing
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_particles_fluid
 three-rs/renderer_compute_points
+three-rs/renderer_depth_buffers
 three-rs/renderer_compute_subgroups
 three-rs/renderer_compute_water
 three-rs/renderer_cube_camera
@@ -54,6 +56,7 @@ three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_render_target_layers
+three-rs/renderer_reversed_depth_buffer
 three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
 three-rs/renderer_skinning_instancing_individual

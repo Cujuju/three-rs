@@ -93,6 +93,7 @@ fn batched_mesh_matches_threes_state() {
         matrix_world_inverse: camera.matrix_world_inverse(),
         matrix_world: camera.matrix_world(),
         coordinate_system: camera.coordinate_system(),
+        reversed_depth: false,
         far: camera.far,
         sub_cameras: Vec::new(),
     };
@@ -182,6 +183,7 @@ fn ortho(left: f64, right: f64) -> BatchCamera {
         matrix_world_inverse: camera.matrix_world_inverse(),
         matrix_world: camera.matrix_world(),
         coordinate_system: camera.coordinate_system(),
+        reversed_depth: false,
         far: 10.0,
         sub_cameras: Vec::new(),
     }

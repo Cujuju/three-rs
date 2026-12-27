@@ -158,6 +158,7 @@ impl LightShadow {
         // The view frustum's corners in light space. The rotation preserves
         // distances, so the cascades are fitted and snapped in this space.
         let z_near = match view_camera.coordinate_system() {
+            _ if view_camera.reversed_depth() => 1.0,
             CoordinateSystem::WebGpu => 0.0,
             CoordinateSystem::WebGl => -1.0,
         };
@@ -251,6 +252,7 @@ impl LightShadow {
             camera.bottom = -radius;
             camera.near = shadow_near;
             camera.far = global_max_z - min_z + 2.0 * shadow_near;
+            camera.reversed_depth = view_camera.reversed_depth();
             camera.update_projection_matrix();
             camera.update_matrix_world();
 

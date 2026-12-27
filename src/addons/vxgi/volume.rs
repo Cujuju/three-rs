@@ -10,8 +10,6 @@
 //!   node here keeps the texture it was made with, so
 //!   [`VxgiVolume::generation`] counts the grids and
 //!   [`VxgiNode`](super::VxgiNode) rebuilds its material when it moves;
-//! - `renderer.reversedDepthBuffer`: this renderer has no such option, so
-//!   only the forward depth comparisons are here;
 //! - `maxLights` cannot go above the eight slots the light array has. Three
 //!   sizes the array once in the constructor, so raising it later would index
 //!   past the end there.
@@ -30,12 +28,12 @@ use crate::materials::phong::distance_attenuation;
 use crate::math::{Box3, Vector3};
 use crate::nodes::node::{BufferId, SettableValue};
 use crate::nodes::tsl::{
-    abs, atomic_max, atomic_or, cross, cube_shadow_map_depth, dot, float, floor, hash, if_then,
-    instance_index, instanced_array, int, ivec3, length, loop_options, max, min_of, pi,
-    shadow_map_depth, sign, smoothstep, storage_data, storage_f32, storage_texture_3d,
+    abs, atomic_max, atomic_or, by_depth_direction, cross, cube_shadow_map_depth, dot, float,
+    floor, hash, if_then, instance_index, instanced_array, int, ivec3, length, loop_options, max,
+    min_of, pi, shadow_map_depth, sign, smoothstep, storage_data, storage_f32, storage_texture_3d,
     texture_3d_level, texture_3d_load, texture_3d_load_level, texture_store, to_const, to_var,
     uint, uniform_array_live, uniform_settable, uvec3, vec2_join, vec3, vec4, vec4_join,
-    view_z_to_perspective_depth, StorageArray, UniformArray,
+    view_z_to_perspective_depth, view_z_to_reversed_perspective_depth, StorageArray, UniformArray,
 };
 use crate::nodes::{ComputeFlow, NodeRef, StorageAccess, Type};
 use crate::renderer::Renderer;
@@ -1461,9 +1459,21 @@ impl VxgiVolume {
                 let negative = to_const(None, view_z.negate());
                 let direction = to_const(None, light_to_voxel.normalize());
                 let depth = cube_shadow_map_depth(map, direction.clone());
-                let reference =
-                    view_z_to_perspective_depth(negative.clone(), near.clone(), far.clone())
-                        .add(bias);
+                let depth_test = {
+                    let (negative, near, far) = (negative.clone(), near.clone(), far.clone());
+                    by_depth_direction(Type::Bool, move |reversed| {
+                        let (view_z, near, far) = (negative.clone(), near.clone(), far.clone());
+                        if reversed {
+                            view_z_to_reversed_perspective_depth(view_z, near, far)
+                                .sub(bias.clone())
+                                .greater_than_equal(depth.clone())
+                        } else {
+                            view_z_to_perspective_depth(view_z, near, far)
+                                .add(bias.clone())
+                                .less_than_equal(depth.clone())
+                        }
+                    })
+                };
                 facing.extend([
                     shadow_position,
                     light_to_voxel,
@@ -1473,11 +1483,7 @@ impl VxgiVolume {
                         view_z
                             .greater_than_equal(near)
                             .and(view_z.less_than_equal(far)),
-                        vec![
-                            negative,
-                            direction,
-                            passes(reference.less_than_equal(depth)),
-                        ],
+                        vec![negative, direction, passes(depth_test)],
                     ),
                 ]);
             }
@@ -1502,16 +1508,23 @@ impl VxgiVolume {
                         .and(coord.z().less_than_equal(1.0)),
                 );
                 let depth = shadow_map_depth(map, uv.clone());
+                let depth_test = {
+                    let (z, bias) = (coord.z(), params.x());
+                    by_depth_direction(Type::Bool, move |reversed| {
+                        if reversed {
+                            z.sub(bias.clone()).greater_than_equal(depth.clone())
+                        } else {
+                            z.add(bias.clone()).less_than_equal(depth.clone())
+                        }
+                    })
+                };
                 facing.extend([
                     shadow_position,
                     clip,
                     coord.clone(),
                     uv,
                     inside.clone(),
-                    if_then(
-                        inside,
-                        vec![passes(coord.z().add(params.x()).less_than_equal(depth))],
-                    ),
+                    if_then(inside, vec![passes(depth_test)]),
                 ]);
             }
         }
