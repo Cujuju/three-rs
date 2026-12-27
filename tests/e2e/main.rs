@@ -301,6 +301,10 @@ mod webgpu_reflection;
 #[allow(dead_code)]
 mod webgpu_reflection_blurred;
 
+#[path = "../../examples/webgpu_reflection_roughness.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_roughness;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -5347,6 +5351,63 @@ fn webgpu_reflection_blurred() {
     });
 }
 
+/// A uv-grid box over a metallic floor whose colour is `textureBicubic( reflection,
+/// roughness )`: `reflector( { resolutionScale: .5, bounces: false,
+/// generateMipmaps: true } )` read at the mip level a scrolling Perlin texture
+/// picks, under an `UltraHDRLoader` environment.
+#[test]
+fn webgpu_reflection_roughness() {
+    let name = "webgpu_reflection_roughness";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection_roughness::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection_roughness::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: .5` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (400, 250));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_reflection_roughness::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Issue #139's rung: `gears.glb` is three Draco-compressed meshes, and the
 /// outer hull's `maskNode` cuts an angular wedge out of it — in the shadow
 /// pass too — while its `outputNode` paints the exposed back faces a flat
@@ -7318,6 +7379,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_mirror);
     rung!(webgpu_reflection);
     rung!(webgpu_reflection_blurred);
+    rung!(webgpu_reflection_roughness);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the

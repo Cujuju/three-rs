@@ -12,6 +12,9 @@
 //! - `background.fragment.wgsl` — `m01`;
 //! - `floor.vertex.wgsl` / `floor.fragment.wgsl` — `m07` / `m08`.
 //!
+//! For `webgpu_reflection_roughness`, `floor.vertex.wgsl` /
+//! `floor.fragment.wgsl` are `m13` / `m14`.
+//!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
 //! is a divergence listed in `docs/nodes.md` §8:
 //!
@@ -40,14 +43,20 @@ mod webgpu_reflection;
 #[allow(dead_code)]
 mod webgpu_reflection_blurred;
 
+#[path = "../examples/webgpu_reflection_roughness.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_roughness;
+
 use std::collections::HashMap;
 
 use three_rs::lights::{LightKind, ShadowMapType};
+use three_rs::materials::environment::Environment;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::{
     background_node_color_node, setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext,
     Side,
 };
+use three_rs::nodes::pmrem_node::PmremEnvironment;
 use three_rs::nodes::tsl::uniform_settable;
 use three_rs::nodes::{NodeBuilder, NodeProgram, Type};
 use three_rs::textures::DepthTexture;
@@ -65,6 +74,10 @@ const THREE_BLURRED_FLOOR_VERTEX: &str =
     include_str!("fixtures/webgpu_reflection_blurred/floor.vertex.wgsl");
 const THREE_BLURRED_FLOOR_FRAGMENT: &str =
     include_str!("fixtures/webgpu_reflection_blurred/floor.fragment.wgsl");
+const THREE_ROUGHNESS_FLOOR_VERTEX: &str =
+    include_str!("fixtures/webgpu_reflection_roughness/floor.vertex.wgsl");
+const THREE_ROUGHNESS_FLOOR_FRAGMENT: &str =
+    include_str!("fixtures/webgpu_reflection_roughness/floor.fragment.wgsl");
 
 /// Apply the rules in the module comment.
 fn canonical(wgsl: &str) -> String {
@@ -93,6 +106,10 @@ fn canonical(wgsl: &str) -> String {
         .replace(
             "vec2<f32>( ( 1.0 - nodeVar2.x ), ",
             "vec2<f32>( 1.0 - nodeVar2.x, ",
+        )
+        .replace(
+            "vec2<f32>( ( 1.0 - nodeVar0.x ), ",
+            "vec2<f32>( 1.0 - nodeVar0.x, ",
         );
 
     // One name for every var that holds a texture's size.
@@ -322,4 +339,38 @@ fn blurred_background_matches_three() {
         THREE_BLURRED_BACKGROUND,
         "DiffuseColor.w = ( DiffuseColor.w",
     );
+}
+
+/// `webgpu_reflection_roughness`' floor: `textureBicubic()` of the reflection
+/// at the Perlin map's roughness, over the reflector's own mip chain, and the
+/// physical material's set-up down to its emissive term. The environment after
+/// it is the renderer's own.
+#[test]
+fn roughness_floor_matches_three() {
+    let perlin = Texture::new(4, 4, Some(vec![0; 64]));
+    let (_reflection, material) = webgpu_reflection_roughness::create_floor_material(&perlin);
+    // Only that the page has one reaches the WGSL.
+    let environment = PmremEnvironment::from_equirectangular(&Texture::new(4, 2, None));
+    let ctx = SetupContext {
+        environment: Some(Environment::Pmrem(environment.handle())),
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    assert_eq!(
+        line_set(&program.vertex_wgsl, "varyings.builtinClipSpace"),
+        line_set(THREE_ROUGHNESS_FLOOR_VERTEX, "varyings.builtinClipSpace")
+    );
+    // `screenUV.flipX()` has a const of its own in three; the port writes it out
+    // where it is read, which is once.
+    let flipped = "vec2<f32>( 1.0 - nodeVar0.x, nodeVar0.y )";
+    let declaration = format!("let nodeConst0 = {flipped};");
+    let (before, after) = THREE_ROUGHNESS_FLOOR_FRAGMENT
+        .split_once(&declaration)
+        .expect("three's const for screenUV.flipX()");
+    assert_eq!(after.matches("nodeConst0,").count(), 1);
+    let three = format!(
+        "{before}{}",
+        after.replace("nodeConst0,", &format!("{flipped},"))
+    );
+    assert_same(&program.fragment_wgsl, &three, "EmissiveColor = ");
 }
