@@ -5874,6 +5874,13 @@ The guard is per node, as in three. Each `viewportSharedTexture()` call is
 its own node, so `webgpu_backdrop`'s eight spheres copy the frame eight
 times, and each sphere sees the spheres drawn before it.
 
+A transparent `DoubleSide` material is built once per side. A node both
+builds reach copies once in a render, before the back faces. A node made
+inside an `Fn` body is a new node in each build, so it copies once per side:
+`hash_blur_with` is an `inline_fn` for that reason, and
+`webgpu_backdrop_area`'s front faces blur its back faces
+(`tests/renderer_viewport_shared.rs`).
+
 ### 61.4 `backdropNode`
 
 `MeshBasicNodeMaterial` has `backdrop_node` and `backdrop_alpha_node`, and

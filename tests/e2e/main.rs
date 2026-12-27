@@ -211,6 +211,10 @@ mod webgpu_refraction;
 #[allow(dead_code)]
 mod webgpu_backdrop;
 
+#[path = "../../examples/webgpu_backdrop_area.rs"]
+#[allow(dead_code)]
+mod webgpu_backdrop_area;
+
 #[path = "../../examples/webgpu_oit.rs"]
 #[allow(dead_code)]
 mod webgpu_oit;
@@ -6723,6 +6727,70 @@ fn webgpu_backdrop() {
     });
 }
 
+/// `hashBlur( viewportSharedTexture() )` on a transparent double-sided box,
+/// cut into a checkerboard that reads `modelScale`. After the graded frame it
+/// walks the page's `material` option and its `box scale x` slider.
+#[test]
+fn webgpu_backdrop_area() {
+    use webgpu_backdrop_area::{animate, set_effect, Effect};
+
+    let name = "webgpu_backdrop_area";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_backdrop_area::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, animate, |app| app.renderer.device());
+
+    // The page's `material` option, with the clock still pinned.
+    let mut modes = vec![pixels];
+    for effect in [Effect::Blurred, Effect::Depth, Effect::Pixel] {
+        set_effect(&mut app, effect);
+        animate(&mut app);
+        let (width, height, frame) = app.renderer.read_canvas_pixels().unwrap();
+        let path = out.join(format!("{effect:?}.png"));
+        three_rs::testing::write_png(path.to_str().unwrap(), width, height, &frame);
+        assert!(!modes.contains(&frame), "{effect:?} draws another mode");
+        modes.push(frame);
+    }
+    set_effect(&mut app, Effect::Checker);
+    app.volume.borrow_mut().scale.x = 0.5;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 != modes[0]);
+    app.volume.borrow_mut().scale.x = 1.0;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 == modes[0]);
+}
+
 #[test]
 fn webgpu_skinning() {
     let name = "webgpu_skinning";
@@ -7221,6 +7289,7 @@ fn steady_frame_builds_nothing() {
     );
     rung!(webgpu_upscaling_fsr1);
     rung!(webgpu_backdrop);
+    rung!(webgpu_backdrop_area);
     rung!(webgpu_oit);
     rung!(webgpu_multiple_rendertargets);
     rung!(webgpu_multiple_rendertargets_readback);
