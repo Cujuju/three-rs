@@ -192,6 +192,7 @@ examples! {
     viewer VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
     viewer VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
     viewer VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
+    viewer VolumeCaustics, webgpu_volume_caustics, "../../examples/webgpu_volume_caustics.rs";
     viewer VolumeLightingRectarea, webgpu_volume_lighting_rectarea, "../../examples/webgpu_volume_lighting_rectarea.rs";
     viewer VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
 }

@@ -1005,6 +1005,8 @@ fn setup_inner(
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         orthographic_camera: ctx.orthographic,
         has_vertex_node: material.vertex_node.is_some(),
+        material_side: material.side,
+        flat_shading: material.flat_shading,
         position_view: crate::nodes::builder::current_context(|cx| cx.setup_position_view.clone()),
     }
 }

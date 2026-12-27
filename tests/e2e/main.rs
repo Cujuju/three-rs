@@ -674,6 +674,10 @@ mod webgpu_volume_fire;
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
 
+#[path = "../../examples/webgpu_volume_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_caustics;
+
 #[path = "../../examples/webgpu_volume_lighting_rectarea.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting_rectarea;
@@ -6506,6 +6510,51 @@ fn webgpu_volume_lighting_traa() {
     );
 }
 
+/// A transmissive duck whose `castShadowNode` draws its caustics into the
+/// half-float colour target of a transmitted shadow, which the fog and the
+/// floor are lit by. See `docs/webgpu_volume_caustics-progress.md`.
+#[test]
+fn webgpu_volume_caustics() {
+    let name = "webgpu_volume_caustics";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_caustics::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_caustics::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_caustics::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -10741,7 +10790,18 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_volume_lighting, 0, 2);
     // The same `bayer16`.
     rung!(webgpu_volume_lighting_rectarea, 0, 2);
-    rung!(webgpu_volume_lighting_traa);
+    // TRAA's history and resolve swap and its previous depth is resized, as in
+    // `webgpu_postprocessing_sss`: views and bind groups on frame two, one
+    // bind group on frame three, nothing after.
+    rung!(
+        webgpu_volume_lighting_traa,
+        0,
+        3,
+        webgpu_volume_lighting_traa::init(),
+        ["", "", "", ""]
+    );
+    // `bayer16`'s image arrives in the second frame.
+    rung!(webgpu_volume_caustics, 0, 2);
     rung!(webgpu_compute_texture);
     // The two directions alternate, and so does the plane's map: frame two is
     // the first to run the second kernel and to sample `ping`.

@@ -652,6 +652,10 @@ pub(crate) struct BuildContext {
     /// `builder.material.vertexNode` is set: what `positionView` branches on
     /// in the fragment stage.
     pub(crate) has_vertex_node: bool,
+    /// Whether a material is in scope, so that the keys read from it above
+    /// are its own and not the defaults. `normalView` made with none in scope
+    /// waits for the build (`docs/nodes.md` §68.9).
+    pub(crate) in_material: bool,
     /// `setupClearcoatNormal`: `MeshPhysicalNodeMaterial.setup()`'s clearcoat
     /// lobe normal, the clearcoat twin of `setup_normal`.
     pub(crate) setup_clearcoat_normal: Option<NodeRef>,
@@ -693,6 +697,7 @@ impl Default for BuildContext {
             orthographic_camera: false,
             setup_position_view: None,
             has_vertex_node: false,
+            in_material: false,
             setup_clearcoat_normal: None,
             material_metalness: None,
             material_roughness: None,
@@ -4132,6 +4137,13 @@ pub struct MaterialFlow {
     /// [`position_view`](crate::nodes::tsl::position_view). `false` in
     /// [`MaterialFlow::new`].
     pub(crate) has_vertex_node: bool,
+    /// `builder.material.side`, for a
+    /// [`normal_view`](crate::nodes::tsl::normal_view) made before the
+    /// material. `Front` in [`MaterialFlow::new`].
+    pub(crate) material_side: crate::materials::Side,
+    /// `builder.isFlatShading()`, for the same. `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) flat_shading: bool,
     /// `builder.context.setupPositionView()`'s result, for a `positionView`
     /// that is only reached inside the build, in the body of an inline `Fn()`
     /// ([`soft_particles`](crate::nodes::tsl::soft_particles)). `None` is the
@@ -4183,6 +4195,8 @@ impl MaterialFlow {
             clip_distances: 0,
             orthographic_camera: false,
             has_vertex_node: false,
+            material_side: crate::materials::Side::Front,
+            flat_shading: false,
             position_view: None,
         }
     }
@@ -4393,6 +4407,8 @@ impl NodeBuilder {
             cx.extra.insert("clipSpace", flow.position.clone());
             cx.orthographic_camera = flow.orthographic_camera;
             cx.has_vertex_node = flow.has_vertex_node;
+            cx.material_side = flow.material_side;
+            cx.flat_shading = flow.flat_shading;
             cx.setup_position_view.clone_from(&flow.position_view);
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;

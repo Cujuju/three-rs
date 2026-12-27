@@ -16,9 +16,10 @@ use std::collections::{HashMap, HashSet};
 
 use three_rs::lights::{LightKind, LtcPair};
 use three_rs::materials::phong::{LightDesc, LightProjection, ShadowMap};
+use three_rs::materials::transmission::OpaqueFrame;
 use three_rs::materials::{
     setup, shadow_material, MeshBasicNodeMaterial, MeshStandardNodeMaterial, MrtContext,
-    SetupContext,
+    SetupContext, Side,
 };
 use three_rs::nodes::display::curl_noise;
 use three_rs::nodes::node::SettableValue;
@@ -35,6 +36,10 @@ mod webgpu_volume_fire;
 #[path = "../examples/webgpu_volume_lighting.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_lighting;
+
+#[path = "../examples/webgpu_volume_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_caustics;
 
 #[path = "../examples/webgpu_volume_lighting_rectarea.rs"]
 #[allow(dead_code)]
@@ -541,5 +546,83 @@ fn volume_fire_surfaces_match_three() {
         &fire_context(&uniforms),
         include_str!("fixtures/volume/fire_teapot.fragment.wgsl"),
         POINT_LIGHT,
+    );
+}
+
+/// The duck of `webgpu_volume_caustics`, from its two sides: drawn into the
+/// shadow map, where its `castShadowNode` is the caustics, and drawn as glass
+/// lit from behind by the same node. The glass is compared up to its emissive
+/// colour. The lighting after it is the port's `MeshPhysicalNodeMaterial`,
+/// which binds the specular intensity and the light's position twice each and
+/// writes the multi-bounce occlusion's first product the other way round.
+#[test]
+fn volume_caustics_duck_matches_three() {
+    let (duck, _) =
+        webgpu_volume_caustics::duck_material(&webgpu_volume_caustics::load_caustic_map(), 0);
+    let glass = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: None,
+            color_node: None,
+            projection: None,
+            ies_map: None,
+            probe_grid: None,
+        }],
+        viewport_opaque_mip: Some(OpaqueFrame {
+            texture: Texture::new(4, 4, None),
+        }),
+        ..SetupContext::default()
+    };
+    for (side, shadow, lit) in [
+        (
+            Side::Back,
+            include_str!("fixtures/volume/caustics_shadow_back.fragment.wgsl"),
+            include_str!("fixtures/volume/caustics_duck_back.fragment.wgsl"),
+        ),
+        (
+            Side::Front,
+            include_str!("fixtures/volume/caustics_shadow_front.fragment.wgsl"),
+            include_str!("fixtures/volume/caustics_duck_front.fragment.wgsl"),
+        ),
+    ] {
+        let mut duck = duck.clone();
+        duck.side = side;
+        assert_fire_fragment(&duck, &glass, lit, "directDiffuse =");
+        let mut cast = shadow_material(&duck);
+        cast.side = side;
+        assert_fire_fragment(&cast, &SetupContext::default(), shadow, "output.color");
+    }
+}
+
+/// The page's fog, with the caustics coming out of the transmitted shadow map
+/// at each step.
+#[test]
+fn volume_caustics_fog_matches_three() {
+    let noise = webgpu_volume_caustics::create_texture_3d();
+    // The scene pass has four samples, and so has its depth.
+    let depth = DepthTexture::new();
+    depth.set_multisample(true);
+    let (fog, _) = webgpu_volume_caustics::volumetric_material(&noise, &depth);
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Spot,
+            shadow_map: Some(ShadowMap::Transmitted {
+                map: Box::new(ShadowMap::Planar(DepthTexture::new())),
+                color: Texture::new(4, 4, None),
+            }),
+            color_node: None,
+            projection: None,
+            ies_map: None,
+            probe_grid: None,
+        }],
+        ..SetupContext::default()
+    };
+    assert_fire_fragment(
+        &fog,
+        &ctx,
+        include_str!("fixtures/volume/caustics.fragment.wgsl"),
+        "output.color",
     );
 }
