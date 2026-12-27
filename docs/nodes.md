@@ -3074,10 +3074,6 @@ it as `textureSample( t, s, uv, i32( layer ) )`, which is three's
   `display-p3` / `display-p3-linear` like three; `into_texture` maps it to
   `ColorSpace::Srgb` / `ColorSpace::LinearSrgb` by transfer function only,
   since the port has no P3 working space. No graded page uses a P3 file.
-* **An unfilterable (`NearestFilter`) array texture is not supported.** Three
-  would `textureLoad` it; the builder asserts instead. `KTX2Loader` only
-  makes arrays of compressed (linear-filtered) textures, so only a hand-built
-  array with both filters set to `Nearest` reaches the assertion.
 
 [`Texture`]: ../src/textures/texture.rs
 ## 30. WebP and AVIF glTF textures (issue #179)

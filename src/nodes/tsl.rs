@@ -5163,8 +5163,12 @@ pub fn texture_bias(map: &Texture, coord: NodeRef, bias: NodeRef) -> NodeRef {
     )
 }
 
-/// `texture( map, uv ).depth( layer )` — one layer of a
-/// `CompressedArrayTexture`, sampled (`webgpu_textures_2d-array_compressed`).
+/// `texture( map, uv ).depth( layer )` — one layer of an array texture:
+/// sampled for a filterable one (`webgpu_textures_2d-array_compressed`), and a
+/// `textureLoad` for one whose filters are both `NearestFilter`, as
+/// [`Texture::data_array`]'s are (`webgpu_textures_2d-array`).
+/// The node's type is the format's, as for [`texture_uv`]: a `RedFormat`
+/// array is a `float`.
 /// The uv is taken as given, with no uv matrix, as for [`texture_uv`].
 pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
     assert!(
@@ -5175,7 +5179,7 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::SampleLayer(layer),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 

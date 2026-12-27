@@ -6832,8 +6832,7 @@ impl Renderer {
                     gpu,
                     format,
                     level as u32,
-                    image.width,
-                    image.height,
+                    (image.width, image.height, 1),
                     &image.data,
                     inner.flip_y,
                 );
@@ -6845,18 +6844,19 @@ impl Renderer {
             .data
             .as_ref()
             .expect("three-rs: the texture has no image data");
-        self.write_texture_level(gpu, format, 0, width, height, data, inner.flip_y);
+        let size = (width, height, inner.depth.max(1));
+        self.write_texture_level(gpu, format, 0, size, data, inner.flip_y);
     }
 
-    /// One level of [`upload_texture_2d`](Self::upload_texture_2d).
-    #[allow(clippy::too_many_arguments)]
+    /// One level of [`upload_texture_2d`](Self::upload_texture_2d), with
+    /// every layer of it: `_copyBufferToTexture()` and its `flipY` are run
+    /// once per layer.
     fn write_texture_level(
         &self,
         gpu: &wgpu::Texture,
         format: wgpu::TextureFormat,
         mip_level: u32,
-        width: u32,
-        height: u32,
+        (width, height, layers): (u32, u32, u32),
         data: &[u8],
         flip_y: bool,
     ) {
@@ -6873,8 +6873,10 @@ impl Renderer {
         let rows: Vec<u8> = if flip_y {
             let stride = (width * bytes_per_texel) as usize;
             let mut flipped = Vec::with_capacity(data.len());
-            for row in (0..height as usize).rev() {
-                flipped.extend_from_slice(&data[row * stride..(row + 1) * stride]);
+            for layer in data.chunks_exact(stride * height as usize) {
+                for row in layer.chunks_exact(stride).rev() {
+                    flipped.extend_from_slice(row);
+                }
             }
             flipped
         } else {
@@ -6897,7 +6899,7 @@ impl Renderer {
             wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
         );
     }
