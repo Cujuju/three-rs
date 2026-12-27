@@ -1,14 +1,43 @@
-//! Port of `bayerDither` from `three.js/examples/jsm/tsl/math/Bayer.js`.
+//! Port of `three.js/examples/jsm/tsl/math/Bayer.js`: `bayerDither` and
+//! `bayer16`.
 //!
-//! It is a `tsl/math` addon, not a `tsl/display` one, but its only use is as
-//! a display effect (`webgpu_postprocessing_retro` dithers before it
-//! posterizes), so it lives with them.
-//!
-//! **Not ported:** `bayer16( uv )`, the same file's 16×16 Bayer-matrix
-//! texture lookup, which decodes an embedded PNG; no ported page uses it.
+//! They are a `tsl/math` addon, not a `tsl/display` one, but the first use
+//! was as a display effect (`webgpu_postprocessing_retro` dithers before it
+//! posterizes), so they live with them.
 
-use crate::nodes::tsl::{float, mod_float, screen_size, screen_uv, vec3_join};
+use crate::nodes::node::{Lazy, Type};
+use crate::nodes::tsl::{float, int, mod_float, screen_size, screen_uv, texture_load, vec3_join};
 use crate::nodes::NodeRef;
+use crate::textures::Texture;
+
+/// The page's `data:image/png;base64,…`, as the file it encodes.
+const BAYER16_PNG: &[u8] = include_bytes!("bayer16.png");
+
+/// `bayer16( uv )` — a 16×16 Bayer matrix, repeated over the integer texels
+/// of `uv` (a pixel coordinate, not a 0..1 one). A `vec4`; the pattern is
+/// grey.
+///
+/// An alternative to blue noise: as
+/// [`VolumeNodeMaterial::offset_node`](crate::materials::volume::VolumeNodeMaterial::offset_node)
+/// it hides the banding of a march with few steps.
+pub fn bayer16(uv: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static TEXTURE: Lazy<Texture> = const { Lazy::new() }; }
+    let texture = TEXTURE.with(|texture| {
+        texture.get(|| {
+            // The loader flips the bitmap (`imageOrientation: 'flipY'`) and
+            // turns the texture's own `flipY` off; `Texture`'s default does
+            // the same one flip.
+            crate::loaders::texture_loader::decode_png(
+                std::path::Path::new("bayer16.png"),
+                BAYER16_PNG,
+            )
+            .map(|image| Texture::new(image.width, image.height, Some(image.data)))
+            .expect("three-rs: the embedded bayer16.png decodes")
+        })
+    });
+    let texel = uv.into().to(Type::IVec2).modulo(int(16));
+    texture_load(&texture, texel)
+}
 
 /// `bayerDither( color, steps = 32 )` — `color.rgb` plus a structured offset
 /// in `[ -0.5, 0.5 ) / steps` from a 4×4 pattern over the screen's pixels,

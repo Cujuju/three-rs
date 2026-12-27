@@ -2375,15 +2375,23 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool)> = render_list
+        let light_descs: Vec<(LightDesc, bool)> = render_list
             .lights
             .iter()
-            .map(|node| {
+            .enumerate()
+            .map(|(index, node)| {
                 let object = node.borrow();
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (light.kind, object.cast_shadow && light.shadow.is_some())
+                let desc = LightDesc {
+                    index,
+                    kind: light.kind,
+                    shadow_map: None,
+                    color_node: light.color_node.clone(),
+                    map: light.map.clone(),
+                };
+                (desc, object.cast_shadow && light.shadow.is_some())
             })
             .collect();
 
@@ -2776,9 +2784,7 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts))| LightDesc {
-                            index,
-                            kind: *kind,
+                        .map(|(index, (desc, casts))| LightDesc {
                             shadow_map: (*casts
                                 && object.receive_shadow
                                 && self.shadow_map_enabled)
@@ -2796,6 +2802,7 @@ impl Renderer {
                                     }
                                     _ => map,
                                 }),
+                            ..desc.clone()
                         })
                         .collect(),
                     morph: morph.clone(),

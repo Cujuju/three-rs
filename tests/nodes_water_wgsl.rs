@@ -468,6 +468,8 @@ fn clutter_transmission_map_matches_three() {
             index: 0,
             kind: LightKind::Point,
             shadow_map: None,
+            color_node: None,
+            map: None,
         }],
         ..SetupContext::default()
     };

@@ -7876,8 +7876,6 @@ this machine. `docs/webgpu_postprocessing_retro-progress.md` has the scores.
 - Sprite, points, fat-line and normal materials are drawn as themselves.
   Three would hand them to a Phong material, which the port's flows for those
   kinds cannot express.
-- `bayer16( uv )`, `Bayer.js`'s texture lookup, which decodes an embedded
-  PNG. No ported page uses it.
 - `barrelMask` is ported but has no gate. The page does not call it, so
   there is no dump.
 - Parameter defaults. Three's functions default most arguments (`intensity

@@ -33,6 +33,8 @@ fn spot(shadow_map: ShadowMap) -> SetupContext {
             index: 0,
             kind: LightKind::Spot,
             shadow_map: Some(shadow_map),
+            color_node: None,
+            map: None,
         }],
         ..SetupContext::default()
     }
@@ -137,6 +139,8 @@ fn point(filter: ShadowFilter) -> String {
                 map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
                 filter,
             }),
+            color_node: None,
+            map: None,
         }],
         ..SetupContext::default()
     };

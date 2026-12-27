@@ -28,6 +28,8 @@ fn fragment(material: &MeshBasicNodeMaterial, kinds: &[LightKind]) -> String {
                 index,
                 kind,
                 shadow_map: None,
+                color_node: None,
+                map: None,
             })
             .collect(),
         ..SetupContext::default()

@@ -174,11 +174,55 @@ impl std::hash::Hash for ShadowMap {
     }
 }
 
-/// One entry of `LightsNode`'s light list, as the material setup sees it.
+/// `builder` as a [`LightColorNode`]'s function sees it.
+#[derive(Clone, Copy, Debug)]
+pub struct LightColorContext {
+    /// `builder.material.isVolumeNodeMaterial`: the light is being set up for
+    /// a step of a volume's ray and not for a surface.
+    pub is_volume_node_material: bool,
+}
+
+/// `light.colorNode` — a light's colour as a node, evaluated for each point it
+/// lights. three's is any node, often a `Fn( ( builder ) => { … } )` that
+/// reads the material being built; the closure is that `Fn`, run once for
+/// each material.
 ///
-/// `Hash` is the light's share of the render object's dynamic cache key
-/// (`RenderObject.getDynamicCacheKey()` → `lightsNode.getCacheKey()`).
-#[derive(Clone, Debug, Hash)]
+/// Hashed by identity, as the node contributes its own to the cache key.
+#[derive(Clone)]
+pub struct LightColorNode(Rc<dyn Fn(&LightColorContext) -> NodeRef>);
+
+impl LightColorNode {
+    /// `Fn( ( builder ) => { … } )()`.
+    pub fn new(color: impl Fn(&LightColorContext) -> NodeRef + 'static) -> Self {
+        Self(Rc::new(color))
+    }
+
+    fn build(&self, context: &LightColorContext) -> NodeRef {
+        (self.0)(context)
+    }
+}
+
+/// `light.colorNode = node`, the same for every material.
+impl From<NodeRef> for LightColorNode {
+    fn from(node: NodeRef) -> Self {
+        Self::new(move |_| node.clone())
+    }
+}
+
+impl std::fmt::Debug for LightColorNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LightColorNode")
+    }
+}
+
+impl std::hash::Hash for LightColorNode {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+    }
+}
+
+/// One entry of `LightsNode`'s light list, as the material setup sees it.
+#[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct LightDesc {
     /// The light's index in the renderer's light list, which is what every
@@ -188,6 +232,73 @@ pub struct LightDesc {
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
     pub shadow_map: Option<ShadowMap>,
+    /// `light.colorNode`: `AnalyticLightNode`'s colour in place of its
+    /// `color * intensity` uniform.
+    pub color_node: Option<LightColorNode>,
+    /// `SpotLight.map`, projected through the light's shadow camera.
+    pub map: Option<crate::textures::Texture>,
+}
+
+/// The light's share of the render object's dynamic cache key
+/// (`RenderObject.getDynamicCacheKey()` → `lightsNode.getCacheKey()`), which
+/// takes a spot light's map by its `id`.
+impl std::hash::Hash for LightDesc {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.index.hash(state);
+        self.kind.hash(state);
+        self.shadow_map.hash(state);
+        self.color_node.hash(state);
+        self.map.as_ref().map(|map| map.id()).hash(state);
+    }
+}
+
+/// What the volumetric model puts in `builder.context` before it sets up the
+/// lights of one step: `positionView` and `positionWorld` (three's
+/// `shadowPositionWorld` too) of the point on the ray, and a `shadowFilter`
+/// of one sample.
+#[derive(Clone, Debug)]
+pub(crate) struct RayPosition {
+    /// `builder.context.positionWorld`.
+    pub world: NodeRef,
+    /// `builder.context.positionView`.
+    pub view: NodeRef,
+}
+
+/// `AnalyticLightNode.setupDirect()`'s `{ lightDirection, lightColor }`, and
+/// the `shadowNode` the light keeps.
+pub(crate) struct DirectLight {
+    pub direction: NodeRef,
+    pub color: NodeRef,
+    /// `lightNode.shadowNode`, already a factor of `color`; `None` for a
+    /// light with no shadow on this object.
+    pub shadow: Option<NodeRef>,
+}
+
+/// `volumetricShadowFilter`: "a single sample is enough, the steps of the ray
+/// already smooth the shadow". It replaces `shadowMap.type`'s filter and a
+/// `shadow.filterNode` alike, except for VSM's moments.
+fn volumetric_shadow_map(map: &ShadowMap) -> ShadowMap {
+    let basic = |map: ShadowFilterMap| ShadowMap::Filtered {
+        filter: match map {
+            ShadowFilterMap::Moments(_) => ShadowFilter::Vsm,
+            _ => ShadowFilter::Basic,
+        },
+        map,
+    };
+    match map {
+        ShadowMap::Planar(depth) => basic(ShadowFilterMap::Depth(depth.clone())),
+        ShadowMap::Cube(depth) => basic(ShadowFilterMap::Cube(depth.clone())),
+        ShadowMap::Filtered { map, .. } => basic(map.clone()),
+        ShadowMap::Node(node) => ShadowMap::Node(node.clone()),
+        ShadowMap::Transmitted { map, color } => ShadowMap::Transmitted {
+            map: Box::new(volumetric_shadow_map(map)),
+            color: color.clone(),
+        },
+        ShadowMap::Context { map, shadow } => ShadowMap::Context {
+            map: Box::new(volumetric_shadow_map(map)),
+            shadow: shadow.clone(),
+        },
+    }
 }
 
 /// `ShadowBaseNode.setupShadowPosition()` (a statement, pushed here) followed
@@ -291,7 +402,24 @@ pub(crate) fn setup_light(
     received_shadow_position: Option<&NodeRef>,
     out: &mut Vec<NodeRef>,
 ) -> Option<(NodeRef, NodeRef)> {
+    setup_light_at(light, received_shadow_position, None, out)
+        .map(|light| (light.direction, light.color))
+}
+
+/// [`setup_light`] with `builder.context`'s `positionView`, `positionWorld`
+/// and `shadowFilter` set, as `VolumetricLightingModel` sets them for each
+/// step of its ray.
+pub(crate) fn setup_light_at(
+    light: &LightDesc,
+    received_shadow_position: Option<&NodeRef>,
+    ray: Option<&RayPosition>,
+    out: &mut Vec<NodeRef>,
+) -> Option<DirectLight> {
     let index = light.index;
+    let light_position_view = || match ray {
+        Some(ray) => ray.view.clone(),
+        None => position_view(),
+    };
 
     match light.kind {
         // `AmbientLightNode.setup()` — `irradiance += lightColor`.
@@ -325,13 +453,26 @@ pub(crate) fn setup_light(
 
     // `AnalyticLightNode.setupShadow()`'s `colorNode = colorNode.mul( shadow )`
     // — before the light's own attenuation.
-    let mut color = light_color_intensity(index);
+    let mut color = match &light.color_node {
+        Some(node) => node.build(&LightColorContext {
+            is_volume_node_material: ray.is_some(),
+        }),
+        None => light_color_intensity(index),
+    };
+    let mut light_shadow = None;
     if let Some(map) = &light.shadow_map {
+        let map = match ray {
+            Some(_) => &volumetric_shadow_map(map),
+            None => map,
+        };
         let (map, context) = match map {
             ShadowMap::Context { map, shadow } => (&**map, Some(shadow)),
             map => (map, None),
         };
-        color = color.mul(shadow_node(index, map, received_shadow_position, out));
+        let position = received_shadow_position.or(ray.map(|ray| &ray.world));
+        let shadow = shadow_node(index, map, position, out);
+        color = color.mul(shadow.clone());
+        light_shadow = Some(shadow);
         // `builder.context.getShadow( this, builder )` —
         // `builtinShadowContext`'s `shadowColorNode.mul( shadowNode )`.
         if let Some(shadow) = context {
@@ -339,12 +480,12 @@ pub(crate) fn setup_light(
         }
     }
 
-    Some(match light.kind {
+    let (direction, color) = match light.kind {
         LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
             unreachable!("three-rs: returned above")
         }
         LightKind::Point => {
-            let l_vector = light_view_position(index).sub(position_view());
+            let l_vector = light_view_position(index).sub(light_position_view());
             let attenuation = distance_attenuation(
                 length(l_vector.clone()),
                 light_cutoff_distance(index),
@@ -353,7 +494,7 @@ pub(crate) fn setup_light(
             (l_vector.normalize(), color.mul(attenuation))
         }
         LightKind::Spot => {
-            let l_vector = light_view_position(index).sub(position_view());
+            let l_vector = light_view_position(index).sub(light_position_view());
             let light_direction = l_vector.clone().normalize();
             let angle_cos = light_direction.clone().dot(light_target_direction(index));
             let spot_attenuation =
@@ -363,13 +504,45 @@ pub(crate) fn setup_light(
                 light_cutoff_distance(index),
                 light_decay(index),
             );
-            (
-                light_direction,
-                color.mul(spot_attenuation).mul(attenuation),
-            )
+            let color = color.mul(spot_attenuation).mul(attenuation);
+            let color = match &light.map {
+                Some(map) => {
+                    let position = ray.map_or_else(position_world, |ray| ray.world.clone());
+                    spot_light_map(index, map, position, color)
+                }
+                None => color,
+            };
+            (light_direction, color)
         }
         LightKind::Directional => (light_target_direction(index), color),
+    };
+    Some(DirectLight {
+        direction,
+        color,
+        shadow: light_shadow,
     })
+}
+
+/// `lightProjectionUV( light, position )` and `SpotLightNode.setupDirect()`'s
+/// `light.map` branch: the light's colour times the texel its shadow camera
+/// projects on the point, inside the map's square.
+///
+/// The product is a `vec4` in three and is here too, so that the two arms of
+/// the `select` print as they do there; `.xyz` narrows it at the end, where
+/// three widens the direct terms and narrows their sum. The three channels are
+/// the same numbers.
+fn spot_light_map(
+    index: usize,
+    map: &crate::textures::Texture,
+    position: NodeRef,
+    color: NodeRef,
+) -> NodeRef {
+    let coord = light_projection_uv(index, position);
+    let inside = all(abs(coord.mul(2.0).sub(1.0)).less_than(1.0));
+    let color = vec4_join(vec![color, float(1.0)]);
+    inside
+        .select(color.mul(texture_uv(map, coord.xy())), color)
+        .xyz()
 }
 
 /// `ShadowNode.setupShadowCoord()` + `setupShadowFilter()` + the
