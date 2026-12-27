@@ -7,6 +7,7 @@ mod background_blur;
 #[doc(hidden)]
 pub use background_blur::dump_materials as background_blur_dump_materials;
 mod bindings;
+mod bundles;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
@@ -164,6 +165,31 @@ struct SlotBuffer {
     buffer: Serial<wgpu::Buffer>,
     usage: wgpu::BufferUsages,
     last_used: u64,
+}
+
+/// `NodeMaterialObserver.renderObjects.get( renderObject )` for an
+/// `Object3D.static` object, or one in a static `BundleGroup`: what its last
+/// draw was drawn with. See
+/// [`Renderer::needs_refresh`].
+#[derive(Clone, Copy)]
+struct StaticDraw {
+    program: u64,
+    material_version: u32,
+    /// `getOutputTarget( renderer )`: the render target, by its texture's id,
+    /// or `None` for the canvas.
+    target: Option<usize>,
+    /// `renderObjectData.version`: the version of the `BundleGroup` the object
+    /// was drawn in.
+    bundle_version: Option<u32>,
+    last_used: u64,
+}
+
+impl StaticDraw {
+    fn same_draw(&self, other: &Self) -> bool {
+        self.program == other.program
+            && self.material_version == other.material_version
+            && self.target == other.target
+    }
 }
 
 /// One cached texture view, with the texture it views: the entry is good for
@@ -523,6 +549,8 @@ struct Renderable {
     /// The `copyFramebufferToTexture( texture, position )` calls a hook made
     /// between the draw before this one and this one; see [`HookOp`].
     copies_before: Vec<(Texture, [u32; 2])>,
+    /// `renderObject.bundle`.
+    bundle: Option<render_list::BundleItem>,
 }
 
 /// What an `onBeforeRender` asked of the pass it was called in, in the order
@@ -942,6 +970,7 @@ impl Counted for wgpu::Sampler {
 
 /// The attachments, formats and size of the pass about to run.
 /// One `drawIndexed` / `draw`, with everything it needs already resolved.
+#[derive(Clone, PartialEq)]
 struct Draw {
     geometry_id: usize,
     /// One buffer per `VertexBufferDesc`, in slot order.
@@ -972,11 +1001,14 @@ struct Draw {
     /// `WebGPUBackend.draw()`'s `setStencilReference( material.stencilRef )`,
     /// set when the material writes the stencil.
     stencil_ref: Option<u32>,
+    /// The key of the render bundle the draw is recorded in.
+    bundle: Option<u64>,
 }
 
 /// One sub-camera of an `ArrayCamera` draw: `pass.setViewport( floor( vp *
 /// pixelRatio ) )`, if it has a viewport, and `pass.setBindGroup( indexPos,
 /// indexesGPU[ i ] )`.
+#[derive(Clone, PartialEq)]
 struct SubCameraDraw {
     /// The sub-camera's index, which is also the layer it draws into when the
     /// target is an array.
@@ -1087,6 +1119,8 @@ struct ShadowMapKey {
 /// The camera one planar shadow render goes through: `shadow.camera`, or one of
 /// a `SunLightShadow`'s cascades.
 struct ShadowView {
+    /// The light's id and the cascade: with the light, the shadow camera.
+    pass: (u32, usize),
     layers: Layers,
     projection: Matrix4,
     view: Matrix4,
@@ -1477,6 +1511,18 @@ pub struct Renderer {
     /// decision 13), since a draw's object and material have no liveness
     /// signal the renderer can read.
     slot_buffers: HashMap<SlotKey, SlotBuffer>,
+    /// The `Object3D.static` draws of the last frames, aged out with their
+    /// `slot_buffers`.
+    static_draws: HashMap<DrawKey, StaticDraw>,
+    /// `Renderer._bundles`, by group, camera and output; aged out like the
+    /// buffers the bundles hold.
+    render_bundles: HashMap<u64, bundles::RenderBundleData>,
+    /// The render groups the bundled draws of the pass being built share, by
+    /// slot, with what this pass has written there.
+    shared_groups: HashMap<SlotKey, Vec<u8>>,
+    /// `needsRefresh()` for the draw whose bindings are being resolved: with
+    /// it off the object group and the instance attributes are not written.
+    refresh_object: bool,
     /// Texture views, by `TextureId` and view dimension, one entry per
     /// `wgpu::Texture` that id has recently stood for; see
     /// [`Renderer::texture_view`]. Aged out by [`CACHE_GRACE_FRAMES`]
@@ -2020,6 +2066,10 @@ impl Renderer {
             attribute_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
             slot_buffers: HashMap::new(),
+            static_draws: HashMap::new(),
+            render_bundles: HashMap::new(),
+            shared_groups: HashMap::new(),
+            refresh_object: true,
             views: HashMap::new(),
             samplers: HashMap::new(),
             bind_group_cache: HashMap::new(),
@@ -2699,6 +2749,7 @@ impl Renderer {
                 texture_overrides: Vec::new(),
                 group: None,
                 copies_before: Vec::new(),
+                bundle: None,
             });
         }
 
@@ -2926,38 +2977,48 @@ impl Renderer {
         // `RenderList.transparentDoublePass`, which needs `transmission > 0`
         // and draws the whole back-side list before the whole front-side one.
         let mut draws: Vec<(&RenderItem, Option<Side>)> = Vec::new();
-        if self.opaque {
-            draws.extend(render_list.opaque.iter().map(|item| (item, None)));
-        }
-        if self.transparent {
-            for item in &render_list.transparent {
-                let object = item.node.borrow();
-                let material = match &self.outline_selection {
-                    Some(selection) => match selection.material_for(&object) {
-                        Some(material) => material,
-                        None => continue,
-                    },
-                    None => scene
-                        .override_material
-                        .as_ref()
-                        .or(item.material(&object))
-                        .unwrap_or(&self.default_material),
-                };
-                // `material.transparent === true && material.side ===
-                // DoubleSide && material.forceSinglePass === false`.
-                let split = drawn_transparent(
-                    scene,
-                    self.outline_selection.as_ref(),
-                    item.material(&object),
-                    material,
-                ) && material.side == Side::Double
-                    && !material.force_single_pass;
-                drop(object);
-                if split {
-                    draws.push((item, Some(Side::Back)));
-                    draws.push((item, Some(Side::Front)));
-                } else {
-                    draws.push((item, None));
+        // `_renderBundles()`: each bundle draws its own two lists the same way.
+        // Three records it ahead of both, and the pass executes it after them.
+        let bundled = render_list
+            .bundles
+            .iter()
+            .map(|bundle| (&bundle.list.opaque, &bundle.list.transparent));
+        for (opaque, transparent) in
+            std::iter::once((&render_list.opaque, &render_list.transparent)).chain(bundled)
+        {
+            if self.opaque {
+                draws.extend(opaque.iter().map(|item| (item, None)));
+            }
+            if self.transparent {
+                for item in transparent {
+                    let object = item.node.borrow();
+                    let material = match &self.outline_selection {
+                        Some(selection) => match selection.material_for(&object) {
+                            Some(material) => material,
+                            None => continue,
+                        },
+                        None => scene
+                            .override_material
+                            .as_ref()
+                            .or(item.material(&object))
+                            .unwrap_or(&self.default_material),
+                    };
+                    // `material.transparent === true && material.side ===
+                    // DoubleSide && material.forceSinglePass === false`.
+                    let split = drawn_transparent(
+                        scene,
+                        self.outline_selection.as_ref(),
+                        item.material(&object),
+                        material,
+                    ) && material.side == Side::Double
+                        && !material.force_single_pass;
+                    drop(object);
+                    if split {
+                        draws.push((item, Some(Side::Back)));
+                        draws.push((item, Some(Side::Front)));
+                    } else {
+                        draws.push((item, None));
+                    }
                 }
             }
         }
@@ -3353,6 +3414,7 @@ impl Renderer {
                 texture_overrides: Vec::new(),
                 group: item.group,
                 copies_before: std::mem::take(&mut copies_before),
+                bundle: item.bundle,
             };
 
             // `ToonOutlinePassNode`'s render-object function: a toon material
@@ -3558,7 +3620,8 @@ impl Renderer {
     fn hooked_items(&self, draws: &[(&RenderItem, Option<Side>)]) -> Vec<HookedItem> {
         let mut hooked = Vec::new();
         for (index, (item, side)) in draws.iter().enumerate() {
-            if *side == Some(Side::Front) {
+            // An unchanged bundle is replayed, without `renderObject()`.
+            if *side == Some(Side::Front) || item.bundle.is_some_and(|bundle| !bundle.recorded) {
                 continue;
             }
             let object = item.node.borrow();
@@ -3659,6 +3722,10 @@ impl Renderer {
     /// The [`Renderable`] of a [`HookOp::Draw`]. Three goes straight to
     /// `renderObject()`, so no render-object function sees the draw, but
     /// `scene.overrideMaterial` still replaces its material.
+    ///
+    /// The draw is in no render bundle. Below a `BundleGroup` three records it
+    /// with the object the hook is on and replays both; the port draws it only
+    /// in a render that calls the hook, so not when the bundle is replayed.
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
     fn hook_renderable(
@@ -3731,6 +3798,7 @@ impl Renderer {
             texture_overrides,
             group: None,
             copies_before,
+            bundle: None,
         }
     }
 
@@ -4015,6 +4083,7 @@ impl Renderer {
                     self.draw_shadow_map(
                         scene,
                         &ShadowView {
+                            pass: (node.borrow().id, cascade),
                             // `updateShadow()` hands the view camera's layers
                             // to `shadow.camera`, which no cascade renders
                             // with; theirs stay a new camera's.
@@ -4041,6 +4110,7 @@ impl Renderer {
                 self.draw_shadow_map(
                     scene,
                     &ShadowView {
+                        pass: (node.borrow().id, 0),
                         layers: camera.layers(),
                         projection,
                         view,
@@ -4269,6 +4339,11 @@ impl Renderer {
             self.sort_objects,
         );
         shadow_list.sort();
+        self.resolve_bundles(
+            &mut shadow_list,
+            &project_camera,
+            hash_of(&shadow_view.pass),
+        );
 
         let mut items = Vec::with_capacity(shadow_list.len());
         // A shadow render is nested in the one it is for: one call deeper.
@@ -4415,6 +4490,7 @@ impl Renderer {
                 texture_overrides: Vec::new(),
                 group: item.group,
                 copies_before: Vec::new(),
+                bundle: item.bundle,
             });
         }
 
@@ -4552,6 +4628,7 @@ impl Renderer {
                     group: None,
                     copies_before: Vec::new(),
                     object_center: Vector2::new(0.5, 0.5),
+                    bundle: None,
                 }];
                 let uniforms = UniformContext {
                     lights: &lights,
@@ -4691,22 +4768,28 @@ impl Renderer {
             // `_projectObject` walk against the face camera's own frustum,
             // then `getShadowRenderObjectFunction`'s `object.castShadow`
             // filter.
+            let project_camera = ProjectCamera::from_parts(
+                camera.layers(),
+                &face_camera.projection_matrix,
+                &face_camera.matrix_world_inverse,
+                camera.coordinate_system(),
+                self.reversed_depth_buffer,
+                self.clip_distances,
+            );
             let mut face_list = RenderList::new();
             project_object(
                 &scene.node,
-                &ProjectCamera::from_parts(
-                    camera.layers(),
-                    &face_camera.projection_matrix,
-                    &face_camera.matrix_world_inverse,
-                    camera.coordinate_system(),
-                    self.reversed_depth_buffer,
-                    self.clip_distances,
-                ),
+                &project_camera,
                 0.0,
                 &mut face_list,
                 self.sort_objects,
             );
             face_list.sort();
+            self.resolve_bundles(
+                &mut face_list,
+                &project_camera,
+                hash_of(&(node.borrow().id, face, "point")),
+            );
 
             let mut items = Vec::with_capacity(face_list.len());
             // A shadow render is nested in the one it is for: one call deeper.
@@ -4826,6 +4909,7 @@ impl Renderer {
                     texture_overrides: Vec::new(),
                     group: item.group,
                     copies_before: Vec::new(),
+                    bundle: item.bundle,
                 });
             }
 
@@ -4921,7 +5005,7 @@ impl Renderer {
     ///
     /// Public so a caller can inspect what a frame would draw — the e2e harness
     /// and the lights work of later rungs both want the list without the draw.
-    pub(crate) fn project_scene(&self, scene: &Scene, camera: &dyn RenderCamera) -> RenderList {
+    pub(crate) fn project_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera) -> RenderList {
         let mut render_list = RenderList::new();
         // `PassNode.updateBefore()` writes `camera.layers.mask` and restores it
         // after its render. The port keeps the override on the renderer and
@@ -4938,6 +5022,12 @@ impl Renderer {
             self.sort_objects,
         );
         render_list.sort();
+        let output = self
+            .render_target
+            .as_ref()
+            .map(|target| target.texture().id());
+        let context = hash_of(&(camera.id(), output, project_camera.layers.mask));
+        self.resolve_bundles(&mut render_list, &project_camera, context);
         render_list
     }
 
@@ -5004,6 +5094,7 @@ impl Renderer {
             texture_overrides: Vec::new(),
             group: None,
             copies_before: Vec::new(),
+            bundle: None,
         }];
 
         let camera_uniforms = self.quad_camera_uniforms();
@@ -5161,6 +5252,7 @@ impl Renderer {
         let mut occurrences = Occurrences::default();
         let nesting = self.draw_nesting;
         self.draw_nesting += 1;
+        let outer_shared_groups = std::mem::take(&mut self.shared_groups);
 
         // `_currentRenderContext` for this pass, if it is a scene pass, and
         // what `isOccluded()` answers during it. Cloned out so the bindings
@@ -5215,10 +5307,6 @@ impl Renderer {
                 self.copy_framebuffer_region(texture, *x, *y);
             }
             let geometry_id = item.geometry.id();
-            self.ensure_geometry(&item.geometry);
-            if item.primitive.wireframe {
-                self.ensure_wireframe_index(&item.geometry);
-            }
 
             // `NodeManager.getForRender( renderObject )`: the material's built
             // program, from the cache on a steady frame and from
@@ -5233,6 +5321,26 @@ impl Renderer {
                 continue;
             }
             let program_key = node.cache_key;
+
+            // `_nodes.needsRefresh( renderObject )`: a static object's
+            // geometry, instance attributes and object uniforms stay as its
+            // first draw left them. Everything the pass owns (the pipeline,
+            // the draw range, the render group) is still this frame's.
+            let draw_key = occurrences.next(DrawKey {
+                object: item.object.as_ref().map(|node| node.borrow().id),
+                geometry: geometry_id,
+                material: item.key.id,
+                variant: item.key.variant,
+                occurrence: 0,
+                nesting,
+            });
+            let refresh = self.needs_refresh(item, draw_key, program_key);
+            if refresh || !self.geometries.contains_key(&geometry_id) {
+                self.ensure_geometry(&item.geometry);
+            }
+            if item.primitive.wireframe {
+                self.ensure_wireframe_index(&item.geometry);
+            }
 
             // `nodes.updateBefore( renderObject )`: a `ComputeNode` the
             // material reads as a value dispatches itself, and a pass whose
@@ -5430,19 +5538,23 @@ impl Renderer {
             // two materials that differ only in which texture or which
             // `uniformArray()` they name share one `Program` — and must still
             // draw with their own resources. `Program` holds none.
-            let owner = SlotOwner::Draw(occurrences.next(DrawKey {
-                object: object.as_ref().map(|object| object.id),
-                geometry: geometry_id,
-                material: item.key.id,
-                variant: item.key.variant,
-                occurrence: 0,
+            let owner = SlotOwner::Draw(draw_key);
+            let shared = item.bundle.map(|bundle| SlotOwner::Bundle {
+                bundle: bundle.key,
+                program: program_key,
                 nesting,
-            }));
+            });
             // `textureNode.value` as the reflectors left it for this item.
             self.texture_overrides.clone_from(&item.texture_overrides);
             self.bone_textures.clone_from(&item.bone_textures);
-            let bind_groups =
-                self.bind_groups(program_key, owner, &node, &uniforms, &item.instances);
+            self.refresh_object = refresh;
+            let bind_groups = self.bind_groups(
+                program_key,
+                (owner, shared),
+                &node,
+                &uniforms,
+                &item.instances,
+            );
             self.texture_overrides.clear();
             self.bone_textures = BoneTextures::default();
 
@@ -5458,10 +5570,8 @@ impl Renderer {
                     }
                 })
                 .collect();
+            self.refresh_object = true;
 
-            // `info.render`: one call, and the primitives it draws — the
-            // indices when the geometry is indexed, the vertices when it is
-            // not, exactly what the `draw_indexed` / `draw` below are given.
             let gpu = &self.geometries[&geometry_id].gpu;
             // `Renderer._getDrawParameters()`: `geometry.drawRange` clamps the
             // vertex (or index) range the draw covers. The default
@@ -5502,42 +5612,13 @@ impl Renderer {
                 self.sub_camera_draws(program_key, &node, uniforms.sub_cameras, object.as_deref())
             });
 
-            // `WebGPUBackend._draw()` calls `info.update()` itself, so an
-            // `ArrayCamera` draw counts once per sub-camera.
-            for _ in 0..sub_cameras.as_ref().map_or(1, Vec::len) {
-                match &item.sub_draws {
-                    // In the direct branch only: the counts of an indirect
-                    // draw are in a buffer the CPU has not read.
-                    None => {
-                        if item.geometry.indirect().is_none() {
-                            self.info.record_draw(
-                                item.primitive.topology,
-                                elements,
-                                item.instance_count,
-                            );
-                        }
-                    }
-                    // `info.update( object, counts[ i ], instanceCount )` per
-                    // merged draw.
-                    Some(sub_draws) => {
-                        for sub in sub_draws {
-                            self.info.record_draw(
-                                item.primitive.topology,
-                                sub.index_count,
-                                sub.instance_count,
-                            );
-                        }
-                    }
-                }
-            }
-
             // `WebGPUBackend.draw()`'s `if ( drawIndirect !== null )` arm.
             let indirect = item
                 .geometry
                 .indirect()
                 .map(|attribute| self.indirect_buffer(attribute).gpu);
 
-            draws.push(Draw {
+            let draw = Draw {
                 geometry_id,
                 vertex_buffers,
                 pipeline,
@@ -5548,12 +5629,20 @@ impl Renderer {
                 elements,
                 indirect,
                 object: object.as_ref().map(|object| object.id),
-                occlusion_test: object.as_ref().is_some_and(|object| object.occlusion_test),
+                // Occlusion queries cannot be recorded into a bundle.
+                occlusion_test: item.bundle.is_none()
+                    && object.as_ref().is_some_and(|object| object.occlusion_test),
                 sub_cameras,
                 wireframe: item.primitive.wireframe,
                 stencil_ref: (stencil && item.material.stencil_write)
                     .then_some(item.material.stencil_ref),
-            });
+                bundle: item.bundle.map(|bundle| bundle.key),
+            };
+            // A bundled draw is counted when its bundle is recorded.
+            if draw.bundle.is_none() {
+                self.count_draw(&draw);
+            }
+            draws.push(draw);
 
             // `nodes.updateAfter( renderObject )`, once the draw is made. The
             // object's borrow ends first, so an update may touch it.
@@ -5563,6 +5652,8 @@ impl Renderer {
             }
         }
         self.draw_nesting = nesting;
+        self.shared_groups = outer_shared_groups;
+        let bundles = self.record_bundles(&draws, target);
 
         // Every framebuffer copy, by the index of the draw it goes before:
         // the transmission textures' first, then the viewport nodes' in the
@@ -5607,7 +5698,7 @@ impl Renderer {
         for layer in 0..layers.max(1) {
             self.record_pass(
                 &mut encoder,
-                &draws[..first_copy],
+                (&draws, 0..first_copy, &bundles),
                 target,
                 clear,
                 query_set.as_ref(),
@@ -5643,7 +5734,7 @@ impl Renderer {
                 });
             self.record_pass(
                 &mut encoder,
-                &draws[start..end],
+                (&draws, start..end, &bundles),
                 target,
                 ClearOps::default(),
                 None,
@@ -5659,12 +5750,14 @@ impl Renderer {
         }
     }
 
-    /// One render pass over already-resolved draws; `layer` is the layer of an
-    /// array target, and the one sub-camera of an `ArrayCamera` drawn into it.
+    /// One render pass over a range of the already-resolved draws, those of
+    /// `bundles` through their bundle when the range has all of them; `layer`
+    /// is the layer of an array target, and the one sub-camera of an
+    /// `ArrayCamera` drawn into it.
     fn record_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        draws: &[Draw],
+        (draws, range, bundles): (&[Draw], std::ops::Range<usize>, &[bundles::BundleRun]),
         target: &PassTarget,
         clear: ClearOps,
         occlusion_query_set: Option<&wgpu::QuerySet>,
@@ -5785,7 +5878,27 @@ impl Renderer {
         let mut last_object: Option<(Option<u32>, bool)> = None;
         let mut query_index = 0;
 
-        for draw in draws.iter() {
+        let mut next = range.start;
+        while next < range.end {
+            // `WebGPUBackend.finishRender()`'s `executeBundles()`. The draws
+            // it stands for have no occlusion test, so an open query ends as
+            // it would at the first of them.
+            let bundle = bundles
+                .iter()
+                .find(|bundle| bundle.draws.start == next && bundle.draws.end <= range.end);
+            if let Some(bundle) = bundle {
+                if let Some((_, true)) = last_object {
+                    pass.end_occlusion_query();
+                    query_index += 1;
+                }
+                next = bundle.draws.end;
+                last_object = Some((draws[next - 1].object, false));
+                pass.execute_bundles([&bundle.gpu]);
+                continue;
+            }
+            let draw = &draws[next];
+            next += 1;
+
             // `WebGPUBackend.draw()`'s occlusion branch.
             if occlusion_query_set.is_some()
                 && last_object.map(|(object, _)| object) != Some(draw.object)
@@ -5800,19 +5913,9 @@ impl Renderer {
                 last_object = Some((draw.object, draw.occlusion_test));
             }
 
-            pass.set_pipeline(
-                self.pipelines
-                    .get(&draw.pipeline)
-                    .expect("three-rs: the draw's pipeline was built into the cache above"),
-            );
+            self.set_draw(&mut pass, draw);
             if let Some(reference) = draw.stencil_ref {
                 pass.set_stencil_reference(reference);
-            }
-            for (index, group) in draw.bind_groups.iter().enumerate() {
-                pass.set_bind_group(index as u32, group, &[]);
-            }
-            for (slot, buffer) in draw.vertex_buffers.iter().enumerate() {
-                pass.set_vertex_buffer(slot as u32, buffer.slice(..));
             }
 
             let Some(sub_cameras) = &draw.sub_cameras else {
@@ -5845,7 +5948,7 @@ impl Renderer {
 
     /// The draw call itself, with the pipeline, bind groups and vertex
     /// buffers already set: `WebGPUBackend._draw()`.
-    fn issue_draw(&self, pass: &mut wgpu::RenderPass, draw: &Draw) {
+    fn issue_draw<'a>(&'a self, pass: &mut impl wgpu::util::RenderEncoder<'a>, draw: &'a Draw) {
         let geometry = &self.geometries[&draw.geometry_id].gpu;
         if let Some(sub_draws) = &draw.sub_draws {
             // `WebGPUBackend.draw()`'s `isBatchedMesh` arm: one draw per run
@@ -5946,6 +6049,7 @@ impl Renderer {
             texture_overrides: Vec::new(),
             group: None,
             copies_before: Vec::new(),
+            bundle: None,
         }];
 
         let camera_uniforms = self.quad_camera_uniforms();
@@ -7036,10 +7140,14 @@ impl Renderer {
         &mut self.info
     }
 
+    /// The bind groups of one draw. `shared` is the owner of the render group
+    /// it shares with the rest of its bundle, as `Bindings.getSharedBindGroup()`
+    /// has every draw do in three. A draw whose group comes out different from
+    /// the one already written for this pass keeps one of its own.
     fn bind_groups(
         &mut self,
         program_key: u64,
-        owner: SlotOwner,
+        (owner, shared): (SlotOwner, Option<SlotOwner>),
         node: &NodeProgram,
         uniforms: &UniformContext,
         instances: &InstanceAttributes,
@@ -7056,8 +7164,40 @@ impl Renderer {
                     binding: resources.len() as u32,
                 };
                 resources.push(match desc {
-                    BindingDesc::Uniforms { members, size, .. } => {
+                    BindingDesc::Uniforms {
+                        group,
+                        members,
+                        size,
+                        ..
+                    } => {
+                        if *group == crate::nodes::UniformGroup::Object && !self.refresh_object {
+                            if let Some(buffer) = self.kept_slot_buffer(slot, *size as u64) {
+                                resources.push(Resource::Buffer(buffer));
+                                continue;
+                            }
+                        }
                         let bytes = uniforms.bytes(members, *size);
+                        let mut slot = slot;
+                        if let Some(owner) =
+                            shared.filter(|_| *group == crate::nodes::UniformGroup::Render)
+                        {
+                            let shared = SlotKey { owner, ..slot };
+                            match self.shared_groups.get(&shared) {
+                                Some(written) if *written == bytes => {
+                                    if let Some(buffer) =
+                                        self.kept_slot_buffer(shared, *size as u64)
+                                    {
+                                        resources.push(Resource::Buffer(buffer));
+                                        continue;
+                                    }
+                                }
+                                Some(_) => {}
+                                None => {
+                                    self.shared_groups.insert(shared, bytes.clone());
+                                    slot = shared;
+                                }
+                            }
+                        }
                         Resource::Buffer(self.slot_buffer(
                             slot,
                             "three-rs uniforms",
@@ -9194,6 +9334,10 @@ impl Renderer {
         let frames = self.node_frame.frame_id;
         self.slot_buffers
             .retain(|_, entry| bindings::is_fresh(entry.last_used, frames));
+        self.static_draws
+            .retain(|_, draw| bindings::is_fresh(draw.last_used, frames));
+        self.render_bundles
+            .retain(|_, data| bindings::is_fresh(data.last_used, frames));
 
         // Compiled programs, by what still names them (issue #237). Only at
         // the start of an outermost render: a nested render — a pass drawn
@@ -9351,6 +9495,67 @@ impl Renderer {
         )
     }
 
+    /// `NodeMaterialObserver.needsRefresh() === FULL` for one draw, which is
+    /// `false` only for an `Object3D.static` object, or one of a static
+    /// `BundleGroup` at an unchanged version, that has been drawn before: every
+    /// other draw is refreshed, where three compares the object, its material,
+    /// its geometry and the lights with what it drew last and skips the ones
+    /// that are equal.
+    ///
+    /// The cases three refreshes ahead of the static test are here in its
+    /// order: a material with a node of its own, a skinned mesh, the first
+    /// draw, a pass that writes velocity, and a draw whose output target is
+    /// not the last one's. Two of three's cases have no counterpart. An
+    /// instance attribute has no `usage`, so none is `DynamicDrawUsage`; and
+    /// the port has no `dispose()` for a buffer a live geometry still uses.
+    fn needs_refresh(&mut self, item: &Renderable, key: DrawKey, program: u64) -> bool {
+        let is_static = item
+            .object
+            .as_ref()
+            .is_some_and(|node| node.borrow().is_static);
+        if !is_static && !item.bundle.is_some_and(|bundle| bundle.is_static) {
+            // Set back to dynamic, the object starts over when it is static
+            // again.
+            if !self.static_draws.is_empty() {
+                self.static_draws.remove(&key);
+            }
+            return true;
+        }
+
+        let drawn = StaticDraw {
+            program,
+            material_version: item.key.version,
+            target: self
+                .render_target
+                .as_ref()
+                .map(|target| target.texture().id()),
+            bundle_version: item.bundle.map(|bundle| bundle.version),
+            last_used: self.node_frame.frame_id,
+        };
+        let last = self.static_draws.insert(key, drawn);
+
+        item.material.has_node()
+            || item.setup.has_context()
+            || item.setup.skin.is_some()
+            || self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"))
+            || last.is_none_or(|last| {
+                !last.same_draw(&drawn)
+                    || !(is_static || last.bundle_version == drawn.bundle_version)
+            })
+    }
+
+    /// The buffer behind `slot` as the last refresh left it, for a draw that
+    /// needs none; `None` if there is none big enough.
+    fn kept_slot_buffer(&mut self, slot: SlotKey, size: u64) -> Option<Serial<wgpu::Buffer>> {
+        let frames = self.node_frame.frame_id;
+        let entry = self
+            .slot_buffers
+            .get_mut(&slot)
+            .filter(|entry| entry.buffer.gpu.size() >= size)?;
+        entry.last_used = frames;
+        Some(entry.buffer.clone())
+    }
+
     /// The persistent buffer behind `slot`, holding `contents` for this draw:
     /// written into the buffer the slot already has when it is big enough and
     /// of the same usage, and only otherwise created (issue #137).
@@ -9407,7 +9612,7 @@ impl Renderer {
         let bytes: &[u8] = bytemuck::cast_slice(attribute.array.as_slice());
         if let Some(entry) = self.attribute_buffers.get_mut(&(attribute.id, usage)) {
             entry.last_used = frames;
-            if entry.version == attribute.version {
+            if entry.version == attribute.version || !self.refresh_object {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {

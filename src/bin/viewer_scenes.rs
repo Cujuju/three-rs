@@ -223,4 +223,7 @@ examples! {
     viewer ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
     viewer Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
     viewer LodTransition, webgpu_lod_transition, "../../examples/webgpu_lod_transition.rs";
+    viewer Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
+    viewer PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
+    viewer GeometryLoft, webgpu_geometry_loft, "../../examples/webgpu_geometry_loft.rs";
 }

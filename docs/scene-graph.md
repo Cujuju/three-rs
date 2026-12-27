@@ -480,11 +480,13 @@ shadows for the point, spot and directional kinds. A `ClippingGroup`
 context its descendants are drawn with, as `_projectObject` does through
 `ClippingContext`; `clip_shadows` carries it into the shadow passes.
 `material.clippingPlanes` is `WebGLRenderer`-only in three, so it is not
-ported.
+ported. A `BundleGroup` (`Payload::BundleGroup`) gets a list of its own, walked
+again only when its version changes; see `src/renderer/bundles.rs` for what is
+recorded and what is still looked at.
 
 Still missing:
 
-- No `LOD` or `BundleGroup` arm in `project_object`.
+- No `LOD` arm in `project_object`.
 - No multi-material meshes: a mesh holds one material, so the
   `geometry.groups` arm that picks `material[ group.materialIndex ]` is absent.
 - Sprite fog reads the mesh `positionView` rather than the sprite's billboarded

@@ -83,6 +83,14 @@ pub(super) enum SlotOwner {
     /// Sub-camera `i` of an `ArrayCamera`: its `cameraIndex` buffer, holding
     /// `i`, shared by every draw — `cameraData.indexesGPU[ i ]`.
     CameraIndex(u32),
+    /// The render group the draws of one bundle share, per program. The bundle
+    /// key names the camera and the output, and `nesting` keeps a render inside
+    /// a draw off the buffers of the pass it interrupts.
+    Bundle {
+        bundle: u64,
+        program: u64,
+        nesting: u32,
+    },
 }
 
 /// One persistent per-draw buffer: the owner, the bind group and the binding

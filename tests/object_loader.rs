@@ -141,6 +141,7 @@ fn a_tree_keeps_its_transforms_and_flags() {
                     "type": "Mesh", "geometry": "g", "material": "m", "name": "a",
                     "castShadow": true, "receiveShadow": true, "visible": false,
                     "frustumCulled": false, "renderOrder": 5, "layers": -1,
+                    "static": true,
                 },
                 { "type": "Mesh", "geometry": "g", "material": "m", "quaternion": [0, 1, 0, 0] },
                 { "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 9, 1],
@@ -160,6 +161,7 @@ fn a_tree_keeps_its_transforms_and_flags() {
     let a = root.children[0].borrow();
     assert!(a.cast_shadow && a.receive_shadow && !a.visible && !a.frustum_culled);
     assert_eq!((a.render_order, a.layers.mask), (5.0, u32::MAX));
+    assert!(a.is_static && !root.is_static);
     let b = root.children[1].borrow();
     let mut half_turn = three_rs::Euler::default();
     half_turn.set_from_quaternion(&b.quaternion, EulerOrder::XYZ);

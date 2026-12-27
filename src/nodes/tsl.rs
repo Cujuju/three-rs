@@ -269,7 +269,12 @@ pub(crate) fn with_orthographic_camera<R>(orthographic: bool, f: impl FnOnce() -
 /// in scope there; the port builds the node up front and so has to open the
 /// scope explicitly, or a `DoubleSide` material's TBN frame would be built
 /// front-sided and then cached.
-pub(crate) fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
+///
+/// Public for a page's own `normalNode`, which is built before any material:
+/// `material.normalNode = bumpMap( height )` on a double-sided material is
+/// `with_material_side(Side::Double, || bump_map_with(…))`, which perturbs the
+/// normal that faces the viewer (`docs/nodes.md` §68.3).
+pub fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
     let _side = push_context(|cx| {
         cx.material_side = side;
         cx.in_material = true;

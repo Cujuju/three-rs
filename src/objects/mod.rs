@@ -2,6 +2,7 @@
 
 mod batched_mesh;
 mod bone;
+mod bundle_group;
 mod clipping_group;
 mod fog;
 mod group;
@@ -21,6 +22,7 @@ pub use batched_mesh::{
     BatchCamera, BatchedMesh, CustomSort, GeometryInfo, MultiDrawItem, SortContext, SubDraw,
 };
 pub use bone::{is_bone, Bone};
+pub use bundle_group::BundleGroup;
 pub use clipping_group::ClippingGroup;
 pub use fog::{Fog, FogExp2, SceneFog};
 pub use group::Group;

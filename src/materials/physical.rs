@@ -547,8 +547,9 @@ fn multi_bounce_occlusion(visibility: NodeRef, albedo: NodeRef) -> NodeRef {
     let b = albedo.clone().mul(-4.7951).add(0.6417);
     let c = albedo.mul(2.7552).add(0.6903);
 
-    // The `vec3` is the receiver throughout: `max( vec3, float )`.
-    a.mul(visibility.clone())
+    visibility
+        .clone()
+        .mul(a)
         .add(b)
         .mul(visibility.clone())
         .add(c)

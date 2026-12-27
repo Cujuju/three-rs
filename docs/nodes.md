@@ -6778,6 +6778,9 @@ as a parameter. Its front, back and double-sided arms are each gated.
 The port's internal `negate_on_back_side()`, which runs inside a material's
 setup or a `material_normal` scope, still reads the side from the context.
 `normal_view()` needs no such parameter (§68.9).
+A `normalNode` a page builds from `normalView`, such as a `bumpMap()`, is built
+inside `with_material_side( side, … )`, which puts the side there. Turning the
+finished normal instead is not the same: the bump's gradient would turn too.
 
 ### 68.4 The `MaterialNode` scopes take the material
 

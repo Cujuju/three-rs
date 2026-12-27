@@ -26,6 +26,7 @@ three-rs/pmrem_scene
 three-rs/renderer_array_camera
 three-rs/renderer_array_texture
 three-rs/renderer_blending
+three-rs/renderer_bundle
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
@@ -43,6 +44,7 @@ three-rs/renderer_dynamic_cubemap
 three-rs/renderer_dynamic_lighting
 three-rs/renderer_external_device
 three-rs/renderer_first_frame_order
+three-rs/renderer_geometry_loft
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
@@ -68,6 +70,7 @@ three-rs/renderer_shadowmap_array
 three-rs/renderer_shadowmap_csm
 three-rs/renderer_sprites
 three-rs/renderer_sun_light
+three-rs/renderer_static
 three-rs/renderer_storage_buffer
 three-rs/renderer_textures
 three-rs/renderer_tsl_wood

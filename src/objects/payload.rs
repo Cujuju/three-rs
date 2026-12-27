@@ -19,8 +19,8 @@ use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Matrix4, Sphere};
 use crate::objects::{
-    BatchedMesh, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Lod, Mesh, Points,
-    SkinnedMesh, Sprite,
+    BatchedMesh, BundleGroup, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Lod,
+    Mesh, Points, SkinnedMesh, Sprite,
 };
 
 /// The subclass state of one [`crate::core::Object3D`].
@@ -67,6 +67,9 @@ pub enum Payload {
     /// `LOD extends Object3D` — the levels, which are children too. Boxed as
     /// the rarest of the variants.
     Lod(Box<Lod>),
+    /// `BundleGroup extends Group` — the version of what the renderer has
+    /// recorded for everything below it.
+    BundleGroup(BundleGroup),
 }
 
 impl fmt::Debug for Payload {
@@ -91,6 +94,7 @@ impl fmt::Debug for Payload {
             Payload::Light(_) => "Light",
             Payload::ClippingGroup(_) => "ClippingGroup",
             Payload::Lod(_) => "LOD",
+            Payload::BundleGroup(_) => "BundleGroup",
         };
         f.write_str(name)
     }
@@ -191,10 +195,31 @@ impl Payload {
         }
     }
 
+    /// `object.isBundleGroup`.
+    pub fn is_bundle_group(&self) -> bool {
+        matches!(self, Payload::BundleGroup(_))
+    }
+
+    /// The `BundleGroup` this node is, if it is one.
+    pub fn bundle_group(&self) -> Option<&BundleGroup> {
+        match self {
+            Payload::BundleGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
     /// The `LOD` this node is, mutably, if it is one.
     pub fn lod_mut(&mut self) -> Option<&mut Lod> {
         match self {
             Payload::Lod(lod) => Some(lod),
+            _ => None,
+        }
+    }
+
+    /// The `BundleGroup` this node is, mutably, if it is one.
+    pub fn bundle_group_mut(&mut self) -> Option<&mut BundleGroup> {
+        match self {
+            Payload::BundleGroup(group) => Some(group),
             _ => None,
         }
     }
