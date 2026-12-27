@@ -2980,7 +2980,7 @@ fn mixed_component_types_match_three() {
 #[test]
 fn trace_linear_refine_is_valid() {
     use std::cell::RefCell;
-    use three_rs::nodes::display::{trace_linear, TraceLinearOptions, TraceReads};
+    use three_rs::nodes::display::{trace_linear, TraceLinearOptions};
 
     let march = |refine: bool| {
         let depth = three_rs::DepthTexture::new();
@@ -3003,15 +3003,10 @@ fn trace_linear_refine_is_valid() {
                     sample.depth.less_than(0.75)
                 },
                 refine: refine.then_some(&refine_hit as &dyn Fn(_) -> _),
-                reads: TraceReads {
-                    uv: true,
-                    ..TraceReads::default()
-                },
             },
         );
         let asked = asked.into_inner();
-        let hit_uv = result.uv.clone().expect("asked for");
-        assert_eq!(result.depth.is_some(), refine);
+        let hit_uv = result.uv.clone();
         let mut statements = vec![origin.clone(), end.clone()];
         statements.extend(result.statements);
         let hit = result.hit.select(float(1.0), float(0.0));

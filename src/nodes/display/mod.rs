@@ -123,7 +123,7 @@ pub use temporal_reproject::{
 };
 pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};
-pub use trace_linear::{trace_linear, TraceLinear, TraceLinearOptions, TraceReads, TraceSample};
+pub use trace_linear::{trace_linear, TraceLinear, TraceLinearOptions, TraceSample};
 pub use transition::transition;
 pub use viewport_texture::{
     viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_safe_uv,

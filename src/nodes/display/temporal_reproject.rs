@@ -41,6 +41,16 @@
 //! re-clones `normalNode.value`. Both are filled at the end of
 //! `update_before()`.
 //!
+//! **The frame before `setup()`.** Three gives the seed and resolve materials
+//! their `fragmentNode` in `setup()`, which runs when a graph that samples the
+//! node is built. A `RecurrentDenoiseNode` updates its input before it draws
+//! the quad that samples it, so when nothing else samples the reprojection its
+//! first `updateBefore()` comes first, and both materials draw a node
+//! material's default: opaque black, with 0 in the second attachment. The
+//! denoiser then reads full coverage of nothing. The port builds its materials
+//! in the constructor, so it keeps the default as a quad of its own
+//! (`default_quad`) and draws it until [`NodeUpdate::set_up`] has been called.
+//!
 //! Not ported: an orthographic camera, a logarithmic or reversed depth
 //! buffer, a beauty node other than a texture (three's `convertToTexture()`
 //! of an arbitrary node — pass [`convert_to_texture`](super::convert_to_texture)'s
@@ -168,6 +178,11 @@ pub(crate) struct TemporalReprojectState {
     /// `this._previousNormalTexture`, as a target so it can be allocated and
     /// copied into.
     previous_normal: RenderTarget,
+    /// `_quadMesh` with either material before `setup()`; see the module
+    /// docs.
+    default_quad: QuadMesh,
+    /// Whether three's `setup()` would have run.
+    is_set_up: Cell<bool>,
     /// `_quadMesh` with `this._seedMaterial`.
     seed_quad: QuadMesh,
     /// `_quadMesh` with `this._resolveMaterial`, reading the internal
@@ -282,6 +297,8 @@ impl TemporalReprojectNode {
             history,
             resolve,
             previous_normal,
+            default_quad: QuadMesh::new(default_material()),
+            is_set_up: Cell::new(false),
             seed_quad,
             internal_quad: QuadMesh::new(MeshBasicNodeMaterial::new()),
             external_quad: RefCell::new(None),
@@ -485,6 +502,11 @@ impl NodeUpdate for TemporalReprojectState {
         NodeUpdateType::Frame
     }
 
+    /// `TemporalReprojectNode.setup( builder )`.
+    fn set_up(&self) {
+        self.is_set_up.set(true);
+    }
+
     /// `TemporalReprojectNode.updateBefore( frame )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
         // The scene pass first — see the module docs.
@@ -502,6 +524,7 @@ impl NodeUpdate for TemporalReprojectState {
         let needs_restart =
             self.reprojection.needs_history_reset() || self.history.size() != (width, height);
         self.set_size(width, height);
+        let is_set_up = self.is_set_up.get();
 
         // Make sure everything the resolve binds is allocated: a resize drops
         // the targets' GPU textures.
@@ -525,7 +548,11 @@ impl NodeUpdate for TemporalReprojectState {
             history_swapped_for_restart = !self.accumulate && self.external_quad.borrow().is_some();
 
             renderer.set_render_target(Some(self.history.clone()));
-            renderer.render_quad(&self.seed_quad);
+            renderer.render_quad(if is_set_up {
+                &self.seed_quad
+            } else {
+                &self.default_quad
+            });
             renderer.set_render_target(None);
         }
 
@@ -534,6 +561,7 @@ impl NodeUpdate for TemporalReprojectState {
         {
             let external = self.external_quad.borrow();
             let quad = match (&*external, self.accumulate || history_swapped_for_restart) {
+                _ if !is_set_up => &self.default_quad,
                 (Some(quad), false) => quad,
                 _ => &self.internal_quad,
             };
@@ -555,6 +583,18 @@ impl NodeUpdate for TemporalReprojectState {
         drop(renderer);
         true
     }
+}
+
+/// `new NodeMaterial()` drawn into the two attachments with no
+/// `fragmentNode`.
+fn default_material() -> MeshBasicNodeMaterial {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.name = "TemporalReproject.seed";
+    material.fragment_node = Some(output_struct(vec![
+        vec4_join(vec![vec3(0.0, 0.0, 0.0), float(1.0)]),
+        float(0.0),
+    ]));
+    material
 }
 
 /// `this._seedMaterial` with `_buildSeed()`'s `fragmentNode`: the beauty at

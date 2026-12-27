@@ -28,9 +28,17 @@ use crate::textures::{MinFilter, TextureFilter, Wrapping};
 /// read whichever wrote last. The same object, geometry and material can be
 /// drawn twice in one pass (a material array naming one material in two
 /// groups, the renderer's own quad drawn with one material twice), so the
-/// n-th such draw gets the n-th buffer. Across passes sharing is safe — each
-/// pass is its own submit, and the queue applies the next pass's writes after
-/// the previous pass has read its own.
+/// n-th such draw gets the n-th buffer. Across passes that follow one another
+/// sharing is safe — each pass is its own submit, and the queue applies the
+/// next pass's writes after the previous pass has read its own.
+///
+/// `nesting` is what makes the key unique between passes that do *not* follow
+/// one another. An `updateBefore()` renders from inside the pass whose draws
+/// are being resolved, and is submitted first: a nested draw of the same
+/// object with the same material would write over a buffer the outer pass has
+/// filled and not yet drawn with. Three has no such case because
+/// `RenderObjects.get()` keys a render object by its render context and pass
+/// id as well, so each pass's draw of an object has bindings of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DrawKey {
     /// `Object3D.id`; `None` for the renderer's own draws (quad, background,
@@ -42,6 +50,8 @@ pub(super) struct DrawKey {
     pub material: usize,
     pub variant: u64,
     pub occurrence: u32,
+    /// How many passes were being resolved when this one began.
+    pub nesting: u32,
 }
 
 /// Hands out [`DrawKey::occurrence`] for one pass.
@@ -392,7 +402,19 @@ mod tests {
             material,
             variant: 0,
             occurrence: 0,
+            nesting: 0,
         }
+    }
+
+    #[test]
+    fn a_pass_rendered_inside_another_shares_no_slot_with_it() {
+        let outer = Occurrences::default().next(draw(1, 2));
+        let nested = Occurrences::default().next(DrawKey {
+            nesting: 1,
+            ..draw(1, 2)
+        });
+        assert_eq!(nested.occurrence, 0);
+        assert_ne!(outer, nested);
     }
 
     #[test]

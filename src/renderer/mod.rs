@@ -1170,6 +1170,10 @@ pub struct Renderer {
     /// viewport nodes' `copyFramebufferToTexture()` requests go. Saved and
     /// restored around each `draw`, so a nested render's copies stay its own.
     screen_reads: Option<screen_reads::ScreenReads>,
+    /// How many [`draw`](Self::draw)s are resolving their draws right now:
+    /// more than one while an `updateBefore()` renders inside another pass.
+    /// See `DrawKey::nesting`.
+    draw_nesting: u32,
     /// The copy destinations this renderer allocated; see
     /// [`screen_reads::Destinations`].
     screen_read_textures: screen_reads::Destinations,
@@ -1680,6 +1684,7 @@ impl Renderer {
             opaque_frame: None,
             back_side_frame: None,
             screen_reads: None,
+            draw_nesting: 0,
             screen_read_textures: screen_reads::Destinations::default(),
             output_buffer_type: TextureType::HalfFloat,
             mipmap_shader,
@@ -4097,6 +4102,8 @@ impl Renderer {
     ) {
         let mut draws = Vec::with_capacity(items.len());
         let mut occurrences = Occurrences::default();
+        let nesting = self.draw_nesting;
+        self.draw_nesting += 1;
 
         // `_currentRenderContext` for this pass, if it is a scene pass, and
         // what `isOccluded()` answers during it. Cloned out so the bindings
@@ -4345,6 +4352,7 @@ impl Renderer {
                 material: item.key.id,
                 variant: item.key.variant,
                 occurrence: 0,
+                nesting,
             }));
             // `textureNode.value` as the reflectors left it for this item.
             self.texture_overrides.clone_from(&item.texture_overrides);
@@ -4470,6 +4478,7 @@ impl Renderer {
                 self.update_after_node(entry);
             }
         }
+        self.draw_nesting = nesting;
 
         // Every framebuffer copy, by the index of the draw it goes before:
         // the transmission textures' first, then the viewport nodes' in the

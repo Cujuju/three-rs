@@ -14,10 +14,11 @@
 //! those statements in [`TraceLinear::statements`], for the caller's
 //! [`block`](crate::nodes::tsl::block), beside the nodes upstream returns.
 //!
-//! Upstream always declares a variable for each of the hit's uv, depth and
-//! parameter, and the node builder drops the ones nothing reads. The port's
-//! builder has no such pass, so the caller says which it reads, in
-//! [`TraceLinearOptions::reads`], and the others are never declared.
+//! A variable is declared for each of the hit's values, as upstream, and the
+//! node builder drops the ones nothing reads. The assignments have to be there
+//! even so: the analysis counts what a block nested in a loop reads before it
+//! knows the block's own statements are dead, which is why three's WGSL keeps
+//! the previous sample's parameter in a march that is not refined.
 //!
 //! `projectionDepth( raw, near, far )` is the raw depth itself: it only
 //! converts a logarithmic depth buffer, which the port's renderer does not
@@ -47,18 +48,6 @@ pub struct TraceSample {
     pub last_parameter: Option<NodeRef>,
 }
 
-/// Which of the hit's values the caller reads — see the module docs. With
-/// [`TraceLinearOptions::refine`] the refinement reads all three.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TraceReads {
-    /// [`TraceLinear::uv`].
-    pub uv: bool,
-    /// [`TraceLinear::depth`].
-    pub depth: bool,
-    /// [`TraceLinear::parameter`].
-    pub parameter: bool,
-}
-
 /// `traceLinear( depthNode, origin, end, options )`'s `options`.
 pub struct TraceLinearOptions<'a> {
     /// The number of samples, an `int`.
@@ -72,8 +61,6 @@ pub struct TraceLinearOptions<'a> {
     /// `refineHit`, whether the ray can hit the surface it is behind at a
     /// bisection sample, by default `true` upstream.
     pub refine: Option<&'a dyn Fn(TraceSample) -> NodeRef>,
-    /// The values of the hit the caller reads.
-    pub reads: TraceReads,
 }
 
 /// What [`trace_linear`] returns.
@@ -82,12 +69,12 @@ pub struct TraceLinear {
     pub statements: Vec<NodeRef>,
     /// Whether the ray hit, a `bool`.
     pub hit: NodeRef,
-    /// The hit's screen uv, if read.
-    pub uv: Option<NodeRef>,
-    /// The depth buffer's raw value at the hit, if read.
-    pub depth: Option<NodeRef>,
-    /// The hit's ray parameter, if read.
-    pub parameter: Option<NodeRef>,
+    /// The hit's screen uv.
+    pub uv: NodeRef,
+    /// The depth buffer's raw value at the hit.
+    pub depth: NodeRef,
+    /// The hit's ray parameter.
+    pub parameter: NodeRef,
 }
 
 /// `traceLinear( depthNode, origin, end, options )` — see the module docs.
@@ -105,11 +92,11 @@ pub fn trace_linear(
     let delta = to_const(None, end.sub(origin.clone()));
 
     let hit = to_var(None, boolean(false));
-    let hit_uv = (options.reads.uv || refine).then(|| to_var(None, vec2(0.0, 0.0)));
-    let hit_depth = (options.reads.depth || refine).then(|| to_var(None, float(0.0)));
-    let hit_s = (options.reads.parameter || refine).then(|| to_var(None, float(0.0)));
-    let hit_previous_s = refine.then(|| to_var(None, float(0.0)));
-    let hit_previous_in_front = refine.then(|| to_var(None, boolean(false)));
+    let hit_uv = to_var(None, vec2(0.0, 0.0));
+    let hit_depth = to_var(None, float(0.0));
+    let hit_s = to_var(None, float(0.0));
+    let hit_previous_s = to_var(None, float(0.0));
+    let hit_previous_in_front = to_var(None, boolean(false));
 
     let previous_s = to_var(None, float(0.0));
     let previous_in_front = to_var(None, boolean(true));
@@ -143,20 +130,15 @@ pub fn trace_linear(
             last_parameter: refine.then(|| last_s.clone()),
         });
 
-        let mut on_hit = vec![hit.assign(boolean(true))];
-        let hit_values = [
-            (&hit_uv, &sample_uv),
-            (&hit_depth, &raw),
-            (&hit_s, &s),
-            (&hit_previous_s, &last_s),
-            (&hit_previous_in_front, &last_in_front),
+        let on_hit = vec![
+            hit.assign(boolean(true)),
+            hit_uv.assign(sample_uv.clone()),
+            hit_depth.assign(raw.clone()),
+            hit_s.assign(s.clone()),
+            hit_previous_s.assign(last_s.clone()),
+            hit_previous_in_front.assign(last_in_front.clone()),
+            break_loop(),
         ];
-        for (target, value) in hit_values {
-            if let Some(target) = target {
-                on_hit.push(target.assign(value.clone()));
-            }
-        }
-        on_hit.push(break_loop());
 
         vec![
             s.clone(),
@@ -172,36 +154,20 @@ pub fn trace_linear(
         ]
     });
 
-    let mut statements = vec![delta.clone(), hit.clone()];
-    statements.extend(
-        [
-            &hit_uv,
-            &hit_depth,
-            &hit_s,
-            &hit_previous_s,
-            &hit_previous_in_front,
-        ]
-        .into_iter()
-        .flatten()
-        .cloned(),
-    );
-    statements.extend([previous_s, previous_in_front, march]);
+    let mut statements = vec![
+        delta.clone(),
+        hit.clone(),
+        hit_uv.clone(),
+        hit_depth.clone(),
+        hit_s.clone(),
+        hit_previous_s.clone(),
+        hit_previous_in_front.clone(),
+        previous_s,
+        previous_in_front,
+        march,
+    ];
 
-    if let (
-        Some(refine_hit),
-        Some(hit_uv),
-        Some(hit_depth),
-        Some(hit_s),
-        Some(hit_previous_s),
-        Some(hit_previous_in_front),
-    ) = (
-        options.refine,
-        &hit_uv,
-        &hit_depth,
-        &hit_s,
-        &hit_previous_s,
-        &hit_previous_in_front,
-    ) {
+    if let Some(refine_hit) = options.refine {
         let bisect = loop_n("i", int(REFINE_STEPS), |_| {
             let s = to_const(None, hit_previous_s.add(hit_s.clone()).mul(0.5));
             let sample_uv = to_const(None, uv_at(&s));
@@ -227,7 +193,7 @@ pub fn trace_linear(
             hit.and(hit_previous_in_front.clone()),
             vec![
                 bisect,
-                hit_uv.assign(uv_at(hit_s)),
+                hit_uv.assign(uv_at(&hit_s)),
                 hit_depth.assign(sample_depth(hit_uv.clone())),
             ],
         ));

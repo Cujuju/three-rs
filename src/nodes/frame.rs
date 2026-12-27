@@ -86,6 +86,14 @@ pub trait NodeUpdate {
     /// [`PassNode`](crate::PassNode) is the only node that overrides it
     /// (`docs/nodes.md` §57.5); the default is a no-op.
     fn sync_before_build(&self, _samples: u32) {}
+    /// Three's `setup( builder )`, as far as a node has to know it happened:
+    /// called when a program is built that samples a texture registered to
+    /// this node. A node reached only through another node's `updateBefore()`
+    /// is updated before any such program exists, and three then draws its
+    /// materials without their `fragmentNode`.
+    /// [`TemporalReprojectNode`](crate::nodes::display::TemporalReprojectNode)
+    /// is the only node that overrides it; the default is a no-op.
+    fn set_up(&self) {}
 }
 
 /// One entry of three's `updateBeforeNodes` / `updateNodes` /

@@ -70,7 +70,7 @@ use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer};
 use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
 
 use super::box_blur::{box_blur_with, BoxBlurOptions};
-use super::trace_linear::{trace_linear, TraceLinearOptions, TraceReads, TraceSample};
+use super::trace_linear::{trace_linear, TraceLinearOptions, TraceSample};
 
 /// `blurRenderTarget.texture.mipmaps.push( {}, {}, {}, {}, {} )`: the blur
 /// chain's levels, the first an unblurred copy.
@@ -1267,22 +1267,14 @@ impl SsrState {
                     .binary_refine
                     .get()
                     .then_some(&refine_hit as &dyn Fn(TraceSample) -> NodeRef),
-                reads: TraceReads {
-                    uv: true,
-                    depth: true,
-                    parameter: false,
-                },
             },
         );
-        let (Some(uv_s), Some(hit_depth)) = (trace.uv, trace.depth) else {
-            unreachable!("three-rs: the march was asked for the hit's uv and depth");
-        };
-        let hit_d = to_const(None, hit_depth);
+        let hit_d = to_const(None, trace.depth);
         statements.extend(trace.statements);
         statements.push(hit_d.clone());
         statements.push(if_then(
             trace.hit,
-            self.ssr_shade_hit(surface, out, uv_s, hit_d),
+            self.ssr_shade_hit(surface, out, trace.uv, hit_d),
         ));
     }
 

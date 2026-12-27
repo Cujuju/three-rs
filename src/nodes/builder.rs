@@ -4412,6 +4412,7 @@ impl NodeBuilder {
         for binding in groups.iter().flatten() {
             if let BindingDesc::Texture { source, .. } = binding {
                 if let Some(entry) = crate::nodes::frame::texture_update(source.id()) {
+                    entry.node.set_up();
                     self.add_update_node(entry);
                 }
             }
