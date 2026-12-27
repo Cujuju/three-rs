@@ -8070,7 +8070,13 @@ pub fn if_else_if(
 /// `return value;` inside a `Fn()` body — the statement an early-out `If(
 /// cond, () => { return x; } )` compiles to.
 pub fn return_statement(value: NodeRef) -> NodeRef {
-    NodeRef::new(Node::Return { value })
+    NodeRef::new(Node::Return { value: Some(value) })
+}
+
+/// `Return()` — a bare `return;`. In a compute kernel it ends the invocation:
+/// `If( isFixed, () => { Return(); } )` skips one index.
+pub fn return_void() -> NodeRef {
+    NodeRef::new(Node::Return { value: None })
 }
 
 /// `Discard()`.

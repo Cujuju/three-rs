@@ -197,4 +197,6 @@ examples! {
     web Postprocessing, webgpu_postprocessing, "../../examples/webgpu_postprocessing.rs";
     web Sandbox, webgpu_sandbox, "../../examples/webgpu_sandbox.rs";
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
+    viewer ComputeCloth, webgpu_compute_cloth, "../../examples/webgpu_compute_cloth.rs";
+    viewer LinkedParticles, webgpu_tsl_vfx_linkedparticles, "../../examples/webgpu_tsl_vfx_linkedparticles.rs";
 }
