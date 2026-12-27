@@ -293,6 +293,10 @@ mod webgpu_postprocessing_pixel;
 #[allow(dead_code)]
 mod webgpu_postprocessing_ssr_mirror;
 
+#[path = "../../examples/webgpu_reflection.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection;
+
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_retro;
@@ -5230,6 +5234,61 @@ fn webgpu_water() {
     });
 }
 
+/// A tree of instanced boxes over a checkerboard floor whose emissive term is
+/// `reflector( { resolutionScale: 0.2 } )`, read at a uv the floor's normal map
+/// bends. The scene pass is blurred along its own linear depth and vignetted
+/// with `blendOverlay()`. The tree is generated from the seeded
+/// `Math.random()`, so one draw out of order moves every branch after it.
+#[test]
+fn webgpu_reflection() {
+    let name = "webgpu_reflection";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: 0.2` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (160, 100));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_reflection::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// Issue #139's rung: `gears.glb` is three Draco-compressed meshes, and the
 /// outer hull's `maskNode` cuts an angular wedge out of it — in the shadow
 /// pass too — while its `outputNode` paints the exposed back faces a flat
@@ -7199,6 +7258,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_water);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
+    rung!(webgpu_reflection);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
     // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
