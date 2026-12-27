@@ -577,9 +577,15 @@ mod webgpu_compute_geometry;
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
+#[path = "../../examples/webgpu_compute_prefix_sum.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_prefix_sum;
 #[path = "../../examples/webgpu_compute_reduce.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_reduce;
+#[path = "../../examples/webgpu_compute_sort_bitonic.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_sort_bitonic;
 #[path = "../../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_texture;
@@ -6555,6 +6561,115 @@ fn webgpu_compute_reduce() {
     });
 }
 
+/// Two bitonic sorts of 16384 shuffled elements, side by side, 26 steps in.
+///
+/// Ignored: three.js itself scores 23288 of 100000 pixels (23.3%) against its
+/// own `webgpu_compute_sort_bitonic.jpg` on this machine, over the 0.1% limit.
+/// The page steps on `setTimeout()`, which the harness does not pin, so the
+/// step on screen is however far the machine got: 27 for three here, 26 in the
+/// screenshot (the page is in `puppeteer.js`' exception list). The port at
+/// step 27 differs from three's frame in 0 of the 400000 pixels at 800x500; at
+/// step 26, which is what this draws, it is 32 of 100000 from the screenshot.
+/// `tests/bitonic_sort_frames.rs` gates every step. See
+/// `docs/webgpu_compute_sort_bitonic-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_sort_bitonic() {
+    let name = "webgpu_compute_sort_bitonic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_sort_bitonic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    // The first step is due at once, the others every 100 ms.
+    for step in 0..26 {
+        three_rs::testing::pin_time(Some(f64::from(step) * 100.0));
+        webgpu_compute_sort_bitonic::animate(&mut app);
+    }
+    three_rs::testing::pin_time(Some(0.0));
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_sort_bitonic::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The running sum of 16384 ones, by `PrefixSum`'s three subgroup kernels, or
+/// by its one invocation on a device without subgroups. The page sums at once
+/// and resets a second later, and its screenshot has the sum.
+/// `tests/prefix_sum_frames.rs` checks the numbers. See
+/// `docs/webgpu_compute_prefix_sum-progress.md`.
+#[test]
+fn webgpu_compute_prefix_sum() {
+    let name = "webgpu_compute_prefix_sum";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_prefix_sum::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_prefix_sum::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_prefix_sum::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on `Storage3DTexture` and on a dispatch of more than 65535
 /// workgroups: a kernel fills a 200³ volume with MaterialX noise and a box of
 /// raymarched cloud, in front of a canvas-gradient sky, samples it. A second
@@ -10753,6 +10868,8 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_compute_texture_pingpong, 0, 2);
     rung!(webgpu_compute_texture_3d);
     rung!(webgpu_compute_reduce, 0, 1);
+    rung!(webgpu_compute_sort_bitonic);
+    rung!(webgpu_compute_prefix_sum);
     rung!(webgpu_textures_2d_array_compressed);
     rung!(webgpu_tsl_angular_slicing);
     rung!(webgpu_fog_height);

@@ -6161,6 +6161,58 @@ impl StorageArray {
         }
     }
 
+    /// A second `storage( attribute, type, count )` over this array's buffer:
+    /// the same GPU buffer declared with another element type, such as a `u32`
+    /// array read four at a time as `vec4<u32>`. The view has a name of its
+    /// own to [set](Self::set_name), and writes through either show in both.
+    ///
+    /// Use one or the other in a program: the declaration is per buffer.
+    ///
+    /// # Panics
+    ///
+    /// If `count` elements of `element_ty` are not exactly the buffer, if
+    /// their component type differs, if either is a `vec3`, or if the array is
+    /// atomic or a struct's.
+    pub fn view(&self, element_ty: Type, count: usize) -> StorageArray {
+        let buffer = &self.buffer;
+        assert!(
+            matches!(
+                buffer.source,
+                BufferSource::Storage
+                    | BufferSource::ReadOnlyStorage
+                    | BufferSource::StorageData { .. }
+            ),
+            "three-rs: view() of an atomic or a struct buffer is not ported"
+        );
+        assert_eq!(
+            element_ty.component_type(),
+            buffer.element_ty.component_type(),
+            "three-rs: view() keeps the component type"
+        );
+        // A `vec3` is padded to four, so its arrays are laid out differently.
+        assert!(
+            ![element_ty, buffer.element_ty]
+                .iter()
+                .any(|ty| ty.components() == 3),
+            "three-rs: view() of a vec3 array is not ported"
+        );
+        assert_eq!(
+            count * element_ty.components(),
+            buffer.count * buffer.element_ty.components(),
+            "three-rs: view() covers the whole buffer"
+        );
+        StorageArray {
+            buffer: Rc::new(BufferNode {
+                id: buffer.id,
+                source: buffer.source.clone(),
+                element_ty,
+                count,
+                name: Default::default(),
+            }),
+            per_vertex: self.per_vertex,
+        }
+    }
+
     /// `.toAttribute()` — `bufferAttribute( storageAttribute, type )`: the
     /// storage buffer read as a vertex attribute. For [`instanced_array`] it
     /// is an `InstancedBufferAttribute` (`StorageInstancedBufferAttribute`),
