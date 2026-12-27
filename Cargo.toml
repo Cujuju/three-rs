@@ -88,6 +88,9 @@ meshopt-rs = { version = "0.1.2", features = ["experimental"] }
 # Chromium's own libwebp decode of every WebP image in the three.js examples,
 # byte for byte: lossy, lossy with alpha and lossless.
 image-webp = "0.2.4"
+# Inflate for the ZIP and ZIPS blocks of an OpenEXR file, which three.js hands
+# to its bundled `fflate.unzlibSync`. Already in the tree under `png`.
+miniz_oxide = "0.8"
 
 # Everything that only makes sense on a desktop.
 #
