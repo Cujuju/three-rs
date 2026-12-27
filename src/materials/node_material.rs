@@ -415,7 +415,12 @@ pub fn shadow_material_for(
     let map = source.map.as_ref().filter(|_| uses_alpha);
     let color = source.color_node.as_ref().filter(|_| uses_alpha);
     let cast = &source.cast_shadow_node;
-    material.color_node = Some(match (color, map, &source.mask_node, cast) {
+    // `material.maskShadowNode || material.maskNode`.
+    let mask = source
+        .mask_shadow_node
+        .as_ref()
+        .or(source.mask_node.as_ref());
+    material.color_node = Some(match (color, map, mask, cast) {
         // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
         // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
         // which is a flat four-component constant rather than a join.
@@ -450,7 +455,7 @@ pub fn shadow_material_for(
     material.displacement_scale = source.displacement_scale;
     material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
-    material.mask_node = source.mask_node.clone();
+    material.mask_node = mask.cloned();
     // `if ( material.positionNode && material.positionNode.isNode )
     // overrideMaterial.positionNode = material.positionNode`, which
     // `renderObject()` does for every override material: what the vertex stage

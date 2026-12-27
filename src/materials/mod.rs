@@ -289,7 +289,8 @@ impl std::fmt::Debug for SubclassProperties {
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
 ///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
-///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `cast_shadow_node` — needs
+///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `mask_shadow_node`,
+///   `cast_shadow_node` — needs
 ///   [`set_needs_update`](Self::set_needs_update) after it changes, which is
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
@@ -439,6 +440,11 @@ pub struct MeshBasicNodeMaterial {
     /// `material.maskNode` — `NodeMaterial.setupDiscard()` turns it into
     /// `If( mask.not(), () => Discard() )` at the top of the fragment.
     pub mask_node: Option<NodeRef>,
+    /// `material.maskShadowNode` — replaces [`mask_node`](Self::mask_node)
+    /// while the material is drawn into a shadow map, so an object that is
+    /// cut away for the camera can still cast its whole shadow
+    /// (`bool_(true)`). `None` casts the shadow `mask_node` cuts.
+    pub mask_shadow_node: Option<NodeRef>,
     /// `material.castShadowNode` — the colour this material casts into the
     /// shadow map's colour target, which receivers tint their shadow by when
     /// `renderer.shadowMap.transmitted` is on (`docs/nodes.md` §43).
@@ -913,6 +919,7 @@ impl Default for MeshBasicNodeMaterial {
             lighting_model: None,
             environment_specular: true,
             mask_node: None,
+            mask_shadow_node: None,
             cast_shadow_node: None,
             received_shadow_position_node: None,
             fog: true,

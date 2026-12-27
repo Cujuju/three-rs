@@ -205,4 +205,7 @@ examples! {
     web Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
     viewer ComputeCloth, webgpu_compute_cloth, "../../examples/webgpu_compute_cloth.rs";
     viewer LinkedParticles, webgpu_tsl_vfx_linkedparticles, "../../examples/webgpu_tsl_vfx_linkedparticles.rs";
+    viewer TslNoiseSmoothing, webgpu_tsl_noise_smoothing, "../../examples/webgpu_tsl_noise_smoothing.rs";
+    viewer TslOcclusionDither, webgpu_tsl_occlusion_dither, "../../examples/webgpu_tsl_occlusion_dither.rs";
+    viewer MaterialxNoise, webgpu_materialx_noise, "../../examples/webgpu_materialx_noise.rs";
 }

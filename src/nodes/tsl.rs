@@ -32,6 +32,7 @@ pub use super::node::{Interpolation, TextureSource};
 
 mod depth_aware_blur;
 mod gpgpu;
+mod hierarchical_hashed_weyl;
 mod lighting;
 mod rnoise;
 mod soft_particles;
@@ -40,6 +41,7 @@ mod utils;
 mod wrappers;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
+pub use hierarchical_hashed_weyl::*;
 pub use lighting::*;
 pub use rnoise::*;
 pub use soft_particles::{soft_particles, SoftParticlesOptions};
