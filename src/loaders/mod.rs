@@ -103,9 +103,15 @@ fn image_buffer<T: Clone>(sizes: &[usize], fill: T) -> Option<Vec<T>> {
     Some(buffer)
 }
 
+/// Padded blocks and intermediate streams must fit the same byte budget as images.
+fn decoded_limit<T>(values: usize) -> usize {
+    values.min(MAX_DECODED_BYTES / size_of::<T>())
+}
+
 /// Makes room in a decoder's output for `count` more values. `false` if that
-/// would pass `limit` values or there is no memory for them.
+/// would exceed either limit or there is no memory for them.
 fn reserve_within<T>(out: &mut Vec<T>, count: usize, limit: usize) -> bool {
+    let limit = decoded_limit::<T>(limit);
     let Some(length) = out.len().checked_add(count).filter(|l| *l <= limit) else {
         return false;
     };

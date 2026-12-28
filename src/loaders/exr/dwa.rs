@@ -8,7 +8,7 @@ use super::reader::Reader;
 use super::{block, error, huffman, ExrChannel, ExrPixelType, LOADER};
 use crate::error::Error;
 use crate::extras::from_half_float;
-use crate::loaders::inflate::unzlib;
+use crate::loaders::{decoded_limit, inflate::unzlib};
 
 /// Texels along each side of a DCT block.
 const SIDE: usize = 8;
@@ -300,7 +300,7 @@ pub(super) fn uncompress(
     }
     let blocks = columns.div_ceil(SIDE) * lines.div_ceil(SIDE);
     let most_dc = blocks.saturating_mul(channels.len());
-    if ac_count > most_dc.saturating_mul(BLOCK) {
+    if ac_count > decoded_limit::<u16>(most_dc.saturating_mul(BLOCK)) {
         return Err(error("DWA has too many values"));
     }
     let texel: usize = channels.iter().map(|c| c.pixel_type.bytes()).sum();
@@ -314,7 +314,7 @@ pub(super) fn uncompress(
         [] => Vec::new(),
         data => match ac_compression {
             STATIC_HUFFMAN => huffman::uncompress(data, ac_count)?,
-            DEFLATE => halves(&unzlib(data, ac_count.saturating_mul(HALF_BYTES), LOADER)?),
+            DEFLATE => halves(&unzlib(data, ac_count * HALF_BYTES, LOADER)?),
             _ => return Err(error("unknown DWA AC compression")),
         },
     };
@@ -398,4 +398,28 @@ pub(super) fn uncompress(
 fn halves(bytes: &[u8]) -> Vec<u16> {
     let (halves, _) = bytes.as_chunks::<2>();
     halves.iter().map(|h| u16::from_le_bytes(*h)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::loaders::MAX_DECODED_BYTES;
+
+    #[test]
+    fn padded_coefficients_must_fit_the_byte_budget() {
+        let channel = ExrChannel {
+            name: "R".into(),
+            pixel_type: ExrPixelType::Half,
+            p_linear: false,
+            x_sampling: 1,
+            y_sampling: 1,
+        };
+        // A single column pads to SIDE columns. Only the header is needed.
+        let excess = MAX_DECODED_BYTES / HALF_BYTES + 1;
+        let lines = excess.div_ceil(SIDE);
+        let header = [2_i64, 0, 0, 0, 0, 0, 0, 0, excess as i64, 0, 0];
+        let bytes = header.map(i64::to_le_bytes);
+        let error = uncompress(bytes.as_flattened(), &[channel], 1, lines).unwrap_err();
+        assert!(error.to_string().contains("DWA has too many values"));
+    }
 }

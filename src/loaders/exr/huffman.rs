@@ -249,6 +249,10 @@ pub(super) fn uncompress(data: &[u8], count: usize) -> Result<Vec<u16>, Error> {
     }
     let table = build_table(&codes)?;
     let mut out = decode(&codes, &table, last as u32, reader.rest(), bit_count, count)?;
+    let padding = count - out.len();
+    if !reserve_within(&mut out, padding, count) {
+        return Err(error("Huffman output is too large"));
+    }
     out.resize(count, 0);
     Ok(out)
 }
