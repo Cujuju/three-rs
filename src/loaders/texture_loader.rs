@@ -13,21 +13,29 @@
 //! frame; here it is decoded synchronously.
 
 use std::path::Path;
+use std::rc::Rc;
 
+use super::configured_loader::ConfigureLoader;
+use super::loader::LoaderBase;
 use crate::error::Error;
 use crate::textures::Texture;
 
 /// three.js' `TextureLoader`.
+#[derive(Debug, Clone, Default)]
 pub struct TextureLoader;
 
-impl Default for TextureLoader {
-    fn default() -> Self {
-        Self::new()
+impl ConfigureLoader for TextureLoader {
+    type Output = Texture;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Texture, Error> {
+        // Only a cached image is shared, and only that one is copied.
+        let image = Rc::unwrap_or_clone(base.start(url).finish_image()?);
+        Ok(Texture::new(image.width, image.height, Some(image.data)))
     }
 }
 
 impl TextureLoader {
-    /// A loader with no state — `new TextureLoader()`.
+    /// `new TextureLoader()`.
     pub fn new() -> Self {
         Self
     }
@@ -39,12 +47,7 @@ impl TextureLoader {
     /// `uv_grid_opengl.jpg` is sampled as raw bytes and no sRGB decode
     /// happens in the shader).
     pub fn load<P: AsRef<Path>>(&self, url: P) -> Result<Texture, Error> {
-        let path = url.as_ref();
-        let bytes = crate::io::read(path)?;
-        // `ImageLoader` gives the bytes to the browser, which picks the decoder
-        // from the sniffed type and not from the extension.
-        let image = decode_image(path, &bytes)?;
-        Ok(Texture::new(image.width, image.height, Some(image.data)))
+        self.load_with(&LoaderBase::default(), url.as_ref())
     }
 
     /// The bytes of an image the loader never sees as a file: a glTF image

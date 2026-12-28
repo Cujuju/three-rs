@@ -26,9 +26,11 @@
 //!     .unwrap();
 //! ```
 
-use std::path::{Path, PathBuf};
+use std::any::Any;
+use std::path::Path;
 
 use super::hdr_loader::{HdrData, HdrLoader};
+use super::loader::{finish_all, Loader, LoaderBase, ParseFailure};
 use crate::error::Error;
 use crate::math::ColorSpace;
 use crate::textures::{CubeTexture, Image, MinFilter, TextureFilter, TextureType};
@@ -36,9 +38,23 @@ use crate::textures::{CubeTexture, Image, MinFilter, TextureFilter, TextureType}
 /// `new HDRCubeTextureLoader()`.
 #[derive(Debug, Clone)]
 pub struct HdrCubeTextureLoader {
-    /// `Loader.path`, prefixed to every url.
-    path: PathBuf,
+    base: LoaderBase,
     texture_type: TextureType,
+}
+
+impl Loader for HdrCubeTextureLoader {
+    fn base(&self) -> &LoaderBase {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut LoaderBase {
+        &mut self.base
+    }
+
+    /// The six faces take six urls, so one gives `Error::UnsupportedFormat`.
+    fn load_any(&self, url: &Path) -> Result<Box<dyn Any>, Error> {
+        Err(Error::six_urls("HDRCubeTextureLoader url", url))
+    }
 }
 
 impl Default for HdrCubeTextureLoader {
@@ -51,14 +67,14 @@ impl HdrCubeTextureLoader {
     /// `new HDRCubeTextureLoader()` — `type = HalfFloatType`.
     pub fn new() -> Self {
         Self {
-            path: PathBuf::new(),
+            base: LoaderBase::default(),
             texture_type: TextureType::HalfFloat,
         }
     }
 
     /// `loader.setPath( path )`.
     pub fn set_path<P: AsRef<Path>>(mut self, path: P) -> Self {
-        self.path = path.as_ref().to_path_buf();
+        self.base.path = path.as_ref().to_path_buf();
         self
     }
 
@@ -88,26 +104,23 @@ impl HdrCubeTextureLoader {
         let mut loader = HdrLoader::new();
         loader.set_data_type(self.texture_type)?;
 
-        let mut images = Vec::with_capacity(6);
-        for url in urls.iter() {
-            let path = self.path.join(url.as_ref());
-            let bytes = crate::io::read(&path)?;
-            let tex_data = loader.parse(&bytes)?;
-
+        let decode = |buffer: &[u8]| {
+            let tex_data = loader.parse(buffer)?;
             // `new DataTexture( texData.data, texData.width, texData.height )`.
-            let image = match &tex_data.data {
+            match &tex_data.data {
                 HdrData::HalfFloat(data) => {
-                    Image::rgba16float(tex_data.width, tex_data.height, data)
+                    Ok(Image::rgba16float(tex_data.width, tex_data.height, data))
                 }
-                HdrData::Float(_) => {
-                    return Err(Error::UnsupportedFormat {
-                        what: "HDR cube texture type",
-                        value: "FloatType (rgba32float cube faces are not uploaded yet)".into(),
-                    })
-                }
-            };
-            images.push(image);
-        }
+                HdrData::Float(_) => Err(Error::UnsupportedFormat {
+                    what: "HDR cube texture type",
+                    value: "FloatType (rgba32float cube faces are not uploaded yet)".into(),
+                }),
+            }
+        };
+        let faces = urls.iter().map(|url| self.base.start(url.as_ref()));
+        let images = finish_all(faces.collect(), |face| {
+            face.finish_file(ParseFailure::ResolvedUrl, |_, buffer| decode(buffer))
+        })?;
 
         let texture = CubeTexture::new(images);
         texture.set_texture_type(self.texture_type)?;

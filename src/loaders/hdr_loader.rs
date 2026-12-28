@@ -21,6 +21,8 @@
 
 use std::path::Path;
 
+use super::data_texture_loader::{DataTextureLoader, TexData, TexelData};
+use super::loader::{impl_loader, LoaderBase};
 use crate::error::Error;
 use crate::extras::to_half_float;
 use crate::math::ColorSpace;
@@ -73,7 +75,28 @@ impl HdrData {
 /// `new HDRLoader()`.
 #[derive(Debug, Clone)]
 pub struct HdrLoader {
+    base: LoaderBase,
     texture_type: TextureType,
+}
+
+impl_loader!(HdrLoader);
+
+impl DataTextureLoader for HdrLoader {
+    fn parse_tex_data(&self, buffer: &[u8]) -> Result<TexData, Error> {
+        let parsed = self.parse(buffer)?;
+        let data = match parsed.data {
+            HdrData::HalfFloat(data) => TexelData::Rgba16Float(data),
+            HdrData::Float(data) => TexelData::Rgba32Float(data),
+        };
+        Ok(TexData {
+            color_space: Some(ColorSpace::LinearSrgb),
+            min_filter: Some(MinFilter::Linear),
+            mag_filter: Some(TextureFilter::Linear),
+            generate_mipmaps: Some(false),
+            flip_y: Some(true),
+            ..TexData::new(parsed.width, parsed.height, data)
+        })
+    }
 }
 
 impl Default for HdrLoader {
@@ -86,6 +109,7 @@ impl HdrLoader {
     /// `new HDRLoader()` — `type = HalfFloatType`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::HalfFloat,
         }
     }
@@ -120,24 +144,7 @@ impl HdrLoader {
     /// the working space carries no transfer function, so nothing is applied on
     /// sample and no colour-space node appears in the generated WGSL.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        let path = path.as_ref();
-        let bytes = crate::io::read(path)?;
-        let tex_data = self.parse(&bytes)?;
-
-        let texture = match &tex_data.data {
-            HdrData::HalfFloat(data) => {
-                Texture::data_rgba16float(tex_data.width, tex_data.height, data)
-            }
-            HdrData::Float(data) => {
-                Texture::data_rgba32float(tex_data.width, tex_data.height, data)
-            }
-        };
-        texture.set_color_space(ColorSpace::LinearSrgb);
-        texture.set_flip_y(true);
-        texture.set_generate_mipmaps(false);
-        texture.set_min_filter(MinFilter::Linear);
-        texture.set_mag_filter(TextureFilter::Linear);
-        Ok(texture)
+        self.load_data_texture(path.as_ref())
     }
 
     /// `HDRLoader.parse( buffer )`.

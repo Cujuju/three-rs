@@ -260,6 +260,7 @@ use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::usage::{GpuType, Usage};
 use crate::error::Error;
 use crate::extras::{from_half_float, to_half_float};
 use crate::math::{Matrix3, Matrix4, Vector3};
@@ -1208,6 +1209,8 @@ pub struct InterleavedBuffer {
     update_ranges: RefCell<Vec<UpdateRange>>,
     instanced: bool,
     mesh_per_attribute: usize,
+    /// `InterleavedBuffer.usage`.
+    pub usage: Usage,
 }
 
 impl InterleavedBuffer {
@@ -1221,6 +1224,7 @@ impl InterleavedBuffer {
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
             mesh_per_attribute: 1,
+            usage: Usage::default(),
         }
     }
 
@@ -1260,6 +1264,7 @@ impl InterleavedBuffer {
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
             mesh_per_attribute: 1,
+            usage: Usage::default(),
         })
     }
 
@@ -1475,6 +1480,7 @@ impl InterleavedBuffer {
     pub fn copy(&mut self, source: &InterleavedBuffer) -> &mut Self {
         self.storage = source.storage.clone();
         self.stride = source.stride;
+        self.usage = source.usage;
         if self.instanced {
             self.mesh_per_attribute = source.mesh_per_attribute;
         }
@@ -1495,6 +1501,7 @@ impl Clone for InterleavedBuffer {
             update_ranges: RefCell::new(Vec::new()),
             instanced: self.instanced,
             mesh_per_attribute: self.mesh_per_attribute,
+            usage: self.usage,
         }
     }
 }
@@ -1641,6 +1648,8 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced,
+            usage: Usage::default(),
+            gpu_type: GpuType::default(),
         }
     }
 }
@@ -1694,6 +1703,10 @@ pub struct BufferAttribute {
     /// [`BufferGeometry::instance_count`](super::BufferGeometry::instance_count).
     /// An interleaved view uses its buffer's instead.
     instanced: bool,
+    /// `BufferAttribute.usage`. An interleaved view uses its buffer's instead.
+    pub usage: Usage,
+    /// `BufferAttribute.gpuType`.
+    pub gpu_type: GpuType,
 }
 
 /// `BufferAttribute`'s typed constructors: `new Uint8BufferAttribute( array,
@@ -1729,6 +1742,8 @@ impl BufferAttribute {
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
+            usage: Usage::default(),
+            gpu_type: GpuType::default(),
         }
     }
 
@@ -1790,6 +1805,8 @@ impl BufferAttribute {
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
+            usage: Usage::default(),
+            gpu_type: GpuType::default(),
         }
     }
 
@@ -1818,6 +1835,8 @@ impl BufferAttribute {
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
+            usage: Usage::default(),
+            gpu_type: GpuType::default(),
         })
     }
 
@@ -1964,7 +1983,8 @@ impl BufferAttribute {
     ///
     /// Writing alone changes nothing on screen: follow it with
     /// [`set_needs_update`](Self::set_needs_update), exactly as three.js needs
-    /// `attribute.needsUpdate = true`.
+    /// `attribute.needsUpdate = true`, unless [`usage`](Self::usage) is
+    /// [`Usage::DynamicDraw`].
     ///
     /// # Panics
     ///
@@ -2238,6 +2258,9 @@ impl BufferAttribute {
         self.item_size = source.item_size;
         self.normalized = source.normalized;
         self.instanced = source.instanced;
+        self.name = source.name.clone();
+        self.usage = source.usage;
+        self.gpu_type = source.gpu_type;
         self
     }
 
@@ -2325,7 +2348,10 @@ impl BufferAttribute {
                     .entry(data.id())
                     .or_insert_with(|| Rc::new((**data).clone()))
                     .clone();
-                BufferAttribute::interleaved(data, self.item_size, *offset, self.normalized)
+                BufferAttribute {
+                    name: self.name.clone(),
+                    ..BufferAttribute::interleaved(data, self.item_size, *offset, self.normalized)
+                }
             }
             _ => self.clone(),
         }
@@ -2514,6 +2540,8 @@ impl Clone for BufferAttribute {
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: self.instanced,
+            usage: self.usage,
+            gpu_type: self.gpu_type,
         }
     }
 }

@@ -19,13 +19,13 @@
 //! - `LUT_1D_SIZE` tables are not recognised: with no `LUT_3D_SIZE` the load
 //!   fails with upstream's message.
 //!
-//! Not ported: `Loader`'s `manager`, `path` and `crossOrigin`, and the
-//! callback-style `load()` — this one is synchronous and returns the result.
+//! Not ported: the callback-style `load()` — this one is synchronous and returns the result.
 //! `tests/loaders_lut.rs` grades the parse against three.js' own, run under
 //! node by `tests/lut/gen.mjs`.
 
 use std::path::Path;
 
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
 use super::lut_text::{
     data_points, digits, f32_bytes, find_after_keyword, quoted, table_length, three_numbers,
     to_uint8,
@@ -56,8 +56,11 @@ pub struct LutCube {
 /// `new LUTCubeLoader()`.
 #[derive(Debug, Clone)]
 pub struct LutCubeLoader {
+    base: LoaderBase,
     texture_type: TextureType,
 }
+
+impl_loader!(LutCubeLoader);
 
 impl Default for LutCubeLoader {
     fn default() -> Self {
@@ -69,6 +72,7 @@ impl LutCubeLoader {
     /// `new LUTCubeLoader()` — `type = UnsignedByteType`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::UnsignedByte,
         }
     }
@@ -100,9 +104,10 @@ impl LutCubeLoader {
     /// replaced and a leading byte-order mark dropped, as `FileLoader`'s
     /// `response.text()` / `TextDecoder` do), then [`parse`](Self::parse).
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<LutCube, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        let text = String::from_utf8_lossy(&bytes);
-        self.parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(&decode_text(bytes))
+            })
     }
 
     /// `loader.parse( input )`.

@@ -28,6 +28,11 @@ pub enum Error {
         /// What the OS said.
         source: std::io::Error,
     },
+    /// `LoadingManager::abort()` was called before the file was read.
+    Aborted {
+        /// The file that was not read.
+        path: PathBuf,
+    },
     /// A JSON document could not be parsed. `path` is `None` when the caller
     /// handed the JSON over directly, as `BufferGeometryLoader::parse` does.
     Json {
@@ -274,6 +279,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io { path, source } => write!(f, "cannot read {}: {source}", path.display()),
+            Self::Aborted { path } => write!(f, "loading {} was aborted", path.display()),
             Self::Json {
                 path: Some(path),
                 source,
@@ -420,6 +426,14 @@ impl From<wgpu::RequestDeviceError> for Error {
 }
 
 impl Error {
+    /// A cube texture loader given one url through `Loader::load_any`.
+    pub(crate) fn six_urls(what: &'static str, url: &std::path::Path) -> Self {
+        Self::UnsupportedFormat {
+            what,
+            value: format!("{} (a cube texture needs six)", url.display()),
+        }
+    }
+
     /// `std::fs::read`'s error, with the path that produced it.
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
         Self::Io {

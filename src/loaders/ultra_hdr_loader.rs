@@ -43,6 +43,7 @@
 
 use std::path::Path;
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use crate::error::Error;
 use crate::extras::to_half_float;
 use crate::math::ColorSpace;
@@ -188,8 +189,11 @@ impl UltraHdrData {
 /// `new UltraHDRLoader()`.
 #[derive(Debug, Clone)]
 pub struct UltraHdrLoader {
+    base: LoaderBase,
     texture_type: TextureType,
 }
+
+impl_loader!(UltraHdrLoader);
 
 impl Default for UltraHdrLoader {
     fn default() -> Self {
@@ -201,6 +205,7 @@ impl UltraHdrLoader {
     /// `new UltraHDRLoader()` — `type = HalfFloatType`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::HalfFloat,
         }
     }
@@ -240,9 +245,11 @@ impl UltraHdrLoader {
     /// equirectUV( … ), 0 )` at an explicit level 0. It is kept because
     /// three's dump has the mip passes and a texture with 12 levels.
     pub fn load<P: AsRef<Path>>(&self, url: P) -> Result<Texture, Error> {
-        let path = url.as_ref();
-        let bytes = crate::io::read(path)?;
-        let tex_data = self.parse(path, &bytes)?;
+        let tex_data =
+            self.base
+                .load_file(url.as_ref(), ParseFailure::Unreported, |path, buffer| {
+                    self.parse(path, buffer)
+                })?;
 
         let texture = match &tex_data.data {
             UltraHdrData::HalfFloat(data) => {

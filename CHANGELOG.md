@@ -92,6 +92,21 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`Texture::framebuffer`** (`FramebufferTexture`) and
   **`Texture::set_source_texture`**, which moves an external texture to another
   `wgpu::Texture` (#82).
+- **`Loader`, `LoadingManager`, `Cache`, `LoaderUtils`, `DataTextureLoader` and
+  `AnimationLoader`** (#79): every loader but `GltfLoader` implements the
+  `Loader` trait, and every loader reports its files to a `LoadingManager` (`default_loading_manager()` unless
+  `with_manager` names another), with URL modifiers, handlers and `abort()`.
+  `TextureLoader`, `BufferGeometryLoader`, `FontLoader`, `ObjLoader` and
+  `LutImageLoader` stay plain values, and become a `Loader` with
+  `.configured()`.
+  `loaders::cache` keeps file bytes and decoded images once enabled.
+  `GltfLoader::load_with` takes the loader settings. Paths are normalized to
+  NFC, falling back to the name as given.
+- **`BufferGeometryLoader` reads groups, the bounding sphere, names, `userData`,
+  attribute `usage` and `gpuType`, and instanced geometries** (#79).
+  `BufferGeometry` gains `name`, `user_data` and `ALL_INSTANCES`;
+  `BufferAttribute` gains `usage` and `gpu_type`. An attribute with
+  `Usage::DynamicDraw` is uploaded on every render call, as in three.js.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
