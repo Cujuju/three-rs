@@ -647,7 +647,12 @@ impl Texture {
     }
 
     /// The `DataTexture` defaults both float constructors share.
-    fn data_float(width: u32, height: u32, format: wgpu::TextureFormat, bytes: &[u8]) -> Self {
+    pub(crate) fn data_float(
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        bytes: &[u8],
+    ) -> Self {
         let texture = Self::new(width, height, Some(bytes.to_vec()));
         {
             let mut inner = texture.0.borrow_mut();

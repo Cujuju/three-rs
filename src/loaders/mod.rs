@@ -10,12 +10,15 @@ mod data_texture_loader;
 mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
+mod exr;
 mod font_loader;
 mod gif;
 mod gltf_loader;
 mod hdr_cube_texture_loader;
 mod hdr_loader;
 mod ies_loader;
+#[allow(dead_code)] // only the zlib half is used so far
+mod inflate;
 mod ktx2_loader;
 mod ktx_loader;
 mod loader;
@@ -33,6 +36,7 @@ mod obj_loader;
 mod pvr_loader;
 pub(crate) mod texture_loader;
 mod tga_loader;
+mod tiff;
 mod ultra_hdr_loader;
 
 pub use animation_loader::AnimationLoader;
@@ -42,6 +46,10 @@ pub use configured_loader::{ConfigureLoader, ConfiguredLoader};
 pub use cube_texture_loader::CubeTextureLoader;
 pub use data_texture_loader::{DataTextureLoader, TexData, TexelData};
 pub use dds_loader::DdsLoader;
+pub use exr::{
+    ExrAttribute, ExrChannel, ExrCompression, ExrData, ExrHeader, ExrLevelMode, ExrLoader,
+    ExrPixelType, ExrTexData, ExrTiles,
+};
 pub use font_loader::{Font, FontLoader, TextDirection};
 pub use gltf_loader::{
     Gltf, GltfCamera, GltfImage, GltfLoader, GltfMaterial, GltfPrimitive, GltfTexture,
@@ -64,4 +72,5 @@ pub use obj_loader::{Obj, ObjLoader};
 pub use pvr_loader::PvrLoader;
 pub use texture_loader::TextureLoader;
 pub use tga_loader::{TgaLoader, TgaTexData};
+pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
