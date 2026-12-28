@@ -410,7 +410,7 @@ impl Physical {
                     normal_world(),
                     v,
                     position_world(),
-                    |dot_nv, f0, f90, roughness| environment_brdf(dot_nv, f0, f90, roughness),
+                    environment_brdf,
                 ),
             );
             out.push(diffuse_color().w().assign(diffuse_color().w().mul(mix(

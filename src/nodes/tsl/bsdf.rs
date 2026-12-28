@@ -89,6 +89,10 @@ pub fn d_ggx(alpha: impl Into<NodeRef>, dot_nh: impl Into<NodeRef>) -> NodeRef {
 
 /// The inputs of [`brdf_ggx`]: three's `BRDF_GGX( { … } )` object.
 ///
+/// Like every accessor read into a graph, a `None` direction is resolved when
+/// [`brdf_ggx`] is called, before the material is known. Set both for an
+/// orthographic camera or a material with its own normal node.
+///
 /// ```
 /// use three_rs::nodes::tsl::{brdf_ggx, float, vec3, BrdfGgx};
 ///

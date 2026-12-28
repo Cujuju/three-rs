@@ -123,6 +123,13 @@ fn assert_outputs(ours: &str, theirs: &str, outputs: &[&str]) {
 
 /// The page's `physical()` helper: its base material under `configure`.
 fn physical(configure: impl FnOnce(&mut MeshBasicNodeMaterial)) -> String {
+    physical_seen_by(false, configure)
+}
+
+fn physical_seen_by(
+    orthographic: bool,
+    configure: impl FnOnce(&mut MeshBasicNodeMaterial),
+) -> String {
     let mut material = MeshBasicNodeMaterial::physical(Color::from_hex(0xcc8844), 0.4, 0.5);
     configure(&mut material);
     let ctx = SetupContext {
@@ -131,6 +138,7 @@ fn physical(configure: impl FnOnce(&mut MeshBasicNodeMaterial)) -> String {
             kind: LightKind::Directional,
             shadow_map: None,
         }],
+        orthographic,
         ..SetupContext::default()
     };
     NodeBuilder::new()
@@ -167,6 +175,20 @@ fn retroreflective_direct_lobe_matches_three() {
     let theirs = fixture!("retroreflective");
     assert_outputs(&ours, theirs, &["Retroreflectivity"]);
     assert_outputs(&ours, theirs, &DIRECT);
+}
+
+/// `reflectView` follows the camera of the material being built, not the first
+/// camera a material with the same normal was built for.
+#[test]
+fn reflected_view_follows_the_camera() {
+    let retro = |m: &mut MeshBasicNodeMaterial| m.retroreflectivity = 0.75;
+    let perspective = physical_seen_by(false, retro);
+    let orthographic = physical_seen_by(true, retro);
+    assert!(perspective.contains("v_positionViewDirection"));
+    assert!(
+        !orthographic.contains("v_positionViewDirection"),
+        "{orthographic}"
+    );
 }
 
 /// The three lobe switches together: the reflected lobe is anisotropic and

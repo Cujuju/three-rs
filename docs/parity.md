@@ -1729,5 +1729,5 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 
 **Runners-up, and why they rank lower:**
 - RectAreaLightHelper (`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib` are ported; `webgpu_lights_rectarealight` still needs the helper).
-- The TSL long tail: 34 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
+- The TSL long tail: 32 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), leaving `EXT_texture_avif`, primitive modes/dedup and dispersion/instancing extensions.

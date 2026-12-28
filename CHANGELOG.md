@@ -216,6 +216,10 @@ have their own sections after the release they ship with. The format follows [Ke
   under an `ArrayCamera` now tests every sub-camera, an added geometry's
   explicit `bounding_sphere` is kept, and `Frustum::intersects_object` computes
   a missing `InstancedMesh` or `BatchedMesh` sphere itself.
+- `reflect_view`, `refract_view`, `reflect_vector`, `refract_vector` and
+  `parallax_direction` no longer reuse the view direction of an earlier
+  material with the same normal, which was wrong when perspective and
+  orthographic cameras drew the same scene (#80).
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

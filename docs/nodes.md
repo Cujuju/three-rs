@@ -7597,15 +7597,10 @@ The features they wait on:
 ### 78.1 Standalone BRDF and LTC functions
 
 The anisotropic GGX terms, `Schlick_to_F0` and `LTC_Evaluate_Volume` are
-layout functions emitted under three's names, so a graph can call them,
-though nothing in the port's own lighting calls them yet (`LTC_Uv` and
-`LTC_Evaluate` were originally standalone too and are now wired into
-`RectAreaLightNode` and `PhysicalLightingModel::direct_rect_area`):
+layout functions emitted under three's names, so a graph can call them. All
+were standalone at first; only the last one still is:
 
-- `BRDF_GGX`'s anisotropic branch is still not wired. §26.5 explains why:
-  no rung lights an anisotropic material, so the lobe would go into the
-  lighting model ungraded. The functions' WGSL now matches three's, but the
-  light the lobe would produce is still unchecked.
+- `BRDF_GGX`'s anisotropic branch calls the anisotropic GGX terms (§97.1).
 - `Schlick_to_F0`'s only callers in three's nodes are in the iridescence
   block of `PhysicalLightingModel.start()`, which turns `evalIridescence`'s
   Fresnel into the iridescence F0s.
@@ -9812,4 +9807,6 @@ program is built, and image-based light does not see it.
 `environment_brdf` are public in `nodes::tsl` (`src/nodes/tsl/bsdf.rs`), and the
 physical flow calls the same definitions. `brdf_ggx` takes a `BrdfGgx` where
 three takes an object; `None` stands for three's default normal, view
-direction and absent iridescence.
+direction and absent iridescence. Those defaults are read when `brdf_ggx` is
+called, so a graph for an orthographic camera or a normal-mapped material passes
+its own.

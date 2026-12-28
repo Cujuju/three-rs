@@ -3810,6 +3810,25 @@ fn keyed_by_normal(
     node
 }
 
+/// The normal, and the `positionViewDirection` in force: the camera's kind and
+/// `overrideNodes` both change it.
+type ViewRayKey = (NormalViewKey, usize);
+
+/// [`keyed_by_normal`] for an accessor that also reads
+/// [`position_view_direction`].
+fn keyed_by_view_ray(
+    cell: &'static std::thread::LocalKey<RefCell<HashMap<ViewRayKey, NodeRef>>>,
+    build: impl FnOnce() -> NodeRef,
+) -> NodeRef {
+    let key = (normal_key(), position_view_direction().key());
+    if let Some(node) = cell.with(|m| m.borrow().get(&key).cloned()) {
+        return node;
+    }
+    let node = build();
+    cell.with(|m| m.borrow_mut().insert(key, node.clone()));
+    node
+}
+
 /// `tangentWorld` — `tangentView.transformDirection( cameraWorldMatrix )
 /// .toVarying( 'v_tangentWorld' ).normalize().toVar( 'tangentWorld' )`.
 ///
@@ -3910,9 +3929,9 @@ pub fn bitangent_world() -> NodeRef {
 /// leaves its `.normalize()` commented out).
 pub fn parallax_direction() -> NodeRef {
     thread_local! {
-        static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
+        static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || position_view_direction().mul(tbn_view_matrix()))
+    keyed_by_view_ray(&CELL, || position_view_direction().mul(tbn_view_matrix()))
 }
 
 /// `parallaxUV( uv, scale )` — `uv.sub( parallaxDirection.mul( scale ) )`.
@@ -3974,9 +3993,9 @@ pub fn model_view_projection() -> NodeRef {
 /// space.
 pub fn reflect_view() -> NodeRef {
     thread_local! {
-        static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
+        static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_view_ray(&CELL, || {
         reflect(position_view_direction().negate(), normal_view())
     })
 }
@@ -3985,9 +4004,9 @@ pub fn reflect_view() -> NodeRef {
 /// `refraction_ratio`, in view space.
 pub fn refract_view() -> NodeRef {
     thread_local! {
-        static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
+        static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_view_ray(&CELL, || {
         refract(
             position_view_direction().negate(),
             normal_view(),
@@ -3996,13 +4015,13 @@ pub fn refract_view() -> NodeRef {
     })
 }
 /// `reflectVector` — `reflectView.transformDirection( cameraWorldMatrix )
-/// .toVar( 'reflectVector' )`, in world space. Keyed on the normal like
+/// .toVar( 'reflectVector' )`, in world space. Keyed like
 /// [`reflect_view`], which it reads.
 pub fn reflect_vector() -> NodeRef {
     thread_local! {
-        static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
+        static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_view_ray(&CELL, || {
         to_var(
             Some("reflectVector"),
             transform_direction(camera_world_matrix(), reflect_view()),
@@ -4013,9 +4032,9 @@ pub fn reflect_vector() -> NodeRef {
 /// .toVar( 'refractVector' )`, in world space.
 pub fn refract_vector() -> NodeRef {
     thread_local! {
-        static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
+        static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_view_ray(&CELL, || {
         to_var(
             Some("refractVector"),
             transform_direction(camera_world_matrix(), refract_view()),
