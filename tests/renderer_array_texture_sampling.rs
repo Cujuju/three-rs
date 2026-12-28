@@ -54,6 +54,19 @@ fn draw_scene(renderer: &mut Renderer, scene: &Scene) -> [u8; 3] {
     [pixels[middle], pixels[middle + 1], pixels[middle + 2]]
 }
 
+/// What the renderer's adapter supports, whether or not the device asked for it.
+fn adapter_features(renderer: &Renderer) -> wgpu::Features {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: three_rs::BACKENDS,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    pollster::block_on(instance.enumerate_adapters(three_rs::BACKENDS))
+        .iter()
+        .find(|adapter| adapter.get_info() == *renderer.adapter_info())
+        .expect("the renderer's adapter")
+        .features()
+}
+
 /// Two 2x1 layers: red and green, then blue and black.
 fn two_layers(format: wgpu::TextureFormat) -> DataArrayTexture {
     DataArrayTexture::with_format([RED, GREEN, BLUE, BLACK].concat(), 2, 1, 2, format)
@@ -147,16 +160,14 @@ fn array_textures_sample_with_their_own_settings() {
     assert_eq!(draw(renderer, color), [204, 51, 51]);
 
     // -- 16-bit normalized: `textureLoad`, whatever the filters -------------
-    if renderer
-        .device()
-        .features()
-        .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
-    {
-        let texels = [0u16, 0x3333].map(u16::to_le_bytes).concat();
-        let deep = DataArrayTexture::with_format(texels, 1, 1, 2, wgpu::TextureFormat::R16Unorm);
+    let norm16 = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+    if adapter_features(renderer).contains(norm16) {
+        assert!(renderer.device().features().contains(norm16));
+        let texels = [0u16, 0, 0x3333, 0xffff].map(u16::to_le_bytes).concat();
+        let deep = DataArrayTexture::with_format(texels, 2, 1, 2, wgpu::TextureFormat::R16Unorm);
         deep.set_min_filter(MinFilter::Linear);
         deep.set_mag_filter(TextureFilter::Linear);
-        let value = data_array_texture(&deep, at(0.5, 0.5), int(1));
+        let value = data_array_texture(&deep, at(0.4, 0.5), int(1));
         let color = vec4_join(vec![value.clone(), value.clone(), value, float(1.0)]);
         assert_eq!(draw(renderer, color), [51, 51, 51]);
     }

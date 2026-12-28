@@ -225,8 +225,9 @@ impl DataArrayTexture {
     }
 
     /// `texture.wrapS = wrap_s; texture.wrapT = wrap_t`. `wrapR` has no effect
-    /// on an array: WebGPU clamps the layer index. With `NearestFilter` on both
-    /// filters the shader does the wrapping, so it needs `material.needsUpdate`.
+    /// on an array: WebGPU clamps the layer index. An array that is never
+    /// filtered (`NearestFilter` both ways, or an integer or 16-bit normalized
+    /// format) wraps in the shader, so a change needs `material.needsUpdate`.
     pub fn set_wrapping(&self, wrap_s: Wrapping, wrap_t: Wrapping) {
         let mut inner = self.0.borrow_mut();
         inner.wrap_s = wrap_s;
