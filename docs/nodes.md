@@ -5784,11 +5784,12 @@ in the opaque-then-transparent list, and nothing after.
 * `viewportSharedTexture()` (`ViewportSharedTextureNode`) is one
   `FramebufferTexture` shared by every such node, `NearestFilter`.
 * `viewportTexture()` has a `FramebufferTexture` of its own,
-  `LinearMipmapLinearFilter`.
-* `viewportDepthTexture()` (`ViewportDepthTextureNode`) is one shared
-  `DepthTexture`, `_sharedDepthbuffer`.
-* `viewportLinearDepth` is `viewportDepthTexture()` turned into an
-  orthographic depth with `cameraNear` and `cameraFar`.
+  `LinearMipmapLinearFilter`. `viewportMipTexture()` is the same with
+  `generateMipmaps`, and `viewportOpaqueMipTexture()` samples one shared
+  `viewportMipTexture()`.
+* `viewportDepthTexture()` (`ViewportDepthTextureNode`) has a `DepthTexture`
+  of its own.
+* `viewportLinearDepth` is one `linearDepth( viewportDepthTexture() )`.
 * `viewportSafeUV( uv )` (`ViewportUtils`) falls back to `screenUV` where
   the scene depth at `uv` is in front of the fragment, so a refraction
   offset does not pick up an object that sits in front of the refractor.
@@ -5840,13 +5841,22 @@ it has to name the texture the copy will fill.
   `uv * textureDimensions`. That matches three's WGSL.
 * `viewport_texture` has a texture of its own with a sampler, read with
   `textureSample`. `generateMipmaps` stays false, so it has one level, as
-  in three.
-* `viewport_depth_texture` binds a thread-local `DepthTexture` as
-  `texture_depth_2d`, read with `textureLoad`.
+  in three. `viewport_mip_texture` gets a full chain after every copy.
+* `viewport_opaque_mip_texture` nodes share one mipped texture.
+* `viewport_depth_texture` has a `DepthTexture` of its own, read with
+  `textureLoad`. WebGPU copies only between textures of one sample count and
+  never resolves depth, so under MSAA the copy is multisampled, binds
+  `texture_depth_multisampled_2d` and is read at sample 0, as in three. The
+  program depends on the pass's sample count then
+  (`NodeProgram::depends_on_samples`), and the program key includes it.
 
-The guard is per node, as in three. Each `viewportSharedTexture()` call is
-its own node, so `webgpu_backdrop`'s eight spheres copy the frame eight
-times, and each sphere sees the spheres drawn before it.
+The renderer keeps one copy per render target of each texture
+(`screen_reads::Destinations`), as three's `getTextureForReference()` does.
+
+The guard is `updateReference()`'s answer. For `viewportSharedTexture()` it is
+the node, so `webgpu_backdrop`'s eight spheres copy the frame eight times, and
+each sphere sees the spheres drawn before it. For the others it is the
+texture, so nodes on one framebuffer share one copy a render.
 
 ### 61.4 `backdropNode`
 
@@ -5864,12 +5874,6 @@ scene has lights. That path now starts with three's
 
 ### 61.5 Divergences
 
-* **One texture per node, not per render target.** Three keeps a texture
-  per target the node is drawn into (`getTextureForReference`). The port
-  resizes the node's one texture to whichever pass copies into it. A node
-  read in two passes of different sizes in one frame reallocates twice a
-  frame. A request keeps the `wgpu::Texture` it allocated, so the second
-  resize cannot redirect the first copy.
 * **A shared texture outlives its renderer.** The shared colour and depth
   textures are thread-locals, so a second renderer on the same thread sees
   the first one's GPU texture on the handle. Each renderer keeps the
@@ -5877,17 +5881,16 @@ scene has lights. That path now starts with three's
   `backend.get( texture )`), and it reuses the handle's texture only when it
   made it. The steady-frame strip, which renders every rung on one thread,
   is the gate.
-* **No depth copy under MSAA.** WebGPU copies only between textures of
-  equal sample count, and the destination is bound as a single-sampled
-  `texture_depth_2d`. Under MSAA the depth copy is skipped, and the reading
-  draw sees the depth texture's previous contents. No page on the ladder
-  reads depth under MSAA.
 * **Occlusion queries go only in the first segment** (§39,
   last bullet). No page on the ladder puts an occlusion test on a pass that
   splits.
 
 ### 61.6 Gates
 
+* `tests/nodes_display_nodes_wgsl.rs` compares each node with three's WGSL
+  from `tools/dump-pages/display_nodes.html`.
+* `tests/renderer_viewport_depth.rs` reads the copies on the GPU: MSAA and
+  single-sampled depth, two depth nodes in one render, and the mip chains.
 * `tests/nodes_display_wgsl.rs`' `refraction_backdrop_matches_three`
   compares `webgpu_refraction`'s refractor fragment against three's `m06`.
 * `hash_blur_loop_matches_three` (#148) now blurs
@@ -6670,8 +6673,8 @@ graphs eagerly, when the user calls the function, and the build context
 `colorNode` is built before it is set on any material, so no material is in
 scope. `direction_to_face_direction( vector, side )` therefore takes the side
 as a parameter. Its front, back and double-sided arms are each gated.
-The port's internal `negate_on_back_side()`, which runs inside a material's
-setup or a `material_normal` scope, still reads the side from the context.
+`negate_on_back_side( vector )` is a deferred node instead (§98.2), so it takes
+no side.
 
 ### 68.4 The `MaterialNode` scopes take the material
 
@@ -9814,3 +9817,44 @@ three takes an object; `None` stands for three's default normal, view
 direction and absent iridescence. Those defaults are read when `brdf_ggx` is
 called, so a graph for an orthographic camera or a normal-mapped material passes
 its own.
+
+## 98. Colour spaces, `depth`, and the texture binding forms
+
+Gated by `tests/nodes_display_nodes_wgsl.rs` against three's WGSL from
+`tools/dump-pages/display_nodes.html`.
+
+### 98.1 Colour spaces
+
+`convert_color_space`, `working_to_color_space` and `color_space_to_working`
+port `ColorSpaceNode`. `ColorSpace` has the Display P3 and linear Rec. 2020
+spaces of `examples/jsm/math/ColorSpaces.js` from the start, where a three page
+adds them with `ColorManagement.define()`. Two limits follow:
+
+- The nodes use `ColorManagement::default()`, so linear sRGB is always the
+  working space. Three reads the mutable singleton.
+- The canvas is sRGB. `Renderer::set_output_color_space` warns and keeps the
+  current space for a wide-gamut one. `ExtendedSRGBColorSpace` is not ported.
+
+### 98.2 Nodes that wait for the material
+
+`ViewportDepthNode` picks its formula by the camera, and `negateOnBackSide()`
+by `material.side`. Both are `CustomNode`s here, set up while the material
+that reads them is built. `MaterialFlow` carries the build context of the
+material's own setup, and `NodeBuilder::build` pushes it again, so a deferred
+node sees the same side and camera.
+
+`depth_assign( value )` is three's `depth.assign( value )`: a write to
+`output.depth`, which adds the `frag_depth` member to the output struct.
+
+### 98.3 Bindings
+
+`uniform_texture` and `uniform_cube_texture` hold a slot, and the node's
+identity is the slot's, so two of them never merge, even on one texture.
+`set_value` swaps the texture without a new shader. The 2-D one panics when the
+new texture needs a different one (another component type or sampling mode),
+because the generated WGSL would no longer match the binding. Three has the
+same limit and WebGPU reports it. Both take their first texture, because the
+port has no empty texture to start from.
+
+`sampler` and `sampler_comparison` are arguments for `wgsl_fn`, which names
+the texture's sampler binding.

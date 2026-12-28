@@ -17,6 +17,14 @@ have their own sections after the release they ship with. The format follows [Ke
 - **GGX functions in TSL** (#80): `brdf_ggx` (with `BrdfGgx`), `d_ggx`,
   `v_ggx_smith_correlated`, `dfg_lut` and `environment_brdf`, plus the
   `retroreflectivity` and `material_retroreflectivity` nodes.
+- **Colour-space, viewport, depth and texture binding nodes** (#81):
+  `convert_color_space`, `working_to_color_space`, `color_space_to_working`;
+  `viewport_mip_texture`, `viewport_opaque_mip_texture` and explicit levels;
+  `depth` and `depth_assign`; `uniform_texture`, `uniform_cube_texture`,
+  `cube_texture_base`, `sampler`, `sampler_comparison`; `texture_load_level`,
+  `texture_load_array_level`; `pass_texture`; and a public
+  `negate_on_back_side`. `ColorSpace` gains `DisplayP3`, `LinearDisplayP3` and
+  `LinearRec2020`, which convert colours but are not output spaces.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -220,6 +228,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `parallax_direction` no longer reuse the view direction of an earlier
   material with the same normal, which was wrong when perspective and
   orthographic cameras drew the same scene (#80).
+- **Viewport depth reads** (#81): `viewport_depth_texture` works in a
+  multisampled pass, `linear_depth_of` and `viewport_linear_depth` use the
+  orthographic formula under an orthographic camera, each depth node keeps its
+  own copy, and each render target has its own copy of a viewport texture.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

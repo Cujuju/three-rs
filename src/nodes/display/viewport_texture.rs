@@ -72,16 +72,14 @@ struct ViewportTextureNode {
     level: Option<NodeRef>,
 }
 
-impl ViewportTextureNode {
-    /// `new ViewportTextureNode( uvNode, levelNode )`.
-    fn new(framebuffer: &Rc<Framebuffer>, uv: NodeRef, level: Option<NodeRef>) -> NodeRef {
-        custom(Self {
-            name: VIEWPORT_TEXTURE_NODE,
-            framebuffer: framebuffer.clone(),
-            uv,
-            level,
-        })
-    }
+/// `new ViewportTextureNode( uvNode, levelNode )`.
+fn viewport_node(framebuffer: Rc<Framebuffer>, uv: NodeRef, level: Option<NodeRef>) -> NodeRef {
+    custom(ViewportTextureNode {
+        name: VIEWPORT_TEXTURE_NODE,
+        framebuffer,
+        uv,
+        level,
+    })
 }
 
 const VIEWPORT_TEXTURE_NODE: &str = "ViewportTextureNode";
@@ -203,13 +201,13 @@ pub fn viewport_texture() -> NodeRef {
 
 /// `viewportTexture( uv )`.
 pub fn viewport_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
-    ViewportTextureNode::new(&viewport_framebuffer(false), uv.into(), None)
+    viewport_node(viewport_framebuffer(false), uv.into(), None)
 }
 
 /// `viewportTexture( uv, level )`. The copy has one level, so this is only
 /// useful to read it outside the fragment stage.
 pub fn viewport_texture_level(uv: impl Into<NodeRef>, level: impl Into<NodeRef>) -> NodeRef {
-    ViewportTextureNode::new(&viewport_framebuffer(false), uv.into(), Some(level.into()))
+    viewport_node(viewport_framebuffer(false), uv.into(), Some(level.into()))
 }
 
 /// `viewportMipTexture()` — [`viewport_texture`] with a full mip chain, made
@@ -220,12 +218,12 @@ pub fn viewport_mip_texture() -> NodeRef {
 
 /// `viewportMipTexture( uv )`.
 pub fn viewport_mip_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
-    ViewportTextureNode::new(&viewport_framebuffer(true), uv.into(), None)
+    viewport_node(viewport_framebuffer(true), uv.into(), None)
 }
 
 /// `viewportMipTexture( uv, level )` — the pass so far, blurred by `level`.
 pub fn viewport_mip_texture_level(uv: impl Into<NodeRef>, level: impl Into<NodeRef>) -> NodeRef {
-    ViewportTextureNode::new(&viewport_framebuffer(true), uv.into(), Some(level.into()))
+    viewport_node(viewport_framebuffer(true), uv.into(), Some(level.into()))
 }
 
 /// The one framebuffer behind every [`viewport_opaque_mip_texture`]:
@@ -243,7 +241,7 @@ pub fn viewport_opaque_mip_texture() -> NodeRef {
 
 /// `viewportOpaqueMipTexture( uv )`.
 pub fn viewport_opaque_mip_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
-    ViewportTextureNode::new(&opaque_framebuffer(), uv.into(), None)
+    viewport_node(opaque_framebuffer(), uv.into(), None)
 }
 
 /// `viewportOpaqueMipTexture( uv ).level( level )`. Three also declares a
@@ -252,7 +250,7 @@ pub fn viewport_opaque_mip_texture_level(
     uv: impl Into<NodeRef>,
     level: impl Into<NodeRef>,
 ) -> NodeRef {
-    ViewportTextureNode::new(&opaque_framebuffer(), uv.into(), Some(level.into()))
+    viewport_node(opaque_framebuffer(), uv.into(), Some(level.into()))
 }
 
 /// `viewportDepthTexture()` — the depth buffer so far, at `screenUV`: the raw
