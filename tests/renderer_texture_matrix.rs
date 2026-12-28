@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use three_rs::animation::{AnimationClip, AnimationMixer, KeyframeTrack, SceneResolver};
 use three_rs::extras::texture_utils::{cover, fill};
 use three_rs::loaders::TextureLoader;
 use three_rs::nodes::tsl::{texture, texture_sample, uv};
@@ -126,6 +127,25 @@ fn loaded_material_map(renderer: &mut Renderer) {
     assert_eq!(renderer.info().build.textures_uploaded, 1);
     cover(&map, 1.0);
     assert_eq!(edges(renderer, &scene), [rgb(GREEN); 2]);
+    assert_eq!(renderer.info().build.textures_uploaded, 0);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+
+    // Restore the full strip, then animate its offset by half the image width.
+    fill(&map);
+    let mesh = scene.children()[0].clone();
+    let mut mixer = AnimationMixer::new(Box::new(SceneResolver::new(mesh)));
+    let track = KeyframeTrack::vector(
+        ".map.offset",
+        vec![0.0, 1.0],
+        vec![0.0, 0.0, 1.0, 0.0],
+        None,
+    )
+    .unwrap();
+    let clip = AnimationClip::from_tracks("scroll", vec![track]);
+    let action = mixer.clip_action(&clip, None, None);
+    mixer.play(action);
+    mixer.update(0.5);
+    assert_eq!(edges(renderer, &scene), [rgb(GREEN), rgb(BLUE)]);
     assert_eq!(renderer.info().build.textures_uploaded, 0);
     assert_eq!(renderer.info().build.programs_compiled, 0);
 }
