@@ -9702,6 +9702,7 @@ impl Renderer {
             if entry.usage == usage && entry.buffer.gpu.size() >= bytes.len() as u64 {
                 entry.last_used = frames;
                 self.queue.write_buffer(&entry.buffer.gpu, 0, &bytes);
+                entry.group_stamp = None;
                 return entry.buffer.clone();
             }
         }
