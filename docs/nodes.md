@@ -2822,6 +2822,10 @@ may be a callback of the builder (`NodeOverride::new`), and a callback may read
 its own target: its result is built under a map with the target set to `null`,
 as three wraps it in `overrideNode( this, null )`. A nested map replaces the
 outer one instead of adding to it, which is three's shallow context merge.
+Cached variants of one accessor share its override identity across materials
+and sub-builds. Array camera overrides resolve before the viewport or matrix
+is indexed. A callback reading its own target still sees the indexed value.
+
 Gates: `override_node`, `override_nodes` and `override_context` in
 `tests/nodes_tsl_batch.rs`. A value of another type than its target is
 converted, because the port typed the readers when they were made.
@@ -2948,9 +2952,6 @@ stage (`m13`) is byte-identical apart from the var number.
 
 * **`OrbitControls`.** Emulated as `camera.lookAt( 0, 0, -0.2 )`, as on every
   earlier rung.
-* **A general `overrideNodes()`.** The port takes the three overrides the page
-  uses as named fields rather than an arbitrary `[ node, node ]` list; an
-  arbitrary list would need node identity in the memo keys.
 * **`PassNode` options beyond `depthTexture` / `autoClearDepth` /
   `setLayers` / `opaque` / `transparent` / `lighting`.** Nothing else on the
   ladder sets one.

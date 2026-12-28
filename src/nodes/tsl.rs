@@ -179,45 +179,18 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-/// The accessor `node` is, if it is one of those kept as a node per material
-/// (or camera kind) above, which three has one node object for.
+thread_local! {
+    // The specialized graphs live in thread-local caches for the same lifetime.
+    static SHARED_ACCESSORS: RefCell<HashMap<usize, &'static str>> = RefCell::new(HashMap::new());
+}
+
+/// Give each specialization the identity of three's single accessor node.
+fn register_accessor(node: &NodeRef, name: &'static str) {
+    SHARED_ACCESSORS.with(|names| names.borrow_mut().insert(node.key(), name));
+}
+
 pub(crate) fn shared_accessor(node: &NodeRef) -> Option<&'static str> {
-    let is = |other: &NodeRef| other.key() == node.key();
-    let pair = |(a, b): &(NodeRef, NodeRef), names: [&'static str; 2]| {
-        is(a).then_some(names[0]).or(is(b).then_some(names[1]))
-    };
-    let one =
-        |map: &'static std::thread::LocalKey<RefCell<HashMap<NormalViewKey, NodeRef>>>,
-         name: &'static str| { map.with(|m| m.borrow().values().any(is)).then_some(name) };
-    one(&NORMAL_VIEW, "normalView")
-        .or_else(|| one(&NORMAL_WORLD, "normalWorld"))
-        .or_else(|| {
-            NORMAL_VIEW_GEOMETRY
-                .with(|m| m.borrow().values().any(is))
-                .then_some("normalViewGeometry")
-        })
-        .or_else(|| {
-            TANGENT_VIEW.with(|m| {
-                let names = ["tangentView", "bitangentView"];
-                m.borrow().values().find_map(|p| pair(p, names))
-            })
-        })
-        .or_else(|| {
-            POSITION_VIEW.with(|m| {
-                let names = ["positionView", "modelViewProjection"];
-                m.borrow().values().find_map(|p| pair(p, names))
-            })
-        })
-        .or_else(|| {
-            POSITION_VIEW_DIRECTION
-                .with(|m| m.borrow().values().any(is))
-                .then_some("positionViewDirection")
-        })
-        .or_else(|| {
-            CLEARCOAT_NORMAL_VIEW
-                .with(|m| m.borrow().values().any(is))
-                .then_some("clearcoatNormalView")
-        })
+    SHARED_ACCESSORS.with(|names| names.borrow().get(&node.key()).copied())
 }
 
 /// The layers three's accessors declare (`Fn( … ).once( [ 'NORMAL', … ] )`).
@@ -460,6 +433,8 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         camera_projection_matrix().mul(view.clone()),
     );
     let pair = (view, mvp);
+    register_accessor(&pair.0, "positionView");
+    register_accessor(&pair.1, "modelViewProjection");
     POSITION_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -2187,6 +2162,7 @@ pub fn tbn_view_matrix() -> NodeRef {
             vec![tangent_view(), bitangent_view(), normal_view()],
         ),
     );
+    register_accessor(&node, "TBNViewMatrix");
     CELL.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -3825,6 +3801,7 @@ pub fn position_view_direction() -> NodeRef {
         };
         to_var(Some("positionViewDirection"), value)
     });
+    register_accessor(&node, "positionViewDirection");
     POSITION_VIEW_DIRECTION.with(|m| m.borrow_mut().insert(orthographic, node.clone()));
     node
 }
@@ -3864,6 +3841,7 @@ pub fn normal_view_geometry() -> NodeRef {
         .normalize()
     };
     let node = to_var(Some("normalViewGeometry"), value);
+    register_accessor(&node, "normalViewGeometry");
     NORMAL_VIEW_GEOMETRY.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -3933,6 +3911,7 @@ pub fn normal_view() -> NodeRef {
             None => negated_on_back_side(normal_view_geometry()),
         },
     );
+    register_accessor(&node, "normalView");
     NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -3972,6 +3951,8 @@ fn view_frame() -> (NodeRef, NodeRef) {
         to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
         to_var_untagged("bitangentViewFrame", b.mul(scale)),
     );
+    register_accessor(&pair.0, "tangentViewFrame");
+    register_accessor(&pair.1, "bitangentViewFrame");
     VIEW_FRAME.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -4001,6 +3982,8 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
     // as zero on a geometry that has none.
     if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
         let pair = tangent_attribute_frame();
+        register_accessor(&pair.0, "tangentView");
+        register_accessor(&pair.1, "bitangentView");
         TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
         return pair;
     }
@@ -4019,6 +4002,8 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
         to_var(Some("tangentView"), frame(tangent)),
         to_var(Some("bitangentView"), frame(bitangent)),
     );
+    register_accessor(&pair.0, "tangentView");
+    register_accessor(&pair.1, "bitangentView");
     TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -4118,6 +4103,7 @@ accessor!(
 /// the material's shading flags needs, so a second material in the process
 /// does not inherit the first one's node.
 fn keyed_by_normal(
+    name: &'static str,
     cell: &'static std::thread::LocalKey<RefCell<HashMap<NormalViewKey, NodeRef>>>,
     build: impl FnOnce() -> NodeRef,
 ) -> NodeRef {
@@ -4126,6 +4112,7 @@ fn keyed_by_normal(
         return node;
     }
     let node = build();
+    register_accessor(&node, name);
     cell.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -4137,6 +4124,7 @@ type ViewRayKey = (NormalViewKey, usize);
 /// [`keyed_by_normal`] for an accessor that also reads
 /// [`position_view_direction`].
 fn keyed_by_view_ray(
+    name: &'static str,
     cell: &'static std::thread::LocalKey<RefCell<HashMap<ViewRayKey, NodeRef>>>,
     build: impl FnOnce() -> NodeRef,
 ) -> NodeRef {
@@ -4145,6 +4133,7 @@ fn keyed_by_view_ray(
         return node;
     }
     let node = build();
+    register_accessor(&node, name);
     cell.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -4160,7 +4149,7 @@ pub fn tangent_world() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("tangentWorld", &CELL, || {
         let world = in_sub_build("VERTEX", || {
             transform_direction(camera_world_matrix(), tangent_view())
         });
@@ -4196,7 +4185,7 @@ pub fn bitangent_geometry() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentGeometry", &CELL, || {
         to_var(
             Some("bitangentGeometry"),
             get_bitangent(
@@ -4214,7 +4203,7 @@ pub fn bitangent_local() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentLocal", &CELL, || {
         to_var(
             Some("bitangentLocal"),
             get_bitangent(
@@ -4232,7 +4221,7 @@ pub fn bitangent_world() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentWorld", &CELL, || {
         to_var(
             Some("bitangentWorld"),
             get_bitangent(
@@ -4251,7 +4240,9 @@ pub fn parallax_direction() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || position_view_direction().mul(tbn_view_matrix()))
+    keyed_by_view_ray("parallaxDirection", &CELL, || {
+        position_view_direction().mul(tbn_view_matrix())
+    })
 }
 
 /// `parallaxUV( uv, scale )` — `uv.sub( parallaxDirection.mul( scale ) )`.
@@ -4286,6 +4277,7 @@ pub fn normal_world() -> NodeRef {
             .xyz()
             .normalize(),
     );
+    register_accessor(&node, "normalWorld");
     NORMAL_WORLD.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -4312,6 +4304,7 @@ pub fn normal_world_geometry() -> NodeRef {
         };
         to_var(Some("normalWorldGeometry"), normal.normalize())
     });
+    register_accessor(&node, "normalWorldGeometry");
     CELL.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -4326,7 +4319,7 @@ pub fn reflect_view() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("reflectView", &CELL, || {
         reflect(position_view_direction().negate(), normal_view())
     })
 }
@@ -4337,7 +4330,7 @@ pub fn refract_view() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("refractView", &CELL, || {
         refract(
             position_view_direction().negate(),
             normal_view(),
@@ -4352,7 +4345,7 @@ pub fn reflect_vector() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("reflectVector", &CELL, || {
         to_var(
             Some("reflectVector"),
             transform_direction(camera_world_matrix(), reflect_view()),
@@ -4365,7 +4358,7 @@ pub fn refract_vector() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("refractVector", &CELL, || {
         to_var(
             Some("refractVector"),
             transform_direction(camera_world_matrix(), refract_view()),
@@ -4737,6 +4730,7 @@ pub fn clearcoat_normal_view() -> NodeRef {
         return node;
     }
     let node = to_var(Some("clearcoatNormalView"), value);
+    register_accessor(&node, "clearcoatNormalView");
     CLEARCOAT_NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }

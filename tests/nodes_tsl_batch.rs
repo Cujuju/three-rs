@@ -3508,3 +3508,82 @@ fn isolate_reentry_after_a_closed_arm() {
         }
     }
 }
+
+/// A single three.js accessor has one override even when its Rust graph
+/// is specialized for a different material or sub-build.
+#[test]
+fn override_accessors_across_normal_sub_builds() {
+    let accessors: &[fn() -> NodeRef] = &[
+        tangent_view_frame,
+        bitangent_view_frame,
+        tangent_world,
+        bitangent_geometry,
+        bitangent_local,
+        bitangent_world,
+        parallax_direction,
+        reflect_view,
+        refract_view,
+        reflect_vector,
+        refract_vector,
+    ];
+    for &accessor in accessors {
+        let node = override_node(accessor(), vec3s(0.375), sub_build("NORMAL", accessor));
+        let shader = fragment(vec4_join(vec![node, float(1.0)]));
+        assert!(body(&shader).contains("0.375"), "{shader}");
+    }
+    let frame = override_node(
+        tbn_view_matrix(),
+        mat3(three_rs::math::Matrix3::identity()),
+        sub_build("NORMAL", tbn_view_matrix).mul(vec3s(0.5)),
+    );
+    let shader = fragment(vec4_join(vec![frame, float(1.0)]));
+    assert!(!shader.contains("TBNViewMatrix"), "{shader}");
+}
+
+#[test]
+fn override_array_camera_before_selecting_the_element() {
+    let build = |node| {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.fragment_node = Some(node);
+        let ctx = SetupContext {
+            array_cameras: 2,
+            ..SetupContext::default()
+        };
+        NodeBuilder::new()
+            .with_array_cameras(2)
+            .build(&setup(&material, &ctx, None))
+            .fragment_wgsl
+    };
+    let viewport = camera_viewport();
+    let replacement = vec4(1.0, 2.0, 3.0, 4.0);
+    let swizzle = override_node(viewport.clone(), replacement, viewport.xyz());
+    let shader = build(vec4_join(vec![swizzle, float(1.0)]));
+    assert!(!shader.contains("cameraViewports"), "{shader}");
+    assert!(body(&shader).contains("3.0"), "{shader}");
+
+    for matrix in [camera_view_matrix(), camera_projection_matrix()] {
+        let shader = build(override_node(
+            matrix.clone(),
+            mat4(Matrix4::identity()),
+            matrix.mul(vec4(1.0, 2.0, 3.0, 4.0)),
+        ));
+        assert!(!body(&shader).contains("v_cameraIndex"), "{shader}");
+    }
+
+    let shared = x().mul(0.625);
+    let replacement = vec4_join(vec![shared.clone(), shared, float(0.0), float(1.0)]);
+    let shader = build(override_node(
+        viewport.clone(),
+        replacement,
+        viewport.mul(2.0),
+    ));
+    assert_eq!(body(&shader).matches("0.625").count(), 1, "{shader}");
+
+    let read = NodeOverride::new(|_| camera_viewport().add(0.375));
+    let shader = build(override_node(viewport.clone(), read, viewport.mul(2.0)));
+    assert!(body(&shader).contains("0.375"), "{shader}");
+    assert!(
+        body(&shader).contains("cameraViewports.value[ v_cameraIndex ]"),
+        "{shader}"
+    );
+}

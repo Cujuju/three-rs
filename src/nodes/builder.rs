@@ -1286,10 +1286,6 @@ impl NodeBuilder {
     /// `Node.analyze()`: count reaches, recursing only the first time a node is
     /// seen. The `usageCount > 1` test is what promotes a `TempNode` to a var.
     pub(crate) fn analyze(&mut self, node: &NodeRef) {
-        if let Some(element) = self.array_camera_element(node) {
-            self.analyze(&element);
-            return;
-        }
         if let Node::VarIntent(v) = node.node() {
             let intents = &self.stages[self.stage.index()].intents;
             if intents.active_intents[..intents.loop_boundary].contains(&node.key())
@@ -1659,7 +1655,7 @@ impl NodeBuilder {
                     (None, None) => uv,
                 }))
             }
-            _ => None,
+            _ => self.array_camera_element(node),
         }
     }
 
@@ -2417,9 +2413,6 @@ impl NodeBuilder {
     }
 
     pub(crate) fn generate(&mut self, node: &NodeRef) -> String {
-        if let Some(element) = self.array_camera_element(node) {
-            return self.generate(&element);
-        }
         if let Some(shared) = self.forwarded(node) {
             return self.generate(&shared);
         }
