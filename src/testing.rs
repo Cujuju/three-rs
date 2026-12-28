@@ -66,6 +66,12 @@ pub fn pin_random(random: Option<DeterministicRandom>) {
     crate::utils::random::pin(random);
 }
 
+/// Replays recorded `Math.random()` draws on this thread. Drawing past the end
+/// panics. Restore the real generator with [`pin_random`]`(None)`.
+pub fn pin_random_draws(draws: Vec<f64>) {
+    crate::utils::random::replay(draws);
+}
+
 /// The harness' clock injection: pins [`crate::utils::now_ms`] (`performance
 /// .now()`) and [`crate::utils::date_now_ms`] (`Date.now()`) to `ms`, or
 /// restores the real clocks with `None`.

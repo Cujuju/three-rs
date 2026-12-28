@@ -9,20 +9,31 @@ use std::cell::RefCell;
 
 use crate::testing::DeterministicRandom;
 
+enum Pinned {
+    Generator(DeterministicRandom),
+    Replay(std::vec::IntoIter<f64>),
+}
+
 thread_local! {
-    /// The pinned generator, or `None` for the real one.
-    static PINNED: RefCell<Option<DeterministicRandom>> = const { RefCell::new(None) };
+    static PINNED: RefCell<Option<Pinned>> = const { RefCell::new(None) };
 }
 
 /// Pins [`random`] on this thread, or restores the real generator with `None`.
 pub(crate) fn pin(random: Option<DeterministicRandom>) {
-    PINNED.with(|pinned| *pinned.borrow_mut() = random);
+    PINNED.set(random.map(Pinned::Generator));
+}
+
+pub(crate) fn replay(draws: Vec<f64>) {
+    PINNED.set(Some(Pinned::Replay(draws.into_iter())));
 }
 
 /// `Math.random()`: uniform in `[ 0, 1 )`. Not for cryptography.
 pub(crate) fn random() -> f64 {
     PINNED
-        .with(|pinned| pinned.borrow_mut().as_mut().map(DeterministicRandom::next))
+        .with_borrow_mut(|pinned| match pinned.as_mut()? {
+            Pinned::Generator(generator) => Some(generator.next()),
+            Pinned::Replay(draws) => Some(draws.next().expect("pinned random draws exhausted")),
+        })
         .unwrap_or_else(real_random)
 }
 
