@@ -389,10 +389,23 @@ impl Renderer {
                     opaque_frames.push(texture.clone());
                     continue;
                 }
-                FramebufferCopy::Color(destination) => (target.color_texture.as_ref(), destination),
-                FramebufferCopy::Depth(destination) => (target.depth_texture.as_ref(), destination),
+                FramebufferCopy::Color(destination) => (
+                    target
+                        .color_texture
+                        .as_ref()
+                        .map(|texture| target.color_copy_source(texture)),
+                    destination,
+                ),
+                FramebufferCopy::Depth(destination) => (
+                    target
+                        .depth_texture
+                        .as_ref()
+                        .map(wgpu::Texture::as_image_copy),
+                    destination,
+                ),
             };
-            let Some(source) = source else { continue };
+            let Some(origin) = source else { continue };
+            let source = origin.texture;
             // The destination was sized to this pass; a depth copy has to
             // cover the whole subresource, so a mismatch is skipped rather
             // than clipped.
@@ -407,7 +420,7 @@ impl Renderer {
                 mipmapped.push(destination.clone());
             }
             encoder.copy_texture_to_texture(
-                source.as_image_copy(),
+                origin,
                 destination.as_image_copy(),
                 wgpu::Extent3d {
                     width: source.width(),
@@ -425,7 +438,7 @@ impl Renderer {
                 "three-rs: a transmissive split only happens on a target with a copy source",
             );
             for texture in &opaque_frames {
-                self.copy_framebuffer_to_opaque_frame(&source, texture);
+                self.copy_framebuffer_to_opaque_frame(target.color_copy_source(&source), texture);
             }
         }
     }

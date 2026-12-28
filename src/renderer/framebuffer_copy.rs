@@ -99,9 +99,17 @@ impl Renderer {
         rectangle: Option<FramebufferRectangle>,
     ) -> Result<(), Error> {
         let source = match self.framebuffer() {
-            Some(target) => target.texture().with_gpu(|gpu| gpu.clone()),
+            Some(target) => target.inner().borrow().color_gpu(0),
             None => self.canvas_color()?.0,
         };
+        let slice = if source.dimension() == wgpu::TextureDimension::D3 {
+            self.active_cube_face()
+        } else {
+            0
+        };
+        if slice >= source.depth_or_array_layers() {
+            return Err(copy_error("the active slice is outside the framebuffer"));
+        }
         let size = texture.size();
         let region = Region::new(rectangle, (source.width(), source.height()), size)?;
         if texture.borrow().data.is_some() || texture.is_array() {
@@ -126,7 +134,7 @@ impl Renderer {
         texture.borrow_mut_inner().own_gpu = false;
         bind_color(texture, &destination);
 
-        self.submit_framebuffer_copy(&source, &destination, region);
+        self.submit_framebuffer_copy(&source, &destination, region, slice);
         if texture.borrow().mipmaps_auto_update {
             self.generate_mipmaps(&destination);
         }
@@ -174,7 +182,7 @@ impl Renderer {
             "three-rs FramebufferTexture",
         );
         bind_depth(depth, &destination);
-        self.submit_framebuffer_copy(&source, &destination, region);
+        self.submit_framebuffer_copy(&source, &destination, region, 0);
         Ok(())
     }
 
@@ -195,6 +203,7 @@ impl Renderer {
         source: &wgpu::Texture,
         destination: &wgpu::Texture,
         region: Region,
+        slice: u32,
     ) {
         let mut encoder = self
             .device
@@ -206,7 +215,7 @@ impl Renderer {
                 origin: wgpu::Origin3d {
                     x: region.x,
                     y: region.y,
-                    z: 0,
+                    z: slice,
                 },
                 ..source.as_image_copy()
             },

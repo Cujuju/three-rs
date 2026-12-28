@@ -57,6 +57,9 @@ impl RenderCamera for ArrayCamera {
     fn near(&self) -> f64 {
         self.camera.near
     }
+    fn zoom(&self) -> f64 {
+        self.camera.zoom
+    }
     fn node(&self) -> Option<&crate::core::ObjectRef> {
         Some(&self.camera.node)
     }

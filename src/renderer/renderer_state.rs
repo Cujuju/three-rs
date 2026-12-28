@@ -25,18 +25,18 @@
 //!
 //! * Three's `saveRendererState()` list, as far as the port has the field:
 //!   `toneMapping`, `toneMappingExposure`, `outputColorSpace`, the render
-//!   target and its active mipmap level, the render-object function, the
-//!   pixel ratio, the MRT, the clear colour and alpha, `autoClear` and the
-//!   scissor test. The port has no active cube face: a cube capture draws
-//!   each face into a 2-D face target and copies it into its layer.
+//!   target with its active cube face and mipmap level, the render-object
+//!   function, the pixel ratio, the MRT, the clear colour and alpha,
+//!   `autoClear` and the scissor test. The face is the depth slice of a
+//!   [`RenderTarget3D`](super::RenderTarget3D); a cube capture draws each
+//!   face into a 2-D face target and copies it into its layer.
 //! * `PassNode.updateBefore()`'s extra fields: `autoClearColor`,
 //!   `autoClearDepth`, `opaque`, `transparent`, `lighting` (the port's
 //!   [`Renderer::lighting_enabled`] flag), the camera's layer mask, and the
 //!   renderer's context node (the port's `getShadow` and `getAO` hooks).
 //!   The port has no `autoClearStencil`.
-//! * Not the scene's state (`saveSceneState()`): the port's scene background
-//!   and override material belong to the scene, and the sites that clear
-//!   them do it on the scene.
+//! * Not the scene's state: `saveSceneState()` and the public functions an
+//!   application calls are in [`renderer_utils`](super::renderer_utils).
 //! * Not `RenderContext.fullscreenPass`, which belongs to one render call
 //!   rather than to the renderer: [`Renderer::with_fullscreen_pass`] scopes
 //!   it around the call that sets it.
@@ -82,6 +82,7 @@ pub(crate) struct RenderObjects {
 #[derive(Clone)]
 pub(crate) struct RendererState {
     render_target: Option<RenderTarget>,
+    active_cube_face: u32,
     active_mipmap_level: u32,
     mrt: Option<MrtNode>,
     clear_color: [f64; 4],
@@ -106,11 +107,32 @@ impl RendererState {
     /// The four lines `resetRendererState()` adds to the save:
     /// `setMRT( null )`, `setRenderObjectFunction( null )`,
     /// `setClearColor( 0x000000, 1 )` and `autoClear = true`.
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.mrt = None;
         self.render_objects = RenderObjects::default();
         self.clear_color = [0.0, 0.0, 0.0, 1.0];
         self.auto_clear = true;
+    }
+
+    /// `restoreRendererState()`'s own list: `self` with the fields three
+    /// saves taken from `saved`, and `PassNode`'s extra fields left alone.
+    pub(super) fn with_listed_fields_of(self, saved: &Self) -> Self {
+        let saved = saved.clone();
+        Self {
+            render_target: saved.render_target,
+            active_cube_face: saved.active_cube_face,
+            active_mipmap_level: saved.active_mipmap_level,
+            mrt: saved.mrt,
+            clear_color: saved.clear_color,
+            auto_clear: saved.auto_clear,
+            render_objects: saved.render_objects,
+            tone_mapping: saved.tone_mapping,
+            tone_mapping_exposure: saved.tone_mapping_exposure,
+            output_color_space: saved.output_color_space,
+            pixel_ratio: saved.pixel_ratio,
+            scissor_test: saved.scissor_test,
+            ..self
+        }
     }
 }
 
@@ -128,6 +150,7 @@ impl HoldsRendererState for Renderer {
     fn renderer_state(&self) -> RendererState {
         RendererState {
             render_target: self.render_target.clone(),
+            active_cube_face: self.active_cube_face,
             active_mipmap_level: self.active_mipmap_level,
             mrt: self.mrt.clone(),
             clear_color: self.clear_color,
@@ -157,7 +180,11 @@ impl HoldsRendererState for Renderer {
     fn set_renderer_state(&mut self, state: RendererState) {
         // `setRenderTarget( state.renderTarget, state.activeCubeFace,
         // state.activeMipmapLevel )`.
-        self.set_render_target_level(state.render_target, state.active_mipmap_level);
+        self.set_render_target_face(
+            state.render_target,
+            state.active_cube_face,
+            state.active_mipmap_level,
+        );
         self.mrt = state.mrt;
         self.clear_color = state.clear_color;
         self.auto_clear = state.auto_clear;
@@ -271,13 +298,13 @@ impl Renderer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
     use super::*;
 
     /// A [`HoldsRendererState`] with no GPU behind it.
-    struct Holder(RendererState);
+    pub(in crate::renderer) struct Holder(pub(in crate::renderer) RendererState);
 
     impl HoldsRendererState for Holder {
         fn renderer_state(&self) -> RendererState {
@@ -290,9 +317,10 @@ mod tests {
     }
 
     /// `Renderer::new()`'s values.
-    fn initial() -> RendererState {
+    pub(in crate::renderer) fn initial() -> RendererState {
         RendererState {
             render_target: None,
+            active_cube_face: 0,
             active_mipmap_level: 0,
             mrt: None,
             clear_color: [0.0, 0.0, 0.0, 0.0],
@@ -317,9 +345,10 @@ mod tests {
     /// An outer render's state with every field moved off its default, as a
     /// nested render inside a pass with MRT would find it. Each call makes a
     /// new target, so a test compares against one value it clones.
-    fn outer() -> RendererState {
+    pub(in crate::renderer) fn outer() -> RendererState {
         RendererState {
             render_target: Some(RenderTarget::new(4, 4)),
+            active_cube_face: 3,
             active_mipmap_level: 2,
             mrt: Some(MrtNode::default()),
             clear_color: [0.25, 0.5, 0.75, 0.5],
@@ -345,9 +374,10 @@ mod tests {
     }
 
     /// Field-by-field equality, by identity for the handles.
-    fn assert_same(a: &RendererState, b: &RendererState) {
+    pub(in crate::renderer) fn assert_same(a: &RendererState, b: &RendererState) {
         let target = |s: &RendererState| s.render_target.as_ref().map(|t| t.texture().id());
         assert_eq!(target(a), target(b), "render target");
+        assert_eq!(a.active_cube_face, b.active_cube_face);
         assert_eq!(a.active_mipmap_level, b.active_mipmap_level);
         assert_eq!(a.mrt.is_some(), b.mrt.is_some(), "mrt");
         assert_eq!(a.clear_color, b.clear_color);
@@ -415,6 +445,24 @@ mod tests {
             assert_same(&scope.0, &expected);
         }
         assert_same(&holder.0, &start);
+    }
+
+    /// `restoreRendererState()` writes three's list back and leaves the fields
+    /// only `PassNode` saves as the nested render left them.
+    #[test]
+    fn listed_restore_leaves_the_pass_fields_alone() {
+        let saved = outer();
+        let mut expected = saved.clone();
+        let left = initial();
+        expected.auto_clear_color = left.auto_clear_color;
+        expected.auto_clear_depth = left.auto_clear_depth;
+        expected.opaque = left.opaque;
+        expected.transparent = left.transparent;
+        expected.lighting_enabled = left.lighting_enabled;
+        expected.camera_layers = left.camera_layers;
+        expected.context_shadow = left.context_shadow.clone();
+        expected.context_ao = left.context_ao.clone();
+        assert_same(&left.with_listed_fields_of(&saved), &expected);
     }
 
     /// Scopes nest: an inner scope restores to the outer one's overrides,

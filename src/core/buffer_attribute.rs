@@ -543,20 +543,22 @@ impl ArrayKind {
 
     /// `MathUtils.denormalize( value, array )`. `F16` is three's
     /// `Uint16Array` and gets its range.
-    fn denormalize(self, value: f64) -> f64 {
+    pub(crate) fn denormalize(self, value: f64) -> f64 {
+        use crate::math::math_utils::js_max;
+
         match self {
             ArrayKind::F32 => value,
             ArrayKind::U32 => value / 4294967295.0,
             ArrayKind::U16 | ArrayKind::F16 => value / 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => value / 255.0,
-            ArrayKind::I32 => (value / 2147483647.0).max(-1.0),
-            ArrayKind::I16 => (value / 32767.0).max(-1.0),
-            ArrayKind::I8 => (value / 127.0).max(-1.0),
+            ArrayKind::I32 => js_max(value / 2147483647.0, -1.0),
+            ArrayKind::I16 => js_max(value / 32767.0, -1.0),
+            ArrayKind::I8 => js_max(value / 127.0, -1.0),
         }
     }
 
     /// `MathUtils.normalize( value, array )` — `Math.round( value * max )`.
-    fn normalize(self, value: f64) -> f64 {
+    pub(crate) fn normalize(self, value: f64) -> f64 {
         let scale = match self {
             ArrayKind::F32 => return value,
             ArrayKind::U32 => 4294967295.0,

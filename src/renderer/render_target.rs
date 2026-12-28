@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use crate::error::Error;
 use crate::math::Vector4;
-use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
+use crate::textures::{
+    Data3DTexture, DepthTexture, MinFilter, Texture, TextureFilter, TextureType,
+};
 
 /// `getTextureType( texture )` (`src/nodes/core/NodeUtils.js`), which
 /// `NodeBuilder.getOutputType( index )` returns for a target's attachment:
@@ -191,6 +193,53 @@ pub(crate) struct RenderTargetInner {
     /// The colour texture's mip level count — see
     /// [`RenderTarget::set_mip_level_count`].
     pub mip_level_count: u32,
+    /// `renderTarget.textures` of a [`RenderTarget3D`](super::RenderTarget3D),
+    /// one per attachment; they replace `texture` and `extra_textures`, which
+    /// then only count and name the attachments. Empty for a 2-D target.
+    pub volumes: Vec<Data3DTexture>,
+}
+
+impl RenderTargetInner {
+    /// The GPU format of `renderTarget.textures[ index ]`.
+    pub(crate) fn color_format(&self, index: usize) -> wgpu::TextureFormat {
+        match (self.volumes.get(index), index.checked_sub(1)) {
+            (Some(volume), _) => volume.format(),
+            (None, None) => self.texture.format(),
+            (None, Some(extra)) => self.extra_textures[extra].1.format(),
+        }
+    }
+
+    /// The GPU texture of `renderTarget.textures[ index ]`.
+    pub(crate) fn color_gpu(&self, index: usize) -> wgpu::Texture {
+        match (self.volumes.get(index), index.checked_sub(1)) {
+            (Some(volume), _) => volume.with_gpu(|gpu| gpu.clone()),
+            (None, None) => self.texture.with_gpu(|gpu| gpu.clone()),
+            (None, Some(extra)) => self.extra_textures[extra].1.with_gpu(|gpu| gpu.clone()),
+        }
+    }
+
+    /// `renderTarget.textures.length`.
+    pub(crate) fn color_count(&self) -> usize {
+        1 + self.extra_textures.len()
+    }
+
+    /// Attachment 0's format, before the first pass.
+    fn set_color_format(&self, format: wgpu::TextureFormat) {
+        self.texture.set_format(format);
+        self.texture.clear_gpu();
+        if let Some(volume) = self.volumes.first() {
+            volume.clear_gpu();
+            volume.set_format(format);
+        }
+    }
+
+    /// Gives a 3-D target one volume per attachment after the count grew.
+    fn grow_volumes(&mut self) {
+        while !self.volumes.is_empty() && self.volumes.len() < self.color_count() {
+            let volume = self.volumes[0].clone_render_target();
+            self.volumes.push(volume);
+        }
+    }
 }
 
 /// Cloning is a handle copy, matching JS object identity.
@@ -259,6 +308,7 @@ impl RenderTarget {
             depth_initialized: false,
             copy_destination: false,
             mip_level_count: 1,
+            volumes: Vec::new(),
         }))))
     }
 
@@ -298,9 +348,19 @@ impl RenderTarget {
         if inner.depth_texture.is_some() {
             clone.set_depth_texture(DepthTexture::new());
         }
-        for (name, _) in &inner.extra_textures {
-            clone.add_texture(name);
+        // Attachment names need not be unique, especially before a pass names them.
+        clone.set_count(inner.color_count());
+        for (index, (name, texture)) in inner.extra_textures.iter().enumerate() {
+            let mut target = clone.0.borrow_mut();
+            let (target_name, target_texture) = &mut target.extra_textures[index];
+            target_name.clone_from(name);
+            target_texture.set_format(texture.format());
         }
+        clone.0.borrow_mut().volumes = inner
+            .volumes
+            .iter()
+            .map(Data3DTexture::clone_render_target)
+            .collect();
         clone
     }
 
@@ -330,6 +390,7 @@ impl RenderTarget {
         inner
             .extra_textures
             .push((name.to_string(), texture.clone()));
+        inner.grow_volumes();
         texture
     }
 
@@ -406,9 +467,9 @@ impl RenderTarget {
     /// [`output_type`].
     #[doc(hidden)]
     pub fn output_types(&self) -> Vec<crate::nodes::Type> {
-        self.textures()
-            .iter()
-            .map(|texture| output_type(texture.format()))
+        let inner = self.0.borrow();
+        (0..inner.color_count())
+            .map(|index| output_type(inner.color_format(index)))
             .collect()
     }
 
@@ -434,6 +495,7 @@ impl RenderTarget {
             );
             inner.extra_textures.push((String::new(), texture));
         }
+        inner.grow_volumes();
     }
 
     /// `renderTarget.textures[ index ].name = name` — what the attachment
@@ -505,8 +567,7 @@ impl RenderTarget {
             TextureType::HalfFloat => wgpu::TextureFormat::Rg16Float,
             _ => wgpu::TextureFormat::Rg8Unorm,
         };
-        inner.texture.set_format(format);
-        inner.texture.clear_gpu();
+        inner.set_color_format(format);
     }
 
     /// `renderTarget.texture.mipmaps.push( {}, … )` — `count` levels in the
@@ -556,8 +617,7 @@ impl RenderTarget {
                  or HalfFloatType colour attachment, got {other:?}"
             ),
         };
-        inner.texture.set_format(format);
-        inner.texture.clear_gpu();
+        inner.set_color_format(format);
     }
 
     /// `(renderTarget.width, renderTarget.height)`.
@@ -576,8 +636,22 @@ impl RenderTarget {
     /// texture's GPU handle here would throw away the depth the owning pass
     /// has already rendered, which is the whole point of sharing it.
     pub(crate) fn set_size_keeping_depth(&self, width: u32, height: u32, shared_depth: bool) {
+        // `setSize( width, height, depth = 1 )`.
+        self.resize(width, height, 1, shared_depth);
+    }
+
+    /// `RenderTarget.setSize( width, height, depth )`; only a 3-D target has
+    /// a depth to change.
+    pub(crate) fn resize(&self, width: u32, height: u32, depth: u32, shared_depth: bool) {
         let mut inner = self.0.borrow_mut();
-        if inner.width != width || inner.height != height {
+        let volume_depth = inner.volumes.first().map(|volume| volume.size().2);
+        if inner.width != width
+            || inner.height != height
+            || volume_depth.is_some_and(|current| current != depth)
+        {
+            for volume in &inner.volumes {
+                volume.resize(width, height, depth);
+            }
             inner.width = width;
             inner.height = height;
             inner.texture.set_size(width, height);

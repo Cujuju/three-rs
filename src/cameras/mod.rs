@@ -113,6 +113,8 @@ pub trait RenderCamera: sealed::Sealed {
     fn far(&self) -> f64;
     /// `camera.near` — `LineSegments2`' screen-space raycast clips to it.
     fn near(&self) -> f64;
+    /// `camera.zoom` — `LOD.update()` divides the distance by it.
+    fn zoom(&self) -> f64;
     /// `camera.setViewOffset( fullWidth, fullHeight, x, y, width, height )`,
     /// which both of three's cameras implement and `updateProjectionMatrix()`s
     /// through. On the trait so a render-pipeline hook or a pass node can
@@ -177,6 +179,9 @@ impl RenderCamera for PerspectiveCamera {
     fn near(&self) -> f64 {
         self.near
     }
+    fn zoom(&self) -> f64 {
+        self.zoom
+    }
     fn is_perspective_camera(&self) -> bool {
         true
     }
@@ -232,6 +237,9 @@ impl RenderCamera for OrthographicCamera {
     }
     fn near(&self) -> f64 {
         self.near
+    }
+    fn zoom(&self) -> f64 {
+        self.zoom
     }
     fn is_orthographic_camera(&self) -> bool {
         true
@@ -303,6 +311,12 @@ impl RenderCamera for crate::loaders::GltfCamera {
         match self {
             Self::Perspective(camera) => camera.near,
             Self::Orthographic(camera) => camera.near,
+        }
+    }
+    fn zoom(&self) -> f64 {
+        match self {
+            Self::Perspective(camera) => camera.zoom,
+            Self::Orthographic(camera) => camera.zoom,
         }
     }
     fn is_perspective_camera(&self) -> bool {

@@ -49,6 +49,9 @@ pub struct Data3DTextureInner {
     /// `texture.isStorageTexture` — created with `STORAGE_BINDING` and bound
     /// as `texture_storage_3d` by `storageTexture()` / `textureStore()`.
     pub is_storage: bool,
+    /// `texture.isRenderTargetTexture`: a `RenderTarget3D` attachment, which
+    /// render passes fill and nothing uploads to.
+    pub is_render_target: bool,
     /// `texture.version`, bumped by `needsUpdate = true`.
     pub version: u32,
     uploaded: u32,
@@ -124,6 +127,42 @@ impl Data3DTexture {
         texture
     }
 
+    /// `new Data3DTexture( null, width, height, depth )` flagged
+    /// `isRenderTargetTexture`, as `RenderTarget3D`'s constructor makes it.
+    pub(crate) fn render_target(
+        width: u32,
+        height: u32,
+        depth: u32,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let texture = Self::with(None, width, height, depth, format, false);
+        texture.0.borrow_mut().is_render_target = true;
+        texture
+    }
+
+    /// A new attachment with this one's size, format and sampling state.
+    pub(crate) fn clone_render_target(&self) -> Self {
+        let (width, height, depth) = self.size();
+        let clone = Self::render_target(width, height, depth, self.format());
+        let source = self.0.borrow();
+        clone.set_min_filter(source.min_filter);
+        clone.set_mag_filter(source.mag_filter);
+        clone.set_wrapping(source.wrap_s, source.wrap_t, source.wrap_r);
+        clone
+    }
+
+    /// Drops the GPU texture and takes the new size: `RenderTarget.setSize()`.
+    pub(crate) fn resize(&self, width: u32, height: u32, depth: u32) {
+        let mut inner = self.0.borrow_mut();
+        (inner.width, inner.height, inner.depth) = (width, height, depth);
+        inner.gpu = None;
+    }
+
+    /// Drops the GPU texture so the next pass recreates it.
+    pub(crate) fn clear_gpu(&self) {
+        self.0.borrow_mut().gpu = None;
+    }
+
     fn with(
         data: Option<Vec<u8>>,
         width: u32,
@@ -145,6 +184,7 @@ impl Data3DTexture {
                 wrap_t: Wrapping::ClampToEdge,
                 wrap_r: Wrapping::ClampToEdge,
                 is_storage,
+                is_render_target: false,
                 version: 1,
                 uploaded: 0,
                 gpu: None,
@@ -255,8 +295,8 @@ impl Data3DTexture {
     pub fn set_data(&self, data: Vec<u8>) {
         let mut inner = self.0.borrow_mut();
         assert!(
-            !inner.is_storage,
-            "three-rs: a Storage3DTexture is written by the GPU, not from the CPU"
+            !inner.is_storage && !inner.is_render_target,
+            "three-rs: a storage or render target 3D texture is written by the GPU, not from the CPU"
         );
         let expected = inner.data.as_ref().map_or(0, Vec::len);
         assert_eq!(
@@ -283,11 +323,12 @@ impl Data3DTexture {
     }
 
     /// True when the GPU texture is missing, or — for a data texture — the
-    /// bytes have moved on since the last upload. A storage texture is never
-    /// uploaded to, so once it exists it is current.
+    /// bytes have moved on since the last upload. A storage or render target
+    /// texture is never uploaded to, so once it exists it is current.
     pub(crate) fn needs_upload(&self) -> bool {
         let inner = self.0.borrow();
-        inner.gpu.is_none() || (!inner.is_storage && inner.uploaded != inner.version)
+        let gpu_written = inner.is_storage || inner.is_render_target;
+        inner.gpu.is_none() || (!gpu_written && inner.uploaded != inner.version)
     }
 
     pub(crate) fn mark_uploaded(&self) {
@@ -320,6 +361,7 @@ impl std::fmt::Debug for Data3DTextureInner {
             .field("wrap_t", &self.wrap_t)
             .field("wrap_r", &self.wrap_r)
             .field("is_storage", &self.is_storage)
+            .field("is_render_target", &self.is_render_target)
             .field("gpu", &self.gpu)
             .finish()
     }

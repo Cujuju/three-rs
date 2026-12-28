@@ -284,7 +284,8 @@ fn sort(intersects: &mut [Intersection]) {
 ///
 /// The layer test gates the object's own `raycast()` only: its children are
 /// visited either way. three's `propagate` flag, which a `raycast()` that
-/// returns `false` clears, exists for `LOD`, which is not ported.
+/// returns `false` clears, is not modelled: no r187 class returns `false`. So
+/// a recursive test of an `LOD` reports its selected level twice, as three does.
 fn intersect(
     object: &ObjectRef,
     raycaster: &Raycaster,
@@ -308,7 +309,13 @@ impl ObjectRef {
     /// (unsorted) onto `intersects`. Dispatches on the subclass in the
     /// payload; an object that draws nothing has nothing to hit.
     pub fn raycast(&self, raycaster: &Raycaster, intersects: &mut Vec<Intersection>) {
-        use crate::objects::Payload;
+        use crate::objects::{Lod, Payload};
+
+        // Before the borrow below: a level's hits are its own.
+        if let Some(level) = Lod::raycast_level(self, raycaster) {
+            level.raycast(raycaster, intersects);
+            return;
+        }
 
         // `BatchedMesh.raycast()` lazily computes per-geometry bounds, and
         // `InstancedMesh` / `SkinnedMesh` their own bounding volumes, so the
@@ -320,6 +327,7 @@ impl ObjectRef {
             Payload::None
             | Payload::Light(_)
             | Payload::ClippingGroup(_)
+            | Payload::Lod(_)
             | Payload::Css2DObject(_) => {}
             Payload::Mesh(mesh) => {
                 if mesh.line_segments.is_some() {

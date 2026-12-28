@@ -29,6 +29,14 @@ impl ShadowCamera {
         }
     }
 
+    /// `shadow.camera.zoom`.
+    pub fn zoom(&self) -> f64 {
+        match self {
+            ShadowCamera::Perspective(c) => c.zoom,
+            ShadowCamera::Orthographic(c) => c.zoom,
+        }
+    }
+
     /// `shadow.camera.near = near`.
     pub fn set_near(&mut self, near: f64) {
         match self {

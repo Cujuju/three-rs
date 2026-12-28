@@ -13,9 +13,9 @@ use crate::cameras::RenderCamera;
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::math_utils::cmp_f64;
-use crate::math::{CoordinateSystem, Frustum, Matrix4};
+use crate::math::{CoordinateSystem, Frustum, FrustumArray, Matrix4, Vector3};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
-use crate::objects::Payload;
+use crate::objects::{Lod, Payload};
 
 /// One entry of `RenderList.opaque` / `RenderList.transparent`.
 ///
@@ -144,14 +144,25 @@ pub(crate) struct ProjectCamera {
     pub frustum: Frustum,
     /// `_frustumArray.setFromArrayCamera( camera )` — one frustum per
     /// `ArrayCamera` sub-camera, which replaces `frustum` in the culling test:
-    /// an object is drawn when any sub-camera sees it. Empty for every other
+    /// an object is drawn when any sub-camera sees it. `None` for every other
     /// camera.
-    pub sub_frustums: Vec<Frustum>,
+    pub frustum_array: Option<FrustumArray>,
     /// `renderContext.clippingContext.updateGlobal( scene, camera )` — the
     /// view matrix the `ClippingGroup` planes are projected with, whether
     /// this is a shadow pass (where only `clipShadows` groups clip), and
     /// whether the device has `clip-distances`.
     pub clipping: ClippingView,
+    /// `camera.matrixWorld`'s position, for `LOD.update( camera )`.
+    pub position: Vector3,
+    /// `camera.zoom`, for the same.
+    pub zoom: f64,
+}
+
+/// `Vector3.setFromMatrixPosition( matrix )`.
+fn position_of(matrix: &Matrix4) -> Vector3 {
+    let mut position = Vector3::ZERO;
+    position.set_from_matrix_position(matrix);
+    position
 }
 
 impl ProjectCamera {
@@ -170,6 +181,8 @@ impl ProjectCamera {
         layers: Layers,
         projection_matrix: &Matrix4,
         matrix_world_inverse: &Matrix4,
+        matrix_world: &Matrix4,
+        zoom: f64,
         coordinate_system: CoordinateSystem,
         hardware_clipping: bool,
     ) -> Self {
@@ -183,10 +196,12 @@ impl ProjectCamera {
             layers,
             proj_screen_matrix,
             frustum,
-            sub_frustums: Vec::new(),
+            frustum_array: None,
             // Every caller is a shadow pass, which three renders with a
             // `ShadowPassMaterial` as the scene's `overrideMaterial`.
             clipping: ClippingView::new(*matrix_world_inverse, true, hardware_clipping),
+            position: position_of(matrix_world),
+            zoom,
         }
     }
 
@@ -202,24 +217,21 @@ impl ProjectCamera {
         // nothing in the ladder turns it on.
         frustum.set_from_projection_matrix(&proj_screen_matrix, camera.coordinate_system(), false);
 
-        let sub_frustums = camera
-            .sub_cameras()
-            .iter()
-            .map(|sub| {
-                let mut matrix = Matrix4::identity();
-                matrix.multiply_matrices(&sub.projection_matrix, &sub.matrix_world_inverse);
-                let mut frustum = Frustum::default();
-                frustum.set_from_projection_matrix(&matrix, sub.coordinate_system, false);
-                frustum
-            })
-            .collect();
+        let sub_cameras = camera.sub_cameras();
+        let frustum_array = (!sub_cameras.is_empty()).then(|| {
+            let mut frustum_array = FrustumArray::new();
+            frustum_array.set_from_cameras(sub_cameras);
+            frustum_array
+        });
 
         Self {
             layers: camera.layers(),
             proj_screen_matrix,
             frustum,
-            sub_frustums,
+            frustum_array,
             clipping: ClippingView::new(camera.matrix_world_inverse(), false, hardware_clipping),
+            position: position_of(&camera.matrix_world()),
+            zoom: camera.zoom(),
         }
     }
 }
@@ -265,10 +277,11 @@ fn project(
     let visible = object.borrow().layers.test(&camera.layers);
 
     if visible {
-        let (is_group, is_light, is_drawable) = {
+        let (is_group, lod_auto_update, is_light, is_drawable) = {
             let o = object.borrow();
             (
                 o.is_group,
+                o.payload.lod().map(|lod| lod.auto_update),
                 o.is_light,
                 o.is_mesh() || o.is_line() || o.is_points() || o.payload.is_sprite(),
             )
@@ -283,6 +296,12 @@ fn project(
                 if group.enabled {
                     clipping = ClippingContext::group_context(&clipping, group, &camera.clipping);
                 }
+            }
+        } else if let Some(auto_update) = lod_auto_update {
+            // `if ( object.autoUpdate === true ) object.update( camera )`:
+            // the level it hides is skipped by the walk below.
+            if auto_update {
+                Lod::update_from(object, &camera.position, camera.zoom);
             }
         } else if is_light {
             render_list.push_light(object.clone());
@@ -360,14 +379,9 @@ fn project_drawable(
     // `frustum.intersectsObject( this )`, the geometry's bounding sphere pushed
     // through `matrixWorld`.
     if o.frustum_culled {
-        let inside = if !camera.sub_frustums.is_empty() {
-            // `FrustumArray.intersectsObject()` under an `ArrayCamera`.
-            camera
-                .sub_frustums
-                .iter()
-                .any(|frustum| frustum.intersects_object_node(&o))
-        } else {
-            camera.frustum.intersects_object_node(&o)
+        let inside = match &camera.frustum_array {
+            Some(frustum_array) => frustum_array.intersects_object_node(&o),
+            None => camera.frustum.intersects_object_node(&o),
         };
 
         if !inside {
@@ -474,12 +488,12 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::cameras::PerspectiveCamera;
+    use crate::cameras::{ArrayCamera, PerspectiveCamera};
     use crate::core::BufferGeometry;
     use crate::geometries::box_geometry;
     use crate::lights::PointLight;
     use crate::materials::MeshBasicNodeMaterial;
-    use crate::math::{Color, Vector3};
+    use crate::math::Color;
     use crate::objects::{Group, Mesh, Scene};
 
     /// A camera looking down -Z from z = 10, with everything in its frustum.
@@ -925,6 +939,8 @@ mod tests {
                 camera.layers(),
                 &camera.projection_matrix(),
                 &camera.matrix_world_inverse(),
+                &camera.matrix_world(),
+                camera.zoom(),
                 camera.coordinate_system(),
                 false,
             ),
@@ -942,6 +958,74 @@ mod tests {
         assert!(!clipped(&a));
         assert!(clipped(&b));
         assert!(!clipped(&c));
+    }
+
+    /// `if ( object.autoUpdate === true ) object.update( camera )`, with only
+    /// the chosen level then drawn; with it off the levels stay as they are.
+    #[test]
+    fn an_auto_updating_lod_draws_the_level_for_the_camera() {
+        const FAR_LEVEL: f64 = 8.0;
+        let scene = Scene::new();
+        let lod = Lod::new();
+        let (near, far) = (mesh_at(0.0), mesh_at(0.0));
+        Lod::add_level(&lod, &near, 0.0, 0.0);
+        Lod::add_level(&lod, &far, FAR_LEVEL, 0.0);
+        scene.add(&lod);
+        let drawn = |list: &RenderList| -> Vec<u32> {
+            list.items().map(|item| item.node.borrow().id).collect()
+        };
+        let (near_id, far_id) = (near.borrow().id, far.borrow().id);
+
+        // The camera is 10 away, and 5 away at twice the zoom.
+        let mut camera = camera();
+        assert_eq!(drawn(&project(&scene, &camera)), [far_id]);
+        camera.zoom = 2.0;
+        assert_eq!(drawn(&project(&scene, &camera)), [near_id]);
+
+        lod.borrow_mut().payload.lod_mut().unwrap().auto_update = false;
+        camera.zoom = 1.0;
+        assert_eq!(drawn(&project(&scene, &camera)), [near_id]);
+    }
+
+    /// An `ArrayCamera` draws what any sub-camera sees, not what its own
+    /// frustum does.
+    #[test]
+    fn an_array_camera_culls_against_every_sub_camera() {
+        const ASIDE: f64 = 50.0;
+        let at = |x: f64| {
+            let camera = camera();
+            camera.node.borrow_mut().position.x = x;
+            camera
+        };
+        let mut cameras = [at(-ASIDE), at(ASIDE)];
+        for camera in &mut cameras {
+            camera.update_matrix_world();
+        }
+        let mut array = ArrayCamera::new(cameras.into());
+        array.node.borrow_mut().position.z = 10.0;
+        array.update_matrix_world();
+
+        let scene = Scene::new();
+        let place = |x: f64| {
+            let mesh = mesh_at(0.0);
+            mesh.borrow_mut().position.x = x;
+            scene.add(&mesh);
+            let id = mesh.borrow().id;
+            id
+        };
+        let (left, _between, right) = (place(-ASIDE), place(0.0), place(ASIDE));
+        scene.update_matrix_world();
+        let mut list = RenderList::new();
+        project_object(
+            &scene.node,
+            &ProjectCamera::new(&array, false),
+            0.0,
+            &mut list,
+            true,
+        );
+        let mut drawn: Vec<u32> = list.items().map(|item| item.node.borrow().id).collect();
+        drawn.sort_unstable();
+        assert_eq!(drawn, [left, right]);
     }
 
     #[test]

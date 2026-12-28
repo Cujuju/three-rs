@@ -2,10 +2,15 @@
 //!
 //! Every function is the JS body transliterated, in the same order of
 //! operations, on `f64` — JavaScript's only number type. The random-number
-//! helpers (`randInt`, `randFloat`, `randFloatSpread`, `generateUUID`) are
-//! deliberately absent: the e2e harness overrides `Math.random` with the
-//! grader's deterministic generator (see `testing.rs`), so a faithful port of
-//! them would have to go through that, and no rung needs them yet.
+//! helpers draw from one `Math.random()` seam, which
+//! [`testing::pin_random`](crate::testing::pin_random) replaces with the
+//! grader's deterministic generator.
+
+use std::cell::Cell;
+
+use crate::core::ArrayKind;
+use crate::math::Quaternion;
+use crate::utils::random::random;
 
 /// `MathUtils.DEG2RAD`.
 pub const DEG2RAD: f64 = std::f64::consts::PI / 180.0;
@@ -79,6 +84,70 @@ pub fn smootherstep(x: f64, min: f64, max: f64) -> f64 {
     x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 }
 
+/// `MathUtils.generateUUID()` — an RFC 4122 version 4 UUID in lower case.
+/// Not for cryptography: it is as random as `Math.random()`.
+pub fn generate_uuid() -> String {
+    // `Math.random() * 0xffffffff | 0`: the same 32 bits, unsigned.
+    let draw = || ((random() * f64::from(u32::MAX)) as u32).to_le_bytes();
+    let (d0, d1, d2, d3) = (draw(), draw(), draw(), draw());
+    // Byte 6 carries the version (4), byte 8 the RFC 4122 variant (0b10).
+    let version = d1[2] & 0x0f | 0x40;
+    let variant = d2[0] & 0x3f | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        d0[0], d0[1], d0[2], d0[3],
+        d1[0], d1[1],
+        version, d1[3],
+        variant, d2[1],
+        d2[2], d2[3], d3[0], d3[1], d3[2], d3[3],
+    )
+}
+
+/// `MathUtils.randInt()` — an integer in `[ low, high ]`.
+pub fn rand_int(low: f64, high: f64) -> f64 {
+    low + (random() * (high - low + 1.0)).floor()
+}
+
+/// `MathUtils.randFloat()` — a float in `[ low, high )`.
+pub fn rand_float(low: f64, high: f64) -> f64 {
+    low + random() * (high - low)
+}
+
+/// `MathUtils.randFloatSpread()` — a float in `( -range / 2, range / 2 ]`.
+pub fn rand_float_spread(range: f64) -> f64 {
+    range * (0.5 - random())
+}
+
+/// `MathUtils.seededRandom()` — the next Mulberry32 value in `[ 0, 1 )`.
+/// `Some( seed )` restarts the sequence; `None` continues it. The sequence is
+/// per thread, as three's module-level `_seed` is per page.
+pub fn seeded_random(seed: Option<f64>) -> f64 {
+    /// three's initial `_seed`.
+    const INITIAL_SEED: f64 = 1234567.0;
+    /// Mulberry32's increment.
+    const INCREMENT: f64 = 0x6D2B79F5_u32 as f64;
+    /// `2^32`, which scales a `u32` into `[ 0, 1 )`.
+    const TWO_POW_32: f64 = 4294967296.0;
+
+    thread_local! {
+        static SEED: Cell<f64> = const { Cell::new(INITIAL_SEED) };
+    }
+
+    // three's seed is a plain number that never wraps.
+    let state = seed.unwrap_or_else(|| SEED.get()) + INCREMENT;
+    SEED.set(state);
+
+    // `ToUint32`, which JS' bitwise operators apply.
+    let mut t = if state.is_finite() {
+        state.trunc().rem_euclid(TWO_POW_32) as u32
+    } else {
+        0
+    };
+    t = (t ^ t >> 15).wrapping_mul(t | 1);
+    t ^= t.wrapping_add((t ^ t >> 7).wrapping_mul(t | 61));
+    f64::from(t ^ t >> 14) / TWO_POW_32
+}
+
 /// `MathUtils.degToRad()`.
 pub fn deg_to_rad(degrees: f64) -> f64 {
     degrees * DEG2RAD
@@ -109,6 +178,67 @@ pub fn ceil_power_of_two(value: f64) -> f64 {
 /// `MathUtils.floorPowerOfTwo()`.
 pub fn floor_power_of_two(value: f64) -> f64 {
     2.0f64.powf((value.ln() / std::f64::consts::LN_2).floor())
+}
+
+/// The `order` argument of [`set_quaternion_from_proper_euler`]: three's
+/// `'XYX'`, `'YZY'`, … strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProperEulerOrder {
+    /// `'XYX'`.
+    Xyx,
+    /// `'YZY'`.
+    Yzy,
+    /// `'ZXZ'`.
+    Zxz,
+    /// `'XZX'`.
+    Xzx,
+    /// `'YXY'`.
+    Yxy,
+    /// `'ZYZ'`.
+    Zyz,
+}
+
+/// `MathUtils.setQuaternionFromProperEuler()` — sets `q` from the intrinsic
+/// proper Euler angles `a`, `b`, `c` in radians, applied in that order.
+pub fn set_quaternion_from_proper_euler(
+    q: &mut Quaternion,
+    a: f64,
+    b: f64,
+    c: f64,
+    order: ProperEulerOrder,
+) {
+    let c2 = (b / 2.0).cos();
+    let s2 = (b / 2.0).sin();
+
+    let c13 = ((a + c) / 2.0).cos();
+    let s13 = ((a + c) / 2.0).sin();
+
+    let c1_3 = ((a - c) / 2.0).cos();
+    let s1_3 = ((a - c) / 2.0).sin();
+
+    let c3_1 = ((c - a) / 2.0).cos();
+    let s3_1 = ((c - a) / 2.0).sin();
+
+    match order {
+        ProperEulerOrder::Xyx => q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13),
+        ProperEulerOrder::Yzy => q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13),
+        ProperEulerOrder::Zxz => q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13),
+        ProperEulerOrder::Xzx => q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13),
+        ProperEulerOrder::Yxy => q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13),
+        ProperEulerOrder::Zyz => q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13),
+    };
+}
+
+/// `MathUtils.denormalize( value, array )` — a normalized integer component
+/// as a float. `array` is the typed array's element type.
+pub fn denormalize(value: f64, array: ArrayKind) -> f64 {
+    array.denormalize(value)
+}
+
+/// `MathUtils.normalize( value, array )` — a float as the normalized integer
+/// component a typed array of `array` stores.
+pub fn normalize(value: f64, array: ArrayKind) -> f64 {
+    array.normalize(value)
 }
 
 /// `Math.min` — differs from Rust's `f64::min` in that NaN propagates.
