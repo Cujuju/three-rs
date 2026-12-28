@@ -34,12 +34,11 @@ pub(crate) fn node_accessor(name: &str) -> Option<Accessor<Object3D>> {
         "matrixAutoUpdate" => |o| Some(V::Flag(&mut o.matrix_auto_update)),
         "matrixWorldAutoUpdate" => |o| Some(V::Flag(&mut o.matrix_world_auto_update)),
         "count" => |o| match &mut o.payload {
-            // three.js starts a mesh at 1, which `None` means here.
-            Payload::Mesh(mesh) => Some(V::Count(mesh.count.get_or_insert(1))),
             Payload::InstancedMesh(mesh) => Some(V::Count(&mut mesh.count)),
             Payload::Points(points) => points.count.as_mut().map(V::Count),
             Payload::Sprite(sprite) => Some(V::Count(&mut sprite.count)),
-            _ => None,
+            // three.js starts a mesh at 1, which `None` means here.
+            payload => Some(V::Count(payload.mesh_mut()?.count.get_or_insert(1))),
         },
         "center" => |o| Some(V::Vector2(&mut o.payload.sprite_mut()?.center)),
         "bindMatrix" => |o| {

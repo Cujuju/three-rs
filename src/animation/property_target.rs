@@ -27,6 +27,14 @@ pub(crate) enum RotationSync {
     FromEuler,
 }
 
+/// How a material write can invalidate its shader.
+#[derive(Clone, Copy)]
+pub(crate) enum MaterialUpdate {
+    None,
+    CacheKey,
+    PositiveThreshold,
+}
+
 /// `targetObject` and `resolvedProperty`.
 pub(crate) enum Owner {
     /// A property of the node or of its payload.
@@ -47,7 +55,7 @@ pub(crate) enum Owner {
         /// The property.
         access: Accessor<MeshBasicNodeMaterial>,
         /// Whether three.js can rebuild the program after this write.
-        can_rebuild: bool,
+        update: MaterialUpdate,
         /// Whether three.js counts the write as one to the node.
         marks_node: bool,
     },
@@ -210,7 +218,7 @@ impl BindingTarget for PropertyTarget {
             Owner::Material {
                 node,
                 index,
-                can_rebuild,
+                update,
                 marks_node,
                 ..
             } => {
@@ -221,11 +229,16 @@ impl BindingTarget for PropertyTarget {
                     }
                     let before = value.read_element(0);
                     self.write(value, source);
-                    value.changes_program(before, value.read_element(0))
+                    let after = value.read_element(0);
+                    match update {
+                        MaterialUpdate::None => false,
+                        MaterialUpdate::CacheKey => value.changes_program(before, after),
+                        MaterialUpdate::PositiveThreshold => (before > 0.0) != (after > 0.0),
+                    }
                 });
                 let mut object = node.borrow_mut();
                 object.matrix_world_needs_update |= *marks_node;
-                if *can_rebuild && rebuild == Some(true) {
+                if rebuild == Some(true) {
                     if let Some(material) = object.payload.material_at_mut(*index) {
                         material.set_needs_update();
                     }

@@ -14,7 +14,9 @@ use std::rc::Rc;
 use crate::animation::binding_target::{BindingTarget, TargetResolver};
 use crate::animation::property_access::{material_accessor, node_accessor, texture_accessor};
 use crate::animation::property_binding::ParsedTrackName;
-use crate::animation::property_target::{Owner, PropertyTarget, RotationSync, SharedValues};
+use crate::animation::property_target::{
+    MaterialUpdate, Owner, PropertyTarget, RotationSync, SharedValues,
+};
 use crate::core::ObjectRef;
 use crate::objects::Skeleton;
 
@@ -196,6 +198,16 @@ const VERSIONED_SETTERS: [&str; 9] = [
     "transmission",
 ];
 
+fn material_update(name: &str, bracket: bool) -> MaterialUpdate {
+    if VERSIONED_SETTERS.contains(&name) {
+        MaterialUpdate::PositiveThreshold
+    } else if bracket || OUTSIDE_CACHE_KEY.contains(&name) {
+        MaterialUpdate::None
+    } else {
+        MaterialUpdate::CacheKey
+    }
+}
+
 /// Properties `Texture.updateMatrix()` reads.
 const UV_TRANSFORM: [&str; 4] = ["offset", "repeat", "center", "rotation"];
 
@@ -236,7 +248,7 @@ impl SceneResolver {
                     node,
                     index: None,
                     access: material_accessor(element)?,
-                    can_rebuild: VERSIONED_SETTERS.contains(&element),
+                    update: material_update(element, true),
                     marks_node: true,
                 })
             }
@@ -245,7 +257,7 @@ impl SceneResolver {
                 node,
                 index: index.map(str::parse).transpose().ok()?,
                 access: material_accessor(name)?,
-                can_rebuild: !OUTSIDE_CACHE_KEY.contains(&name),
+                update: material_update(name, false),
                 marks_node: false,
             }),
             (Some("map"), None) => {

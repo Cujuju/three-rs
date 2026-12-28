@@ -115,6 +115,7 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("mesh", ".castShadow", vec![1.0]),
         ("mesh", ".renderOrder", vec![7.0]),
         ("mesh", ".count", vec![3.0]),
+        ("skinned", ".count", vec![3.0]),
         ("mesh", ".noSuchProperty", vec![1.0]),
         ("mesh", ".intensity", vec![1.0]),
         ("mesh", "child.position", vec![1.0, 2.0, 3.0]),
@@ -500,6 +501,11 @@ fn check_retarget_clip(reference: &Value) {
     let clip =
         skeleton_utils::retarget_clip(&target, &skeleton, &source_clip(), &options()).unwrap();
     assert_clip("skeleton", &clip, &reference["skeleton"]);
+    assert_close(
+        "skeleton",
+        &pose_of(&source),
+        &reference["skeleton"]["source"],
+    );
 }
 
 fn influences(node: &ObjectRef) -> Vec<f64> {
@@ -640,6 +646,11 @@ fn material_tracks_rebuild_the_program_only_when_it_changes() {
     assert_eq!(version_after(".material[transparent]", &[1.0]), 0);
     // Its own setter raises the version, however it is written.
     assert_eq!(version_after(".material[clearcoat]", &[0.7, 0.5]), 1);
+    // Smooth tracks can overshoot zero between nonnegative keys.
+    for path in [".material.clearcoat", ".material[clearcoat]"] {
+        assert_eq!(version_after(path, &[-0.1]), 0);
+        assert_eq!(version_after(path, &[-0.1, 0.5, -0.1]), 2);
+    }
 }
 
 /// `Versioning.MatrixWorldNeedsUpdate`, for every write to a node.
