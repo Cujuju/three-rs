@@ -275,6 +275,68 @@ fn check(label: &str, which: Region) {
     );
 }
 
+/// `main()`'s statements with what the two builders number differently
+/// removed: a generated name becomes `N`, and `let N = `, `var N : T = ` and
+/// `N = ` are one spelling. The operators and their order stay, which the
+/// fingerprint does not see. The `output.*` line is left out: its type is the
+/// render target's, and a quad built here has none.
+fn statements(wgsl: &str) -> Vec<String> {
+    let generated = |word: &str| {
+        let word = word.trim_end_matches("_sampler");
+        let name = word.trim_end_matches(|c: char| c.is_ascii_digit());
+        name.len() < word.len()
+            && [
+                "nodeVar",
+                "nodeConst",
+                "nodeUniform",
+                "nodeVarying",
+                "NodeBuffer_",
+            ]
+            .contains(&name)
+    };
+    let strip = |line: &str| {
+        let mut out = String::new();
+        let mut word = String::new();
+        for c in line.trim().chars().chain([' ']) {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                word.push(c);
+                continue;
+            }
+            out.push_str(if generated(&word) { "N" } else { &word });
+            word.clear();
+            out.push(c);
+        }
+        let out = out.trim_end();
+        let bare = out.strip_prefix("let ").or(out.strip_prefix("var "));
+        match bare.and_then(|bare| bare.split_once(" = ")) {
+            Some((name, value)) => {
+                format!("{} = {value}", name.split(" : ").next().unwrap())
+            }
+            None => out.to_owned(),
+        }
+    };
+    region(wgsl, Region::Body)
+        .lines()
+        .map(strip)
+        .filter(|line| !line.is_empty() && !line.starts_with("output."))
+        .collect()
+}
+
+/// [`check`], and every statement of the body.
+fn check_statements(label: &str) {
+    check(label, Region::Body);
+    let quads = materials::display_quads();
+    let quad = quads.iter().find(|quad| quad.label == label).unwrap();
+    let flow = setup(&quad.material, &SetupContext::default(), None);
+    let ours = NodeBuilder::new().build(&flow).fragment_wgsl;
+    let (ours, three) = (statements(&ours), statements(&fixture(quad.fixture)));
+    assert!(three.len() > 20, "{label}: a whole body is compared");
+    for (ours, three) in ours.iter().zip(&three) {
+        assert_eq!(ours, three, "{label}: the first statement that differs");
+    }
+    assert_eq!(ours.len(), three.len(), "{label}");
+}
+
 #[test]
 fn gaussian_blur_horizontal_matches_three() {
     check("gaussian_blur_horizontal", Region::Body);
@@ -544,7 +606,7 @@ fn sss_matches_three() {
 
 #[test]
 fn sss_under_an_orthographic_camera_matches_three() {
-    check("sss_orthographic", Region::Body);
+    check_statements("sss_orthographic");
 }
 
 /// The page's ground in the scene pass: a Phong floor under a hemisphere
@@ -756,7 +818,7 @@ fn godrays_matches_three() {
 
 #[test]
 fn godrays_of_a_directional_light_matches_three() {
-    check("godrays_directional", Region::Body);
+    check_statements("godrays_directional");
 }
 
 #[test]
