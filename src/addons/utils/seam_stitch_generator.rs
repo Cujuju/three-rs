@@ -724,7 +724,7 @@ fn find_seams(
     let mut edges: Vec<Vec<(usize, usize, usize)>> = Vec::new();
     for (m, part) in meshes.iter().enumerate() {
         let index = part.geometry.index.as_ref();
-        let count = index.map_or_else(|| part.weld.len(), |index| index.count());
+        let count = index.map_or(part.weld.len(), |index| index.count());
         for i in (0..count / 3).map(|t| t * 3) {
             let vertices = [i, i + 1, i + 2].map(|j| index.map_or(j, |index| index.get_x(j)));
 
