@@ -19,8 +19,8 @@
 //!
 //! `KHR_draco_mesh_compression` primitives are decoded by
 //! [`draco`](crate::loaders::draco), to the typed arrays `DRACOLoader`
-//! produces. `EXT_meshopt_compression` bufferViews are decoded by
-//! [`meshopt`](crate::loaders::meshopt) when first read, as
+//! produces. `EXT_meshopt_compression` and `KHR_meshopt_compression`
+//! bufferViews are decoded by [`meshopt`](crate::loaders::meshopt) when first read, as
 //! `GLTFMeshoptCompression.loadBufferView` does, and `KHR_mesh_quantization`
 //! needs nothing beyond the accessor reading above: every component type is
 //! read and `normalized` applied, and this crate widens attributes to `f32`
@@ -42,24 +42,32 @@
 //! `KHR_texture_basisu` textures are transcoded by [`Ktx2Loader`]; see
 //! [`GltfLoader::load_with_ktx2`] for which one.
 //!
+//! `primitive.mode` picks the object, as in `loadMesh`: [`Mesh`],
+//! [`SkinnedMesh`], [`Line`] or [`Points`], strips and fans becoming triangle
+//! lists. Primitives with the same accessors share one geometry, and nodes
+//! naming one mesh, camera or light are clones of it. A node with
+//! `EXT_mesh_gpu_instancing` holds [`InstancedMesh`]es, and
+//! `EXT_materials_bump` fills `bump_map` and `bump_scale`.
+//!
 //! `SUPPORTED_EXTENSIONS` lists every extension above. A file that names any
 //! other in `extensionsRequired` is refused with
 //! [`GltfError::UnsupportedRequiredExtension`], where three only warns; one
 //! that merely uses it loads without it, and unknown extensions on the root,
 //! scenes and nodes are stored in `user_data["gltfExtensions"]` as in three.
 //!
-//! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_materials_dispersion`, `EXT_texture_avif` and
-//! `EXT_mesh_gpu_instancing`), primitive-key geometry deduplication and the
-//! `groups` it implies, and `GLTFMeshStandardSGMaterial`.
+//! Not ported: `KHR_materials_dispersion`, `EXT_texture_avif`, the sheen,
+//! iridescence, specular-intensity and diffuse-roughness maps, and a node's
+//! `pivot` extra.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::addons::buffer_geometry_utils::{to_triangles_draw_mode, DrawMode};
 use crate::animation::property_binding::sanitize_node_name;
 use crate::animation::{AnimationClip, InterpolationMode, KeyframeTrack, SceneResolver};
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
@@ -71,9 +79,12 @@ use crate::loaders::draco::{
 };
 use crate::loaders::meshopt::{self, Filter as MeshoptFilter, Mode as MeshoptMode};
 use crate::loaders::{Ktx2Loader, TextureLoader};
-use crate::materials::{MeshBasicNodeMaterial, Side};
-use crate::math::{Color, ColorSpace, Matrix4, Vector2, RAD2DEG};
-use crate::objects::{Bone, Group, Mesh, Skeleton, SkinnedMesh};
+use crate::materials::{MaterialKind, MeshBasicNodeMaterial, Side};
+use crate::math::{Color, ColorSpace, Matrix4, Quaternion, Vector2, Vector3, RAD2DEG};
+use crate::objects::{
+    normalize_geometry_skin_weights, Bone, Group, InstancedBufferAttribute, InstancedMesh, Line,
+    Mesh, Payload, Points, Skeleton, SkinnedMesh,
+};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
 /// Default perspective `aspectRatio` when glTF omits or zeroes it (`params.aspectRatio || 1`).
@@ -86,6 +97,18 @@ const DEFAULT_PERSPECTIVE_ZFAR: f64 = 2e6;
 const DEFAULT_SPOT_OUTER_CONE_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
 /// Local Z offset of a glTF directional/spot light's target child (`(0, 0, -1)`).
 const LIGHT_TARGET_LOCAL_Z: f64 = -1.0;
+
+/// The targets `addMorphTargets` reads; three.js has no morph tangents.
+const MORPH_SEMANTICS: [&str; 3] = ["POSITION", "NORMAL", "COLOR_0"];
+
+// `WEBGL_FILTERS` and `WEBGL_WRAPPINGS`' keys.
+const GL_NEAREST: u64 = 9728;
+const GL_LINEAR: u64 = 9729;
+const GL_NEAREST_MIPMAP_NEAREST: u64 = 9984;
+const GL_LINEAR_MIPMAP_NEAREST: u64 = 9985;
+const GL_NEAREST_MIPMAP_LINEAR: u64 = 9986;
+const GL_CLAMP_TO_EDGE: u64 = 33071;
+const GL_MIRRORED_REPEAT: u64 = 33648;
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,6 +286,11 @@ pub struct GltfMaterial {
     pub anisotropy_rotation: f64,
     /// `KHR_materials_anisotropy.anisotropyTexture`.
     pub anisotropy_texture: Option<GltfTextureRef>,
+    /// `EXT_materials_bump.bumpFactor` (default 1). `Some` is the extension
+    /// being present, which promotes the material to a `MeshPhysicalMaterial`.
+    pub bump_factor: Option<f64>,
+    /// `EXT_materials_bump.bumpTexture`, a height map.
+    pub bump_texture: Option<GltfTextureRef>,
     /// `KHR_materials_iridescence`: `iridescenceFactor` (default 0),
     /// `iridescenceIor` (default 1.3) and the two ends of
     /// `iridescenceThicknessRange` (`[ 100, 400 ]` unless the extension names
@@ -400,7 +428,11 @@ fn pair(value: Option<&Value>) -> Option<[f64; 2]> {
 /// the only thing this loader has to clone from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct MaterialVariant {
-    material: usize,
+    /// `None` is `createDefaultMaterial`'s.
+    material: Option<usize>,
+    kind: PrimitiveKind,
+    /// `GLTFMeshGpuInstancing` runs `assignFinalMaterial` a second time.
+    instanced: bool,
     use_derivative_tangents: bool,
     use_vertex_colors: bool,
     use_flat_shading: bool,
@@ -437,22 +469,91 @@ pub struct GltfTexture {
 
 /// One drawable produced by a glTF primitive. `node` is the scene-graph node it
 /// hangs off — the node itself when the mesh has one primitive, otherwise a
-/// child named after the mesh (`mesh`, `mesh_1`, …, unique in the file).
+/// child named after the mesh (`mesh`, `mesh_1`, …, unique in the file). A mesh
+/// that several nodes name is cloned per node, as `_getNodeRef` does.
 pub struct GltfPrimitive {
     /// The scene-graph node this primitive hangs off.
     pub node: ObjectRef,
     /// The primitive's geometry — `BufferGeometryLoader`'s attributes and
-    /// index, per `primitive.attributes` / `.indices`.
+    /// index, per `primitive.attributes` / `.indices`. Nodes that name the
+    /// same glTF mesh share it.
     pub geometry: Rc<BufferGeometry>,
     /// Index into [`Gltf::materials`].
     pub material: Option<usize>,
-    /// Index into [`Gltf::skins`], set when the glTF node has a `skin`.
+    /// Index into [`Gltf::skins`], set when the glTF node has a `skin` and
+    /// the geometry has the attributes to use it.
     pub skin: Option<usize>,
     /// `mesh.morphTargetInfluences`, from `meshDef.weights` / `primitive.targets`.
     /// Shared with the `SceneResolver` that binds the morph tracks.
     pub morph_target_influences: Rc<RefCell<Vec<f64>>>,
     /// `mesh.morphTargetDictionary`, from `meshDef.extras.targetNames`.
     pub morph_target_dictionary: Vec<(String, usize)>,
+    kind: PrimitiveKind,
+    /// `EXT_mesh_gpu_instancing`: draws an `InstancedMesh`.
+    instances: Option<Rc<Instances>>,
+}
+
+/// `primitive.mode`, by the `WEBGL_CONSTANTS` it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PrimitiveMode {
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
+    Triangles,
+    TriangleStrip,
+    TriangleFan,
+}
+
+impl PrimitiveMode {
+    fn parse(primitive: &Value) -> Result<Self, Error> {
+        let Some(mode) = primitive.get("mode") else {
+            return Ok(Self::Triangles);
+        };
+        Ok(match mode.as_u64() {
+            Some(0) => Self::Points,
+            Some(1) => Self::Lines,
+            Some(2) => Self::LineLoop,
+            Some(3) => Self::LineStrip,
+            Some(4) => Self::Triangles,
+            Some(5) => Self::TriangleStrip,
+            Some(6) => Self::TriangleFan,
+            _ => return Err(GltfError::UnsupportedPrimitiveMode(mode.to_string()).into()),
+        })
+    }
+
+    /// What `GLTFParser.loadMesh` constructs for the mode.
+    ///
+    /// **Divergence from three.js 5f610f5**: `LINE_LOOP` is a `Line` whose
+    /// index returns to its first vertex. three builds a `LineLoop`, which
+    /// `WebGPURenderer` refuses to draw.
+    fn kind(self) -> PrimitiveKind {
+        match self {
+            Self::Points => PrimitiveKind::Points,
+            Self::Lines => PrimitiveKind::LineSegments,
+            Self::LineLoop | Self::LineStrip => PrimitiveKind::Line,
+            Self::Triangles | Self::TriangleStrip | Self::TriangleFan => PrimitiveKind::Mesh,
+        }
+    }
+}
+
+/// The class `GLTFParser.loadMesh` gives a primitive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PrimitiveKind {
+    Mesh,
+    LineSegments,
+    Line,
+    Points,
+}
+
+/// A node's `EXT_mesh_gpu_instancing` attributes, as `GLTFMeshGpuInstancing`
+/// reads them.
+struct Instances {
+    matrices: Vec<Matrix4>,
+    /// `_COLOR_0`, as RGB.
+    color: Option<Vec<f32>>,
+    /// Every other attribute but the transform, under its glTF name.
+    attributes: Vec<(String, BufferAttribute)>,
 }
 
 /// One camera loaded from a glTF asset (`GLTFParser.loadCamera`).
@@ -580,6 +681,9 @@ pub struct Gltf {
     /// (`loadScene`), so [`Gltf::primitive`] and [`Gltf::scene_resolver_for`]
     /// find them while [`Gltf::primitives`] keeps `json.nodes` order.
     primitive_instances: Vec<GltfPrimitive>,
+    /// `Object3D::id` of a node and of its clone in another scene
+    /// (`loadScene`).
+    node_clones: Vec<(u32, u32)>,
 }
 
 impl Gltf {
@@ -600,6 +704,9 @@ impl Gltf {
                 &primitive.node,
                 primitive.morph_target_influences.clone(),
             );
+        }
+        for &(source, clone) in &self.node_clones {
+            resolver.add_clone(source, clone);
         }
 
         resolver
@@ -641,13 +748,15 @@ pub struct GltfLoader {
     glb_buffer: Option<Vec<u8>>,
     /// `buffers[ i ]`, resolved.
     buffers: Vec<Vec<u8>>,
-    /// `bufferViews[ i ]` decoded out of `EXT_meshopt_compression`, filled
+    /// `bufferViews[ i ]` decoded out of its meshopt extension, filled
     /// the first time the view is read (three.js' `getDependency` cache).
     meshopt_views: Vec<OnceCell<Vec<u8>>>,
     /// The directory the .gltf/.glb sits in, for relative URIs.
     base: PathBuf,
     /// `GLTFParser.nodeNamesUsed`.
     node_names_used: HashMap<String, usize>,
+    /// `GLTFParser.primitiveCache`, by [`primitive_key`].
+    primitive_cache: HashMap<String, Rc<BufferGeometry>>,
     /// `loader.setKTX2Loader( ktx2Loader )`.
     ktx2_loader: Ktx2Loader,
 }
@@ -742,6 +851,7 @@ impl GltfLoader {
             meshopt_views: (0..view_count).map(|_| OnceCell::new()).collect(),
             base,
             node_names_used: HashMap::new(),
+            primitive_cache: HashMap::new(),
             ktx2_loader: Ktx2Loader::new(),
         };
 
@@ -762,11 +872,11 @@ impl GltfLoader {
 
         for buffer in &buffers {
             match buffer.get("uri").and_then(Value::as_str) {
-                // `EXT_meshopt_compression`'s fallback buffer: it has no data
+                // The meshopt extensions' fallback buffer: it has no data
                 // of its own, and three.js never loads it, because every view
                 // on it is compressed and read from the extension's buffer.
-                None if buffer.pointer("/extensions/EXT_meshopt_compression/fallback")
-                    == Some(&Value::Bool(true)) =>
+                None if meshopt_extension(buffer)
+                    .is_some_and(|(_, e)| e.get("fallback") == Some(&Value::Bool(true))) =>
                 {
                     self.buffers.push(Vec::new());
                 }
@@ -799,8 +909,8 @@ impl GltfLoader {
                     index,
                 })?;
 
-        if let Some(extension) = view.pointer("/extensions/EXT_meshopt_compression") {
-            return self.meshopt_buffer_view(index, extension);
+        if let Some((name, extension)) = meshopt_extension(view) {
+            return self.meshopt_buffer_view(index, name, extension);
         }
 
         self.buffer_range(
@@ -839,7 +949,12 @@ impl GltfLoader {
     /// extension on the bufferView is what decides, as it does there. It
     /// falls back to the uncompressed view only when no decoder was set,
     /// which cannot happen here.
-    fn meshopt_buffer_view(&self, index: usize, extension: &Value) -> Result<&[u8], Error> {
+    fn meshopt_buffer_view(
+        &self,
+        index: usize,
+        name: &str,
+        extension: &Value,
+    ) -> Result<&[u8], Error> {
         let cell = &self.meshopt_views[index];
         if let Some(decoded) = cell.get() {
             return Ok(decoded);
@@ -854,9 +969,12 @@ impl GltfLoader {
         };
         let field = |key: &'static str| {
             json_usize(extension, key).ok_or(GltfError::MissingField {
-                what: match key {
-                    "buffer" => "EXT_meshopt_compression.buffer",
-                    "count" => "EXT_meshopt_compression.count",
+                what: match (name, key) {
+                    (KHR_MESHOPT, "buffer") => "KHR_meshopt_compression.buffer",
+                    (KHR_MESHOPT, "count") => "KHR_meshopt_compression.count",
+                    (KHR_MESHOPT, _) => "KHR_meshopt_compression.byteStride",
+                    (_, "buffer") => "EXT_meshopt_compression.buffer",
+                    (_, "count") => "EXT_meshopt_compression.count",
                     _ => "EXT_meshopt_compression.byteStride",
                 },
             })
@@ -890,7 +1008,7 @@ impl GltfLoader {
         Ok(cell.get_or_init(|| decoded))
     }
 
-    /// Every `EXT_meshopt_compression` bufferView of a glTF, decoded, with
+    /// Every meshopt-compressed bufferView of a glTF, decoded, with
     /// its index: the bytes `GLTFMeshoptCompression.loadBufferView` resolves
     /// to in three.js.
     ///
@@ -909,10 +1027,7 @@ impl GltfLoader {
             .flatten()
             .enumerate()
         {
-            if view
-                .pointer("/extensions/EXT_meshopt_compression")
-                .is_some()
-            {
+            if meshopt_extension(view).is_some() {
                 out.push((index, loader.buffer_view(index)?.to_vec()));
             }
         }
@@ -1059,8 +1174,15 @@ impl GltfLoader {
     /// An accessor as a [`BufferAttribute`].
     pub(crate) fn attribute(&self, index: usize) -> Result<BufferAttribute, Error> {
         let (values, item_size) = self.accessor(index)?;
+        let normalized = self
+            .json
+            .pointer(&format!("/accessors/{index}/normalized"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // `MathUtils.denormalize`: the lowest signed value is -1, not below.
+        let floor = if normalized { -1.0 } else { f64::NEG_INFINITY };
         Ok(BufferAttribute::new(
-            values.iter().map(|&v| v as f32).collect(),
+            values.iter().map(|&v| v.max(floor) as f32).collect(),
             item_size,
         ))
     }
@@ -1144,7 +1266,16 @@ impl GltfLoader {
 
         let mut camera_refs = NodeRefCache::default();
         let mut light_refs = NodeRefCache::default();
+        let mut mesh_refs = NodeRefCache::default();
+        let mut skinned_meshes = HashSet::new();
         for node_def in &node_defs {
+            if let Some(mesh_index) = optional_index(node_def.get("mesh"), "mesh")? {
+                mesh_refs.add_ref(mesh_index);
+                // `meshDef.isSkinnedMesh`: one skinned node is enough.
+                if node_def.get("skin").is_some() {
+                    skinned_meshes.insert(mesh_index);
+                }
+            }
             if let Some(camera_index) = node_camera_index(node_def)? {
                 camera_refs.add_ref(camera_index);
             }
@@ -1153,12 +1284,18 @@ impl GltfLoader {
             }
         }
 
+        let normalized_primitives = self.skinned_primitive_keys(&skinned_meshes);
+
         let mut pass = NodePass {
             node_defs: &node_defs,
             skin_defs: &skin_defs,
             joints: &joints,
             camera_refs,
             light_refs,
+            mesh_refs,
+            skinned_meshes: &skinned_meshes,
+            normalized_primitives: &normalized_primitives,
+            meshes: HashMap::new(),
             cameras: HashMap::new(),
             lights: HashMap::new(),
             camera_instances: Vec::new(),
@@ -1315,7 +1452,7 @@ impl GltfLoader {
         }
 
         let mut skinned_meshes = Vec::new();
-        let mut texture_cache: HashMap<usize, Texture> = HashMap::new();
+        let mut texture_cache = TextureCache::default();
         // `GLTFParser.cache`'s `'ClonedMaterial:<uuid>:<variant>'` entries, keyed
         // on the same three flags `assignFinalMaterial` spells into that string.
         let mut material_cache: HashMap<MaterialVariant, MeshBasicNodeMaterial> = HashMap::new();
@@ -1333,19 +1470,14 @@ impl GltfLoader {
 
             let node = primitive.node.clone();
 
+            // three.js builds the drawable and `_loadNodeShallow` then *becomes*
+            // it (`objects.length === 1` → `node = objects[ 0 ]`), so the
+            // payload goes on the node that already exists here.
             let Some(skin) = primitive.skin else {
-                // `createNodeMesh` → `loadMesh`'s `new Mesh( geometry, material
-                // )`. three.js builds the mesh and `_loadNodeShallow` then
-                // *becomes* it (`objects.length === 1` → `node = objects[ 0 ]`,
-                // with `nodeDef.name` overriding the mesh's own name), so the
-                // payload goes on the node that already exists here, exactly as
-                // the skinned branch below does.
-                let mut mesh = Mesh::of(primitive.geometry.clone(), material);
-                mesh.morph_target_influences = primitive.morph_target_influences.borrow().clone();
-
+                let (object_type, payload) = primitive.payload(material);
                 let mut object = node.borrow_mut();
-                object.object_type = "Mesh";
-                object.payload = crate::objects::Payload::Mesh(mesh);
+                object.object_type = object_type;
+                object.payload = payload;
                 continue;
             };
 
@@ -1353,10 +1485,9 @@ impl GltfLoader {
             // constructs one and puts it in the tree, and here the tree node
             // already exists (the skin's joints and the animation bindings
             // point at it), so the payload is installed on it.
-            let mut mesh = SkinnedMesh::of(primitive.geometry.clone(), material);
+            let mut mesh = SkinnedMesh::of(primitive.geometry.clone(), Some(material));
             mesh.morph_target_influences = primitive.morph_target_influences.clone();
             mesh.morph_target_dictionary = primitive.morph_target_dictionary.clone();
-            mesh.normalize_skin_weights();
 
             {
                 let mut object = node.borrow_mut();
@@ -1386,6 +1517,7 @@ impl GltfLoader {
         // all roots cloned for the same scene so sibling `[mesh, armature]`
         // roots rebind to that scene's own cloned bones.
         let mut primitive_instances = Vec::new();
+        let mut node_clones = Vec::new();
         for (scene, scene_def) in scenes.iter().zip(&scene_defs) {
             let mut clone_lookup = HashMap::new();
             let mut cloned_pairs = Vec::new();
@@ -1413,6 +1545,11 @@ impl GltfLoader {
                 }
             }
             rebind_cloned_skins(&cloned_pairs, &clone_lookup);
+            node_clones.extend(
+                cloned_pairs
+                    .iter()
+                    .map(|(source, clone)| (source.borrow().id, clone.borrow().id)),
+            );
         }
 
         // `GLTFParser.parse`: update world matrices (and `SkinnedMesh` bind
@@ -1427,7 +1564,7 @@ impl GltfLoader {
             camera.update_matrix_world();
         }
 
-        let animations = self.load_animations(&nodes)?;
+        let animations = self.load_animations(&nodes, &primitives)?;
 
         let scene_index = json_usize(&self.json, "scene").unwrap_or(0);
         let scene = scenes
@@ -1456,6 +1593,7 @@ impl GltfLoader {
             json: self.json.clone(),
             camera_instances,
             primitive_instances,
+            node_clones,
         })
     }
 
@@ -1837,25 +1975,42 @@ impl GltfLoader {
                 .get("weights")
                 .and_then(Value::as_array)
                 .map(|w| w.iter().filter_map(Value::as_f64).collect());
-            primitives_by_node[attached.node] = self.load_mesh(
-                attached.mesh,
+            let template = match pass.meshes.entry(attached.mesh) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let skinned = pass.skinned_meshes.contains(&attached.mesh);
+                    let normalized = pass.normalized_primitives;
+                    entry.insert(self.load_mesh(attached.mesh, skinned, normalized)?)
+                }
+            };
+            let instances = self.load_instances(&pass.node_defs[attached.node], template)?;
+            let instance = pass
+                .mesh_refs
+                .is_shared(attached.mesh)
+                .then(|| pass.mesh_refs.next_use(attached.mesh));
+            primitives_by_node[attached.node] = template.attach(
                 &attached.target,
                 attached.skin,
+                instance,
                 node_weights.as_deref(),
-            )?;
+                instances,
+            );
         }
         Ok(())
     }
 
-    /// `GLTFParser.loadMesh` + `loadGeometries` + `addPrimitiveAttributes` +
-    /// `createNodeMesh`'s `nodeDef.weights` override.
+    /// `GLTFParser.loadMesh` + `loadGeometries` + `addPrimitiveAttributes`.
+    /// `skinned` is `meshDef.isSkinnedMesh`.
+    ///
+    /// **Divergence from three.js 5f610f5**: a node with no `skin` that shares
+    /// a skinned mesh gets a plain `Mesh` over the same geometry. three gives
+    /// it a `SkinnedMesh` with no skeleton, which cannot be drawn.
     fn load_mesh(
         &mut self,
         index: usize,
-        node: &ObjectRef,
-        skin: Option<usize>,
-        node_weights: Option<&[f64]>,
-    ) -> Result<Vec<GltfPrimitive>, Error> {
+        skinned: bool,
+        normalized: &HashSet<String>,
+    ) -> Result<MeshTemplate, Error> {
         let mesh_def = self
             .json
             .pointer(&format!("/meshes/{index}"))
@@ -1890,147 +2045,306 @@ impl GltfLoader {
             .unwrap_or_default();
 
         // `GLTFParser.loadMesh` gives every primitive a unique name derived
-        // from `meshDef.name || ('mesh_' + meshIndex)`. For a single primitive
-        // `_loadNodeShallow` overrides it with `nodeDef.name` when present; for
-        // multiple primitives three.js wraps them in a `Group`.
+        // from `meshDef.name || ('mesh_' + meshIndex)`.
         let fallback = format!("mesh_{index}");
         let base_name = mesh_def
             .get("name")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .unwrap_or(&fallback);
-        if primitive_defs.len() > 1 {
-            let mut object = node.borrow_mut();
-            object.object_type = "Group";
-            object.is_group = true;
-        }
-        let mut out = Vec::new();
+        let mut primitives = Vec::new();
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
-            let mut geometry = BufferGeometry::new();
+            let mode = PrimitiveMode::parse(primitive)?;
+            let kind = mode.kind();
+            let geometry = self.load_geometry(index, i, primitive, mode, normalized)?;
 
-            // `GLTFDracoMeshCompressionExtension.decodePrimitive`, then
-            // `addPrimitiveAttributes` fills in whatever it did not set.
-            if let Some(draco) = self.draco_primitive(index, i, primitive)? {
-                for attribute in &draco.attributes {
-                    geometry.set_attribute(&attribute.name, draco_buffer_attribute(attribute));
-                }
-                geometry.index = draco.index.map(|v| BufferAttribute::uint32(v, 1, false));
-            }
-
-            for (semantic, accessor) in primitive
-                .get("attributes")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default()
-            {
-                let Some(accessor) = accessor.as_u64() else {
-                    continue;
+            let skinned = skinned
+                && kind == PrimitiveKind::Mesh
+                && {
+                    let has_attributes =
+                        geometry.has_attribute("skinIndex") && geometry.has_attribute("skinWeight");
+                    if !has_attributes {
+                        eprintln!(
+                        "THREE.GLTFLoader: Missing skinIndex or skinWeight attributes. Skinning disabled."
+                    );
+                    }
+                    has_attributes
                 };
-                let name = attribute_name(&semantic);
-                // `if ( threeAttributeName in geometry.attributes ) continue;`
-                if geometry.get_attribute(&name).is_some() {
-                    continue;
-                }
-                let mut attribute = self.attribute(accessor as usize)?;
-                // `JOINTS_0` is an unnormalized `Uint8`/`Uint16` accessor and
-                // stays one in three.js all the way to
-                // `WebGPUAttributeUtils.createAttribute()`; `skinning()` reads
-                // it as a `uvec4`.
-                if name == "skinIndex" {
-                    let values = attribute.array().iter().map(|v| *v as u32).collect();
-                    attribute = BufferAttribute::uint32(values, attribute.item_size, false);
-                }
-                geometry.set_attribute(&name, attribute);
-            }
-
-            // `if ( primitiveDef.indices !== undefined && ! geometry.index )`
-            if let (Some(accessor), None) = (json_usize(primitive, "indices"), &geometry.index) {
-                geometry.index = Some(self.index_attribute(accessor)?.into());
-            }
-
-            // `// Relative morph targets`
-            let targets = primitive
-                .get("targets")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-
-            if !targets.is_empty() {
-                geometry.morph_targets_relative = true;
-
-                for semantic in ["POSITION", "NORMAL", "TANGENT"] {
-                    if !targets.iter().any(|target| target.get(semantic).is_some()) {
-                        continue;
-                    }
-
-                    let mut attributes = Vec::new();
-                    for target in &targets {
-                        match json_usize(target, semantic) {
-                            Some(accessor) => attributes.push(self.attribute(accessor)?),
-                            // a target missing this semantic contributes zeroes
-                            None => {
-                                let item_size = match semantic {
-                                    "TANGENT" => 4,
-                                    _ => 3,
-                                };
-                                let count = geometry
-                                    .get_attribute(&attribute_name(semantic))
-                                    .map(BufferAttribute::count)
-                                    .unwrap_or(0);
-                                attributes.push(BufferAttribute::new(
-                                    vec![0.0; count * item_size],
-                                    item_size,
-                                ));
-                            }
-                        }
-                    }
-
-                    geometry.set_morph_attribute(&attribute_name(semantic), attributes);
-                }
-            }
 
             // `mesh.name = parser.createUniqueName( meshDef.name || ( 'mesh_' + meshIndex ) )`
-            let prim_name = self.create_unique_name(Some(base_name));
-            let primitive_node = if primitive_defs.len() == 1 {
-                if node.borrow().name.is_empty() {
-                    node.borrow_mut().name = prim_name;
-                }
-                node.clone()
-            } else {
-                let child = Object3D::new_node();
-                child.borrow_mut().name = prim_name;
-                node.add(&child);
-                child
-            };
+            let name = self.create_unique_name(Some(base_name));
 
-            let morph_target_influences = if targets.is_empty() {
-                Vec::new()
-            } else {
-                let mut influences = vec![0.0; targets.len()];
-                apply_morph_weights(&mut influences, &weights);
-                if let Some(override_weights) = node_weights {
-                    apply_morph_weights(&mut influences, override_weights);
+            // `updateMorphTargets( mesh, meshDef )`
+            let target_count = geometry
+                .morph_attributes()
+                .next()
+                .map_or(0, |(_, targets)| targets.len());
+            let mut morph_target_influences = vec![0.0; target_count];
+            // `Mesh.updateMorphTargets()` names the targets by number.
+            let mut morph_target_dictionary =
+                (0..target_count).map(|i| (i.to_string(), i)).collect();
+            if target_count > 0 {
+                apply_morph_weights(&mut morph_target_influences, &weights);
+                if target_names.len() == target_count {
+                    morph_target_dictionary = target_names.iter().cloned().zip(0..).collect();
+                } else if !target_names.is_empty() {
+                    eprintln!(
+                        "THREE.GLTFLoader: Invalid extras.targetNames length. Ignoring names."
+                    );
                 }
-                influences
-            };
+            }
 
-            out.push(GltfPrimitive {
-                node: primitive_node,
-                geometry: Rc::new(geometry),
+            let mut user_data = serde_json::Map::new();
+            assign_extras_to_user_data(&mut user_data, &mesh_def);
+            add_unknown_extensions_to_user_data(&mut user_data, primitive);
+
+            primitives.push(PrimitiveTemplate {
+                name,
+                geometry,
                 material: json_usize(primitive, "material"),
-                skin,
-                morph_target_influences: Rc::new(RefCell::new(morph_target_influences)),
-                morph_target_dictionary: target_names
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, name)| (name, i))
-                    .collect(),
+                kind,
+                skinned,
+                user_data,
+                morph_target_influences,
+                morph_target_dictionary,
             });
         }
 
-        Ok(out)
+        // `meshDef.extensions` goes on the mesh when it is alone, else on the
+        // `Group`.
+        let mut group_user_data = serde_json::Map::new();
+        add_unknown_extensions_to_user_data(
+            match primitives.as_mut_slice() {
+                [primitive] => &mut primitive.user_data,
+                _ => &mut group_user_data,
+            },
+            &mesh_def,
+        );
+
+        Ok(MeshTemplate {
+            primitives,
+            group_user_data,
+        })
+    }
+
+    /// The cache keys of every primitive a skinned mesh draws as a
+    /// `SkinnedMesh`: `loadMesh` normalizes the skin weights of those
+    /// geometries in place, for every mesh that shares them.
+    fn skinned_primitive_keys(&self, skinned_meshes: &HashSet<usize>) -> HashSet<String> {
+        skinned_meshes
+            .iter()
+            .filter_map(|mesh| self.json.pointer(&format!("/meshes/{mesh}/primitives")))
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter(|primitive| {
+                PrimitiveMode::parse(primitive).is_ok_and(|mode| mode.kind() == PrimitiveKind::Mesh)
+            })
+            .map(primitive_key)
+            .collect()
+    }
+
+    /// `GLTFParser.loadGeometries` for one primitive: its cached geometry, or
+    /// a new one with strips and fans converted to triangles. `normalized`
+    /// holds the keys from [`Self::skinned_primitive_keys`].
+    fn load_geometry(
+        &mut self,
+        mesh: usize,
+        index: usize,
+        primitive: &Value,
+        mode: PrimitiveMode,
+        normalized: &HashSet<String>,
+    ) -> Result<Rc<BufferGeometry>, Error> {
+        let key = primitive_key(primitive);
+        if let Some(geometry) = self.primitive_cache.get(&key) {
+            return Ok(geometry.clone());
+        }
+
+        let mut geometry = self.build_geometry(mesh, index, primitive)?;
+        match mode {
+            PrimitiveMode::TriangleStrip => {
+                to_triangles_draw_mode(&mut geometry, DrawMode::TriangleStrip);
+            }
+            PrimitiveMode::TriangleFan => {
+                to_triangles_draw_mode(&mut geometry, DrawMode::TriangleFan);
+            }
+            PrimitiveMode::LineLoop => close_line_loop(&mut geometry),
+            _ => {}
+        }
+        // Before the geometry is shared, so every instance sees the same one.
+        if geometry.has_attribute("skinIndex") && normalized.contains(&key) {
+            normalize_geometry_skin_weights(&mut geometry);
+        }
+
+        let geometry = Rc::new(geometry);
+        self.primitive_cache.insert(key, geometry.clone());
+        Ok(geometry)
+    }
+
+    /// `addPrimitiveAttributes` + `addMorphTargets`, after the Draco decoder.
+    fn build_geometry(
+        &self,
+        mesh: usize,
+        index: usize,
+        primitive: &Value,
+    ) -> Result<BufferGeometry, Error> {
+        let mut geometry = BufferGeometry::new();
+
+        // `GLTFDracoMeshCompressionExtension.decodePrimitive`, then
+        // `addPrimitiveAttributes` fills in whatever it did not set.
+        if let Some(draco) = self.draco_primitive(mesh, index, primitive)? {
+            for attribute in &draco.attributes {
+                geometry.set_attribute(&attribute.name, draco_buffer_attribute(attribute));
+            }
+            geometry.index = draco.index.map(|v| BufferAttribute::uint32(v, 1, false));
+        }
+
+        for (semantic, accessor) in primitive
+            .get("attributes")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+        {
+            let Some(accessor) = accessor.as_u64() else {
+                continue;
+            };
+            let name = attribute_name(&semantic);
+            // `if ( threeAttributeName in geometry.attributes ) continue;`
+            if geometry.get_attribute(&name).is_some() {
+                continue;
+            }
+            let mut attribute = self.attribute(accessor as usize)?;
+            // `JOINTS_0` is an unnormalized `Uint8`/`Uint16` accessor and
+            // stays one in three.js all the way to
+            // `WebGPUAttributeUtils.createAttribute()`; `skinning()` reads
+            // it as a `uvec4`.
+            if name == "skinIndex" {
+                let values = attribute.array().iter().map(|v| *v as u32).collect();
+                attribute = BufferAttribute::uint32(values, attribute.item_size, false);
+            }
+            geometry.set_attribute(&name, attribute);
+        }
+
+        // `if ( primitiveDef.indices !== undefined && ! geometry.index )`
+        if let (Some(accessor), None) = (json_usize(primitive, "indices"), &geometry.index) {
+            geometry.index = Some(self.index_attribute(accessor)?.into());
+        }
+
+        // `// Relative morph targets`
+        let targets = primitive
+            .get("targets")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        for semantic in MORPH_SEMANTICS {
+            if !targets.iter().any(|target| target.get(semantic).is_some()) {
+                continue;
+            }
+            geometry.morph_targets_relative = true;
+
+            let name = attribute_name(semantic);
+            let mut attributes = Vec::new();
+            for target in &targets {
+                attributes.push(match json_usize(target, semantic) {
+                    Some(accessor) => self.attribute(accessor)?,
+                    // **Divergence from three.js 5f610f5**: a target without
+                    // the semantic is no displacement, as glTF defines it.
+                    // three adds the base attribute as if it were a delta.
+                    None => geometry.get_attribute(&name).map_or_else(
+                        || BufferAttribute::new(Vec::new(), 3),
+                        |base| {
+                            let zeros = vec![0.0; base.count() * base.item_size];
+                            BufferAttribute::new(zeros, base.item_size)
+                        },
+                    ),
+                });
+            }
+            geometry.set_morph_attribute(&name, attributes);
+        }
+
+        Ok(geometry)
+    }
+
+    /// `GLTFMeshGpuInstancing.createNodeMesh`'s per-instance data, or `None`
+    /// when the node is not instanced: no attributes, or a mesh with points
+    /// or lines in it, which three.js then draws once.
+    fn load_instances(
+        &self,
+        node_def: &Value,
+        mesh: &MeshTemplate,
+    ) -> Result<Option<Rc<Instances>>, Error> {
+        let Some(accessors) = node_def
+            .pointer("/extensions/EXT_mesh_gpu_instancing/attributes")
+            .and_then(Value::as_object)
+            .filter(|accessors| !accessors.is_empty())
+        else {
+            return Ok(None);
+        };
+        if mesh
+            .primitives
+            .iter()
+            .any(|p| p.kind != PrimitiveKind::Mesh)
+        {
+            return Ok(None);
+        }
+
+        let mut attributes = Vec::with_capacity(accessors.len());
+        for (name, accessor) in accessors {
+            let accessor = accessor.as_u64().ok_or(GltfError::MissingField {
+                what: "EXT_mesh_gpu_instancing attribute accessor",
+            })? as usize;
+            attributes.push((name.clone(), self.attribute(accessor)?));
+        }
+        // The extension requires equal counts; the smallest is in every range.
+        let count = attributes.iter().map(|(_, a)| a.count()).min().unwrap_or(0);
+
+        let mut take = |name: &str| {
+            let at = attributes.iter().position(|(key, _)| key == name)?;
+            Some(attributes.swap_remove(at).1)
+        };
+        let translation = take("TRANSLATION");
+        let rotation = take("ROTATION");
+        let scale = take("SCALE");
+        // **Divergence from three.js 5f610f5**: the alpha of a four-component
+        // colour is dropped. three keeps it and then reads the array three
+        // floats at a time, so every instance but the first is miscoloured.
+        let color = take("_COLOR_0").filter(|a| a.item_size >= 3).map(|a| {
+            (0..count)
+                .flat_map(|i| (0..3).map(move |c| (i, c)))
+                .map(|(i, c)| a.get_component(i, c) as f32)
+                .collect()
+        });
+
+        let matrices = (0..count)
+            .map(|i| {
+                let position = translation
+                    .as_ref()
+                    .map_or(Vector3::ZERO, |a| a.get_vector3(i));
+                let quaternion = rotation.as_ref().map_or_else(Quaternion::default, |a| {
+                    Quaternion::new(a.get_x(i), a.get_y(i), a.get_z(i), a.get_w(i))
+                });
+                let scale = scale
+                    .as_ref()
+                    .map_or(Vector3::new(1.0, 1.0, 1.0), |a| a.get_vector3(i));
+                let mut matrix = Matrix4::identity();
+                matrix.compose(&position, &quaternion, &scale);
+                matrix
+            })
+            .collect();
+
+        let attributes = attributes
+            .into_iter()
+            .map(|(name, a)| {
+                let array = a.array().clone();
+                (name, BufferAttribute::new_instanced(array, a.item_size))
+            })
+            .collect();
+        Ok(Some(Rc::new(Instances {
+            matrices,
+            color,
+            attributes,
+        })))
     }
 
     /// `GLTFDracoMeshCompressionExtension.decodePrimitive` for mesh `mesh`'s
@@ -2185,6 +2499,16 @@ impl GltfLoader {
                 .unwrap_or([0.0; 3]);
 
             materials.push(GltfMaterial {
+                bump_factor: material_def
+                    .pointer("/extensions/EXT_materials_bump")
+                    .map(|bump| {
+                        bump.get("bumpFactor")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(1.0)
+                    }),
+                bump_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/EXT_materials_bump/bumpTexture"),
+                ),
                 name: material_def
                     .get("name")
                     .and_then(Value::as_str)
@@ -2500,64 +2824,116 @@ impl GltfLoader {
     /// `assignTexture( ..., colorSpace )` does.
     fn load_texture(
         &self,
-        cache: &mut HashMap<usize, Texture>,
+        cache: &mut TextureCache,
         textures: &[GltfTexture],
         images: &[GltfImage],
         index: usize,
     ) -> Result<Option<Texture>, Error> {
-        if let Some(texture) = cache.get(&index) {
-            return Ok(Some(texture.clone()));
-        }
-
         let Some(def) = textures.get(index) else {
             return Ok(None);
         };
-
         // `GLTFTextureBasisUExtension.loadTexture` runs before the default
         // `loadTexture`, and wins when the texture has the extension: the
         // KTX 2.0 image goes through `KTX2Loader` and `source`, if any, is
         // never read.
-        let texture = if let Some(image) = def.basisu_source.and_then(|source| images.get(source)) {
-            self.ktx2_loader.parse(&image.data)?.into_texture()?
-        } else {
-            let Some(image) = def.source.and_then(|source| images.get(source)) else {
-                return Ok(None);
-            };
-            TextureLoader::new().from_bytes(&image.data, image.mime_type.as_deref())?
+        let basisu = def.basisu_source.filter(|&source| source < images.len());
+        let Some(source) = basisu.or(def.source) else {
+            return Ok(None);
+        };
+        let Some(image) = images.get(source) else {
+            return Ok(None);
         };
 
-        // `texture.flipY = false` in `GLTFParser.loadTextureImage`: glTF UVs
-        // have their origin at the top left, so the image is not flipped.
-        texture.set_flip_y(false);
+        // `( sourceDef.uri || sourceDef.bufferView ) + ':' + textureDef.sampler`
+        let image_key = match image.uri.as_deref().filter(|uri| !uri.is_empty()) {
+            Some(uri) => ImageKey::Uri(uri.to_string()),
+            None => ImageKey::BufferView(
+                self.json
+                    .pointer(&format!("/images/{source}"))
+                    .and_then(|image| json_usize(image, "bufferView")),
+            ),
+        };
+        let key = (image_key, def.sampler);
+        if let Some(texture) = cache.textures.get(&key) {
+            return Ok(texture.clone());
+        }
 
-        let sampler = def
-            .sampler
-            .and_then(|i| self.json.pointer(&format!("/samplers/{i}")))
-            .cloned()
-            .unwrap_or(Value::Null);
+        // `loadImageSource`: one decode per image. The cache keeps it as decoded
+        // and each sampler gets a clone, so no slot's colour space reaches another.
+        let decoded = match cache.sources.entry(source) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let decoded = if basisu.is_some() {
+                    let ktx2 = self.ktx2_loader.parse(&image.data);
+                    ktx2.and_then(|ktx2| ktx2.into_texture())
+                } else {
+                    TextureLoader::new().from_bytes(&image.data, image.mime_type.as_deref())
+                };
+                // three.js logs, resolves the texture to `null`, and leaves
+                // the material's slot empty.
+                let decoded = decoded
+                    .inspect_err(|error| {
+                        let name = image.uri.as_deref().filter(|uri| !uri.starts_with("data:"));
+                        eprintln!(
+                            "THREE.GLTFLoader: Couldn't load texture {}: {error}",
+                            name.map_or_else(|| format!("image {source}"), str::to_string)
+                        );
+                    })
+                    .ok();
+                entry.insert(decoded)
+            }
+        };
+        let texture = decoded.as_ref().map(Texture::clone_texture);
+        if let Some(texture) = &texture {
+            self.apply_sampler(texture, def.sampler);
+        }
 
-        // `WEBGL_FILTERS` / `WEBGL_WRAPPINGS`, with glTF's defaults (REPEAT,
-        // and three.js' own `LinearFilter` / `LinearMipmapLinearFilter`).
-        let wrap = |name: &str| match sampler.get(name).and_then(Value::as_u64) {
-            Some(33071) => Wrapping::ClampToEdge,
-            // `MirroredRepeatWrapping` is not ported; nothing on the ladder
-            // uses it and it would be a silent difference, so it is refused.
+        cache.textures.insert(key, texture.clone());
+        Ok(texture)
+    }
+
+    /// `GLTFParser.loadTextureImage`'s texture parameters: `flipY` off, since
+    /// glTF UVs start at the top left, and the sampler through `WEBGL_FILTERS`
+    /// and `WEBGL_WRAPPINGS`.
+    fn apply_sampler(&self, texture: &Texture, sampler: Option<usize>) {
+        let sampler = sampler.and_then(|i| self.json.pointer(&format!("/samplers/{i}")));
+        let parameter = |name: &str| sampler.and_then(|s| s.get(name)).and_then(Value::as_u64);
+
+        let mag_filter = match parameter("magFilter") {
+            Some(GL_NEAREST | GL_NEAREST_MIPMAP_NEAREST | GL_NEAREST_MIPMAP_LINEAR) => {
+                TextureFilter::Nearest
+            }
+            _ => TextureFilter::Linear,
+        };
+        let min_filter = match parameter("minFilter") {
+            Some(GL_NEAREST) => MinFilter::Nearest,
+            Some(GL_LINEAR) => MinFilter::Linear,
+            Some(GL_NEAREST_MIPMAP_NEAREST) => MinFilter::NearestMipmapNearest,
+            Some(GL_LINEAR_MIPMAP_NEAREST) => MinFilter::LinearMipmapNearest,
+            Some(GL_NEAREST_MIPMAP_LINEAR) => MinFilter::NearestMipmapLinear,
+            _ => MinFilter::LinearMipmapLinear,
+        };
+        let wrapping = |name: &str| match parameter(name) {
+            Some(GL_CLAMP_TO_EDGE) => Wrapping::ClampToEdge,
+            Some(GL_MIRRORED_REPEAT) => Wrapping::MirroredRepeat,
             _ => Wrapping::Repeat,
         };
-        texture.set_wrapping(wrap("wrapS"), wrap("wrapT"));
 
-        if let Some(9728) = sampler.get("magFilter").and_then(Value::as_u64) {
-            texture.set_mag_filter(TextureFilter::Nearest);
-        }
-        match sampler.get("minFilter").and_then(Value::as_u64) {
-            Some(9728) => texture.set_min_filter(MinFilter::Nearest),
-            Some(9729) => texture.set_min_filter(MinFilter::Linear),
-            _ => texture.set_min_filter(MinFilter::LinearMipmapLinear),
-        }
+        let compressed = texture.borrow().format.is_compressed();
+        texture.set_flip_y(false);
+        texture.set_mag_filter(mag_filter);
+        texture.set_min_filter(min_filter);
+        texture.set_wrapping(wrapping("wrapS"), wrapping("wrapT"));
+        texture.set_generate_mipmaps(
+            !compressed && !matches!(min_filter, MinFilter::Nearest | MinFilter::Linear),
+        );
+    }
 
-        cache.insert(index, texture.clone());
-
-        Ok(Some(texture))
+    fn uses_extension(&self, name: &str) -> bool {
+        self.json
+            .get("extensionsUsed")
+            .and_then(Value::as_array)
+            .is_some_and(|used| used.iter().any(|used| used == name))
     }
 
     /// `GLTFParser.assignTexture` — the texture a material *reference* names,
@@ -2574,7 +2950,7 @@ impl GltfLoader {
     /// the base colour at `offset ( -3, 3 ) scale ( 7, 7 )`.
     fn assign_texture(
         &self,
-        cache: &mut HashMap<usize, Texture>,
+        cache: &mut TextureCache,
         textures: &[GltfTexture],
         images: &[GltfImage],
         map_def: &GltfTextureRef,
@@ -2589,7 +2965,12 @@ impl GltfLoader {
             texture.set_channel(tex_coord);
         }
 
-        if let Some(transform) = &map_def.transform {
+        // `parser.extensions` holds only what `extensionsUsed` names.
+        let transform = map_def
+            .transform
+            .as_ref()
+            .filter(|_| self.uses_extension("KHR_texture_transform"));
+        if let Some(transform) = transform {
             let no_op = transform.tex_coord.is_none_or(|n| n == texture.channel())
                 && transform.offset.is_none()
                 && transform.rotation.is_none()
@@ -2658,24 +3039,17 @@ impl GltfLoader {
     /// program cache is keyed on the generated WGSL, not on the material.
     fn final_material(
         &self,
-        texture_cache: &mut HashMap<usize, Texture>,
+        texture_cache: &mut TextureCache,
         material_cache: &mut HashMap<MaterialVariant, MeshBasicNodeMaterial>,
         primitive: &GltfPrimitive,
         materials: &[GltfMaterial],
         textures: &[GltfTexture],
         images: &[GltfImage],
-    ) -> Result<Option<MeshBasicNodeMaterial>, Error> {
-        // `mesh.material` is undefined for a primitive with no material, and the
-        // renderer falls back to its own default — `Mesh::new`'s `None`.
-        let Some(index) = primitive.material else {
-            return Ok(None);
-        };
-        let Some(def) = materials.get(index) else {
-            return Ok(None);
-        };
-
+    ) -> Result<MeshBasicNodeMaterial, Error> {
         let variant = MaterialVariant {
-            material: index,
+            material: primitive.material,
+            kind: primitive.kind,
+            instanced: primitive.instances.is_some(),
             // `geometry.attributes.tangent === undefined`, and the two beside it.
             use_derivative_tangents: !primitive.geometry.has_attribute("tangent"),
             use_vertex_colors: primitive.geometry.has_attribute("color"),
@@ -2683,18 +3057,35 @@ impl GltfLoader {
         };
 
         if let Some(cached) = material_cache.get(&variant) {
-            return Ok(Some(cached.clone()));
+            return Ok(cached.clone());
         }
 
-        let unlit = def
-            .extensions
-            .iter()
-            .any(|name| name == "KHR_materials_unlit");
-        let mut material = if unlit {
-            self.build_unlit_material(texture_cache, def, textures, images)?
-        } else {
-            self.build_material(texture_cache, def, textures, images)?
+        let mut material = match primitive.material {
+            // `createDefaultMaterial`
+            None => MeshBasicNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 1.0),
+            Some(index) => {
+                let def = materials.get(index).ok_or(GltfError::MissingIndex {
+                    kind: "material",
+                    index,
+                })?;
+                if def.extensions.iter().any(|n| n == "KHR_materials_unlit") {
+                    self.build_unlit_material(texture_cache, def, textures, images)?
+                } else {
+                    self.build_material(texture_cache, def, textures, images)?
+                }
+            }
         };
+        match primitive.kind {
+            PrimitiveKind::Mesh => {}
+            PrimitiveKind::LineSegments | PrimitiveKind::Line => {
+                material =
+                    flat_color_material(MeshBasicNodeMaterial::line(material.color), material);
+            }
+            PrimitiveKind::Points => {
+                material = flat_color_material(MeshBasicNodeMaterial::points(), material);
+                material.size_attenuation = false;
+            }
+        }
 
         if variant.use_vertex_colors {
             material.vertex_colors = true;
@@ -2702,10 +3093,14 @@ impl GltfLoader {
         if variant.use_flat_shading {
             material.flat_shading = true;
         }
-        // `if ( material.normalScale && useDerivativeTangents )` —
-        // `MeshBasicMaterial` has no `normalScale`, so an unlit material keeps
-        // its field as it is.
-        if variant.use_derivative_tangents && !unlit {
+        // `if ( material.normalScale && useDerivativeTangents )` — only a
+        // standard material has a `normalScale`. An instanced mesh's is flipped
+        // twice, which is back where it started.
+        let has_normal_scale = matches!(
+            material.kind,
+            MaterialKind::Standard | MaterialKind::Physical
+        );
+        if variant.use_derivative_tangents && !variant.instanced && has_normal_scale {
             // mrdoob/three.js#11438: the derivative TBN frame `setupNormal()`
             // falls back to has the opposite handedness. three flips the scale
             // whenever the material *has* a `normalScale` — which every
@@ -2715,14 +3110,14 @@ impl GltfLoader {
             material.normal_scale.y *= -1.0;
             // `if ( cachedMaterial.clearcoatNormalScale ) …` — every
             // `MeshPhysicalMaterial` has one, map or not.
-            if material.kind == crate::materials::MaterialKind::Physical {
+            if material.kind == MaterialKind::Physical {
                 material.clearcoat_normal_scale.y *= -1.0;
             }
         }
 
         material_cache.insert(variant, material.clone());
 
-        Ok(Some(material))
+        Ok(material)
     }
 
     /// `GLTFParser.loadMaterial` for a material with `KHR_materials_unlit`:
@@ -2736,7 +3131,7 @@ impl GltfLoader {
     /// none of them, and it reads none of the PBR extensions either.
     fn build_unlit_material(
         &self,
-        cache: &mut HashMap<usize, Texture>,
+        cache: &mut TextureCache,
         material: &GltfMaterial,
         textures: &[GltfTexture],
         images: &[GltfImage],
@@ -2754,13 +3149,12 @@ impl GltfLoader {
         } else {
             Side::Front
         };
-        // `alphaMode`, as in `build_material` (and `MASK` unwired for the
-        // same reason).
+        // `alphaMode`, as in `build_material`.
         if material.alpha_mode == "BLEND" {
             out.transparent = true;
             out.depth_write = false;
-        } else {
-            out.transparent = false;
+        } else if material.alpha_mode == "MASK" {
+            out.alpha_test = material.alpha_cutoff;
         }
         if let Some(map_def) = &material.base_color_texture {
             out.map = self.assign_texture(cache, textures, images, map_def, ColorSpace::Srgb)?;
@@ -2776,7 +3170,7 @@ impl GltfLoader {
     /// `normalScale.y` flip — is [`Self::final_material`]'s half.
     fn build_material(
         &self,
-        cache: &mut HashMap<usize, Texture>,
+        cache: &mut TextureCache,
         material: &GltfMaterial,
         textures: &[GltfTexture],
         images: &[GltfImage],
@@ -2793,7 +3187,8 @@ impl GltfLoader {
             || material.iridescence.is_some()
             || material.clearcoat_factor.is_some()
             || material.transmission_factor.is_some()
-            || material.thickness_factor.is_some();
+            || material.thickness_factor.is_some()
+            || material.bump_factor.is_some();
         let mut out = if physical {
             MeshBasicNodeMaterial::physical(
                 Color::new(r, g, b),
@@ -2882,6 +3277,15 @@ impl GltfLoader {
             out.normal_map =
                 self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
             out.normal_scale = Vector2::new(material.normal_scale, material.normal_scale);
+        }
+
+        // `GLTFMaterialsBumpExtension.extendMaterialParams`.
+        if let Some(factor) = material.bump_factor {
+            out.bump_scale = factor;
+        }
+        if let Some(map_def) = &material.bump_texture {
+            out.bump_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
         }
 
         if let Some(ior) = material.ior {
@@ -2984,7 +3388,24 @@ impl GltfLoader {
     }
 
     /// `GLTFParser.loadAnimation`.
-    fn load_animations(&self, nodes: &[ObjectRef]) -> Result<Vec<AnimationClip>, Error> {
+    fn load_animations(
+        &self,
+        nodes: &[ObjectRef],
+        primitives: &[GltfPrimitive],
+    ) -> Result<Vec<AnimationClip>, Error> {
+        // `object.morphTargetInfluences`, which points and lines have too.
+        let morphing: HashSet<_> = primitives
+            .iter()
+            .filter(|primitive| !primitive.morph_target_influences.borrow().is_empty())
+            .map(|primitive| primitive.node.borrow().id)
+            .collect();
+        // The primitives of a mesh on several nodes repeat their names.
+        let mut names = HashSet::new();
+        let repeated_names: HashSet<_> = primitives
+            .iter()
+            .map(|primitive| primitive.node.borrow().name.clone())
+            .filter(|name| !names.insert(name.clone()))
+            .collect();
         let mut clips = Vec::new();
 
         for (index, animation_def) in self
@@ -3074,18 +3495,21 @@ impl GltfLoader {
                 // resolve to the scene root.
                 let mut target_nodes = Vec::new();
                 if property == "morphTargetInfluences" {
-                    collect_morph_targets(node, &mut target_nodes);
+                    target_nodes.push(node.clone());
                     if node.borrow().is_group {
-                        for child in node.children() {
-                            collect_morph_targets(&child, &mut target_nodes);
-                        }
+                        target_nodes.extend(node.children().iter().cloned());
                     }
+                    target_nodes.retain(|node| morphing.contains(&node.borrow().id));
                 } else {
                     target_nodes.push(node.clone());
                 }
 
                 for target_node in target_nodes {
-                    let track_name = format!("{}.{}", animation_target_key(&target_node), property);
+                    let track_name = format!(
+                        "{}.{}",
+                        animation_target_key(&target_node, &repeated_names),
+                        property
+                    );
                     let track = match property {
                         "quaternion" => KeyframeTrack::quaternion(
                             &track_name,
@@ -3295,6 +3719,13 @@ struct NodePass<'a> {
     joints: &'a [bool],
     camera_refs: NodeRefCache,
     light_refs: NodeRefCache,
+    mesh_refs: NodeRefCache,
+    /// `meshDef.isSkinnedMesh`, by mesh index.
+    skinned_meshes: &'a HashSet<usize>,
+    /// [`GltfLoader::skinned_primitive_keys`].
+    normalized_primitives: &'a HashSet<String>,
+    /// `getDependency( 'mesh' )`'s cache, by mesh index.
+    meshes: HashMap<usize, MeshTemplate>,
     /// By camera index; `None` for one that was skipped.
     cameras: HashMap<usize, Option<GltfCamera>>,
     lights: HashMap<usize, ObjectRef>,
@@ -3302,6 +3733,283 @@ struct NodePass<'a> {
     mesh_attachments: Vec<MeshAttachment>,
     nodes: Vec<Option<ObjectRef>>,
     visit_state: Vec<VisitState>,
+}
+
+/// `GLTFParser.loadMesh`'s result: what every node naming the mesh shares.
+struct MeshTemplate {
+    primitives: Vec<PrimitiveTemplate>,
+    /// `group.userData`, when there is not exactly one primitive.
+    group_user_data: serde_json::Map<String, Value>,
+}
+
+/// `GLTFParser.textureCache` and `sourceCache`. `None` is an image that did
+/// not load.
+#[derive(Default)]
+struct TextureCache {
+    /// By `loadTextureImage`'s key: the image and the sampler index.
+    textures: HashMap<(ImageKey, Option<usize>), Option<Texture>>,
+    /// By image index.
+    sources: HashMap<usize, Option<Texture>>,
+}
+
+/// `sourceDef.uri || sourceDef.bufferView`.
+#[derive(PartialEq, Eq, Hash)]
+enum ImageKey {
+    Uri(String),
+    BufferView(Option<usize>),
+}
+
+struct PrimitiveTemplate {
+    name: String,
+    geometry: Rc<BufferGeometry>,
+    material: Option<usize>,
+    kind: PrimitiveKind,
+    /// Built as a `SkinnedMesh`: the mesh is skinned and has both attributes.
+    skinned: bool,
+    user_data: serde_json::Map<String, Value>,
+    morph_target_influences: Vec<f64>,
+    morph_target_dictionary: Vec<(String, usize)>,
+}
+
+impl MeshTemplate {
+    /// `_getNodeRef( meshCache )` and `createNodeMesh`'s `nodeDef.weights`:
+    /// puts the mesh on `target`. `instance` is the clone's number, `None`
+    /// when only one node names the mesh.
+    ///
+    /// **Divergence from three.js 5f610f5**: points and lines on several nodes
+    /// keep their morph weights and tracks, as on one node. three's
+    /// `Points.copy` and `Line.copy` lose them.
+    fn attach(
+        &self,
+        target: &ObjectRef,
+        skin: Option<usize>,
+        instance: Option<usize>,
+        node_weights: Option<&[f64]>,
+        instances: Option<Rc<Instances>>,
+    ) -> Vec<GltfPrimitive> {
+        let single = match self.primitives.as_slice() {
+            [primitive] => Some(primitive),
+            _ => None,
+        };
+        {
+            let mut object = target.borrow_mut();
+            if single.is_none() {
+                object.object_type = "Group";
+                object.is_group = true;
+            }
+            // `nodeDef.name`, already set, overrides the mesh's own name.
+            if object.name.is_empty() {
+                let mut name = single.map_or_else(String::new, |p| p.name.clone());
+                if let Some(instance) = instance {
+                    name.push_str(&format!("_instance_{instance}"));
+                }
+                object.name = name;
+            }
+            // So does `nodeDef.extras`, key by key.
+            let user_data = single.map_or(&self.group_user_data, |p| &p.user_data);
+            let node_user_data = std::mem::replace(&mut object.user_data, user_data.clone());
+            overlay_user_data(&mut object.user_data, node_user_data);
+        }
+
+        self.primitives
+            .iter()
+            .map(|primitive| {
+                let node = if single.is_some() {
+                    target.clone()
+                } else {
+                    let child = Object3D::new_node();
+                    {
+                        let mut object = child.borrow_mut();
+                        object.name = primitive.name.clone();
+                        object.user_data = primitive.user_data.clone();
+                    }
+                    target.add(&child);
+                    child
+                };
+
+                let mut influences = primitive.morph_target_influences.clone();
+                if let Some(weights) = node_weights
+                    .filter(|_| primitive.kind == PrimitiveKind::Mesh && !influences.is_empty())
+                {
+                    apply_morph_weights(&mut influences, weights);
+                }
+
+                let mut geometry = primitive.geometry.clone();
+                if let Some(instances) = &instances {
+                    // `InstancedMesh.updateMorphTargets()` is a no-op.
+                    influences.clear();
+                    if !instances.attributes.is_empty() {
+                        let geometry = Rc::make_mut(&mut geometry);
+                        for (name, attribute) in &instances.attributes {
+                            geometry.set_attribute(name, attribute.clone());
+                        }
+                    }
+                }
+
+                GltfPrimitive {
+                    node,
+                    geometry,
+                    material: primitive.material,
+                    kind: primitive.kind,
+                    // three.js binds no skeleton to an `InstancedMesh`.
+                    skin: skin.filter(|_| primitive.skinned && instances.is_none()),
+                    instances: instances.clone(),
+                    morph_target_influences: Rc::new(RefCell::new(influences)),
+                    morph_target_dictionary: match instances {
+                        Some(_) => Vec::new(),
+                        None => primitive.morph_target_dictionary.clone(),
+                    },
+                }
+            })
+            .collect()
+    }
+}
+
+impl GltfPrimitive {
+    /// The object `GLTFParser.loadMesh` or `GLTFMeshGpuInstancing` makes of
+    /// an unskinned primitive, and its `type`.
+    fn payload(&self, material: MeshBasicNodeMaterial) -> (&'static str, Payload) {
+        let geometry = self.geometry.clone();
+        let line = |material, is_line_segments| {
+            Payload::Line(Line {
+                geometry: self.geometry.clone(),
+                material: Some(material),
+                is_line_segments,
+            })
+        };
+        match self.kind {
+            PrimitiveKind::Points => (
+                "Points",
+                Payload::Points(Points {
+                    geometry,
+                    material: Some(material),
+                    count: None,
+                }),
+            ),
+            PrimitiveKind::LineSegments => ("LineSegments", line(material, true)),
+            PrimitiveKind::Line => ("Line", line(material, false)),
+            PrimitiveKind::Mesh => {
+                let mut mesh = Mesh::of(geometry, Some(material));
+                mesh.morph_target_influences = self.morph_target_influences.borrow().clone();
+                match &self.instances {
+                    None => ("Mesh", Payload::Mesh(mesh)),
+                    Some(instances) => (
+                        "InstancedMesh",
+                        Payload::InstancedMesh(instances.mesh(mesh)),
+                    ),
+                }
+            }
+        }
+    }
+}
+
+impl Instances {
+    fn mesh(&self, mesh: Mesh) -> InstancedMesh {
+        let matrices = self.matrices.iter().flat_map(|m| m.elements);
+        let mut mesh = InstancedMesh {
+            mesh,
+            count: self.matrices.len(),
+            instance_matrix: InstancedBufferAttribute::new(
+                matrices.map(|e| e as f32).collect(),
+                16,
+            ),
+            instance_color: self
+                .color
+                .clone()
+                .map(|color| InstancedBufferAttribute::new(color, 3)),
+            bounding_sphere: None,
+        };
+        // three.js computes it on the first frustum test; without it the port
+        // culls every instance by the geometry's own sphere.
+        mesh.compute_bounding_sphere();
+        mesh
+    }
+}
+
+/// `createPrimitiveKey`.
+fn primitive_key(primitive: &Value) -> String {
+    let field = |def: &Value, name: &str| def.get(name).map_or(String::new(), Value::to_string);
+    let mut key = match primitive.pointer("/extensions/KHR_draco_mesh_compression") {
+        Some(draco) => format!(
+            "draco:{}:{}:{}",
+            field(draco, "bufferView"),
+            field(draco, "indices"),
+            attributes_key(draco.get("attributes")),
+        ),
+        None => format!(
+            "{}:{}:{}",
+            field(primitive, "indices"),
+            attributes_key(primitive.get("attributes")),
+            field(primitive, "mode"),
+        ),
+    };
+    for target in primitive
+        .get("targets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        key.push(':');
+        key.push_str(&attributes_key(Some(target)));
+    }
+    key
+}
+
+/// `createAttributesKey`.
+fn attributes_key(attributes: Option<&Value>) -> String {
+    let mut pairs: Vec<String> = attributes
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(name, accessor)| format!("{name}:{accessor};"))
+        .collect();
+    pairs.sort();
+    pairs.concat()
+}
+
+/// Indexes a `LINE_LOOP` as the strip that ends where it began.
+fn close_line_loop(geometry: &mut BufferGeometry) {
+    let mut indices: Vec<u32> = match (&geometry.index, geometry.get_attribute("position")) {
+        (Some(index), _) => (0..index.count()).map(|i| index.get_x(i) as u32).collect(),
+        (None, Some(position)) => (0..position.count() as u32).collect(),
+        (None, None) => return,
+    };
+    indices.extend(indices.first().copied());
+    geometry.set_index(&indices);
+}
+
+/// `Material.prototype.copy.call( to, from )` for the fields `loadMaterial`
+/// sets, with the `color` and `map` `assignFinalMaterial` copies after it.
+fn flat_color_material(
+    mut to: MeshBasicNodeMaterial,
+    from: MeshBasicNodeMaterial,
+) -> MeshBasicNodeMaterial {
+    to.color = from.color;
+    to.map = from.map;
+    to.opacity = from.opacity;
+    to.transparent = from.transparent;
+    to.depth_write = from.depth_write;
+    to.alpha_test = from.alpha_test;
+    to.side = from.side;
+    to
+}
+
+/// What `_loadNodeShallow` writes on a mesh's `userData` for its node:
+/// `gltfExtensions` gains entries, any other key is replaced.
+fn overlay_user_data(
+    user_data: &mut serde_json::Map<String, Value>,
+    node: serde_json::Map<String, Value>,
+) {
+    for (key, value) in node {
+        match (user_data.get_mut(&key), value) {
+            (Some(Value::Object(below)), Value::Object(above)) if key == "gltfExtensions" => {
+                below.extend(above);
+            }
+            (_, value) => {
+                user_data.insert(key, value);
+            }
+        }
+    }
 }
 
 /// A mesh to load onto `target` once names are reserved. `node`, `mesh` and
@@ -3342,7 +4050,7 @@ fn build_camera(camera_def: &Value) -> Option<GltfCamera> {
 }
 
 /// Reference counts and clone counters for `_markDefs` / `_getNodeRef`
-/// (`GLTFParser.cameraCache` and `GLTFLightsExtension.cache`).
+/// (`GLTFParser.meshCache`, `.cameraCache` and `GLTFLightsExtension.cache`).
 #[derive(Default)]
 struct NodeRefCache {
     refs: HashMap<usize, usize>,
@@ -3520,6 +4228,8 @@ fn clone_scene_subtree(
             geometry: prim.geometry.clone(),
             material: prim.material,
             skin: prim.skin,
+            kind: prim.kind,
+            instances: prim.instances.clone(),
             morph_target_influences,
             morph_target_dictionary: prim.morph_target_dictionary.clone(),
         });
@@ -3616,18 +4326,14 @@ fn clone_light_instance(template: &ObjectRef) -> ObjectRef {
     cloned
 }
 
-/// Pushes `node` if it carries morph targets (`collectMorphTargets`).
-fn collect_morph_targets(node: &ObjectRef, out: &mut Vec<ObjectRef>) {
-    if !node.borrow().payload.morph_target_influences().is_empty() {
-        out.push(node.clone());
-    }
-}
-
 /// Track-binding node key: `node.name` when non-empty, else its unique
 /// `Object3D::id` key (matching three.js' `node.name ? node.name : node.uuid`).
-fn animation_target_key(node: &ObjectRef) -> String {
+///
+/// **Divergence from three.js 5f610f5**: a name in `repeated_names` also takes
+/// the id key. three binds every such track to the first node of that name.
+fn animation_target_key(node: &ObjectRef, repeated_names: &HashSet<String>) -> String {
     let object = node.borrow();
-    if object.name.is_empty() {
+    if object.name.is_empty() || repeated_names.contains(&object.name) {
         crate::animation::object3d_target::unnamed_node_key(object.id)
     } else {
         object.name.clone()
@@ -3670,12 +4376,27 @@ fn json_usize(value: &Value, key: &str) -> Option<usize> {
     value.get(key).and_then(Value::as_u64).map(|v| v as usize)
 }
 
+const EXT_MESHOPT: &str = "EXT_meshopt_compression";
+const KHR_MESHOPT: &str = "KHR_meshopt_compression";
+
+/// The meshopt extension of a buffer or bufferView, in the order three.js
+/// registers its two `GLTFMeshoptCompression` plugins.
+fn meshopt_extension(def: &Value) -> Option<(&'static str, &Value)> {
+    let extensions = def.get("extensions")?;
+    [EXT_MESHOPT, KHR_MESHOPT]
+        .into_iter()
+        .find_map(|name| Some((name, extensions.get(name)?)))
+}
+
 /// The `extensionsUsed` names this loader reads, as `GLTFLoader.parse`'s
 /// `switch` and `GLTFParser`'s `extendMaterialParams` calls between them
 /// cover. The geometry-rewriting extensions `KHR_draco_mesh_compression`,
-/// `EXT_meshopt_compression` and `KHR_mesh_quantization` are all here.
+/// `EXT_meshopt_compression`, `KHR_meshopt_compression` and
+/// `KHR_mesh_quantization` are all here.
 const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "EXT_meshopt_compression",
+    "EXT_materials_bump",
+    "EXT_mesh_gpu_instancing",
+    EXT_MESHOPT,
     "EXT_texture_webp",
     "KHR_draco_mesh_compression",
     "KHR_lights_punctual",
@@ -3691,6 +4412,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "KHR_materials_unlit",
     "KHR_materials_volume",
     "KHR_mesh_quantization",
+    KHR_MESHOPT,
     "KHR_texture_basisu",
     "KHR_texture_transform",
 ];
@@ -3698,13 +4420,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
 /// Extensions registered as plugins by three.js `GLTFLoader` at `5f610f5` but
 /// not yet ported here: omitted from `user_data["gltfExtensions"]` to match
 /// three.js, while still refused when named in `extensionsRequired`.
-const UNPORTED_KNOWN_EXTENSIONS: &[&str] = &[
-    "EXT_materials_bump",
-    "EXT_mesh_gpu_instancing",
-    "EXT_texture_avif",
-    "KHR_materials_dispersion",
-    "KHR_meshopt_compression",
-];
+const UNPORTED_KNOWN_EXTENSIONS: &[&str] = &["EXT_texture_avif", "KHR_materials_dispersion"];
 
 /// `GLTFLoader.parse`'s `extensionsRequired` check, made fatal.
 ///

@@ -32,5 +32,6 @@ pub use points::Points;
 pub use quad_mesh::QuadMesh;
 pub use scene::{Background, Scene};
 pub use skeleton::Skeleton;
+pub(crate) use skinned_mesh::normalize_geometry_skin_weights;
 pub use skinned_mesh::{BindMode, SkinnedMesh};
 pub use sprite::Sprite;
