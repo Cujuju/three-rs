@@ -4,6 +4,8 @@
 //! `load()` is synchronous. Commands three ignores without a message (arcs
 //! included) are ignored here too.
 
+use super::loader::{decode_text, LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -170,6 +172,16 @@ fn read_layers(data: &str) -> Vec<Layer> {
     layers
 }
 
+impl ConfigureLoader for GCodeLoader {
+    type Output = ObjectRef;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<ObjectRef, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            Ok(self.parse(&decode_text(bytes)))
+        })
+    }
+}
+
 impl GCodeLoader {
     /// `new GCodeLoader()`.
     pub fn new() -> Self {
@@ -178,7 +190,7 @@ impl GCodeLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<ObjectRef, Error> {
-        Ok(self.parse(&super::read_text(path.as_ref())?))
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( data )`: a group named `gcode`, rotated so the printer's

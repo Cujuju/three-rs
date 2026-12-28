@@ -15,6 +15,7 @@
 //!   more than sixteen components, an input without an offset, and a skin that
 //!   names a joint or weight it does not have. three fills in NaNs.
 
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -27,7 +28,6 @@ use crate::textures::Texture;
 
 use super::js_text::{parse_float, parse_int_auto, split_whitespace_runs, trim};
 use super::xml::{self, XmlElement};
-use super::TextureLoader;
 
 mod animation;
 mod composer;
@@ -65,6 +65,7 @@ type LoadTexture = Rc<dyn Fn(&str) -> Result<Texture, Error>>;
 /// three.js' `ColladaLoader`.
 #[derive(Clone, Default)]
 pub struct ColladaLoader {
+    base: LoaderBase,
     load_texture: Option<LoadTexture>,
 }
 
@@ -153,6 +154,8 @@ fn first<const N: usize>(array: &[f64]) -> [f64; N] {
     std::array::from_fn(|i| at(array, i as f64))
 }
 
+impl_loader!(ColladaLoader);
+
 impl ColladaLoader {
     /// `new ColladaLoader()`.
     pub fn new() -> Self {
@@ -160,7 +163,7 @@ impl ColladaLoader {
     }
 
     /// The loader for the materials' textures, given their URL. By default a
-    /// [`TextureLoader`].
+    /// [`super::TextureLoader`].
     pub fn set_texture_loader(
         &mut self,
         load: impl Fn(&str) -> Result<Texture, Error> + 'static,
@@ -172,16 +175,17 @@ impl ColladaLoader {
     fn texture(&self, url: &str) -> Result<Texture, Error> {
         match &self.load_texture {
             Some(load) => load(url),
-            None => TextureLoader::new().load(url),
+            None => self.base.manager.load_texture(url.as_ref()),
         }
     }
 
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, url: &str) -> Result<Collada, Error> {
-        let bytes = crate::io::read(Path::new(url))?;
-        // `LoaderUtils.extractUrlBase( url )`
-        let base = url.rfind('/').map_or("./", |at| &url[..=at]);
-        self.parse(&String::from_utf8_lossy(&bytes), base)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<Collada, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(&decode_text(bytes), &self.base.scene_path(url))
+            })
     }
 
     /// `loader.parse( text, path )`: the file, and what its image files' names
@@ -202,6 +206,7 @@ impl ColladaLoader {
         }
         let asset = child(&root, "asset").ok_or_else(|| error("no <asset> found"))?;
         let library = library::Library::parse(&root)?;
+        let path = self.base.texture_path(path);
         let load = |image: &str| self.texture(&format!("{path}{image}"));
         let collada = composer::Composer::new(&library, &root, &load).compose()?;
 

@@ -149,6 +149,14 @@ pub(super) fn path_url(path: &Path) -> Cow<'_, str> {
     }
 }
 
+fn directory_url(path: &Path) -> String {
+    let mut url = path_url(path).into_owned();
+    if !url.ends_with('/') {
+        url.push('/');
+    }
+    url
+}
+
 /// Which URL `itemError` gets when a file was read but did not parse. three.js'
 /// loaders differ, by where each one catches the exception.
 #[derive(Clone, Copy)]
@@ -186,6 +194,26 @@ impl LoaderBase {
             path: PathBuf::new(),
             resource_path: PathBuf::new(),
             request_header: BTreeMap::new(),
+        }
+    }
+
+    /// Directory for scene references before the manager rewrites the file URL.
+    pub(super) fn scene_path(&self, url: &Path) -> String {
+        if self.path.as_os_str().is_empty() {
+            let url = path_url(url);
+            return url
+                .rfind('/')
+                .map_or_else(|| "./".into(), |at| url[..=at].into());
+        }
+        directory_url(&self.path)
+    }
+
+    /// An explicit texture directory takes precedence over the scene directory.
+    pub(super) fn texture_path<'a>(&self, scene: &'a str) -> Cow<'a, str> {
+        if self.resource_path.as_os_str().is_empty() {
+            Cow::Borrowed(scene)
+        } else {
+            Cow::Owned(directory_url(&self.resource_path))
         }
     }
 

@@ -19,6 +19,42 @@ enum Image {
     Embedded(&'static str, Vec<u8>),
 }
 
+impl Image {
+    fn load(&self, loader: &FbxLoader, node: &Node, path: &str) -> Result<Texture, Error> {
+        let name = match self {
+            Self::Embedded(mime_type, bytes) => {
+                return match &loader.load_texture {
+                    Some(load) => load(&FbxImage::Embedded { mime_type, bytes }),
+                    None => crate::loaders::TextureLoader::new().from_bytes(bytes, Some(mime_type)),
+                };
+            }
+            Self::File(name) => name,
+        };
+        let url = format!("{path}{name}");
+        if let Some(load) = &loader.load_texture {
+            return load(&FbxImage::File(url));
+        }
+        let extension = node
+            .text("FileName")
+            .unwrap_or(name)
+            .rsplit('.')
+            .next()
+            .unwrap_or_default();
+        let manager = &loader.base.manager;
+        let Some(handler) = manager.get_handler(&format!(".{}", extension.to_lowercase())) else {
+            return manager.load_texture(url.as_ref());
+        };
+        let file = if handler.base().path.as_os_str().is_empty() {
+            &url
+        } else {
+            name
+        };
+        let value = handler.load_any(file.as_ref())?;
+        crate::loaders::texture_loader::handler_texture(value)
+            .ok_or_else(|| error("Texture handler did not return a Texture"))?
+    }
+}
+
 /// A string field that is neither absent nor empty.
 fn text<'a>(node: &'a Node, key: &str) -> Option<&'a str> {
     node.text(key).filter(|text| !text.is_empty())
@@ -77,11 +113,7 @@ fn textures(file: &File, loader: &FbxLoader, path: &str) -> Result<HashMap<Id, T
             eprintln!("FBXLoader: Undefined filename, skipping texture.");
             continue;
         };
-        let image = match image {
-            Image::File(name) => FbxImage::File(format!("{path}{name}")),
-            Image::Embedded(mime_type, bytes) => FbxImage::Embedded { mime_type, bytes },
-        };
-        let texture = match loader.texture(&image) {
+        let texture = match image.load(loader, node, path) {
             Ok(texture) => texture,
             Err(error) => {
                 eprintln!("FBXLoader: Skipping a texture: {error}");

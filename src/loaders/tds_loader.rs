@@ -13,6 +13,7 @@
 //! - a zero-length chunk, on which three never returns, and a face with a
 //!   vertex the mesh does not have are errors.
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -25,7 +26,6 @@ use crate::objects::{Group, Mesh};
 use crate::textures::Texture;
 
 use super::byte_view::ByteView;
-use super::TextureLoader;
 
 const LOADER: &str = "TDSLoader";
 
@@ -193,9 +193,7 @@ type LoadTexture = Rc<dyn Fn(&str) -> Result<Texture, Error>>;
 /// `new TDSLoader()`.
 #[derive(Clone, Default)]
 pub struct TdsLoader {
-    /// `loader.resourcePath`, put in front of the texture names. Textures are
-    /// looked up beside the file when it is empty.
-    pub resource_path: String,
+    base: LoaderBase,
     load_texture: Option<LoadTexture>,
 }
 
@@ -207,6 +205,8 @@ struct Parser<'a> {
     materials: HashMap<String, MeshBasicNodeMaterial>,
 }
 
+impl_loader!(TdsLoader);
+
 impl TdsLoader {
     /// `new TDSLoader()`.
     pub fn new() -> Self {
@@ -214,7 +214,7 @@ impl TdsLoader {
     }
 
     /// The loader for the materials' textures, given their resolved path. By
-    /// default [`TextureLoader::load`].
+    /// default [`super::TextureLoader::load`].
     pub fn set_texture_loader(
         &mut self,
         load: impl Fn(&str) -> Result<Texture, Error> + 'static,
@@ -224,23 +224,20 @@ impl TdsLoader {
     }
 
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, url: &str) -> Result<ObjectRef, Error> {
-        let bytes = crate::io::read(Path::new(url))?;
-        // `LoaderUtils.extractUrlBase( url )`
-        let base = url.rfind('/').map_or("./", |at| &url[..=at]);
-        self.parse(&bytes, base)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<ObjectRef, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes, &self.base.scene_path(url))
+            })
     }
 
     /// `loader.parse( arraybuffer, path )`: a [`Group`] of meshes.
     pub fn parse(&self, buffer: &[u8], path: &str) -> Result<ObjectRef, Error> {
-        let path = if self.resource_path.is_empty() {
-            path
-        } else {
-            &self.resource_path
-        };
+        let path = self.base.texture_path(path);
         let mut parser = Parser {
             loader: self,
-            path,
+            path: &path,
             group: Group::new(),
             materials: HashMap::new(),
         };
@@ -323,7 +320,7 @@ impl Parser<'_> {
                 let url = format!("{}{}", self.path, next.read_string()?);
                 texture = Some(match &self.loader.load_texture {
                     Some(load) => load(&url)?,
-                    None => TextureLoader::new().load(&url)?,
+                    None => self.loader.base.manager.load_texture(url.as_ref())?,
                 });
                 return Ok(());
             }

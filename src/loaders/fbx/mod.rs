@@ -17,6 +17,7 @@
 //!   nested hundreds deep, and a rotation of thousands of turns between two
 //!   keys are errors.
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -25,8 +26,6 @@ use crate::cameras::PerspectiveCamera;
 use crate::core::ObjectRef;
 use crate::error::Error;
 use crate::textures::Texture;
-
-use super::TextureLoader;
 
 mod animation;
 mod binary;
@@ -78,6 +77,7 @@ type LoadTexture = Rc<dyn Fn(&FbxImage) -> Result<Texture, Error>>;
 /// three.js' `FBXLoader`.
 #[derive(Clone)]
 pub struct FbxLoader {
+    base: LoaderBase,
     /// Whether to cut clips to their stack's `LocalStart` and `LocalStop`.
     /// Default `false`.
     pub trim_animation_clips: bool,
@@ -97,17 +97,20 @@ fn unsupported_version(version: f64) -> Error {
     tree::error(format!("FBX version not supported, FileVersion: {version}"))
 }
 
+impl_loader!(FbxLoader);
+
 impl FbxLoader {
     /// `new FBXLoader()`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             trim_animation_clips: false,
             default_aspect: 1.0,
             load_texture: None,
         }
     }
 
-    /// The loader for the materials' textures. By default a [`TextureLoader`].
+    /// The loader for the materials' textures. By default a [`super::TextureLoader`].
     pub fn set_texture_loader(
         &mut self,
         load: impl Fn(&FbxImage) -> Result<Texture, Error> + 'static,
@@ -116,22 +119,13 @@ impl FbxLoader {
         self
     }
 
-    fn texture(&self, image: &FbxImage) -> Result<Texture, Error> {
-        match (&self.load_texture, image) {
-            (Some(load), _) => load(image),
-            (None, FbxImage::File(path)) => TextureLoader::new().load(path),
-            (None, FbxImage::Embedded { mime_type, bytes }) => {
-                TextureLoader::new().from_bytes(bytes, Some(mime_type))
-            }
-        }
-    }
-
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, url: &str) -> Result<Fbx, Error> {
-        let bytes = crate::io::read(Path::new(url))?;
-        // `LoaderUtils.extractUrlBase( url )`
-        let base = url.rfind('/').map_or("./", |at| &url[..=at]);
-        self.parse(&bytes, base)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<Fbx, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes, &self.base.scene_path(url))
+            })
     }
 
     /// `loader.parse( FBXBuffer, path )`.
@@ -151,7 +145,7 @@ impl FbxLoader {
             text::parse(text)?
         };
         let file = tree::File::new(tree)?;
-        let materials = material::parse(&file, self, path)?;
+        let materials = material::parse(&file, self, &self.base.texture_path(path))?;
         let mut deformers = deformer::Deformers::new(&file)?;
         let geometries = geometry::parse(&file, &deformers)?;
         let is_geometry: std::collections::HashSet<_> = geometries.keys().copied().collect();

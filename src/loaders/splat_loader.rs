@@ -4,6 +4,8 @@
 //!
 //! Difference from three.js: `load()` is synchronous.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::addons::gaussian_splat_utils::{covariance, create_gaussian_splat_geometry};
@@ -19,6 +21,14 @@ const ROW_SIZE_BYTES: usize = 32;
 #[derive(Debug, Clone, Default)]
 pub struct SplatLoader;
 
+impl ConfigureLoader for SplatLoader {
+    type Output = BufferGeometry;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<BufferGeometry, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl SplatLoader {
     /// `new SPLATLoader()`.
     pub fn new() -> Self {
@@ -27,7 +37,7 @@ impl SplatLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<BufferGeometry, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

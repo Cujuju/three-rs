@@ -5,6 +5,8 @@
 //! the file does not declare, throw a `TypeError` in three; here each is an
 //! [`Error::Model`]. Columns are counted in characters.
 
+use super::loader::{decode_text, LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -80,6 +82,16 @@ fn parse_atom(line: &str) -> Result<PdbAtom, Error> {
     })
 }
 
+impl ConfigureLoader for PdbLoader {
+    type Output = Pdb;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Pdb, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            self.parse(&decode_text(bytes))
+        })
+    }
+}
+
 impl PdbLoader {
     /// `new PDBLoader()`.
     pub fn new() -> Self {
@@ -88,7 +100,7 @@ impl PdbLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Pdb, Error> {
-        self.parse(&super::read_text(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( text )`.

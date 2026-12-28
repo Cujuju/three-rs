@@ -1098,3 +1098,84 @@ fn material_subdirectory_uses_native_paths_under_a_canonical_base() {
         json!(["progress", "dir/textures/image.png", 1, 1])
     );
 }
+
+#[test]
+fn exchange_parse_errors_follow_the_vendor_loader() {
+    use three_rs::loaders::{Md2Loader, MddLoader};
+
+    let dir = write_files("loaders_exchange_errors", &reference());
+    std::fs::write(dir.join("empty"), []).unwrap();
+    let (manager, log) = logging_manager(&dir);
+    manager.set_url_modifier(|url| url.replace("alias", "empty"));
+    assert!(Md2Loader
+        .configured()
+        .with_manager(manager.clone())
+        .set_path(&dir)
+        .load("alias")
+        .is_err());
+    assert_eq!(
+        json!(log.take()),
+        json!([
+            ["start", "dir/empty", 0, 1],
+            ["error", "alias"],
+            ["progress", "dir/empty", 1, 1],
+            ["load"]
+        ])
+    );
+    assert!(MddLoader
+        .configured()
+        .with_manager(manager)
+        .set_path(&dir)
+        .load("alias")
+        .is_err());
+    assert_eq!(
+        json!(log.take()),
+        json!([
+            ["start", "dir/empty", 1, 2],
+            ["progress", "dir/empty", 2, 2],
+            ["load"]
+        ])
+    );
+}
+
+#[test]
+fn fbx_texture_handler_uses_extension_and_resource_path() {
+    use three_rs::loaders::FbxLoader;
+
+    let dir = write_files("loaders_fbx_handler", &reference());
+    let cases: Value = serde_json::from_str(include_str!("exchange/fbx.json")).unwrap();
+    let hex = cases["displacement"]["hex"].as_str().unwrap();
+    let scene: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    std::fs::write(dir.join("scene.fbx"), scene).unwrap();
+    let (manager, log) = logging_manager(&dir);
+    let (images, textures) = logging_manager(&dir);
+    images.set_url_modifier(|url| url.replace("maps/height.png", "image.png"));
+    manager.add_handler(
+        |key| key == ".png",
+        Rc::new(TextureLoader.configured().with_manager(images)),
+    );
+    let scene = FbxLoader::new()
+        .with_manager(manager)
+        .set_path(&dir)
+        .set_resource_path(dir.join("maps"))
+        .load("scene.fbx")
+        .unwrap();
+    assert_eq!(log.take()[1], json!(["progress", "dir/scene.fbx", 1, 1]));
+    assert_eq!(
+        textures.take()[1],
+        json!(["progress", "dir/image.png", 1, 1])
+    );
+    let mesh = scene.scene.children()[0].clone();
+    assert!(mesh
+        .borrow()
+        .mesh()
+        .unwrap()
+        .material
+        .as_ref()
+        .unwrap()
+        .displacement_map
+        .is_some());
+}

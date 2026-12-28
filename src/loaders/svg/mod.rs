@@ -17,6 +17,8 @@ mod path;
 mod stroke;
 mod transform;
 
+use super::loader::{decode_text, LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -238,6 +240,16 @@ impl Default for SvgLoader {
     }
 }
 
+impl ConfigureLoader for SvgLoader {
+    type Output = Svg;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Svg, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            self.parse(&decode_text(bytes))
+        })
+    }
+}
+
 impl SvgLoader {
     /// `new SVGLoader()`.
     pub fn new() -> Self {
@@ -246,7 +258,7 @@ impl SvgLoader {
 
     /// `loader.load( url )`.
     pub fn load(&self, path: impl AsRef<Path>) -> Result<Svg, Error> {
-        self.parse(&super::read_text(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( text )`.

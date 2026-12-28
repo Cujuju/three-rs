@@ -4,6 +4,7 @@
 //! `load()` is synchronous, and a file without a model is an error, where three
 //! logs one and returns an empty group.
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -26,6 +27,7 @@ type LoadTexture = Rc<dyn Fn(&str, Option<&[u8]>) -> Result<Texture, Error>>;
 /// three.js' `KMZLoader`.
 #[derive(Clone, Default)]
 pub struct KmzLoader {
+    base: LoaderBase,
     load_texture: Option<LoadTexture>,
 }
 
@@ -51,6 +53,8 @@ fn find_file<'a>(zip: &'a JsObject<Vec<u8>>, url: &str) -> Option<&'a [u8]> {
     file.map(|(_, bytes)| &**bytes)
 }
 
+impl_loader!(KmzLoader);
+
 impl KmzLoader {
     /// `new KMZLoader()`.
     pub fn new() -> Self {
@@ -68,8 +72,10 @@ impl KmzLoader {
     }
 
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, path: impl AsRef<Path>) -> Result<Collada, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<Collada, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
     }
 
     /// `loader.parse( data )`.
@@ -99,12 +105,13 @@ impl KmzLoader {
 
         let mut loader = ColladaLoader::new();
         let load = self.load_texture.clone();
+        let manager = self.base.manager.clone();
         loader.set_texture_loader(move |url| {
             let bytes = find_file(&zip, url);
             match (&load, bytes) {
                 (Some(load), _) => load(url, bytes),
                 (None, Some(bytes)) => TextureLoader::new().from_bytes(bytes, None),
-                (None, None) => TextureLoader::new().load(url),
+                (None, None) => manager.load_texture(url.as_ref()),
             }
         });
         let text = String::from_utf8_lossy(&model);

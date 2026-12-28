@@ -181,17 +181,3 @@ fn reserve_within<T>(out: &mut Vec<T>, count: usize, limit: usize) -> bool {
     let capacity = out.capacity().saturating_mul(2).clamp(length, limit);
     out.try_reserve_exact(capacity - out.len()).is_ok()
 }
-
-use std::path::Path;
-
-use crate::error::Error;
-
-/// `FileLoader`'s `text` response: UTF-8 with replacement characters for what
-/// is not, less a byte order mark.
-fn read_text(path: &Path) -> Result<String, Error> {
-    let text = String::from_utf8_lossy(&crate::io::read(path)?).into_owned();
-    Ok(match text.strip_prefix('\u{feff}') {
-        Some(rest) => rest.to_owned(),
-        None => text,
-    })
-}

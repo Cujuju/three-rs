@@ -3,6 +3,8 @@
 //!
 //! `load()` is synchronous.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -245,6 +247,14 @@ fn object(element: &XmlElement) -> Result<(String, Vec<AmfMesh>), Error> {
     Ok((name, meshes))
 }
 
+impl ConfigureLoader for AmfLoader {
+    type Output = ObjectRef;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<ObjectRef, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl AmfLoader {
     /// `new AMFLoader()`.
     pub fn new() -> Self {
@@ -253,7 +263,7 @@ impl AmfLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load(&self, path: impl AsRef<Path>) -> Result<ObjectRef, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( data )`: a group with a group for each object of the

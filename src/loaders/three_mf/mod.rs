@@ -10,6 +10,7 @@
 //!   then drops, are not read;
 //! - an object made of itself is an error rather than a stack overflow.
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -44,6 +45,7 @@ type LoadTexture = Rc<dyn Fn(&[u8], &str) -> Result<Texture, Error>>;
 /// three.js' `ThreeMFLoader`.
 #[derive(Clone, Default)]
 pub struct ThreeMfLoader {
+    base: LoaderBase,
     available_extensions: Vec<Rc<dyn ThreeMfExtension>>,
     load_texture: Option<LoadTexture>,
 }
@@ -176,6 +178,8 @@ fn package(data: &[u8]) -> Result<Package, Error> {
     })
 }
 
+impl_loader!(ThreeMfLoader);
+
 impl ThreeMfLoader {
     /// `new ThreeMFLoader()`.
     pub fn new() -> Self {
@@ -206,8 +210,10 @@ impl ThreeMfLoader {
     }
 
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, path: impl AsRef<Path>) -> Result<ObjectRef, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<ObjectRef, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
     }
 
     /// `loader.parse( data )`: a group with the objects of the file's

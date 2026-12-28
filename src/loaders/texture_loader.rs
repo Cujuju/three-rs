@@ -20,6 +20,21 @@ use super::loader::LoaderBase;
 use crate::error::Error;
 use crate::textures::Texture;
 
+impl super::LoadingManager {
+    /// The scene loader has already prepended the resource directory.
+    pub(super) fn load_texture(&self, path: &Path) -> Result<Texture, Error> {
+        TextureLoader.load_with(&LoaderBase::new(self.clone()), path)
+    }
+}
+
+/// A manager handler can return a plain texture or a KTX2 texture.
+pub(super) fn handler_texture(value: Box<dyn std::any::Any>) -> Option<Result<Texture, Error>> {
+    match value.downcast::<Texture>() {
+        Ok(texture) => Some(Ok(*texture)),
+        Err(value) => Some(value.downcast::<super::Ktx2Texture>().ok()?.into_texture()),
+    }
+}
+
 /// three.js' `TextureLoader`.
 #[derive(Debug, Clone, Default)]
 pub struct TextureLoader;

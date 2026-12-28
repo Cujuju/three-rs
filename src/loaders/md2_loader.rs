@@ -9,6 +9,8 @@
 //! - a file three rejects with `console.error` and an `undefined` result, or
 //!   whose reads would throw a `RangeError`, is an [`Error::Model`].
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::animation::AnimationClip;
@@ -91,6 +93,14 @@ fn read_frame(view: &ByteView, offset: usize, num_vertices: usize) -> Result<Fra
     Ok(frame)
 }
 
+impl ConfigureLoader for Md2Loader {
+    type Output = Md2;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Md2, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl Md2Loader {
     /// `new MD2Loader()`.
     pub fn new() -> Self {
@@ -99,7 +109,7 @@ impl Md2Loader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Md2, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

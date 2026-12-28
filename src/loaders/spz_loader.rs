@@ -10,6 +10,8 @@
 //!   does not check, and returns whatever its decoder's memory held;
 //! - the warning about skipped vendor extensions is not printed.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::addons::gaussian_splat_utils::{
@@ -77,6 +79,14 @@ impl Header {
     }
 }
 
+impl ConfigureLoader for SpzLoader {
+    type Output = BufferGeometry;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<BufferGeometry, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl SpzLoader {
     /// `new SPZLoader()`.
     pub fn new() -> Self {
@@ -85,7 +95,7 @@ impl SpzLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<BufferGeometry, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

@@ -10,6 +10,8 @@
 //!   `VOXData3DTexture` are left out: use [`Vox::chunks`], [`build_mesh`] and
 //!   [`build_data_3d_texture`].
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -313,6 +315,14 @@ impl SceneBuilder<'_> {
     }
 }
 
+impl ConfigureLoader for VoxLoader {
+    type Output = Vox;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Vox, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl VoxLoader {
     /// `new VOXLoader()`.
     pub fn new() -> Self {
@@ -321,7 +331,7 @@ impl VoxLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Vox, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

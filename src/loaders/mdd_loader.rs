@@ -5,6 +5,8 @@
 //! `load()` is synchronous, and three's `RangeError` for a truncated file is an
 //! [`Error::Model`]. Each frame's position attribute is named `morph_<i>`.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::animation::{AnimationBlendMode, AnimationClip, KeyframeTrack};
@@ -31,6 +33,14 @@ pub struct Mdd {
 #[derive(Debug, Clone, Default)]
 pub struct MddLoader;
 
+impl ConfigureLoader for MddLoader {
+    type Output = Mdd;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Mdd, Error> {
+        base.load_file(url, ParseFailure::Unreported, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl MddLoader {
     /// `new MDDLoader()`.
     pub fn new() -> Self {
@@ -39,7 +49,7 @@ impl MddLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Mdd, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( data )`.

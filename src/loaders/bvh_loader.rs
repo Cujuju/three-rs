@@ -9,6 +9,8 @@
 //!   as an [`Error::Model`]. An unknown channel is skipped without consuming a
 //!   value, as upstream, but without its warning.
 
+use super::loader::{decode_text, LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::animation::{AnimationClip, KeyframeTrack};
@@ -209,6 +211,16 @@ impl Default for BvhLoader {
     }
 }
 
+impl ConfigureLoader for BvhLoader {
+    type Output = Bvh;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Bvh, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            self.parse(&decode_text(bytes))
+        })
+    }
+}
+
 impl BvhLoader {
     /// `new BVHLoader()`: animates both positions and rotations.
     pub fn new() -> Self {
@@ -220,7 +232,7 @@ impl BvhLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Bvh, Error> {
-        self.parse(&super::read_text(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( text )`.

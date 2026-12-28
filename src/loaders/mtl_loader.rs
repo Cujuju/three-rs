@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use super::js_text::{array_index, parse_float, split_whitespace_runs, trim};
 use super::loader::{decode_text, impl_loader, path_url, LoaderBase, ParseFailure};
-use super::{ConfigureLoader, Ktx2Texture, LoadingManager, TextureLoader};
+use super::LoadingManager;
 use crate::error::Error;
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, ColorSpace};
@@ -367,19 +367,13 @@ impl MaterialCreator {
         }
         let result = if let Some(handler) = self.manager.get_handler(&url) {
             match handler.load_any(path) {
-                Ok(value) => match value.downcast::<Texture>() {
-                    Ok(texture) => Ok(*texture),
-                    Err(value) => value
-                        .downcast::<Ktx2Texture>()
-                        .map_err(|_| {
-                            Error::image(path, "MTL texture handler did not return a Texture")
-                        })?
-                        .into_texture(),
-                },
+                Ok(value) => super::texture_loader::handler_texture(value).ok_or_else(|| {
+                    Error::image(path, "MTL texture handler did not return a Texture")
+                })?,
                 Err(error) => Err(error),
             }
         } else {
-            TextureLoader.load_with(&LoaderBase::new(self.manager.clone()), path)
+            self.manager.load_texture(path)
         };
         Ok(result.unwrap_or_else(|error| {
             eprintln!("THREE.MTLLoader: {error}");

@@ -346,3 +346,26 @@ pub(super) fn parse(buffer: &[u8]) -> Result<Node, Error> {
     }
     Ok(tree)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Raw, Reader};
+
+    #[test]
+    fn compressed_array_must_match_the_declared_element_count() {
+        // zlib stream containing the two boolean bytes [1, 0].
+        let data = [120, 156, 99, 100, 0, 0, 0, 4, 0, 2];
+        let read = |count: u32| {
+            let mut bytes = vec![b'b'];
+            bytes.extend(count.to_le_bytes());
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend((data.len() as u32).to_le_bytes());
+            bytes.extend(data);
+            Reader::new(&bytes).property()
+        };
+        assert!(matches!(read(2), Ok(Raw::Array(v)) if v == [1.0, 0.0]));
+        for count in [1, 3, u32::MAX] {
+            assert!(read(count).is_err());
+        }
+    }
+}

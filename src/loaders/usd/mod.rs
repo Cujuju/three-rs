@@ -16,6 +16,7 @@
 //!   that do not match their indices are errors, where three fills in what is
 //!   missing, overflows the stack or throws.
 
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -84,6 +85,7 @@ enum Asset {
 /// three.js' `USDLoader`.
 #[derive(Clone, Default)]
 pub struct UsdLoader {
+    base: LoaderBase,
     load_texture: Option<LoadTexture>,
 }
 
@@ -125,6 +127,8 @@ fn parse_assets(zip: JsObject<Vec<u8>>) -> Result<JsObject<Asset>, Error> {
     Ok(assets)
 }
 
+impl_loader!(UsdLoader);
+
 impl UsdLoader {
     /// `new USDLoader()`.
     pub fn new() -> Self {
@@ -145,16 +149,17 @@ impl UsdLoader {
         match (&self.load_texture, bytes) {
             (Some(load), _) => load(url, bytes),
             (None, Some(bytes)) => TextureLoader::new().from_bytes(bytes, None),
-            (None, None) => TextureLoader::new().load(url),
+            (None, None) => self.base.manager.load_texture(url.as_ref()),
         }
     }
 
     /// `loader.loadAsync( url )`, synchronously.
-    pub fn load(&self, url: &str) -> Result<Usd, Error> {
-        let bytes = crate::io::read(Path::new(url))?;
-        // `LoaderUtils.extractUrlBase( url )`
-        let base = url.rfind('/').map_or("./", |at| &url[..=at]);
-        self.parse(&bytes, base)
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<Usd, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes, &self.base.scene_path(url))
+            })
     }
 
     /// `loader.parse( buffer, path )`. `path` is where the textures of a file

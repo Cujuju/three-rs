@@ -4,6 +4,8 @@
 //! Differences from three.js: `load()` is synchronous, and the decoder is
 //! built in, so there are no decoder paths, workers or `preload()`.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::path::Path;
 
 use crate::core::{BufferAttribute, BufferGeometry};
@@ -18,6 +20,14 @@ const LOADER: &str = "DRACOLoader";
 #[derive(Debug, Clone, Default)]
 pub struct DracoLoader;
 
+impl ConfigureLoader for DracoLoader {
+    type Output = BufferGeometry;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<BufferGeometry, Error> {
+        base.load_file(url, ParseFailure::Unreported, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl DracoLoader {
     /// `new DRACOLoader()`.
     pub fn new() -> Self {
@@ -26,7 +36,7 @@ impl DracoLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<BufferGeometry, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( buffer )`: `position`, `normal`, `color` and `uv` as the

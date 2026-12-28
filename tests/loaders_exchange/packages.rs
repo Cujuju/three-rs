@@ -63,3 +63,26 @@ fn three_mf() {
         }))
     });
 }
+
+#[test]
+fn zip_inflation_stops_at_the_directory_size() {
+    const CENTRAL_HEADER: &[u8] = b"PK\x01\x02";
+    const SIZE_OFFSET: usize = 24;
+    let cases: Value = serde_json::from_str(include_str!("../exchange/amf.json")).unwrap();
+    let mut bytes = crate::hex(cases["zip"]["hex"].as_str().unwrap());
+    let directory = bytes
+        .windows(CENTRAL_HEADER.len())
+        .position(|w| w == CENTRAL_HEADER)
+        .unwrap();
+    let size = directory + SIZE_OFFSET;
+    bytes[size..size + 4].copy_from_slice(&0u32.to_le_bytes());
+    let error = AmfLoader
+        .parse(&bytes)
+        .expect_err("entry inflates past zero");
+    assert!(
+        error
+            .to_string()
+            .contains("decompresses to more than expected"),
+        "{error}"
+    );
+}

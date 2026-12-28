@@ -9,6 +9,8 @@
 //! voxels. An axis no space direction points along leaves `axisOrder` at x, y,
 //! z, where three leaves a hole in the array.
 
+use super::loader::{LoaderBase, ParseFailure};
+use super::ConfigureLoader;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -290,6 +292,14 @@ fn axis_order(vectors: &[Vec<f64>]) -> [VolumeAxis; 3] {
     }
 }
 
+impl ConfigureLoader for NrrdLoader {
+    type Output = Nrrd;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Nrrd, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| self.parse(bytes))
+    }
+}
+
 impl NrrdLoader {
     /// `new NRRDLoader()`.
     pub fn new() -> Self {
@@ -304,7 +314,7 @@ impl NrrdLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Nrrd, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( data )`.

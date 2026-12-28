@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use three_rs::addons::volume::{Volume, VolumeAxis, VolumeData};
 use three_rs::animation::{AnimationMixer, SceneResolver};
 use three_rs::loaders::{
-    build_data_3d_texture, build_mesh, BvhLoader, DracoLoader, GCodeLoader, KsplatLoader,
+    build_data_3d_texture, build_mesh, BvhLoader, DracoLoader, GCodeLoader, KsplatLoader, Loader,
     Md2Loader, MddLoader, NrrdLoader, PdbLoader, SplatLoader, SpzLoader, TdsLoader, UsdLoader,
     VoxLoader,
 };
@@ -273,7 +273,7 @@ fn tds() {
         let requests = Rc::new(RefCell::new(Vec::new()));
         let mut loader = TdsLoader::new();
         if let Some(path) = options["resourcePath"].as_str() {
-            loader.resource_path = path.into();
+            loader = loader.set_resource_path(path);
         }
         let requested = requests.clone();
         loader.set_texture_loader(move |url| {
