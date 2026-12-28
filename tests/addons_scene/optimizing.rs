@@ -69,6 +69,13 @@ fn to_batched_mesh_matches_three_js() {
     add(root, "mapped1", wide(), mapped.clone(), [0.0, 0.0, 1.0]);
     add(root, "mapped2", wide(), mapped, [0.0, 0.0, 2.0]);
 
+    let mut relief = standard(0xffffff);
+    relief.displacement_map = Some(Texture::new(1, 1, None));
+    add(root, "relief1", cube(), relief.clone(), [1.0, 0.0, 0.0]);
+    add(root, "relief2", cube(), relief.clone(), [2.0, 0.0, 0.0]);
+    relief.displacement_map = Some(Texture::new(1, 1, None));
+    add(root, "otherRelief", cube(), relief, [3.0, 0.0, 0.0]);
+
     add(root, "bare1", cube(), None, [1.0, 0.0, 0.0]);
     add(root, "bare2", cube(), None, [2.0, 0.0, 0.0]);
 

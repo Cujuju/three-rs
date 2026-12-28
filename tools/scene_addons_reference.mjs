@@ -265,6 +265,11 @@ out.kelvin = [ 0, 1000, 1900, 1901, 2700, 5000, 6599, 6600, 6601, 10000, 40000, 
 	add( scene, 'mapped1', new BoxGeometry( 2, 1, 1 ), { map }, [ 0, 0, 1 ] );
 	add( scene, 'mapped2', new BoxGeometry( 2, 1, 1 ), { map }, [ 0, 0, 2 ] );
 
+	const displacementMap = new Texture();
+	add( scene, 'relief1', new BoxGeometry(), { displacementMap }, [ 1, 0, 0 ] );
+	add( scene, 'relief2', new BoxGeometry(), { displacementMap }, [ 2, 0, 0 ] );
+	add( scene, 'otherRelief', new BoxGeometry(), { displacementMap: new Texture() }, [ 3, 0, 0 ] );
+
 	add( scene, 'bare1', new BoxGeometry( 1, 1, 1 ), undefined, [ 1, 0, 0 ] );
 	add( scene, 'bare2', new BoxGeometry( 1, 1, 1 ), undefined, [ 2, 0, 0 ] );
 

@@ -284,7 +284,7 @@ fn geometry_hash(geometry: &BufferGeometry, position: &BufferAttribute, signatur
 }
 
 /// `_getMaterialPropertiesHash( material )`, over the properties the port has:
-/// it lacks `displacementMap`, `dithering` and `toneMapped`.
+/// it lacks `dithering` and `toneMapped`.
 fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
     let m = material;
     let maps = [
@@ -292,6 +292,7 @@ fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
         &m.alpha_map,
         &m.ao_map,
         &m.bump_map,
+        &m.displacement_map,
         &m.emissive_map,
         &m.light_map,
         &m.metalness_map,
@@ -299,6 +300,7 @@ fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
         &m.roughness_map,
     ]
     .map(|map| map.as_ref().map(texture_hash));
+    // CubeTexture exposes identity but no UV transform in this port.
     let env_map = m.env_map.as_ref().map(|map| map.id());
     let physical = (
         (m.transparent, m.opacity, m.alpha_test, m.alpha_to_coverage),
@@ -322,4 +324,57 @@ fn texture_hash(texture: &Texture) -> (usize, [f64; 5]) {
     let t = texture.borrow();
     let transform = [t.offset.x, t.offset.y, t.repeat.x, t.repeat.y, t.rotation];
     (texture.id(), transform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::textures::CubeTexture;
+
+    #[test]
+    fn material_matching_tracks_every_map_and_supported_uv_transform() {
+        type Slot = fn(&mut MeshBasicNodeMaterial) -> &mut Option<Texture>;
+        let slots: &[Slot] = &[
+            |m| &mut m.map,
+            |m| &mut m.alpha_map,
+            |m| &mut m.ao_map,
+            |m| &mut m.bump_map,
+            |m| &mut m.displacement_map,
+            |m| &mut m.emissive_map,
+            |m| &mut m.light_map,
+            |m| &mut m.metalness_map,
+            |m| &mut m.normal_map,
+            |m| &mut m.roughness_map,
+        ];
+        let texture = Texture::new(1, 1, None);
+        let mut keys = std::collections::HashSet::new();
+        for slot in slots {
+            let mut material = MeshBasicNodeMaterial::new();
+            *slot(&mut material) = Some(texture.clone());
+            let key = || material_properties_hash(&material);
+            let original = key();
+            assert!(keys.insert(original.clone()));
+            assert_eq!(original, material_properties_hash(&material.clone()));
+            for (x, y) in [(1.0, 0.0), (0.0, 1.0)] {
+                texture.set_offset(x, y);
+                assert_ne!(original, key());
+                texture.set_offset(0.0, 0.0);
+                texture.set_repeat(1.0 + x, 1.0 + y);
+                assert_ne!(original, key());
+                texture.set_repeat(1.0, 1.0);
+            }
+            texture.set_rotation(1.0);
+            assert_ne!(original, key());
+            texture.set_rotation(0.0);
+            assert_eq!(original, key());
+            *slot(&mut material) = Some(Texture::new(1, 1, None));
+            assert_ne!(original, material_properties_hash(&material));
+        }
+        let mut material = MeshBasicNodeMaterial::new();
+        material.env_map = Some(CubeTexture::new(Vec::new()));
+        let original = material_properties_hash(&material);
+        assert_eq!(original, material_properties_hash(&material.clone()));
+        material.env_map = Some(CubeTexture::new(Vec::new()));
+        assert_ne!(original, material_properties_hash(&material));
+    }
 }
