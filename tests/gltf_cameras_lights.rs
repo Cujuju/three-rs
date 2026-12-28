@@ -8,6 +8,7 @@
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 
 use serde_json::{json, Value};
 use three_rs::animation::AnimationMixer;
@@ -2271,8 +2272,69 @@ fn node_extras_pivot_matches_three_js() {
     assert_eq!(clone.borrow().pivot, outer.pivot);
 }
 
-/// `extras` is application data: a `pivot` that isn't three numbers stays in
-/// `user_data` and moves nothing (three.js throws or gets a `NaN` position).
+/// Shared geometry has independent pivots. A node can override its mesh's
+/// pivot, and a leaf keeps the extra. Generated primitives precede glTF children.
+#[test]
+fn shared_mesh_pivots_match_three_js() {
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
+    let primitive = json!({ "attributes": { "POSITION": 0 } });
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+        "meshes": [
+            { "extras": { "pivot": [1, 2, 3], "keep": true }, "primitives": [primitive] },
+            { "primitives": [primitive, primitive] }
+        ],
+        "nodes": [
+            { "name": "Inherited", "mesh": 0, "translation": [5, 6, 7], "scale": [2, 1, 1], "children": [2] },
+            { "name": "Overridden", "mesh": 0, "extras": { "pivot": [0, 4, 0, 9] }, "children": [3] },
+            { "name": "Leaf", "mesh": 0, "translation": [-1, -2, -3] },
+            { "name": "Pair", "mesh": 1, "extras": { "pivot": [0, 0, 5] }, "children": [4] },
+            { "name": "DeclaredChild", "translation": [0, 0, -5] }
+        ],
+        "scenes": [{ "nodes": [0, 1] }]
+    });
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let mut gltf = GltfLoader::parse(&bytes, Default::default()).unwrap();
+    if let Some(reference) = run_reference(ReferenceInput::Json(&bytes), None) {
+        assert_snapshot_matches(&mut gltf, &reference["initial"], "shared pivots");
+    }
+    let geometry = |i: usize| &gltf.primitive(&gltf.nodes[i]).unwrap().geometry;
+    assert!(Rc::ptr_eq(geometry(0), geometry(1)) && Rc::ptr_eq(geometry(0), geometry(2)));
+    let inherited = gltf.nodes[0].borrow();
+    assert_eq!(inherited.pivot, Some(Vector3::new(1.0, 2.0, 3.0)));
+    assert_eq!(inherited.position, Vector3::new(4.0, 4.0, 4.0));
+    assert!(!inherited.user_data.contains_key("pivot"));
+    assert_eq!(inherited.user_data["keep"], true);
+    assert_eq!(
+        gltf.nodes[1].borrow().pivot,
+        Some(Vector3::new(0.0, 4.0, 0.0))
+    );
+    let leaf = gltf.nodes[2].borrow();
+    assert_eq!(leaf.pivot, None);
+    assert_eq!(leaf.user_data["pivot"], json!([1, 2, 3]));
+    assert_eq!(leaf.position, Vector3::ZERO);
+    assert_eq!(gltf.nodes[3].borrow().position, Vector3::ZERO);
+    assert_eq!(gltf.nodes[4].borrow().position, Vector3::ZERO);
+}
+
+/// A non-array `children` must not turn a numeric object key into a self-reference.
+#[test]
+fn extras_pivot_requires_a_child_in_the_node_tree() {
+    let doc = json!({
+        "asset": { "version": "2.0" },
+        "nodes": [{ "extras": { "pivot": [1, 2, 3] }, "children": { "0": 0 } }],
+        "scenes": [{ "nodes": [0] }]
+    });
+    let gltf = GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default()).unwrap();
+    let node = gltf.nodes[0].borrow();
+    assert_eq!(node.pivot, None);
+    assert_eq!(node.user_data["pivot"], json!([1, 2, 3]));
+}
+
+/// `extras` is application data. Invalid pivot values stay in `user_data`.
 #[test]
 fn extras_pivot_that_is_not_a_vector_is_left_alone() {
     for pivot in [
@@ -2301,12 +2363,16 @@ fn extras_pivot_that_is_not_a_vector_is_left_alone() {
     }
 }
 
-/// three.js loads a joint outside the scene with `_loadNodeShallow`, which has
-/// no pivot step, and never loads a node nothing refers to.
+/// Outside the scene, animation targets still run `loadNode`. Skin joints
+/// only run `_loadNodeShallow`, and unreferenced trees never load.
 #[test]
-fn extras_pivot_outside_the_scene_leaves_scene_nodes_alone() {
+fn extras_pivot_only_applies_to_fully_loaded_nodes() {
+    let (buffers, buffer_views, accessors) = morph_and_name_test_buffers();
     let doc = json!({
         "asset": { "version": "2.0" },
+        "buffers": buffers,
+        "bufferViews": buffer_views,
+        "accessors": accessors,
         "skins": [{ "joints": [1] }],
         "nodes": [
             { "name": "Body", "skin": 0, "translation": [4.0, 5.0, 6.0] },
@@ -2314,8 +2380,14 @@ fn extras_pivot_outside_the_scene_leaves_scene_nodes_alone() {
             { "name": "Unused", "translation": [1.0, 2.0, 3.0], "extras": { "pivot": [1, 1, 1] }, "children": [0] },
             { "name": "JointChild", "translation": [-1.0, -1.0, -1.0] },
             { "name": "UnusedTree", "translation": [1.0, 2.0, 3.0], "extras": { "pivot": [1, 1, 1] }, "children": [5] },
-            { "name": "UnusedChild", "translation": [-1.0, -1.0, -1.0] }
+            { "name": "UnusedChild", "translation": [-1.0, -1.0, -1.0] },
+            { "name": "Animated", "translation": [1, 2, 3], "extras": { "pivot": [1, 1, 1] }, "children": [7] },
+            { "name": "AnimatedChild", "translation": [-1, -1, -1] }
         ],
+        "animations": [{
+            "samplers": [{ "input": 2, "output": 5 }],
+            "channels": [{ "sampler": 0, "target": { "node": 6, "path": "translation" } }]
+        }],
         "scenes": [{ "nodes": [0] }]
     });
     let gltf = GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default()).unwrap();
@@ -2323,6 +2395,15 @@ fn extras_pivot_outside_the_scene_leaves_scene_nodes_alone() {
     for index in [1, 2, 4] {
         let node = gltf.nodes[index].borrow();
         assert_eq!(node.pivot, None, "{}", node.name);
+        assert_eq!(node.user_data["pivot"], json!([1, 1, 1]));
         assert_eq!(node.position, Vector3::new(1.0, 2.0, 3.0), "{}", node.name);
     }
+    for index in [3, 5] {
+        let child = gltf.nodes[index].borrow();
+        assert_eq!(child.position, Vector3::new(-1.0, -1.0, -1.0));
+    }
+    let animated = gltf.nodes[6].borrow();
+    assert_eq!(animated.pivot, Some(Vector3::new(1.0, 1.0, 1.0)));
+    assert_eq!(animated.position, Vector3::new(0.0, 1.0, 2.0));
+    assert_eq!(gltf.nodes[7].borrow().position, Vector3::ZERO);
 }

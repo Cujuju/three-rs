@@ -1355,7 +1355,6 @@ impl GltfLoader {
             mesh_attachments: Vec::new(),
             nodes: vec![None; node_defs.len()],
             visit_state: vec![VisitState::Unvisited; node_defs.len()],
-            children_first: Vec::with_capacity(node_defs.len()),
         };
 
         // `GLTFParser.parse` reserves names in this order: each scene with its
@@ -1445,7 +1444,6 @@ impl GltfLoader {
             cameras: mut camera_cache,
             mut camera_instances,
             nodes,
-            children_first,
             ..
         } = pass;
         let nodes: Vec<ObjectRef> = nodes.into_iter().map(Option::unwrap).collect();
@@ -1453,14 +1451,14 @@ impl GltfLoader {
             .filter_map(|index| camera_cache.remove(&index).flatten())
             .collect();
 
-        // parent/child wiring
+        // `loadNode` sees the merged mesh and node extras. Its first child
+        // comes from nodeDef.children, after any generated mesh primitives.
+        let mut pivot_children = Vec::new();
         for (index, node_def) in node_defs.iter().enumerate() {
-            for child in node_def
-                .get("children")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-            {
+            let Some(children) = node_def.get("children").and_then(Value::as_array) else {
+                continue;
+            };
+            for (ordinal, child) in children.iter().enumerate() {
                 let child_idx = checked_index(child, nodes.len(), "node")?;
                 // Nodes whose trees three.js never loaded must not adopt nodes
                 // that a scene, animation, or skin already loaded.
@@ -1468,23 +1466,16 @@ impl GltfLoader {
                     continue;
                 }
                 nodes[index].add(&nodes[child_idx]);
+                if ordinal == 0 && loaded_tree[index] && restore_node_pivot(&nodes[index]) {
+                    pivot_children.push(child_idx);
+                }
             }
         }
 
-        // `loadNode`'s pivot step. Children go first: a parent zeroes the
-        // position its child's own pivot has already adjusted.
-        for index in children_first {
-            // three.js never runs `loadNode` on the others.
-            if !loaded_tree[index] {
-                continue;
-            }
-            let first_child = node_defs[index]
-                .pointer("/children/0")
-                .map(|child| checked_index(child, nodes.len(), "node"))
-                .transpose()?;
-            if let Some(child) = first_child {
-                apply_node_pivot(&nodes[index], &nodes[child]);
-            }
+        // A parent's reset must follow the child's own pivot adjustment,
+        // regardless of their order in json.nodes.
+        for child in pivot_children {
+            nodes[child].borrow_mut().position = Vector3::ZERO;
         }
 
         // skins
@@ -1861,7 +1852,6 @@ impl GltfLoader {
         // Mark visited before skin joints so an ancestor bone referenced by a
         // descendant's skin is not mistaken for a `children` cycle.
         pass.visit_state[index] = VisitState::Visited;
-        pass.children_first.push(index);
 
         if let Some(skin_idx) = optional_index(node_defs[index].get("skin"), "skin")? {
             let skin_def = pass
@@ -3808,8 +3798,6 @@ struct NodePass<'a> {
     mesh_attachments: Vec<MeshAttachment>,
     nodes: Vec<Option<ObjectRef>>,
     visit_state: Vec<VisitState>,
-    /// Node indices in the order `loadNode` resolves: children before parents.
-    children_first: Vec<usize>,
 }
 
 /// `GLTFParser.loadMesh`'s result: what every node naming the mesh shares.
@@ -4391,21 +4379,20 @@ fn assign_extras_to_user_data(user_data: &mut serde_json::Map<String, Value>, de
     }
 }
 
-/// `loadNode`'s pivot step: undoes the container `GLTFExporter` writes for an
-/// object with a pivot. The container is at `position + pivot` with the pivot
-/// in its `extras`, and `first_child` is at `-pivot`.
+/// `GLTFExporter` stores `position + pivot` on the container. Returns whether
+/// the caller should clear the first child's `-pivot` offset.
 ///
-/// Divergence from three.js: an `extras.pivot` that doesn't start with three
-/// numbers stays in `user_data`. three.js throws on it or sets a `NaN` position.
-fn apply_node_pivot(node: &ObjectRef, first_child: &ObjectRef) {
+/// Values without three leading numbers stay in `user_data`. three.js may
+/// throw or produce a `NaN` position for them.
+fn restore_node_pivot(node: &ObjectRef) -> bool {
     let mut object = node.borrow_mut();
     let Some(pivot) = object.user_data.get("pivot").and_then(json_vector3) else {
-        return;
+        return false;
     };
     object.pivot = Some(pivot);
     object.position.sub(&pivot);
     object.user_data.remove("pivot");
-    first_child.borrow_mut().position = Vector3::ZERO;
+    true
 }
 
 /// `new Vector3().fromArray( value )`, if `value` starts with three numbers.
