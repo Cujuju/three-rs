@@ -74,6 +74,7 @@ fn skinned(names: &[&str], y: f64) -> ObjectRef {
 fn mapped_mesh() -> ObjectRef {
     let mut material = MeshBasicNodeMaterial::physical(Color::new(1.0, 1.0, 1.0), 1.0, 0.0);
     material.map = Some(Texture::new(1, 1, None));
+    material.shadow_side = Some(Side::Front);
     let mesh = Mesh::new(morph_geometry(&["smile", ""]), material);
     let child = Object3D::new_node();
     child.borrow_mut().name = "child".into();
@@ -132,6 +133,12 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("mesh", ".material.emissiveIntensity", vec![3.0]),
         ("mesh", ".material.roughness", vec![0.3]),
         ("mesh", ".material.metalness", vec![0.3]),
+        ("mesh", ".material.displacementScale", vec![2.0]),
+        ("mesh", ".material.displacementBias", vec![-0.25]),
+        ("mesh", ".material.dispersion", vec![0.3]),
+        ("mesh", ".material.normalMapType", vec![1.0]),
+        ("mesh", ".material.shadowSide", vec![2.0]),
+        ("materials", ".material[0].combine", vec![2.0]),
         ("mesh", ".material.ior", vec![1.2]),
         ("mesh", ".material.clearcoat", vec![0.3]),
         ("mesh", ".material.transmission", vec![0.3]),

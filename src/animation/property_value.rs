@@ -3,7 +3,9 @@
 
 use crate::animation::text_id::{text_id, text_of};
 use crate::lights::LightObject;
-use crate::materials::{BlendEquation, BlendFactor, Blending, DepthFunc, Side};
+use crate::materials::{
+    BlendEquation, BlendFactor, Blending, Combine, DepthFunc, NormalMapType, Side,
+};
 use crate::materials::{StencilFunc, StencilOp};
 use crate::math::math_utils::clamp;
 use crate::math::{
@@ -36,6 +38,8 @@ macro_rules! constants {
 }
 
 constants! {
+    Combine { Multiply = 0, Mix = 1, Add = 2, }
+    NormalMapType { TangentSpace = 0, ObjectSpace = 1, }
     Side { Front = 0, Back = 1, Double = 2, }
     Blending { No = 0, Normal = 1, Additive = 2, Subtractive = 3, Multiply = 4, Custom = 5, }
     BlendEquation { Add = 100, Subtract = 101, ReverseSubtract = 102, Min = 103, Max = 104, }

@@ -76,7 +76,7 @@ const objects = {
 
 	mesh() {
 
-		const material = new THREE.MeshPhysicalMaterial( { map: new THREE.Texture() } );
+		const material = new THREE.MeshPhysicalMaterial( { map: new THREE.Texture(), shadowSide: THREE.FrontSide } );
 		const mesh = new THREE.Mesh( morphGeometry( [ 'smile', '' ] ), material );
 		const child = new THREE.Object3D();
 		child.name = 'child';
