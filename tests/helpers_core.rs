@@ -1,5 +1,5 @@
-//! The core helpers gate (issue #300): `tools/helpers_reference.mjs` runs
-//! three.js' own `src/helpers/` classes from the pinned checkout under node
+//! The helpers gate (issue #300): `tools/helpers_reference.mjs` runs three.js'
+//! own `src/helpers/` classes and the addon `RectAreaLightHelper` from the pinned checkout under node
 //! and prints what each builds; this test builds the same helpers with the
 //! same inputs and compares the two node for node: type, visibility,
 //! `matrixAutoUpdate`, position, quaternion, scale, local and world matrices,
@@ -12,33 +12,33 @@
 //! rather than skipping it: without them there is no gate.
 //!
 //! Each scenario below mirrors the one of the same name in the script; a
-//! change to one is a change to both. Where three's `root.updateMatrixWorld()`
-//! runs a helper's `updateMatrixWorld` override, the port calls the scene's
-//! update and then the helper's `update_matrix_world` (see
-//! `three_rs::helpers`).
+//! change to one is a change to both.
 //!
 //! Tolerances: geometry arrays are `Float32Array`s on both sides, filled from
 //! `f64` arithmetic whose order may differ, so they get a relative 1e-6;
 //! everything else is `f64` on both sides and gets 1e-9.
 //!
-//! Three's helpers all set `toneMapped: false`, which the port's materials
-//! have no field for: the test checks the reference says `false` and drops
-//! it from the comparison.
+//! Three's core helpers all set `toneMapped: false` and `RectAreaLightHelper`
+//! leaves it `true`. The port's materials have no field for it: the test checks
+//! the reference says so and drops it from the comparison.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::process::Command;
 
 use serde_json::{json, Map, Value};
+use three_rs::addons::helpers::RectAreaLightHelper;
+use three_rs::cameras::{OrthographicCamera, PerspectiveCamera};
 use three_rs::core::{Object3D, ObjectRef, TypedArray};
 use three_rs::geometries::{box_geometry, sphere_geometry};
 use three_rs::helpers::{
-    ArrowHelper, AxesHelper, Box3Helper, BoxHelper, DirectionalLightHelper, HemisphereLightHelper,
-    PlaneHelper, PointLightHelper, PolarGridHelper, SkeletonHelper, SpotLightHelper,
+    ArrowHelper, AxesHelper, Box3Helper, BoxHelper, CameraHelper, DirectionalLightHelper,
+    HemisphereLightHelper, PlaneHelper, PointLightHelper, PolarGridHelper, SkeletonHelper,
+    SpotLightHelper,
 };
-use three_rs::lights::{DirectionalLight, HemisphereLight, PointLight, SpotLight};
+use three_rs::lights::{DirectionalLight, HemisphereLight, PointLight, RectAreaLight, SpotLight};
 use three_rs::materials::{MaterialKind, MeshBasicNodeMaterial, Side};
-use three_rs::math::{Box3, Color, Plane, Vector3};
+use three_rs::math::{Box3, Color, CoordinateSystem, Plane, Vector3};
 use three_rs::objects::{Bone, Group, Mesh, Skeleton, SkinnedMesh};
 use three_rs::testing::three_js_dir;
 
@@ -196,10 +196,11 @@ fn compare(path: &str, expected: &Value, actual: &Value, failures: &mut Vec<Stri
         (Value::Object(e), Value::Object(a)) => {
             let mut e: Map<String, Value> = e.clone();
             if path.ends_with(".material") {
+                let expected = path.starts_with("rect_area_light");
                 match e.remove("toneMapped") {
-                    Some(Value::Bool(false)) => {}
+                    Some(Value::Bool(tone_mapped)) if tone_mapped == expected => {}
                     other => failures.push(format!(
-                        "{path}.toneMapped: three {other:?}, the port only has false"
+                        "{path}.toneMapped: three {other:?}, expected {expected}"
                     )),
                 }
             }
@@ -393,7 +394,7 @@ fn box_helper_no_object() -> Value {
 
 fn box3_helper() -> Value {
     let root = transformed_root();
-    let mut helper = Box3Helper::new(
+    let helper = Box3Helper::new(
         Box3::new(Vector3::new(-1.0, 0.0, 2.0), Vector3::new(3.0, 4.0, 5.0)),
         hex(0x00ffff),
     );
@@ -401,17 +402,15 @@ fn box3_helper() -> Value {
     let built = dump(&helper.node);
 
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let updated = dump(&helper.node);
 
-    helper.box3.min.set(0.0, -2.0, -1.0);
-    helper.box3.max.set(0.5, 2.0, 1.0);
+    helper.box3.borrow_mut().min.set(0.0, -2.0, -1.0);
+    helper.box3.borrow_mut().max.set(0.5, 2.0, 1.0);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let resized = dump(&helper.node);
 
-    helper.box3.min.set(-3.0, -1.0, 0.0);
-    helper.box3.max.set(-1.0, 1.0, 4.0);
+    helper.box3.borrow_mut().min.set(-3.0, -1.0, 0.0);
+    helper.box3.borrow_mut().max.set(-1.0, 1.0, 4.0);
     helper.update_matrix_world(true);
 
     stages(vec![
@@ -424,25 +423,23 @@ fn box3_helper() -> Value {
 
 fn plane_helper() -> Value {
     let root = transformed_root();
-    let mut helper = PlaneHelper::new(
+    let helper = PlaneHelper::new(
         Plane::new(normalized(1.0, 1.0, 0.0), -2.0),
         3.0,
         hex(0xff00ff),
     );
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let updated = dump(&helper.node);
 
-    helper.plane.normal.set(0.0, 0.0, 1.0);
-    helper.plane.constant = 1.5;
-    helper.size = 2.0;
+    helper.plane.borrow_mut().normal.set(0.0, 0.0, 1.0);
+    helper.plane.borrow_mut().constant = 1.5;
+    helper.size.set(2.0);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let changed = dump(&helper.node);
 
-    helper.plane.normal = normalized(0.0, -1.0, 1.0);
-    helper.plane.constant = 0.5;
+    helper.plane.borrow_mut().normal = normalized(0.0, -1.0, 1.0);
+    helper.plane.borrow_mut().constant = 0.5;
     helper.update_matrix_world(true);
 
     stages(vec![
@@ -659,12 +656,10 @@ fn skeleton_scenario() -> Value {
     let helper = SkeletonHelper::new(&character);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let built = dump(&helper.node);
 
     b1.borrow_mut().set_rotation(0.5, 0.0, -0.2);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let posed = dump(&helper.node);
 
     character.borrow_mut().position.set(0.5, 1.0, -0.5);
@@ -687,7 +682,6 @@ fn skeleton_bone_root() -> Value {
     let helper = SkeletonHelper::new(&b0);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
 
     stages(vec![("built", dump(&helper.node))])
 }
@@ -724,7 +718,6 @@ fn skeleton_skinned() -> Value {
     let helper = SkeletonHelper::new(&mesh);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let built = dump(&helper.node);
 
     helper.set_colors(hex(0xff8800), hex(0x8800ff));
@@ -732,13 +725,123 @@ fn skeleton_skinned() -> Value {
 
     b1.borrow_mut().set_rotation(-0.3, 0.1, 0.2);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
 
     stages(vec![
         ("built", built),
         ("colored", colored),
         ("posed", dump(&helper.node)),
     ])
+}
+
+fn camera_perspective() -> Value {
+    let root = transformed_root();
+    let mut camera = PerspectiveCamera::new(40.0, 1.5, 0.5, 12.0);
+    camera.coordinate_system = CoordinateSystem::WebGpu;
+    camera.update_projection_matrix();
+    camera.node.borrow_mut().position.set(1.0, 2.0, 3.0);
+    camera.node.borrow_mut().set_rotation(0.2, -0.4, 0.1);
+    root.add(&camera.node);
+
+    let helper = CameraHelper::new(&camera);
+    root.add(&helper.node);
+    root.update_matrix_world(false);
+    let built = dump(&helper.node);
+
+    // The helper shares the camera's world matrix, so a move needs no `update()`.
+    camera.node.borrow_mut().position.set(-2.0, 0.5, 1.0);
+    root.update_matrix_world(false);
+    let moved = dump(&helper.node);
+
+    camera.fov = 65.0;
+    camera.far = 30.0;
+    camera.update_projection_matrix();
+    helper.update(&camera);
+    helper.set_colors(
+        hex(0x112233),
+        hex(0x445566),
+        hex(0x778899),
+        hex(0xaabbcc),
+        hex(0xddeeff),
+    );
+
+    stages(vec![
+        ("built", built),
+        ("moved", moved),
+        ("updated", dump(&helper.node)),
+    ])
+}
+
+fn camera_orthographic() -> Value {
+    let root = transformed_root();
+    let mut camera = OrthographicCamera::new(-3.0, 2.0, 1.5, -1.0, 0.25, 8.0);
+    camera.coordinate_system = CoordinateSystem::WebGl;
+    camera.update_projection_matrix();
+    camera.node.borrow_mut().position.set(0.0, -1.0, 4.0);
+    root.add(&camera.node);
+
+    let helper = CameraHelper::new(&camera);
+    root.add(&helper.node);
+    root.update_matrix_world(false);
+    let built = dump(&helper.node);
+
+    camera.zoom = 2.0;
+    camera.update_projection_matrix();
+    helper.update(&camera);
+
+    stages(vec![("built", built), ("zoomed", dump(&helper.node))])
+}
+
+fn rect_area_light() -> Value {
+    let root = transformed_root();
+    let light = RectAreaLight::new(hex(0xffbb88), 4.0, 3.0, 2.0);
+    {
+        let mut object = light.borrow_mut();
+        object.position.set(1.0, 2.0, -1.0);
+        object.set_rotation(0.4, -0.3, 0.2);
+        // The helper ignores the light's world scale.
+        object.scale.set(2.0, 0.5, 1.0);
+    }
+    root.add(&light);
+
+    let helper = RectAreaLightHelper::new(&light, None);
+    light.add(&helper.node);
+    let built = dump(&helper.node);
+    root.update_matrix_world(false);
+    let bright = dump(&helper.node);
+
+    {
+        let mut object = light.borrow_mut();
+        object.position.set(-1.0, 0.0, 0.5);
+        let area = object.light_mut().unwrap();
+        area.light.color = hex(0x3366ff);
+        area.light.intensity = 0.5;
+        area.width = 1.0;
+        area.height = 5.0;
+    }
+    root.update_matrix_world(false);
+    let changed = dump(&helper.node);
+
+    helper.color.set(Some(hex(0x00ff88)));
+    root.update_matrix_world(false);
+
+    stages(vec![
+        ("built", built),
+        ("bright", bright),
+        ("changed", changed),
+        ("colored", dump(&helper.node)),
+    ])
+}
+
+fn rect_area_light_colored() -> Value {
+    let root = Object3D::new_node();
+    let light = RectAreaLight::new(hex(0xffffff), 1.0, 10.0, 10.0);
+    root.add(&light);
+
+    let helper = RectAreaLightHelper::new(&light, Some(hex(0xaabbcc)));
+    light.add(&helper.node);
+    root.update_matrix_world(false);
+
+    stages(vec![("built", dump(&helper.node))])
 }
 
 /// Builds one scenario's stages, as the script's function of the same name.
@@ -774,6 +877,10 @@ fn core_helpers_match_three() {
         ("skeleton", skeleton_scenario),
         ("skeleton_bone_root", skeleton_bone_root),
         ("skeleton_skinned", skeleton_skinned),
+        ("camera_perspective", camera_perspective),
+        ("camera_orthographic", camera_orthographic),
+        ("rect_area_light", rect_area_light),
+        ("rect_area_light_colored", rect_area_light_colored),
     ];
 
     // Every scenario the script runs is checked here, and the other way round.

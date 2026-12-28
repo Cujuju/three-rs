@@ -27,21 +27,14 @@
 //! `helpers_core` gate compares all of these node for node against the
 //! pinned checkout.
 //!
+//! [`Box3Helper`], [`PlaneHelper`] and [`SkeletonHelper`] override
+//! `updateMatrixWorld()`, through
+//! [`Object3D::update_matrix_world_override`], so [`Renderer::render`] brings
+//! them up to date. State that override reads is shared (`Rc`), as three
+//! shares the caller's object.
+//!
 //! # Divergences
 //!
-//! - **`updateMatrixWorld` overrides.** [`Box3Helper`], [`PlaneHelper`] and
-//!   [`SkeletonHelper`] recompute their transform or vertices in an
-//!   `updateMatrixWorld()` override. The port's traversal has no per-type
-//!   hook, so each exposes `update_matrix_world(force)` instead: the
-//!   override's body, then [`ObjectRef::update_matrix_world`]. Nothing calls it
-//!   for you, and [`Renderer::render`]'s own `scene.update_matrix_world()`
-//!   comes too late for a helper that reads another object's world matrix
-//!   ([`PlaneHelper`] its parent's, [`SkeletonHelper`] the bones'). So each
-//!   frame: update the graph first (`root.update_matrix_world(false)`, or
-//!   [`Scene::update_matrix_world`]), then the helper's
-//!   `update_matrix_world`, then render. [`Box3Helper`] reads only its box,
-//!   so it needs only to come before the render, whose update recomputes its
-//!   world matrix from the position and scale it set.
 //! - **`toneMapped: false`** has no counterpart: the port's materials carry no
 //!   tone-mapping flag.
 //! - **`dispose()`** is not ported: geometry and materials are freed on drop,
@@ -54,9 +47,8 @@
 //! [`ObjectRef`]: crate::core::ObjectRef
 //! [`MeshBasicNodeMaterial::line`]: crate::materials::MeshBasicNodeMaterial::line
 //! [`MeshBasicNodeMaterial::new`]: crate::materials::MeshBasicNodeMaterial::new
-//! [`ObjectRef::update_matrix_world`]: crate::core::ObjectRef::update_matrix_world
+//! [`Object3D::update_matrix_world_override`]: crate::core::Object3D::update_matrix_world_override
 //! [`Renderer::render`]: crate::Renderer::render
-//! [`Scene::update_matrix_world`]: crate::objects::Scene::update_matrix_world
 
 mod arrow_helper;
 mod axes_helper;

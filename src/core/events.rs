@@ -192,6 +192,14 @@ impl SceneEventListeners {
 pub type ObjectRenderHook =
     Box<dyn FnMut(&ObjectRef, &Renderer, &Scene, &dyn RenderCamera, Option<&Group>)>;
 
+/// A subclass's `updateMatrixWorld( force )` override, called with the object
+/// (not borrowed) and `force` wherever [`ObjectRef::update_matrix_world`]
+/// reaches it. `super.updateMatrixWorld( force )` is
+/// [`ObjectRef::update_matrix_world_base`]; an override that skips it leaves
+/// the object's children to itself, as in three. Hold other nodes weakly: a
+/// strong handle to an ancestor would keep the scene alive.
+pub type UpdateMatrixWorldOverride = Rc<dyn Fn(&ObjectRef, bool)>;
+
 /// `scene.onBeforeRender` / `scene.onAfterRender`, as a boxed closure in an
 /// `Option` field of [`Scene`].
 ///

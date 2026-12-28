@@ -1,5 +1,5 @@
-// Runs three.js' own core helpers (`src/helpers/`) under node and prints, as
-// JSON, what each one builds: for every scenario and stage, the helper's
+// Runs three.js' own core helpers (`src/helpers/`) and the addon
+// `RectAreaLightHelper` under node and prints, as JSON, what each one builds: for every scenario and stage, the helper's
 // scene-graph subtree with each node's type, transform, matrices, geometry
 // (every attribute array and the index) and material settings.
 // `tests/helpers_core.rs` builds the same helpers in the port with the same
@@ -13,18 +13,24 @@
 //
 // The helpers need no DOM and no renderer, so the classes are taken straight
 // from the checkout's ES build. "Rendering" is `root.updateMatrixWorld()`,
-// which is where `Box3Helper`, `PlaneHelper` and `SkeletonHelper` run their
-// `updateMatrixWorld` overrides.
+// which is where `Box3Helper`, `PlaneHelper`, `SkeletonHelper` and
+// `RectAreaLightHelper` run their `updateMatrixWorld` overrides.
+//
+// `RectAreaLightHelper.js` imports the bare specifier `'three'`, which node
+// cannot resolve out of a checkout, so a temporary copy of it points at the
+// checkout's ES build. Nothing in the checkout is modified.
 //
 // Each scenario's inputs are spelled out here and again in the Rust test; a
 // change to one is a change to both.
 
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 
 const threeDir = process.argv[ 2 ] || process.env.THREE_JS_DIR || path.join( os.homedir(), 'src/vendor/three.js' );
-const THREE = await import( pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href );
+const buildUrl = pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href;
+const THREE = await import( buildUrl );
 
 // The port tracks three.js at the pinned commit (5f610f5); another revision's
 // helpers are not the reference.
@@ -33,10 +39,35 @@ if ( THREE.REVISION !== '187dev' ) throw new Error( `expected three.js r187dev, 
 const {
 	Object3D, Group, Bone, Mesh, SkinnedMesh, Skeleton, Vector3, Box3, Plane, Color,
 	BoxGeometry, SphereGeometry, MeshBasicMaterial,
-	DirectionalLight, HemisphereLight, PointLight, SpotLight,
+	DirectionalLight, HemisphereLight, PointLight, RectAreaLight, SpotLight,
+	PerspectiveCamera, OrthographicCamera, WebGLCoordinateSystem, WebGPUCoordinateSystem,
 	AxesHelper, ArrowHelper, BoxHelper, Box3Helper, PlaneHelper, PolarGridHelper,
 	DirectionalLightHelper, HemisphereLightHelper, PointLightHelper, SpotLightHelper, SkeletonHelper,
+	CameraHelper,
 } = THREE;
+
+async function importAddon( file ) {
+
+	const source = fs
+		.readFileSync( path.join( threeDir, 'examples/jsm', file ), 'utf8' )
+		.replace( /from 'three'/g, `from '${ buildUrl }'` );
+	const directory = fs.mkdtempSync( path.join( os.tmpdir(), 'three-rs-helpers-' ) );
+	const copy = path.join( directory, path.basename( file ).replace( /\.js$/, '.mjs' ) );
+	fs.writeFileSync( copy, source );
+
+	try {
+
+		return await import( pathToFileURL( copy ).href );
+
+	} finally {
+
+		fs.rmSync( directory, { recursive: true } );
+
+	}
+
+}
+
+const { RectAreaLightHelper } = await importAddon( 'helpers/RectAreaLightHelper.js' );
 
 function material( m ) {
 
@@ -550,6 +581,105 @@ scenarios.skeleton_skinned = ( () => {
 	root.updateMatrixWorld();
 
 	return { built, colored, posed: dump( helper ) };
+
+} )();
+
+// CameraHelper ---------------------------------------------------------------
+
+scenarios.camera_perspective = ( () => {
+
+	const root = transformedRoot();
+	const camera = new PerspectiveCamera( 40, 1.5, 0.5, 12 );
+	camera.coordinateSystem = WebGPUCoordinateSystem;
+	camera.position.set( 1, 2, 3 );
+	camera.rotation.set( 0.2, - 0.4, 0.1 );
+	root.add( camera );
+
+	const helper = new CameraHelper( camera );
+	root.add( helper );
+	root.updateMatrixWorld();
+	const built = dump( helper );
+
+	// The helper shares the camera's world matrix, so a move needs no `update()`.
+	camera.position.set( - 2, 0.5, 1 );
+	root.updateMatrixWorld();
+	const moved = dump( helper );
+
+	camera.fov = 65;
+	camera.far = 30;
+	camera.updateProjectionMatrix();
+	helper.update();
+	helper.setColors( new Color( 0x112233 ), new Color( 0x445566 ), new Color( 0x778899 ), new Color( 0xaabbcc ), new Color( 0xddeeff ) );
+
+	return { built, moved, updated: dump( helper ) };
+
+} )();
+
+scenarios.camera_orthographic = ( () => {
+
+	const root = transformedRoot();
+	const camera = new OrthographicCamera( - 3, 2, 1.5, - 1, 0.25, 8 );
+	camera.coordinateSystem = WebGLCoordinateSystem;
+	camera.position.set( 0, - 1, 4 );
+	root.add( camera );
+
+	const helper = new CameraHelper( camera );
+	root.add( helper );
+	root.updateMatrixWorld();
+	const built = dump( helper );
+
+	camera.zoom = 2;
+	camera.updateProjectionMatrix();
+	helper.update();
+
+	return { built, zoomed: dump( helper ) };
+
+} )();
+
+// RectAreaLightHelper --------------------------------------------------------
+
+scenarios.rect_area_light = ( () => {
+
+	const root = transformedRoot();
+	const light = new RectAreaLight( 0xffbb88, 4, 3, 2 );
+	light.position.set( 1, 2, - 1 );
+	light.rotation.set( 0.4, - 0.3, 0.2 );
+	// The helper ignores the light's world scale.
+	light.scale.set( 2, 0.5, 1 );
+	root.add( light );
+
+	const helper = new RectAreaLightHelper( light );
+	light.add( helper );
+	const built = dump( helper );
+	root.updateMatrixWorld();
+	const bright = dump( helper );
+
+	light.position.set( - 1, 0, 0.5 );
+	light.color.set( 0x3366ff );
+	light.intensity = 0.5;
+	light.width = 1;
+	light.height = 5;
+	root.updateMatrixWorld();
+	const changed = dump( helper );
+
+	helper.color = 0x00ff88;
+	root.updateMatrixWorld();
+
+	return { built, bright, changed, colored: dump( helper ) };
+
+} )();
+
+scenarios.rect_area_light_colored = ( () => {
+
+	const root = new Object3D();
+	const light = new RectAreaLight( 0xffffff, 1, 10, 10 );
+	root.add( light );
+
+	const helper = new RectAreaLightHelper( light, 0xaabbcc );
+	light.add( helper );
+	root.updateMatrixWorld();
+
+	return { built: dump( helper ) };
 
 } )();
 

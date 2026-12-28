@@ -1,18 +1,21 @@
-//! Ports of `three.js/examples/jsm/helpers/`: `LightProbeHelperGPU.js` here,
-//! the vertex normal and tangent helpers in their own file.
+//! Light probe, area light, vertex normal and tangent helpers from three.js.
 
 mod vertex_helpers;
 
 pub use vertex_helpers::{VertexNormalsHelper, VertexTangentsHelper};
 
-use crate::core::ObjectRef;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
 use crate::geometries::sphere_geometry;
-use crate::materials::MeshBasicNodeMaterial;
+use crate::materials::{LineBasicNodeMaterial, MeshBasicNodeMaterial, Side};
+use crate::math::{Color, Vector3};
 use crate::nodes::tsl::{
     float, get_sh_irradiance_at, normal_world, uniform, uniform_array_live, vec4_join,
 };
 use crate::nodes::{Type, UniformGroup, UniformSource};
-use crate::objects::Mesh;
+use crate::objects::{Line, Mesh};
 
 /// `class LightProbeHelper extends Mesh` — a sphere shaded by nothing but a
 /// [`LightProbe`](crate::lights::LightProbe)'s irradiance, divided by π:
@@ -124,5 +127,125 @@ impl LightProbeHelper {
         let mut object = self.node.borrow_mut();
         object.position = position;
         object.scale.set(self.size, self.size, self.size);
+    }
+}
+
+/// `class RectAreaLightHelper extends Line` — the outline of a
+/// [`RectAreaLight`](crate::lights::RectAreaLight), with a child mesh filling
+/// its back. Add it as a child of the light: `light.add( &helper.node )`.
+///
+/// Its size and colour follow the light on every world-matrix update, the
+/// renderer's included. The light's world scale is ignored, as its lighting
+/// ignores it.
+pub struct RectAreaLightHelper {
+    /// The `Line` itself.
+    pub node: ObjectRef,
+    /// `RectAreaLightHelper.light`.
+    pub light: ObjectRef,
+    /// `RectAreaLightHelper.color`: `None` follows the light's colour times its
+    /// intensity, scaled down to fit in `[0, 1]`.
+    pub color: Rc<Cell<Option<Color>>>,
+}
+
+impl RectAreaLightHelper {
+    /// `new RectAreaLightHelper( light, color )`.
+    ///
+    /// # Panics
+    ///
+    /// On a world-matrix update, if `light` is not a light.
+    pub fn new(light: &ObjectRef, color: Option<Color>) -> Self {
+        let geometry = |positions: Vec<f32>| {
+            let mut geometry = BufferGeometry::new();
+            geometry.set_attribute("position", BufferAttribute::new(positions, 3));
+            // `computeBoundingSphere()`: the port computes bounds on demand.
+            Rc::new(geometry)
+        };
+
+        #[rustfmt::skip]
+        let outline = vec![
+            1.0, 1.0, 0.0,  -1.0, 1.0, 0.0,  -1.0, -1.0, 0.0,  1.0, -1.0, 0.0,  1.0, 1.0, 0.0,
+        ];
+        // `new LineBasicMaterial( { fog: false } )`.
+        let mut line_material = LineBasicNodeMaterial::line(Color::from_hex(0xffffff));
+        line_material.fog = false;
+        let node = Line::new(geometry(outline), line_material);
+
+        #[rustfmt::skip]
+        let fill = vec![
+            1.0, 1.0, 0.0,  -1.0, 1.0, 0.0,  -1.0, -1.0, 0.0,
+            1.0, 1.0, 0.0,  -1.0, -1.0, 0.0,  1.0, -1.0, 0.0,
+        ];
+        // `new MeshBasicMaterial( { side: BackSide, fog: false } )`.
+        let fill_material = MeshBasicNodeMaterial {
+            side: Side::Back,
+            fog: false,
+            ..MeshBasicNodeMaterial::new()
+        };
+        node.add(&Mesh::new(geometry(fill), fill_material));
+
+        let color = Rc::new(Cell::new(color));
+        let shared_color = Rc::clone(&color);
+        let weak_light = light.downgrade();
+        {
+            let mut object = node.borrow_mut();
+            object.object_type = "RectAreaLightHelper";
+            object.update_matrix_world_override = Some(Rc::new(move |node, _force| {
+                if let Some(light) = weak_light.upgrade() {
+                    follow_rect_area_light(node, &light, shared_color.get());
+                }
+            }));
+        }
+
+        Self {
+            node,
+            light: light.clone(),
+            color,
+        }
+    }
+}
+
+/// `RectAreaLightHelper.updateMatrixWorld()`, which sets both world matrices
+/// itself and never calls `super`.
+fn follow_rect_area_light(node: &ObjectRef, light: &ObjectRef, color: Option<Color>) {
+    let (scale, color, light_matrix_world) = {
+        let object = light.borrow();
+        let light = object
+            .light()
+            .expect("three-rs: RectAreaLightHelper wants a light");
+        let color = color.unwrap_or_else(|| {
+            let mut color = light.light.color;
+            color.multiply_scalar(light.light.intensity);
+            // prevent hue shift
+            let max = color.r.max(color.g).max(color.b);
+            if max > 1.0 {
+                color.multiply_scalar(1.0 / max);
+            }
+            color
+        });
+        let scale = Vector3::new(0.5 * light.width, 0.5 * light.height, 1.0);
+        (scale, color, object.matrix_world)
+    };
+
+    let matrix_world = {
+        let mut object = node.borrow_mut();
+        object.scale = scale;
+        if let Some(material) = object.payload.material_mut() {
+            material.color = color;
+        }
+        // ignore world scale on light
+        object
+            .matrix_world
+            .extract_rotation(&light_matrix_world)
+            .scale(&scale)
+            .copy_position(&light_matrix_world);
+        object.matrix_world
+    };
+
+    if let Some(fill) = node.children().first() {
+        let mut fill = fill.borrow_mut();
+        if let Some(material) = fill.payload.material_mut() {
+            material.color = color;
+        }
+        fill.matrix_world = matrix_world;
     }
 }
