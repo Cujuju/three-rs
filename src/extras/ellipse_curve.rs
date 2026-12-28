@@ -1,6 +1,7 @@
 //! Port of `three.js/src/extras/curves/EllipseCurve.js` and `ArcCurve.js`.
 
 use super::curve::Curve;
+use crate::math::arc_trig::join_sin;
 use crate::math::Vector2;
 
 /// `EllipseCurve`: a 2D ellipse, or an arc of one.
@@ -116,8 +117,39 @@ impl Curve for EllipseCurve {
     }
 
     fn get_point(&self, t: f64) -> Vector2 {
-        let mut point = Vector2::default();
+        let sweep = self.sweep();
+        if sweep == 0.0 || t == 0.0 || t == 1.0 {
+            self.sampler::<true>(sweep)(t)
+        } else {
+            self.sampler::<false>(sweep)(t)
+        }
+    }
 
+    fn get_points(&self, divisions: usize) -> Vec<Vector2> {
+        if divisions == 0 {
+            // Preserve the default sampler's single 0/0 parameter.
+            return vec![self.get_point(0.0 / divisions as f64)];
+        }
+        let sweep = self.sweep();
+        let endpoint = self.sampler::<true>(sweep);
+        if sweep == 0.0 {
+            return vec![endpoint(0.0); divisions + 1];
+        }
+        let mut points = Vec::with_capacity(divisions + 1);
+        points.push(endpoint(0.0));
+        if divisions > 1 {
+            let interior = self.sampler::<false>(sweep);
+            for d in 1..divisions {
+                points.push(interior(d as f64 / divisions as f64));
+            }
+        }
+        points.push(endpoint(1.0));
+        points
+    }
+}
+
+impl EllipseCurve {
+    fn sweep(&self) -> f64 {
         let two_pi = std::f64::consts::PI * 2.0;
         let mut delta_angle = self.a_end_angle - self.a_start_angle;
         let same_points = delta_angle.abs() < f64::EPSILON;
@@ -146,23 +178,28 @@ impl Curve for EllipseCurve {
             }
         }
 
-        let angle = self.a_start_angle + t * delta_angle;
-        let mut x = self.a_x + self.x_radius * angle.cos();
-        let mut y = self.a_y + self.y_radius * angle.sin();
+        delta_angle
+    }
 
-        if self.a_rotation != 0.0 {
-            let cos = self.a_rotation.cos();
-            let sin = self.a_rotation.sin();
-
-            let tx = x - self.a_x;
-            let ty = y - self.a_y;
-
-            // Rotate the point about the center of the ellipse.
-            x = tx * cos - ty * sin + self.a_x;
-            y = tx * sin + ty * cos + self.a_y;
+    // Endpoints use extra precision for exact joins. Each sampler shares its rotation for one call.
+    fn sampler<const ENDPOINT: bool>(&self, sweep: f64) -> impl Fn(f64) -> Vector2 + '_ {
+        let sine = |a: f64| if ENDPOINT { join_sin(a) } else { a.sin() };
+        let rotation =
+            (self.a_rotation != 0.0).then(|| (self.a_rotation.cos(), sine(self.a_rotation)));
+        move |t| {
+            let angle = self.a_start_angle + t * sweep;
+            let x = self.a_x + self.x_radius * angle.cos();
+            let y = self.a_y + self.y_radius * sine(angle);
+            if let Some((cos, sin)) = rotation {
+                let tx = x - self.a_x;
+                let ty = y - self.a_y;
+                Vector2::new(
+                    tx * cos - ty * sin + self.a_x,
+                    tx * sin + ty * cos + self.a_y,
+                )
+            } else {
+                Vector2::new(x, y)
+            }
         }
-
-        point.set(x, y);
-        point
     }
 }

@@ -8,6 +8,7 @@ use super::transform::transform_segment;
 use crate::extras::{
     CubicBezierCurve, Curve, EllipseCurve, LineCurve, Path, QuadraticBezierCurve, ShapePath,
 };
+use crate::math::arc_trig::arc_acos;
 use crate::math::math_utils::{js_max, js_min};
 use crate::math::{Matrix3, Vector2};
 
@@ -399,7 +400,8 @@ impl Pen {
 fn svg_angle(u: &Vector2, v: &Vector2) -> f64 {
     let length = (u.x * u.x + u.y * u.y).sqrt() * (v.x * v.x + v.y * v.y).sqrt();
     // The rounded quotient can pass 1.
-    let angle = js_max(-1.0, js_min(1.0, u.dot(v) / length)).acos();
+    let cosine = js_max(-1.0, js_min(1.0, u.dot(v) / length));
+    let angle = arc_acos(cosine);
     if u.cross(v) < 0.0 {
         -angle
     } else {

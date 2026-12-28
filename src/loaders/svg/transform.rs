@@ -3,6 +3,7 @@
 use super::numbers::parse_floats;
 use super::path::Segment;
 use crate::extras::EllipseCurve;
+use crate::math::arc_trig::join_sin;
 use crate::math::{Matrix3, Vector2, Vector3};
 
 fn from_elements(set: impl FnOnce(&mut Matrix3)) -> Matrix3 {
@@ -34,7 +35,10 @@ pub(super) fn parse_transform(text: &str, transform: &mut Matrix3) -> Result<(),
                     _ => (0.0, 0.0),
                 };
                 let rotation = from_elements(|m| {
-                    m.make_rotation(angle * std::f64::consts::PI / 180.0);
+                    // One ulp can flip the signed area at a stroke join.
+                    let radians = angle * std::f64::consts::PI / 180.0;
+                    let (s, c) = (join_sin(radians), radians.cos());
+                    m.set(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0);
                 });
                 // Around the centre.
                 m.make_translation(-cx, -cy)
