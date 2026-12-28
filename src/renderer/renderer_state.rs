@@ -33,7 +33,7 @@
 //! * `PassNode.updateBefore()`'s extra fields: `autoClearColor`,
 //!   `autoClearDepth`, `opaque`, `transparent`, `lighting` (the port's
 //!   [`Renderer::lighting_enabled`] flag), the camera's layer mask, and the
-//!   renderer's context node (the port's `getShadow` and `getAO` hooks).
+//!   renderer's context node (`getShadow`, `getAO` and `getGI` hooks).
 //!   The port has no `autoClearStencil`.
 //! * Not the scene's state: `saveSceneState()` and the public functions an
 //!   application calls are in [`renderer_utils`](super::renderer_utils).
@@ -472,6 +472,7 @@ pub(super) mod tests {
         expected.camera_layers = left.camera_layers;
         expected.context_shadow = left.context_shadow.clone();
         expected.context_ao = left.context_ao.clone();
+        expected.context_gi = left.context_gi.clone();
         assert_same(&left.with_listed_fields_of(&saved), &expected);
     }
 
