@@ -325,6 +325,7 @@ impl ObjectRef {
         let scale = object.scale;
         match &mut object.payload {
             Payload::None
+            | Payload::Gyroscope
             | Payload::Light(_)
             | Payload::ClippingGroup(_)
             | Payload::Lod(_)

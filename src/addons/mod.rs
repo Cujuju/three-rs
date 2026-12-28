@@ -18,6 +18,7 @@
 
 pub mod buffer_geometry_utils;
 pub mod camera_utils;
+pub mod color_utils;
 pub mod controls;
 pub mod curve_modifier_gpu;
 pub mod geometry_utils;
@@ -25,12 +26,15 @@ pub mod helpers;
 pub mod improved_noise;
 pub mod lights;
 pub mod lines;
+pub mod misc;
 pub mod morph_anim_mesh;
 pub mod morph_blend_mesh;
 pub mod objects;
 pub mod raymarching;
 mod rect_area_light_textures_lib;
 pub mod renderers;
+pub mod scene_optimizer;
+pub mod scene_utils;
 pub mod simplex_noise;
 pub mod skeleton_utils;
 pub mod text_geometry;

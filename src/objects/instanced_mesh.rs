@@ -316,8 +316,8 @@ impl InstancedMesh {
                 geometry,
                 side,
                 matrix_world: instance_world_matrix,
-                draw_start: geometry.draw_range.start,
-                draw_count: geometry.draw_range.count,
+                draw_start: geometry.draw_range.get().start,
+                draw_count: geometry.draw_range.get().count,
                 vertex_position: &|index| {
                     crate::objects::mesh::vertex_position(geometry, &[], index)
                 },

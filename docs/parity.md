@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 22 | 2 | 47 | 0 | 31% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **976** | **88** | **135** | **120** | **81%** |
+| addons/other | 104 | 36 | 6 | 39 | 23 | 44% |
+| **total** | **1319** | **988** | **88** | **123** | **120** | **82%** |
 
 TSL by family:
 
@@ -94,7 +94,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## math
 
-29 rows: 27 Present, 2 Partial, 0 Absent, 0 N.A.
+29 rows: 29 Present, 0 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -130,7 +130,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## core
 
-29 rows: 22 Present, 1 Partial, 3 Absent, 3 N.A.
+29 rows: 25 Present, 1 Partial, 0 Absent, 3 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -266,7 +266,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## objects
 
-14 rows: 11 Present, 1 Partial, 1 Absent, 1 N.A.
+14 rows: 12 Present, 1 Partial, 0 Absent, 1 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 24 Present, 6 Partial, 51 Absent, 23 N.A.
+104 rows: 36 Present, 6 Partial, 39 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -783,29 +783,29 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LineSegments2` | Present | addons::lines::LineSegments2 (src/addons/lines.rs) | tests/addons_lines_raycast.rs, tests/geometries_edges.rs, tests/renderer_dashed_lines.rs; webgpu_lines_fat_raycasting |  |
 | `Wireframe` | Present | addons::lines::Wireframe (src/addons/lines.rs:324) | tests/geometries_edges.rs (bit-exact); webgpu_lines_fat_wireframe |  |
 | `GaussianSplat` | Absent | — | — |  |
-| `GroundedSkybox` | Absent | — | — |  |
+| `GroundedSkybox` | Present | addons::objects::GroundedSkybox (src/addons/objects/grounded_skybox.rs:14) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
 | `Lensflare` | N.A. | — | — | WebGL-only; LensflareMesh counterpart Absent |
 | `LensflareMesh` | Absent | — | — |  |
-| `MarchingCubes` | Absent | — | — |  |
+| `MarchingCubes` | Present | addons::objects::MarchingCubes, EDGE_TABLE, TRI_TABLE (src/addons/objects/marching_cubes/mod.rs:32) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, exact field, palette and vertices) |  |
 | `Reflector` | N.A. | — | — | WebGL-only; TSL reflector() Present; counterpart reflector() / ReflectorNode (src/nodes/reflector_node.rs:186); webgpu_mirror |
 | `ReflectorForSSRPass` | N.A. | — | — | WebGL-only (SSRPass helper) |
 | `Refractor` | N.A. | — | — | WebGL-only |
-| `ShadowMesh` | Absent | — | — |  |
+| `ShadowMesh` | Present | addons::objects::ShadowMesh (src/addons/objects/shadow_mesh.rs:18) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) | matrices and material state; not rendered in a graded page |
 | `Sky` | N.A. | — | — | WebGL-only; SkyMesh is the WebGPU counterpart (Present) |
 | `SkyMesh` | Present | SkyMesh (src/addons/objects/sky_mesh.rs:44) | webgpu_sky (graded); tests/nodes_sky_wgsl.rs |  |
 | `Water` | N.A. | — | — | WebGL-only; WaterMesh is the WebGPU counterpart (Present) |
 | `Water2` | N.A. | — | — | WebGL-only; Water2Mesh is the WebGPU counterpart (Present) |
 | `Water2Mesh` | Present | Water2Mesh, Water2MeshOptions (src/addons/objects/water2_mesh.rs:127) | tests/nodes_water_wgsl.rs (both flow branches against three's dumps); tests/water2_frames.rs; webgpu_water (ungraded: three's e2e skips the page) | the graph and mirror are made at construction, the target still added at first build (docs/nodes.md §83); normal maps required; maps not swappable; no isWater |
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:119) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
-| `BufferGeometryUtils` | Partial | addons::buffer_geometry_utils::{merge_geometries, merge_attributes, merge_vertices, to_triangles_draw_mode} (src/addons/buffer_geometry_utils.rs:61) | tests/addons_buffer_geometry_utils.rs (live vs three.js via tools/buffer_geometry_utils_reference.mjs) | `mergeGeometries`, `mergeAttributes`, `mergeVertices` and `toTrianglesDrawMode` (tests/gltf_meshes.rs, strips and fans live vs three) ported; remaining helpers (`computeMikkTSpaceTangents`, `interleaveAttributes`, `deinterleave*`, `mergeGroups`, `toCreasedNormals`, …) absent |
+| `BufferGeometryUtils` | Partial | addons::buffer_geometry_utils::{merge_geometries, merge_attributes, merge_vertices, to_triangles_draw_mode, merge_groups} (src/addons/buffer_geometry_utils.rs:73) | tests/addons_buffer_geometry_utils.rs (live vs three.js via tools/buffer_geometry_utils_reference.mjs), tests/addons_scene/building.rs (`mergeGroups`) | `mergeGeometries`, `mergeAttributes`, `mergeVertices`, `mergeGroups` and `toTrianglesDrawMode` (tests/gltf_meshes.rs, strips and fans live vs three) ported; remaining helpers (`computeMikkTSpaceTangents`, `interleaveAttributes`, `deinterleave*`, `toCreasedNormals`, …) absent |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
-| `ColorUtils` | Absent | — | — |  |
+| `ColorUtils` | Present | addons::color_utils::set_kelvin (src/addons/color_utils.rs:11) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
 | `GeometryCompressionUtils` | Absent | — | — |  |
 | `GeometryUtils` | Partial | hilbert_3d (src/addons/geometry_utils.rs:20) | tests/extras_spline_oracle.rs; webgpu_lines_fat | no hilbert2D, gosper |
 | `LDrawUtils` | Absent | — | — |  |
-| `SceneOptimizer` | Absent | — | — |  |
-| `SceneUtils` | Absent | — | — |  |
+| `SceneOptimizer` | Present | addons::scene_optimizer::SceneOptimizer (src/addons/scene_optimizer.rs:30) | tests/addons_scene/optimizing.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) | `toBatchedMesh`; `toInstancingMesh` only throws "not implemented yet" in three and is left out |
+| `SceneUtils` | Present | addons::scene_utils: all eight functions (src/addons/scene_utils.rs:72) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) | `createMeshesFromMultiMaterialMesh` merges the groups of a copy, not of the mesh's own shared geometry |
 | `ShadowMapViewer` | N.A. | — | — | WebGL-only |
 | `ShadowMapViewerGPU` | Absent | — | — |  |
 | `SkeletonUtils` | Present | addons::skeleton_utils::{retarget, retarget_clip, clone} (src/addons/skeleton_utils.rs:138) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) | `clone` keeps bones outside the subtree and remaps light targets (docs/nodes.md) |
@@ -831,14 +831,14 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SimplexNoise` | Present | addons::simplex_noise::SimplexNoise (src/addons/simplex_noise.rs:79) | unit test against three's JS (2D/3D/4D, seeded); DenoiseNode's noise texture | takes its random source as an argument (three reads `Math.random`) |
 | `ConvexObjectBreaker` | Absent | — | — |  |
 | `GPUComputationRenderer` | N.A. | — | — | WebGL-only |
-| `Gyroscope` | Absent | — | — |  |
+| `Gyroscope` | Present | addons::misc::Gyroscope, Payload::Gyroscope (src/addons/misc/gyroscope.rs:14) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) |  |
 | `MD2Character` | Absent | — | — |  |
 | `MD2CharacterComplex` | Absent | — | — |  |
 | `MorphAnimMesh` | Present | MorphAnimMesh (src/addons/morph_anim_mesh.rs:16) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) |  |
 | `MorphBlendMesh` | Present | MorphBlendMesh (src/addons/morph_blend_mesh.rs:115) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) | a one-frame animation holds its frame where three.js writes NaN |
 | `ProgressiveLightMap` | N.A. | — | — | WebGL-only |
 | `ProgressiveLightMapGPU` | Absent | — | — |  |
-| `RollerCoaster` | Absent | — | — |  |
+| `RollerCoaster` | Present | addons::misc::{roller_coaster_geometry, roller_coaster_lifters_geometry, roller_coaster_shadow_geometry, sky_geometry, trees_geometry} (src/addons/misc/roller_coaster.rs:148) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) | sky and trees take their random source as an argument (three reads `Math.random`) |
 | `Sculptor` | Absent | — | — |  |
 | `SculptorMesh` | Absent | — | — |  |
 | `SculptorTools` | Absent | — | — |  |
@@ -859,11 +859,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RectAreaLightHelper` | Absent | — | — |  |
 | `TextureHelper` | N.A. | — | — | WebGL-only |
 | `TextureHelperGPU` | Absent | — | — |  |
-| `VertexNormalsHelper` | Absent | — | — |  |
-| `VertexTangentsHelper` | Absent | — | — |  |
+| `VertexNormalsHelper` | Present | addons::helpers::VertexNormalsHelper (src/addons/helpers/vertex_helpers.rs:21) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
+| `VertexTangentsHelper` | Present | addons::helpers::VertexTangentsHelper (src/addons/helpers/vertex_helpers.rs:68) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
 | `ViewHelper` | Absent | — | — |  |
-| `ColorEnvironment` | Absent | — | — |  |
-| `DebugEnvironment` | Absent | — | — |  |
+| `ColorEnvironment` | Present | ColorEnvironment (src/environments/color_environment.rs:17) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
+| `DebugEnvironment` | Present | DebugEnvironment (src/environments/debug_environment.rs:19) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
 | `RoomEnvironment` | Present | RoomEnvironment (src/environments/room_environment.rs:38) | tests/room_environment.rs; webgpu_postprocessing_sobel |  |
 | `CSS2DObject` | Partial | addons::renderers::Css2DObject (src/addons/renderers/css2d_renderer.rs:82), Payload::Css2DObject | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port (`center`, `rotation_2d`); DOM `element` and its `removed` detach listener are left to the host; row added after the first extraction missed `examples/jsm/renderers/` |
 | `CSS2DRenderer` | Partial | addons::renderers::Css2DRenderer (src/addons/renderers/css2d_renderer.rs:171), Css2DLabel | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port: returns `Vec<Css2DLabel>` (position, center, rotation_2d, visible, z_index) in back-to-front draw order; DOM drawing, `onBeforeRender` and `onAfterRender` are left to the host; clips depth to `[0, 1]` under `CoordinateSystem::WebGpu` and `[-1, 1]` under `WebGl`; row added after the first extraction missed `examples/jsm/renderers/` |

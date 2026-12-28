@@ -8,8 +8,10 @@ use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
+use crate::addons::misc::gyroscope;
 use crate::core::{ListenerHandle, Object3D, SceneEvent, SceneEventType};
 use crate::math::{Matrix4, Quaternion, Vector3};
+use crate::objects::Payload;
 
 /// One node of the scene graph: three.js' `Object3D` *reference*, a newtype over
 /// `Rc<RefCell<Object3D>>`.
@@ -318,7 +320,16 @@ impl ObjectRef {
 
     /// `Object3D.updateMatrixWorld( force )`.
     pub fn update_matrix_world(&self, force: bool) {
-        let force = update_own_matrix_world(self, force);
+        let is_gyroscope = matches!(self.borrow().payload, Payload::Gyroscope);
+        let force = if is_gyroscope {
+            gyroscope::update_own_matrix_world(self, force)
+        } else {
+            update_own_matrix_world(self, force)
+        };
+        // `SkinnedMesh.updateMatrixWorld()` calls `super.updateMatrixWorld()`
+        // and then always recomputes `bindMatrixInverse`, whether or not the
+        // world matrix was rebuilt. `updateWorldMatrix()` never does.
+        update_bind_matrix_inverse(self);
 
         // make sure descendants are updated if required
         for child in self.children() {
@@ -488,15 +499,8 @@ fn update_own_matrix_world(node: &ObjectRef, force: bool) -> bool {
 
         node.borrow_mut().matrix_world_needs_update = false;
 
-        update_bind_matrix_inverse(node);
-
         return true;
     }
-
-    // `SkinnedMesh.updateMatrixWorld()` calls `super.updateMatrixWorld()` and
-    // then always recomputes `bindMatrixInverse`, whether or not the world
-    // matrix was rebuilt.
-    update_bind_matrix_inverse(node);
 
     force
 }

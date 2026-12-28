@@ -142,6 +142,20 @@ have their own sections after the release they ship with. The format follows [Ke
   `Points::with_materials`** (#79): one material per geometry group.
 - **`BufferAttribute::float64`** (#79): a `Float64Array` attribute, uploaded as
   32-bit floats.
+- **Scene addons** (#84), compared number for number with three.js' own under
+  node:
+  - `addons::scene_utils`, `addons::color_utils::set_kelvin`,
+    `addons::scene_optimizer::SceneOptimizer` and
+    `buffer_geometry_utils::merge_groups`;
+  - `addons::objects::{MarchingCubes, ShadowMesh, GroundedSkybox}`;
+  - `addons::helpers::{VertexNormalsHelper, VertexTangentsHelper}`;
+  - `addons::misc`: `Gyroscope` and the `RollerCoaster` geometries;
+  - `ColorEnvironment` and `DebugEnvironment`.
+
+  Misuse is reported as the new `Error::Addon`.
+- **`BufferGeometry::draw_range` can change while the geometry is shared** (#84):
+  it is now a `Cell`, and `set_draw_range` takes `&self`. (Breaking for direct
+  uses of the field, which need `.get()` or `.set()`.)
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -430,6 +444,9 @@ have their own sections after the release they ship with. The format follows [Ke
   so a new one that lands on a freed address in the same frame still updates.
   `CustomNode::update_reference()` answers an `UpdateReference`, made from the
   shared object with `UpdateReference::shared()`.
+- **`ObjectRef::update_world_matrix` leaves a skinned mesh's
+  `bind_matrix_inverse` alone** (#84), as three.js' `updateWorldMatrix()` does.
+  `update_matrix_world`, which rendering calls, still updates it.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

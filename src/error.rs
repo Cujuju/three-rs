@@ -192,6 +192,14 @@ pub enum Error {
         /// Why the geometry or attribute merge failed.
         reason: String,
     },
+    /// An addon was given an object or a parameter it cannot work with, where
+    /// three.js throws or reads a property that is not there.
+    Addon {
+        /// The three.js class or module, e.g. `SceneOptimizer`.
+        name: &'static str,
+        /// What was wrong with the input.
+        reason: String,
+    },
     /// A caller-supplied external GPU vertex buffer was rejected (missing
     /// `VERTEX` usage, zero size or too small, invalid vertex format or
     /// stride, or replacing a buffer that is not externally backed).
@@ -352,6 +360,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::MergeGeometry { reason } => write!(f, "THREE.BufferGeometryUtils: {reason}"),
+            Self::Addon { name, reason } => write!(f, "THREE.{name}: {reason}"),
             Self::ExternalBuffer { reason } => write!(f, "external GPU buffer: {reason}"),
             Self::MissingSkeleton { object } => {
                 write!(f, "object {object:?} has no skeleton to retarget")

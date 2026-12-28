@@ -5000,10 +5000,11 @@ impl Renderer {
             // group.start * rangeFactor )`, `lastVertex = min( …, ( group.start
             // + group.count ) * rangeFactor )`, both then clamped to the buffer.
             let range_factor: u64 = if item.primitive.wireframe { 2 } else { 1 };
-            let draw_start = item.geometry.draw_range.start as u64 * range_factor;
+            let draw_start = item.geometry.draw_range.get().start as u64 * range_factor;
             let mut last = item
                 .geometry
                 .draw_range
+                .get()
                 .count
                 .map_or(u64::MAX, |count| draw_start + count as u64 * range_factor);
             let mut first = draw_start;

@@ -265,8 +265,9 @@ pub struct BufferGeometry {
     pub morph_targets_relative: bool,
     /// `BufferGeometry.groups`.
     pub groups: Vec<Group>,
-    /// `BufferGeometry.drawRange`.
-    pub draw_range: DrawRange,
+    /// `BufferGeometry.drawRange`, which a shared geometry can change too, as
+    /// it can its attributes.
+    pub draw_range: Cell<DrawRange>,
     /// `BufferGeometry.boundingSphere` when it was computed from something
     /// other than the `position` attribute, which
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) then returns
@@ -335,7 +336,7 @@ impl BufferGeometry {
             morph_attributes,
             morph_targets_relative: self.morph_targets_relative,
             groups: self.groups.clone(),
-            draw_range: self.draw_range,
+            draw_range: self.draw_range.clone(),
             bounding_sphere: self.bounding_sphere,
             instance_count: self.instance_count,
             indirect: self.indirect.clone(),
@@ -580,9 +581,11 @@ impl BufferGeometry {
     }
 
     /// `BufferGeometry.setDrawRange( start, count )`.
-    pub fn set_draw_range(&mut self, start: usize, count: usize) {
-        self.draw_range.start = start;
-        self.draw_range.count = Some(count);
+    pub fn set_draw_range(&self, start: usize, count: usize) {
+        self.draw_range.set(DrawRange {
+            start,
+            count: Some(count),
+        });
     }
 
     /// `BufferGeometry.setFromPoints( points )`.

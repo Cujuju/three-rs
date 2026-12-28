@@ -3,6 +3,10 @@
 //!
 //! [`PmremGenerator::from_scene`]: crate::renderer::pmrem::PmremGenerator::from_scene
 
+mod color_environment;
+mod debug_environment;
 mod room_environment;
 
+pub use color_environment::ColorEnvironment;
+pub use debug_environment::DebugEnvironment;
 pub use room_environment::RoomEnvironment;

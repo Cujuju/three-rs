@@ -161,7 +161,7 @@ pub use cameras::{
     ArrayCamera, CubeCamera, OrthographicCamera, PerspectiveCamera, RenderCamera, StereoCamera,
 };
 pub use core::{BufferGeometry, Intersection, Object3D, ObjectRef, Raycaster, Timer};
-pub use environments::RoomEnvironment;
+pub use environments::{ColorEnvironment, DebugEnvironment, RoomEnvironment};
 pub use error::{Error, GltfError};
 pub use extras::{
     CatmullRomCurve3, CubicBezierCurve, CubicBezierCurve3, Curve, CurvePath, CurveType,
