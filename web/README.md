@@ -80,7 +80,7 @@ unmodified, against `examples/screenshots/<name>.jpg`, at Three's threshold.
     node tools/web_gate.mjs                      # every graded example
     node tools/web_gate.mjs webgpu_rtt webgpu_mrt  # some of them
 
-It needs the three.js r186 checkout at `$THREE_JS_DIR` (default
+It needs the three.js r188 checkout at `$THREE_JS_DIR` (default
 `~/src/vendor/three.js`) with `npm ci` done: puppeteer-core, pngjs, `image.js`
 and the screenshots come from there, and so does Chrome (the one puppeteer
 downloads; `--chrome PATH` or `$CHROME` picks another). The assets the page
@@ -110,7 +110,7 @@ limit, then `webgpu_deferred` at 0.06%; 29 of the 40 round to 0.00%.
 Nothing of three.js' is committed here, the same promise `examples/gallery.rs`
 keeps for the gallery thumbnails. Each example's assets are listed in
 `web/manifests/<example>.json` as paths relative to a three.js checkout, and
-the page fetches them at run time from the pinned `r186` tag on
+the page fetches them at run time from the pinned revision (r188) on
 `raw.githubusercontent.com`.
 
 Those manifests are generated, never hand-written:
@@ -130,10 +130,10 @@ README's set of graded examples.
 1. it has to be in the README's "Examples graded green" table;
 2. add it to `GRADED` in `examples/web_manifests.rs` and re-run the generator;
 3. add a row to the `examples!` table in `web/src/shell.rs` and a name to the
-   `EXAMPLES` array in `web/index.html`. A page whose `init()` is `async` —
-   it awaits a readback, as `webgpu_lightprobe_cubecamera` does — ends its
-   row in `await`, and the shell awaits it before the graded frame; the
-   viewer's table in `src/bin/viewer_app.rs` takes the same mark and blocks.
+   `EXAMPLES` array in `web/index.html`. A page whose `init()` is `async`,
+   because it awaits a readback, ends its row in `await`, and the shell
+   awaits it before the graded frame; the viewer's table in
+   `src/bin/viewer_scenes.rs` takes the same mark and blocks.
 
 Steps 2 and 3 are hand-maintained lists because a `#[path]` attribute takes a
 string literal and cannot be generated from one; the `#[test]`s in step 2 fail

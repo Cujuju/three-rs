@@ -2,3 +2,5 @@
 # line: `<example>  <reason>`. The reason becomes the README's `browser` cell,
 # `no (<reason>)`, through `cargo run --example gallery`. See web/README.md.
 
+webgpu_lightprobes  the bake draws into a 3D texture's layers, and wgpu 30.0.1's web backend drops the depth slice
+webgpu_lightprobes_complex  the bake draws into a 3D texture's layers, and wgpu 30.0.1's web backend drops the depth slice

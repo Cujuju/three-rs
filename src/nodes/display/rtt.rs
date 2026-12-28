@@ -14,7 +14,7 @@
 //! * **It is a `TextureNode`, not a pass.** `super( renderTarget.texture, uv()
 //!   )` hands the base class a non-null uv node, so `updateMatrix`, which is
 //!   `uvNode === null`, is **off**: an `rtt()` tap carries no
-//!   `mat3x3` uniform, unlike [`texture_sample`](crate::nodes::tsl::texture_sample).
+//!   `mat3x3` uniform, unlike [`texture`](crate::nodes::tsl::texture).
 //!   That is why [`RttNode::sample`] is built on
 //!   [`texture_uv`](crate::nodes::tsl::texture_uv).
 //! * **The target keeps a depth buffer.** `new RenderTarget( w, h, { type:
@@ -78,6 +78,8 @@ pub struct RttState {
 /// three passes in the same object.
 #[derive(Clone, Copy, Debug)]
 pub struct RttOptions {
+    /// `type` — default `HalfFloatType`.
+    pub texture_type: TextureType,
     /// `format: RedFormat` — a one-channel target, so a tap is a `float`.
     /// Default `false`, `RGBAFormat`.
     pub red_format: bool,
@@ -98,11 +100,15 @@ pub struct RttOptions {
     /// while `textureNeedsUpdate` is set: once at first, and again after a
     /// resize or [`RttNode::set_needs_update`].
     pub auto_update: bool,
+    /// `resolutionScale` — default 1. See
+    /// [`RttNode::set_resolution_scale`].
+    pub resolution_scale: f64,
 }
 
 impl Default for RttOptions {
     fn default() -> Self {
         Self {
+            texture_type: TextureType::HalfFloat,
             red_format: false,
             depth_buffer: true,
             generate_mipmaps: false,
@@ -111,6 +117,7 @@ impl Default for RttOptions {
             wrap_s: Wrapping::ClampToEdge,
             wrap_t: Wrapping::ClampToEdge,
             auto_update: true,
+            resolution_scale: 1.0,
         }
     }
 }
@@ -193,14 +200,14 @@ impl RttNode {
             1,
             RenderTargetOptions {
                 // `{ type: HalfFloatType, ...options }`.
-                texture_type: TextureType::HalfFloat,
+                texture_type: options.texture_type,
                 samples: 0,
                 depth_buffer: options.depth_buffer,
                 min_filter: TextureFilter::Linear,
                 mag_filter: options.mag_filter,
             },
         )
-        .expect("three-rs: an rtt() render target is a HalfFloat colour type");
+        .expect("three-rs: the rtt() texture type is not renderable");
         if options.red_format {
             render_target.set_red_format();
         }
@@ -222,7 +229,7 @@ impl RttNode {
             render_target,
             quad: QuadMesh::new(material),
             size: Cell::new(size),
-            resolution_scale: Cell::new(1.0),
+            resolution_scale: Cell::new(options.resolution_scale),
             auto_update: Cell::new(options.auto_update),
             texture_needs_update: Cell::new(true),
         }));
@@ -414,6 +421,27 @@ mod tests {
         // `Math.floor( 500 * 0.3 )` is 150, not 149.99999999999997's ceiling.
         node.set_resolution_scale(0.3);
         assert_eq!(node.texture().size(), (240, 150));
+    }
+
+    /// `rtt( node, null, null, { type: UnsignedByteType, format: RedFormat,
+    /// resolutionScale: 0.4 } )`, `webgpu_postprocessing_fog`'s raymarch.
+    #[test]
+    fn the_type_and_the_resolution_scale_are_options() {
+        let node = RttNode::with_options(
+            vec4(0.0, 0.0, 0.0, 0.0),
+            None,
+            RttOptions {
+                texture_type: TextureType::UnsignedByte,
+                red_format: true,
+                resolution_scale: 0.4,
+                ..RttOptions::default()
+            },
+        );
+        assert!(node.auto_resize());
+        assert_eq!(node.resolution_scale(), 0.4);
+        node.set_size(800, 500);
+        assert_eq!(node.texture().size(), (320, 200));
+        assert_eq!(node.texture().format(), wgpu::TextureFormat::R8Unorm);
     }
 
     /// The wrapping reaches the texture the sampler is built from.

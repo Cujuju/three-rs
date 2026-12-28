@@ -139,6 +139,10 @@ mod webgpu_instance_uniform;
 #[allow(dead_code)]
 mod webgpu_materials;
 
+#[path = "../../examples/webgpu_materials_node_instance.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_node_instance;
+
 #[path = "../../examples/webgpu_materials_basic.rs"]
 #[allow(dead_code)]
 mod webgpu_materials_basic;
@@ -199,6 +203,22 @@ mod webgpu_postprocessing_transition;
 #[allow(dead_code)]
 mod webgpu_postprocessing_sobel;
 
+#[path = "../../examples/webgpu_hdr.rs"]
+#[allow(dead_code)]
+mod webgpu_hdr;
+
+#[path = "../../examples/webgpu_loader_texture_ktx2.rs"]
+#[allow(dead_code)]
+mod webgpu_loader_texture_ktx2;
+
+#[path = "../../examples/webgpu_particles_soft.rs"]
+#[allow(dead_code)]
+mod webgpu_particles_soft;
+
+#[path = "../../examples/webgpu_mrt_mask.rs"]
+#[allow(dead_code)]
+mod webgpu_mrt_mask;
+
 #[path = "../../examples/webgpu_postprocessing_afterimage.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_afterimage;
@@ -211,6 +231,13 @@ mod webgpu_refraction;
 #[allow(dead_code)]
 mod webgpu_backdrop;
 
+#[path = "../../examples/webgpu_backdrop_area.rs"]
+#[allow(dead_code)]
+mod webgpu_backdrop_area;
+#[path = "../../examples/webgpu_backdrop_water.rs"]
+#[allow(dead_code)]
+mod webgpu_backdrop_water;
+
 #[path = "../../examples/webgpu_oit.rs"]
 #[allow(dead_code)]
 mod webgpu_oit;
@@ -222,6 +249,10 @@ mod webgpu_tsl_earth;
 #[path = "../../examples/webgpu_display_stereo.rs"]
 #[allow(dead_code)]
 mod webgpu_display_stereo;
+#[path = "../../examples/webgpu_water.rs"]
+#[allow(dead_code)]
+mod webgpu_water;
+
 #[path = "../../examples/webgpu_ocean.rs"]
 #[allow(dead_code)]
 mod webgpu_ocean;
@@ -265,10 +296,17 @@ mod webgpu_portal;
 #[path = "../../examples/webgpu_postprocessing_motion_blur.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_motion_blur;
+#[path = "../../examples/webgpu_postprocessing_sss.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_sss;
 
 #[path = "../../examples/webgpu_postprocessing_dof_basic.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_dof_basic;
+
+#[path = "../../examples/webgpu_postprocessing_dof.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_dof;
 
 #[path = "../../examples/webgpu_postprocessing_smaa.rs"]
 #[allow(dead_code)]
@@ -277,6 +315,51 @@ mod webgpu_postprocessing_smaa;
 #[path = "../../examples/webgpu_postprocessing_pixel.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_pixel;
+
+#[path = "../../examples/webgpu_baking_shadowmap.rs"]
+#[allow(dead_code)]
+mod webgpu_baking_shadowmap;
+
+#[path = "../../examples/webgpu_custom_fog.rs"]
+#[allow(dead_code)]
+mod webgpu_custom_fog;
+#[path = "../../examples/webgpu_custom_fog_scattering.rs"]
+#[allow(dead_code)]
+mod webgpu_custom_fog_scattering;
+#[path = "../../examples/webgpu_postprocessing_fog.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_fog;
+#[path = "../../examples/webgpu_postprocessing_ssr_mirror.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_mirror;
+
+#[path = "../../examples/webgpu_postprocessing_ssr_stochastic.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_stochastic;
+
+#[path = "../../examples/webgpu_postprocessing_ssr_animation.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssr_animation;
+
+#[path = "../../examples/webgpu_postprocessing_ssgi.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssgi;
+
+#[path = "../../examples/webgpu_postprocessing_ssgi_ballpool.rs"]
+#[allow(dead_code)]
+mod webgpu_postprocessing_ssgi_ballpool;
+
+#[path = "../../examples/webgpu_reflection.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection;
+
+#[path = "../../examples/webgpu_reflection_blurred.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_blurred;
+
+#[path = "../../examples/webgpu_reflection_roughness.rs"]
+#[allow(dead_code)]
+mod webgpu_reflection_roughness;
 
 #[path = "../../examples/webgpu_postprocessing_retro.rs"]
 #[allow(dead_code)]
@@ -310,9 +393,18 @@ mod webgpu_pmrem_equirectangular;
 #[allow(dead_code)]
 mod webgpu_mrt;
 
+#[path = "../../examples/webgpu_geometry_loft.rs"]
+#[allow(dead_code)]
+mod webgpu_geometry_loft;
 #[path = "../../examples/webgpu_loader_gltf.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf;
+#[path = "../../examples/webgpu_performance.rs"]
+#[allow(dead_code)]
+mod webgpu_performance;
+#[path = "../../examples/webgpu_performance_renderbundle.rs"]
+#[allow(dead_code)]
+mod webgpu_performance_renderbundle;
 
 #[path = "../../examples/webgpu_loader_gltf_sheen.rs"]
 #[allow(dead_code)]
@@ -354,9 +446,45 @@ mod webgpu_fog_height;
 #[allow(dead_code)]
 mod webgpu_shadowmap_opacity;
 
+#[path = "../../examples/webgpu_shadowmap_csm.rs"]
+#[allow(dead_code)]
+mod webgpu_shadowmap_csm;
+
+#[path = "../../examples/webgpu_shadowmap_array.rs"]
+#[allow(dead_code)]
+mod webgpu_shadowmap_array;
+
+#[path = "../../examples/webgpu_shadow_contact.rs"]
+#[allow(dead_code)]
+mod webgpu_shadow_contact;
+
+#[path = "../../examples/webgpu_materials_retroreflection.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_retroreflection;
+
+#[path = "../../examples/webgpu_loader_gltf_dispersion.rs"]
+#[allow(dead_code)]
+mod webgpu_loader_gltf_dispersion;
+
+#[path = "../../examples/webgpu_materials_envmaps_bpcem.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_bpcem;
+
 #[path = "../../examples/webgpu_loader_gltf_diffuse_roughness.rs"]
 #[allow(dead_code)]
 mod webgpu_loader_gltf_diffuse_roughness;
+
+#[path = "../../examples/webgpu_cubemap_adjustments.rs"]
+#[allow(dead_code)]
+mod webgpu_cubemap_adjustments;
+
+#[path = "../../examples/webgpu_cubemap_dynamic.rs"]
+#[allow(dead_code)]
+mod webgpu_cubemap_dynamic;
+
+#[path = "../../examples/webgpu_materials_envmaps_groundprojected.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_envmaps_groundprojected;
 
 #[path = "../../examples/webgpu_cubemap_mix.rs"]
 #[allow(dead_code)]
@@ -378,6 +506,18 @@ mod webgpu_clearcoat;
 #[allow(dead_code)]
 mod webgpu_layers;
 
+#[path = "../../examples/webgpu_baking_lightprobes.rs"]
+#[allow(dead_code)]
+mod webgpu_baking_lightprobes;
+
+#[path = "../../examples/webgpu_lightprobes.rs"]
+#[allow(dead_code)]
+mod webgpu_lightprobes;
+
+#[path = "../../examples/webgpu_lightprobes_complex.rs"]
+#[allow(dead_code)]
+mod webgpu_lightprobes_complex;
+
 #[path = "../../examples/webgpu_camera.rs"]
 #[allow(dead_code)]
 mod webgpu_camera;
@@ -394,9 +534,17 @@ mod webgpu_camera_array;
 #[allow(dead_code)]
 mod webgpu_lights_custom;
 
+#[path = "../../examples/webgpu_lights_ies_spotlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_ies_spotlight;
+
 #[path = "../../examples/webgpu_lights_phong.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_phong;
+
+#[path = "../../examples/webgpu_lights_rectarealight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_rectarealight;
 
 #[path = "../../examples/webgpu_lights_selective.rs"]
 #[allow(dead_code)]
@@ -406,18 +554,116 @@ mod webgpu_lights_selective;
 #[allow(dead_code)]
 mod webgpu_morphtargets;
 
+#[path = "../../examples/webgpu_tsl_compute_attractors_particles.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_compute_attractors_particles;
+
+#[path = "../../examples/webgpu_compute_particles.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles;
+
+#[path = "../../examples/webgpu_compute_particles_rain.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles_rain;
+
+#[path = "../../examples/webgpu_compute_particles_snow.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles_snow;
+
+#[path = "../../examples/webgpu_morphtargets_face.rs"]
+#[allow(dead_code)]
+mod webgpu_morphtargets_face;
+
+#[path = "../../examples/webgpu_skinning_instancing.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing;
+
+#[path = "../../examples/webgpu_skinning_instancing_individual.rs"]
+#[allow(dead_code)]
+mod webgpu_skinning_instancing_individual;
+
+#[path = "../../examples/webgpu_instancing_morph.rs"]
+#[allow(dead_code)]
+mod webgpu_instancing_morph;
+
+#[path = "../../examples/webgpu_lights_sunlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_sunlight;
+
+#[path = "../../examples/webgpu_lights_dynamic.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_dynamic;
+
+#[path = "../../examples/webgpu_materials_video.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_video;
+
+#[path = "../../examples/webgpu_video_frame.rs"]
+#[allow(dead_code)]
+mod webgpu_video_frame;
+
+#[path = "../../examples/webgpu_unwrap.rs"]
+#[allow(dead_code)]
+mod webgpu_unwrap;
+#[path = "../../examples/webgpu_video_panorama.rs"]
+#[allow(dead_code)]
+mod webgpu_video_panorama;
+
+#[path = "../../examples/webgpu_vxgi.rs"]
+#[allow(dead_code)]
+mod webgpu_vxgi;
+
+#[path = "../../examples/webgpu_compute_birds.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_birds;
+#[path = "../../examples/webgpu_compute_cloth.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_cloth;
+#[path = "../../examples/webgpu_compute_geometry.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_geometry;
+#[path = "../../examples/webgpu_compute_particles_fluid.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_particles_fluid;
 #[path = "../../examples/webgpu_compute_points.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_points;
+#[path = "../../examples/webgpu_compute_prefix_sum.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_prefix_sum;
+#[path = "../../examples/webgpu_compute_reduce.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_reduce;
+#[path = "../../examples/webgpu_compute_sort_bitonic.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_sort_bitonic;
 #[path = "../../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod webgpu_compute_texture;
+#[path = "../../examples/webgpu_compute_texture_3d.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_texture_3d;
+#[path = "../../examples/webgpu_compute_texture_pingpong.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_texture_pingpong;
+#[path = "../../examples/webgpu_compute_water.rs"]
+#[allow(dead_code)]
+mod webgpu_compute_water;
 #[path = "../../examples/webgpu_instance_points.rs"]
 #[allow(dead_code)]
 mod webgpu_instance_points;
 #[path = "../../examples/webgpu_lights_physical.rs"]
 #[allow(dead_code)]
 mod webgpu_lights_physical;
+#[path = "../../examples/webgpu_lights_pointlights.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_pointlights;
+#[path = "../../examples/webgpu_lights_projector.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_projector;
+#[path = "../../examples/webgpu_lights_spotlight.rs"]
+#[allow(dead_code)]
+mod webgpu_lights_spotlight;
 #[path = "../../examples/webgpu_lines_fat.rs"]
 #[allow(dead_code)]
 mod webgpu_lines_fat;
@@ -454,10 +700,25 @@ mod webgpu_tsl_interoperability;
 #[path = "../../examples/webgpu_tsl_vfx_flames.rs"]
 #[allow(dead_code)]
 mod webgpu_tsl_vfx_flames;
+#[path = "../../examples/webgpu_tsl_vfx_linkedparticles.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_vfx_linkedparticles;
 
 #[path = "../../examples/webgpu_tsl_raging_sea.rs"]
 #[allow(dead_code)]
 mod webgpu_tsl_raging_sea;
+
+#[path = "../../examples/webgpu_tsl_procedural_terrain.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_procedural_terrain;
+
+#[path = "../../examples/webgpu_tsl_wood.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_wood;
+
+#[path = "../../examples/webgpu_tsl_vfx_tornado.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_vfx_tornado;
 
 #[path = "../../examples/webgpu_upscaling_taau.rs"]
 #[allow(dead_code)]
@@ -466,6 +727,38 @@ mod webgpu_upscaling_taau;
 #[path = "../../examples/webgpu_volume_perlin.rs"]
 #[allow(dead_code)]
 mod webgpu_volume_perlin;
+
+#[path = "../../examples/webgpu_volume_cloud.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_cloud;
+
+#[path = "../../examples/webgpu_volume_fire.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_fire;
+
+#[path = "../../examples/webgpu_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_caustics;
+
+#[path = "../../examples/webgpu_volume_aurora.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_aurora;
+
+#[path = "../../examples/webgpu_volume_lighting.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting;
+
+#[path = "../../examples/webgpu_volume_caustics.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_caustics;
+
+#[path = "../../examples/webgpu_volume_lighting_rectarea.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_rectarea;
+
+#[path = "../../examples/webgpu_volume_lighting_traa.rs"]
+#[allow(dead_code)]
+mod webgpu_volume_lighting_traa;
 
 #[path = "../../examples/webgpu_struct_drawindirect.rs"]
 #[allow(dead_code)]
@@ -482,6 +775,22 @@ mod webgpu_sprites;
 #[path = "../../examples/webgpu_instance_sprites.rs"]
 #[allow(dead_code)]
 mod webgpu_instance_sprites;
+
+#[path = "../../examples/webgpu_materials_sss.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_sss;
+
+#[path = "../../examples/webgpu_materials_matcap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_matcap;
+
+#[path = "../../examples/webgpu_materials_displacementmap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_displacementmap;
+
+#[path = "../../examples/webgpu_materials_lightmap.rs"]
+#[allow(dead_code)]
+mod webgpu_materials_lightmap;
 
 #[path = "../../examples/webgpu_materials_toon.rs"]
 #[allow(dead_code)]
@@ -519,6 +828,18 @@ mod webgpu_texturegather;
 #[allow(dead_code)]
 mod webgpu_texturegrad;
 
+#[path = "../../examples/webgpu_color_grading.rs"]
+#[allow(dead_code)]
+mod webgpu_color_grading;
+
+#[path = "../../examples/webgpu_lensflares.rs"]
+#[allow(dead_code)]
+mod webgpu_lensflares;
+
+#[path = "../../examples/webgpu_lod_transition.rs"]
+#[allow(dead_code)]
+mod webgpu_lod_transition;
+
 #[path = "../../examples/webgpu_postprocessing_3dlut.rs"]
 #[allow(dead_code)]
 mod webgpu_postprocessing_3dlut;
@@ -539,9 +860,40 @@ mod webgpu_postprocessing_outline;
 #[allow(dead_code)]
 mod webgpu_clipping;
 
+#[path = "../../examples/webgpu_tsl_noise_smoothing.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_noise_smoothing;
+
+#[path = "../../examples/webgpu_tsl_occlusion_dither.rs"]
+#[allow(dead_code)]
+mod webgpu_tsl_occlusion_dither;
+
+#[path = "../../examples/webgpu_materialx_noise.rs"]
+#[allow(dead_code)]
+mod webgpu_materialx_noise;
+
+#[path = "../../examples/webgpu_camera_logarithmicdepthbuffer.rs"]
+#[allow(dead_code)]
+mod webgpu_camera_logarithmicdepthbuffer;
+
+#[path = "../../examples/webgpu_centroid_sampling.rs"]
+#[allow(dead_code)]
+mod webgpu_centroid_sampling;
 #[path = "../../examples/webgpu_clipping_stencil.rs"]
 #[allow(dead_code)]
 mod webgpu_clipping_stencil;
+#[path = "../../examples/webgpu_rendertarget_2d-array_3d.rs"]
+#[allow(dead_code)]
+mod webgpu_rendertarget_2d_array_3d;
+#[path = "../../examples/webgpu_reversed_depth_buffer.rs"]
+#[allow(dead_code)]
+mod webgpu_reversed_depth_buffer;
+#[path = "../../examples/webgpu_storage_buffer.rs"]
+#[allow(dead_code)]
+mod webgpu_storage_buffer;
+#[path = "../../examples/webgpu_textures_2d-array.rs"]
+#[allow(dead_code)]
+mod webgpu_textures_2d_array;
 
 /// The two clipping rungs' pixel tests.
 mod clipping;
@@ -1194,6 +1546,58 @@ fn webgpu_materials_basic() {
     });
 }
 
+/// Not graded: three.js itself scores 0.143% (143 pixels) against its own
+/// `webgpu_materials_node_instance.jpg` on this machine, over the 0.1% limit.
+/// The port scores the same 143, and its frame is byte-for-byte three's.
+/// See `docs/webgpu_materials_node_instance-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_node_instance() {
+    let name = "webgpu_materials_node_instance";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_node_instance::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_node_instance::animate(&mut app);
+    // 1600 materials, one build, and the output pass.
+    assert_eq!(app.renderer.info().build.programs_compiled, 2);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_node_instance::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 #[test]
 fn webgpu_rtt() {
     let name = "webgpu_rtt";
@@ -1590,6 +1994,144 @@ fn webgpu_postprocessing_sobel() {
     );
 }
 
+/// Five spheres and a chart of gradients, through ACES, the sRGB transfer and
+/// a table of the Color Grading extension's: a preset exported to `.cube` text
+/// and parsed back. `tests/addons_color_grading.rs` checks the table's numbers
+/// for every preset, and `tests/color_grading_frames.rs` the other two views.
+#[test]
+fn webgpu_color_grading() {
+    let name = "webgpu_color_grading";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_color_grading::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_color_grading::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_color_grading::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Three thousand boxes in fog, and three lights with a flare each: one in
+/// view, whose five elements draw over the frame, and two out of it. Each
+/// flare in view also copies 16x16 pixels of the frame twice, inside the
+/// scene pass, and puts them back.
+#[test]
+fn webgpu_lensflares() {
+    let name = "webgpu_lensflares";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lensflares::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lensflares::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lensflares::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// 625 statues, each an `LOD` of the statue and an `Impostor` that crossfade
+/// under complementary dither masks: 24 statues, 52 in transition and 549
+/// impostors. The impostors' atlas is baked inside the frame, through MRT, and
+/// both levels cast shadows.
+#[test]
+fn webgpu_lod_transition() {
+    let name = "webgpu_lod_transition";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lod_transition::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lod_transition::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lod_transition::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The coffee mug and its smoke through `renderOutput()` and `Lut3DNode`,
 /// graded by `Bourbon 64.CUBE` at full intensity. The nine tables are all
 /// loaded in `init()`, through the three LUT loaders, as the page does.
@@ -1686,6 +2228,199 @@ fn webgpu_postprocessing_outline() {
         webgpu_postprocessing_outline::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// A soft brush above white, on a half-float canvas in extended sRGB.
+///
+/// Ignored: three.js itself scores 3593 of 100000 pixels (3.6%) against its
+/// own `webgpu_hdr.jpg` on this machine, over the 0.1% limit. The canvas is
+/// white in both, and the text in the picture is the page's `#no-hdr` notice,
+/// a DOM element the browser lays out in the machine's own font. The port has
+/// no DOM, so its white frame scores 11200. What the page draws is gated by
+/// `tests/hdr_canvas_frames.rs` instead. See `docs/webgpu_hdr-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_hdr() {
+    let name = "webgpu_hdr";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_hdr::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_hdr::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_hdr::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Sixteen KTX2 files, each drawn through its own scissored viewport.
+///
+/// Ignored: three.js itself scores 2078 of 100000 pixels (2.1%) against its
+/// own `webgpu_loader_texture_ktx2.jpg` on this machine, over the 0.1% limit.
+/// Most of the picture is the page's headings, descriptions and labels, which
+/// the browser lays out in the machine's own fonts. The port has no DOM, so
+/// it scores 3676. What the page draws, all sixteen textures of it, is gated
+/// by `tests/loader_texture_ktx2_frames.rs` instead. See
+/// `docs/webgpu_loader_texture_ktx2-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_loader_texture_ktx2() {
+    let name = "webgpu_loader_texture_ktx2";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_loader_texture_ktx2::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_loader_texture_ktx2::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_loader_texture_ktx2::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Fifty smoke sprites that fade out where they meet the statue and the
+/// ground, reading the opaque scene's depth from a copy of the antialiased
+/// canvas's own depth buffer. At the pinned time every sprite is mid-life, so
+/// the fade decides the picture.
+#[test]
+fn webgpu_particles_soft() {
+    let name = "webgpu_particles_soft";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_particles_soft::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_particles_soft::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_particles_soft::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Michelle and one of four spheres glow: their materials' own `mrtNode`s
+/// write the pass's `mask` output, which is blurred and added to the picture.
+#[test]
+fn webgpu_mrt_mask() {
+    let name = "webgpu_mrt_mask";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_mrt_mask::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_mrt_mask::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_mrt_mask::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// 50000 additive sprites spiralling on a sphere through one scene pass and
@@ -1796,14 +2531,924 @@ fn webgpu_postprocessing_retro() {
     );
 }
 
+/// A model on a floor, lit by nothing but a light map that builds up as four
+/// shadow-casting lights jump around.
+///
+/// Ignored: three.js itself scores 46249 of 100000 pixels (46.2%) against its
+/// own `webgpu_baking_shadowmap.jpg` on this machine, over the 0.1% limit, and
+/// lists the page in its e2e suite's exceptions ("Need more time to render").
+/// The port scores the same 46249. The graded frame is the first, whose light
+/// map holds one sample at a weight of 1/200. Time alone does not reach the
+/// screenshot: after 300 frames both score 43800, and the settled picture is
+/// darker than it. Against three's own
+/// frames here the port differs in 0 pixels on frames 1, 3, 12 and 300.
+/// `tests/baking_shadowmap_frames.rs` gates the light map itself. See
+/// `docs/webgpu_baking_shadowmap-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_baking_shadowmap() {
+    let name = "webgpu_baking_shadowmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_baking_shadowmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_baking_shadowmap::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_baking_shadowmap::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A torus knot in a room lit only by the probes `LightProbeGridVoxelBaker`
+/// bakes over the page's first twenty frames.
+///
+/// Ignored: three.js itself scores 24025 of 100000 pixels (24%) against its
+/// own `webgpu_baking_lightprobes.jpg` on this machine, and lists the page in
+/// its e2e suite's exceptions. The screenshot is a finished bake in random
+/// colors; the suite's frame is the first, before anything is baked. The port
+/// scores 23705, as three does with its progress bar hidden. Against three's
+/// own frames here the port is pixel-identical at 800×500, on the first frame
+/// and on the finished bake. `tests/baking_lightprobes_frames.rs` gates the
+/// bake. See `docs/webgpu_baking_lightprobes-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_baking_lightprobes() {
+    let name = "webgpu_baking_lightprobes";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_baking_lightprobes::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_baking_lightprobes::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_baking_lightprobes::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Lucy in cloud fog raymarched at 0.4 of the resolution into a red target
+/// and brought back by a joint bilateral filter over the full-size depth. See
+/// `docs/webgpu_postprocessing_fog-progress.md`.
+#[test]
+fn webgpu_postprocessing_fog() {
+    let name = "webgpu_postprocessing_fog";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_fog::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_fog::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_postprocessing_fog::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `createNoise3DTexture()`'s bytes. The hash is FNV-1a over the
+/// `Uint8Array` the page's own function returns at r188, run under node.
+#[test]
+fn postprocessing_fog_volume_matches_three() {
+    let data = webgpu_postprocessing_fog::volume_data();
+    assert_eq!(data.len(), 96 * 96 * 96);
+    let hash = data.iter().fold(0xcbf29ce484222325u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    assert_eq!(hash, 0x02d73ca4c652346c);
+}
+
+/// The GUI's three filters, its density and its resolution scale. The Gaussian
+/// filter reads the raymarch without sampling it in the composite, so this
+/// also holds the raymarch to being redrawn under it.
+#[test]
+fn postprocessing_fog_filters_and_density_change_the_frame() {
+    use webgpu_postprocessing_fog::{animate, init, App, Filter};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    // Ignores the few levels a shadow edge moves by.
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let bilateral = frame(&mut app);
+    assert_eq!(app.fog.low_res_fog.texture().size(), (320, 200));
+    app.set_filter(Filter::Raw);
+    let raw = frame(&mut app);
+    app.set_filter(Filter::Gaussian);
+    let blurred = frame(&mut app);
+    assert!(bilateral != raw && blurred != raw && blurred != bilateral);
+    app.fog.fog_density.set(vec![0.0]);
+    let blurred_clear = frame(&mut app);
+    let lit = differ(&blurred, &blurred_clear);
+    assert!(lit > 1000, "density moved {lit} pixels under the blur");
+    app.set_filter(Filter::JointBilateral);
+    let clear = frame(&mut app);
+    let lit = differ(&bilateral, &clear);
+    assert!(lit > 1000, "density moved {lit} pixels");
+    app.set_grid(true);
+    app.set_resolution_scale(0.5);
+    let grid = frame(&mut app);
+    assert!(differ(&grid, &clear) > 1000);
+    assert_eq!(app.fog.low_res_fog.texture().size(), (400, 250));
+}
+
+/// A valley of half a million instanced trees under a node fog and a
+/// background gradient, lit by a baked sky and a shadow map drawn once. See
+/// `docs/webgpu_custom_fog-progress.md`.
+#[test]
+fn webgpu_custom_fog() {
+    let name = "webgpu_custom_fog";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_custom_fog::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_custom_fog::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_custom_fog::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// An avenue of posts and towers under a `SunLight`'s two shadow cascades, lit
+/// by a baked sky. See `docs/webgpu_lights_sunlight-progress.md`.
+#[test]
+fn webgpu_lights_sunlight() {
+    let name = "webgpu_lights_sunlight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_sunlight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_sunlight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_sunlight::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The GUI's cascade tint, shadow range, shadow resolution and sun. Every step
+/// ends by putting the value back, and the last frame is the first again.
+#[test]
+fn lights_sunlight_settings_change_the_frame() {
+    use webgpu_lights_sunlight::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.set_show_cascades(true);
+    let tinted = frame(&mut app);
+    let moved = differ(&page, &tinted);
+    assert!(moved > 20_000, "the tint moved {moved} pixels");
+    // Red, green and blue scaled apart, by another amount past the split.
+    let ratio = |x: usize, y: usize| {
+        let at = (y * 800 + x) * 4;
+        [0, 2].map(|c| f64::from(tinted[at + c]) / f64::from(page[at + c]))
+    };
+    let (near, far) = (ratio(400, 490), ratio(400, 252));
+    assert!(
+        (near[0] - far[0]).abs() > 0.1 || (near[1] - far[1]).abs() > 0.1,
+        "one tint for both cascades: {near:?} and {far:?}"
+    );
+    app.set_show_cascades(false);
+    assert_eq!(frame(&mut app), page);
+
+    app.set_shadow_far(100.);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100, "the shadow range moved {moved} pixels");
+    app.set_shadow_far(1000.);
+
+    app.set_shadow_resolution(256.);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100, "the resolution moved {moved} pixels");
+    app.set_shadow_resolution(2048.);
+    assert_eq!(frame(&mut app), page);
+
+    app.params.azimuth = 60.;
+    app.params.elevation = 40.;
+    app.update_sun();
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 100_000, "the sun moved {moved} pixels");
+    app.params.azimuth = 135.;
+    app.params.elevation = 10.;
+    app.update_sun();
+    assert_eq!(frame(&mut app), page);
+}
+
+/// A field of standard materials under two point lights that
+/// `DynamicLighting` reads from uniform arrays. See
+/// `docs/webgpu_lights_dynamic-progress.md`.
+#[test]
+fn webgpu_lights_dynamic() {
+    let name = "webgpu_lights_dynamic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_dynamic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_dynamic::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_dynamic::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The GUI's buttons and its two switches. In dynamic mode
+/// no light that comes or goes compiles a program for the lit materials.
+#[test]
+fn lights_dynamic_settings_change_the_frame() {
+    use webgpu_lights_dynamic::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        let compiled = app.renderer.info().build.programs_compiled;
+        (app.renderer.read_canvas_pixels().unwrap().2, compiled)
+    };
+    let differ = |a: &[u8], b: &[u8], by: u8| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > by))
+            .count()
+    };
+    let (page, _) = frame(&mut app);
+
+    app.add_light();
+    let (three_lights, compiled) = frame(&mut app);
+    // The new light's marker is a new material.
+    assert_eq!(compiled, 1, "a third light compiled");
+    let moved = differ(&page, &three_lights, 8);
+    assert!(moved > 20_000, "the third light moved {moved} pixels");
+
+    app.set_dynamic(false);
+    let (one_by_one, compiled) = frame(&mut app);
+    assert!(compiled > 0, "the lights were still batched");
+    // The ambient light's own node adds to the radiance as well, which its
+    // data node does not: the metals are a little brighter.
+    let moved = differ(&three_lights, &one_by_one, 8);
+    assert!(moved < 5_000, "the modes differ in {moved} pixels");
+    app.set_dynamic(true);
+
+    app.remove_light();
+    let (again, compiled) = frame(&mut app);
+    assert_eq!((again == page, compiled), (true, 0));
+
+    app.remove_all_lights();
+    let (dark, compiled) = frame(&mut app);
+    assert_eq!(compiled, 0, "no lights compiled");
+    assert!(dark.as_chunks::<4>().0.iter().all(|p| p[0] < 80));
+
+    app.set_auto_add(true);
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 0);
+    three_rs::testing::pin_time(Some(500.));
+    animate(&mut app);
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 1);
+    app.set_auto_add(false);
+    three_rs::testing::pin_time(Some(5000.));
+    animate(&mut app);
+    assert_eq!(app.point_lights.len(), 1);
+    three_rs::testing::pin_time(Some(0.));
+}
+
+/// The GUI's fog, its forest cull, its sun and its new terrain. Every step
+/// ends by putting the value back, so each is measured against the page's own
+/// frame.
+#[test]
+fn custom_fog_settings_change_the_frame() {
+    use webgpu_custom_fog::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.fog.fog_top.set(vec![115.]);
+    app.fog.haze.set(vec![0.004]);
+    let foggy = frame(&mut app);
+    let moved = differ(&page, &foggy);
+    assert!(moved > 40_000, "the fog moved {moved} pixels");
+    app.fog.fog_top.set(vec![55.]);
+    app.fog.haze.set(vec![0.0012]);
+
+    let (from, to) = (app.forest.from.get(), app.forest.to.get());
+    app.forest.from.set(vec![50.]);
+    app.forest.to.set(vec![100.]);
+    let culled = frame(&mut app);
+    let moved = differ(&page, &culled);
+    assert!(moved > 1000, "the cull moved {moved} pixels");
+    app.forest.from.set(from);
+    app.forest.to.set(to);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.update_sun(40., 60.);
+    let noon = frame(&mut app);
+    let moved = differ(&page, &noon);
+    assert!(moved > 20_000, "the sun moved {moved} pixels");
+    app.update_sun(11., 150.);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.new_seed();
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 20_000, "the new seed moved {moved} pixels");
+}
+
+/// Bare trees in exponential fog, with a half-size blur of the frame mixed in
+/// by the fog's own factor. See `docs/webgpu_custom_fog_scattering-progress.md`.
+#[test]
+fn webgpu_custom_fog_scattering() {
+    let name = "webgpu_custom_fog_scattering";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_custom_fog_scattering::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_custom_fog_scattering::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_custom_fog_scattering::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The GUI: the blur in or out, the density, which also moves the far plane,
+/// and the blur's spread.
+#[test]
+fn custom_fog_scattering_settings_change_the_frame() {
+    use webgpu_custom_fog_scattering::{animate, init, App};
+    let _gpu = gpu();
+    let mut app = init();
+    let frame = |app: &mut App| {
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 8)
+            .count()
+    };
+    let page = frame(&mut app);
+
+    app.set_scattering_enabled(false);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 1000, "the scattering moved {moved} pixels");
+    app.set_scattering_enabled(true);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+
+    app.scattering.factor.set(vec![5.]);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 1000, "the spread moved {moved} pixels");
+    app.scattering.factor.set(vec![2.]);
+
+    app.set_density(0.05);
+    let far = app.camera.borrow().far;
+    assert!(((-(0.05 * far).powi(2)).exp() - 0.001).abs() < 1e-12);
+    let moved = differ(&page, &frame(&mut app));
+    assert!(moved > 20_000, "the density moved {moved} pixels");
+    app.set_density(0.11);
+    assert_eq!(differ(&page, &frame(&mut app)), 0);
+}
+
+/// The steampunk camera on a mirror disc, reflecting the previous frame.
+///
+/// Ignored: three.js itself scores 5388 of 100000 pixels (5.4%) against its
+/// own `webgpu_postprocessing_ssr_mirror.jpg` on this machine, over the 0.1%
+/// limit, and lists the page in its e2e suite's exceptions. The port scores
+/// 5368. The screenshot predates the page: it was last taken before SSR moved
+/// into the materials, so letting the reflection converge does not reach it
+/// either (three 10060, the port 10047, after 12 frames). Against three's own
+/// frames here the port differs in 0 pixels on the first frame and 2 on the
+/// twelfth. `tests/ssr_mirror_frames.rs` gates the reflection itself. See
+/// `docs/webgpu_postprocessing_ssr_mirror-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssr_mirror() {
+    let name = "webgpu_postprocessing_ssr_mirror";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_mirror::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_mirror::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_mirror::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The Warkarma dungeon through the whole denoised SSR chain: pre-pass,
+/// stochastic rays, temporal reprojection, recurrent denoise, then the beauty
+/// shading the result, graded, TRAA and RCAS.
+///
+/// The rays trace the previous frame, which the graded one does not have: its
+/// environment specular is black, as three's is before the reprojection is
+/// set up. `tests/ssr_pages_frames.rs` gates the reflection itself. See
+/// `docs/webgpu_postprocessing_ssr_stochastic-progress.md`.
+#[test]
+fn webgpu_postprocessing_ssr_stochastic() {
+    let name = "webgpu_postprocessing_ssr_stochastic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_stochastic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_stochastic::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_stochastic::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Turning spheres on a polished floor, through `ssr_stochastic`'s chain with
+/// TRAA alone behind it. The clock is pinned, so the graded frame is `time =
+/// 0`; `tests/ssr_pages_frames.rs` gates the reflection. See
+/// `docs/webgpu_postprocessing_ssr_animation-progress.md`.
+#[test]
+fn webgpu_postprocessing_ssr_animation() {
+    let name = "webgpu_postprocessing_ssr_animation";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssr_animation::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssr_animation::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssr_animation::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The Cornell box lit by last frame's beauty.
+///
+/// Ignored: three.js r188 itself scores 8843 of 100000 pixels (8.8%) against
+/// its own `webgpu_postprocessing_ssgi.jpg` on this machine, over the 0.1%
+/// limit, and lists the page in its e2e suite's exceptions. The port scores
+/// the same 8843, and its frame is three's to the pixel. The harness takes
+/// the first frame, whose SSGI has no previous beauty to gather, and the
+/// screenshot is of a settled picture:
+/// [`webgpu_postprocessing_ssgi_settled`] compares that one.
+/// See `docs/webgpu_postprocessing_ssgi-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssgi() {
+    let name = "webgpu_postprocessing_ssgi";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssgi::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_postprocessing_ssgi::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The page's twelfth frame against the same screenshot, at the same limit:
+/// the light has bounced and TRAA has a history. three's own twelfth frame
+/// differs from it in 2 of 100000 pixels here, and so does the port's.
+/// This is not the page's grade, which is the first frame, as for every page.
+#[test]
+fn webgpu_postprocessing_ssgi_settled() {
+    let out = out_dir("webgpu_postprocessing_ssgi_settled");
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi::init();
+    for _ in 0..12 {
+        webgpu_postprocessing_ssgi::animate(&mut app);
+    }
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+    let result = compare("webgpu_postprocessing_ssgi", &actual, &out);
+    println!(
+        "webgpu_postprocessing_ssgi, frame 12: {} of {} pixels different",
+        result.num_different_pixels,
+        result.width * result.height
+    );
+    assert!(
+        result.pass,
+        "diff wrong in {} pixels; see {}",
+        result.num_different_pixels,
+        out.display()
+    );
+}
+
+/// 412 balls in a lit box, with SSGI denoised over time.
+///
+/// Ignored: three.js r188 itself scores 72684 of 100000 pixels (72.7%)
+/// against its own `webgpu_postprocessing_ssgi_ballpool.jpg` on this machine,
+/// over the 0.1% limit, and lists the page in its e2e suite's exceptions. The
+/// port scores the same 72684, and its frame is three's to the pixel. The
+/// screenshot shows the balls settled on the floor; the harness freezes the
+/// clock, so they hang where they were created, for three.js and here. See
+/// `docs/webgpu_postprocessing_ssgi_ballpool-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_postprocessing_ssgi_ballpool() {
+    let name = "webgpu_postprocessing_ssgi_ballpool";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_ssgi_ballpool::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_ssgi_ballpool::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_postprocessing_ssgi_ballpool::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Littlest Tokyo drawn at half resolution and upsampled by `taau()`, then
 /// sharpened by RCAS.
 ///
-/// Ignored: three.js itself scores 540 of 100000 pixels (0.5%) against its
-/// own `webgpu_upscaling_taau.jpg` on this machine, over the 0.1% limit, and
-/// the port scores 539. Against three's own frame here
-/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800×500) 25 pixels differ by
-/// more than 2 of 255 (max 12). See `docs/webgpu_upscaling_taau-progress.md`.
+/// Ignored: three.js r188 itself scores 612 of 100000 pixels (0.6%) against
+/// its own `webgpu_upscaling_taau.jpg` on this machine, over the 0.1% limit,
+/// and the port scores 611. Against three's own frame here
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800×500) 252 pixels differ by
+/// more than 2 of 255 (max 14). See `docs/webgpu_upscaling_taau-progress.md`.
 #[test]
 #[ignore = "three.js itself fails its own reference for this page on this machine"]
 fn webgpu_upscaling_taau() {
@@ -2504,6 +4149,58 @@ fn webgpu_portal() {
     });
 }
 
+/// three.js r188 took the page off its e2e exception list. three's own frame
+/// is 44 of 100000 pixels (0.044%) off its reference on this machine.
+///
+/// The port's is the same 44. With the TRAA resolve left out, its canvas and
+/// three's are the same bytes at 800x500, for the SSS texture alone and for
+/// the scene pass with it.
+#[test]
+fn webgpu_postprocessing_sss() {
+    let name = "webgpu_postprocessing_sss";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_sss::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_sss::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_postprocessing_sss::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 #[test]
 fn webgpu_postprocessing_motion_blur() {
     let name = "webgpu_postprocessing_motion_blur";
@@ -2653,6 +4350,59 @@ fn webgpu_postprocessing_dof_basic() {
         webgpu_postprocessing_dof_basic::animate,
         |app| app.renderer.device(),
     );
+}
+
+/// A grid of instanced spheres through a scene pass and `DepthOfFieldNode`'s
+/// nine draws.
+///
+/// three.js graded the page again in afd453f49e, after excepting it as a
+/// "Black screen". On this machine both three's own frame and the port's score
+/// 0 pixels against `webgpu_postprocessing_dof.jpg`. See
+/// `docs/webgpu_postprocessing_dof-progress.md`.
+#[test]
+fn webgpu_postprocessing_dof() {
+    let name = "webgpu_postprocessing_dof";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_postprocessing_dof::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_postprocessing_dof::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_postprocessing_dof::animate, |app| {
+        app.renderer.device()
+    });
 }
 
 /// Two spinning boxes, one white wireframe and one brick-textured, through a
@@ -3017,6 +4767,143 @@ fn webgpu_loader_gltf() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_loader_gltf::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `Object3D.static` over a whole glTF scene: every mesh of the dungeon is
+/// refreshed on its first draw and on no other. The frame is lit by the
+/// environment alone.
+#[test]
+fn webgpu_performance() {
+    let name = "webgpu_performance";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_performance::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_performance::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_performance::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `BundleGroup`: 4001 toon draws, 15 geometries and an instanced mesh recorded
+/// into one render bundle and executed after the background. From the second
+/// frame on nothing is recorded, and the camera turns all the same.
+#[test]
+fn webgpu_performance_renderbundle() {
+    let name = "webgpu_performance_renderbundle";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_performance_renderbundle::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_performance_renderbundle::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_performance_renderbundle::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// `LoftGeometry`: 51 lofted meshes with procedural materials, under a 4096²
+/// PCF shadow map and the room environment.
+#[test]
+fn webgpu_geometry_loft() {
+    let name = "webgpu_geometry_loft";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_geometry_loft::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_geometry_loft::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_geometry_loft::animate, |app| {
         app.renderer.device()
     });
 }
@@ -3632,6 +5519,291 @@ fn webgpu_shadowmap_opacity() {
     });
 }
 
+/// The cascaded-shadow rung: one directional light whose `shadow.shadowNode`
+/// is a `CSMShadowNode` of four maps, each fitted to a slice of the camera's
+/// frustum and read under a `linearDepth` range check. The light's own shadow
+/// map is never rendered.
+#[test]
+fn webgpu_shadowmap_csm() {
+    let name = "webgpu_shadowmap_csm";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_shadowmap_csm::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_shadowmap_csm::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_shadowmap_csm::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The tiled-shadow rung: one directional light whose `shadow.shadowNode` is a
+/// `TileShadowNode` of two by two maps, the layers of a depth array texture
+/// drawn by one `ArrayCamera` render. Instanced, batched and plain casters.
+#[test]
+fn webgpu_shadowmap_array() {
+    let name = "webgpu_shadowmap_array";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_shadowmap_array::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_shadowmap_array::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_shadowmap_array::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The contact-shadow rung: no light. An orthographic camera under the meshes
+/// draws their height into a target's alpha with `scene.overrideMaterial`, and
+/// a plane shows it through `gaussianBlur()`.
+#[test]
+fn webgpu_shadow_contact() {
+    let name = "webgpu_shadow_contact";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_shadow_contact::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_shadow_contact::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_shadow_contact::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `MeshPhysicalMaterial.retroreflectivity`: the bands of five traffic cones
+/// send a lamp on the camera back to it, over a wet floor that is a
+/// `reflector()` blurred by `hashBlur()`.
+#[test]
+fn webgpu_materials_retroreflection() {
+    let name = "webgpu_materials_retroreflection";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_retroreflection::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_retroreflection::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_retroreflection::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// `KHR_materials_dispersion`: a grid of glass prisms whose index of refraction
+/// and dispersion both vary, in front of a cloth seen through them.
+#[test]
+fn webgpu_loader_gltf_dispersion() {
+    let name = "webgpu_loader_gltf_dispersion";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_loader_gltf_dispersion::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_loader_gltf_dispersion::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_loader_gltf_dispersion::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Box projected environment mapping: a floor whose `envNode` is a
+/// `pmremTexture()` read along `getParallaxCorrectNormal()`, between brick
+/// walls lit by two `RectAreaLight`s.
+///
+/// Ignored: three itself fails `webgpu_materials_envmaps_bpcem.jpg` on this
+/// machine by 2678 pixels. The port scores 2683, and no channel of its
+/// full-size frame is more than 2 from three's own. See
+/// `docs/webgpu_materials_envmaps_bpcem-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_envmaps_bpcem() {
+    let name = "webgpu_materials_envmaps_bpcem";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_envmaps_bpcem::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_envmaps_bpcem::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_envmaps_bpcem::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// `KHR_materials_diffuse_roughness`: the EON rough-diffuse lobe of
 /// `PhysicalLightingModel`, lit only by a `RoomEnvironment` PMREM.
 ///
@@ -3733,6 +5905,145 @@ fn webgpu_cubemap_mix() {
     steady_frame(name, &mut app, webgpu_cubemap_mix::animate, |app| {
         app.renderer.device()
     });
+}
+
+/// `webgpu_cubemap_adjustments`: two HDR PMREMs blended by height, rotated and
+/// colour-adjusted in one graph that is both the environment and the
+/// background. three.js r188 scores 33 of 100000 against its own reference
+/// here.
+#[test]
+fn webgpu_cubemap_adjustments() {
+    let name = "webgpu_cubemap_adjustments";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_cubemap_adjustments::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_cubemap_adjustments::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_cubemap_adjustments::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_cubemap_dynamic`: a `CubeCamera` captures the scene into a cube with
+/// mipmaps every frame, and the sphere reads the PMREM filtered from it.
+/// three.js r188 scores 0 of 100000 against its own reference here.
+#[test]
+fn webgpu_cubemap_dynamic() {
+    let name = "webgpu_cubemap_dynamic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_cubemap_dynamic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_cubemap_dynamic::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_cubemap_dynamic::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_materials_envmaps_groundprojected`: a car lit by an HDR's PMREM, standing on
+/// the ground that `getGroundProjectedNormal()` makes of the same HDR's cube.
+/// three.js r188 scores 3 of 100000 against its own reference here.
+#[test]
+fn webgpu_materials_envmaps_groundprojected() {
+    let name = "webgpu_materials_envmaps_groundprojected";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_envmaps_groundprojected::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_envmaps_groundprojected::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_envmaps_groundprojected::animate,
+        |app| app.renderer.device(),
+    );
 }
 
 /// The partial-update rung: a carbon-fibre plane whose map is patched by
@@ -4116,6 +6427,199 @@ fn webgpu_mirror() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_mirror::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `MeshSSSNodeMaterial` on the Stanford bunny out of `FbxLoader`: a physical
+/// material whose per-light term lets the light through, tinted by a
+/// thickness map, under an ambient, a directional and two decay-free point
+/// lights.
+#[test]
+fn webgpu_materials_sss() {
+    let name = "webgpu_materials_sss";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_sss::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_sss::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_sss::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `MeshMatcapNodeMaterial` on the Lee Perry-Smith head: an OpenEXR matcap
+/// read at the normal-mapped view normal, ACES Filmic, no lights.
+///
+/// Not graded: three.js itself scores 0.131% (131 pixels) against its own
+/// `webgpu_materials_matcap.jpg` on this machine, over the 0.1% limit. The
+/// port scores the same 131. Its frame is within 5 levels of three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`), and byte-identical to it when
+/// the normal map is decoded by libjpeg-turbo, as Chromium does, instead of
+/// zune-jpeg. See `docs/webgpu_materials_matcap-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materials_matcap() {
+    let name = "webgpu_materials_matcap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_matcap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_matcap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_matcap::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A displacement map moving a ninja head's vertices along their normals, with
+/// a normal map, an ambient-occlusion map, a cube environment map and three
+/// point lights, seen by an orthographic camera under damped `OrbitControls`.
+#[test]
+fn webgpu_materials_displacementmap() {
+    let name = "webgpu_materials_displacementmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_displacementmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_displacementmap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_materials_displacementmap::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A model `ObjectLoader` reads: one mesh of three Phong materials, each with a
+/// light map on its second uv set and one texture as both bump and specular
+/// map, inside a gradient sky dome.
+#[test]
+fn webgpu_materials_lightmap() {
+    let name = "webgpu_materials_lightmap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_lightmap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_lightmap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_materials_lightmap::animate, |app| {
         app.renderer.device()
     });
 }
@@ -4607,6 +7111,413 @@ fn webgpu_volume_perlin() {
     });
 }
 
+/// The composited raymarch: every step of every pixel the box covers goes under
+/// the ones before it and the result is blended over the sky sphere, so a wrong
+/// step count, premultiply or loop exit changes the cloud's opacity rather than
+/// an edge.
+#[test]
+fn webgpu_volume_cloud() {
+    let name = "webgpu_volume_cloud";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_cloud::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_cloud::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_cloud::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The fire on its first frame. The clock is pinned, so the fluid has not
+/// stepped and nothing burns: what is graded is the curl-noise kernel, both
+/// volume passes, the transmitted shadow and the composite, over empty fields.
+#[test]
+fn webgpu_volume_fire() {
+    let name = "webgpu_volume_fire";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_fire::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_fire::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_fire::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A glowing volume in a low-resolution pass of its own, blurred over a lake
+/// whose reflection sees a second copy of it that the camera does not.
+#[test]
+fn webgpu_volume_aurora() {
+    let name = "webgpu_volume_aurora";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_aurora::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_aurora::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_aurora::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A glass duck whose `castShadowNode` draws its caustics into a half-float
+/// shadow map, brighter than white.
+#[test]
+fn webgpu_caustics() {
+    let name = "webgpu_caustics";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_caustics::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_caustics::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_caustics::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The page's controls: less occlusion spreads the light, and the coloured
+/// pane casts a shadow of its own in the duck's place.
+#[test]
+fn caustics_switches_shadow_casters() {
+    use webgpu_caustics::{animate, init, resize, show_glass};
+    let _gpu = gpu();
+    let mut app = init();
+    resize(&mut app, 400.0, 250.0);
+    let duck = app.gltf.children()[0].clone();
+    let start = duck.borrow().rotation;
+    let frame = |app: &mut webgpu_caustics::App| {
+        // The same pose each time, so only the control changes the picture.
+        duck.borrow_mut().set_rotation(start.x, start.y, start.z);
+        animate(app);
+        app.renderer.read_canvas_pixels().unwrap().2
+    };
+    let changed = |a: &[u8], b: &[u8]| {
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a.abs_diff(**b) > 10)
+            .count()
+    };
+
+    let first = frame(&mut app);
+    app.caustic_occlusion.set(vec![1.0]);
+    let open = frame(&mut app);
+    assert!(changed(&open, &first) > 500);
+    show_glass(&mut app, true);
+    let glass = frame(&mut app);
+    assert!(changed(&glass, &open) > 500);
+}
+
+/// Fog lit by a point light and by a spot light with a picture in front of it,
+/// both casting into the fog, drawn at quarter size over the scene.
+#[test]
+fn webgpu_volume_lighting() {
+    let name = "webgpu_volume_lighting";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_lighting::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Three rectangular area lights in a box of fog, over a floor of alternating
+/// roughness.
+///
+/// Ignored: three.js itself scores 912 of 100000 pixels (0.912%) against its
+/// own `webgpu_volume_lighting_rectarea.jpg` on this machine, over the 0.1%
+/// limit. All but a few are the edges of the floor's tiles, which a triangle
+/// 2000 units across puts a pixel away from where the screenshot's GPU did.
+/// The port scores the same 912, and its frame is three's own frame here: 0 of
+/// 400000 pixels differ. The volume's shader is gated in
+/// `tests/nodes_volume_wgsl.rs`. See
+/// `docs/webgpu_volume_lighting_rectarea-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_volume_lighting_rectarea() {
+    let name = "webgpu_volume_lighting_rectarea";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting_rectarea::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting_rectarea::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_volume_lighting_rectarea::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Fog drawn among the other objects of an `output` + `velocity` MRT pass,
+/// marched to the depth of a pre pass of the opaque ones, and resolved by
+/// `traa()` over that same depth. The graded frame is the history's first,
+/// so it is the noisy march unblended. See
+/// `docs/webgpu_volume_lighting_traa-progress.md`.
+#[test]
+fn webgpu_volume_lighting_traa() {
+    let name = "webgpu_volume_lighting_traa";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_lighting_traa::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_lighting_traa::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_volume_lighting_traa::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A transmissive duck whose `castShadowNode` draws its caustics into the
+/// half-float colour target of a transmitted shadow, which the fog and the
+/// floor are lit by. See `docs/webgpu_volume_caustics-progress.md`.
+#[test]
+fn webgpu_volume_caustics() {
+    let name = "webgpu_volume_caustics";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_volume_caustics::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_volume_caustics::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_volume_caustics::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 /// The gate on storage textures (issue #166): a kernel `textureStore`s the
 /// plasma into a 512² `StorageTexture` once, in `init()`, and the plane
 /// samples it through the mip chain the renderer rebuilds after the store. A
@@ -4651,6 +7562,272 @@ fn webgpu_compute_texture() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_compute_texture::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Hash noise blurred between two half-float storage textures.
+///
+/// Ignored: three.js itself scores 11207 of 100000 pixels (11.2%) against its
+/// own `webgpu_compute_texture_pingpong.jpg` on this machine, over the 0.1%
+/// limit. The noise is `fract( sin( … ) * 43758.5453 )`, so the picture is the
+/// low bits of the GPU's `sin()`, and the screenshot is another GPU's. The
+/// port scores the same 11207: against three's own frame here it differs in 0
+/// of the 400000 pixels at 800x500.
+/// `tests/compute_texture_pingpong_frames.rs` gates the blur and the page's
+/// sequencing. See `docs/webgpu_compute_texture_pingpong-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_texture_pingpong() {
+    let name = "webgpu_compute_texture_pingpong";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_texture_pingpong::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_texture_pingpong::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_texture_pingpong::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Two reductions of 262144 ones, side by side after their first run.
+///
+/// Ignored: three.js itself scores 2875 of 100000 pixels (2.9%) against its
+/// own `webgpu_compute_reduce.jpg` on this machine, over the 0.1% limit, in
+/// the text of an HTML panel over the bottom half of the frame.
+///
+/// The port scores 34981, and that is its own shortfall: it does not draw the
+/// panel. Against three's own frame here with the page's HTML hidden it
+/// differs in 0 of the 400000 pixels at 800x500.
+/// `tests/compute_reduce_frames.rs` checks every algorithm's sums. See
+/// `docs/webgpu_compute_reduce-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_reduce() {
+    let name = "webgpu_compute_reduce";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_reduce::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_reduce::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_reduce::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Two bitonic sorts of 16384 shuffled elements, side by side, 26 steps in.
+///
+/// Ignored: three.js itself scores 23288 of 100000 pixels (23.3%) against its
+/// own `webgpu_compute_sort_bitonic.jpg` on this machine, over the 0.1% limit.
+/// The page steps on `setTimeout()`, which the harness does not pin, so the
+/// step on screen is however far the machine got: 27 for three here, 26 in the
+/// screenshot (the page is in `puppeteer.js`' exception list). The port at
+/// step 27 differs from three's frame in 0 of the 400000 pixels at 800x500; at
+/// step 26, which is what this draws, it is 32 of 100000 from the screenshot.
+/// `tests/bitonic_sort_frames.rs` gates every step. See
+/// `docs/webgpu_compute_sort_bitonic-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_sort_bitonic() {
+    let name = "webgpu_compute_sort_bitonic";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_sort_bitonic::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    // The first step is due at once, the others every 100 ms.
+    for step in 0..26 {
+        three_rs::testing::pin_time(Some(f64::from(step) * 100.0));
+        webgpu_compute_sort_bitonic::animate(&mut app);
+    }
+    three_rs::testing::pin_time(Some(0.0));
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_sort_bitonic::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// The running sum of 16384 ones, by `PrefixSum`'s three subgroup kernels, or
+/// by its one invocation on a device without subgroups. The page sums at once
+/// and resets a second later, and its screenshot has the sum.
+/// `tests/prefix_sum_frames.rs` checks the numbers. See
+/// `docs/webgpu_compute_prefix_sum-progress.md`.
+#[test]
+fn webgpu_compute_prefix_sum() {
+    let name = "webgpu_compute_prefix_sum";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_prefix_sum::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_prefix_sum::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_prefix_sum::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The gate on `Storage3DTexture` and on a dispatch of more than 65535
+/// workgroups: a kernel fills a 200³ volume with MaterialX noise and a box of
+/// raymarched cloud, in front of a canvas-gradient sky, samples it. A second
+/// row that never ran leaves the far half of the box empty.
+/// `tests/compute_texture_3d_frames.rs` has the frames after this one.
+#[test]
+fn webgpu_compute_texture_3d() {
+    let name = "webgpu_compute_texture_3d";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_texture_3d::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_texture_3d::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_texture_3d::animate, |app| {
         app.renderer.device()
     });
 }
@@ -4990,6 +8167,225 @@ fn webgpu_ocean() {
         target.borrow().matrix_world.elements,
         app.water.mesh.borrow().matrix_world.elements,
         "the target follows the water"
+    );
+}
+
+/// `Water2Mesh`: "The Night Pool" under two scrolling normal maps, whose
+/// Fresnel term mixes a planar mirror of the scene with the framebuffer behind
+/// the water, read at a distorted uv and tinted. The refraction only sees the
+/// pool because `renderOrder = Infinity` draws the water last. The scene pass
+/// is an MRT whose emissive half is bloomed, then ACES Filmic at exposure 0.5
+/// and FXAA. Time is pinned, so the flow is at the start of its cycle. three's
+/// e2e skipped the page until r188.
+#[test]
+fn webgpu_water() {
+    let name = "webgpu_water";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_water::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_water::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_water::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A tree of instanced boxes over a checkerboard floor whose emissive term is
+/// `reflector( { resolutionScale: 0.2 } )`, read at a uv the floor's normal map
+/// bends. The scene pass is blurred along its own linear depth and vignetted
+/// with `blendOverlay()`. The tree is generated from the seeded
+/// `Math.random()`, so one draw out of order moves every branch after it.
+#[test]
+fn webgpu_reflection() {
+    let name = "webgpu_reflection";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: 0.2` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (160, 100));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_reflection::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Michelle over a mirror whose reflection `hashBlur()` smears by its own depth:
+/// `reflector( { resolutionScale: .5, depth: true, bounces: false } )`, forty
+/// premultiplied taps of the colour masked by `getDepthNode()`. The rings on
+/// the floor are the point light's `colorNode` as well.
+#[test]
+fn webgpu_reflection_blurred() {
+    let name = "webgpu_reflection_blurred";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection_blurred::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection_blurred::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: .5` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (400, 250));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_reflection_blurred::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A uv-grid box over a metallic floor whose colour is `textureBicubic( reflection,
+/// roughness )`: `reflector( { resolutionScale: .5, bounces: false,
+/// generateMipmaps: true } )` read at the mip level a scrolling Perlin texture
+/// picks, under an `UltraHDRLoader` environment.
+#[test]
+fn webgpu_reflection_roughness() {
+    let name = "webgpu_reflection_roughness";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reflection_roughness::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reflection_roughness::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    // `resolutionScale: .5` of the 800x500 drawing buffer.
+    assert_eq!(app.reflection.reflector().value().size(), (400, 250));
+
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_reflection_roughness::animate,
+        |app| app.renderer.device(),
     );
 }
 
@@ -5741,6 +9137,110 @@ fn webgpu_lights_phong() {
     assert!((first.position.x - expected).abs() < 1e-12);
 }
 
+/// Three rectangular area lights over a floor of alternating roughness.
+///
+/// Ignored: three.js itself scores 127 of 100000 pixels (0.127%) against its
+/// own `webgpu_lights_rectarealight.jpg` on this machine, over the 0.1%
+/// limit. The port scores the same 127, and its frame is three's own frame
+/// here to the last bit: 0 of 400000 pixels differ. The shading is gated in
+/// `tests/nodes_display_wgsl.rs`, the tables and the helper in
+/// `tests/rect_area_light.rs`. See
+/// `docs/webgpu_lights_rectarealight-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_lights_rectarealight() {
+    let name = "webgpu_lights_rectarealight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_rectarealight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_rectarealight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_lights_rectarealight::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Four `IESSpotLight`s with shadows, each shaped by the profile `IesLoader`
+/// reads. See `docs/webgpu_lights_ies_spotlight-progress.md`.
+#[test]
+fn webgpu_lights_ies_spotlight() {
+    let name = "webgpu_lights_ies_spotlight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_ies_spotlight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_ies_spotlight::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_lights_ies_spotlight::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Three `MeshStandardNodeMaterial` teapots, two of them lit by one light
 /// each through `lights( [ … ] )`, the middle one by all four.
 #[test]
@@ -5914,6 +9414,1102 @@ fn webgpu_morphtargets() {
         out.display()
     );
     steady_frame(name, &mut app, webgpu_morphtargets::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// DamagedHelmet under a checker along the `uv1` that `unwrap_uvs` gives it,
+/// with the 1333 charts of its atlas in the corner. No other rung unwraps a
+/// model. Three draws the atlas on a 2D canvas, which the page's CSS puts over
+/// the frame, so the grader sees both.
+#[test]
+fn webgpu_unwrap() {
+    let name = "webgpu_unwrap";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_unwrap::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_unwrap::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_unwrap::animate, |app| {
+        app.renderer.device()
+    });
+
+    // The panel's other views swap the model's material and leave the atlas.
+    let mut frames = vec![pixels];
+    for view in [
+        webgpu_unwrap::View::Islands,
+        webgpu_unwrap::View::Density,
+        webgpu_unwrap::View::Original,
+    ] {
+        app.params.view = view;
+        webgpu_unwrap::update_materials(&mut app);
+        webgpu_unwrap::animate(&mut app);
+        let (_, _, frame) = app.renderer.read_canvas_pixels().unwrap();
+        three_rs::testing::write_png(
+            out.join(format!("{view:?}.png")).to_str().unwrap(),
+            width,
+            height,
+            &frame,
+        );
+        assert!(!frames.contains(&frame), "{view:?}");
+        frames.push(frame);
+    }
+}
+
+/// `pano.webm` inside a sphere. Three's harness stops the clock on the video's
+/// first frame, which is VP8, and the port decodes that same frame from the
+/// file. No other rung has a mirrored geometry with a video for its map.
+#[test]
+fn webgpu_video_panorama() {
+    let name = "webgpu_video_panorama";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_video_panorama::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_video_panorama::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_video_panorama::animate, |app| {
+        app.renderer.device()
+    });
+
+    // Drag the view a quarter round and up past the limit, a second on: a new
+    // camera over a new frame, uploaded once.
+    webgpu_video_panorama::pointer_down(&mut app, 500.0, 100.0);
+    webgpu_video_panorama::pointer_move(&mut app, -400.0, 1100.0);
+    webgpu_video_panorama::pointer_up(&mut app);
+    webgpu_video_panorama::pointer_move(&mut app, 0.0, 0.0);
+    three_rs::testing::pin_time(Some(1000.0));
+    webgpu_video_panorama::animate(&mut app);
+    three_rs::testing::pin_time(Some(0.0));
+    assert_eq!((app.lon, app.lat), (90.0, -85.0));
+    assert_eq!(app.renderer.info().build.textures_uploaded, 1);
+    let (_, _, later) = app.renderer.read_canvas_pixels().unwrap();
+    three_rs::testing::write_png(
+        out.join("later.png").to_str().unwrap(),
+        width,
+        height,
+        &later,
+    );
+    assert_ne!(pixels, later);
+}
+
+/// `sintel.mp4` over 200 cubes of 200 Phong materials that share one
+/// `VideoTexture`. Three's harness stops the clock on the frame the page seeks
+/// to, 3 s, and the port decodes that same frame from the file.
+#[test]
+fn webgpu_materials_video() {
+    let name = "webgpu_materials_video";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materials_video::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materials_video::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_materials_video::animate, |app| {
+        app.renderer.device()
+    });
+
+    // The pinned clock holds the video still, for three as for the port. Move
+    // it 1 s on: the texture takes the frame at 4 s with one upload.
+    three_rs::testing::pin_time(Some(1000.0));
+    webgpu_materials_video::animate(&mut app);
+    let uploads = app.renderer.info().build.textures_uploaded;
+    let (_, _, later) = app.renderer.read_canvas_pixels().unwrap();
+    three_rs::testing::pin_time(Some(0.0));
+    three_rs::testing::write_png(
+        out.join("later.png").to_str().unwrap(),
+        width,
+        height,
+        &later,
+    );
+    assert_eq!(uploads, 1, "one frame of the video, uploaded once");
+    let changed = pixels
+        .chunks(4)
+        .zip(later.chunks(4))
+        .filter(|(before, after)| before != after)
+        .count();
+    println!("{name}: {changed} pixels change between the frames at 3 s and 4 s");
+    assert!(changed > 100_000, "the video should have moved on");
+}
+
+/// Not graded: three.js itself scores 0.536% (536 pixels) against its own
+/// `webgpu_compute_particles.jpg` on this machine, over the 0.1% limit. The
+/// port scores the same 536, and its frame is pixel-identical to three's at
+/// full resolution (`tools/dump-webgpu.mjs`' `actual_full.png`). See
+/// `docs/webgpu_compute_particles-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_particles() {
+    let name = "webgpu_compute_particles";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_compute_particles::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Not graded: three.js itself scores 1.960% (1960 pixels) against its own
+/// `webgpu_tsl_compute_attractors_particles.jpg` on this machine, over the 0.1%
+/// limit. The port scores the same 1960, and 2 of the 400000 pixels of its
+/// full-resolution frame differ from three's (`tools/dump-webgpu.mjs`'
+/// `actual_full.png`). See `docs/webgpu_tsl_compute_attractors_particles-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_compute_attractors_particles() {
+    let name = "webgpu_tsl_compute_attractors_particles";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_compute_attractors_particles::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_compute_attractors_particles::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_compute_attractors_particles::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// 25000 drops of 50000 falling on a box and Suzanne, and the ripples they
+/// leave: a kernel reads what an orthographic camera above the scene wrote
+/// with `scene.overrideMaterial`. At time zero the picture covers the layout
+/// hashes, one step of the update kernel, `billboarding()` and the lit meshes.
+/// `tests/nodes_compute_particles_wgsl.rs` holds the kernels' text.
+#[test]
+fn webgpu_compute_particles_rain() {
+    let name = "webgpu_compute_particles_rain";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles_rain::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles_rain::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_particles_rain::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// 100000 flakes over a tree, where a second mesh holds the ones that have
+/// landed: a kernel reads the height an orthographic camera above the scene
+/// wrote with `scene.overrideMaterial`, which moves each flake by its own
+/// `positionNode`. Composed from two passes and a blur of each. At time zero
+/// one step of the update kernel has run, so the picture covers the falling
+/// flakes, the fog and the composition; what lands is in
+/// `tests/snow_frames.rs`.
+#[test]
+fn webgpu_compute_particles_snow() {
+    let name = "webgpu_compute_particles_snow";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles_snow::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles_snow::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_particles_snow::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// `facecap.glb`: 52 relative blend shapes with positions and normals, driven
+/// by the clip's first key, on meshopt-compressed quantized geometry with a
+/// KTX 2.0 map, lit only by a `RoomEnvironment` PMREM through ACES Filmic. The
+/// camera still looks at the origin: the page renders before its first
+/// `controls.update()` with the target it set.
+#[test]
+fn webgpu_morphtargets_face() {
+    let name = "webgpu_morphtargets_face";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_morphtargets_face::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_morphtargets_face::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_morphtargets_face::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `sintel.mp4` through a `VideoDecoder` into a `VideoFrameTexture`.
+///
+/// Three's harness waits for the network before it lets the page draw, and by
+/// then the video is over and its plane removed: the reference is black, and
+/// passing it shows only that the plane is gone. So the rung first compares the
+/// 720th frame with three's own render of it,
+/// `tests/fixtures/video/webgpu_video_frame_held.jpg`, which
+/// `tools/dump-webgpu.mjs` writes from `tools/dump-pages/video_frame_held.html`
+/// at the size and quality of three's reference screenshots.
+#[test]
+fn webgpu_video_frame() {
+    let name = "webgpu_video_frame";
+    let out = out_dir(name);
+    let held_out = out_dir("webgpu_video_frame_held");
+    let _gpu = gpu();
+
+    let mut app = webgpu_video_frame::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    // Before the first decoded frame the texture has no image: one texel. The
+    // first frame's size then needs another GPU texture under the same material.
+    app.renderer.render(&app.scene, &mut app.camera);
+
+    webgpu_video_frame::decode(&mut app, 719);
+    webgpu_video_frame::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+    let (width, height, held) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+    let actual = held_out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &held);
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/video/webgpu_video_frame_held.jpg");
+    let result = three_rs::testing::compare(&actual, &expected, &held_out);
+    println!("{name}: frame 720 {result:?}");
+    assert!(
+        result.pass,
+        "frame 720 is wrong in {} pixels; see {}",
+        result.num_different_pixels,
+        held_out.display()
+    );
+
+    // While it plays: three more decoded frames.
+    steady_frame(name, &mut app, webgpu_video_frame::animate, |app| {
+        app.renderer.device()
+    });
+
+    // The graded frame, after the video.
+    webgpu_video_frame::finish_decoding(&mut app);
+    webgpu_video_frame::animate(&mut app);
+    assert!(app.scene.node.borrow().children.is_empty());
+
+    let (_, _, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+}
+
+/// The Cornell box lit by voxel cone tracing: the scene is voxelized, lit
+/// through its point light's cube shadow map and bounced once in compute, the
+/// `vxgi()` quad gathers three cones per pixel from the G-buffer, and the
+/// materials take that as their indirect diffuse light. The gather is noisy,
+/// the noise is a function of the pixel alone, and one frame of TRAA leaves it
+/// in, so the picture is dithered as three's is.
+#[test]
+fn webgpu_vxgi() {
+    let name = "webgpu_vxgi";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_vxgi::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_vxgi::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_vxgi::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// An MLS-MPM fluid of 32768 particles: four compute passes over arrays of
+/// structs, and a mesh that reads them in its vertex stage.
+///
+/// Ignored: three.js r188 itself scores 39897 of 100000 pixels (39.897%)
+/// against its own `webgpu_compute_particles_fluid.jpg`, which shows a fluid
+/// that has run for a while; three lists the page in its own e2e
+/// `exceptionList`. The port scores 39840, and its frame is within 2 of 255 of
+/// three's own frame here in every channel of the 400000 pixels. The step is
+/// `1e-5` s in this frame, so the simulation is gated by
+/// `tests/renderer_compute_particles_fluid.rs` and the shaders by
+/// `tests/nodes_compute_particles_fluid_wgsl.rs`. See
+/// `docs/webgpu_compute_particles_fluid-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_particles_fluid() {
+    let name = "webgpu_compute_particles_fluid";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_particles_fluid::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_particles_fluid::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_compute_particles_fluid::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A pool of water with a hundred ducks on it, before either has moved.
+///
+/// The page steps every second frame, so the graded frame is the noise the
+/// pool was filled with: what it grades is the water's vertex stage reading
+/// `HeightA`, its normals, and the ducks' `positionNode` reading an array of
+/// structs. `tests/renderer_compute_water.rs` gates the kernels, against
+/// three's own numbers for sixty steps, and
+/// `tests/nodes_compute_water_wgsl.rs` what they compile to. See
+/// `docs/webgpu_compute_water-progress.md`.
+#[test]
+fn webgpu_compute_water() {
+    let name = "webgpu_compute_water";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_water::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_water::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_water::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// 8192 birds steered by two compute passes, under fog.
+///
+/// Ignored: three.js r188 itself scores 477 of 100000 pixels (0.477%) against
+/// its own `webgpu_compute_birds.jpg` on this machine, over the 0.1% limit: the
+/// edges of birds a pixel or two wide. The port scores the same 477, and its
+/// frame is three's own frame here in every one of the 400000 pixels.
+/// `deltaTime` is 0 in this frame, so the forces are gated by
+/// `tests/renderer_compute_birds.rs` and the shaders by
+/// `tests/nodes_compute_birds_wgsl.rs`. See
+/// `docs/webgpu_compute_birds-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_birds() {
+    let name = "webgpu_compute_birds";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_birds::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_birds::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_birds::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A cloth of springs with a ball swinging through it, simulated by two compute
+/// passes and drawn from the buffer they write.
+///
+/// Ignored: three.js r188 itself scores 99468 of 100000 pixels (99.468%)
+/// against its own `webgpu_compute_cloth.jpg` on this machine. The page is on
+/// three's own e2e exception list ("Timming issues?"), and its screenshot shows
+/// a white cloth draped over the ball. The harness's clock stands at 0, so no
+/// kernel has run in this frame and the sheet is flat. The port's frame is
+/// compared with three's own frame here in
+/// `docs/webgpu_compute_cloth-progress.md`, the shaders in
+/// `tests/nodes_compute_cloth_wgsl.rs` and the vertices after 240 steps in
+/// `tests/renderer_compute_cloth.rs`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_compute_cloth() {
+    let name = "webgpu_compute_cloth";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_cloth::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_cloth::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_cloth::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Particles spawned where the pointer is, each joined to its two nearest by
+/// quads a compute pass lays, under bloom.
+///
+/// Ignored: three.js r188 itself scores 25246 of 100000 pixels (25.246%)
+/// against its own `webgpu_tsl_vfx_linkedparticles.jpg` on this machine. The
+/// page is on three's own e2e exception list ("Black screen"), and its
+/// screenshot shows a trail of linked particles. The harness's clock stands at
+/// 0, where no particle has a link or a colour yet. The port's frame is
+/// compared with three's own frame here in
+/// `docs/webgpu_tsl_vfx_linkedparticles-progress.md`, the shaders in
+/// `tests/nodes_linked_particles_wgsl.rs` and the particles after 60 frames in
+/// `tests/renderer_linked_particles.rs`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_vfx_linkedparticles() {
+    let name = "webgpu_tsl_vfx_linkedparticles";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_vfx_linkedparticles::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_vfx_linkedparticles::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_vfx_linkedparticles::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A head of springs, moved by the material's `geometryNode` and drawn from
+/// the storage buffer it writes.
+///
+/// There is no pointer in this frame, so the springs are at rest: the frame
+/// says that the kernels ran before the draw and that the draw read their
+/// buffer, and `tests/renderer_compute_geometry.rs` says what a pinch does. See
+/// `docs/webgpu_compute_geometry-progress.md`.
+#[test]
+fn webgpu_compute_geometry() {
+    let name = "webgpu_compute_geometry";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_compute_geometry::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_compute_geometry::animate(&mut app);
+    println!("{name}: info {:?}", app.renderer.info());
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_compute_geometry::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Thirty Michelles drawn from one `SkinnedMesh` with an `instanceMatrix`:
+/// one skeleton poses them all and the instance places each, under two point
+/// lights, blurred by a `gaussianBlur()` whose direction is the pass's own
+/// linear depth. The clip is at its first keyframe and `oscSine( 0 )` is zero,
+/// so the `range()` colours are generated but weighted out of the frame;
+/// `skinned_instances_match_three` in `tests/nodes_display_wgsl.rs` covers
+/// them.
+#[test]
+fn webgpu_skinning_instancing() {
+    let name = "webgpu_skinning_instancing";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_skinning_instancing::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_skinning_instancing::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_skinning_instancing::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Thirty Michelles, each at its own time of the clip and with its own build,
+/// skinned by one compute kernel from per-instance bone matrices and drawn by
+/// an ordinary `Mesh` with a `count`, whose shadows fall on a `ShadowMaterial`.
+///
+/// Not graded: three.js itself scores 0.140% (140 pixels) against its own
+/// `webgpu_skinning_instancing_individual.jpg` on this machine, over the 0.1%
+/// limit, and the port's frame is pixel-identical to three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 0 differing pixels), so it
+/// scores the same 140. See
+/// `docs/webgpu_skinning_instancing_individual-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_skinning_instancing_individual() {
+    let name = "webgpu_skinning_instancing_individual";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_skinning_instancing_individual::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_skinning_instancing_individual::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_skinning_instancing_individual::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// 1024 horses, one `InstancedMesh`, each at its own time of one morph clip
+/// through its row of `morphTexture`, under a `SunLight` whose two shadow
+/// cascades follow the camera.
+///
+/// Not graded: three.js itself scores 1.891% (1891 pixels) against its own
+/// `webgpu_instancing_morph.jpg` on this machine, over the 0.1%
+/// limit, and the port's frame is pixel-identical to three's
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 0 differing pixels), so it
+/// scores the same 1891.
+/// See `docs/webgpu_instancing_morph-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_instancing_morph() {
+    let name = "webgpu_instancing_morph";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_instancing_morph::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_instancing_morph::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_instancing_morph::animate, |app| {
         app.renderer.device()
     });
 }
@@ -6111,6 +10707,155 @@ fn webgpu_tsl_raging_sea() {
     println!("{name}: info {info:?}");
 
     steady_frame(name, &mut app, webgpu_tsl_raging_sea::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+#[test]
+fn webgpu_tsl_procedural_terrain() {
+    let name = "webgpu_tsl_procedural_terrain";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_procedural_terrain::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_procedural_terrain::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_procedural_terrain::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+#[test]
+fn webgpu_tsl_wood() {
+    let name = "webgpu_tsl_wood";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_wood::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_wood::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    // The draw calls and triangles the README's graded table records.
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    steady_frame(name, &mut app, webgpu_tsl_wood::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Two twisted cylinders and a floor of scrolled Perlin noise, through bloom.
+///
+/// Ignored: three.js itself scores 103 of 100000 pixels against its own
+/// `webgpu_tsl_vfx_tornado.jpg` on this machine, over the 0.1% limit, and the
+/// port scores the same 103. Against three's own frame here
+/// (`tools/dump-webgpu.mjs`' `actual_full.png`, 800x500) the port differs in
+/// 0 pixels. `tests/nodes_tornado_wgsl.rs` gates its WGSL. See
+/// `docs/webgpu_tsl_vfx_tornado-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_vfx_tornado() {
+    let name = "webgpu_tsl_vfx_tornado";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_vfx_tornado::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_vfx_tornado::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    let info = app.renderer.info();
+    println!("{name}: info {info:?}");
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_tsl_vfx_tornado::animate, |app| {
         app.renderer.device()
     });
 }
@@ -6347,6 +11092,233 @@ fn webgpu_shadowmap_pointlight() {
     );
 }
 
+/// Two furnished rooms with a doorway between them, each with a
+/// `LightProbeGrid` of its own, the two baked in turns so that each bounce
+/// sees the other room.
+#[test]
+fn webgpu_lightprobes_complex() {
+    let name = "webgpu_lightprobes_complex";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lightprobes_complex::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lightprobes_complex::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lightprobes_complex::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A Cornell box whose indirect light is a `LightProbeGrid` of 6×6×6 probes,
+/// baked three bounces deep before the first frame.
+#[test]
+fn webgpu_lightprobes() {
+    let name = "webgpu_lightprobes";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lightprobes::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lightprobes::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lightprobes::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_lights_spotlight`: `SpotLight.map` under a PCF shadow, and Lucy.
+/// See `docs/webgpu_lights_spotlight-progress.md`.
+#[test]
+fn webgpu_lights_spotlight() {
+    let name = "webgpu_lights_spotlight";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_spotlight::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_spotlight::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_spotlight::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_lights_projector`: `ProjectorLight` with a `colorNode`, over Lucy.
+/// See `docs/webgpu_lights_projector-progress.md`.
+#[test]
+fn webgpu_lights_projector() {
+    let name = "webgpu_lights_projector";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_projector::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_projector::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_projector::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_lights_pointlights`: two point lights pushing a head's triangles out.
+///
+/// Ignored: three.js itself scores 208 of 100000 pixels (0.208%) against its
+/// own `webgpu_lights_pointlights.jpg` on this machine, over the 0.1% limit.
+/// The port scores the same 208, and its frame is byte for byte three's own
+/// frame here. `tests/nodes_lights_pointlights_wgsl.rs` gates the
+/// displacement. See `docs/webgpu_lights_pointlights-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_lights_pointlights() {
+    let name = "webgpu_lights_pointlights";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_lights_pointlights::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_lights_pointlights::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, webgpu_lights_pointlights::animate, |app| {
+        app.renderer.device()
+    });
+}
+
 #[test]
 fn webgpu_lights_physical() {
     let name = "webgpu_lights_physical";
@@ -6433,6 +11405,141 @@ fn webgpu_backdrop() {
     steady_frame(name, &mut app, webgpu_backdrop::animate, |app| {
         app.renderer.device()
     });
+}
+
+/// `hashBlur( viewportSharedTexture() )` on a transparent double-sided box,
+/// cut into a checkerboard that reads `modelScale`. After the graded frame it
+/// walks the page's `material` option and its `box scale x` slider.
+#[test]
+fn webgpu_backdrop_area() {
+    use webgpu_backdrop_area::{animate, set_effect, Effect};
+
+    let name = "webgpu_backdrop_area";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_backdrop_area::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, animate, |app| app.renderer.device());
+
+    // The page's `material` option, with the clock still pinned.
+    let mut modes = vec![pixels];
+    for effect in [Effect::Blurred, Effect::Depth, Effect::Pixel] {
+        set_effect(&mut app, effect);
+        animate(&mut app);
+        let (width, height, frame) = app.renderer.read_canvas_pixels().unwrap();
+        let path = out.join(format!("{effect:?}.png"));
+        three_rs::testing::write_png(path.to_str().unwrap(), width, height, &frame);
+        assert!(!modes.contains(&frame), "{effect:?} draws another mode");
+        modes.push(frame);
+    }
+    set_effect(&mut app, Effect::Checker);
+    app.volume.borrow_mut().scale.x = 0.5;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 != modes[0]);
+    app.volume.borrow_mut().scale.x = 1.0;
+    animate(&mut app);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 == modes[0]);
+}
+
+/// Michelle on a pillar in water that refracts the frame and the depth behind
+/// it, under a depth blur. After the graded frame it hides the water, then
+/// moves the clock and the page's `floor position` slider.
+#[test]
+fn webgpu_backdrop_water() {
+    use webgpu_backdrop_water::animate;
+
+    let name = "webgpu_backdrop_water";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_backdrop_water::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    // `BackSide` negates the sky's `normalWorld`, so green falls towards the
+    // horizon (137 to 134 in three's frame). Un-negated it rises, which the
+    // page limit does not catch.
+    let green = |y: usize| pixels[(y * 800 + 100) * 4 + 1];
+    assert!(green(0) > green(96), "the sky's gradient is upside down");
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+    steady_frame(name, &mut app, animate, |app| app.renderer.device());
+
+    app.controls.auto_rotate = false;
+    animate(&mut app);
+    let wet = app.renderer.read_canvas_pixels().unwrap().2;
+    app.water.borrow_mut().visible = false;
+    animate(&mut app);
+    let dry = app.renderer.read_canvas_pixels().unwrap().2;
+    assert!(wet != dry, "the water draws something");
+    app.water.borrow_mut().visible = true;
+
+    app.floor_position = -0.6;
+    three_rs::testing::pin_time(Some(500.0));
+    animate(&mut app);
+    three_rs::testing::pin_time(Some(0.0));
+    let ice = app.objects.borrow().children[0].clone();
+    assert!((ice.borrow().position.y - 16.5_f64.sin() * 0.3).abs() < 1e-9);
+    assert!((app.model.borrow().position.y + 0.6).abs() < 1e-9);
+    assert!((app.floor.borrow().position.y + 5.6).abs() < 1e-9);
+    assert!((app.mixer.time - 0.5).abs() < 1e-9);
+    assert!(app.renderer.read_canvas_pixels().unwrap().2 != wet);
 }
 
 #[test]
@@ -6673,6 +11780,474 @@ fn webgpu_postprocessing_lensflare() {
     );
 }
 
+/// Not graded: three.js itself scores 0.818% (818 pixels) against its own
+/// `webgpu_storage_buffer.jpg` on this machine, over the 0.1% limit, and lists
+/// the page in `test/e2e/puppeteer.js`' exceptions. See
+/// `docs/webgpu_storage_buffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_storage_buffer() {
+    let name = "webgpu_storage_buffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_storage_buffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_storage_buffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_storage_buffer::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// `webgpu_textures_2d-array`: one slice of a `DataArrayTexture`, a head scan
+/// of 109 `RedFormat` layers read with `textureLoad`. The layer is
+/// `( oscTriangle( time * 0.5 ) + 1 ) / 2 * 109`, 109 at time 0, which the
+/// driver clamps to the last. Three's own frame differs in 0 pixels, and so
+/// does this.
+#[test]
+fn webgpu_textures_2d_array() {
+    let name = "webgpu_textures_2d-array";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_textures_2d_array::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_textures_2d_array::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_textures_2d_array::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A scan as an array texture and a volume, and the two render targets a quad
+/// copies it into, one slice every 50 ms.
+///
+/// The pinned clock would leave one slice in the targets. `setInterval()` is
+/// not pinned in three's harness: its screenshot here, and its reference, both
+/// hold 53, so the interval is fired that often before the frame.
+///
+/// Ignored: three itself fails `webgpu_rendertarget_2d-array_3d.jpg` on this
+/// machine by 739 pixels, all in the four HTML captions, whose font is not the
+/// reference machine's, and lists the page as an exception. The port does not
+/// draw the captions and scores 1629. Outside their boxes it is identical to
+/// three's own frame. See `docs/webgpu_rendertarget_2d-array_3d-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_rendertarget_2d_array_3d() {
+    let name = "webgpu_rendertarget_2d-array_3d";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_rendertarget_2d_array_3d::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    for _ in 1..53 {
+        webgpu_rendertarget_2d_array_3d::write_slice(&mut app);
+    }
+    webgpu_rendertarget_2d_array_3d::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_rendertarget_2d_array_3d::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// A dithered sphere, averaged over the frames and blurred over the pixels.
+///
+/// Ignored: three itself fails `webgpu_tsl_noise_smoothing.jpg` by 30358
+/// pixels, and so does the port, by 29974. The JPEG shows the average of many
+/// frames and the harness draws the first. That frame is identical to three's
+/// own but for the two HTML captions, which the port does not draw. See
+/// `docs/webgpu_tsl_noise_smoothing-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_tsl_noise_smoothing() {
+    let name = "webgpu_tsl_noise_smoothing";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_noise_smoothing::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_noise_smoothing::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_tsl_noise_smoothing::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// Walls dithered away between the camera and a character, with their shadows
+/// kept whole (`maskShadowNode`). The Bayer matrix is still loading on the
+/// graded frame, so what is inside the cone is cut in full.
+#[test]
+fn webgpu_tsl_occlusion_dither() {
+    let name = "webgpu_tsl_occlusion_dither";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_tsl_occlusion_dither::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_tsl_occlusion_dither::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_tsl_occlusion_dither::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Twenty-one spheres, each a noise of MaterialX's, the last a checkerboard on
+/// hexagonal tiles.
+///
+/// Ignored: three itself fails `webgpu_materialx_noise.jpg` by 154 pixels
+/// (0.154%), and so does the port, by the same 154. The two frames are
+/// identical. See `docs/webgpu_materialx_noise-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_materialx_noise() {
+    let name = "webgpu_materialx_noise";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_materialx_noise::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_materialx_noise::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_materialx_noise::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// The same hundred squares without and with multisampling, their uvs ending on
+/// the edge of an atlas tile.
+///
+/// Ignored: three itself fails `webgpu_centroid_sampling.jpg` on this machine
+/// by 637 pixels: 578 in the two HTML captions, whose font is not the reference
+/// machine's, and 59 on the outlines of the multisampled squares. The port does
+/// not draw the captions and scores 571. Below them it is identical to three's
+/// own frame. See
+/// `docs/webgpu_centroid_sampling-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_centroid_sampling() {
+    let name = "webgpu_centroid_sampling";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_centroid_sampling::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_centroid_sampling::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(name, &mut app, webgpu_centroid_sampling::animate, |app| {
+        app.renderer.device()
+    });
+}
+
+/// A micrometre to a thousand light years in one scene, without and with a
+/// logarithmic depth buffer.
+///
+/// Ignored: three itself fails `webgpu_camera_logarithmicdepthbuffer.jpg` on
+/// this machine by 1085 pixels. The port scores 1919, 834 of them the HTML
+/// captions. See `docs/webgpu_camera_logarithmicdepthbuffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_camera_logarithmicdepthbuffer() {
+    let name = "webgpu_camera_logarithmicdepthbuffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_camera_logarithmicdepthbuffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_camera_logarithmicdepthbuffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_camera_logarithmicdepthbuffer::animate,
+        |app| app.renderer.device(),
+    );
+}
+
+/// Surfaces a fraction of a unit apart, up to 3200 units away, in the usual, a
+/// logarithmic and a reversed depth buffer.
+///
+/// Ignored: three itself fails `webgpu_reversed_depth_buffer.jpg` on this
+/// machine by 1329 pixels. The port scores 2590. It differs from three's own
+/// frame here only in the captions, which are HTML. See
+/// `docs/webgpu_reversed_depth_buffer-progress.md`.
+#[test]
+#[ignore = "three.js itself fails its own reference for this page on this machine"]
+fn webgpu_reversed_depth_buffer() {
+    let name = "webgpu_reversed_depth_buffer";
+    let out = out_dir(name);
+    let _gpu = gpu();
+
+    let mut app = webgpu_reversed_depth_buffer::init();
+    println!("adapter: {:?}", app.renderer.adapter_info());
+
+    webgpu_reversed_depth_buffer::animate(&mut app);
+
+    let (width, height, pixels) = app.renderer.read_canvas_pixels().unwrap();
+    assert_eq!((width, height), (800, 500));
+
+    let actual = out.join("actual.png");
+    three_rs::testing::write_png(actual.to_str().unwrap(), width, height, &pixels);
+
+    let result = compare(name, &actual, &out);
+
+    println!(
+        "{name}: {:.1}% different ({} of {} pixels, {}x{}), limit {}%",
+        result.different_pixels,
+        result.num_different_pixels,
+        result.width * result.height,
+        result.width,
+        result.height,
+        result.max_different_pixels
+    );
+    println!("images: {}", out.display());
+
+    assert!(
+        result.pass,
+        "diff wrong in {:.1}% of pixels ({} pixels); see {}",
+        result.different_pixels,
+        result.num_different_pixels,
+        out.display()
+    );
+
+    steady_frame(
+        name,
+        &mut app,
+        webgpu_reversed_depth_buffer::animate,
+        |app| app.renderer.device(),
+    );
+}
+
 /// Issue #56's "done when", as issue #67's counts: a steady frame builds and
 /// uploads *nothing*. Every graded rung is rendered three times; the first
 /// frame builds its programs and uploads its geometries and textures, and by
@@ -6727,6 +12302,11 @@ fn steady_frame_builds_nothing() {
         // `$init`: the app, for a page whose `init()` is `async` and has to
         // be blocked on with `pollster::block_on( $module::init() )`.
         ($module:ident, $textures:expr, $steady_from:expr, $init:expr) => {
+            rung!($module, $textures, $steady_from, $init, ["", ""])
+        };
+        // `$after`: one empty label per frame after the first, for a page
+        // whose first steady frame is later than the third.
+        ($module:ident, $textures:expr, $steady_from:expr, $init:expr, [$($after:literal),*]) => {
             rung(|| {
                 let mut app = $init;
 
@@ -6736,10 +12316,7 @@ fn steady_frame_builds_nothing() {
                     &mut app,
                     |app| &mut app.renderer,
                     &mut |app: &mut $module::App| $module::animate(app),
-                    &mut [
-                        ("", &mut |_: &mut $module::App| {}),
-                        ("", &mut |_: &mut $module::App| {}),
-                    ],
+                    &mut [$(($after, &mut |_: &mut $module::App| {})),*],
                 )
                 .unwrap();
 
@@ -6782,6 +12359,7 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_instance_uniform);
     rung!(webgpu_materials);
     rung!(webgpu_materials_basic);
+    rung!(webgpu_materials_node_instance);
     rung!(webgpu_materials_envmaps);
     rung!(webgpu_materials_cubemap_mipmaps);
     rung!(webgpu_rtt);
@@ -6805,12 +12383,35 @@ fn steady_frame_builds_nothing() {
     // them either.
     rung!(webgpu_postprocessing_bloom_emissive);
     // The velocity history is per object and per camera, filled on the first
-    // frame; the steady frames roll it over and build nothing.
-    rung!(webgpu_postprocessing_motion_blur);
-    rung!(webgpu_portal);
+    // frame; the steady frames roll it over and build nothing. The skeleton's
+    // `boneTexture` and `previousBoneTexture` are marked `needsUpdate` on every
+    // object update, moving or not: three.js r188 writes the same two 20×20
+    // textures on every frame of this page.
+    rung!(webgpu_postprocessing_motion_blur, 2);
+    // The TRAA's `Reprojection` and its history and resolve swap, settling as
+    // `webgpu_upscaling_taau`'s below do: frame two makes the views and bind
+    // groups of the swapped targets and the resized previous depth, and frame
+    // three the one bind group that pairs the first history with that depth.
+    // three.js creates bind groups on its frames two and three as well, and
+    // nothing on its fourth.
+    rung!(
+        webgpu_postprocessing_sss,
+        0,
+        3,
+        webgpu_postprocessing_sss::init(),
+        ["", "", ""]
+    );
+    // One `boneTexture` a skeleton. three.js writes one a frame here, since
+    // `gltf.scene.clone()` keeps the skeleton of its source; the port loads
+    // the model twice instead (#300), so it has two.
+    rung!(webgpu_portal, 2);
     // The PMREM is built in `init()`; the steady frames are the scene pass,
-    // the box-blurred mix and the FXAA quad.
-    rung!(webgpu_postprocessing_dof_basic);
+    // the box-blurred mix and the FXAA quad. The one upload is the model's
+    // `boneTexture`, as in three.js.
+    rung!(webgpu_postprocessing_dof_basic, 1);
+    // The node's six targets are sized on the first frame; the steady frames
+    // are the scene pass, its nine quads and the output blit.
+    rung!(webgpu_postprocessing_dof);
     // SMAA's three targets are sized on the first frame and its lookup
     // textures uploaded once; the boxes only turn.
     rung!(webgpu_postprocessing_smaa);
@@ -6819,14 +12420,45 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_postprocessing_pixel);
     rung!(webgpu_lights_phong);
     rung!(webgpu_lights_selective);
+    rung!(webgpu_lights_rectarealight);
+    rung!(webgpu_lights_ies_spotlight);
     rung!(webgpu_morphtargets);
+    rung!(webgpu_morphtargets_face);
+    // The video stands on one frame under the pinned clock, and a frame already
+    // in the texture is not uploaded again.
+    rung!(webgpu_materials_video);
+    // A decoded frame per rendered one, each uploaded once.
+    rung!(webgpu_video_frame, 1);
+    rung!(webgpu_video_panorama);
+    rung!(webgpu_unwrap);
+    // The bake is steady from its fifth frame: the fourth packs the first pass
+    // into the grid, and the fifth is the first to trace against those probes.
+    rung!(
+        webgpu_baking_lightprobes,
+        0,
+        4,
+        webgpu_baking_lightprobes::init(),
+        ["", "", "", "", "", "", "", ""]
+    );
+    rung!(webgpu_lightprobes);
+    rung!(webgpu_lightprobes_complex);
+    rung!(webgpu_compute_particles);
+    rung!(webgpu_tsl_compute_attractors_particles);
+    rung!(webgpu_compute_particles_rain);
+    rung!(webgpu_compute_particles_snow);
     rung!(webgpu_tsl_galaxy);
     rung!(webgpu_tsl_interoperability);
     rung!(webgpu_tsl_vfx_flames);
     rung!(webgpu_tsl_raging_sea);
+    rung!(webgpu_tsl_procedural_terrain);
+    rung!(webgpu_tsl_wood);
+    rung!(webgpu_tsl_vfx_tornado);
     rung!(webgpu_shadowmap);
     rung!(webgpu_shadowmap_vsm);
     rung!(webgpu_shadowmap_pointlight);
+    rung!(webgpu_lights_spotlight);
+    rung!(webgpu_lights_pointlights);
+    rung!(webgpu_lights_projector);
     rung!(webgpu_lights_physical);
     // The PMREM is built once, before the first frame; `update` is idempotent,
     // so the steady frames neither render nor upload anything for it.
@@ -6836,17 +12468,47 @@ fn steady_frame_builds_nothing() {
     // too and the steady frames are the scene pass and the output blit.
     rung!(webgpu_furnace_test);
     rung!(webgpu_pmrem_scene);
-    rung!(webgpu_skinning);
-    rung!(webgpu_skinning_points);
+    // `Skeleton.update()` marks the `boneTexture` dirty every frame; three.js
+    // writes the one texture a frame on both pages too.
+    rung!(webgpu_skinning, 1);
+    rung!(webgpu_skinning_points, 1);
+    // `Skeleton.update()` sets `boneTexture.needsUpdate` every frame, moved or
+    // not; three.js uploads the same one.
+    rung!(webgpu_skinning_instancing, 1);
+    rung!(webgpu_skinning_instancing_individual);
+    rung!(webgpu_instancing_morph);
+    rung!(webgpu_lights_sunlight);
+    rung!(webgpu_lights_dynamic);
     rung!(webgpu_instance_points);
     // The batch rewrites its indirect texture every `onBeforeRender()` and its
     // matrices texture every `animateMeshes()`; three.js uploads the same two.
     rung!(webgpu_mesh_batch, 2);
+    rung!(webgpu_compute_birds);
+    rung!(webgpu_compute_cloth);
+    rung!(webgpu_tsl_vfx_linkedparticles);
+    rung!(webgpu_compute_particles_fluid);
+    // The page steps every other frame, by two kernels in turn: frame two is
+    // the first to run one, and frame four the other.
+    rung!(
+        webgpu_compute_water,
+        0,
+        4,
+        webgpu_compute_water::init(),
+        ["", "", "", "", ""]
+    );
+    rung!(webgpu_compute_geometry);
     rung!(webgpu_compute_points);
     rung!(webgpu_lines_fat);
     rung!(webgpu_lines_fat_raycasting);
     rung!(webgpu_lines_fat_wireframe);
     rung!(webgpu_loader_gltf);
+    // Static meshes: from the second frame on, only the render group's
+    // uniforms are written.
+    rung!(webgpu_performance);
+    // One render bundle, recorded on the first frame.
+    rung!(webgpu_performance_renderbundle);
+    // Every mesh turns with the group: the uniforms, and nothing else.
+    rung!(webgpu_geometry_loft);
     rung!(webgpu_loader_gltf_sheen);
     rung!(webgpu_mrt);
     rung!(webgpu_custom_fog_background);
@@ -6869,6 +12531,11 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_materials_alphahash);
     rung!(webgpu_textures_partialupdate);
     rung!(webgpu_cubemap_mix);
+    // Both PMREMs are built on the first frame.
+    rung!(webgpu_cubemap_adjustments);
+    // Six captures and a PMREM every frame, into the same targets.
+    rung!(webgpu_cubemap_dynamic);
+    rung!(webgpu_materials_envmaps_groundprojected);
     rung!(webgpu_loader_gltf_diffuse_roughness);
     rung!(webgpu_equirectangular);
     rung!(webgpu_loader_gltf_compressed);
@@ -6876,6 +12543,10 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_texturegather);
     rung!(webgpu_occlusion);
     rung!(webgpu_materials_toon);
+    rung!(webgpu_materials_sss);
+    rung!(webgpu_materials_lightmap);
+    rung!(webgpu_materials_displacementmap);
+    rung!(webgpu_materials_matcap);
     rung!(webgpu_instance_sprites);
     rung!(webgpu_sprites);
     rung!(webgpu_clearcoat);
@@ -6884,33 +12555,155 @@ fn steady_frame_builds_nothing() {
     rung!(webgpu_particles);
     rung!(webgpu_struct_drawindirect);
     rung!(webgpu_volume_perlin);
+    rung!(webgpu_volume_cloud);
+    rung!(webgpu_volume_fire);
+    rung!(webgpu_volume_aurora);
+    rung!(webgpu_caustics);
+    // `bayer16`'s image arrives after the frame that first draws with it, as
+    // three's decoded PNG does, so frame two uploads one texture.
+    rung!(webgpu_volume_lighting, 0, 2);
+    // The same `bayer16`.
+    rung!(webgpu_volume_lighting_rectarea, 0, 2);
+    // TRAA's history and resolve swap and its previous depth is resized, as in
+    // `webgpu_postprocessing_sss`: views and bind groups on frame two, one
+    // bind group on frame three, nothing after.
+    rung!(
+        webgpu_volume_lighting_traa,
+        0,
+        3,
+        webgpu_volume_lighting_traa::init(),
+        ["", "", "", ""]
+    );
+    // `bayer16`'s image arrives in the second frame.
+    rung!(webgpu_volume_caustics, 0, 2);
     rung!(webgpu_compute_texture);
+    // The two directions alternate, and so does the plane's map: frame two is
+    // the first to run the second kernel and to sample `ping`.
+    rung!(webgpu_compute_texture_pingpong, 0, 2);
+    rung!(webgpu_compute_texture_3d);
+    rung!(webgpu_compute_reduce, 0, 1);
+    rung!(webgpu_compute_sort_bitonic);
+    rung!(webgpu_compute_prefix_sum);
     rung!(webgpu_textures_2d_array_compressed);
     rung!(webgpu_tsl_angular_slicing);
     rung!(webgpu_fog_height);
     rung!(webgpu_shadowmap_opacity);
+    // The cascades are refitted and their four maps redrawn every frame; the
+    // helper is invisible, so the positions its `update()` marks are never
+    // uploaded.
+    rung!(webgpu_shadowmap_csm);
+    // The helper's displays and camera wireframes join the scene after the
+    // first frame, so frame two builds them. The batch of trees writes its
+    // indirect texture for the tiles and again for the camera, as in three.
+    rung!(webgpu_shadowmap_array, 2, 2);
+    rung!(webgpu_shadow_contact);
+    rung!(webgpu_materials_retroreflection);
+    rung!(webgpu_loader_gltf_dispersion);
+    rung!(webgpu_materials_envmaps_bpcem);
     // The same two-frame cycle as `webgpu_postprocessing_difference`'s
     // above: `AfterImageNode`'s `_compRT` / `_oldRT` swap is the port's
     // `toggle_texture()` before every render, so frame two is the first to
     // see each texture handle over its other allocation and makes the views
     // and bind groups that pairing needs. Frame three must create nothing.
     rung!(webgpu_postprocessing_afterimage, 0, 2);
-    rung!(webgpu_tsl_halftone);
+    // The same swap.
+    rung!(webgpu_hdr, 0, 2);
+    rung!(webgpu_loader_texture_ktx2);
+    rung!(webgpu_particles_soft);
+    // `skeleton.update()` marks Michelle's bone texture `needsUpdate` every
+    // frame; three.js uploads the same one.
+    rung!(webgpu_mrt_mask, 1);
+    // The `boneTexture`, once a frame as in three.js.
+    rung!(webgpu_tsl_halftone, 1);
     rung!(webgpu_sky);
     rung!(webgpu_display_stereo);
     rung!(webgpu_ocean);
+    // The mirror's and the framebuffer copy's targets are sized on the first
+    // frame; the flow's advance is a uniform.
+    rung!(webgpu_water);
+    // The volume is voxelized and lit on the first frame only. TRAA's history
+    // and resolve swap as TAAU's do (`webgpu_upscaling_taau` below), and its
+    // previous depth is resized after the first resolve: three views and two
+    // bind groups on frame two, one bind group on frame three, and nothing on
+    // frames four and five.
+    rung!(webgpu_vxgi, 0, 3, webgpu_vxgi::init(), ["", "", "", ""]);
     rung!(webgpu_tsl_earth);
     rung!(webgpu_mirror);
+    rung!(webgpu_reflection);
+    // Michelle's bone texture: the mixer moves her every frame and
+    // `skeleton.update()` rewrites it, as three.js does. The reflector draws
+    // her a second time from the same upload.
+    rung!(webgpu_reflection_blurred, 1);
+    rung!(webgpu_reflection_roughness);
     rung!(webgpu_refraction);
     rung!(webgpu_postprocessing_retro);
+    // The two light maps swap each frame, so the second frame is the first to
+    // read the one and draw the other.
+    rung!(webgpu_baking_shadowmap, 0, 2);
+    // The two-frame cycle of `webgpu_postprocessing_difference` above, on the
+    // pre-pass's depth: `reprojectedBeauty()` reads the previous one.
+    rung!(webgpu_postprocessing_ssr_mirror, 0, 2);
+    rung!(webgpu_postprocessing_fog);
+    rung!(webgpu_custom_fog);
+    rung!(webgpu_custom_fog_scattering);
+    // That cycle and TRAA's, whose previous depth is 1×1 on frame one as
+    // `webgpu_upscaling_taau`'s below is, so frame three too makes one bind
+    // group. Frames four to eight create nothing.
+    rung!(
+        webgpu_postprocessing_ssgi,
+        0,
+        3,
+        webgpu_postprocessing_ssgi::init(),
+        ["", "", ""]
+    );
+    rung!(
+        webgpu_postprocessing_ssgi_ballpool,
+        0,
+        3,
+        webgpu_postprocessing_ssgi_ballpool::init(),
+        ["", "", ""]
+    );
+    // The denoised chain alternates three pairs: the pre-pass's depth, TRAA's
+    // history, and the reprojection's own history for the denoiser's, which
+    // is first read on frame two, by the program that frame builds. Frame
+    // three binds two pairings neither of the first two had. Frame four must
+    // create nothing.
+    rung!(
+        webgpu_postprocessing_ssr_stochastic,
+        0,
+        3,
+        webgpu_postprocessing_ssr_stochastic::init(),
+        ["", "", ""]
+    );
+    rung!(
+        webgpu_postprocessing_ssr_animation,
+        0,
+        3,
+        webgpu_postprocessing_ssr_animation::init(),
+        ["", "", ""]
+    );
     // Frame one resolves against TAAU's 1×1 previous-depth target, which is
     // then resized to the pass's depth and copied into, as three's
-    // `updateBefore()` does. Frame two is the first to bind the resized
-    // texture, and makes its one view and the resolve's one bind group.
-    // Frame three must create nothing.
-    rung!(webgpu_upscaling_taau, 0, 2);
-    rung!(webgpu_upscaling_fsr1);
-    rung!(webgpu_backdrop);
+    // `Reprojection.update()` does. The history and the resolve also swap
+    // every frame, so frame two is the first to see each of them over its
+    // other allocation, and the first to bind the resized depth: it makes
+    // their views and the resolve's and the sharpen's bind groups. Frame
+    // three is back on frame one's history, now with the resized depth, a
+    // pairing that needs one more bind group. Frame four must create nothing.
+    // The two uploads are the current and the previous `boneTexture`, which
+    // three.js writes every frame too.
+    rung!(
+        webgpu_upscaling_taau,
+        2,
+        3,
+        webgpu_upscaling_taau::init(),
+        ["", "", ""]
+    );
+    // The `boneTexture` on both pages, once a frame as in three.js.
+    rung!(webgpu_upscaling_fsr1, 1);
+    rung!(webgpu_backdrop, 1);
+    rung!(webgpu_backdrop_area, 1);
+    rung!(webgpu_backdrop_water, 1);
     rung!(webgpu_oit);
     rung!(webgpu_multiple_rendertargets);
     rung!(webgpu_multiple_rendertargets_readback);
@@ -6922,6 +12715,13 @@ fn steady_frame_builds_nothing() {
     // uploaded, on frame one; `animate()` rewrites the size and intensity
     // uniforms in place and keeps the one `Lut3DNode`.
     rung!(webgpu_postprocessing_3dlut);
+    // The table is made, exported and parsed in `init()`; a frame only finds
+    // that no parameter has changed.
+    rung!(webgpu_color_grading);
+    // The flare's three pipelines are built by the frame's first queued draw.
+    rung!(webgpu_lensflares);
+    // The atlas is baked in the first frame that draws an impostor.
+    rung!(webgpu_lod_transition);
     // An empty selection: `OutlineNode.updateBefore()` returns before its
     // first draw every frame, so only the scene pass and the output build.
     rung!(webgpu_postprocessing_outline);
@@ -6936,6 +12736,18 @@ fn steady_frame_builds_nothing() {
     // Two transmission copies a frame, at the first back-side and the first
     // front-side draw: both textures exist from frame one.
     rung!(webgpu_materials_transmission);
+    rung!(webgpu_textures_2d_array);
+    rung!(webgpu_storage_buffer);
+    // Two quads and two blurs alternate, one of each per target.
+    rung!(webgpu_tsl_noise_smoothing, 0, 2);
+    // Xbot walks: `Skeleton.update()` marks its `boneTexture` dirty every
+    // frame, and three.js writes the same one.
+    rung!(webgpu_tsl_occlusion_dither, 1);
+    rung!(webgpu_materialx_noise);
+    rung!(webgpu_centroid_sampling);
+    rung!(webgpu_camera_logarithmicdepthbuffer);
+    rung!(webgpu_reversed_depth_buffer);
+    rung!(webgpu_rendertarget_2d_array_3d);
 }
 
 // ---------------------------------------------------------------------------

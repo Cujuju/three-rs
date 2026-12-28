@@ -12,8 +12,8 @@ than it shows.
 
 ## What is checked instead
 
-- **The shader.** The resolve material, compared with three's dump of this
-  page: `traa_resolve_matches_three` checks the fragment body and its
+- **The shader.** The resolve material, compared with three's r188 dump of
+  this page: `traa_resolve_matches_three` checks the fragment body and its
   bindings, and three more tests check `subpixelCorrection`, `clipAABB` and
   `flickerReduction` (`tests/nodes_display_wgsl.rs`, fixture
   `webgpu_postprocessing_traa_m05_traa_resolve.wgsl`). The fingerprint is
@@ -49,8 +49,8 @@ arithmetic, so the test allows a few such pixels instead of asserting none.
 
 ## What is left out
 
-`docs/nodes.md` §63.3 lists them: orthographic cameras, logarithmic or
-reversed depth, a beauty that is an `RTTNode`, a non-global `velocity`, and
+`docs/nodes.md` §63.3 lists them: orthographic cameras, a
+logarithmic depth buffer, a beauty that is an `RTTNode`, a non-global `velocity`, and
 the tuning properties, which are constants at three's defaults.
 
 The page is not in the browser shell. The shell builds only the README's

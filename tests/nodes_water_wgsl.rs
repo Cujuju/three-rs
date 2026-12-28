@@ -45,6 +45,8 @@ use std::rc::Rc;
 
 use three_rs::addons::objects::{Water2Mesh, Water2MeshOptions, WaterMesh, WaterMeshOptions};
 use three_rs::geometries::plane_geometry;
+use three_rs::lights::LightKind;
+use three_rs::materials::phong::LightDesc;
 use three_rs::materials::transmission::OpaqueFrame;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Color;
@@ -460,6 +462,17 @@ fn clutter_transmission_map_matches_three() {
     material.transmission_map = Some(map());
     let ctx = SetupContext {
         viewport_opaque_mip: Some(OpaqueFrame { texture: map() }),
+        // The lighting model is what reads `Transmission`; a material without
+        // lights drops the assignment as dead code.
+        lights: vec![LightDesc {
+            color_node: None,
+            index: 0,
+            projection: None,
+            kind: LightKind::Point,
+            ies_map: None,
+            shadow_map: None,
+            probe_grid: None,
+        }],
         ..SetupContext::default()
     };
     let program = NodeBuilder::new().build(&setup(&material, &ctx, None));

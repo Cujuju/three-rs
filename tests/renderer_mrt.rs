@@ -1,6 +1,6 @@
 //! MRT, drawn: that a second colour attachment reaches the pass descriptor and
 //! the pipeline, that each material's `mrtNode` overrides the pass's default,
-//! and that a draw with no MRT set is untouched.
+//! and that a draw with no MRT set writes every attachment all the same.
 //!
 //! This is the renderer half of the first sitting of
 //! `webgpu_postprocessing_bloom_selective`. The WGSL half — the `OutputType`
@@ -44,7 +44,10 @@ const SIZE: u32 = 8;
 fn pass_target() -> RenderTarget {
     let mut options = RenderTargetOptions::default();
     options.texture_type = TextureType::HalfFloat;
-    RenderTarget::new_with_options(SIZE, SIZE, options).expect("HalfFloatType is a colour type")
+    let target = RenderTarget::new_with_options(SIZE, SIZE, options)
+        .expect("HalfFloatType is a colour type");
+    target.set_texture_name(0, "output");
+    target
 }
 
 fn texel(pixels: &[f32], x: u32, y: u32) -> [f32; 4] {
@@ -134,7 +137,9 @@ fn mrt_writes_every_attachment() {
     renderer.set_size(SIZE as f64, SIZE as f64);
 
     the_material_mrt_beats_the_pass_default(&mut renderer);
-    a_pass_with_no_mrt_writes_only_the_first_attachment(&mut renderer);
+    a_pass_with_no_mrt_writes_every_attachment(&mut renderer);
+    an_unnamed_target_takes_the_materials_output(&mut renderer);
+    without_an_mrt_every_attachment_blends_as_the_material(&mut renderer);
     an_attachment_is_created_only_by_asking_for_it(&mut renderer);
 }
 
@@ -171,35 +176,79 @@ fn the_material_mrt_beats_the_pass_default(renderer: &mut Renderer) {
     assert_eq!(centre(&bloom), [0.75, 0.75, 0.75, 0.75]);
 }
 
-/// The other half of the gate, and the one the whole ladder depends on: with no
-/// MRT set the fragment stage is the old `OutputStruct { color }` and the
-/// second attachment is never written, so it still reads as the clear: opaque
-/// black, because `WebGPUBackend.beginRender` gives the clear colour to
-/// attachment 0 only and `{ r: 0, g: 0, b: 0, a: 1 }` to the rest (#207).
-fn a_pass_with_no_mrt_writes_only_the_first_attachment(renderer: &mut Renderer) {
-    let target = pass_target();
-    let bloom_texture = target.add_texture("bloomIntensity");
-
-    let (mut scene, mut camera) = scene_with(Some(mrt(vec![(
+/// With no MRT on the renderer the target's several textures are enough for
+/// `NodeMaterial.setup()` to build one: a material's own `mrtNode` is honoured,
+/// and an attachment nothing names is written zero over the clear's `( 0, 0, 0,
+/// 1 )`.
+fn a_pass_with_no_mrt_writes_every_attachment(renderer: &mut Renderer) {
+    let material_mrt = mrt(vec![(
         "bloomIntensity",
         uniform_value(Type::F32, vec![0.75]),
-    )])));
-    // The material still carries an `mrtNode`; `NodeMaterial.setup()`'s MRT
-    // branch is guarded on the *renderer's*, so it is inert.
-    render_into(renderer, &target, None, &mut scene, &mut camera);
+    )]);
+    for (mrt_node, expected) in [(Some(material_mrt), [0.75; 4]), (None, [0.0; 4])] {
+        let target = pass_target();
+        let bloom_texture = target.add_texture("bloomIntensity");
+        let (mut scene, mut camera) = scene_with(mrt_node);
+        render_into(renderer, &target, None, &mut scene, &mut camera);
 
-    let colour = renderer
-        .read_target_pixels_rgba16f(&target)
-        .expect("the pass target is rgba16float")
-        .2;
-    assert_eq!(centre(&colour), [0.25, 0.5, 0.75, 1.0]);
+        let colour = renderer
+            .read_target_pixels_rgba16f(&target)
+            .expect("the pass target is rgba16float")
+            .2;
+        assert_eq!(centre(&colour), [0.25, 0.5, 0.75, 1.0]);
 
-    let bloom = read_attachment(renderer, &bloom_texture);
-    assert_eq!(centre(&bloom), [0.0, 0.0, 0.0, 1.0]);
+        let bloom = read_attachment(renderer, &bloom_texture);
+        assert_eq!(centre(&bloom), expected);
+    }
 }
 
-/// `MRTNode.setup()` drops an output with no attachment of that name
-/// (`index === -1`), so a pass whose MRT names an output nothing ever asked
+/// A plain `RenderTarget`'s textures are named `''`, so the MRT's `output` is
+/// not what its first attachment gets: the material's output is.
+fn an_unnamed_target_takes_the_materials_output(renderer: &mut Renderer) {
+    for (name, expected) in [("", [0.25, 0.5, 0.75, 1.0]), ("output", [0.5; 4])] {
+        let target = pass_target();
+        target.set_texture_name(0, name);
+        let (mut scene, mut camera) = scene_with(None);
+        let node = mrt(vec![("output", float(0.5))]);
+        render_into(renderer, &target, Some(node), &mut scene, &mut camera);
+
+        let colour = renderer
+            .read_target_pixels_rgba16f(&target)
+            .expect("the pass target is rgba16float")
+            .2;
+        assert_eq!(centre(&colour), expected, "attachment 0 named {name:?}");
+    }
+}
+
+/// `renderObject.context.mrt === null` gives every attachment the material's
+/// blending; with an MRT an attachment it sets no blend mode for has none.
+///
+/// The material is half transparent, so a `NormalBlending` of its `glow`,
+/// `vec4( 0.5 )`, over the clear's `( 0, 0, 0, 1 )` is `( 0.25, 0.25, 0.25, 1 )`.
+fn without_an_mrt_every_attachment_blends_as_the_material(renderer: &mut Renderer) {
+    let cases = [
+        (None, [0.25, 0.25, 0.25, 1.0]),
+        (Some(mrt(vec![("output", output_property())])), [0.5; 4]),
+    ];
+    for (renderer_mrt, expected) in cases {
+        let target = pass_target();
+        let glow = target.add_texture("glow");
+        let (_, mut camera) = scene_with(None);
+        let mut material = MeshBasicNodeMaterial::new();
+        material.transparent = true;
+        material.opacity = 0.5;
+        material.mrt_node = Some(mrt(vec![("glow", float(0.5))]));
+        let mut scene = Scene::new();
+        scene.add(&Mesh::new(
+            Rc::new(plane_geometry(20.0, 20.0, 1, 1)),
+            material,
+        ));
+        render_into(renderer, &target, renderer_mrt, &mut scene, &mut camera);
+        assert_eq!(centre(&read_attachment(renderer, &glow)), expected);
+    }
+}
+
+/// `MRTNode.setup()` reads only the outputs its attachments are named after, so a pass whose MRT names an output nothing ever asked
 /// `getTextureNode()` for renders single-attachment — in three.js too.
 fn an_attachment_is_created_only_by_asking_for_it(renderer: &mut Renderer) {
     let target = pass_target();

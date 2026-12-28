@@ -3,23 +3,19 @@
 //!
 //! A Cornell box — red and green side walls, white floor, back wall, ceiling
 //! and two white boxes — lit by one shadow-casting point light under a
-//! light-disc mesh. The scene pass writes `output`, `diffuseColor`, packed
-//! view normals and `velocity`; [`ssgi`] turns colour, depth and normals into
-//! an AO and a one-bounce GI texture, the page composites them as `color · ao
-//! + diffuse · gi`, and [`traa`] resolves the per-frame noise.
+//! light-disc mesh. A pre-pass draws packed normals and velocity; [`ssgi`]
+//! traces the previous frame's beauty through [`reprojected_beauty`] into an
+//! AO and a GI texture; the beauty pass's materials then shade that light
+//! with their own BRDF (`builtinIndirectDiffuseContext()`), and [`traa`]
+//! resolves the per-frame noise.
 //!
-//! **There is no rung.** three lists `webgpu_postprocessing_ssgi` in
-//! `test/e2e/puppeteer.js`'s exception list, so it has no reference
-//! screenshot to grade against. What the port checks instead is the SSGI and
-//! composite shaders, against three's dump in `tests/nodes_display_wgsl.rs`,
-//! and the AO / GI targets over several frames in `tests/ssgi_frames.rs`.
+//! The GI is of the *previous* frame, so the first frame, which is the one
+//! three's e2e harness takes, gathers a beauty pass nothing has drawn yet:
+//! it has the AO and no bounce. `docs/webgpu_postprocessing_ssgi-progress.md`
+//! has what that means for the grade.
 //!
-//! The frame `main()` writes is the page's first: the TRAA history is a copy
-//! of that frame, so it is one frame's SSGI noise, unblended. The noise
-//! converges over the frames after it, in the viewer.
-//!
-//! The page's inspector GUI (output view, the SSGI uniforms, the temporal
-//! filtering toggle) is not ported; the uniforms are public fields of
+//! The GUI is not ported; its output views are, through the page's own
+//! `updatePostprocessing()`, and the uniforms are public fields of
 //! [`SsgiNode`].
 
 use std::cell::RefCell;
@@ -28,12 +24,12 @@ use std::rc::Rc;
 use three_rs::addons::controls::OrbitControls;
 use three_rs::geometries::{box_geometry, cylinder_geometry, plane_geometry};
 use three_rs::lights::PointLight;
-use three_rs::nodes::display::{convert_to_texture, ssgi, traa, RttNode, SsgiNode, TraaNode};
-use three_rs::nodes::mrt;
+use three_rs::nodes::display::{reprojected_beauty, rtt, ssgi, traa, RttNode, SsgiNode, TraaNode};
 use three_rs::nodes::tsl::{
-    diffuse_color, normal_view, output_property, pack_normal_to_rgb, vec4_join,
+    float, normal_view, pack_normal_to_rgb, screen_uv, texture_uv, to_var, vec3_join, vec4_join,
 };
-use three_rs::nodes::velocity::velocity;
+use three_rs::nodes::velocity::{velocity, velocity_view_z};
+use three_rs::nodes::{mrt, NodeRef, Type};
 use three_rs::objects::Background;
 use three_rs::textures::TextureType;
 use three_rs::{
@@ -47,18 +43,31 @@ pub const INNER_HEIGHT: f64 = 500.0;
 /// commented out ("probably too costly for most hardware").
 pub const DPR: f64 = 1.0;
 
+/// The GUI's `output` types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Combined,
+    Direct,
+    Ao,
+    Coverage,
+    Gi,
+}
+
 pub struct App {
     pub renderer: Renderer,
-    /// Shared with `scene_pass`, which renders it from `updateBefore()`.
+    /// Shared with the two passes, which render it from `updateBefore()`.
     pub scene: Rc<RefCell<Scene>>,
-    /// Shared with `scene_pass`, `gi_pass` and `traa_node`, which jitters it.
+    /// Shared with the passes, `gi_pass` and `traa_node`, which jitters it.
     pub camera: Rc<RefCell<PerspectiveCamera>>,
     /// The page's `controls`.
     pub controls: OrbitControls,
-    pub scene_pass: PassNode,
+    pub pre_pass: PassNode,
+    pub beauty_pass: PassNode,
+    /// `rtt( reprojectedBeauty( … ) )`, the light `gi_pass` gathers.
+    pub history: RttNode,
     pub gi_pass: SsgiNode,
-    /// `compositePass`, which `traa()` converts to a texture.
-    pub composite: RttNode,
+    /// The node `builtinIndirectDiffuseContext()` is given.
+    pub gi_context: NodeRef,
     pub traa_node: TraaNode,
     pub render_pipeline: RenderPipeline,
 }
@@ -75,7 +84,7 @@ pub fn init() -> App {
 
     let mut scene = Scene::new();
     scene.background = Some(Background::Color(Color::from_hex(0xaaaaaa)));
-    // Shared with `scene_pass`, which renders it; the meshes are added
+    // Shared with the passes, which render it; the meshes are added
     // through the shared handle, as the page adds them after `pass()`.
     let scene = Rc::new(RefCell::new(scene));
 
@@ -98,67 +107,70 @@ pub fn init() -> App {
 
     //
 
-    let scene_pass = pass(scene.clone(), camera.clone());
-    // `mrt( { output, diffuseColor, normal: packNormalToRGB( normalView ),
-    // velocity } )`. `normalView` is per material upstream, so it is handed
-    // over as a closure (`docs/nodes.md` §23).
-    let mut scene_mrt = mrt(vec![
-        ("output", output_property()),
-        ("diffuseColor", diffuse_color()),
-    ]);
-    scene_mrt.set_deferred("normal", || pack_normal_to_rgb(normal_view()));
-    scene_mrt.set("velocity", velocity());
-    scene_pass.set_mrt(scene_mrt);
-    // `bandwidth optimization`: the diffuse and normal attachments are
-    // `UnsignedByteType`; `output` and `velocity` stay half float.
-    for name in ["diffuseColor", "normal"] {
-        scene_pass
-            .texture_named(name)
-            .set_texture_type(TextureType::UnsignedByte);
-    }
+    let mut render_pipeline = RenderPipeline::new();
 
-    // `getTextureNode( name )` for each input: besides the node, it is what
-    // adds the attachment and links it to the pass. `toInspector( … )`
-    // returns its node unchanged.
-    let scene_pass_color = scene_pass.texture_node("output");
-    let scene_pass_diffuse = scene_pass.texture_node("diffuseColor");
-    let _ = scene_pass.texture_node("depth");
-    let _ = scene_pass.texture_node("normal");
-    let _ = scene_pass.texture_node("velocity");
+    // The execution order for this pipeline is: Pre-Pass -> SSGI -> Beauty ->
+    // TRAA.
 
-    // gi — `sceneNormal` is `sample( ( uv ) => unpackRGBToNormal( … ) )`;
+    // Pre-pass: provides the data SSGI needs. The normals take the color
+    // attachment, so the pre-pass does not compute lighting. `normalView` is
+    // a per-material expression, so deferred (`docs/nodes.md` §23).
+    let pre_pass = pass(scene.clone(), camera.clone());
+    // `{ type: THREE.UnsignedByteType }`: 8-bit normals.
+    pre_pass
+        .texture_named("output")
+        .set_texture_type(TextureType::UnsignedByte);
+    let mut pre_pass_mrt = mrt(Vec::<(String, NodeRef)>::new());
+    pre_pass_mrt.set_deferred("output", || pack_normal_to_rgb(normal_view()));
+    pre_pass_mrt.set("velocity", vec3_join(vec![velocity(), velocity_view_z()]));
+    pre_pass.set_mrt(pre_pass_mrt);
+
+    let _ = pre_pass.texture_node("depth");
+    let _ = pre_pass.texture_node("output");
+    let _ = pre_pass.texture_node("velocity");
+
+    // The other attachments copy the output's 8-bit type, but velocity needs
+    // half floats.
+    pre_pass
+        .texture_named("velocity")
+        .set_texture_type(TextureType::HalfFloat);
+
+    // Beauty, defined before SSGI since SSGI traces its previous frame.
+    let beauty_pass = pass(scene.clone(), camera.clone());
+    let _ = beauty_pass.texture_node("output");
+
+    // gi. The reprojection is cached since SSGI samples it many times per
+    // pixel. `sceneNormal` is `sample( ( uv ) => unpackRGBToNormal( … ) )`;
     // [`ssgi`] takes the packed texture and unpacks it itself.
+    let history = rtt(reprojected_beauty(&beauty_pass, &pre_pass).node());
     let gi_pass = ssgi(
-        &scene_pass.texture(),
-        &scene_pass.depth_texture(),
-        &scene_pass.texture_named("normal"),
+        &history.texture(),
+        &pre_pass.depth_texture(),
+        &pre_pass.texture_named("output"),
         camera.clone(),
     );
-    gi_pass.slice_count.set(vec![2.0]);
     gi_pass.step_count.set(vec![8.0]);
+    gi_pass.gi_intensity.set(vec![8.0]);
 
-    // composite
-    let ao = gi_pass.ao_node();
-    let gi = gi_pass.gi_node();
-    let composite_pass = vec4_join(vec![
-        scene_pass_color
-            .xyz()
-            .mul(ao)
-            .add(scene_pass_diffuse.xyz().mul(gi)),
-        scene_pass_color.w(),
+    // Convert GI to irradiance for the material BRDF. Coverage is the
+    // complement of AO.
+    let gi_context = vec4_join(vec![
+        texture_uv(&gi_pass.gi_texture(), screen_uv())
+            .rgb()
+            .mul(float(std::f64::consts::PI)),
+        texture_uv(&gi_pass.ao_texture(), screen_uv())
+            .x()
+            .one_minus(),
     ]);
-    // `traa( compositePass, … )`'s `convertToTexture( beautyNode )`, made
-    // here so the node can take the texture.
-    let composite = convert_to_texture(composite_pass);
+    beauty_pass.set_context_indirect_diffuse(gi_context.clone());
 
     // traa
     let traa_node = traa(
-        &composite.texture(),
-        &scene_pass.depth_texture(),
-        &scene_pass.texture_named("velocity"),
+        &beauty_pass.texture(),
+        &pre_pass.depth_texture(),
+        &pre_pass.texture_named("velocity"),
         camera.clone(),
     );
-    let mut render_pipeline = RenderPipeline::new();
     traa_node.attach(&mut render_pipeline);
     render_pipeline.output_node = Some(traa_node.node());
 
@@ -282,12 +294,41 @@ pub fn init() -> App {
         scene,
         camera,
         controls,
-        scene_pass,
+        pre_pass,
+        beauty_pass,
+        history,
         gi_pass,
-        composite,
+        gi_context,
         traa_node,
         render_pipeline,
     }
+}
+
+/// The page's `updatePostprocessing()`, for `params.output = output`.
+pub fn update_postprocessing(app: &mut App, output: Output) {
+    if output == Output::Direct {
+        app.beauty_pass.clear_context_indirect_diffuse();
+    } else {
+        app.beauty_pass
+            .set_context_indirect_diffuse(app.gi_context.clone());
+    }
+
+    // `updateBeauty`: keep the beauty history current when displaying an
+    // SSGI output.
+    let beauty = app.beauty_pass.texture_node("output");
+    let update_beauty = to_var(None, beauty.clone());
+    let ao = app.gi_pass.ao_node();
+    let view = |rgb: NodeRef| vec4_join(vec![rgb, float(1.0)]).bypass(update_beauty);
+
+    app.render_pipeline.output_node = Some(match output {
+        Output::Ao => view(ao.to(Type::Vec3)),
+        Output::Gi => view(app.gi_pass.gi_node()),
+        Output::Coverage => view(ao.one_minus().to(Type::Vec3)),
+        Output::Combined | Output::Direct if app.gi_pass.use_temporal_filtering() => {
+            app.traa_node.node()
+        }
+        Output::Combined | Output::Direct => beauty,
+    });
 }
 
 /// The page's `animate()`: `controls.update()`, then the pipeline.

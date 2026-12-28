@@ -8,8 +8,8 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use super::{
-    abs, block, exp, float, int, loop_options, max, pass_depth_texture_uv,
-    perspective_depth_to_view_z, to_const, to_var, uniform, uv,
+    abs, block, depth_to_view_z, exp, float, int, loop_options, max, pass_depth_texture_uv,
+    to_const, to_var, uniform, uv,
 };
 use crate::cameras::PerspectiveCamera;
 use crate::nodes::node::{LiveValue, NodeRef, Type, UniformGroup, UniformSource};
@@ -44,12 +44,11 @@ fn camera_float_reference(
 /// `input( uv ).r`. Run it twice, horizontally then vertically.
 ///
 /// `input` is `inputNode.sample`: the sampler of the signal to blur (for a
-/// `texture( map )` node, [`texture_with_uv`](super::texture_with_uv) over
+/// `texture( map )` node, [`texture_uv`](super::texture_uv) over
 /// the map). `depth` is the scene's depth attachment, `direction` one texel
 /// step along the blur axis (`vec2( 1 / width, 0 )`), `camera` the one the
 /// scene is drawn with, and `sharpness` / `radius` three's defaults `2` /
-/// `1` unless given. The port has no logarithmic depth buffer, so the depth
-/// always goes through `perspectiveDepthToViewZ`.
+/// `1` unless given.
 pub fn depth_aware_blur(
     input: impl Fn(NodeRef) -> NodeRef,
     depth: &DepthTexture,
@@ -63,7 +62,12 @@ pub fn depth_aware_blur(
 
     let view_z = |uv_node: NodeRef| {
         let depth = pass_depth_texture_uv(depth, uv_node);
-        perspective_depth_to_view_z(depth, camera_near.clone(), camera_far.clone())
+        depth_to_view_z(
+            depth,
+            camera_near.clone(),
+            camera_far.clone(),
+            &*camera.borrow(),
+        )
     };
 
     let uv_node = uv();

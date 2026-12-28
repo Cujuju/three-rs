@@ -14,15 +14,25 @@
 //! * The output is the canvas's size, twice the input's.
 //! * The first frame is unjittered, as three's is, and resolves against the
 //!   seeded history, so it is the plain resolve: equal to it away from the
-//!   silhouette, and off it only on the silhouette, where the background's
-//!   pixels — disoccluded against the still-empty previous depth — take the
-//!   9-tap reconstruction instead of the bilinear seed.
+//!   silhouette, and off it only on the silhouette, where r188 keeps the
+//!   history of every edge pixel — the seed — and blends the 9-tap
+//!   reconstruction into it at the current frame's small weight, so many
+//!   pixels move and none moves far.
+//!   (The test never points its camera, so the world matrix `Reprojection`
+//!   clones at construction is the identity, and the empty previous depth
+//!   passes for valid history. On the page `OrbitControls` has called
+//!   `lookAt()` by then, and the first frame is the full reconstruction.)
 //! * Over the jittered frames after it a static scene converges: late
 //!   frames hardly differ from the next, and the inside of the box and the
 //!   background stay put.
 //! * When the box moves, the pixels it left go back to the background on the
 //!   frame it leaves them: the background behind is disoccluded, so no ghost
 //!   is left behind.
+//!
+//! `tools/dump-pages/taau_frames.html` draws the same frames with three's own
+//! r188 `TAAUNode`. On an Iris Xe it measures what this test prints, to the
+//! level: the first frame is off the plain resolve at 63 pixels, by at most
+//! 15, and frame 48 moves off frame 47 by at most 11, 241 in total.
 //!
 //! One `#[test]`: each `Renderer::new` builds its own device, and cargo runs
 //! test functions inside a binary concurrently.
@@ -124,7 +134,7 @@ fn taau_upsamples_over_frames() {
 
     // The first frame is the plain resolve, off it by more than a step only
     // within the 3×3 input neighbourhood of the silhouette (three output
-    // pixels), and only at a handful of pixels.
+    // pixels), and only by a little.
     let diff = abs_diff(&first, &reference);
     let off: Vec<usize> = (0..diff.len()).filter(|&i| diff[i] > 1).collect();
     eprintln!(
@@ -142,10 +152,14 @@ fn taau_upsamples_over_frames() {
             reference[i]
         );
     }
+    // An edge pixel keeps its history, so the reconstruction replaces at most
+    // about a tenth of the seed: the current frame's weight is at most 0.025
+    // times the kernel's summed weights, about 4. A tenth of the full black to
+    // white step is 25; three's own frame moves by 15 here.
     assert!(
-        off.len() <= 16,
-        "{} pixels differ from the plain resolve",
-        off.len()
+        diff.iter().all(|&d| d <= 25),
+        "a pixel moves by {} from the plain resolve",
+        diff.iter().max().unwrap()
     );
     let centre = (SIZE / 2 * SIZE + SIZE / 2 - SIZE / 4) as usize;
     assert!(first[centre] > 247, "the box covers the left half's centre");
@@ -163,8 +177,10 @@ fn taau_upsamples_over_frames() {
     let max_step = *step.iter().max().unwrap();
     let total_step: u32 = step.iter().map(|&d| d as u32).sum();
     eprintln!("frame 47 against 48: at most {max_step}, {total_step} in total");
+    // r188's jitter spans an input pixel, so a converged edge still moves by
+    // what one frame weighs: three's own moves by 11, the rest is tolerance.
     assert!(
-        max_step <= 8,
+        max_step <= 12,
         "a converged frame moves a pixel by {max_step}"
     );
     assert!(

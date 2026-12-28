@@ -4,8 +4,8 @@
 //!
 //! The fixtures in `tests/fixtures/webgpu_lines_fat_raycasting/` are
 //! `node tools/dump-webgpu.mjs webgpu_lines_fat_raycasting`'
-//! `m00_vertex_vertex.wgsl` and `m01_fragment_fragment.wgsl`, verbatim. The
-//! vertex one is r188's; the fragment one is r187dev's.
+//! `m00_vertex_vertex.wgsl` and `m01_fragment_fragment.wgsl` at r188,
+//! verbatim.
 //!
 //! Not a whole-file diff: three.js' generator since r187
 //! spells single-assignment temporaries as `let nodeConstN` where r186 (which
@@ -147,10 +147,17 @@ fn closest_line_to_line_matches_three() {
             .filter(|line| !line.trim_start().starts_with("var "))
             .collect()
     };
-    let three = &FRAGMENT[FRAGMENT.find("fn fn3").unwrap()..];
-    let port =
-        &program.fragment_wgsl[program.fragment_wgsl.find("( p1 : vec3<f32>").unwrap() - 7..];
-    assert_lines(body(port), body(three), "closestLineToLine");
+    // Neither side names the function: it is the one that takes the two lines.
+    let from_function = |wgsl: &str| -> String {
+        let parameters = wgsl.find("( p1 : vec3<f32>").expect("closestLineToLine");
+        let start = wgsl[..parameters].rfind("fn ").unwrap();
+        wgsl[start..].to_string()
+    };
+    assert_lines(
+        body(&from_function(&program.fragment_wgsl)),
+        body(&from_function(FRAGMENT)),
+        "closestLineToLine",
+    );
 }
 
 #[test]

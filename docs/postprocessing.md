@@ -429,7 +429,7 @@ uniforms: `uniform_array_vec3()` gives a handle whose `element( i )` all
 read the same binding, emitted as
 
 ```wgsl
-struct NodeBuffer_0Struct { value : array< vec4<f32>, 5 > };
+struct nodeUniform0Struct { value : array< vec4<f32>, 5 > };
 ```
 
 with each `Vector3` padded to a `vec4` exactly as
@@ -569,10 +569,10 @@ Three things about the target are not `BloomNode`'s:
   axes. See `docs/webgpu_postprocessing_anamorphic-progress.md` for why the
   dump makes that look untrue and why it is.
 * **It is a `TextureNode`, not a pass.** `super( renderTarget.texture, uv() )`
-  gives the base class a non-null uv node, so `setUpdateMatrix( uvNode === null )`
-  leaves the uv matrix off. An `rtt()` tap therefore carries no `mat3x3`
+  gives the base class a non-null uv node, and `updateMatrix` is
+  `uvNode === null`, so the uv matrix is off. An `rtt()` tap therefore carries no `mat3x3`
   uniform, which is why `RttNode::sample` is built on `texture_uv` rather than
-  `texture_sample`.
+  `texture`.
 
 ### Who fires it
 
@@ -717,8 +717,12 @@ multiplies the result into that light's colour:
 
 ```rust
 let mut pre_pass = pass(scene.clone(), camera.clone());
+// `pass( scene, camera, { format: THREE.RGFormat } )`.
+pre_pass.texture().set_format(wgpu::TextureFormat::Rg16Float);
 pre_pass.set_transparent(false);
-pre_pass.set_mrt(mrt(vec![("output", velocity())]));
+let mut pre_pass_mrt = mrt(vec![("output", velocity())]);
+pre_pass_mrt.set_clear_color("output", Color::from_hex(0x000000), 1.0);
+pre_pass.set_mrt(pre_pass_mrt);
 let _ = pre_pass.texture_node("depth");
 
 let scene_pass = pass(scene.clone(), camera.clone());
@@ -737,63 +741,67 @@ quad. The context reaches only the draws where `dir_light`'s shadow map
 applies: the light casts shadows, the object receives them, and
 `renderer.shadow_map_enabled` is on. Anywhere else the SSS has nothing to
 multiply into, as in three. `clear_context_shadow()` is the page's "Scene
-with Shadow Maps" mode. The target is `rgba8unorm`, not three's
-`RedFormat`, so the sample is read with `.x()`. `docs/nodes.md` §71 has the
-rest.
+with Shadow Maps" mode. `docs/nodes.md` §71 has the rest.
 
-**There is no rung.** three lists `webgpu_postprocessing_sss` in its e2e
-exception list ("Black screen"). The port is gated on the SSS quad and the
-ground's shadow context against three's dump, and on
-`tests/sss_frames.rs`, which renders a box on a floor with the light
+The page is graded (`webgpu_postprocessing_sss` in `tests/e2e/main.rs`). The
+SSS quad and the ground's shadow context are also gated against three's dump,
+and `tests/sss_frames.rs` renders a box on a floor with the light
 behind it. The example is in the native viewer (`viewer postprocessing_sss`).
 ## Screen space global illumination (`webgpu_postprocessing_ssgi`)
 
-`ssgi()` reads the scene pass's colour, depth and packed normals. It writes
-two textures, an AO and a one-bounce GI, and the page composites them before
-TRAA:
+`ssgi()` reads a colour to gather, a depth and packed normals. It writes two
+textures, an AO and a GI. The page gathers the previous frame's beauty and has
+the beauty pass's materials shade the result, so light bounces once more every
+frame:
 
 ```rust
-let scene_pass = pass(scene.clone(), camera.clone());
-let mut scene_mrt = mrt(vec![
-    ("output", output_property()),
-    ("diffuseColor", diffuse_color()),
-]);
-scene_mrt.set_deferred("normal", || pack_normal_to_rgb(normal_view()));
-scene_mrt.set("velocity", velocity());
-scene_pass.set_mrt(scene_mrt);
-let color = scene_pass.texture_node("output");
-let diffuse = scene_pass.texture_node("diffuseColor");
-let _ = scene_pass.texture_node("normal");
-let _ = scene_pass.texture_node("velocity");
+// Pre-pass: 8-bit packed normals and the velocity.
+let pre_pass = pass(scene.clone(), camera.clone());
+pre_pass
+    .texture_named("output")
+    .set_texture_type(TextureType::UnsignedByte);
+let mut pre_pass_mrt = mrt(Vec::<(String, NodeRef)>::new());
+pre_pass_mrt.set_deferred("output", || pack_normal_to_rgb(normal_view()));
+pre_pass_mrt.set("velocity", vec3_join(vec![velocity(), velocity_view_z()]));
+pre_pass.set_mrt(pre_pass_mrt);
+pre_pass
+    .texture_named("velocity")
+    .set_texture_type(TextureType::HalfFloat);
 
+// Beauty, defined before SSGI, which reads its previous frame.
+let beauty_pass = pass(scene.clone(), camera.clone());
+let history = rtt(reprojected_beauty(&beauty_pass, &pre_pass).node());
 let gi_pass = ssgi(
-    &scene_pass.texture(),
-    &scene_pass.depth_texture(),
-    &scene_pass.texture_named("normal"), // packed; ssgi() unpacks it
+    &history.texture(),
+    &pre_pass.depth_texture(),
+    &pre_pass.texture_named("output"), // packed; ssgi() unpacks it
     camera.clone(),
 );
-gi_pass.slice_count.set(vec![2.0]);
 gi_pass.step_count.set(vec![8.0]);
 
-let composite = convert_to_texture(vec4_join(vec![
-    color.xyz().mul(gi_pass.ao_node()).add(diffuse.xyz().mul(gi_pass.gi_node())),
-    color.w(),
+// GI as irradiance, and the coverage it replaces the scene's by.
+beauty_pass.set_context_indirect_diffuse(vec4_join(vec![
+    gi_pass.gi_node().mul(float(PI)),
+    gi_pass.ao_node().one_minus(),
 ]));
+
 let traa_node = traa(
-    &composite.texture(),
-    &scene_pass.depth_texture(),
-    &scene_pass.texture_named("velocity"),
+    &beauty_pass.texture(),
+    &pre_pass.depth_texture(),
+    &pre_pass.texture_named("velocity"),
     camera.clone(),
 );
 traa_node.attach(&mut render_pipeline);
 render_pipeline.output_node = Some(traa_node.node());
 ```
 
+`webgpu_postprocessing_ssgi_ballpool` puts `temporal_denoise()` between the
+two passes, with the GI in rgb and the AO in alpha of one texture.
+
 Every option of three's node is a public `SettableValue` on `SsgiNode`, so
 the GUI's sliders are uniform writes. `set_use_temporal_filtering( false )`
 holds the slice rotation and step offset still. The rotating slices are
-meant to be resolved by TRAA, so when the page's checkbox turns temporal
-filtering off, the page also drops TRAA and outputs the composite directly.
+meant to be resolved by TRAA.
 
 Each frame the node draws one quad into one two-attachment target. The AO
 attachment is `R8Unorm`. The GI attachment is `Rg11b10Ufloat`. On an
@@ -802,12 +810,17 @@ fails, as three's does: wgpu rejects the attachment. It allocates
 nothing per frame. `docs/nodes.md` §69 has the divergences, and §66 the
 `output_struct()` node it writes its two attachments with.
 
-**There is no rung.** three lists `webgpu_postprocessing_ssgi` in its own e2e
-exception list (`test/e2e/puppeteer.js`, under "Black screen"). The port is
-gated on its SSGI, composite and TRAA resolve shaders against three's dump of
-the page, and on `tests/ssgi_frames.rs`. That test checks the AO darkening
-and the colour bleeding at a wall's foot, the temporal rotation, and that the
-options are live. The example is in the native viewer (`viewer ssgi`).
+**Both rungs are ignored.** three.js fails its own reference for both pages on
+the frame its harness takes: 8.8% of the pixels for
+`webgpu_postprocessing_ssgi`, whose first frame has no light to gather yet,
+and 72.7% for the ball pool, whose clock never lets the balls fall. The port's
+frames 1, 2 and 12 are three's own to the pixel for both. The Cornell box's
+twelfth frame is also compared with three's screenshot, at the usual limit
+(`webgpu_postprocessing_ssgi_settled`). The shaders are gated against three's
+dumps, and `tests/ssgi_frames.rs`, `tests/ssgi_page_frames.rs` and
+`tests/ssgi_ballpool_frames.rs` check what the shaders draw. Both are in the
+native viewer (`viewer postprocessing_ssgi`,
+`viewer postprocessing_ssgi_ballpool`).
 
 ## Depth of field
 
@@ -829,13 +842,12 @@ and the four graph pieces it brought: `outputStruct()`, red targets,
 `uniformArray( Vector2[] )`, and a Gaussian through the CoC texture's uv
 matrix.
 
-**There is no rung for it**, for TRAA's reason: three lists
-`webgpu_postprocessing_dof` in its e2e exception list. All seven distinct quad
-shaders are gated against three's dump instead (`dof_*` in
-`tests/nodes_display_wgsl.rs`), and the page is in the native viewer
-(`viewer postprocessing_dof`).
+`webgpu_postprocessing_dof` is graded, at 0 pixels: three r188 took the page
+off its e2e exception list. All seven distinct quad shaders are gated against
+three's dump as well (`dof_*` in `tests/nodes_display_wgsl.rs`), and the page
+is in the native viewer (`viewer postprocessing_dof`).
 
-`webgpu_postprocessing_dof_basic` is graded, but it does not use this node.
+`webgpu_postprocessing_dof_basic` is graded too, but it does not use this node.
 Its depth of field is a `boxBlur` of the pass, mixed in by
 `smoothstep( min, max, | viewZ - focus.z | )`.
 

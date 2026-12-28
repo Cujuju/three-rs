@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -44,7 +44,7 @@ var<private> nodeVar1 : vec4<f32>;
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
 	@location( 1 ) v_normalViewGeometry : vec3<f32>,
-	@location( 2 ) nodeVarying5 : vec2<f32> ) -> OutputStruct {
+	@location( 2 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -52,9 +52,9 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 	normalViewGeometry = normalize( v_normalViewGeometry );
 	normalView = normalViewGeometry;
 	let nodeConst0 = cross( - dpdy( v_positionView ), normalView );
-	let nodeConst1 = dpdx( nodeVarying5 );
+	let nodeConst1 = dpdx( nodeVarying4 );
 	let nodeConst2 = cross( normalView, dpdx( v_positionView ) );
-	let nodeConst3 = - dpdy( nodeVarying5 );
+	let nodeConst3 = - dpdy( nodeVarying4 );
 	let nodeConst4 = ( ( nodeConst0 * vec3<f32>( nodeConst1.x ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.x ) ) );
 	let nodeConst5 = ( ( nodeConst0 * vec3<f32>( nodeConst1.y ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.y ) ) );
 	let nodeConst6 = max( dot( nodeConst4, nodeConst4 ), dot( nodeConst5, nodeConst5 ) );
@@ -71,10 +71,10 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	tangentViewFrame = ( nodeConst4 * vec3<f32>( nodeVar0 ) );
 	tangentView = tangentViewFrame;
-	bitangentViewFrame = ( nodeConst5 * nodeVar0 );
+	bitangentViewFrame = ( nodeConst5 * vec3<f32>( nodeVar0 ) );
 	bitangentView = bitangentViewFrame;
 	TBNViewMatrix = mat3x3<f32>( tangentView, bitangentView, normalView );
-	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying5, 1.0 ) ).xy );
+	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying4, 1.0 ) ).xy );
 	let nodeConst7 = ( ( nodeVar1 * vec4<f32>( 2.0 ) ) - vec4<f32>( 1.0 ) );
 
 	// result

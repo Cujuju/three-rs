@@ -145,6 +145,7 @@ pub mod lights;
 pub mod loaders;
 pub mod materials;
 pub mod math;
+pub mod media;
 pub mod nodes;
 pub mod objects;
 pub mod renderer;
@@ -176,23 +177,23 @@ pub use helpers::{CameraHelper, GridHelper};
 #[allow(deprecated)] // still exported, as three.js r188 still exports it
 pub use lights::LightProbe;
 pub use lights::{
-    AmbientLight, DirectionalLight, HemisphereLight, Light, LightKind, LightObject, LightShadow,
-    PointLight, ShadowCamera, SpotLight,
+    AmbientLight, DirectionalLight, HemisphereLight, IesSpotLight, Light, LightKind, LightObject,
+    LightShadow, PointLight, ProjectorLight, RectAreaLight, ShadowCamera, SpotLight,
 };
 pub use loaders::{
-    BufferGeometryLoader, CubeTextureLoader, HdrCubeTextureLoader, HdrLoader, Ktx2Loader,
-    TextureLoader,
+    BufferGeometryLoader, CubeTextureLoader, ExrLoader, HdrCubeTextureLoader, HdrLoader, IesLoader,
+    Ktx2Loader, ObjectLoader, TextureLoader,
 };
 pub use materials::{
     Line2NodeMaterial, LineBasicNodeMaterial, MaterialKind, MeshBasicNodeMaterial,
-    MeshLambertNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
-    MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial, PointsNodeMaterial,
-    SpriteNodeMaterial, ToneMapping,
+    MeshLambertNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
+    MeshPhysicalNodeMaterial, MeshSSSNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial,
+    NodeMaterialInstance, PointsNodeMaterial, SpriteNodeMaterial, ToneMapping,
 };
 pub use math::{Color, ColorSpace, Euler, Matrix3, Matrix4, Quaternion, Vector2, Vector3};
 pub use objects::{
-    Background, ClippingGroup, Fog, FogExp2, Group, InstancedMesh, Line, LineSegments, Mesh,
-    Payload, Points, QuadMesh, Scene, SceneFog, Sprite,
+    Background, BundleGroup, ClippingGroup, Fog, FogExp2, Group, InstancedMesh, Line, LineSegments,
+    Lod, LodLevel, Mesh, Payload, Points, QuadMesh, Scene, SceneFog, Sprite,
 };
 pub use renderer::{
     depth_pass, pass, BuildCounts, CameraRef, ComputeCounts, CubeRenderTarget,
@@ -200,6 +201,6 @@ pub use renderer::{
     Renderer, RendererParameters, SceneRef, SsaaPassNode, BACKENDS,
 };
 pub use textures::{
-    CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,
-    TextureType,
+    CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureCompareFunction,
+    TextureFilter, TextureType, VideoFrameTexture, VideoTexture,
 };

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -24,13 +24,13 @@ var<private> bitangentGeometry : vec3<f32>;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec3<f32>,
-	@location( 1 ) nodeVarying5 : vec4<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec3<f32>,
+	@location( 1 ) nodeVarying4 : vec4<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	bitangentGeometry = normalize( ( cross( nodeVarying4, nodeVarying5.xyz ) * vec3<f32>( nodeVarying5.w ) ) );
+	bitangentGeometry = normalize( ( cross( nodeVarying3, nodeVarying4.xyz ) * vec3<f32>( nodeVarying4.w ) ) );
 
 	// result
 

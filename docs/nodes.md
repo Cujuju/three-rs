@@ -78,12 +78,14 @@ uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
 finished list. `Fn()` is `Node::Call { body: Rc<dyn Fn(&[NodeRef]) -> NodeRef>,
 layout: Option<FnLayout> }`. With `layout: None` the body is *inlined* into the
-current stack, which is what Three does and what the dumps show: `saturation()`
-appears three times expanded inside one expression in `webgpu_rtt`'s FX
-fragment, not as a `fn` call. With a layout it emits a real
-`fn tsl_name(...) -> T` into the `// codes` section — that is how
-`sRGBTransferOETF` and the premultiply helpers appear in the output pass, and
-it is the hook rung 7's custom `Fn()` lands on.
+current stack, which is what Three does for a `Fn()` without one. With a
+layout it emits a real `fn fnN ( … ) -> T` into the `// codes` section — that
+is how `sRGBTransferOETF` and the premultiply helpers appear in the output
+pass, and it is the hook rung 7's custom `Fn()` lands on. The short layout r188
+writes throughout, `Fn( …, { color: 'vec3', return: 'float' } )`, has no name
+and `FnNode` makes it `fnN`; `FnDef::name` is `None` for those. Three
+numbers `fnN` as its modules load, the port as the builder meets them, so tests
+match functions by text (`tests/wgsl/functions.rs`), never by number.
 
 Why an enum rather than `dyn Node`: the node set is closed (this is a port of a
 fixed library, not a plugin surface), and an exhaustive `match` in
@@ -258,8 +260,8 @@ which sections describe it.
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
-| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`) |
-| morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
+| shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array`; `webgpu_shadow_contact` without a light | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §102 (`ShadowBaseNode`, cascades, tiles), §103 (the override material) |
+| morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §49 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
 | compute | `webgpu_compute_points` (rung 12) | §11; indirect draws, struct storage and atomics in §33 |
@@ -395,16 +397,21 @@ differences, each verified to be pixel-neutral.
   built; the widening half is the part that is load-bearing.
 * **Generated names.** `nodeVarN` / `nodeUniformN` / `nodeVaryingN` counters are
   allocated by this port's own traversal order, so the numbers differ from the
-  dumps even where the structure matches. Two more counters join them at
-  `webgpu_postprocessing_bloom_selective`: a `NodeBuffer_N` block is numbered
-  from the port's own buffer table rather than from three's node id
-  (`NodeBuffer_0` against the dump's `NodeBuffer_1297`), and a uniform *buffer*
-  does not consume a `nodeUniformN` index here where three.js gives it one —
-  so `Bloom_comp`'s object struct runs `0, 2, 4, 6, 8, 10, 11` where three's
-  runs `0, 3, 5, 7, 9, 11, 12`. Numbering the buffer would shift every green
-  dump for nothing. Semantic names (`DiffuseColor`,
+  dumps even where the structure matches. A storage buffer or a uniform array
+  takes its `nodeUniformN` from the same counter as every other uniform, as
+  three's does since r188 (8f82d1ef76). Semantic names (`DiffuseColor`,
   `positionLocal`, `modelViewMatrix`, `v_normalViewGeometry`,
   `cameraProjectionMatrix`) do match.
+* **A copy of a varying.** `positionView` is `varying( … ).toVar()` in three,
+  so a stage can open with `var nodeVarN : vec3<f32> = v_positionView;` and
+  read the copy. The port's accessor is the varying.
+* **The default uv of a sampled cube texture.** `cubeTexture( t ).sample( uv )`
+  keeps the unsampled node as its `referenceNode`, a child, so its default uv,
+  `reflectVector`, counts as read. Nothing generates it, unless a loop is around
+  the sample: `reflectVector` was created outside of the loop, so three assigns
+  it, `normalView` and `positionViewDirection` ahead of the loop and never uses
+  them (`Background_Blur_Gaussian`, `PMREM_Integration`). The port's sample has
+  no such child and does not write the lines.
 * **`DiffuseColor.w = 1.0`.** Emitted under `builder.isOpaque()`, as
   `setupDiffuseColor()` does (see §9.1). Three emits it for three of the four
   examples but not for `webgpu_depth_texture`'s scene material, despite
@@ -501,14 +508,9 @@ differences, each verified to be pixel-neutral.
   `density`) as `renderStruct` members, as three does. Only a hand-built
   `scene.fog_node` with literal arguments — `webgpu_lights_phong`'s, which
   is literal in the page too — still has constants.
-* **`toConst` on the shadow filter.** `to_const()` exists since
-  `webgpu_postprocessing_radial_blur` (`Node::Let`, a WGSL `let nodeConstN`),
-  but `pointShadowFilter`'s `shadowPosition` and `shadowPositionAbs` are still
-  `to_var()`s, where Three uses `toConst()`. Same single evaluation, same
-  value. Two of them are not optional: `Node::Swizzle` and `Node::Neg` are not
-  kinds the builder promotes on usage count, so `shadowCoord.xyz` and
-  `viewZ.negate()` are wrapped by hand or the expression would be emitted
-  twice.
+* ~~**`toConst` on the shadow filter.**~~ Gone: `pointShadowFilter`'s
+  `shadowPosition` and `shadowPositionAbs`, and every `toConst()` of r188's
+  `PointShadowFilter`, are `to_const()`s.
 * **`sphericalGaussianBlur` hoists its direction into a var.** Three inlines
   `normalize( outputDirection )` into both the `getFace` and the `getUV` call
   of the `mipInt == 0` arm, and inlines the whole spiral-sample direction
@@ -588,8 +590,9 @@ differences, each verified to be pixel-neutral.
 * **`NoBlending` on the shadow override material.** Three's shadow material sets
   `blending = NoBlending`, which makes `builder.isOpaque()` false and drops the
   `DiffuseColor.w = 1.0` line (dump 24). This port has no `blending` field and
-  emits the line. The shadow pass's colour attachment is never sampled — only
-  its depth is — so it is unobservable.
+  emits the line. A planar shadow pass has no colour attachment unless
+  `shadowMap.transmitted` (§43.4), and a point light's is never sampled — only
+  its depth is — so outside the transmitted case it is unobservable.
 * **JPEG decode.** `TextureLoader` decodes through `zune-jpeg`; Chromium uses
   libjpeg-turbo, so the inverse DCT rounds differently. Measured on
   `uv_grid_opengl.jpg` against the browser's own decode: 34030 of 4194304
@@ -614,11 +617,11 @@ differences, each verified to be pixel-neutral.
   (three times in `m03_vertex_Ch03_Body`), because `OperatorNode` is a
   `TempNode` whose usage count is taken per *generated* argument. This port
   promotes it to one var and indexes that. Same matrix.
-* **No bone texture.** `getBoneMatricesNode()` picks a `DataTexture` over the
-  uniform array when the skeleton exceeds the device's uniform-buffer limit.
-  Only the uniform branch is ported (`src/nodes/skinning.rs`); Michelle is 65
-  bones = 4160 bytes, and a skeleton large enough to need the texture would
-  fail loudly on the binding, not silently in the pixels.
+* **The bones are a texture.** As of r188 `Skinning.js` always reads
+  `skeleton.boneTexture`, four `rgba32float` texels per bone fetched with
+  `textureLoad`, whatever the bone count. The bone count is therefore in
+  neither the shader nor the program key: `TextureSource::Bones` names the
+  slot, and the renderer fills it with the drawn object's texture.
 * **`TBNViewMatrix` is keyed by sub-build *and side*.** Three caches the frame
   on the builder; this port caches it in a map keyed by the sub-build layer and
   `material.side`, because `negateOnBackSide` makes a `DoubleSide` material's
@@ -661,11 +664,6 @@ differences, each verified to be pixel-neutral.
   from the same descriptors.
   `tests/nodes_clipping_wgsl.rs` compares with the group-0 binding numbers
   canonicalised.
-* **`IBLSheenBRDF` is inlined at every call (§25).** Three gives it no
-  `setLayout`, so it is not a `fn`; each of its readers — `direct()`,
-  `indirectDiffuse()` and `indirectSpecular()` — rebuilds the whole fit. The port does the same, because the calls are
-  separate `NodeRef`s and the builder promotes by `Rc` identity. Identical
-  arithmetic, identical text apart from the temp numbers.
 * **`uv().flipY()` as a texture coordinate is not re-declared (§29).** In
   `webgpu_textures_2d-array_compressed` three writes the flip as `nodeVar0 =
   nodeVarying4; let nodeVar0 = vec2<f32>( nodeVar0.x, 1.0 - nodeVar0.y );` —
@@ -695,8 +693,7 @@ differences, each verified to be pixel-neutral.
 * **Usage-promoted temps (§31).** Three at 5f610f5 turns a temp that is read
   more than once into `let nodeConstN` without a `toConst()` in the source:
   `webgpu_compute_texture`'s `posX`, `posY`, `x`, `y` and `v`,
-  `RaymarchingBox`'s hit-box temps and `webgpu_volume_perlin`'s
-  `surfacePos + 0.5`. The port's builder still promotes such a temp to a
+  and `webgpu_volume_perlin`'s `surfacePos + 0.5`. The port's builder still promotes such a temp to a
   `nodeVarN`, so both examples and `raymarching_box()` ask for `to_const`
   where the dump has a `let`, with a comment at each. The material tail's
   output value, `let nodeConstN = max( vec4<f32>( DiffuseColor.xyz,
@@ -735,6 +732,16 @@ differences, each verified to be pixel-neutral.
   (§83.2); `tests/nodes_water_wgsl.rs` puts the expression back at each read
   before comparing (`inline_screen_uv`). Issue #287 tracks making it
   non-cacheable, as three's is.
+* **A layered render target holds colour only.** Not a WGSL difference.
+  `RenderTarget` with `options.depth` and `RenderTarget3D`
+  (`RenderTarget::new_3d`) are drawn a layer at a time with
+  `set_render_target_layer( target, activeCubeFace )`, as
+  `WebGPUBackend._getRenderPassDescriptor()` does: a `D2` view of an array
+  layer, or `depthSlice` for a volume. Three also takes a depth buffer, MSAA
+  and further attachments there; the port panics on them. Drawing every layer
+  at once (`RenderTarget.multiview`, the renderer's `_renderOutputLayers()`) is
+  not ported, and a framebuffer copy (`viewportSharedTexture()`) inside such a
+  pass is skipped.
 
 ### `LineBasicNodeMaterial` adds no divergence class
 
@@ -895,8 +902,9 @@ The vertex stage is where the port and three genuinely disagree:
 `mx_frame`, which reads `frameId`, a node the port does not have. Three's
 unreachable internal overloads (`mx_hash_int_0/3/4`,
 `mx_cell_noise_float_0/3`, `mx_cell_noise_vec3_0/3`) are also not ported:
-no export resolves to them. `tests/nodes_mx_library.rs` compares every
-`mx_*` fn line for line with r186's dump of
+no export resolves to them. Every one of the library's `Fn`s has a layout at
+r188, so each is a function, nameless in the WGSL. `tests/nodes_mx_library.rs`
+compares every one with r188's dump of
 `tests/fixtures/materialx_library/page.html`. It makes two concessions:
 
 * **`mx_hsvtorgb` is compared by skeleton only.** Three's body reads `f`,
@@ -990,16 +998,25 @@ after opaque, back to front — `reverse_painter_sort_stable`) shows it.
 
 ### 9.2 `instanceMatrix` as instanced vertex attributes
 
-`createInstanceMatrixNode()` branches on
+Since r188 `Instance.js` asks `canReferenceInstanceData()` first: do the
+geometry's attributes, the matrices, the colours (if any) and last frame's
+matrices (under a `velocity` MRT) fit in eight vertex buffers? They nearly
+always do, and then the matrices are `referenceAttribute( 'instanceMatrix',
+'mat4' )`: one vertex buffer bound per object, read as four `vec4` views at
+float offsets 0/4/8/12 and joined back with `mat4( … )` — `array_stride` 64,
+attribute offsets 0/16/32/48, `VertexStepMode::Instance`. The instance count is
+in neither the shader nor the program key, so meshes of different counts share
+one program.
+
+`tsl::InstanceEntry` is that decision, and the part of the program key it
+makes. When the data do not fit, the count goes into the entry (three's
+`builder.objectSpecific`) and `createInstanceMatrixNode()` branches on
 `uniformBufferSize <= builder.getUniformBufferLimit()`, the limit being
 `device.limits.maxUniformBufferBindingSize` — 65536 in Chrome and under wgpu's
-`Limits::default()`, so the port branches exactly where Three's dumps do:
-the size is `max( count, 1 ) * 16 * 4`, which crosses it above 1024 instances.
-Under the limit: a uniform buffer read as `buffer( array, type, count ).element(
-instanceIndex )`, which is what rung 2 draws (1000 instances). Over it
-the matrices become `new InstancedInterleavedBuffer( array, 16, 1 )`, read as four `instancedBufferAttribute( interleaved, 'vec4', 16, offset )` views at
-float offsets 0/4/8/12 and joined back with `mat4( … )` — one vertex buffer,
-`array_stride` 64, attribute offsets 0/16/32/48, `VertexStepMode::Instance`.
+`Limits::default()` — with a size of `max( count, 1 ) * 16 * 4`, which crosses
+it above 1024 instances. Under the limit: a uniform buffer read as `buffer(
+array, type, count ).element( instanceIndex )`. Over it: the vertex buffer
+again.
 (`range()` branched the same way until three.js r188, which stores nothing for
 it: §9.3.)
 
@@ -1021,8 +1038,9 @@ buffer per geometry attribute and one per `InstanceBuffer`. The renderer resolve
 WGSL-keyed program cache, so two materials with identical shaders and different
 buffers cannot alias.
 
-Coverage: `tests/nodes_instanced_attributes.rs` pins the branch on both
-sides of the limit; `tests/renderer_instanced.rs` draws 1000, 2000 and 5000 instances headless and counts pixels.
+Coverage: `tests/nodes_instanced_attributes.rs` pins the rule
+and both sides of the limit; `tests/renderer_instanced.rs` draws 1000 instances
+from each kind of buffer, then 2000 and 5000, headless, and counts pixels.
 
 ### 9.3 `range()` is a hash of the instance index
 
@@ -1157,9 +1175,11 @@ the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
 `ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
-guard, and the workgroup counts come with the dispatch. As in three, a dispatch
-takes its size from one or the other. `compute_indirect()` refuses a counted
-flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
+guard, and the workgroup counts come with the dispatch:
+`compute_workgroups( flow, [ x, y, z ] )` is three's
+`compute( flow, [ x, y, z ] )`. As in three, a dispatch takes its size from one
+or the other. `compute_workgroups()` and `compute_indirect()` refuse a counted
+flow and `compute()` a countless one, all with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.
@@ -1215,7 +1235,7 @@ The graded frame is 400x250 and black except for a 2x2 block of lit pixels, so
 Three's comparator passes it whether the simulation runs or the compute passes
 never dispatch at all. The rung's gates are `tests/nodes_compute_wgsl.rs`,
 which diffs both generated kernels against `docs/rung12/*.compute.wgsl`
-(three.js r186's own output) whole-file, and
+(three.js r188's own output) whole-file, and
 `tests/renderer_compute_points.rs`, which reads the storage buffers back and
 checks 300 000 particles against the same arithmetic on the CPU. See
 `docs/rung12-progress.md`.
@@ -1477,8 +1497,10 @@ camera looks at.
   during the render. A node here is an immutable `Rc` graph with no
   back-reference to the renderer, and `Renderer` methods take `&mut self`, so
   the trigger moved out: the application calls
-  `PmremEnvironment::update( &mut renderer )` before it renders. It is
-  idempotent, and since 2f80402 the PMREM cube is allocated up front (its size
+  `PmremEnvironment::update( &mut renderer )` before it renders. It
+  filters when the source's `pmremVersion` has moved, which
+  `CubeCamera::update` does for its target, and is free otherwise. Since
+  2f80402 the PMREM cube is allocated up front (its size
   is known from the source), so the `maxLod` uniform the read needs is set
   before anything samples it. A `PmremEnvironment` built from a scene has no
   source and builds at construction, so its `update()` is free.
@@ -1589,7 +1611,10 @@ shader needed it.
   is immutable and holds its texture handle for good, so the pair alternates
   behind two fixed handles (`Texture::swap_gpu`) and every bind group,
   pipeline and cache key keyed on them stays valid. See
-  `docs/postprocessing.md`, "The previous frame".
+  `docs/postprocessing.md`, "The previous frame". `getPreviousTextureNode(
+  'depth' )` is the same swap on the depth attachment
+  (`DepthTexture::swap_gpu`), so a pass that borrows another pass's depth
+  texture has no previous one: the swap would move it under its owner.
 * The scene fragment has no divergence left. It used to fold the fog's
   colour, near and far in as constants (the old §8 entry); since `scene.fog`
   (§28) the page's `new THREE.Fog( 0x0487e2, 7, 25 )` is ported as written,
@@ -2094,16 +2119,13 @@ effect.
   three helper functions are emitted in differs (`fn0` / `sRGBTransferOETF` /
   `fn1` here, `fn1` / `sRGBTransferOETF` / `fn0` in the dump) — the `// codes`
   ordering entry of §8.
-* **`ChromaticAberrationShader` hoists two subexpressions three inlines.**
-  `( scale * 0.02 ) * strength` and `offset * aberration` each become a
-  `nodeVar` here and are repeated three times in the dump, and each
-  `textureSample` gets a second `nodeVar` for the `.toVar()` the addon puts on
-  its result where three folds the two together. Twelve vars against six; the
-  returned `vec4` is the same four swizzles of the same four samples.
-* **The body arrives as function parameters, not uniforms.** Three declares it
-  with `setLayout( { name: 'ChromaticAberrationShader', … } )`, so `strength`,
-  `center` and `scale` are WGSL parameters and the texture is the only thing
-  the body closes over. The port does the same.
+* **The aberration has no `fn` of its own.** r188 (#34843) dropped the layout
+  of `ApplyChromaticAberration`, so the body is inlined in `main()` and reads
+  `strength`, `center` and `scale` as uniforms. The port's `main()` is three's
+  `m21` statement for statement; the only difference is the shared one,
+  `nodeVarN` where three writes `let nodeConstN` (`offset` and
+  `strength * distance`). `chromatic_aberration_matches_three` in
+  `tests/nodes_display_wgsl.rs` gates it.
 
 ## 23. `webgpu_loader_gltf` and `webgpu_mrt` — the scene environment, and MRT as a pass property
 
@@ -2291,8 +2313,12 @@ the port reproduces all of it; the four pieces it needed are below.
 ### 24.1 `pass.getViewZNode()` — the depth attachment as a bound texture
 
 `PassNode.getViewZNode( name = 'depth' )` is
-`perspectiveDepthToViewZ( getTextureNode( name ), cameraNear, cameraFar )`, and
-with `reversedDepthBuffer` off that is
+`depthToViewZ( getTextureNode( name ), cameraNear, cameraFar, camera )`
+([`tsl::depth_to_view_z`]), which picks the conversion by the camera's kind: an
+orthographic pass goes through [`tsl::orthographic_depth_to_view_z`]. The port
+decides when the first material using the node is built, because `set_scene()`
+may come later than `view_z_node()`. For a perspective camera, with
+`reversedDepthBuffer` off, it is
 
 ```
 near * far / ( ( far - near ) * depth - far )
@@ -2451,15 +2477,14 @@ is inlined is three's, and it is decided by `setLayout`:
 
 | three | here | shape |
 | --- | --- | --- |
-| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn D_Charlie( roughness : f32, dotNH : f32 ) -> f32` |
-| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn V_Neubelt( dotNV : f32, dotNL : f32 ) -> f32` |
+| `D_Charlie` (`setLayout`) | `d_charlie()` | a real `fn fnN ( roughness : f32, dotNH : f32 ) -> f32` |
+| `V_Neubelt` (`setLayout`) | `v_neubelt()` | a real `fn fnN ( dotNV : f32, dotNL : f32 ) -> f32` |
 | `BRDF_Sheen` (plain `Fn`) | `brdf_sheen()` | inlined — `sheen * D * V` |
-| `IBLSheenBRDF` (plain `Fn`) | `ibl_sheen_brdf()` | inlined, once per call |
+| `IBLSheenBRDF` (`setLayout` since r188) | `ibl_sheen_brdf()` | a real `fn`, called by each reader |
 
 `IBLSheenBRDF` is the analytic fit of the Charlie BRDF integrated over the
-hemisphere, and `indirectDiffuse()` and `indirectSpecular()` each rebuild it in
-full. The port produces the same copies for a different reason (separate
-`NodeRef`s, and the builder caches by `Rc` identity); §8 records it.
+hemisphere; `direct()`, `indirectDiffuse()` and `indirectSpecular()` each call
+it.
 
 `brdf_sheen` — the *direct* lobe — is unreachable on this page, because there
 are no lights. It is ported anyway, and the fact that no dump pins it is stated
@@ -2546,8 +2571,7 @@ constant, `SpecularColor = vec3<f32>( 0.04, 0.04, 0.04 )`, with `SpecularF90 =
 
 ### 25.7 Divergences
 
-Nothing new beyond the bullet §8 gained for this rung (`IBLSheenBRDF` inlined
-at every call).
+Nothing new.
 Everything else between the port's fabric fragment and three's
 `m10_fragment_fragment_fabric_Mystere_Mango_Velvet.wgsl` is in classes §8
 already lists: generated `nodeVarN` numbering, the hoisted accumulator zeros,
@@ -2676,7 +2700,7 @@ the glow missing. §26.6 lists the pixel counts.
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+* **Dispersion (§108), iridescence, sheen, retroreflection.** Other flags of the same
   lighting model; none is in this glTF.
 
 ### 26.6 What the pixels found
@@ -3064,10 +3088,6 @@ it as `textureSample( t, s, uv, i32( layer ) )`, which is three's
   `display-p3` / `display-p3-linear` like three; `into_texture` maps it to
   `ColorSpace::Srgb` / `ColorSpace::LinearSrgb` by transfer function only,
   since the port has no P3 working space. No graded page uses a P3 file.
-* **An unfilterable (`NearestFilter`) array texture is not supported.** Three
-  would `textureLoad` it; the builder asserts instead. `KTX2Loader` only
-  makes arrays of compressed (linear-filtered) textures, so only a hand-built
-  array with both filters set to `Nearest` reaches the assertion.
 
 [`Texture`]: ../src/textures/texture.rs
 ## 30. WebP and AVIF glTF textures (issue #179)
@@ -3114,10 +3134,9 @@ Issue #166. Two texture kinds and the node plumbing around them:
   `Storage3DTexture`. They share a type because a `Storage3DTexture` *is* a
   3-D texture with `isStorageTexture` set, and the renderer path is the same.
 
-`webgpu_compute_texture` grades the 2-D storage path and
-`webgpu_volume_perlin` the sampled 3-D path. `Storage3DTexture` has no graded
-rung (§31.6); `tests/nodes_texture_wgsl.rs` builds a kernel that writes one
-and a material that samples it, and validates both modules with naga.
+`webgpu_compute_texture` grades the 2-D storage path, `webgpu_volume_perlin`
+the sampled 3-D path, and `webgpu_compute_texture_3d` a `Storage3DTexture`
+that a kernel writes and a material samples.
 
 ### 31.1 A storage binding is a different binding
 
@@ -3186,11 +3205,12 @@ adds the `r` wrap.
 `float`, which the builder writes as a `.x` on the sample, as three does.
 `normal( uv )` is `Texture3DNode.normal()`: the central difference over six
 taps at `±0.01`, emitted as three emits it — six nested `If`s, each tap a
-var, and a normalised difference. Three has a second path for an
-unfilterable volume (`textureLoad` against `textureDimensions`, no sampler);
-no page on the ladder samples a `NearestFilter` volume, so the builder asserts
-instead of porting it. A sampler-less `textureSampleLevel` would be a shader
-compile error, not a wrong picture, so the assertion is the honest failure.
+var, and a normalised difference. An unfilterable volume (`NearestFilter` both
+ways, or a 32-bit float one) is `TextureKind::FloatData3D`: no sampler, and a
+`textureLoad` at `tsl_coord_…_3d( uv )` scaled by `textureDimensions`, as
+three's `generateTextureLod()` writes it. `LightProbeGridVoxelBaker`'s trace
+is the page that samples one, and
+`tests/nodes_light_probe_grid_voxel_baker_wgsl.rs` holds its WGSL to three's.
 
 `webgpu_volume_perlin` sets `LinearFilter` on both filters, which makes it
 filterable: `texture_3d<f32>` with a filtering sampler.
@@ -3213,6 +3233,18 @@ system did not have:
 `boolean( v )` is `bool( v )` of a literal, for the `false` / `true` the
 raymarcher assigns to its hit flag.
 
+`webgpu_compute_reduce` adds two more forms of `Loop`:
+
+* **a condition.** `loop_while( condition, body )` is `Loop( condition, () =>
+  { … } )`: a `bool` in place of the count makes it `while ( condition )`,
+  with no index. The condition is written into the header, so the body has to
+  assign one of the variables it reads.
+* **an update as text.** `loop_options_update( …, "<<= shift", body )` is
+  `Loop( { …, update: '<<= shift' } )`. The string goes after the index as it
+  stands, and names a variable the caller declared with `to_var( Some( … ) )`.
+
+`tests/nodes_compute_reduce_wgsl.rs` holds both to r188's dump.
+
 ### 31.5 What the WGSL gate compares
 
 `tests/nodes_texture_wgsl.rs` compares:
@@ -3232,23 +3264,25 @@ fill writes into a `Uint8Array`, whose `ToUint8` wraps rather than clamps, so a
 noise value of exactly 1 becomes 0, not 255. `volume_data()` wraps the same
 way (`trunc` then `rem_euclid( 256 )`).
 
-### 31.6 What was left out
+### 31.6 Two storage textures in one kernel (`webgpu_compute_texture_pingpong`)
 
-* **`webgpu_compute_texture_pingpong`.** Its first frame is a hash noise,
-  `fract( sin( dot( uv, seed ) ) * 43758.5453 )`, whose low bits are GPU `sin`
-  precision, not something the port controls. Its seed is `Math.random()`,
-  redrawn once a second from `performance.now()`. And it blurs between two
-  `HalfFloatType` storage textures, alternating which one `material.map`
-  shows. The frame the grader sees is not a function of the page's source, so
-  there is no rung to grade. The pieces it needs (a read-only storage binding
-  through `.load()`, an `rgba16float` storage format) are in the port.
-* **`webgpu_compute_texture_3d`.** It writes a `Storage3DTexture` from a
-  kernel, which is here and tested (§31), but it also needs `CanvasTexture`
-  for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
-  are other issues. The storage-3D path has a WGSL and naga test but no
-  graded frame until that rung lands.
-* **The unfilterable 3-D sample** (§31.3) and **`RenderTarget3D`** and
-  **KTX2** volumes, the last two out of the issue's scope.
+A storage binding's access is part of its layout entry, so a kernel that reads
+`ping` and writes `pong` and the one that goes the other way are two
+`ComputeNode`s, and the page makes both. Each takes its accesses from the node
+(`storageTexture( t ).setAccess( … )`), not from the texture, which is `read`
+in one and `write` in the other. `.load( ivec2 )` on a read-only storage
+texture is `textureLoad( t, coord )` with no level argument; a coordinate
+outside the texture reads zero, and three clamps nothing, so the blurred
+border darkens frame by frame. The written texture is binding 0: `textureStore`
+generates its target before the value it stores.
+
+The rung is ignored because three fails its own screenshot (the noise is a
+GPU's `sin()`); the port's frame is three's here, pixel for pixel.
+`docs/webgpu_compute_texture_pingpong-progress.md` has the numbers.
+
+### 31.7 What was left out
+
+* **KTX2** volumes, out of the issue's scope.
 
 ## 32. Shadow filters, `filterNode` / `shadowNode`, and VSM (`webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`)
 
@@ -3281,6 +3315,13 @@ where `PcfSoft` resolves to `Pcf` as `Renderer.render()` rewrites it) and
 * **Point lights** use `BasicPointShadowFilter` when the type is Basic and
   `PointShadowFilter` otherwise, **VSM included**: `PointShadowNode` has no
   VSM path, so a VSM renderer gets PCF on its point lights. Reproduced.
+  Since r188 the cube's faces are oriented as `CubeCamera`'s are, so the
+  compare negates the direction's `x` like any other cube fetch
+  (`cube_depth_texture_compare`; godrays reads the same map through it), and
+  `PointShadowFilter` is a five-turn `Loop` that compares each tap with the
+  depth of the point in the tap's own direction. That is what
+  `ShadowFilterInputs::distance` is for: `dp`, the fragment's own depth, is
+  only read by the Basic filter.
 
 ### 32.2 An `RGFormat` texture is a `vec2` node
 
@@ -3391,7 +3432,9 @@ Two smaller pieces ride along:
 ### 33.2 `struct` storage
 
 `struct_type( name, members )` is `struct( { … }, name )`, and
-`storage_struct( &attr, layout )` is `storage( attr, structType )`.
+`storage_struct( &attr, layout )` is `storageStruct( attr, structType )`:
+r188's `StorageStructNode`, one struct bound as a whole, where `storage()` with
+a struct type is always an array of it.
 `.get( member )` reads one member.
 
 ```wgsl
@@ -3407,11 +3450,11 @@ struct DrawBuffer {
 
 
 // uniforms
-@binding( 0 ) @group( 0 ) var<storage, read_write> NodeBuffer_0 : DrawBuffer;
+@binding( 0 ) @group( 0 ) var<storage, read_write> nodeUniform0 : DrawBuffer;
 ```
 
 These are three's spellings, reproduced exactly: the `// structs` section
-of a compute module, a struct binding declared on one line, and
+of a compute module, a struct binding with no wrapper struct, and
 `atomic< u32 >` with spaces for a struct member. (An array of atomics is
 `array< atomic<u32> >`, without them.) The layout has to be all 4-byte
 members whose count matches the attribute's `item_size`; `storage_struct`
@@ -3420,7 +3463,8 @@ asserts both, because a mismatch would be a buffer the kernel reads past.
 ### 33.3 Atomics
 
 `atomic_store`, `atomic_add`, `atomic_sub`, `atomic_max`, `atomic_min`,
-`atomic_and`, `atomic_or`, `atomic_xor` and `atomic_load` take a pointer node:
+`atomic_and`, `atomic_or`, `atomic_xor`, `atomic_exchange` (r188) and
+`atomic_load` take a pointer node:
 an atomic struct member, an element of `StorageArray::to_atomic()`, or an
 element of `WorkgroupArray::to_atomic()`. `AtomicFunctionNode` has two
 spellings, and the port follows its rule:
@@ -3431,6 +3475,10 @@ spellings, and the port follows its rule:
   the statement it is generating (`generate_statement`);
 * anything else is a `let nodeConstN = atomicAdd( … );` whose name is the
   value.
+
+Three's call puts itself on the `Fn()`'s stack where it is written. A kernel
+that reads the value of one lists the call as a statement of its own, ahead of
+the statement that reads it.
 
 A float value stored into a `u32` atomic is wrapped in `u32( … )`, as three's
 `AtomicFunctionNode` does.
@@ -3472,11 +3520,10 @@ gates that stand in for the image. `tests/renderer_compute_indirect.rs` also
 checks atomics, workgroup memory and an indirect dispatch in small kernels
 whose answers are known in closed form.
 
-`webgpu_compute_reduce`, the issue's third candidate, is not a rung. Its page
-runs two renderers on two half-width canvases under a DOM thread display, and
-its later reductions use `subgroupAdd`, which #167 leaves out with the rest
-of the subgroup functions. Its workgroup-memory kernels are the source of
-the spellings §33.4 asserts.
+`webgpu_compute_reduce`, the issue's third candidate, is ported, but its rung
+is ignored: three fails its own screenshot, and the page's HTML panel is not
+drawn. `docs/webgpu_compute_reduce-progress.md` has the numbers. Its
+workgroup-memory kernels are the source of the spellings §33.4 asserts.
 
 `texture.sample( uv ).offset( o ).gather( c )` is `SampleMode::Gather {
 component, offset }` (`tsl::texture_gather`), and the same on a
@@ -3488,9 +3535,9 @@ t_sampler, uv, z, offset )`, the component built as an `int`, the offset as
 an `ivec2` and the reference as a `float`. Both read mip level 0 and ignore
 the texture's filters. Three drops the space before the closing parenthesis
 when there is no offset, and so does the port. The depth form binds the
-comparison sampler `shadow_map_compare` binds (`LessEqualCompare`), the one
-`compareFunction` `webgpu_texturegather` sets; the port's `DepthTexture`
-carries no `compareFunction` of its own.
+comparison sampler `shadow_map_compare` binds, which compares with the
+`DepthTexture`'s `set_compare_function`: `LessEqualCompare` by default, the one
+`webgpu_texturegather` sets.
 
 One quirk kept: `TextureNode.generate()` types a gather's snippet from
 `texture.type`, and a `DepthTexture` is `UnsignedIntType` by default, so three
@@ -3817,7 +3864,8 @@ of their own (Points, Sprite, and Basic standing in for a bare
 trait is how a model the port does not ship gets in; it does not replace the
 built-in path.
 
-Not ported: `directRectArea()`, because the port has no `RectAreaLight`, and
+`direct_rect_area()` is `directRectArea()`: a `RectAreaLight` reaches it
+instead of `direct()`, with its half axes and the LTC tables. Not ported:
 `ambientOcclusion()`, which is never called on a user model.
 
 ### 40.2 `ArrayCamera`: how three does it
@@ -3825,23 +3873,43 @@ Not ported: `directRectArea()`, because the port has no `RectAreaLight`, and
 With an `ArrayCamera`, `Camera.js` turns `cameraViewMatrix` and
 `cameraProjectionMatrix` into
 `uniformArray( matrices ).setGroup( renderGroup ).element( cameraIndex )`.
+`cameraWorldMatrix` is built the same way, from `cameraWorldMatrices`.
 `cameraIndex` is a `u32` uniform in its own `sharedUniformGroup(
 'cameraIndex' )`, read in the fragment stage through a flat `v_cameraIndex`
 varying. That group takes `@group(1)`, and the object group moves to
 `@group(2)`.
 
-`WebGPUBackend.draw()` then loops over the sub-cameras for every object. For
-each one it calls `setViewport( floor( vp * dpr ) )`, binds that
-sub-camera's prebuilt `cameraIndex` bind group, and issues the draw. `dpr` is
+`WebGPUBackend.draw()` then loops over the sub-cameras for every object. It
+skips a sub-camera whose layers the object is not on and, with
+`ArrayCamera.perCameraFrustumCulled` (r188, `e27dfa95ae`), one whose own
+frustum does not hold it, unless `object.frustumCulled` is false. For each one
+left it calls `setViewport( floor( vp * dpr ) )` if the sub-camera has a
+viewport, binds that sub-camera's prebuilt `cameraIndex` bind group, and
+issues the draw. `dpr` is
 the renderer's pixel ratio for the canvas and 1 for a user render target.
 Culling goes through a `FrustumArray`: an object is drawn if any sub-camera's
-frustum holds it, and it is then drawn for every sub-camera.
+frustum holds it. `perCameraFrustumCulled` is false by default, and the object
+is then drawn for every sub-camera whose layers it is on.
+
+Two things that are view-space values under one camera are not under several,
+and r188 moves both:
+
+* **Clipping planes stay in world space** (`a5deca06ff`). `ClippingContext`
+  projects them through the identity instead of the view matrix, and
+  `ClippingNode` tests them against
+  `cameraWorldMatrix.mul( vec4( positionView, 1 ) ).xyz` instead of
+  `positionView`.
+* **`lightViewPosition( light )`** (`25082b9fa5`) is a uniform written once per
+  render. It becomes
+  `cameraViewMatrix.mul( vec4( lightPosition( light ), 1 ) ).xyz`, so each
+  sub-camera takes the light into its own view space.
 
 ### 40.3 `ArrayCamera`: the port
 
 * **Substitution at build time.** `NodeBuilder::with_array_cameras( n )`
-  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` uniform nodes for
-  `BufferElement` nodes in `analyze()` and `generate()`. It does not rebuild
+  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` /
+  `CameraWorldMatrix` uniform nodes for `BufferElement` nodes, and each
+  `LightViewPosition( i )` for the product above, in `analyze()` and `generate()`. It does not rebuild
   them in `tsl`: the TSL singletons (`camera_view_matrix()` and the nodes
   built on it, such as `positionView` and `modelViewMatrix`) are cached
   process-wide and already hold the plain uniform. The element is
@@ -3851,17 +3919,25 @@ frustum holds it, and it is then drawn for every sub-camera.
   Group numbers count the groups in use, so pages without an array camera
   keep `Render = 0, Object = 1` byte for byte. The two matrix arrays sit in
   the render group under three's fixed names `cameraViewMatrices` and
-  `cameraProjectionMatrices`, not `NodeBuffer_N`.
+  `cameraProjectionMatrices` (and `cameraWorldMatrices`, where a material
+  reads it), not `nodeUniformN`.
 * **The cache key.** `SetupContext::array_cameras` is the sub-camera count,
   so a material drawn through both kinds of camera builds two programs. The
   shadow passes set it to 0.
 * **Draws.** `Renderer::sub_camera_draws()` makes one 16-byte slot buffer and
-  bind group per sub-camera index (`SlotOwner::CameraIndex(i)`). `record_pass`
+  bind group per sub-camera index (`SlotOwner::CameraIndex(i)`), for the
+  sub-cameras `SubCamera::draws()` lets through. The index is the one in
+  `ArrayCamera::cameras`, whatever was skipped before it. `record_pass`
   sets the pipeline, bind groups and vertex buffers once. Then, for each
-  sub-camera, it sets the viewport, rebinds the `cameraIndex` group and calls
+  sub-camera left, it sets the viewport, rebinds the `cameraIndex` group and calls
   `issue_draw()` (the old draw body).
 * **Culling.** `ProjectCamera::sub_frustums` is `FrustumArray`: an object is
-  kept if any sub-frustum holds its bounding sphere.
+  kept if any sub-frustum holds its bounding sphere. With
+  `per_camera_frustum_culled`, `SubCamera` carries its frustum into the draw
+  loop for the second test.
+* **Clipping.** `setup_clipping()`'s nodes take `SetupContext::array_cameras`,
+  and `render_list` starts the clipping context from the identity for a camera
+  with sub-cameras.
 * **`camera.viewport`.** `PerspectiveCamera::viewport` is
   `Option<Vector4>`, in CSS pixels with a top-left origin as in three.
   `ArrayCamera` is a base `PerspectiveCamera` (`Deref`) plus `cameras`.
@@ -3883,8 +3959,24 @@ frustum holds it, and it is then drawn for every sub-camera.
   pixel-identical to three's `actual_full.png`.
 * **No XR, bundles or layer textures.** `WebGPUBackend`'s array-texture
   (multiview) path and its render-bundle path are not ported.
-  `object.layers.test( subCamera.layers )` always passes, because the port
-  has no layers.
+* **Other camera nodes are still the array camera's own.** Three also makes
+  arrays of `cameraProjectionMatrixInverse`, `cameraNormalMatrix`,
+  `cameraPosition` and `cameraViewport`. The port does not substitute those,
+  so a material that reads one gets the `ArrayCamera`'s value in every
+  viewport.
+* **`BatchedMesh` instances are culled by the array camera's own frustum.**
+  Three keeps an instance any sub-camera sees (`FrustumArray`), so a batch
+  under an `ArrayCamera` whose own frustum is narrower than its sub-cameras'
+  loses instances here. Set `per_object_frustum_culled` to false for it.
+* **An `ArrayCamera` with no cameras is an ordinary camera.** Three's
+  `FrustumArray` is then empty and culls every object that has
+  `frustumCulled`. The port tells an array camera by its sub-cameras.
+
+`tests/renderer_array_camera.rs` draws what `webgpu_camera_array` cannot show:
+layers and frustum culling per sub-camera, planes in world space on all three
+clipping paths, and a point light seen from both sides.
+`tests/nodes_array_camera_wgsl.rs` compares the clipping and light position
+WGSL with three's.
 
 ## 41. Sprites: `userData`, `Sprite.count`, and fog in the material's scope (`webgpu_sprites`, `webgpu_instance_sprites`)
 
@@ -3954,12 +4046,6 @@ uniforms (§28).
   `userData` object in place of the render object's. The ladder uses neither.
   A number or numeric array is read as the uniform's components. Anything
   else, or a missing key, reads as zero, where three would write `undefined`.
-* **One uv-matrix uniform per texture, not per `texture()` node.**
-  `webgpu_instance_sprites` samples the snowflake twice, as `map` and as
-  `alphaMap`. Three's dump has two `mat3` members, `nodeUniform3` and
-  `nodeUniform5`, one per `TextureNode`. The port's `transformed_uv` keys the
-  member on the texture, so both samples read one member. The values are the
-  same matrix, so no pixel can differ.
 * The rest of the two pages' WGSL differs from the dumps only in §8's
   classes: `let nodeConstN` against `var nodeVarN`, uniform numbering and
   member order, and `@location` order. `dump_wgsl`'s `sprites` and
@@ -3977,9 +4063,8 @@ with `getGradientIrradiance()`:
 * **With a `gradientMap`.** The irradiance is `vec3( gradientMap.r )`,
   sampled at `vec2( dotNL * 0.5 + 0.5, 0 )`. Three reaches the map with
   `materialReference( 'gradientMap', 'texture' ).context( { getUV } )`.
-  `getUV` replaces only the default `uv()`, and the texture node's
-  `updateMatrix` stays on, so the coordinate still goes through the map's uv
-  matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
+  `getUV` replaces only the default `uv()`: the node still has no uv of its
+  own, so the coordinate goes through the map's uv matrix. `tsl::texture_with_uv()` is that `.context( { getUV } )`: it is
   `texture()` with the uv argument given, and it uses the same
   `transformed_uv` and the same one uniform per texture.
 * **Without one.** It is the two-step ramp `mix( vec3( 0.7 ), vec3( 1 ),
@@ -4083,9 +4168,18 @@ polls without blocking whenever a map is outstanding and folds whatever has
 landed into `occluded` before any draw is built. A renderer with no query in
 flight never polls, so no other rung sees any of this.
 
+**Results are kept per camera** (r188, `c46746f581`). The render context's
+`occlusionData` is a `WeakMap` from `renderContext.camera` to the query state,
+so two cameras drawing one scene into one target each get their own answers.
+`OcclusionContext`s are keyed by the scene, the camera (`RenderCamera::id()`)
+and the render target. A frame that tests nothing makes no entry, as three
+makes none when `occlusionQueryCount` is 0.
+
 `tests/renderer_occlusion.rs` checks what the graded frame cannot: the plane is
 blue on frames one and two and green from frame three on, and it stays blue
-for six frames once the sphere is moved in front of it.
+for six frames once the sphere is moved in front of it. Its third test
+alternates the page's camera with one behind the plane, which sees the sphere:
+the first camera's frames turn green and the second's stay blue.
 
 ### Divergences specific to this section
 
@@ -4094,11 +4188,12 @@ for six frames once the sphere is moved in front of it.
   too, but the renderer reads it (`RenderList`, `WebGPUBackend`), so it is
   renderer API. Being ad hoc, `Object3D.copy()` does not carry it, and the
   port's `Clone` does not either.
-* **The render context has no camera.** three keys `RenderContexts` on the
-  scene, the camera, the render target, the MRT and the call depth. The port
-  keys occlusion on the scene and the render target only: `RenderCamera` is a
-  trait over owned camera structs with no shared identity. Two cameras
-  rendering one scene into one target share their occlusion results here.
+* **No weak keys.** three's per-camera state goes when the camera is
+  collected. The port's key is the camera's node id, so a dropped camera's
+  query state stays until the renderer is dropped.
+* **An `ArrayCamera`'s draws are queried.** three begins and ends queries only
+  in `draw()`'s single-camera branch. The port's walk wraps whichever draws an
+  object makes, so under an `ArrayCamera` one query covers every sub-camera's.
 * **The query set is reused.** three creates a query set in every
   `beginRender()` and destroys the previous one. The port keeps one per render
   context and makes a bigger one only when the count outgrows it. By the time
@@ -4175,8 +4270,12 @@ Three pieces were missing from the port:
 
 * **`renderer.shadowMap.transmitted`.** `ShadowNode.setupShadow()` samples
   `shadowMap.texture`, the shadow pass's `rgba8` colour target, which is
-  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. It then
-  tints the filtered factor by it:
+  cleared to `( 0, 0, 0, 0 )`, at the receiver's shadow coordinate. That
+  target exists only with the flag: since r188 `ShadowNode.setupRenderTarget()`
+  asks for `count: transmitted ? 1 : 0`, so every other spot or directional
+  shadow pass is depth-only (`RenderTarget::set_count( 0 )`). A point light's
+  cube target keeps its colour. The receiver tints its filtered factor by the
+  sample:
 
   ```js
   const shadowColor = texture( shadowMap.texture, shadowCoord );
@@ -4248,13 +4347,21 @@ the bloom pages), which names its attachments itself. Here the page does.
   `renderTarget.texture` once; the clone has the target's size, type and
   filters and an empty `name`. The page then sets `textures[ 0 ].name =
   'output'` and `textures[ 1 ].name = 'normal'`.
-* **The names are the whole contract.** `MRTNode.setup()` looks every output
-  name up in `renderer.getRenderTarget().textures` by `name`
-  (`getTextureIndex()`), and skips a name it does not find ("Ignore if the
-  output exists in the MRT but has never been used"). The readback page's
-  512² `readbackTarget` is `{ count: 2 }` and its textures are never named.
-  The graded frame is `'mrt'` and never renders into that target, so the dump
-  does not show what three writes to it.
+* **The names are the whole contract.** `MRTNode.setup()` walks
+  `renderer.getRenderTarget().textures` and writes each one
+  `outputNodes[ texture.name ] || vec4( 0 )`. The MRT it runs on is
+  `NodeMaterial.setup()`'s `mrt( { [ renderTarget.texture.name ]: output } )`,
+  with the renderer's and then the material's merged over it, so the first
+  attachment gets the material's output unless one of them names it. The
+  readback page's 512² `readbackTarget` is `{ count: 2 }` and its textures
+  are never named: both have the name `''`, and both get that output.
+* **When there is an MRT at all.** With a render target bound, a renderer MRT,
+  a material `mrtNode` or a second texture is each enough. A material with a
+  `fragmentNode` never has one. `outputStruct()` results keep their own
+  members.
+* **Blending.** With no renderer MRT every attachment has the material's
+  blending. With one, `output` has the material's and any other name has none
+  unless `setBlendMode()` gave it one.
 * **The clear value per attachment.** `WebGPUBackend.beginRender()` clears
   attachment 0 to `renderContext.clearColorValue` and every other attachment
   to `( 0, 0, 0, 1 )`, unless `MRTNode.setClearColor()` names one. The
@@ -4277,10 +4384,12 @@ the bloom pages), which names its attachments itself. Here the page does.
 
 * `RenderTarget::set_count()` and `RenderTarget::set_texture_name()`. They
   are setters, like `set_rg_format()`, so that `RenderTargetOptions` literals
-  across the tree do not change. Attachment 0 is always `output` in this port,
-  because the name lives on the target and not the texture. Naming it anything
-  else panics, where it would otherwise silently leave `mrt( { output } )`
-  unwritten.
+  across the tree do not change. Every attachment is unnamed until
+  `set_texture_name()` names it; `PassNode` names its own first one `output`.
+* `MrtContext` is what a draw knows of its target, and
+  `MrtContext::needed_by()` is the guard above. `tests/nodes_mrt_wgsl.rs`
+  gates each case against `tools/dump-pages/mrt_gaps.html`, and
+  `tests/renderer_mrt.rs` draws them.
 * `record_pass()` now clears the extra attachments to `( 0, 0, 0, 1 )` rather
   than to the pass's clear colour. That was wrong since MRT first landed, and
   no rung could see it: `webgpu_mrt` has a skybox over every pixel, and the
@@ -4317,12 +4426,10 @@ match exactly.
 * **The readback branch is not graded,** and neither is the Inspector
   dropdown that reaches it. `App::options` is the dropdown. The example's
   `main()` takes `THREE_RS_SELECTION=diffuse|normal`, so the branch can be
-  looked at. In the port, `'diffuse'` shows the knot, because attachment 0
-  answers to `output` whatever the page calls it. `'normal'` is black: the
-  unnamed attachment 1 gets only its `( 0, 0, 0, 1 )` clear, which is what
-  `getTextureIndex()` implies. Whether three's attachment 0, whose name is
-  empty, also stays unwritten there has not been checked against a dump of
-  that mode.
+  looked at. Both modes show the lit colour of the knot: neither attachment is
+  named, so each gets the material's output (§52.1), and `'normal'` does not
+  show normals.
+
 ## 44. Explicit-gradient and gathered taps, and two canvases on one (`webgpu_texturegrad`, `webgpu_texturegather`)
 
 `textureNode.grad( gradX, gradY )` is `SampleMode::Grad( grad_x, grad_y )`,
@@ -4540,15 +4647,15 @@ On the way, `tools/dump-webgpu.mjs` had stopped working: a merge had left a
 second read of the `--html` page behind, naming a variable that no longer
 exists. Every dump died with a `ReferenceError` before Chrome started. The
 stray line is gone.
-## 42. `FXAANode`, `textureSampleBias`, and a float `uniformArray` (`webgpu_postprocessing_fxaa`, `webgpu_postprocessing`)
+## 47. `FXAANode`, `textureSampleBias`, and a float `uniformArray` (`webgpu_postprocessing_fxaa`, `webgpu_postprocessing`)
 
 `fxaa( node )` is `examples/jsm/tsl/display/FXAANode.js`, ported line by
 line into `src/nodes/display/fxaa.rs`. Like `sobel()`, it takes the texture
 that `convertToTexture()` would have made. The page hands it the `RTTNode`
 of `renderOutput( scenePass )`, because FXAA works on sRGB values.
 
-**One real `fn`.** `ApplyFXAA` is the only `Fn` with a layout
-(`FxaaPixelShader( uv, texSize )`), so three's `main()` is a single call. The
+**No `fn` at all.** `ApplyFXAA` lost its layout in r188 (#34843; before that it
+was `FxaaPixelShader( uv, texSize )`), so it is inlined in `main()`. Its
 helpers are either plain arrow functions (`SampleLuminanceNeighborhood`,
 `DetermineEdge`, …) or `Fn`s without a layout (`Sample`, `SampleLuminance`,
 `SampleLuminanceOffset`), and both kinds inline at the call site. The port
@@ -4560,11 +4667,10 @@ come out in first-use order, not declaration order: `max( s, e, n, w, m )`
 builds the south tap first. That order falls out of the builder and needs no
 code of its own.
 
-**Checked against.** `tests/nodes_display_wgsl.rs` gains a
-`Region::Function( name )`, which takes the fingerprint over the body of a
-named WGSL `fn`, because `main()` here is only the call. With names
-normalised, the port's `FxaaPixelShader` matches three's `m05` statement for
-statement except for the divergence below.
+**Checked against.** `fxaa_matches_three` in `tests/nodes_display_wgsl.rs`
+takes the fingerprint over the whole `main()` body. With names and the
+`var`/`let` spelling normalised, it is three's r188 `m04` statement for
+statement.
 
 **`textureSampleBias`.** `textureNode.bias( -100 )` pins every tap to the top
 mip. This is `SampleMode::Bias` and `tsl::texture_bias( map, uv, bias )`. As
@@ -4575,14 +4681,14 @@ off, derivative_uniformity )`.
 
 **`uniformArray( [ floats ] )`.** `tsl::uniform_array_f32` pads each float
 to a `vec4`, and `UniformArray::element_x( index )` reads it back as
-`NodeBuffer_N.value[ i ].x`. The index is a node, either `uint( 0 )` or the
+`nodeUniformN.value[ i ].x`. The index is a node, either `uint( 0 )` or the
 loop's `i`, as in three.
 
 **`Loop( { start: 1, end: float( 6 ) } )`.** Three writes the header as
 `i < 6`, the bound's value in the index type, so the port passes
 `loop_range( "i", int( 1 ), int( 6 ), … )`.
 
-### 42.1 `webgpu_postprocessing` sits on three's own line
+### 47.1 `webgpu_postprocessing` sits on three's own line
 
 This page builds nothing new. `dot_screen` and `rgb_shift` were already gated
 against its `m03` and `m05`, and the page wires them as `rgbShift( rtt(
@@ -4596,15 +4702,11 @@ difference of one LSB between two GPUs moves a dot's rim by a pixel. At 5f610f5
 the differing pixels were exactly those single-pixel dot rims, scattered across
 the frame.
 
-### 42.2 Divergences
+### 47.2 Divergences
 
-* **`max( pixelBlend, edgeBlend )` gets a var in each arm.** In the final
-  `If( edge.isHorizontal )` / `Else`, three inlines `finalBlend` into both
-  `addAssign`s. The port declares it as a var at the top of each arm first.
-  The port counts the one node's two uses, one per sibling arm, as two;
-  three does not. The value, the calls and the literals are the same, and
-  the frame is byte-identical to three's. The port's usage analysis is
-  shared by every rung, so this is recorded rather than changed.
+* **None left of its own.** At 5f610f5 three inlined `max( pixelBlend,
+  edgeBlend )` in both arms of the final `If( edge.isHorizontal )`, where the
+  port declared a var in each. r188 declares a `nodeConst` in each arm too.
 
 ## 46. Sampler anisotropy, a transparent canvas, and `float()` on standard nodes (`webgpu_textures_anisotropy`, `webgpu_lights_selective`)
 
@@ -4712,9 +4814,9 @@ the port's `dump_wgsl` section `background_equirect`.
 Nothing else was missing. `equirect_uv`, `texture_level`, the meshopt
 decoder, `KHR_mesh_quantization`, the `KHR_texture_basisu` transcode and
 `KHR_texture_transform` were all already in place.
-## 44. Compute skinning and points on a `Sprite` (`webgpu_skinning_points`)
+## 49. Compute skinning and points on a `Sprite` (`webgpu_skinning_points`)
 
-### 44.1 A `ComputeNode` read as a value
+### 49.1 A `ComputeNode` read as a value
 
 `Fn( () => { …; return pointPositionArray.toAttribute() } )().compute( n )`
 set as a material's `positionNode` does two things in three. Outside the
@@ -4733,7 +4835,7 @@ existing `compute_dispatch` runs it the first time the kernel's pipeline is
 built, so the order is `onInit`, the kernel, then the pass, as in three's
 dump.
 
-### 44.2 `computeSkinning( mesh )`
+### 49.2 `computeSkinning( mesh )`
 
 `SkinningNode` in compute mode is `getSkinnedPosition()` over storage copies
 of the geometry's `position` (`vec3`, padded to 16 bytes), `skinIndex`
@@ -4753,11 +4855,11 @@ result is `bindMatrixInverse * Σ w·B·(bindMatrix * p)`, as a `vec3`.
   buffer is written. It is hashed and compared by identity.
 * **Bone matrices without a draw.** The mesh is hidden
   (`child.visible = false`), so it never reaches the render list, and
-  nothing else would call `skeleton.update()`. `BufferSource::SkeletonBoneMatrices`
-  carries the skeleton. `Renderer::skeleton_bone_buffer()` updates it once per
-  frame and writes the uniform array, as `SkinningNode.update()` does.
+  nothing else would call `skeleton.update()`. `TextureSource::SkeletonBones`
+  carries the skeleton, and resolving it updates the skeleton once per frame
+  and gives its bone texture, as `computeSkinning()`'s object update does.
 
-### 44.3 `.toAttribute()` and `Sprite.count`
+### 49.3 `.toAttribute()` and `Sprite.count`
 
 `StorageArray::to_attribute()` is an `InstanceBuffer` with the storage node's
 own `BufferId`. The renderer therefore finds the storage buffer the kernel
@@ -4766,7 +4868,7 @@ the storage stride, so a `vec3` array is read 16 bytes apart (three's dump
 declares it `float32x4`). `Sprite.count` (default 1) is the instance count
 in `Payload::count()`.
 
-### 44.4 `PointsNodeMaterial.setupVertexSprite()` and `shapeCircle()`
+### 49.4 `PointsNodeMaterial.setupVertexSprite()` and `shapeCircle()`
 
 A points material on anything but `Points` offsets the clip position:
 `mvp + vec4( positionGeometry.xy * sizeNode * screenDPR / ( viewport.zw / 2 )
@@ -4783,7 +4885,7 @@ it around `setup()` and `build()` and adds it to the program's dynamic key.
 `PointsNodeMaterial.alphaToCoverage` is `undefined` (false) by default, so
 this page takes the hard edge.
 
-### 44.5 Divergences
+### 49.5 Divergences
 
 * **WGSL shape.** Three writes the skinned `bindMatrix * p` product and the
   world position as `let` constants. The port writes them as private vars.
@@ -4793,7 +4895,7 @@ this page takes the hard edge.
 * **`subgroup_size`.** Three's kernels declare `enable subgroups` and a
   `subgroup_size` builtin they never read. The port does not.
 
-### 44.6 `webgpu_instance_points`: a `StorageInstancedBufferAttribute`
+### 49.6 `webgpu_instance_points`: a `StorageInstancedBufferAttribute`
 
 The second page has a kernel that writes each point's size into
 `storage( new StorageInstancedBufferAttribute( sizes, 1 ), 'float', n )`. The
@@ -4838,11 +4940,11 @@ xy ), z ) )`, and `hash2D` is `fract( 1e4 * sin( 17 x + 0.1 y ) * ( 0.1 + abs(
 sin( 13 y + x ) ) ) )`. The two hashes are mixed by `fract( log2( pixScale ) )`
 and then passed through the uniform-distribution CDF. The CDF's three cases
 are a nested `select`, and the result is clamped to `[ 1e-6, 1 ]`. The outer
-function has a `setLayout`, so it becomes a real WGSL `fn`; the two hashes are
-plain `Fn()`s, inlined at each call.
+function has a `setLayout`, and since r188 so do the two hashes, so all three
+are WGSL `fn`s.
 
-`src/nodes/alpha_hash.rs` builds the same graph: `shader_fn` with the layout,
-and `inline_fn` for the hashes. `Material.alpha_hash` is the flag, and
+`src/nodes/alpha_hash.rs` builds the same graph, each a `shader_fn` with the
+layout. `Material.alpha_hash` is the flag, and
 `node_material.rs` emits the discard at three's point in `setup_diffuse_color`.
 The two pages' materials pay nothing when the flag is off.
 
@@ -5045,9 +5147,9 @@ helper takes a one-time copy of the camera's world matrix instead. That is a
 divergence, and `webgpu_camera` never shows it: the orthographic helper is
 hidden on every frame the page draws.
 
-`camera.reversedDepth` is not on the port's cameras, so `update()` takes
-near/far from the coordinate system alone. `toneMapped: false` has no
-counterpart, as with `GridHelper`.
+`update()` takes near/far from the coordinate system and
+`camera.reversedDepth`, as three does. `toneMapped: false` has no counterpart,
+as with `GridHelper`.
 
 ### 50.4 A legacy `PointsMaterial` is opaque
 
@@ -5306,9 +5408,27 @@ nodeVar0.x )`.
 
 ### 55.4 Not ported
 
-`generateMipmaps`, `depth` (the reflector's `getDepthNode()`) and
-`reflector.forceUpdate` from outside are not ported, since no graded page
-uses them. The clip bias is 0, as in three.
+`reflector.forceUpdate` from outside is not ported, since no graded page
+uses it. The clip bias is 0, as in three.
+
+### 55.5 `depth`, `generateMipmaps` and `bounces: false`
+
+`webgpu_reflection_blurred` reads the reflection's depth and
+`webgpu_reflection_roughness` its mip chain.
+
+* **`depth: true`.** `ReflectorNode::depth_node()` is `getDepthNode()`, a
+  second node over the same reflector, read with `textureLoad`. The default
+  target gets a depth texture of its own, whose id is registered like the
+  colour's, so a material that reads only the depth still fires the reflector.
+  Each draw's `texture_overrides` then carries both textures.
+* **`generateMipmaps: true`.** The reflector's target gets
+  `LinearMipmapLinearFilter` and a mip chain, rebuilt when its render
+  finishes. `ReflectorNode::bicubic( strength )` is `textureBicubic(
+  reflection, strength )`.
+* **`bounces: false`** makes three's `updateBeforeType` `FRAME`, so a
+  reflector is rendered once for each camera and frame however many
+  `render()` calls the frame has. `ReflectorBase::updated_frames` is that
+  check.
 ## 53. `webgpu_tsl_halftone` and `webgpu_tsl_earth` — a deferred `Fn()` as `outputNode`, and `bumpMap()` of an expression
 
 The page mixes two halftone dot screens into every material's `output`:
@@ -5461,7 +5581,7 @@ the renderer rather than the frame, and reads the clock back through
   the program, so a steady frame walks three short lists and no graph:
   `steady_frame_builds_nothing` and `STEADY_FRAME_CEILING` do not move. The
   nodes that take part are:
-  * a `ComputeFlow` read as a value (§44.1, `FRAME`, before);
+  * a `ComputeFlow` read as a value (§49.1, `FRAME`, before);
   * a `CustomNode` that overrides the new trait methods (§45);
   * a pass whose texture the material samples (below).
 * **Order.** `Renderer::draw()` runs each item's update-before list, then its
@@ -5488,8 +5608,16 @@ render to the screen**: no render target, and not nested inside another
 render. A render into a target, whether a pass's scene or a bloom's quads,
 belongs to the frame it is part of. `frame_id` counts these frames, and the
 `frameId` uniform now reads it too. Before, it counted every `render()`.
+The first frame's id is 2, as on a three page: `setAnimationLoop()` starts
+the loop by running its `update()` on the spot, so `nodeFrame.update()` has
+counted once before the first callback.
 `time` and `deltaTime` advance once per frame, as three's do. Under the
 pinned clock of the e2e harness they stay 0.
+
+A page whose kernel reads `time` before the first render calls
+`Renderer::update_frame()` (three's `updateFrame( deltaTime )`) at the top of
+its `animate()`: it closes the open frame and starts the next, and the renders
+that follow belong to it. `webgpu_compute_texture_3d` is one.
 
 `renderId` is a counter that never resets, taken at the start of every
 render and put back when a nested render returns. `info` resets only at the
@@ -5584,7 +5712,7 @@ otherwise. This includes an explicit `Some(0)` for a single-sampled pass.
 * The full ladder keeps every pixel count. The converted examples render
   their passes from the output quad's draw.
 
-## 59. `SkyNode`, `toVarIntent()` and `CubeCamera` (`webgpu_sky`)
+## 59. `SkyNode`, `toAssignable()` and `CubeCamera` (`webgpu_sky`)
 
 `webgpu_sky` scales a `SkyMesh` to 450 000 and reflects it in a sphere
 through a `CubeCamera` that re-renders the scene into a 256² half-float
@@ -5600,18 +5728,18 @@ since upstream copies the uniforms onto the mesh.
 `tests/nodes_sky_wgsl.rs` gates both stages, and the baked noise's fragment,
 against three's dump.
 
-### 59.1 `Node::VarIntent`
+### 59.1 `Node::Assignable`
 
-`pow()`, `mix()` and the other `nodeProxyIntent` functions wrap their result
-in `toVarIntent()`. Three's intent var is transparent until an assignment
-targets it. Then `VarNode.generate()` takes its `nodeVar.local` branch: a
-function-scope `var nodeVarN : T = …;` written where the var is first built,
-with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
+`pow()`, `mix()` and the other `nodeProxyAssignable` functions return
+`node.toAssignable()` (r188; it was a wrapping `toVarIntent()` before). An
+assignable node is an expression until an assignment targets it. Then it is
+declared as a function-scope `var nodeVarN : T = …;` written where it is first
+built, with no entry in `// vars`. Before r188 `SkyMesh`'s `Lin` was a `pow()` that
 the page then `mulAssign`ed, so three's fragment had `var nodeVar0 : vec3<f32>
 = pow( … );`. At r188 `Lin` is an explicit `.toVar()`.
 
-The port decides at construction, not at build. `tsl::to_var_intent()`
-builds `Node::VarIntent`, which is always the assigned form. A caller uses
+The port decides at construction, not at build. `tsl::to_assignable()`
+builds `Node::Assignable`, which is always the assigned form. A caller uses
 it only where the JS assigns to the result of one of those functions.
 Everywhere else the plain node is already three's output. The var counts on
 the same `nodeVarN` counter as a hoisted var, as three's `_var` counter
@@ -5698,7 +5826,7 @@ the third is an invisible mesh. `tests/nodes_light_probe.rs` checks that a
 probe leaves a material's WGSL as it was without one.
 
 `get_sh_irradiance_at` stays, because r188 still has `getShIrradianceAt()` for
-`LightProbeGrid`, which is not ported. It is Ramamoorthi and Hanrahan's
+`LightProbeGrid` (`src/lights/light_probe_grid_node.rs`). It is Ramamoorthi and Hanrahan's
 quadratic form, and the constants include the cosine lobe, so the sum is
 irradiance rather than radiance. Each product is built in three's order and its
 `2.0 * k` constants are folded the way JavaScript folds them, so the WGSL
@@ -5787,11 +5915,24 @@ it has to name the texture the copy will fill.
   `textureSample`. `generateMipmaps` stays false, so it has one level, as
   in three.
 * `viewport_depth_texture` binds a thread-local `DepthTexture` as
-  `texture_depth_2d`, read with `textureLoad`.
+  `texture_depth_2d`, read with `textureLoad`. In a multisampled pass it is
+  `texture_depth_multisampled_2d` and the read takes sample 0. The texture has
+  no render target, so three's `getTextureSampleData()` gives it
+  `renderer.currentSamples`, and the port allocates the copy with the pass's
+  sample count. A program that reads it carries the kind of pass it was built
+  for (`NodeProgram::framebuffer_depth`), and only such a program is built
+  again for the other kind. Gate: `tests/renderer_viewport_depth.rs`.
 
 The guard is per node, as in three. Each `viewportSharedTexture()` call is
 its own node, so `webgpu_backdrop`'s eight spheres copy the frame eight
 times, and each sphere sees the spheres drawn before it.
+
+A transparent `DoubleSide` material is built once per side. A node both
+builds reach copies once in a render, before the back faces. A node made
+inside an `Fn` body is a new node in each build, so it copies once per side:
+`hash_blur_with` is an `inline_fn` for that reason, and
+`webgpu_backdrop_area`'s front faces blur its back faces
+(`tests/renderer_viewport_shared.rs`).
 
 ### 61.4 `backdropNode`
 
@@ -5812,8 +5953,8 @@ scene has lights. That path now starts with three's
 * **One texture per node, not per render target.** Three keeps a texture
   per target the node is drawn into (`getTextureForReference`). The port
   resizes the node's one texture to whichever pass copies into it. A node
-  read in two passes of different sizes in one frame reallocates twice a
-  frame. A request keeps the `wgpu::Texture` it allocated, so the second
+  read in two passes of different sizes or sample counts in one frame
+  reallocates twice a frame. A request keeps the `wgpu::Texture` it allocated, so the second
   resize cannot redirect the first copy.
 * **A shared texture outlives its renderer.** The shared colour and depth
   textures are thread-locals, so a second renderer on the same thread sees
@@ -5822,11 +5963,6 @@ scene has lights. That path now starts with three's
   `backend.get( texture )`), and it reuses the handle's texture only when it
   made it. The steady-frame strip, which renders every rung on one thread,
   is the gate.
-* **No depth copy under MSAA.** WebGPU copies only between textures of
-  equal sample count, and the destination is bound as a single-sampled
-  `texture_depth_2d`. Under MSAA the depth copy is skipped, and the reading
-  draw sees the depth texture's previous contents. No page on the ladder
-  reads depth under MSAA.
 * **Occlusion queries go only in the first segment** (§39,
   last bullet). No page on the ladder puts an occlusion test on a pass that
   splits.
@@ -5872,9 +6008,9 @@ scene has lights. That path now starts with three's
 The previous clip position goes through `positionPrevious`, a varying that
 starts as `positionGeometry`. When `builder.needsPreviousData()` is true,
 meaning the renderer's MRT has `velocity`, `SkinningNode` reassigns it,
-before the current skinning. It skins with `previousBoneMatrices`, a second
-storage buffer that `SkinningNode.update()` fills from last frame's
-`skeleton.boneMatrices` before it updates the skeleton, and with last frame's
+before the current skinning. It skins with `skeleton.previousBoneTexture`,
+which the object update fills from last frame's `skeleton.boneMatrices`
+before it updates the skeleton, and with last frame's
 `bindMatrixInverse`, which for an attached mesh follows its world matrix.
 `morphReference()` runs before that and morphs `positionPrevious` with last
 frame's base and influences.
@@ -5892,7 +6028,6 @@ maps, each keyed by id:
 
 - camera → `{ frameId, previous and current view and projection }` and a map
   of object → previous and current `matrixWorld`;
-- skeleton → last bone matrices;
 - mesh → previous and current `bindMatrixInverse`;
 - mesh → previous and current morph influences.
 
@@ -5908,13 +6043,12 @@ bind-matrix and morph histories roll by the same rule (`History::roll`).
 
 **Skinning.** `SkinEntry` has a `previous` flag, part of the program key. The
 main pass sets it when the renderer's MRT has `velocity`. With the flag set,
-`skinning()` declares a `BufferSource::PreviousBoneMatrices` buffer and skins
-`positionPrevious` with it. That code comes first, so the buffer takes the
-lower binding, as in three's dump. `update_skeleton` calls
-`VelocityState::rotate_bones` just before `skeleton.update()`, inside the
-`FRAME` claim. It stores the bones the skeleton is about to overwrite.
-`previous_bones` returns them, and seeds itself from the updated bones on
-first sight. The mesh's `bindMatrixInverse` has a history of its own, read
+`skinning()` declares a `TextureSource::PreviousBones` texture and skins
+`positionPrevious` with it. That code comes first, so the texture takes the
+lower binding, as in three's dump. The texture is the skeleton's own
+`previous_bone_texture`: `update_skeleton` copies the bones the skeleton is
+about to overwrite into it, inside the `FRAME` claim, and a draw that asks
+for it first seeds it from the updated bones. The mesh's `bindMatrixInverse` has a history of its own, read
 through `UniformSource::PreviousBindMatrixInverse`.
 
 **Morphing.** `MorphEntry` has the same `previous` flag, set the same way.
@@ -5923,14 +6057,21 @@ through `UniformSource::PreviousBindMatrixInverse`.
 `positionLocal`, adds each target weighted by
 `BufferSource::PreviousMorphInfluences`.
 
+**Instancing.** `InstanceEntry::previous` is the same flag again.
+`instanced_mesh()` then multiplies `positionPrevious` by
+`BufferSource::PreviousInstanceMatrix`, a second vertex buffer. Its contents
+are the `instanceMatrix` array as the last frame left it, one more history in
+`VelocityState`, under an attribute id of its own so that it has a GPU buffer
+of its own. Three copies the array after each draw of the object; here it
+rolls once per frame, like the other histories.
+
 **The override.** `Renderer::set_velocity_projection_matrix( Option<Matrix4> )`
 is `velocity.setProjectionMatrix()`. It sits on the renderer because the
 store does.
 
 ### 62.3 Not ported
 
-- `positionPrevious` for instancing, batching and `Line2`.
-- The bone-texture path.
+- `positionPrevious` for batching and `Line2`.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.
 
@@ -5939,23 +6080,24 @@ store does.
 ### 63.1 What three does
 
 `traa( beauty, depth, velocity, camera )` is a `TempNode` with
-`updateBeforeType = FRAME`. It owns two half-float targets: the history,
-which also carries a `DepthTexture`, and the resolve target. Its texture node
+`updateBeforeType = FRAME`. It owns two half-float targets, the history and
+the resolve, and a `Reprojection` (`examples/jsm/utils/Reprojection.js`),
+which keeps the previous frame's depth and camera matrices. Its texture node
 is `passTexture( this, resolve.texture )`.
 
 - **Jitter.** `setup()` adds an `OnBeforeRenderPipeline` callback and an
   `OnAfterRenderPipeline` callback. They are guarded by
   `renderPipelineState.viewOffsetOwner`, so a pipeline with two TRAA nodes
   jitters only once. The before callback saves the unjittered projection into
-  `velocity.setProjectionMatrix()`, then calls `camera.setViewOffset()` with
-  the next of 32 Halton (2, 3) offsets, minus 0.5. The after callback clears
-  both and advances the index.
-- **`updateBefore()`.** It rolls `_previousCameraWorldMatrix` and
-  `_previousCameraProjectionMatrixInverse` from last frame's values, then
-  writes this frame's near/far, world, inverse world and inverse projection.
-  On a size change it seeds the history by copying the beauty. It renders the
-  resolve quad, copies the resolve into the history, and copies the scene's
-  depth into the history's depth when the sizes match.
+  `velocity.setProjectionMatrix()`, then premultiplies the projection by a
+  translation of the next of 32 Halton (2, 3) offsets, minus 0.5. The after
+  callback restores both and advances the index. The callbacks are registered
+  while the first frame is built, so that frame is not jittered.
+- **`updateBefore()`.** It swaps the history and the resolve. When the size
+  changed or `reprojection.needsHistoryReset()` says so, it seeds the history
+  by copying the beauty. It renders the resolve quad, and
+  `reprojection.update()` then stores the depth and the camera matrices for
+  the next frame.
 - **The resolve.** It finds the closest and farthest depth in the 3×3
   neighbourhood, and reads the velocity at the closest texel. It reprojects
   the history along that velocity. Disocclusion is a depth test of the
@@ -5995,11 +6137,16 @@ hooks, behind `RenderPipeline::claim_view_offset()`, which is
   object history in the renderer's `NodeFrameState` (§59). TRAA only holds
   the projection still, through `Renderer::set_velocity_projection_matrix`,
   for the length of the pipeline's render.
-- **TRAA's own camera matrices.** These are `SettableValue` uniforms on
-  `TraaState`. They roll at the top of `update_before()`, once per frame and
-  before the new values are written, which is where three rolls them. The
-  history colour and depth are GPU copies at the bottom of the same call,
-  after the resolve has read them.
+- **TRAA's own.** The depth and the camera matrices belong to `Reprojection`
+  (`src/nodes/display/reprojection.rs`), which TAAU (§90) and
+  `TemporalReprojectNode` (§87) share. It stores them at the bottom of
+  `update_before()`, after the resolve has read the previous ones. The
+  previous matrices start as clones of the camera's at construction, so they
+  hold whatever `lookAt()` had updated by then; `PerspectiveCamera::look_at()`
+  updates the world and view matrices first, as three's does. The history
+  colour is the last resolve: three swaps its two targets, and the port swaps
+  the GPU textures behind the two handles, since a texture node here binds
+  its texture when the graph is built.
 
 **Order within a frame.** In three, the scene pass is earlier in the frame's
 update-before list than TRAA, because `setup()` builds the inputs first.
@@ -6010,7 +6157,8 @@ call into a no-op.
 **Copies need usages.** WebGPU fixes a texture's usage at creation. Three's
 backend gives every render target `COPY_DST`. Here, to keep every other
 rung's textures exactly as they were, a render target opts in with
-`set_copy_destination()` (the history only), and a depth texture with
+`set_copy_destination()` (the history and the resolve, which swap), and a
+depth texture with
 `set_copyable()`, which adds `COPY_SRC | COPY_DST` (the pass's depth and the
 history's). Both are `pub(crate)`. `Renderer::copy_render_texture` and
 `copy_depth_texture` are whole-texture `copy_texture_to_texture` calls.
@@ -6027,7 +6175,7 @@ arithmetic, and `tests/traa_frames.rs` allows for it.
 ### 63.3 Not ported
 
 - An orthographic camera (`viewZToOrthographicDepth`).
-- Logarithmic and reversed depth buffers.
+- A logarithmic depth buffer.
 - A beauty node that is an `RTTNode` rather than a pass attachment.
 - A `velocity` other than the global one (`builder.context.velocity`).
 - `depthThreshold`, `edgeDepthDiff` and `maxVelocityLength` as settable
@@ -6047,20 +6195,26 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
   position, reads the view normal, and for each of a few slices through the
   hemisphere (three below 30 samples, five above) marches `ceil( samples /
   slices )` steps outwards along the screen on both sides, keeping the
-  highest horizon the depth buffer puts in the way. A step whose depth
-  difference exceeds `thickness` is ignored. The visible arc of each slice,
+  highest horizon the depth buffer puts in the way. A step is ignored when
+  its depth difference exceeds `thickness`, or when it lands off screen or
+  in the centre texel (`isValidSample`). The depth differences are taken from
+  the view position nudged towards the camera by 0.0005 of its depth, so a
+  grazing surface does not occlude itself. The visible arc of each slice,
   integrated in closed form and weighted by the normal's projection into
   the slice, is summed, divided by the slice count, clamped and raised to
-  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel
-  and offsets the first step. Depth 1 (no geometry) discards, so the
-  target keeps its white clear.
+  `scale`. A 5×5 magic-square noise texture rotates the slices per pixel,
+  and `fract( interleavedGradientNoise + rand )` offsets the steps by less
+  than one, so they all stay inside the radius. Depth 1 (no geometry)
+  discards, so the target keeps its white clear.
 - **Temporal filtering.** With `useTemporalFiltering`, the rotation cycles
-  through six angles and the offset through four values per frame
+  through six fractions of the angle between two slices and the offset
+  through four values per frame
   (`_temporalRotations`, `_spatialOffsets`), so a TRAA after it averages
   the pattern out.
 - **Resolution scale.** Below 1 the target is the drawing buffer scaled and
   rounded, and the centre depth is the minimum of a `textureGather` instead
-  of a point read, so the rounding does not band.
+  of a point read, so the rounding does not band. The normal is then read at
+  the centre of that nearest texel.
 - **`updateBefore()`.** Writes the temporal uniforms from the frame id,
   rebuilds the material when `samples` has changed (the loops are
   unrolled with the count baked in), resizes the target, clears to white
@@ -6077,9 +6231,10 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
 
 `nodes::display::ao` builds the same graph, gated against three's dump of
 this page's `GTAO` material: `gtao_matches_three` checks the body and the
-bindings, `gtao_screen_position_from_clip_matches_three` the one `Fn()`
-with a layout (`tests/nodes_display_wgsl.rs`, fixture
-`webgpu_postprocessing_ao_m18_gtao.wgsl`). The graph needed:
+bindings, `gtao_screen_position_from_clip_matches_three` and
+`gtao_is_valid_sample_matches_three` the two `Fn()`s with a layout
+(`tests/nodes_display_wgsl.rs`, fixture
+`webgpu_postprocessing_ao_m16_gtao.wgsl`). The graph needed:
 
 - **A depth gather.** `tsl::depth_texture_gather` is `texture( depth
   ).gather().sample( uv )`: `textureGather` on a depth texture with a
@@ -6136,10 +6291,12 @@ material's beauty at the contact and nowhere else.
 - `normalNode = null`, where three reconstructs the normal from depth
   (`getNormalFromDepth`). The page feeds the pre-pass's packed normals.
 - A logarithmic depth buffer.
+- An orthographic camera, whose view direction three fixes at
+  `vec3( 0, 0, 1 )`. `ao()` takes a `PerspectiveCamera`.
 - `distanceExponent` and `distanceFallOff`, which three declares and never
   reads.
 
-## 65. `SSRNode` and `SMAANode` (`webgpu_postprocessing_ssr`)
+## 65. `SSRNode` and `SMAANode` (`webgpu_postprocessing_ssr_mirror`)
 
 three.js r188 rebuilt `SSRNode` and deleted the page. This section describes
 the port, which is the node as it was before that; its gates are the deleted
@@ -6147,33 +6304,42 @@ page's dumps. No graded page reaches it.
 
 ### 65.1 What three does
 
-`ssr( colorNode, depthNode, normalNode, { metalnessNode, roughnessNode,
-camera } )` builds an `SSRNode`, which extends `Node` (not `TempNode`) and
-has `updateBeforeType = FRAME`. `camera` is an option, inferred from the
-colour pass when omitted. With `stochastic` left `false`, `updateBefore()`
-draws up to three quads:
+`ssr( colorNode, depthNode, normalNode, { camera, metalnessNode,
+roughnessNode, … } )` builds an `SSRNode`, which extends `Node` (not
+`TempNode`) and has `updateBeforeType = FRAME`. Its result is the reflected
+radiance and nothing else: no BRDF, premultiplied by its coverage in alpha.
+It runs between a pre-pass and the beauty pass, in three parts:
 
-1. **`SSRNode.SSR`** draws into a half-float target. For each metallic pixel
-   it reflects the view ray about the normal, clips the ray to the near plane
-   and to `maxDistance`, and projects both ends to screen space. It then
-   marches from one end to the other in `totalStep` equal steps, where
-   `totalStep = max( |xLen|, |yLen| ) · quality` (truncated, at least 1) and
-   `xLen`, `yLen` are the ray's screen-space extent. Once the ray is behind
-   the depth buffer, a sample closer to the ray than `thickness` (or the
-   view-space width of 3 texels, if larger) is a candidate. `Continue()`
-   skips a candidate whose normal faces the same way as the reflected ray
-   (`dot( viewReflectDir, vN ) >= 0`), `Break()` ends the march on a
-   candidate further than `maxDistance` from the surface's plane, and any
-   other candidate is the hit. The output is the hit's colour, scaled by
-   `intensity`, metalness, a squared distance attenuation and a Fresnel-like
-   term. Its alpha is the world-space distance from the surface to the hit.
+- **The colour is the last frame's.** `reprojectedBeauty( beautyPass, prePass )`
+  is a `SampleNode` that finds where a pixel was a frame ago from the
+  pre-pass's `vec3( velocity, velocityViewZ )`, and reads the beauty pass's
+  texture there, which still holds the previous frame. It weighs each of the
+  four bilinear taps by whether the previous depth agrees with the depth the
+  surface should have had, and returns that support in alpha.
+- **The material takes the result.** `beautyPass.contextNode =
+  builtinIndirectSpecularContext( node )` hands the node to every physical
+  material, whose `PhysicalLightingModel` mixes it over the environment's
+  specular by the coverage, before the ambient occlusion. What a ray missed is
+  therefore the environment's.
+- **The march is `traceLinear()`**, shared with `SSSNode`: a straight line in
+  uv and projected depth.
+
+With `stochastic` left `false`, `updateBefore()` draws up to three quads:
+
+1. **`SSRNode.SSR`** draws into a half-float target. It discards the
+   background and, without `reflectNonMetals`, every pixel whose metalness is
+   0. It reflects the view ray about the normal, clips it to the near plane
+   and to the screen, and marches it in steps of one texel at `quality` 1,
+   longer ones below. A sample behind the depth buffer, nearer the ray than `thickness` (or the
+   view-space width of 3 texels), and on a surface facing the ray is the hit.
 2. **`SSRNode.Copy`** copies that target into mip 0 of the blur target.
 3. **`SSRNode.Blur`** box-blurs the SSR target into mips 1–4. The tap spacing
    is the mip index, and the blur size is `blurQuality`, a build-time
    constant.
 
-Passes 2 and 3 run only when `roughnessNode` is set. The texture node then
-samples the blur target at level `roughness² · 4`.
+Passes 2 and 3 run only once something asked for
+`getBlurredTextureNode( roughness )`, which samples the blur target at level
+`roughness² · 4`.
 
 `smaa( textureNode )` is iryoku's SMAA 1x: colour edge detection, then the
 blending weights from four 8-step searches and a 160×560 area texture, then
@@ -6182,13 +6348,18 @@ size of the drawing buffer.
 
 ### 65.2 The port
 
-`nodes::display::{ssr, smaa}` build the same graphs. The six fragment
-shaders, and the page's `RTT` composite that reads the blur chain, are gated
-against three's dumps (`tests/nodes_display_wgsl.rs`, fixtures
-`webgpu_postprocessing_ssr_m21` … `m26` and
+`nodes::display::{ssr, smaa, reprojected_beauty, trace_linear}` build the same
+graphs. The fragment shaders are gated against three's dumps
+(`tests/nodes_display_wgsl.rs`, fixtures
+`webgpu_postprocessing_ssr_mirror_m20` … `m22` and
 `webgpu_postprocessing_smaa_m06` … `m10`). Each long `Fn` in three
 (the march, `SMAASearchXLeft` … `SMAAArea`) is a `#[inline(never)]` Rust
 helper returning a `block`, not one large closure.
+
+`ssr( &color, &depth, &normal, SsrOptions, camera )` takes the colour and the
+normal as `SampleNode`s. `SsrNode::node()` is `getTextureNode()`, `sample()`
+its `.sample( uv )`, and `blurred_texture_node( roughness )` a `SampleNode`.
+`PassNode::set_context_indirect_specular( node )` is the material's side.
 
 The port needed these new pieces:
 
@@ -6215,9 +6386,20 @@ The port needed these new pieces:
   the existing `material_env_intensity` uniform. A material's own
   `envMap` is not scaled by it, as in three.
 
-**Order within a frame.** SSR runs its input's updater at the top of
-`update_before()`, as `TraaNode` does (§63). The frame claim turns the
-input's own later run into a no-op.
+**Order within a frame.** SSR runs its depth's pass, the pre-pass, at the top
+of `update_before()`, with the contexts of the pass that asked for it cleared.
+The frame claim turns the pre-pass's own later run into a no-op. The beauty
+pass is not asked for: it is the one reading SSR. `reprojected_beauty` reads
+its texture through a handle with an identity of its own (`Texture::plain`),
+as three reads it through `texture()` and not a pass texture node, so binding
+it does not schedule the pass.
+
+**An attachment is a clone of the output as it is when first asked for.**
+`PassNode.getTexture( name )` clones `renderTarget.texture`, filters included.
+The page makes its normals nearest-filtered between asking for `metalrough` and
+for `velocity`, so the one is linear and the other nearest, and three reads the
+second with no sampler. `RenderTarget::add_texture` now copies the output's
+current filters.
 
 SMAA runs it after `resetRendererState()`, just before the edges quad. That
 is where three's lazily updated input pass first renders: when the quad that
@@ -6248,96 +6430,63 @@ the crate's PNG decoder.
 
 ### 65.3 The stochastic path
 
-**What three does.** `stochastic: true` is `SSRNode`'s second generation,
-the form `webgpu_postprocessing_ssr_denoise` uses. The same `SSRNode.SSR`
-quad changes in these places, each an `if ( this.stochastic … )` at build
-time:
+**What three does.** `stochastic: true` draws one quad, meant to be denoised.
+It differs from the mirror path in these places, each an
+`if ( this.stochastic … )` at build time:
 
 - *The ray.* `bindAnalyticNoise( resolution, 47 )( uv, _noiseIndex )`
   gives each pixel four numbers, and `_noiseIndex` advances by one every
-  frame. `Xi.y` is pulled toward the lobe's top by `mirrorBias` (default
-  0.5), and `ggxReflectionSample( N, V, roughness, metalness, albedo, Xi )`
-  draws the reflected direction from the GGX lobe. The albedo is
-  `diffuseNode.sample( uv ).rgb` when there is a diffuse node. A sample
-  below the surface is drawn again with `fract( Xi · 8 )`. The sample's
-  weight replaces the mirror path's metalness, attenuation and Fresnel
-  terms, and nothing is discarded for being a non-metal.
-- *The march.* It takes `quality · 64` steps (at least 1), spaced
-  `( ( i + noise.z − 0.5 ) / steps )^stepExponent` along the ray rather than
-  one texel apart. There is no normal test and no `maxDistance` break at a
-  candidate. With `binaryRefine`, the bracketing step is then bisected eight
-  times, after the loop rather than inside it.
-- *The hit.* The alpha is the world distance times
-  `getSpecularDominantFactor( NdotV, roughness )`. Near the screen's edge
-  (`computeScreenBorderFactor`, a `Fn` with a layout) the colour fades
-  toward the environment over `screenEdgeFade · glossiness`, or to black
-  with `screenEdgeFadeBlack`.
-- *A miss.* It returns the environment lobe times `environmentIntensity`
-  (default π), with `ENV_RAY_LENGTH` in alpha. The lookup is
-  `ImportanceSampledEnvironment`'s BRDF form, or its MIS form with
-  `envImportanceSampling` (second noise seed 59). Without an environment
-  the miss is black.
-- *Multi-bounce.* `setHistory( history, velocity )` adds the previous
-  frame's denoised reflection at the hit, reprojected by the velocity and
-  damped by `1 − history.a`.
+  frame. `Xi.y` is pulled toward the lobe's top by `mirrorBias`, and
+  `ggxReflectionSample( N, V, roughness, Xi )` draws the reflected direction
+  from the GGX lobe (§85). Nothing is discarded for being a non-metal.
+- *The march.* It takes `quality · 64` steps (at least 1), spaced by
+  `stepExponent` along the ray rather than one texel apart, and jittered. The
+  same `binaryRefine` as the mirror path's bisects the last step eight times.
+- *The hit.* The colour and its coverage fade out near the screen's edge
+  (`computeScreenBorderFactor`, a `Fn` with a layout) over
+  `screenEdgeFade · glossiness`.
+- *The second attachment.* The result is a
+  `struct( { color: 'vec4', hitDistance: 'float' } )`. `hitDistance` is the
+  world distance times `getSpecularDominantFactor( NdotV, roughness )`, or
+  `ENV_RAY_LENGTH` for a miss, in an `r16float` texture
+  (`getHitDistanceNode()`).
 
-`getTextureNode()` is the raw SSR target, and no copy or blur quad runs.
+**The port.** `SsrOptions::with_stochastic( true )`. `hit_distance_node()` and
+`hit_distance_texture()` are `None` without it. `set_binary_refine`,
+`set_reflect_non_metals` and `set_step_exponent` rebuild the SSR material, as
+three's setters do. The march is one set of `#[inline(never)]` helpers for
+both paths, branching where three does. A material's `outputStruct` has to be
+its top node, so the port hangs the body on the struct's first member; the
+WGSL is the same.
 
-**The port.** `SsrOptions` gains `stochastic`, `reflect_non_metals`,
-`environment`, `env_importance_sampling`, `diffuse` and `binary_refine`
-(builders `with_*`), so `ssr()` keeps its signature. `SsrNode` adds:
+| Fixture | Options | Gate |
+|---|---|---|
+| `webgpu_postprocessing_ssr_stochastic_m17_ssr` | the page's, `stepExponent` 3 | `ssr_stochastic_matches_three` |
+| `ssr_stochastic_m05_ssr_stochastic_refine` | `binaryRefine` | `ssr_stochastic_refine_matches_three` |
+| `ssr_stochastic_m06_ssr_reflect_non_metals` | mirror path, `reflectNonMetals` | `ssr_reflect_non_metals_matches_three` |
 
-- the uniforms `mirror_bias`, `screen_edge_fade`, `environment_intensity`
-  and `env_map_intensity()`;
-- `set_env_map()`, `set_history( &Texture, &Texture )` and
-  `clear_history()`;
-- `render_target()` and `stochastic()`;
-- getters and setters for `binary_refine`, `reflect_non_metals`,
-  `step_exponent` and `screen_edge_fade_black`.
-
-Those four setters and the two history and environment calls rebuild the
-SSR material, as three's do. `set_history` takes the denoiser's target
-texture where three also accepts the node. `updateBefore()`'s camera world
-position and noise index are kept current as three keeps them. The march is
-one set of `#[inline(never)]` helpers for both paths, branching where three
-does.
-
-`tools/dump-pages/ssr_stochastic.html` builds three quads:
-
-| Quad | Options | Fixture | Gate |
-|---|---|---|---|
-| a | stochastic, diffuse, BRDF environment | `ssr_stochastic_m10_ssr_stochastic` | `ssr_stochastic_matches_three`, `ssr_screen_border_factor_matches_three` |
-| b | the page's options (MIS, `binaryRefine`), `stepExponent` 3, a history | `ssr_stochastic_m14_ssr_stochastic_refine` | `ssr_stochastic_refine_matches_three` |
-| c | mirror path, `reflectNonMetals` | `ssr_stochastic_m16_ssr_reflect_non_metals` | `ssr_reflect_non_metals_matches_three` |
-
-The four gates from §65.2 pass unchanged. `tests/ssr_stochastic_frames.rs`
-checks the render:
+The last two come from `tools/dump-pages/ssr_stochastic.html`, for the options
+no page starts with. `ssr_layout_fns_match_three` compares the functions with a
+layout. `tests/ssr_stochastic_frames.rs` checks the render:
 
 - a mirror floor shows a white box exactly where its mirror image lands;
 - nothing else is lit;
-- hits carry a positive ray length in alpha;
+- a hit's alpha is a coverage in `(0, 1]`;
 - two consecutive frames differ but have the same mean;
 - nothing is NaN;
-- `intensity = 0` leaves no colour.
+- `intensity = 0` leaves nothing.
 
-The builder gained a **struct-typed var**. `ggxReflectionSample( … )
-.toVar()` declares `var nodeVarN : StructType0;`, because a `to_var` of a
-value that carries a struct is declared as that struct.
-
-**Differences.** The fingerprint ignores these, and none is in SSR's own
+**Differences.** The fingerprint ignores these, and neither is in SSR's own
 graph:
 
 - Helpers that existed before this port emit `nodeVarN = …` where three
-  emits `let nodeConstN = …`. These are `get_view_position`, the analytic
-  noise and the environment lookups' intermediates.
+  emits `let nodeConstN = …`. These are `get_view_position` and the analytic
+  noise.
 - Three's `let nodeVar14 = nodeVar14;` texture re-declarations are not
   emitted.
-- `ImportanceSampledEnvironment`'s BRDF lookup fetches the texel before its
-  `max( 0.0, dot( … ) )` terms, where three fetches it after them.
 
 **Still not ported:**
 
-- `resolutionScale ≠ 1`;
 - an orthographic camera;
 - a logarithmic depth buffer.
 
@@ -6577,9 +6726,8 @@ nothing read the stage there.
 ## 68. TSL sweep 3: the display, lighting and material batch
 
 Twenty-nine `three/tsl` names, each gated against three's dump in
-`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which builds no shader,
-is unit-tested on the CPU, and has been private since three.js r188 stopped
-exporting it. The batch covers the depth conversions, the
+`tests/nodes_tsl_batch.rs` except `getTextureIndex`, which built no shader.
+Three.js r188 removed it and so has the port (§52). The batch covers the depth conversions, the
 blend modes, `vibrance`, `cdl`, `cineonToneMapping`, the screen and viewport
 helpers, `directionToFaceDirection`, `depthPass`, `lightProjectionUV`,
 `directPointLight`, `getParallaxCorrectNormal`, the `MaterialNode` scopes,
@@ -6629,6 +6777,10 @@ scope. `direction_to_face_direction( vector, side )` therefore takes the side
 as a parameter. Its front, back and double-sided arms are each gated.
 The port's internal `negate_on_back_side()`, which runs inside a material's
 setup or a `material_normal` scope, still reads the side from the context.
+`normal_view()` needs no such parameter (§68.9).
+A `normalNode` a page builds from `normalView`, such as a `bumpMap()`, is built
+inside `with_material_side( side, … )`, which puts the side there. Turning the
+finished normal instead is not the same: the bump's gradient would turn too.
 
 ### 68.4 The `MaterialNode` scopes take the material
 
@@ -6673,14 +6825,16 @@ them. If a filter or a shared depth texture is needed, build a
 Both are object-group `f32` uniforms with no name, like the other
 `MaterialNode` properties.
 
-### 68.7 Maps only an accessor reads
+### 68.7 The light and specular maps
 
 `MeshBasicNodeMaterial` gains `light_map` and `specular_map`, because
-`materialLightMap` and `materialSpecularStrength` read them. The port's
-material flows do not apply either map: three's basic, Lambert and Phong
-materials do. `check_supported()` does not fail on them, since a material
-that sets them for an accessor is valid. The renderer warns once per
-material that only the accessors read them.
+`materialLightMap` and `materialSpecularStrength` read them. The material
+flows apply both. `setupLightMap()`'s `IrradianceNode` adds
+`irradiance = irradiance + map * intensity` after the lights and before the
+`AONode` on the lit kinds, and `BasicLightMapNode` puts `map / pi` in place of
+the constant 1 on Basic. `light_map_node` is three's `lightMapNode`, which
+replaces both the map and the intensity. The specular strength scales Phong's
+highlight and Basic's environment reflection.
 
 `ToneMapping::Cineon` is new as well, so `cineonToneMapping` can be a
 material's or a pass's tone mapping (`tone_mapping_node`). Three's
@@ -6693,9 +6847,6 @@ comment naming the section it relies on:
 
 - **Uniform numbering** (§67.5): three numbers unnamed uniforms across both
   stages; the gates renumber them in first-use order.
-- **One uv-matrix uniform per texture** (§41): three gives each
-  `texture( map )` its own `map.matrix` uniform, and the port shares one per
-  map. The material-map gates rename three's extra uniforms to the first.
 - **The `bitangentViewFrame` splat**: three writes the shared `scale` var
   bare in `bitangentViewFrame` and splats it in `tangentViewFrame`. The port
   splats both. `vec3 * f32` and `vec3 * vec3( f32 )` are the same value, and
@@ -6713,6 +6864,27 @@ comment naming the section it relies on:
   `vec4` where the standalone probe passes a `vec3`. The gate checks that the
   call is present and compares the emitted `fn` with three's.
 
+### 68.9 `normal_view()` made before the material
+
+`normalView` is `negateOnBackSide( normalViewGeometry )`, and three reads
+`builder.material.side` when it builds it. A graph that calls `normal_view()`
+before any material exists used to get the front side's normal. Now it gets
+`NormalViewFn`, a `CustomNode` in the shape of `positionView`'s (§101), whose
+`setup()` runs in the build. The flow carries the material's `side` and
+`flat_shading` to it. Inside a material's setup, or a `material_normal` scope,
+the node is still made at once.
+
+A fixed side would not do. A double-sided transmissive material is drawn as
+two, back faces then front faces, from one graph, and so is its shadow.
+`webgpu_volume_caustics` raises `normalView.z` to a power in its emissive
+colour and its `castShadowNode`. On the back faces the unflipped `z` is
+negative and the power has no value, so the duck's back gave no light.
+
+Not covered: a material's `normalNode`, `normalMap` or `bumpMap` is not
+reached from a node made this way, as before. It reads the geometric normal
+where three reads the material's. `normal_view_geometry()` made outside a
+material is still the smooth one.
+
 ## 69. `SSGINode` (`webgpu_postprocessing_ssgi`)
 
 ### 69.1 What three does
@@ -6725,8 +6897,8 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 `UnsignedInt101111Type`, which is `rg11b10ufloat`). `getAONode()` and
 `getGINode()` are `passTexture( this, … )` over them.
 
-- **The quad.** The material's `outputNode` is `outputStruct( ao, gi )`, so
-  the fragment stage returns a struct of an `f32` and a `vec3<f32>`. For each
+- **The quad.** The material's `fragmentNode` is `outputStruct( result.w,
+  result.xyz )` of the `gi` function's `vec4( color, ao )`, so the fragment stage returns a struct of an `f32` and a `vec3<f32>`. For each
   pixel with depth below 1 (the rest is discarded) it unprojects the depth to
   a view position. Then, for `sliceCount` directions around the view vector,
   it marches `stepCount` steps along the screen to either side. Each sample's
@@ -6738,8 +6910,12 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 - **Options.** `sliceCount`, `stepCount`, `radius`, `expFactor`,
   `thickness`, `useLinearThickness`, `backfaceLighting`, `aoIntensity`,
   `giIntensity` and `useScreenSpaceSampling` are uniforms.
-  `useTemporalFiltering` is a plain property read in `updateBefore()`.
-- **`updateBefore()`.** It sizes the target to the drawing buffer and
+  `useTemporalFiltering` and `resolutionScale` are plain properties read in
+  `updateBefore()`. Below a `resolutionScale` of 1 the centre depth is the
+  nearest of a `textureGather`, and where the four depths differ by more than
+  1% in view space the normal is read at that nearest texel.
+- **`updateBefore()`.** It sizes the target to the drawing buffer times
+  `resolutionScale`, rounded, and
   writes `halfProjScale` from the camera's `fov`. With temporal filtering it
   picks the slice rotation and step offset from `frameId % 6` and
   `frameId % 4`; without it both are 1. It clears to white and renders the
@@ -6755,9 +6931,9 @@ attachments and no depth buffer: `textures[ 0 ]` is the AO (`RedFormat`,
 `nodes::display::ssgi` builds the same graph. `tests/nodes_display_wgsl.rs`
 gates it against three's dump of the page: the SSGI fragment body and its two
 helper functions, `spatialOffsets` and `GTAOFastAcos`. It also gates the
-page's composite (`convertToTexture`) and its TRAA resolve over that
-composite. The graph needed no new node: the quad's `output_node` is
-`output_struct( ao, gi )` (§66), so the fragment stage's `OutputType` has an
+page's reprojected beauty (the `rtt()` SSGI samples), the coverage statements
+of its beauty pass and its TRAA resolve. The graph needed no new node: the quad's
+`fragment_node` is `output_struct( result.w, result.xyz )` (§66), so the fragment stage's `OutputType` has an
 `f32` and a `vec3<f32>` member rather than two widened `vec4`s.
 
 Three's dump has some shapes that the fingerprint would catch if they were
@@ -6786,10 +6962,10 @@ field on `SsgiNode`. The two booleans are `u32` uniforms read through
 `bool( … )`, as in three's dump. `set_use_temporal_filtering()` is the
 property, and it defaults to on. Writing any of them rebuilds nothing.
 
-**The camera's far plane is a uniform of the node's own.** Three reads it
-through `reference( 'far', 'float', camera )`, which its dump binds as an
-object-group uniform, so the port writes it each frame rather than using
-`cameraFar`.
+**The camera's near and far planes are uniforms of the node's own.** Three
+reads them through `reference( 'near' / 'far', 'float', camera )`, which its
+dump binds as object-group uniforms, so the port writes them each frame
+rather than using `cameraNear` and `cameraFar`.
 
 **The GI attachment's format.** The renderer now asks for
 `RG11B10UFLOAT_RENDERABLE` when the adapter has it. If it does not, the port
@@ -6817,17 +6993,31 @@ quad discards.
 - `normalNode = null`, which rebuilds the normal from depth through
   `getNormalFromDepth`.
 - A logarithmic depth buffer (`logarithmicDepthToViewZ`).
-- The AO texture's name, `SSGI.AO`. The render target always names
-  attachment 0 `output` (`render_target.rs`).
 - `setup()` returning the AO node as the node's value. `SsgiNode` is not a
   node; `ao_node()` and `gi_node()` are its outputs.
 - `dispose()`. The target and quad are freed when the last `Rc` drops.
 - `contextNode = context( builder.getSharedContext() )` on the quad's
   material.
-- The page's GUI. Its settings (two slices, eight steps) are set in code.
+- The page's GUI. Its settings are set in code, and its output views are the
+  example's `update_postprocessing()`.
 
-r187's `SSGINode` has no `resolutionScale`: its target is always the
-drawing buffer's size, and so is the port's.
+### 69.4 `builtinIndirectDiffuseContext( node )`
+
+r188's pages do not composite the GI over the picture. They draw a pre-pass
+for the depth, normals and velocity, run SSGI over the *previous* frame's
+beauty (`rtt( reprojectedBeauty( beautyPass, prePass ) )`), and give the
+beauty pass a context whose node is `vec4( gi * PI, 1 - ao )`. A lit material
+shades that light with its own BRDF, so each frame adds a bounce. The alpha is
+a coverage: `irradiance` is multiplied by its complement before the rgb is
+added, so the GI replaces the scene's ambient light where SSGI measured it.
+
+`PassNode::set_context_indirect_diffuse()` is `pass.contextNode =
+builtinIndirectDiffuseContext( node )`, and `clear_context_indirect_diffuse()`
+sets it back to `null`. The renderer hands the node to every material of the
+pass as `SetupContext::indirect_diffuse`. `ssgi_beauty_matches_three` compares
+both statements with three's for the two pages. The order of the two factors of
+the multi-bounce AO inside them (`x * ao` for three's `ao * x`) is the port's
+own from before, and the fingerprint does not see it.
 
 ## 70. TSL sweep 4: the utils batch
 
@@ -6949,10 +7139,12 @@ its texture node is `passTexture( this, target.texture )`.
   `fragCoord` to the screen position of `rayStart + lightDirection ×
   maxDistance`, one step per `1 / quality` pixels along the longer axis.
   Each step is offset by interleaved gradient noise, `temporalOffset` and
-  `rand( uv + frameId )`. At each step it compares the ray's view depth
-  with the depth buffer's. A surface in front of the ray by less than
-  `thickness` sets the occlusion to `shadowIntensity` and ends the loop.
-  The output is `1 − occlusion`.
+  `rand( uv + frameId )`. Since r188 the march is `traceLinear`
+  (`examples/jsm/tsl/utils/traceLinear.js`), which `SSRNode` shares: the
+  ray is a `vec3( uv, projected depth )` line, a sample hits where it is
+  behind the depth buffer and `acceptHit` agrees, and the node's
+  `acceptHit` is a view-space distance below `thickness`. A hit sets the
+  occlusion to `shadowIntensity`. The output is `1 − occlusion`.
 - **The frame id is a literal.** The constructor makes `_frameId` a uniform,
   but `updateBefore()` replaces the property with a plain number before the
   quad's `Fn()` runs. So the shader holds `rand( uv + vec2( N ) )` for the
@@ -6978,7 +7170,7 @@ its texture node is `passTexture( this, target.texture )`.
 
 `nodes::display::sss` builds the same graph. Its fragment body is gated
 against three's dump by `sss_matches_three` (`tests/nodes_display_wgsl.rs`,
-fixture `webgpu_postprocessing_sss_m08_sss.wgsl`). `maxDistance`,
+fixture `webgpu_postprocessing_sss_m05_sss.wgsl`). `maxDistance`,
 `thickness`, `shadowIntensity` and `quality` are public `SettableValue`s.
 `set_resolution_scale` and `set_use_temporal_filtering` stand in for
 three's two properties.
@@ -7016,14 +7208,20 @@ which is the same condition three's `setupShadow()` applies.
 hemisphere and directional light, PCF shadow map, linear fog, context)
 against fixture `webgpu_postprocessing_sss_m10_ground.wgsl`.
 
-**Divergences.**
+**The march.** `nodes::display::trace_linear` is `traceLinear`, with its
+bisection (`refine`), which `SSSNode` leaves off. It declares variables for the
+hit's uv, depth and parameter, as upstream does, and the node builder drops
+those nothing reads (§98.1).
 
-- **No `RedFormat`.** The port has no one-channel render target, so the
-  target is `rgba8unorm` and the quad's `OutputStruct` member is a `vec4`
-  splat of three's `f32`. Consumers read `.x`, where three reads `.r`. The
-  gate's fingerprint does not see the output type.
-- **`getScreenPosition`** (`PostProcessingUtils.js`) is a private helper in
-  `sss.rs` and not a public `tsl` function.
+**The pre-pass's RG target.** The page's pre-pass is an `RGFormat` pass with
+an MRT whose `output` is the velocity. The builder types the `Output`
+property `vec4` whatever the target's format when there is an MRT, since only
+the MRT's members reach the target, and reads a `textureLoad` of a
+two-channel texture through `.xy`, as three does.
+
+**The grade.** With TRAA left out of both, the port's canvas is byte-identical
+to three's at 800×500, for the SSS texture alone and for the scene pass with
+the shadow context.
 
 ### 71.3 Not ported
 
@@ -7512,10 +7710,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize`, `dispersion` and `retroreflectivity` are `PropertyNode`s, named
-  fragment vars that three's physical or line material assigns. In the port
-  each would be a var nothing assigns.
+- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`
+  and `gapSize` are `PropertyNode`s, named fragment vars that three's physical
+  or line material assigns. In the port each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7534,16 +7731,18 @@ The features they wait on:
   They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
   `Line2`'s `useDash` branch and its `instanceDistanceStart` /
   `instanceDistanceEnd` attributes.
-- **`dispersion` and `materialDispersion`.** They need a dispersion field and
-  the dispersion loop in `getIBLVolumeRefraction`.
-- **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
-  and the retroreflective lobe in `PhysicalLightingModel.direct()`.
+
+`retroreflectivity` and `materialRetroreflectivity` came with
+`webgpu_materials_retroreflection` (§106), `dispersion` and
+`materialDispersion` with `webgpu_loader_gltf_dispersion` (§108).
 
 ### 78.1 The BRDF and LTC functions are standalone
 
 The anisotropic GGX terms, `Schlick_to_F0` and the three LTC functions are
 layout functions emitted under three's names, so a graph can call them.
-Nothing in the port's own lighting calls them yet:
+`PhysicalLightingModel.directRectArea()` calls `LTC_Uv` and `LTC_Evaluate`
+for a `RectAreaLight`. When this batch landed nothing in the port's own
+lighting called the others:
 
 - `BRDF_GGX`'s anisotropic branch is still not wired. §26.5 explains why:
   no rung lights an anisotropic material, so the lobe would go into the
@@ -7552,8 +7751,8 @@ Nothing in the port's own lighting calls them yet:
 - `Schlick_to_F0`'s only callers in three's nodes are in the iridescence
   block of `PhysicalLightingModel.start()`, which turns `evalIridescence`'s
   Fresnel into the iridescence F0s.
-- The LTC functions are what `RectAreaLightNode` calls, and the port has no
-  `RectAreaLight`.
+- `LTC_Evaluate_Volume` is called by three's `VolumetricLightingModel`, which
+  the port does not have.
 
 Because of this, the rows are Present, and each row's note says the function
 is standalone.
@@ -7773,8 +7972,6 @@ this machine. `docs/webgpu_postprocessing_retro-progress.md` has the scores.
 - Sprite, points, fat-line and normal materials are drawn as themselves.
   Three would hand them to a Phong material, which the port's flows for those
   kinds cannot express.
-- `bayer16( uv )`, `Bayer.js`'s texture lookup, which decodes an embedded
-  PNG. No ported page uses it.
 - `barrelMask` is ported but has no gate. The page does not call it, so
   there is no dump.
 - Parameter defaults. Three's functions default most arguments (`intensity
@@ -8170,7 +8367,7 @@ There are two ordering differences:
 * The Ultra HDR environment is loaded synchronously, before the first frame.
   Upstream's `load()` callback can land after it.
 * The renderer is created at the top of `init()`, not after the floors,
-  because the background cube and the PMREM need it.
+  because the PMREM needs it.
 
 The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
 
@@ -8192,11 +8389,10 @@ The pool (`models/gltf/pool.glb`) needed two glTF loader fixes:
   water's mean colour was (18, 20, 19) against three's (62, 70, 63).
   `ao_map_intensity` now takes the strength.
 
-Three's e2e skips the page (`'webgpu_water', // 1 min` in its exception
-list), so it has no rung. Its first frame, scored informally with
-`three_rs::testing::compare` (three's comparator, 0.1 % threshold), differs
-from r188's `examples/screenshots/webgpu_water.jpg` in 2 pixels (0.002 %). It
-differs from a local dump of three's page in 0 pixels.
+Three's e2e skipped the page until r188, which took it off the exception
+list. The `webgpu_water` rung grades it at 3 of 100000 pixels against r188's
+`examples/screenshots/webgpu_water.jpg`. Three's own frame on the same machine
+is 2 from that reference, and the port's is 0 from three's.
 
 ### 83.4 Not ported
 
@@ -8232,25 +8428,25 @@ shuffles are `subgroupBroadcastFirst`, `subgroupBroadcast`,
 `subgroupShuffle` and `subgroupShuffleXor`/`Up`/`Down`. The quad
 operations are `quadSwapX`/`Y`/`Diagonal` and `quadBroadcast`.
 
-The types follow `generateNodeType()` and `getInputType()`:
+The types follow `generateNodeType()` and `getInputType()`, as of r188:
 
 - `subgroupElect` is a `bool`.
 - `subgroupBallot` is a `vec4<u32>`.
-- Every other function takes the longer of its inputs' types. A matrix
-  counts as length 0, and `b` wins a tie.
+- Every other function has the type of its value, `a`. The lane id, mask or
+  delta has no say in it.
 
 The parameters follow `generate()`:
 
 - `subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` build `a` at
   the node's type. They build `b` as an `int` when it is a `float` (a lane
-  id given as a JS number), and at the node's type otherwise.
+  id given as a JS number), and at its own type otherwise.
 - The mask and delta shuffles build `b` as a `uint`.
 - The rest build both inputs at the input type.
 
 A subgroup function in the vertex stage is an error. Three logs it and
 goes on building; the port panics (`assert_ne!` in `generate_subgroup`).
 
-Three exports these functions through `nodeProxyIntent`. As everywhere in
+Three exports these functions through `nodeProxyAssignable`. As everywhere in
 the port, the plain node is three's output.
 
 ### 84.2 `enable subgroups;` and the subgroup builtins
@@ -8335,11 +8531,12 @@ three of them natively:
   then validates the same kernel without `subgroupElect` through naga.
 - **`subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` ids.** WGSL
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
-  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build the
-  id as an `int`, or at the input type, where the id wins a tie. So any
-  scalar `e` with a `u32` id validates, at the cost of converting `e` to
-  `u32`; a vector `e` fails. `subgroup_shuffle_matches_three` checks three's
-  `int` ids as text, then validates a `u32` variant.
+  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build a
+  JS-number id as an `int`, so a native kernel has to pass a `uint` one; the
+  value, scalar or vector, keeps its type. `subgroup_shuffle_matches_three`
+  and `quad_broadcast_matches_three` check three's `int` ids as text, then
+  validate a `u32` variant; `subgroup_vector_id_matches_three` runs a `vec4`
+  with a `uint` id through both.
   `subgroupBroadcast` and `quadBroadcast` also need a constant id. Three's
   `int`-from-number rule gives them one.
 
@@ -8348,16 +8545,12 @@ These three rows are Partial. The other subgroup functions pass naga with
 
 ### 84.5 `quadBroadcast`'s arity
 
-At 5f610f5 three declares `quadBroadcast` with `setParameterLength( 1 )`.
-`quadBroadcast( e, id )` logs "parameter length exceeds limit" and drops
-`id`. `generate()` then reads `getNodeType()` off the missing `bNode` and
-throws. So three cannot build it, and there is no fixture.
+Before r188 three declared `quadBroadcast` with `setParameterLength( 1 )`,
+dropped the `id` and could not build the node. r188 declares two parameters,
+which is what the port always took, and `quad_broadcast_matches_three` gates
+it.
 
-The port takes the `id` that WGSL's `quadBroadcast` needs. It generates
-what three's `QUAD_BROADCAST` arm was written to produce, and the
-`quad_broadcast_validates` test validates that through naga.
-
-### 84.6 `BarrierNode.setup()`
+### 84.6 `allowEarlyReturns` and `allowGlobalVariables`
 
 The subgroup probes start with `workgroupBarrier()`. Tint rejects a
 subgroup call in non-uniform control flow, and the kernel's
@@ -8386,6 +8579,11 @@ workgroups of 64 run 128 times, and the guarded stores stay in range.
 
 `textureBarrier()` is `barrier( 'texture' )` and is gated by its own probe.
 
+Since r188 `SubgroupFunctionNode.setup()` turns `allowEarlyReturns` off too, so
+a kernel with a subgroup function and no barrier has no bounds check either.
+It leaves `allowGlobalVariables` alone: the vars stay `var<private>`s
+(`subgroup_no_barrier_matches_three`). The subgroup builtins change neither.
+
 ### 84.7 The storage rows
 
 - **`storageElement( storage, index )`** was `StorageArray::element` under
@@ -8409,126 +8607,57 @@ workgroups of 64 run 128 times, and the guarded stores stay in range.
   `@location` is still the port's first-use order (§8): it is 0, where three
   puts it at 1 after `position`.
 
-## 85. `SpecularHelpers.js`, `RNoise.js` and `ImportanceSampledEnvironment`
+## 85. `SpecularHelpers.js` and `RNoise.js`
 
 ### 85.1 What three does
 
-These three files are shared by the SSR-denoise stack
-(`webgpu_postprocessing_ssr_denoise`): `SSRNode`'s stochastic mode,
-`RecurrentDenoiseNode` and the environment fallback for rays that leave the
-screen.
+These two files are shared by `SSRNode`'s stochastic mode (§65.3) and
+`RecurrentDenoiseNode` (§88).
 
-- `examples/jsm/tsl/utils/SpecularHelpers.js` exports two constants and a set
-  of microfacet `Fn`s:
-  - `ENV_RAY_LENGTH` (1e4) is the ray length SSR writes for an environment
-    miss. `ENV_RAY_LENGTH_THRESHOLD` (1e3) is the test that separates misses
-    from hits.
-  - Five `Fn`s have a layout and become real WGSL functions:
-    `SampleGGXVNDF` (bounded-VNDF GGX sampling, spherical-cap form),
-    `getSpecularDominantFactor`, `equirectUvToDir`, `equirectDirPdf` and
-    `misPowerHeuristic`.
-  - The rest are plain `Fn`s whose bodies, `toVar()`s included, inline at
-    every call: `D_GTR`, `SmithG`, `GeometryTerm`, `GGXVNDFPdf`, `F_Schlick`
-    and `ggxReflectionSample`. The last returns a `struct()` of `reflectDir`,
-    `sampleWeight`, `pdf`, `NdotV`, `alpha` and `f0`.
+- `examples/jsm/tsl/utils/SpecularHelpers.js` exports two constants and two
+  `Fn`s:
+  - `ENV_RAY_LENGTH` (1e4) is the ray length SSR writes for a miss.
+    `ENV_RAY_LENGTH_THRESHOLD` (1e3) is the test that separates misses from
+    hits.
+  - `getSpecularDominantFactor` has a layout and becomes a real WGSL function,
+    as does the `SampleGGXVNDF` (bounded-VNDF GGX sampling, spherical-cap
+    form) behind the other one.
+  - `ggxReflectionSample( N, V, roughness, Xi )` is a plain `Fn` whose body,
+    `toVar()`s included, is inlined at every call. It returns the reflected
+    direction, drawing it again with `fract( Xi · 8 )` when the first one is
+    below the surface.
 - `examples/jsm/tsl/utils/RNoise.js` exports `bindAnalyticNoise( resolution,
   seed )`. It returns a plain `Fn( [ uv, sampleIndex ] )` giving four
   independent R² dimensions: continuous over pixels for index 0, and
   tile-shifted into a 32×32 period for every other index.
-- `examples/jsm/tsl/display/ImportanceSampledEnvironment.js` has two classes:
-  - `EnvMapCDFGenerator` works on the CPU. `preprocessEnvMap()` clones the
-    equirect map as RGBA half floats (float data converted as is, 8-bit data
-    divided by 255, a `flipY` map's rows reversed). `updateFrom()` weights
-    every texel by its Rec. 709 luminance alone; there is no `sin θ` term.
-    It builds row and column CDFs in `Float32Array`s and inverts them by
-    binary search into two `RedFormat` `HalfFloatType` `DataTexture`s with
-    linear filtering, clamped on both axes:
-    - the `height × 1` marginal table;
-    - the `width × height` conditional table.
 
-    The map itself repeats in `s` and is clamped in `t`.
-  - `ImportanceSampledEnvironment` owns a generator and the `totalSum`,
-    `size` and `intensity` uniforms. Its lookups are `sampleReflect`,
-    `sampleEnvironmentBRDF` and `sampleEnvironmentMIS`. The MIS lookup
-    combines the BRDF ray with a CDF-drawn direction under the power
-    heuristic, inside `If( alpha > 0.01 )` and `If( envNdotL > 0.001 )`.
-    Every map read is `texture( map, uv ).level( 0 )`. The `DataTexture` is
-    `NearestFilter`, so that read is a `textureLoad` at `u32( 0.0 )`.
+r188 removed `ImportanceSampledEnvironment.js`, and with it everything here
+that evaluated a BRDF (`D_GTR`, `SmithG`, `F_Schlick`, the sample's weight and
+pdf, the MIS and equirect helpers). SSR no longer falls back to an environment
+of its own: a miss is left to the material's.
 
 ### 85.2 The port
 
-- `crate::nodes::tsl` holds the helpers under snake_case names (e.g.
-  `d_gtr`, `ggx_reflection_sample`, `mis_power_heuristic`), plus
-  `ggx_reflection_struct()` for reading the sample's members. Each keeps
-  three's layout or no-layout shape.
+- `crate::nodes::tsl` holds the helpers as `ggx_reflection_sample` and
+  `get_specular_dominant_factor`. Each keeps three's layout or no-layout
+  shape.
 - RNoise is `bind_analytic_noise( resolution, seed )`, which returns an
   `impl Fn( uv, sample_index ) -> NodeRef`. Its tile offset is
   `r_sequence( index, 2 )`, three's `rSequence()`: the R1 to R4 steps are
   `u32` fixed point (`R1_STEPS` to `R4_STEPS`), so the product wraps instead
-  of losing mantissa as the index grows. SSR and RecurrentDenoise still use
-  `bind_analytic_noise_r187`, the `fract()` form their dumps have.
-- `crate::nodes::display` holds `EnvMapCdfGenerator`,
-  `ImportanceSampledEnvironment` and `EnvironmentLobe`, the struct three
-  passes the BRDF and MIS lookups. `intensity()` is a `SettableValue`.
+  of losing mantissa as the index grows.
 
-**The WGSL gates.** No page isolates these files, so
-`tools/dump-pages/specular_helpers.html` builds six `convertToTexture()`
-quads over an 8×4 float equirect. All the tests are in
+**The WGSL gates.** `tools/dump-pages/specular_helpers.html` builds a
+`convertToTexture()` quad for each. The tests are in
 `tests/nodes_display_wgsl.rs`:
 
 - `m01`: `specular_ggx_reflection_sample` and `specular_sample_ggx_vndf`.
-- `m03`: `specular_helpers`, plus function gates for `equirectUvToDir`,
-  `equirectDirPdf`, `misPowerHeuristic` and `getSpecularDominantFactor`.
-- `m04`, the noise, is gated from a smaller page instead: `r_sequence` and
-  `analytic_noise` in `tests/nodes_tsl_batch.rs`.
-- `m05`, `m06` and `m08`: `env_sample_reflect`, `env_sample_brdf` and
-  `env_sample_mis`, plus that module's `equirectDirPdf` and
-  `misPowerHeuristic` functions.
+- `m02`: `specular_dominant_factor`.
 
-The MIS path passes the `vec2` CDF UV to `equirectUV()`, and then uses the
-`vec2` result as a direction. The port keeps both, so its
-`vec3<f32>( nodeVar34, 0.0 ).z` and `vec3<f32>( nodeVar35, 0.0 )` widenings
-are three's `vec3<f32>( nodeConst3, 0.0 ).z` and
-`vec3<f32>( nodeConst4, 0.0 )`. Inside the two `If`s, three declares these
-shared temporaries as `let nodeConstN`, while the port assigns module
-`nodeVarN`s. The values and the fingerprint are the same.
+The noise is gated from `r_sequence` and `analytic_noise` in
+`tests/nodes_tsl_batch.rs`.
 
-**The CPU tables.** The module's unit tests check the tables for a 4×2
-image against hand-computed values from three's arithmetic. They cover:
-
-- the plain case;
-- a `flipY` map;
-- a second same-size update.
-
-**Two gaps closed on the way.**
-
-- `texture_level` on a `NearestFilter` 2D map used to emit a sampler-less
-  `textureSampleLevel`. It now takes three's `generateTextureLod()` path: a
-  `textureLoad` at `u32( level )` against a cached
-  `textureDimensions( t, u32( level ) )`.
-- `Texture::data_r16float` adds the `RedFormat` `HalfFloatType`
-  `DataTexture` the tables use.
-
-**Differences.**
-
-- *Texture identity.* Three's `updateFrom()` makes new textures and points
-  the existing nodes at them (`node.value = texture`). A texture node here
-  holds its `Texture` and has no `value` to reassign. So a later
-  `update_from` with an environment of the same size writes into the
-  textures already bound. One of a different size allocates new textures,
-  which only graphs built after it read, because the renderer cannot resize
-  a texture in place.
-- *Dispose.* `dispose()` drops the handles. A texture's GPU copy goes with
-  its last handle.
-- *Missing environment.* Building a lookup before `update_from` panics.
-- *The struct `toVar()`.* The dump page calls `ggxReflectionSample( … )
-  .toVar()`, and three copies the struct into a second var
-  (`nodeVar50 = nodeVar49`) before reading members. The port reads them off
-  the struct var `ggx_reflection_sample` builds, because a struct-typed
-  `to_var` was not supported when this landed (§65.3 has since added it).
-  The fingerprint is the same.
-
-## 86. `SharpenNode` (`webgpu_postprocessing_ssr_denoise`)
+## 86. `SharpenNode`
 
 ### 86.1 What three does
 
@@ -8605,50 +8734,48 @@ the edge moves less in total than at 0. With `denoise`, no pixel moves
 further than without it. After a resize the target follows the drawing
 buffer.
 
-## 87. `TemporalReprojectNode` (`webgpu_postprocessing_ssr_denoise`)
+## 87. `TemporalReprojectNode` (`webgpu_postprocessing_ssr_stochastic`, `webgpu_postprocessing_ssr_animation`)
 
 ### 87.1 What three does
 
 `temporalReproject( beauty, depth, normal, velocity, camera, options )` is the
-temporal stage of `webgpu_postprocessing_ssr_denoise`'s denoiser. It is a
-`Node` with `updateBeforeType = FRAME`, and its texture node is
+temporal stage of the SSR examples' denoiser. It is a `Node` with
+`updateBeforeType = FRAME`, and its texture node is
 `passTexture( this, resolve.texture )`. The options are `mode` (`'diffuse'`
-or `'specular'`), `accumulate` (default `false`) and `hitPointReprojection`
-(default `mode === 'specular'`). The uniforms are `maxFrames` (32),
+or `'specular'`), `accumulate` (default `false`), `hitPointReprojection`
+(default `mode === 'specular'`), `normalDecode` (default
+`unpackRGBToNormal( value.rgb )`) and `hitDistance`, a texture with the
+reflection's ray length. The uniforms are `maxFrames` (32),
 `hitPointReprojection`, `clampIntensity` (1) and `flickerSuppression` (1).
 
-- **Targets.** There are two half-float targets. The history also carries a
-  `DepthTexture`, which becomes the previous frame's depth after a copy. The
-  resolve is what the node outputs. A clone of the normal texture holds the
-  previous frame's normals.
-- **`updateBefore()`.** It rolls the current camera matrices into the
-  previous ones and reads the camera. On a size change it resizes the
-  targets, re-clones the normal and draws the seed quad (the beauty, clamped
-  at zero) into the history. It renders the resolve quad and, with
-  `accumulate`, copies the resolve into the history. Last, it copies the
-  scene's depth and normal into the previous ones.
-- **The history binding.** One `texture()` node reads the history. Its value
-  is the internal history or, with `accumulate: false`, the texture given to
-  `setHistoryTexture()` (on the page, the denoiser's output). On the frame
-  after a resize, the external history is stale, so the freshly seeded
+- **Targets.** The history and the resolve are half-float targets with two
+  attachments: the colour, premultiplied by the coverage in its alpha, and a
+  `RedFormat` *frame weight*, `1 / frameCount`. `getFrameWeightNode()` is the
+  resolve's second attachment, the weight the downstream accumulating pass
+  gives the current frame. A `Reprojection` (§63) keeps the previous depth and
+  camera, and a clone of the normal texture the previous normals.
+- **`updateBefore()`.** On a size change it resizes the targets, re-clones the
+  normal and draws the seed quad into the history. It renders the resolve quad
+  and, with `accumulate`, copies the resolve into the history. Last, it
+  stores the scene's depth, camera and normal as the previous ones.
+- **The history binding.** Two `texture()` nodes read the history. Their
+  values are the internal history or, with `accumulate: false`, the render
+  target given to `setHistoryTexture()` (the denoiser's output). On the frame
+  after a resize the external history is stale, so the freshly seeded
   internal one is bound for that frame (`_syncHistoryTextureBinding`).
 - **The resolve.**
-  - It discards the background (depth ≥ 1).
+  - It discards the background.
   - It reprojects along the velocity attachment with a 4-tap bilinear fetch.
     Each tap is weighted by how close the previous frame's reconstructed
     position lies to the current surface's plane, and how well the previous
     normal agrees.
-  - It clips the history to the YCoCg mean ± γσ of the 3×3 neighbourhood.
-    γ widens with stillness, and the samples are compressed by luminance
-    first.
+  - It clips the history, coverage included, to the YCoCg mean ± γσ of the
+    3×3 neighbourhood, with the samples compressed by luminance first.
   - It lowers the confidence for reprojection stretch, clip distance and
     motion.
-  - It writes the history colour with `1 / frameCount` in alpha. That alpha
-    is the weight the downstream accumulating pass gives the current frame.
-  - In `'specular'` mode, a Welford pass over the beauty's alpha (the SSR ray
-    length) adds a second history at the reflection's parallax hit point,
-    blended over the surface one by edge, curvature and environment
-    probability.
+  - In `'specular'` mode, a Welford pass over `hitDistance` adds a second
+    history at the reflection's parallax hit point, blended over the surface
+    one by edge, curvature and environment probability.
 - **The view offset.** `setup()` claims `renderPipelineState.viewOffsetOwner`
   without jittering: before the pipeline it hands the camera's projection to
   `velocity.setProjectionMatrix()`, and after it clears it.
@@ -8662,24 +8789,26 @@ two nodes over one scene pass with an `output`, packed `normal` and
 `velocity` MRT:
 
 - `convertToTexture( temporalReproject( … ) )` with the defaults;
-- the page's configuration, `{ mode: 'specular', accumulate: false }`, with
-  `setHistoryTexture()` given the first node.
+- the SSR examples' configuration, `{ mode: 'specular', accumulate: false,
+  hitDistance }`, with `setHistoryTexture()` given the first node's target.
 
 `tests/nodes_display_wgsl.rs` gates three of the modules:
 
 - `temporal_reproject_seed`: the seed quad (`m03`);
 - `temporal_reproject_resolve`: the diffuse resolve (`m05`);
-- `temporal_reproject_resolve_specular`: the specular resolve (`m09`). It is
+- `temporal_reproject_resolve_specular`: the specular resolve (`m07`). It is
   structurally different from the diffuse one, so it is gated too;
-- `temporal_reproject_layout_fns`: the four `Fn`s with layouts,
-  `beautyTexelFromScreen`, `velocityToUVOffset`, `clipToAABB` and
-  `projectWorldToUV`.
+- `temporal_reproject_layout_fns`: the five `Fn`s with layouts,
+  `beautyTexelFromScreen`, `clipToAABB`, `projectWorldToUV`,
+  `reprojectionStretchConfidence` and `reprojectHitPoint`. r188 prints a
+  layout without a name (`fn1`, `fn2`, …), so the gate finds each in the dump
+  by its parameters.
 
 The other module-level `Fn`s inline in three, and each is an
 `#[inline(never)]` helper here. In the diffuse resolve, the neighbourhood is
 only read, so three emits it where it is first read; in the specular one,
 `stdDevRayLength` is assigned, so it is a variable declared up front. The
-port does the same (`to_var_intent` in specular mode only).
+port does the same (`to_assignable` in specular mode only).
 
 Three's `originalHistoryColor = vec3( historyColor.rgb )` is the same node as
 `historyColor.rgb`. The clip-distance confidence therefore reads the colour
@@ -8689,8 +8818,8 @@ after it is pulled towards the clipped one, and so does the port.
 GPU and checks the following:
 
 - **The first frame is the beauty.** It has no usable previous depth, so
-  every tap is rejected. The alpha is `1 / 2`.
-- **The history ages with `accumulate`.** The box's alpha falls as
+  every tap is rejected. The frame weight is `1 / 2`.
+- **The history ages with `accumulate`.** The box's frame weight falls as
   `1 / (n + 1)` over eight frames, while its colour, the inside and the
   outside stay as they were.
 - **A resize restarts the history.**
@@ -8704,49 +8833,44 @@ GPU and checks the following:
 
 - **The history binding.** A texture node here binds its texture when the
   graph is built. So `set_history_texture()` builds a second resolve quad
-  over the external texture, and `update_before()` picks between the two
-  quads where three swaps the node's value.
-- **The previous depth.** It is the history target's `DepthTexture` from the
-  start, as in `traa.rs`. Three starts from a 1×1 placeholder and repoints
-  the uniform after the first copy. Either way, the first frame reads an
-  unusable depth and falls back to the beauty.
-- **The seed draw.** The seed quad is drawn into the history with its
-  depth attached, so it clears that depth. The copy at the end of the same
-  `update_before()` overwrites it.
+  over the external target's two textures, and `update_before()` picks
+  between the two quads where three swaps the nodes' values.
 - **The previous normal.** It is a render target of the normal's format, so
   it can be allocated and copied into, and it is resized on every restart.
-- **The copies' guard.** The copies run when the normal attachment matches
-  the drawing buffer. Three's guard is that the depth has an image; on its
-  pages, the two coincide.
 - **The view-offset hooks.** As with TRAA, `TemporalReprojectNode::attach(
   &mut RenderPipeline )` installs them behind `claim_view_offset()`.
   `_needsPostProcessingSync` has no counterpart, because the hooks exist
   before the first frame.
 - **`dispose()`.** It drops the three targets' GPU textures and returns them
   to 1×1, so a node rendered again starts a fresh history.
-- **`ENV_RAY_LENGTH` and `ENV_RAY_LENGTH_THRESHOLD`.** `SpecularHelpers.js`'s
-  constants are private `const`s in the module until the `specular-helpers`
-  branch lands them in `nodes::tsl`.
-- **New TSL functions.** `texture_load_transformed` and
-  `depth_texture_load_transformed` are three's `textureLoad( texture( map ),
-  coord )`, whose coordinate goes through the map's uv transform. The taps
-  read the history, previous depth and previous normal that way.
+- **The frame before `setup()`.** The two materials get their `fragmentNode`
+  in `setup()`, when a graph that samples the node is built. Where only a
+  `RecurrentDenoiseNode` samples it, as on r188's SSR pages, the denoiser
+  updates its input before it draws the quad that does, so the first
+  `updateBefore()` draws a node material's default: black, alpha 1. The first
+  frame's reflection is therefore black with full coverage, and it takes the
+  environment's place in the materials. The port builds its materials in the
+  constructor. It draws a default quad until `NodeUpdate::set_up()`, which
+  the builder calls when a program samples a texture registered to a node.
 
 **Not ported:**
 
 - an orthographic camera;
-- a logarithmic or reversed depth buffer;
+- a logarithmic depth buffer;
 - a beauty that is an arbitrary node (three's `convertToTexture()`): pass a
   texture;
-- a `RecurrentDenoiseNode` as the history: pass its texture.
+- a `RecurrentDenoiseNode` as the history: pass its render target.
 
-## 88. `RecurrentDenoiseNode` (`webgpu_postprocessing_ssr_denoise`)
+## 88. `RecurrentDenoiseNode`
 
 ### 88.1 What three does
 
 `recurrentDenoise( inputTexture, camera, options )` is a plain `Node` with
 `updateBeforeType = FRAME`. It owns one half-float target with no depth
-buffer, and its texture node is `passTexture( this, target.texture )`.
+buffer and two attachments: the colour, premultiplied by its coverage with
+the coverage in alpha, and the frame weight in a single-channel one. Its
+texture node is `passTexture( this, target.texture )`, and
+`getFrameWeightNode()` reads the second attachment.
 `updateBefore()` sizes the target to the drawing buffer and remembers
 whether that changed it. It copies the camera's projection, its inverse,
 `matrixWorldInverse` and `fov`, and sets `_noiseIndex` to the frame id.
@@ -8756,26 +8880,29 @@ drawn here and not through the pipeline's output graph. A restart inits
 and clears the target. Then one quad, `RecurrentDenoise`, is drawn with the
 renderer's state reset around it.
 
-The options are `depth`, `normal` (packed, unpacked by the node),
-`metalRoughness` (x metalness, y roughness), `diffuse`, `raw`, `mode`
-(`'diffuse'` or `'specular'`) and `accumulate`. `alphaSource`
-(`'raylength'`, `'ao'` or `'none'`) is a plain property that `setup()`
-reads, so it is compiled into the shader.
+The options are `depth`, `normal` (the unit view normal, already unpacked),
+`metalRoughness` (x metalness, y roughness), `diffuse`, `raw`,
+`hitDistance`, `mode` (`'diffuse'` or `'specular'`) and `accumulate`.
+`alphaSource` (`'ao'` or `'none'`, the default) is a plain property that
+`setup()` reads, so it is compiled into the shader. The input's frame weight
+is found on the input itself: `inputTexture.passNode.getFrameWeightNode()`
+when it has one, 1 otherwise.
 
 The fragment is `denoiseFn( uv() )`, an inline `Fn` that discards the
-background (`depth >= 1`) and runs `runDenoise` otherwise:
+background (`isBackgroundDepth`) and runs `runDenoise` otherwise:
 
 - **The centre.** It reads the view and world normals, the input texel,
   the view position, the roughness and metalness, and the raw texel.
-  `frameNum = 1 / texel.a` gives
+  `frameNum = 1 / frameWeight` gives
   `aggressivity = 1 - getTemporalVarianceFactor( frameNum, 1 - strength )`.
-- **Neighbourhood stats.** `getNeighborhoodStats` is a layouted `Fn` local
-  to `setup()`. Over the raw texel and its four axis neighbours it takes
-  an inverse-length-weighted mean ray length, where an environment miss
-  counts as 0.25 and sets a flag. When `adaptiveTrust > 0` it also keeps a
-  running luma mean and deviation. `'raylength'` calls it unconditionally.
-  The other sources call it only when `adaptiveTrust > 0`, for the luma
-  terms.
+  The analytic R² noise (`bindAnalyticNoise( resolution, 83 )` at
+  `_noiseIndex`) is read once here.
+- **Neighbourhood stats.** `getNeighborhoodStats` runs over the raw texel and
+  its four axis neighbours. With a `hitDistance` it takes an
+  inverse-length-weighted mean ray length, where an environment miss counts
+  as 0.25 and sets a flag. When `adaptiveTrust > 0` it also keeps a running
+  luma mean and deviation, which is all it is called for without a
+  `hitDistance`.
 - **The radius.** `radius · 0.1` is scaled by ray length, view depth and
   `sqrt( roughness )` (`'specular'`), or by AO² and view depth
   (`'diffuse'`). It then closes toward 0.001 of itself as `aggressivity`
@@ -8783,40 +8910,44 @@ background (`depth >= 1`) and runs `runDenoise` otherwise:
 - **The kernel frame.** `'specular'` spans the plane across the reflection
   of the specular dominant direction, with the tangent skewed by roughness
   at grazing angles. `'diffuse'` spans the tangent plane, from
-  `normalize( cross( up, n ) )`.
+  `orthonormalBasis( n )`.
 - **The loop.** There are eight taps on a golden-angle Vogel disk, rotated
-  per pixel by the analytic R² noise (`bindAnalyticNoise( resolution, 83 )`
-  at `_noiseIndex`). Each tap is placed in view space and projected back to
+  per pixel by the noise. Each tap is placed in view space and projected back to
   screen space, then mirrored into the frame. Its weight is
   `exp( -( kernelDiff · aggressivity + planeDistance · depthScale ) )`
   times `lobeNormalWeight`. `kernelDiff` sums four terms:
   - luma, always;
   - albedo, `diffuseColorDistance` scaled by metalness, only when
     `diffuse` is bound;
-  - alpha, which is the AO ratio, or the hit-distance-factor difference
-    with environment misses accepted when the neighbourhood has one;
+  - the AO ratio with `alphaSource = 'ao'`, or else, with a `hitDistance`,
+    the hit-distance-factor difference, with environment misses accepted
+    when the neighbourhood has one;
   - roughness, in `'specular'` mode.
 
   After each tap, `radiusShrink` and `polarBias` feed back into the next.
   In the first five frames the weight leans toward dark taps, against
   fireflies. With `smoothDisocclusions`, a neighbour that is further along
   than the centre also pulls its frame count.
-- **The resolve.** The colours are normalised. With `accumulate`, the frame
-  weight `a` goes to alpha, and the colour is
-  `karisTemporalBlend( denoised, denoisedRaw, a, … )`, an inverse-luminance
-  blend whose flicker weighting is backed off where the neighbourhood is
-  calm. A missing `raw` uses `mix()` instead. Without `accumulate`, the
-  input's alpha passes through.
+- **The resolve.** The colours are normalised, coverage included. With
+  `accumulate`, the denoised frame weight `a` goes to the second attachment,
+  and the colour is `mix( denoised, denoisedRaw, w )`, where `w` is
+  `karisTemporalBlend( … )`, an inverse-luminance blend whose flicker
+  weighting is backed off where the neighbourhood is calm. A missing `raw`
+  uses `a` itself. Without `accumulate`, the input's frame weight passes
+  through.
 
-Thirteen module-level `Fn`s carry the maths. Twelve have layouts. `mapAo`,
-which is `pow( x, 0.1 )`, has none and inlines.
+The module-level `Fn`s with a layout become WGSL functions. `mapAo`,
+`karisTemporalBlend` and `getNeighborhoodStats` are inlined.
 
 ### 88.2 The port
 
 `nodes::display::recurrent_denoise( &Texture, camera, RecurrentDenoiseOptions )`
 takes the input as a texture, which is what three's `toTextureNode()` reads
-it through. The G-buffer options are `SampleFn`s (§65), which is three's
-`node.sample( uv )`. `depth` is a `DepthTexture`, and `raw` is a `Texture`.
+it through. The G-buffer options and `hit_distance` are `SampleFn`s (§65),
+which is three's `node.sample( uv )`. `depth` is a `DepthTexture`, and `raw`
+is a `Texture`. A bare input texture cannot be asked for its frame weight,
+so the caller passes it as `frame_weight`: another denoiser's
+`frame_weight_texture()`, or the reprojection's.
 `set_alpha_source` rebuilds the quad material, as `SsrNode`'s
 `set_blur_quality` does. The thirteen public uniforms are `SettableValue`s
 with three's defaults. `smooth_disocclusions` is a bool uniform.
@@ -8824,42 +8955,33 @@ with three's defaults. `smooth_disocclusions` is a bool uniform.
 updater of its target's texture. The input's pass is found in the frame's
 texture-update registry (§57) and run through `update_before_node`, as
 `SsrNode` does. Each layouted `Fn` is an `#[inline(never)]` helper cached in
-a `thread_local`. The exception is `getNeighborhoodStats`, which closes over
-the raw texture, the resolution and `alphaSource`, so each material builds
-its own.
+a `thread_local`.
 
-`tools/dump-pages/recurrent_denoise.html` builds a scene pass with the
-page's MRT: `diffuseColor` carries metalness in alpha, and the packed normal
-carries roughness. Over it runs a diffuse denoiser with `alphaSource = 'ao'`,
-and then, as the output node, the page's specular configuration with
-`alphaSource = 'raylength'` and `accumulate`, reading the first. The dump's
-`m09` (diffuse) and `m05` (specular) are the fixtures of the gates:
+`tools/dump-pages/recurrent_denoise.html` builds a scene pass whose MRT
+carries metalness in `diffuseColor`'s alpha, roughness beside the packed
+normal, and a hit distance. Over it runs a diffuse denoiser with
+`alphaSource = 'ao'`, and then, as the output node, a specular one with
+`hitDistance` and `accumulate`, reading the first and its frame weight. The
+dump's `m07` (diffuse) and `m05` (specular) are the fixtures of the gates:
 
 - `recurrent_denoise_diffuse_matches_three` and
-  `recurrent_denoise_specular_matches_three` gate the two bodies.
-- Function gates cover `getNeighborhoodStats` in both of its variants,
-  `karisTemporalBlend`, `lobeNormalFalloff`, `vogelDisk`,
-  `diffuseColorDistance`, `computeHitDistFactor` and
-  `getSpecularDominantDirection`.
+  `recurrent_denoise_specular_matches_three` gate the two bodies, inlined
+  helpers included.
+- `recurrent_denoise_functions_match_three` gates every WGSL function the
+  module defines, matched by parameter list because r188 numbers its
+  functions.
 
-Two details of the dump page differ from the brief:
-
-- **`raw` is bound on the diffuse node.** In r187 a missing `raw` always
-  throws, because `getNeighborhoodStats` is built for every `alphaSource`
-  and calls `texture( null )`. So the page passes the scene colour as
-  `raw`.
-- **The specular node reads the diffuse node directly**, as the real page
-  reads its temporal reprojection, so there is no `convertToTexture()`
-  between them.
-
-Like three, the port declares the ray-length sums of `getNeighborhoodStats`
-only when they are read.
+The specular node reads the diffuse node directly, as a page's denoiser
+reads its temporal reprojection, so there is no `convertToTexture()` between
+them.
 
 What differs from three:
 
-- **A missing `raw`.** Three throws, as above. The port reads the input
-  texture in its place, which is the fallback the source's own comment
-  describes, and keeps three's `mix()` branch for the temporal blend.
+- **A missing `raw`.** Three throws, because `getNeighborhoodStats` is always
+  built and calls `texture( null )`. The port reads `vec4( 0 )` there, as
+  three's own `sampleRaw()` does, and keeps three's `mix()` branch for the
+  temporal blend.
+- **The frame weight** is an option, as above.
 - **`contextNode`.** `material.contextNode = context(
   builder.getSharedContext() )` is not ported. The quad material is built in
   the constructor, as `SharpenNode`'s is (§86).
@@ -8868,31 +8990,30 @@ What differs from three:
 - **The camera** is a `PerspectiveCamera`, the only kind three copies a
   `fov` from.
 
-One behaviour of three's is kept and worth knowing. In `'diffuse'` mode, a
-view normal exactly along the view axis makes `normalize( cross( up, n ) )`
-the normalisation of a zero vector. The `length < 1e-6` fallback does not
-catch that result, so every tap lands off the surface and weighs nothing,
-and the pixel passes through unfiltered.
+`tests/recurrent_denoise_frames.rs` renders a rotated box. Its unlit grey is
+modulated by ±10 % of a hash of the pixel and a per-frame seed. The denoiser
+reads the beauty as `raw`. Its input is a history texture that the test
+refills from the node's output after every frame, and a frame weight that
+it advances from `1 / n` to `1 / ( n + 1 )`, which is what
+`TemporalReprojectNode` does with a still camera. The test checks the
+following:
 
-`tests/recurrent_denoise_frames.rs` renders a box turned off the view axis.
-Its unlit grey is modulated by ±10 % of a hash of the pixel and a
-per-frame seed. The denoiser reads the beauty as `raw`, and its input is a
-history texture that the test refills from the node's output after every
-frame. The test advances the alpha from `1 / n` to `1 / ( n + 1 )`, which
-is what `TemporalReprojectNode` does with a still camera. The test checks
-the following:
-
+- The output's frame weight counts the frames.
 - One frame cuts the face's variance to under a quarter of the input's
   (24.2 to 4.1) and keeps its mean within three levels.
 - The silhouette stays within two pixels.
 - Over thirteen frames of fresh noise the variance keeps dropping
-  (4.1, 1.1, 0.6, 0.35), and no texel is NaN.
+  (4.1, 1.1, 0.6, 0.4), and no texel is NaN.
 - A resize restarts the target at the new size.
 
-## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain
+## 89. `webgpu_postprocessing_ssr_denoise`, the denoised SSR chain of r187
 
-three.js r188 deleted this page and the port's example went with it. The node
-changes it needed stay, and so do the WGSL gates below.
+three.js r188 deleted this page and the port's example went with it;
+`webgpu_postprocessing_ssr_stochastic` is what replaces it. The changes to the
+renderer it needed stay, and so do the WGSL gates below, except the SSR's and
+the denoiser's, which have moved to r188 (§65.3 and §88). What follows
+describes the page as it was at r187, when SSR still had an environment, a
+diffuse input and a history of its own.
 
 ### 89.1 What three does
 
@@ -8966,7 +9087,7 @@ Three fixes the chain needed:
   time a binding reads it; `RecurrentDenoiseState` now calls
   `init_render_target` on a restart, before scheduling the input. The
   clear stays where three has it.
-- **A struct-typed `VarIntent` declares its struct.** The reprojection's
+- **A struct-typed `Assignable` declares its struct.** The reprojection's
   specular neighbourhood is a struct, and was declared `var nodeVarN :
   void`.
 - **`saturation()` shares one `.rgb`.** Three's swizzle getter caches its
@@ -8988,8 +9109,6 @@ The gates (`tests/nodes_display_wgsl.rs`, fixtures
   above the light loop. r188 removed the page, so this fixture and the grading one come
   from `tools/dump-pages/ssr_denoise_floor.html` and
   `ssr_denoise_grading.html`, which repeat its material and its grade.
-- `ssr_denoise_page_ssr_matches_three` (`m20`),
-  `ssr_denoise_page_denoise_matches_three` (`m22`),
   `ssr_denoise_page_grading_matches_three` (the stand-in page's
   `m01`) and `ssr_denoise_page_sharpen_matches_three` (`m29`, sharpness 0): the
   fragment bodies.
@@ -9017,44 +9136,41 @@ a `TempNode` with `updateBeforeType = FRAME`, and its inputs come from a
 scene pass drawn at a fraction of the canvas (the page uses
 `setResolutionScale( 0.5 )`). Its output is always the drawing buffer's size.
 
-- **Targets.** The history is a half-float target with two attachments,
-  `TAAUNode.history.color` and `TAAUNode.history.lock`. The resolve target
-  has one. A third, input-sized target exists only for its `DepthTexture`,
-  the previous frame's depth.
-- **Jitter.** The same 32 Halton (2, 3) offsets as TRAA, minus 0.5, through
-  `camera.setViewOffset()` at the *input* size, behind the pipeline's
-  `viewOffsetOwner`. The callbacks are registered from `setup()`, which runs
-  inside the first `renderPipeline.render()`, after that frame's before
-  callbacks. So the first frame is unjittered, but its after callback runs
-  and advances the index to 1.
-- **`updateBefore()`.** It rolls the previous camera matrices, writes this
-  frame's, and on a size change seeds the history with `TAAU.seed`: the
-  beauty sampled bilinearly at output UVs into colour, and 0 into lock. It
-  renders `TAAU.resolve` into the resolve target, copies that into the
-  history's colour, and copies the scene depth into the previous-depth
-  target.
+- **Targets.** The history and the resolve are half-float targets with one
+  attachment each. A `Reprojection` (§63) keeps the previous depth and camera.
+- **Jitter.** The same 32 Halton (2, 3) offsets as TRAA, minus 0.5, as a
+  translation of the projection by up to half an *input* pixel, behind the
+  pipeline's `viewOffsetOwner`. The callbacks are registered from `setup()`,
+  which runs inside the first `renderPipeline.render()`, after that frame's
+  before callbacks. So the first frame is unjittered, but its after callback
+  runs and advances the index to 1.
+- **`updateBefore()`.** It swaps the history and the resolve, and on a size
+  change seeds the history with `TAAU.seed`, the beauty sampled bilinearly at
+  output UVs. It renders `TAAU.resolve` into the resolve target, and
+  `reprojection.update()` stores the depth and the camera.
 - **The resolve.** Each output pixel finds its closest input texel,
-  `round( pIn - ( 0.5 + jitter ) )`. It reconstructs the current frame from
-  the 3×3 texels around it with `exp( d² · -2.29 )` weights (a Gaussian fit
-  to Blackman-Harris) and gathers their mean and variance on the way. It
-  reads the velocity at the closest-depth texel of the 3×3 depth
-  neighbourhood and reprojects the history along it. The history is
-  disoccluded when the reprojected previous depth is more than
-  `depthThreshold` behind, except on an edge. It is clipped to the mean ±
-  γσ, with γ narrowing from 1 to 0.5 as motion grows. A *lock* keeps
-  thin, high-contrast features unclipped. It is the larger of a
-  `smoothstep` thin-feature term, zeroed off-screen or where the depth
-  changed, and the history lock times 0.5 (0 on a disocclusion). The blend
-  weight is 2.5% plus a motion term, or 1 with no valid history, through
+  `round( pIn - ( 0.5 + jitter ) )`. It reads the velocity at the
+  closest-depth texel of the 3×3 depth neighbourhood and reprojects the
+  history along it. The history is disoccluded when the reprojected previous
+  depth is more than `depthThreshold` behind, except on an edge. The current
+  frame is reconstructed from the 3×3 texels around the closest one with FSR
+  2's Lanczos2 approximation, `( 1 - d² ) ( 1 - d² / 4 )³`. The kernel is
+  sized in output pixels while the history is valid and in input pixels when
+  it is not, and the result is clamped to the taps' range. The history is
+  clipped to the taps' mean ± γσ, with γ narrowing from 1 to 0.5 as motion
+  grows. A *lock* keeps thin, high-contrast features unclipped: a
+  `smoothstep` of the luminance contrast, zeroed off-screen or where the depth
+  changed. The blend weight is 2.5% of the kernel's summed weights, scaled to
+  output pixels, plus a motion term, or 1 with no valid history, through
   TRAA's `flickerReduction`.
 
-Both materials write `outputStruct( color, lock )`. Into the
-one-attachment resolve target the lock output goes nowhere, so the history
-lock is only ever the seed's 0, and `lockNode.r` reads 0. On the first frame
-the previous depth is unwritten (0) and the previous matrices are the
-identity, so the background is disoccluded and takes the reconstruction,
-and the model mostly keeps the bilinear seed. That is the frame the e2e
-harness grades.
+On the first frame the previous depth is a 1×1 texture that reads zero, and
+the previous camera is the one at construction. On the page `OrbitControls`
+has called `lookAt()` by then, which updates the world matrix, so a zero depth
+is on the camera's near plane and every pixel off an edge is disoccluded and
+takes the full reconstruction. That is the frame the e2e harness grades. With
+a camera nothing has updated, the previous world matrix is the identity, and
+the seed passes for valid history instead.
 
 ### 90.2 The port
 
@@ -9062,32 +9178,22 @@ harness grades.
 `NodeUpdate` as the updater of the resolve texture, as `TraaState` does
 (§63). `TaauNode::attach( &mut RenderPipeline )` installs the jitter hooks
 behind `RenderPipeline::claim_view_offset()`. The before hook skips its
-first call, so the first frame is three's unjittered one. The materials
-write the same two outputs into the same targets: wgpu accepts a fragment
-stage with an output that has no attachment, and the dropped lock is what
-three renders. `update_before()` follows three's order, after asking for the
+first call, so the first frame is three's unjittered one. `update_before()`
+follows three's order, after asking for the
 scene pass first as TRAA does.
 
 **`TAAUtils.js`.** The helpers TRAA and TAAU share, `sampleCurrentDepth`,
-`samplePreviousDepth`, `clipAABB`, `flickerReduction` and the Halton
-offsets, now live in `src/nodes/display/taa_utils.rs`, a crate-private
-module both nodes import. TRAA's gates passed unchanged after the move.
+`clipAABB` and `flickerReduction`, with the Halton offsets, live in
+`src/nodes/display/taa_utils.rs`, a crate-private module both nodes import.
 
 **The gates** (`tests/nodes_display_wgsl.rs`) are against three's dump of the
-page: `taau_seed_matches_three` (`m36`), `taau_resolve_matches_three`
-(`m38`, the whole body), and `taau_clip_aabb_matches_three` and
+page: `taau_seed_matches_three` (`m35`), `taau_resolve_matches_three`
+(`m36`, the whole body), and `taau_clip_aabb_matches_three` and
 `taau_flicker_reduction_matches_three`, which hold the resolve's two layout
-functions to three's. The page's RCAS quad (`m40`) is byte-identical to the
-existing `sharpen_rcas` fixture (§86), so it is not gated twice. The
-remaining differences are cosmetic:
-
-- Three's `toConst()`s print as `let nodeConstN`. The port prints the same
-  values as `nodeVarN` assignments, the usual single-assignment difference
-  (§8).
-- Three casts the closest tap to `vec2<i32>` once, as `nodeConst3`. The port
-  writes `vec2<i32>( nodeVar5 )` at each of the nine taps. The input size is
-  a `to_const` placed after the four accumulators, so `textureDimensions`
-  appears twice, as in three, and not at every use.
+functions to three's. The page's RCAS quad (`m37`) is the shader of the
+`sharpen_m03_rcas` fixture (§86), so it is not gated twice. Three's
+`toConst()`s print as `let nodeConstN` where the port prints the same values
+as `nodeVarN` assignments, the usual single-assignment difference (§8).
 
 **The page.** `examples/webgpu_upscaling_taau.rs` passes
 `sharpen( taauNode.getTextureNode(), 0.2 )` as a
@@ -9102,11 +9208,14 @@ load callback adds it to the new scene. The port builds only that scene.
 
 - The output is canvas-sized while the pass is half-size.
 - The first frame matches a plain bilinear resolve of the same pass, except
-  for at most 16 pixels within 3 px of the silhouette.
+  within 3 px of the silhouette, and by no more than 25 there.
 - A static scene converges, and its blended pixels stay on the silhouette.
 - A box that moves leaves no ghost in the region it vacated.
 
-Not ported: orthographic cameras, logarithmic and reversed depth, an
+`tools/dump-pages/taau_frames.html` draws the same frames with three's own
+node, for the numbers the test's bounds come from.
+
+Not ported: orthographic cameras, a logarithmic depth buffer, an
 `RTTNode` beauty and a velocity other than the global one.
 ## 91. `FSR1Node` (`webgpu_upscaling_fsr1`)
 
@@ -9217,92 +9326,71 @@ Both quad materials are built in the constructor, as `RttNode`'s is.
 
 ### 92.1 What three does
 
-`denoise( node, depthNode, normalNode, camera )` is a `DenoiseNode` over
-`convertToTexture( node )`. It is a plain `Node` with
-`updateBeforeType = FRAME`, and `updateBefore()` only copies the input
-texture's size into the `_resolution` uniform. Its output is inline: the
-node is the denoised colour, built in `setup()` from three plain `Fn`s
-(`denoiseSample`, `denoise` and `output`), so nothing becomes a WGSL
-function.
+r188 replaced the Poisson-disk denoiser with SVGF's edge-aware à-trous
+filter (#35318, #35450, #36006). `denoise( node, options )` filters one
+frame or one texture. `temporalDenoise( node, options )` also accumulates
+the input in time and needs a velocity. The options decide the space:
+`depth` and `camera` for screen space, `position` and `normal` for texture
+space.
 
-- **The centre.** `output` reads the depth, the view normal and the texel.
-  The sky (`depth >= 1`) and pixels without a normal (`dot( n, n ) == 0`)
-  pass the texel through. The rest go to the `Else` branch, which writes an
-  unnamed `property( 'vec4' )`.
-- **The rotation.** A 64×64 RGBA `DataTexture` of simplex noise
-  (`generateDefaultNoise()`, built with `math/SimplexNoise.js` seeded by
-  `Math.random`, nearest filtering, repeat wrapping) is tiled over the
-  screen. One channel of it gives the angle of a `mat2` rotation:
-  `noiseTexel.element( index.mod( 4 ).mul( 2 ).mul( PI ) )`. The index is a
-  float, so `ArrayElementNode` builds it as `u32( … )`. That puts the
-  channel at 0, 6, 12 or 18, so any `index` other than a multiple of 4 reads
-  past the end of a `vec4`. The default `index` is 0, which reads `.x`.
-- **The taps.** Sixteen sample vectors come from
-  `generateDenoiseSamples( 16, 2, 1 )`, a two-ring spiral, in a
-  `uniformArray`. Each tap is rotated, scaled by `radius` and divided by
-  the resolution. Its weight is the product of three similarities: luma,
-  `max( 1 - |Δluma| / lumaPhi, 0 )`; depth plane,
-  `max( 1 - |dot( Δview, n )| / depthPhi, 0 )`; and normal,
-  `pow( max( dot( n, nᵢ ), 0 ), normalPhi )`. The weighted colours and
-  weights are summed, the sum is divided by the total weight when it is
-  positive, and the centre's alpha is kept.
-- **No normal.** With `normalNode = null`, `getNormalFromDepth` rebuilds the
-  normal from four neighbouring depth taps.
+`updateBefore()` draws up to four kinds of full-screen pass, once per frame,
+or once per `textureNeedsUpdate` with `autoUpdate` off:
 
-All four phis and `radius` default to 5. No r187 page calls `denoise()`.
-`webgpu_postprocessing_ssr_denoise` uses `recurrentDenoise` (§88).
+- **temporal** writes four attachments: the color, the fast history with the
+  variance of the luminance, and two guides. The guides are a copy of the
+  G-buffer at the input's size: view depth and `id * 256 + history length`
+  (`rg32float`), and the octahedral normal (`rg16float`), or with a
+  `roughness` the normal, the roughness and the hit distance factor
+  (`rgba16float`). The history lookup rejects texels of other surfaces.
+- **prepare** estimates the noise of each texel. It is left out in time,
+  except for `'quality'` with a second signal in alpha.
+- **filter** runs `iterations` times, at strides `3^i` (`'fast'`) or `2^i`
+  (`'quality'`, which also fits a plane to the taps). The last one,
+  `Denoise.final`, writes the output.
+- **resolve**, in texture space, writes the output and fills the texels
+  without data.
+
+The alpha of the output is the second signal with `alpha`, the coverage with
+`coverage`, else 1, or in time `1 / history length`.
 
 ### 92.2 The port
 
-`nodes::display::denoise( &input, &depth, normal, &camera )` returns a
-`DenoiseNode`. `input` is a texture already in hand: a pass attachment, or
-the texture of the `convert_to_texture` that three's `denoise()` wraps
-around a node. `normal` is an `Option<SampleFn>`, and `None` takes the
-`getNormalFromDepth` path. `lumaPhi`, `depthPhi`, `normalPhi`, `radius` and
-`index` are public `SettableValue`s.
+`nodes::display::denoise( &input, DenoiseOptions )` and `temporal_denoise`
+return a `DenoiseNode`. The options have three's names. The constructor
+panics with three's messages where three throws. `normal` is a
+`DenoiseNormal`, from a `SampleFn` or from a texture. Texture space needs the
+texture.
 
-Two Live uniforms take the place of `updateBefore()`. `_resolution` is read
-from the input texture's size at upload time. The projection inverse
-follows the camera by reference. So the node needs no `NodeUpdate`.
+The shaders follow three's statement for statement. The module docs of
+`src/nodes/display/denoise.rs` list where the passes around them differ: a
+quad per filter source, histories that exchange their GPU textures, an
+output texture that does not depend on `iterations`, and no orthographic
+camera.
 
-The noise texture is `generate_default_noise( 64 )`, built with
-`addons::simplex_noise::SimplexNoise`. The port puts `SimplexNoise` next to
-`ImprovedNoise` in `src/addons/`, where the parity table lists it. It is a
-line-for-line port of three's 2D, 3D and 4D noise. Its unit test checks the
-permutation table and twelve values against three's JS fed the same
-Park–Miller sequence. Three seeds it from `Math.random`, so its noise
-texture changes on every load. The port seeds it from
-`testing::DeterministicRandom`, the sequence the harness pins
-`Math.random` to. The gates compare WGSL only.
+Three drops a variable that is assigned and never read. The port emits each
+statement it is given, so the moments of the 3x3 neighborhood, the hit
+distance sum and the sums of the linear fit are only built in the modes that
+read them.
 
-`tools/dump-pages/denoise.html` draws a scene pass with
-`mrt( { output, normal: normalView } )` and two quads:
-`denoise( output, depth, normal, camera )`, and the same with `null`
-chained after it through `convertToTexture()`. The dump's `m03` and `m05`
-are the fixtures of `denoise_matches_three` and
-`denoise_from_depth_matches_three`.
+`TextureNode.load()` on an `RGFormat` texture is a `vec2`. The builder now
+puts `.xy` after its `textureLoad`, as it put `.x` on a one-channel one. It
+had emitted a `vec4` into a `vec2` variable, which no page had reached.
 
-To match the `u32( … )` around the element index, the builder now formats a
-float `Element` index as `u32`, as `ArrayElementNode.generate()` does. It
-had emitted the float bare. No other gate had a float index.
+`tools/dump-pages/denoise.html` sums eight denoisers that reach every mode
+of the node between them. The 23 modules the dump has for them are the
+fixtures of the `denoise_*_matches_three` gates.
 
-The fingerprints match. The cosmetic differences are:
-
-- three's unnamed `property( 'vec4' )` is a `nodeVar`, and the port's
-  `property` needs a name, so it is `denoiseResult`;
-- the port declares `vec3<f32>( nodeVar.xyz )` where three folds the
-  redundant `vec3( texel.rgb )` to `nodeVar.xyz`;
-- the usual `let nodeConst` versus `nodeVar` single-assignment difference
-  (§8).
-
-`tests/denoise_frames.rs` uses a plane painted with a one-pixel
-checkerboard of two greys, and a nearer white plane over the right half.
-The variance of the checkerboard drops from about 650 to about 6, and its
-mean moves by two levels. The white plane stays white next to the edge, and
-the checkerboard beside it is not pulled towards white. All of this holds
-with and without a normal input. The test sets `depthPhi = 0.1`: at
-three's default of 5, a 0.8-unit step in depth still keeps 84% of a tap's
-weight.
+`tests/denoise_frames.rs` draws noisy grey behind a white plane. One frame
+of the filter takes the variance from 217 to between 6 and 15. In time the
+weight of the current frame is 1, 1/2, … 1/8 and the variance falls below
+0.5. A moving plane keeps its history up to its leading edge, and the grey
+it uncovers starts a new one. In texture space nothing crosses between two
+surfaces, and the empty column is filled. Four r188 pages use the node
+(`webgpu_baking_lightmap`, `webgpu_postprocessing_ssr_animation`,
+`webgpu_postprocessing_ssgi_ballpool` and
+`webgpu_postprocessing_ssr_stochastic`). The ball pool is ported and matches
+three's own frames to the pixel, but three fails its own reference for it, so
+its rung is ignored.
 
 ## 93. `SSAONode` and `depthAwareBlur` (`webgpu_postprocessing_ao`, SSAO mode)
 
@@ -9384,8 +9472,8 @@ fingerprints match. The differences are:
 - **Single assignment.** The usual `let nodeConst` versus `nodeVar`
   difference (§8) applies.
 
-Not ported: the logarithmic-depth branches of both files (the port has no
-logarithmic depth buffer), `contextNode`, and `dispose()`.
+Not ported: the logarithmic-depth branches of both files, `contextNode`, and
+`dispose()`.
 
 The example's SSAO mode renders AO at full resolution and sets
 `scenePass.options.samples` to 4. Only the scene pass uses MSAA. The
@@ -9571,8 +9659,7 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Dispersion and retroreflection, the last
-two `PhysicalLightingModel` flags, are still off for every material.
+The port makes the same three calls.
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9697,5 +9784,445 @@ The flip is static in both: the back half writes
 
 It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
-under a light is untested. So are dispersion and the multi-object
-`transparentDoublePass` order (§96.3).
+under a light is untested. So is the multi-object `transparentDoublePass` order
+(§96.3).
+
+## 97. Component types in operators and math methods
+
+r188 (#33695) settles the component type of an operator or a math method from
+all of its operands. `promoted_component_type` in `src/nodes/node.rs` is
+`NodeBuilder.getPromotedComponentType()`, and `binary()` and
+`math_input_type()` in `src/nodes/tsl.rs` are the `getNodeType()` /
+`getInputType()` rules of `OperatorNode` and `MathNode`.
+
+- The order is `bool`, `u32`, `i32`, `f32`: `u + i` is an `i32`, `i * f` an
+  `f32`, and `ivec3 * float` a `vec3`.
+- A bare number is *weak* (`Node::Const { weak: true, .. }`): it takes the
+  type of the operands beside it. `u.mul( 2.7 )` is `( u * 2u )`, while
+  `u.mul( float( 2.7 ) )` is `( f32( u ) * 2.7 )`. One that the type cannot hold
+  widens it, so `u.sub( -1.0 )` is an `i32` and `i.add( 3e9 )` an `f32`. Bare
+  numbers on their own are floats. `i32` and `u32` Rust literals are weak too.
+- `%`, shifts and bitwise operators on integers stay integers. `%` on floats
+  is `tsl_mod_*`. A shift's right operand is always `u32`.
+- `sin`, `sqrt`, `pow`, `mix`, `step`, `dot` and the others WGSL defines only
+  for floats (`FLOAT_METHODS`) take floats whatever they are given. `abs`,
+  `min`, `max`, `clamp` and `sign` promote like an operator.
+- `int( 2.7 )` is `2` and `uint( -1 )` is `0u`: integer constants truncate, and
+  unsigned ones clamp at zero.
+- A scalar's `.xyz` widens it once, `vec3<f32>( f )`, and chains from there:
+  `f.xyz.x` is `vec3<f32>( f ).x`.
+
+`mixed_component_types_match_three` in `tests/nodes_tsl_batch.rs` checks 65
+mixes against r188's own kernel for them.
+
+`renderer.contextNode` and `material.contextNode` overrides now merge
+(`NodeBuilder.mergeContext()`, #35108), the inner one winning for a node both
+replace.
+
+One difference remains: a bitwise operator whose *left* operand is a bare Rust
+integer keeps the literal's Rust type, where JS has only one kind of number.
+
+## 98. What is not generated, and where a variable is
+
+r188 decides both from the node graph (#35640, #35784, #35933, #35934, #35067).
+The code is in `src/nodes/builder/dead_code.rs` and
+`src/nodes/builder/scope.rs`; `tests/nodes_tsl_reference.rs` compares it with the
+reference three's own unit tests use.
+
+### 98.1 Dead code
+
+A statement is left out when nothing reads what it makes: a `Var` nobody reads,
+an assignment to one, an `If` with two dead arms, a `Loop` with a dead body. An
+`If` whose first arm alone is dead is negated. A statement stays, whatever reads
+it, when it calls a function that is not pure or is itself a side effect: a
+storage or property write, `Discard`, `Break`, `Return`, a barrier.
+
+A stack is analysed from its result back to its first statement, repeatedly until
+nothing new is read, because a reader has to be known before what it reads.
+Inside a loop a later iteration can read what an earlier one wrote, so a block
+nested in a loop's body counts every statement.
+
+A test that wants a variable in the shader has to read it.
+
+### 98.2 Calls as statements
+
+`Fn()` calls, `wgslFn()` calls and calls of a function that returns `void` can be
+statements. A call whose value is not used is written `fn0( … );`, and is dead if
+the function is pure. A `wgslFn` is never pure.
+
+### 98.3 Variables of another function
+
+An `Fn()` with a layout may read and assign a `to_var` its caller, or nobody,
+declares. The variable is then `var<private>` in module scope, the function only
+names it, and the caller assigns the initial value: at the variable's own
+statement if it is one, and otherwise ahead of the outermost block the call is
+in. `to_private_var` puts a variable there from the start. An unnamed one is
+`privateVarN`, from the counter `nodeVarN` uses. In a kernel with a barrier these
+stay in module scope while the kernel's other vars are local to `main`.
+
+Three takes a variable's place from the stack that is current when `toVar()`
+runs. The port has no current stack. `Origin` stamps each variable with the
+function whose body is being built and with a time.
+
+### 98.4 Variables of an outer block
+
+A variable created before a loop and first used in it is assigned before the
+loop. `loop_n` and its siblings stamp the time before they call their closure.
+`loop_statement` takes a body that is already built, so nothing can be told to
+be older than the loop, and its variables stay where they are first used: list
+such a variable as a statement ahead of the loop.
+
+A value three only holds in a `let` because it is read more than once is not a
+variable and is not moved. Where the port asks for that `let` it uses `to_temp`,
+not `to_const`.
+
+A variable first used in an arm of a conditional is assigned in that arm. A later
+arm of the same condition reuses it if the condition is held in a variable nothing
+assigns, since the two arms then run together.
+
+### 98.5 Not ported
+
+`While()` has no counterpart in the port, so three's `dead code keeps loop
+condition` case is not in the tests.
+
+## 99. `MeshSSSNodeMaterial` (`webgpu_materials_sss`)
+
+`MeshSSSNodeMaterial` is `MeshPhysicalNodeMaterial` with a different lighting
+model: `SSSLightingModel.direct()` adds one term to `directDiffuse` and then
+calls the physical `direct()`. For each light, with `L` its direction and `V`
+the view direction,
+
+```
+scatteringHalf  = normalize( L + normalView * distortion )
+scatteringDot   = pow( saturate( dot( V, -scatteringHalf ) ), power ) * scale
+scatteringIllu  = ( scatteringDot + ambient ) * thicknessColor
+directDiffuse  += scatteringIllu * attenuation * lightColor
+```
+
+`useSSS` is `thicknessColorNode !== null`, so a material without that node is a
+plain physical one.
+
+The port has no separate type: `MeshSSSNodeMaterial` is an alias, as the other
+kinds are, and the six nodes are `thickness_*_node` fields of a physical
+material. `thickness_color_node` turns the term on; each other field left `None`
+is three's default.
+
+The term multiplies the light's colour after its shadow and attenuation, not the
+irradiance, so it has no `dotNL`: that is what lights the side facing away.
+
+`materials_sss_matches_three` (`tests/nodes_display_wgsl.rs`) compares the six
+`directDiffuse` statements of the page's directional and two point lights with
+three's text, generated numbers aside. The page also needed `FbxLoader`, graded
+against three's loader in `tests/loaders_fbx.rs`.
+
+## 100. `webgpu_vxgi`: voxel cone tracing
+
+`src/addons/vxgi` is `examples/jsm/lighting/vxgi/`. The collector flattens the
+scene's triangles on the CPU, fourteen kernels build and light a voxel grid, and
+`vxgi()` is a full-screen pass that gathers cones from it.
+`docs/webgpu_vxgi-progress.md` has the measurements.
+
+### 100.1 `builtinIndirectDiffuseContext`
+
+The scene pass takes the gathered light as §69.4 describes: `node.rgb` is
+indirect irradiance and `1 - node.a` the visibility left for the material's
+other indirect light. The renderer carries the node in the programs' key, so a
+scene drawn by two passes has a program for each.
+
+### 100.2 Storage textures and arrays
+
+- A storage texture can be bound at one mip level. The kernels write level *n*
+  while they sample level *n - 1*.
+- `texture_3d_load_level` is `texture3DLoad( value, coord, level )`.
+- A storage array can be bound `read`, and a kernel that only reads one does.
+- `textureStore` leaves its coordinate alone if it already has the type WGSL
+  wants, and casts it otherwise.
+- A kernel can read a `uniformArray`. It is bound as a uniform buffer.
+- `shadow_map_depth` and `cube_shadow_map_depth` read a light's shadow map as
+  a number, with no comparison sampler. `shadow.map` is set when the renderer
+  has drawn it.
+
+### 100.3 Differences
+
+- A texture node keeps the texture it was made with. Where three repoints
+  `opacityNode.value` at a new grid, `VxgiVolume::generation()` moves and
+  `VxgiNode` builds its material again.
+- The quad's material does not take over the shared context of the material
+  that reads it.
+- `maxLights` stops at the eight slots of the light array.
+- The browser scales a texture to 64x64 to look triangle colours up in, with a
+  filter of its own. The port averages the area under each texel. No graded
+  page has a textured triangle in its volume.
+
+## 101. The r188 compute pages: `positionView` under a `vertexNode`, named storage, and `geometryNode`
+
+### 101.1 `positionView`
+
+`Position.js`' `positionView` is `builder.context.setupPositionView()` carried in
+`v_positionView`. A `material.vertexNode` replaces the position that varying is
+computed from, so in the fragment stage of such a material three goes back from
+the output instead:
+
+```wgsl
+let nodeConst3 = ( render.cameraProjectionMatrixInverse * v_clipSpace );
+positionView = ( nodeConst3.xyz / vec3<f32>( nodeConst3.w ) );
+```
+
+Before this the port read the varying, so a fogged bird was fogged by where its
+geometry sits, not by where the storage buffer put it.
+
+`position_view()` is made before the material it goes into, so it is a
+`CustomNode` around the varying and picks its arm from
+`BuildContext::has_vertex_node` when it is built. The vertex stage and
+`modelViewProjection` keep the varying, as in three. So does
+`v_positionViewDirection`, whose value three builds in the vertex stage
+(`webgpu_baking_shadowmap`'s `m04` dump). A custom node is set up once per build,
+in the stage that reaches it first, so `position_view_direction()` names the
+varying itself; `position_view()` inside a varying of the caller's own takes the
+fragment arm.
+
+### 101.2 Named storage
+
+`StorageArray::set_name()` is `.setName()`: the struct, the variable and the
+binding take the name. The name is on the node, as three's is, so an array and
+its `to_atomic()` view share it; do not use both views of a named array in one
+shader, where the port declares each as a binding.
+
+### 101.3 `geometryNode`
+
+`NodeMaterial.setup()` ends its vertex stage with
+`outputNode = outputNode.bypass( this.geometryNode )`: the node is built as a
+statement after the hardware clipping loop and before the clip position, and
+nothing reads it. `MeshBasicNodeMaterial::geometry_node` is that statement, last
+in `MaterialFlow::vertex_statements`.
+
+`webgpu_compute_geometry` puts a `ComputeNode` there whose `Fn` returns nothing.
+Outside the compute stage it generates nothing, so the material's WGSL is the
+same with it and without it; what it adds is its `updateBefore()`, which
+dispatches the kernel once per frame ahead of the pass. `Node::Compute`'s
+`output` is an `Option` for this, and a `ComputeFlow` converts into the node:
+`material.geometry_node = Some( update.into() )`.
+
+Three's `geometryNode` is an `Fn` that runs with the builder's `geometry` and
+`object`, once for each object it is built for. The port's is a node the caller
+has already built, with the mesh in hand; a material shared by two meshes needs a
+clone, with its own node, for each.
+
+## 102. `ShadowBaseNode`: a shadow made of other shadows
+
+An addon can replace a light's `ShadowNode` with a class that builds the light's
+shadow from `ShadowNode`s of its own. In three it extends `ShadowBaseNode` and is
+assigned to `light.shadow.shadowNode`. In the port it implements
+`lights::ShadowBaseNode` and is assigned to `LightShadow::shadow_base_node`,
+beside `shadow_node`, which takes a plain node.
+
+### 102.1 Two halves
+
+Three's subclass makes its `ShadowNode`s in `setup()`, and each of those renders
+its map from its own `updateBefore()`. The port renders every shadow map before
+it builds a material, so the trait has a method for each half:
+
+* `update_before( camera )` places the lights to render and returns them.
+  `Renderer::render_shadows` appends them to its loop, after the light list, and
+  renders no map for the owning light.
+* `setup( shadow, shadows, out )` gets one `ShadowSetup` per returned light, in order,
+  and combines them. A `ShadowSetup` holds the shadow factor and the statements
+  that must run before it (`shadowPositionWorld`'s assignment). Three leaves
+  those in the stack that is current when the shadow is first read, so a node
+  that reads a shadow in an `If` pushes them into that `If`.
+
+The returned lights are three's `LwLight`s. Their uniforms are keyed on the
+index after the light list, so they need no slot in the scene. The material sees
+`ShadowMap::Base`, whose hash is the node's address, its `cache_key()` and the
+inner maps.
+
+### 102.2 `CSMShadowNode`
+
+`addons::csm` ports `CSMShadowNode`, `CSMFrustum` and `CSMHelper`. Each cascade
+is a directional shadow fitted to a slice of the camera's frustum. The shader
+compares `linearDepth` with each cascade's range in turn and assigns
+`shadowValue` in the one that matches; with `fade` the ranges overlap and each
+subtracts its share.
+
+`shadowValue`, `cascade` and the fade graph's four variables are pushed as
+statements where three calls `toVar()`. A variable first used inside an `if` is
+initialised there, so without that every cascade reset the one before it, and
+only the last had shadows (§98.4 has the same rule for loops). The page's rung
+is a weak test of this: with the shadows gone it is 115 pixels off, against a
+limit of 100. `tests/nodes_csm_wgsl.rs` and `tests/renderer_shadowmap_csm.rs`
+are the real ones.
+
+### 102.3 Divergences
+
+* `setup()` returns `shadowValue.xyz`. Three returns the `vec4` and widens the
+  light colour, as in §43.6.
+* Three adds each `LwLight` to the light's parent, where the port's would shine.
+  They stay out of the scene and take the parent's world matrix by hand.
+* Three holds the camera object. The port copies its state at each render, and
+  `update_frustums()` takes the camera as an argument.
+* `fade` is in the program key. In three a change waits for the next rebuild of
+  the material.
+
+### 102.4 `TileShadowNode`: one depth array, one render
+
+`addons::shadows` ports `TileShadowNode` and `TileShadowNodeHelper`. The light's
+shadow camera is cut into a grid, and each tile gets a map of the full
+`mapSize`. The maps are the layers of one depth array texture, and all are drawn
+by one `renderer.render( scene, cameraArray )`.
+
+A node asks for that with `ShadowBaseNode::depth_array()`. `render_shadows` then
+places every light it returned and draws once, for the last of them:
+
+* `ProjectCamera::sub_frustums` holds each tile's frustum, so a caster any tile
+  sees is in the list, once (§40.3).
+* The vertex stage reads `cameraViewMatrices[ cameraIndex ]`, as for any
+  `ArrayCamera`.
+* `PassTarget::depth_layers` has a view per layer. `Renderer::draw` records a
+  pass for each, with only the sub-camera of that index.
+* A `BatchedMesh` culls against every sub-camera: `BatchCamera::sub_cameras` is
+  three's `_frustumArray`. Before this it culled an `ArrayCamera`'s instances
+  against the base camera, in the main pass too.
+
+In the shader one coordinate serves all the tiles. `ShadowReferences` gives
+`setup()` the owning light's `shadowMatrix`, `normalBias` and `intensity`, and
+`ShadowSetup::setup_shadow_coord` and `setup_shadow_filter` are the two halves
+of `ShadowNode.setup()` that three's class calls by hand. The layer reaches the
+sample as `SampleMode::CompareLayer`, `textureSampleCompare( t, t_sampler, uv,
+i32( layer ), z )`. The sampler compares with `less`, as three sets it; an
+ordinary shadow map has `less-equal`.
+
+What differs:
+
+* `renderer.shadowMap.transmitted` does not tint a tiled shadow, and warns. Three
+  gives the tiles a colour array texture then; the port has no array colour
+  attachment.
+* VSM warns, as in three, and is read as PCF. Three samples the depth texture as
+  if it held moments.
+* Three's helper rewrites the camera wireframes' vertices every frame. They
+  depend only on the projection, so the port rewrites them when it changes.
+
+`tests/nodes_tile_shadow_wgsl.rs` compares the shadow's shader with three's line
+for line. `tests/renderer_shadowmap_array.rs` divides the page's shadow four ways
+and checks that it does not move.
+
+## 103. `scene.overrideMaterial`: what it takes from the object
+
+`renderObject()` writes four things from an object's own material into
+`scene.overrideMaterial` before it draws the object, and restores them after:
+`positionNode` when the object has one, `alphaTest`, `alphaMap` and
+`transparent`. `renderer::override_material` makes a clone with them for each
+draw. Its cache key names the source material only when the source brings a
+`positionNode`, an `alphaMap` or an `alphaTest`, so objects without them share a
+program.
+
+`transparent` is not simply copied:
+
+```js
+overrideMaterial.transparent = material.transparent || material.transmission > 0 ||
+    ( material.transmissionNode && … ) || ( material.backdropNode && … );
+```
+
+For an opaque object this is `null`. `NodeBuilder.isOpaque()` and the pipeline's
+blend gate compare it with `false`, so the override material keeps its alpha and
+blends over opaque objects too. `webgpu_shadow_contact` needs both: its override
+material is not marked transparent and writes a height into the alpha channel.
+The test for the two draws of a `DoubleSide` material compares with `true`, so
+only a transparent object gets two. The port has no third value: it sets
+`transparent`, and `force_single_pass` for an opaque object.
+
+`tests/renderer_override_material.rs` checks each of these. Not ported:
+`material.allowOverride`, and the displacement map, which node materials here do
+not have.
+
+`depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
+is linear under an orthographic camera, which is decided when the program is
+built, as in `ViewportDepthNode.setup()`.
+
+## 104. `Return()` and conditions that are not a `bool`
+
+`return_void()` is three's `Return()`: a bare `return;`. In a kernel it ends the
+invocation, after the count guard three writes first. `return_statement( value )`
+is still what an arm that returns a value compiles to. Both are `Node::Return`,
+whose `value` is an `Option`.
+
+`ConditionalNode.generate()` builds its condition as a `bool`, so `If( isFixed,
+… )` on a `uint` is `if ( bool( … ) )`. `If`, `IfVar` and `select()` do the same.
+A `select()` over a uniform flow takes a `bvecN` where the condition is a vector.
+
+`tests/nodes_compute_cloth_wgsl.rs` compares both with three's kernel.
+
+## 105. Arrays of structs: `instancedArray( count, struct )`
+
+`tsl::instanced_struct_array(count, &layout)` is `instancedArray( count,
+struct( … ) )`, and `instanced_struct_array_f32(&data, &layout)` the form given
+a `Float32Array`. `buffer.element(i).get("member")` is an lvalue as well as a
+value: `particleBuffer.element( i ).get( 'C' ).assign( … )` and
+`atomicAdd( cell.get( 'x' ), … )` both work. Members are laid out by WGSL's
+storage rules, padding included, which is what `StructTypeNode.getLength()`
+counts; `StructArray::stride()` is the result in bytes. `set_name()` names the
+buffer in the WGSL, as `StorageArray`'s does.
+
+A struct with no name (`struct_type("", …)`) is numbered as three numbers it,
+`StructType0` on, in the order the builder meets them. Each stage declares the
+structs it uses. Only compute and vertex stages may read such an array; the
+fragment stage asserts that none does, because no graded page needs it.
+
+An `array()` held by `to_const()` or `to_var()` is indexed whole:
+`weights.element( gx ).x` reads one component of the `vec3` element.
+
+## 106. `webgpu_materials_retroreflection`: a lobe that points back
+
+`retroreflectivity` (and `retroreflectivityNode`) blends the physical
+material's specular lobe with one aimed at the viewer:
+
+- **Each light** evaluates `BRDF_GGX` twice, the second time with
+  `viewDirection: reflect( -positionViewDirection, normalView )`, whose half
+  vector meets the normal when the light is at the eye. The two are mixed by
+  `Retroreflectivity`, and so are their Fresnel terms, which decide what is
+  left for the diffuse lobe. `brdf_ggx_on` takes the view direction for this.
+- **The environment** is read a second time along the view direction instead of
+  its reflection, bent towards the normal by `roughness⁴` as the first read is.
+
+`tests/nodes_display_wgsl.rs` compares the page's bands with three's dump.
+
+### 106.1 A reflector that only a closure holds
+
+`hashBlur( reflection )` keeps the reflector in a closure until the material is
+first built. The registry of reflectors dropped one whose default texture no
+graph held, so the page's floor lost its reflector while the night environment
+was being drawn, before the floor was. `ReflectorNode` holds the texture now.
+
+## 107. `webgpu_materials_envmaps_bpcem`: a material's own `envNode`
+
+`MeshBasicNodeMaterial::env_node` is `material.envNode`. It comes before
+`pmrem_env`, the port's stand-in for `envMap`, and before `scene.environment`,
+and its intensity is the scene's, as `envMap`'s is not.
+
+It holds an `EnvironmentNode`, a closure that is given a direction and a level.
+`pmremTexture( texture, uvNode )` is one that ignores the direction: a `uvNode`
+wins over the direction `EnvironmentNode` would have used, for the radiance and
+for the irradiance alike. The page bends `reflectVector` with
+`getParallaxCorrectNormal()` there.
+
+`tests/nodes_display_wgsl.rs` compares the page's floor with three's dump.
+
+### 107.1 An ICC profile is applied to data too
+
+`textures/lava/lavatile.jpg` is an Adobe RGB JPEG, and the page reads it as a
+roughness map with no colour space. An `<img>` is converted to sRGB while it is
+decoded all the same, which moves its red channel by up to 59 of 255.
+`src/loaders/icc.rs` does it for everything `ImageLoader` loads. It is not done
+for glTF images, for which three asks for `colorSpaceConversion: 'none'`.
+
+## 108. `webgpu_loader_gltf_dispersion`: a refraction per channel
+
+`dispersion` (`KHR_materials_dispersion`) and `dispersionNode` spread a
+transmissive material's index of refraction: red refracts at
+`ior - spread`, green at `ior` and blue at `ior + spread`, with
+`spread = ( ior - 1 ) · dispersion · 0.025`. `ibl_volume_refraction` then does
+its work three times in a `Loop`, and keeps one channel of each pass: the ray,
+its exit point on the screen, the bicubic read of the opaque copy and the
+attenuation along the ray. The alpha is the mean of the three reads. An index of
+1 has no spread, whatever the dispersion is.
+
+`tests/nodes_transmission_wgsl.rs` compares the loop with three's dump.

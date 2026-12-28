@@ -1,0 +1,141 @@
+{
+	"height": 2380,
+	"textures": [
+		{
+			"file": "2d_rgba8.ktx2",
+			"colorSpace": "srgb",
+			"left": 39,
+			"top": 219.34375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_rgba8_linear.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 291,
+			"top": 219.34375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_rgba16_linear.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 543,
+			"top": 219.34375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_rgba32_linear.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 39,
+			"top": 525.84375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_rgb9e5_linear.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 291,
+			"top": 525.84375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_r11g11b10_linear.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 543,
+			"top": 525.84375,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_astc4x4.ktx2",
+			"colorSpace": "srgb",
+			"left": 39,
+			"top": 999.6875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_etc1.ktx2",
+			"colorSpace": "srgb",
+			"left": 291,
+			"top": 999.6875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_etc2.ktx2",
+			"colorSpace": "srgb",
+			"left": 543,
+			"top": 999.6875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_bc1.ktx2",
+			"colorSpace": "srgb",
+			"left": 39,
+			"top": 1306.1875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_bc3.ktx2",
+			"colorSpace": "srgb",
+			"left": 291,
+			"top": 1306.1875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_bc4.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 543,
+			"top": 1306.1875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_bc5.ktx2",
+			"colorSpace": "srgb-linear",
+			"left": 39,
+			"top": 1612.6875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_bc7.ktx2",
+			"colorSpace": "srgb",
+			"left": 291,
+			"top": 1612.6875,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_etc1s.ktx2",
+			"colorSpace": "srgb",
+			"left": 39,
+			"top": 2086.53125,
+			"width": 200,
+			"height": 200
+		},
+		{
+			"file": "2d_uastc.ktx2",
+			"colorSpace": "srgb",
+			"left": 291,
+			"top": 2086.53125,
+			"width": 200,
+			"height": 200
+		}
+	],
+	"scrolls": [
+		0,
+		450,
+		850,
+		1300,
+		1600,
+		1880
+	]
+}

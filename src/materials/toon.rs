@@ -13,7 +13,7 @@ use crate::nodes::tsl::*;
 use crate::nodes::{NodeRef, Type};
 use crate::textures::Texture;
 
-use super::phong::{brdf_lambert, setup_light, LightDesc};
+use super::phong::{brdf_lambert, setup_light, DirectTarget, LightDesc};
 
 /// `getGradientIrradiance( { normal, lightDirection, builder } )`.
 ///
@@ -38,7 +38,7 @@ pub(crate) fn gradient_irradiance(
     let coord = vec2_join(vec![dot_nl.mul(0.5).add(0.5), float(0.0)]);
 
     match gradient_map {
-        Some(map) => texture_with_uv_level(map, coord, float(0.0))
+        Some(map) => material_texture_with_uv_level("gradientMap", map, coord, float(0.0))
             .x()
             .to(Type::Vec3),
         None => {
@@ -75,10 +75,30 @@ pub(crate) fn direct_light(
         return;
     };
 
+    direct(
+        light_direction,
+        light_color,
+        gradient_map,
+        &DirectTarget::default(),
+        out,
+    );
+}
+
+/// `ToonLightingModel.direct( { lightDirection, lightColor, reflectedLight } )`.
+pub(crate) fn direct(
+    light_direction: NodeRef,
+    light_color: NodeRef,
+    gradient_map: Option<&Texture>,
+    reflected_light: &DirectTarget,
+    out: &mut Vec<NodeRef>,
+) {
     let irradiance =
         gradient_irradiance(normal_view(), light_direction, gradient_map).mul(light_color);
     out.push(
-        direct_diffuse()
-            .assign(direct_diffuse().add(irradiance.mul(brdf_lambert(diffuse_color().xyz())))),
+        reflected_light.diffuse.assign(
+            reflected_light
+                .diffuse
+                .add(irradiance.mul(brdf_lambert(diffuse_color().xyz()))),
+        ),
     );
 }

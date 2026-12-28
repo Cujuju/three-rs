@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -31,8 +31,8 @@ var<uniform> render : renderStruct;
 
 
 @fragment
-fn main( @location( 0 ) v_positionView : vec3<f32>,
-	@location( 1 ) v_positionWorld : vec3<f32> ) -> OutputStruct {
+fn main( @location( 0 ) v_positionWorld : vec3<f32>,
+	@location( 1 ) v_positionView : vec3<f32> ) -> OutputStruct {
 
 	// flow
 	// code

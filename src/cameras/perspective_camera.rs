@@ -57,6 +57,11 @@ pub struct PerspectiveCamera {
     /// The coordinate system [`update_projection_matrix`](Self::update_projection_matrix)
     /// builds the projection for.
     pub coordinate_system: CoordinateSystem,
+    /// `Camera._reversedDepth`: whether the projection puts the near plane at
+    /// depth 1 and the far plane at 0. A renderer with
+    /// [`reversed_depth_buffer`](crate::RendererParameters::reversed_depth_buffer)
+    /// sets it on every camera it renders with.
+    pub(crate) reversed_depth: bool,
     /// `Camera.projectionMatrix`.
     pub projection_matrix: Matrix4,
     /// `Camera.projectionMatrixInverse`.
@@ -93,6 +98,7 @@ impl PerspectiveCamera {
             film_offset: 0.0,
             // `WebGPURenderer` sets `camera.coordinateSystem` to `WebGPUCoordinateSystem`.
             coordinate_system: CoordinateSystem::WebGpu,
+            reversed_depth: false,
             projection_matrix: Matrix4::identity(),
             projection_matrix_inverse: Matrix4::identity(),
             matrix_world_inverse: Matrix4::identity(),
@@ -221,7 +227,7 @@ impl PerspectiveCamera {
             left += near * skew / self.get_film_width();
         }
 
-        self.projection_matrix.make_perspective(
+        self.projection_matrix.make_perspective_with_depth(
             left,
             left + width,
             top,
@@ -229,6 +235,7 @@ impl PerspectiveCamera {
             near,
             self.far,
             self.coordinate_system,
+            self.reversed_depth,
         );
 
         self.projection_matrix_inverse = self.projection_matrix;
@@ -319,11 +326,16 @@ impl PerspectiveCamera {
 
     /// `Object3D.lookAt()` for a camera: the matrix looks *from* the camera
     /// position *at* the target.
+    ///
+    /// Three brings the world matrix up to date first, and
+    /// `Camera.updateWorldMatrix()` the view matrix with it, so both hold the
+    /// camera's position (and its old rotation) before anything has rendered.
+    /// `Reprojection` clones them at construction, and the first frame of a
+    /// temporal effect reads what it cloned.
     pub fn look_at(&mut self, target: &Vector3) {
-        let mut object = self.node.borrow_mut();
-        let mut m = Matrix4::identity();
-        m.look_at(&object.position, target, &object.up);
-        object.quaternion.set_from_rotation_matrix(&m);
+        self.node.look_at(target);
+        self.matrix_world_inverse = self.node.borrow().matrix_world;
+        self.matrix_world_inverse.invert();
     }
 
     /// `Camera.updateMatrixWorld()`.

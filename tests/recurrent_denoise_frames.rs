@@ -7,11 +7,11 @@
 //! per-frame seed: ±10 % white-ish noise on a flat region, with depth and
 //! normals from the same pass. The denoiser (`'diffuse'`, three's defaults,
 //! `accumulate`) reads the beauty as `raw`. Its input is a history texture
-//! the test fills from the denoiser's own output after every frame, with the
-//! alpha advanced from `1 / n` to `1 / ( n + 1 )` — what
-//! `TemporalReprojectNode` does between the page's frames, here with a still
-//! camera so the reprojection is the identity. The history starts as alpha
-//! 1, so the first frame's input says "one frame accumulated".
+//! the test fills from the denoiser's own output after every frame, with a
+//! frame-weight texture beside it advanced from `1 / n` to `1 / ( n + 1 )` —
+//! what `TemporalReprojectNode` does between the page's frames, here with a
+//! still camera so the reprojection is the identity. The weight starts at 1,
+//! so the first frame's input says "one frame accumulated".
 //!
 //! * the first frame's denoised face has well under the input's variance,
 //!   and keeps its mean within a few levels;
@@ -29,17 +29,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use three_rs::geometries::box_geometry;
-use three_rs::nodes::display::{recurrent_denoise, RecurrentDenoiseOptions, SampleFn};
+use three_rs::nodes::display::{
+    recurrent_denoise, RecurrentDenoiseNode, RecurrentDenoiseOptions, SampleFn,
+};
 use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{
     float, hash, normal_view, output_property, pack_normal_to_rgb, screen_size, screen_uv,
-    texture_uv, uniform_settable, vec3, vec4_join,
+    texture_uv, uniform_settable, unpack_rgb_to_normal, uv, vec3, vec4_join,
 };
 use three_rs::nodes::Type;
-use three_rs::textures::Texture;
+use three_rs::renderer::RenderTargetOptions;
+use three_rs::textures::{Texture, TextureType};
 use three_rs::{
-    pass, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, RenderPipeline, Renderer,
-    RendererParameters, Scene,
+    pass, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget,
+    Renderer, RendererParameters, Scene,
 };
 
 const SIZE: u32 = 64;
@@ -96,26 +99,61 @@ fn assert_silhouette_kept(frame: &[u8], reference: &[u8]) {
     );
 }
 
-/// The history texture's next contents: the denoiser's output with its
-/// frame weight advanced by one frame (`1 / ( 1 / a + 1 )`), resampled to
-/// the history's size.
-fn advance_history(output: (u32, u32, Vec<f32>), history: &Texture) {
-    let (width, height, texels) = output;
+/// The denoiser's two attachments: the colour, and the frame weight in `r`.
+/// The weight's target is `r16float`, which nothing reads back directly, so
+/// `weight_view` draws it into an `rgba16float` one first.
+struct Output {
+    size: (u32, u32),
+    color: Vec<f32>,
+    weight: Vec<f32>,
+}
+
+fn read_output(
+    renderer: &mut Renderer,
+    denoise: &RecurrentDenoiseNode,
+    weight_view: &QuadMesh,
+) -> Output {
+    let (width, height, color) = renderer
+        .read_target_pixels_rgba16f(denoise.render_target())
+        .unwrap();
+    let mut options = RenderTargetOptions::default();
+    options.texture_type = TextureType::HalfFloat;
+    let target = RenderTarget::new_with_options(width, height, options).unwrap();
+    renderer.set_render_target(Some(target.clone()));
+    renderer.render_quad(weight_view);
+    renderer.set_render_target(None);
+    let (_, _, weight) = renderer.read_target_pixels_rgba16f(&target).unwrap();
+    assert!(
+        color.iter().chain(&weight).all(|v| v.is_finite()),
+        "no denoised texel or frame weight is NaN or infinite"
+    );
+    Output {
+        size: (width, height),
+        color,
+        weight: weight.chunks(4).map(|t| t[0]).collect(),
+    }
+}
+
+/// The history's next contents: the denoiser's output as it is, and its
+/// frame weight advanced by one frame (`1 / ( 1 / w + 1 )`), both resampled
+/// to the history's size.
+fn advance_history(output: &Output, history: &Texture, frame_weight: &Texture) {
+    let (width, height) = output.size;
     let (hw, hh) = history.size();
-    let mut data = Vec::with_capacity((hw * hh * 4) as usize);
+    let mut color = Vec::with_capacity((hw * hh * 4) as usize);
+    let mut weight = Vec::with_capacity((hw * hh * 4) as usize);
     for y in 0..hh {
         for x in 0..hw {
-            let (sx, sy) = (x * width / hw, y * height / hh);
-            let t = &texels[((sy * width + sx) * 4) as usize..][..4];
-            let a = if t[3] > 0.0 {
-                1.0 / (1.0 / t[3] + 1.0)
-            } else {
-                1.0
-            };
-            data.extend_from_slice(&[t[0], t[1], t[2], a]);
+            let i = ((y * height / hh) * width + x * width / hw) as usize;
+            color.extend_from_slice(&output.color[i * 4..][..4]);
+            let w = output.weight[i];
+            let w = if w > 0.0 { 1.0 / (1.0 / w + 1.0) } else { 1.0 };
+            weight.extend_from_slice(&[w, 0.0, 0.0, 1.0]);
         }
     }
-    history.set_data(data.iter().flat_map(|v| v.to_ne_bytes()).collect());
+    let bytes = |data: Vec<f32>| data.iter().flat_map(|v| v.to_ne_bytes()).collect();
+    history.set_data(bytes(color));
+    frame_weight.set_data(bytes(weight));
 }
 
 #[test]
@@ -137,9 +175,7 @@ fn recurrent_denoise_filters_over_frames() {
     material.color_node = Some(vec3(0.5, 0.5, 0.5).mul(float(0.9).add(noise.mul(0.2))));
     let scene = Scene::new();
     let mesh = Mesh::new(Rc::new(box_geometry(1.0, 1.0, 1.0, 1, 1, 1)), material);
-    // Turned off the view axis: a normal exactly along it degenerates the
-    // diffuse kernel's tangent (`normalize( cross( up, n ) )` of a zero
-    // vector), in three as here.
+    // Turned, so the kernel's tangent plane is not the screen's.
     mesh.borrow_mut().set_rotation(0.3, 0.4, 0.0);
     scene.add(&mesh);
 
@@ -161,9 +197,14 @@ fn recurrent_denoise_filters_over_frames() {
         SIZE,
         &[0.0, 0.0, 0.0, 1.0].repeat((SIZE * SIZE) as usize),
     );
+    let frame_weight = Texture::data_rgba32float(
+        SIZE,
+        SIZE,
+        &[1.0, 0.0, 0.0, 1.0].repeat((SIZE * SIZE) as usize),
+    );
     let normal: SampleFn = {
         let normal = scene_pass.texture_named("normal");
-        Rc::new(move |coord| texture_uv(&normal, coord))
+        Rc::new(move |coord| unpack_rgb_to_normal(texture_uv(&normal, coord).rgb()))
     };
     let denoise = recurrent_denoise(
         &history,
@@ -172,6 +213,7 @@ fn recurrent_denoise_filters_over_frames() {
             depth: Some(scene_pass.depth_texture()),
             normal: Some(normal),
             raw: Some(scene_pass.texture()),
+            frame_weight: Some(frame_weight.clone()),
             ..Default::default()
         },
     );
@@ -179,8 +221,17 @@ fn recurrent_denoise_filters_over_frames() {
     let mut beauty_view = RenderPipeline::new();
     beauty_view.output_node = Some(scene_pass.node());
     let mut denoise_view = RenderPipeline::new();
-    // The colour only: the alpha is the frame weight for the next frame.
+    // The colour, premultiplied by the coverage in its alpha.
     denoise_view.output_node = Some(vec4_join(vec![denoise.node().xyz(), float(1.0)]));
+
+    let mut weight_material = MeshBasicNodeMaterial::new();
+    weight_material.fragment_node = Some(vec4_join(vec![
+        texture_uv(&denoise.frame_weight_texture(), uv()).x(),
+        float(0.0),
+        float(0.0),
+        float(1.0),
+    ]));
+    let weight_view = QuadMesh::new(weight_material);
 
     // The first frame.
     let beauty = frame(&mut beauty_view, &mut renderer);
@@ -210,14 +261,16 @@ fn recurrent_denoise_filters_over_frames() {
     let mut variances = vec![first_variance];
     let mut last = first;
     for n in 1..=12 {
-        let output = renderer
-            .read_target_pixels_rgba16f(denoise.render_target())
-            .unwrap();
+        let output = read_output(&mut renderer, &denoise, &weight_view);
+        // The denoiser hands the weight it was given through to the next
+        // frame, so the centre's says how many frames it has seen.
+        let center = ((SIZE / 2) * SIZE + SIZE / 2) as usize;
+        let frames = 1.0 / f64::from(output.weight[center]);
         assert!(
-            output.2.iter().all(|v| v.is_finite()),
-            "frame {n}: no denoised texel is NaN or infinite"
+            (frames - f64::from(n)).abs() < 0.05,
+            "frame {n}: the output's frame weight counts {frames:.2} frames"
         );
-        advance_history(output, &history);
+        advance_history(&output, &history, &frame_weight);
         seed_value.set(vec![f64::from(n)]);
         last = frame(&mut denoise_view, &mut renderer);
         if n % 4 == 0 {
@@ -242,13 +295,7 @@ fn recurrent_denoise_filters_over_frames() {
     renderer.set_size(f64::from(SIZE / 2), f64::from(SIZE / 2));
     denoise_view.render(&mut renderer);
     assert_eq!(denoise.render_target().size(), (SIZE / 2, SIZE / 2));
-    let output = renderer
-        .read_target_pixels_rgba16f(denoise.render_target())
-        .unwrap();
-    assert!(
-        output.2.iter().all(|v| v.is_finite()),
-        "after the resize no denoised texel is NaN or infinite"
-    );
-    advance_history(output, &history);
+    let output = read_output(&mut renderer, &denoise, &weight_view);
+    advance_history(&output, &history, &frame_weight);
     denoise_view.render(&mut renderer);
 }

@@ -4,10 +4,13 @@
 //! `WebGPUBindingUtils` + `Bindings.updateBinding()`, generically driven by the
 //! descriptors the node builder produced — there is nothing per-material here.
 
+use crate::addons::lighting::{batch_color, batch_count};
+use crate::core::{Layers, Object3D};
+use crate::lights::{LightKind, CASCADE_COUNT};
 use crate::materials::{DepthFunc, Side};
-use crate::math::{Color, Matrix3, Matrix4, Vector2, Vector3, Vector4};
+use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
-use crate::nodes::{BindingDesc, BufferSource, NodeProgram, Type, UniformMember, UniformSource};
+use crate::nodes::{BindingDesc, NodeProgram, Type, UniformMember, UniformSource};
 
 /// Everything about a pass that the pipeline has to bake in, beyond the shader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -217,10 +220,9 @@ impl Program {
 
         let targets: Vec<Option<wgpu::ColorTargetState>> = (0..state.color_attachments)
             .map(|i| {
-                // Attachment 0 is the material's own format and blending;
-                // `MRTNode.blendModes.output` is `MaterialBlending`, which
-                // resolves to exactly that. Every attachment past it carries
-                // its own format and whatever `setBlendMode` gave it.
+                // `RenderState::blend` is attachment 0's; every attachment past
+                // it carries its own format and blend state. The renderer has
+                // resolved both against the MRT's blend modes already.
                 let extra = (i > 0)
                     .then(|| state.extra_color_targets[i as usize - 1])
                     .flatten();
@@ -252,11 +254,7 @@ impl Program {
                 module: &self.fragment_module,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                // One target per colour attachment. `MRTNode.blendModes` gives
-                // three a per-output blend — `MaterialBlending` for `output`
-                // and `NoBlending` for the rest — but every MRT material on
-                // this ladder is opaque, where both resolve to no blend state
-                // at all, so the material's own is used for each.
+                // One target per colour attachment, each with its own blend.
                 targets: &targets,
             }),
             primitive: wgpu::PrimitiveState {
@@ -280,7 +278,8 @@ impl Program {
             depth_stencil: state.depth_format.map(|format| wgpu::DepthStencilState {
                 format,
                 depth_write_enabled: Some(state.depth_write),
-                // `_getDepthCompare()`: `Material.depthFunc` one-to-one,
+                // `_getDepthCompare()`: `Material.depthFunc` one-to-one
+                // (already swapped by `reversed_depth_func` where it has to be),
                 // and `'always'` with `depthTest` off.
                 depth_compare: Some(if state.depth_test {
                     match state.depth_func {
@@ -343,9 +342,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                 // why the page asks for `maxStorageBuffersInVertexStage: 1`.
                 ty: match source {
                     // `.toReadOnly()` is `read` in a kernel too.
-                    BufferSource::StorageData {
-                        read_only: true, ..
-                    } => wgpu::BufferBindingType::Storage { read_only: true },
+                    source if source.is_read_only() => {
+                        wgpu::BufferBindingType::Storage { read_only: true }
+                    }
                     source if source.is_storage() => wgpu::BufferBindingType::Storage {
                         read_only: !visibility.compute,
                     },
@@ -396,7 +395,9 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     // feature. It is only ever `textureLoad`ed, so declaring it
                     // non-filterable costs nothing and keeps the feature set to
                     // the WebGPU baseline three.js targets.
-                    TextureKind::Float2DArray | TextureKind::FloatData2D => {
+                    TextureKind::Float2DArray
+                    | TextureKind::FloatData2D
+                    | TextureKind::FloatData3D => {
                         wgpu::TextureSampleType::Float { filterable: false }
                     }
                     // `r32uint` — `BatchedMesh._indirectTexture`.
@@ -404,15 +405,22 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     TextureKind::Depth2D
                     | TextureKind::DepthMultisampled2D
                     | TextureKind::DepthCompare2D
-                    | TextureKind::DepthCube => wgpu::TextureSampleType::Depth,
+                    | TextureKind::DepthCompare2DArray
+                    | TextureKind::DepthCube
+                    | TextureKind::DepthRead2D
+                    | TextureKind::DepthReadCube => wgpu::TextureSampleType::Depth,
                     _ => wgpu::TextureSampleType::Float { filterable: true },
                 },
                 view_dimension: match kind {
-                    TextureKind::Cube | TextureKind::DepthCube => wgpu::TextureViewDimension::Cube,
-                    TextureKind::Float2DArray | TextureKind::Sampled2DArray => {
-                        wgpu::TextureViewDimension::D2Array
+                    TextureKind::Cube | TextureKind::DepthCube | TextureKind::DepthReadCube => {
+                        wgpu::TextureViewDimension::Cube
                     }
-                    TextureKind::Float3D => wgpu::TextureViewDimension::D3,
+                    TextureKind::Float2DArray
+                    | TextureKind::Sampled2DArray
+                    | TextureKind::DepthCompare2DArray => wgpu::TextureViewDimension::D2Array,
+                    TextureKind::Float3D | TextureKind::FloatData3D => {
+                        wgpu::TextureViewDimension::D3
+                    }
                     _ => wgpu::TextureViewDimension::D2,
                 },
                 multisampled: matches!(kind, TextureKind::DepthMultisampled2D),
@@ -425,10 +433,12 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
             binding,
             visibility: visibility.stages(),
             ty: wgpu::BindingType::Sampler(match kind {
-                TextureKind::Depth2D => wgpu::SamplerBindingType::NonFiltering,
-                TextureKind::DepthCompare2D | TextureKind::DepthCube => {
-                    wgpu::SamplerBindingType::Comparison
+                TextureKind::Depth2D | TextureKind::DepthRead2D | TextureKind::DepthReadCube => {
+                    wgpu::SamplerBindingType::NonFiltering
                 }
+                TextureKind::DepthCompare2D
+                | TextureKind::DepthCompare2DArray
+                | TextureKind::DepthCube => wgpu::SamplerBindingType::Comparison,
                 _ => wgpu::SamplerBindingType::Filtering,
             }),
             count: None,
@@ -446,6 +456,13 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
 pub struct LightState {
+    /// The light object's id.
+    pub id: u32,
+    /// The light's kind, if [`DynamicLighting`] reads it from its uniform
+    /// arrays. The arrays hold these lights in the order of the list.
+    ///
+    /// [`DynamicLighting`]: crate::addons::lighting::DynamicLighting
+    pub batched: Option<LightKind>,
     /// `light.color * light.intensity`, in the working colour space.
     pub color: Color,
     /// The light's world position through the camera's view matrix.
@@ -464,10 +481,18 @@ pub struct LightState {
     pub cone_cos: f64,
     /// `cos( light.angle * ( 1 - light.penumbra ) )`.
     pub penumbra_cos: f64,
+    /// `RectAreaLightNode.halfWidth`, in world space.
+    pub half_width: Vector3,
+    /// `RectAreaLightNode.halfHeight`, in world space.
+    pub half_height: Vector3,
     /// `light.shadow.matrix` — bias ∘ projection ∘ the shadow camera's
     /// `matrixWorldInverse`, or `makeTranslation( -lightWorldPos )` for a
     /// point light.
     pub shadow_matrix: Matrix4,
+    /// `light.shadow.matrix` as this render found it, before the light's
+    /// shadow was rendered: last frame's, or the identity on the first. What
+    /// a draw in [`UniformContext::early_shadow_matrices`] reads.
+    pub previous_shadow_matrix: Matrix4,
     /// `light.shadow.camera.near` / `.far` — `PointShadowNode`'s depth test.
     pub shadow_camera_near: f64,
     pub shadow_camera_far: f64,
@@ -479,15 +504,21 @@ pub struct LightState {
     pub shadow_radius: f64,
     /// `light.shadow.blurSamples` (VSM).
     pub shadow_blur_samples: f64,
-    /// `light.shadow.mapSize`.
+    /// `light.shadow.mapSize`, or the whole atlas of a `SunLight`.
     pub shadow_map_size: Vector2,
     /// `light.shadow.intensity`.
     pub shadow_intensity: f64,
+    /// `SunLightShadow.getMatrix( i )`.
+    pub shadow_cascade_matrices: [Matrix4; CASCADE_COUNT],
+    /// `SunLightShadow._cascadeData[ i ]`.
+    pub shadow_cascade_data: [Vector4; CASCADE_COUNT],
 }
 
 impl Default for LightState {
     fn default() -> Self {
         Self {
+            id: 0,
+            batched: None,
             color: Color::new(0.0, 0.0, 0.0),
             view_position: Vector3::new(0.0, 0.0, 0.0),
             distance: 0.0,
@@ -497,7 +528,10 @@ impl Default for LightState {
             ground_color: Color::new(0.0, 0.0, 0.0),
             cone_cos: 0.0,
             penumbra_cos: 0.0,
+            half_width: Vector3::new(0.0, 0.0, 0.0),
+            half_height: Vector3::new(0.0, 0.0, 0.0),
             shadow_matrix: Matrix4::identity(),
+            previous_shadow_matrix: Matrix4::identity(),
             shadow_camera_near: 0.5,
             shadow_camera_far: 500.0,
             shadow_bias: 0.0,
@@ -506,6 +540,8 @@ impl Default for LightState {
             shadow_blur_samples: 8.0,
             shadow_map_size: Vector2::new(512.0, 512.0),
             shadow_intensity: 1.0,
+            shadow_cascade_matrices: [Matrix4::identity(); CASCADE_COUNT],
+            shadow_cascade_data: [Vector4::new(0.0, 0.0, 0.0, 0.0); CASCADE_COUNT],
         }
     }
 }
@@ -518,6 +554,8 @@ pub struct UniformContext<'a> {
     /// for the passes three.js draws with its own internal `QuadMesh` or
     /// background mesh, which no application node can be attached to.
     pub object: Option<&'a crate::core::Object3D>,
+    /// `frame.material` — the material this draw uses, for the same source.
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
     /// `frame.renderer.isOccluded()`'s answers for the render context being
     /// drawn — see [`crate::nodes::NodeFrame`]. `None` outside a scene pass
     /// and before a query has resolved.
@@ -550,6 +588,8 @@ pub struct UniformContext<'a> {
     pub material_metalness: f64,
     pub material_roughness: f64,
     pub material_bump_scale: f64,
+    pub material_displacement_scale: f64,
+    pub material_displacement_bias: f64,
     /// `MeshPhysicalMaterial.ior` / `.specularIntensity` / `.specularColor`,
     /// and `MeshStandardMaterial.normalScale`.
     pub material_ior: f64,
@@ -559,6 +599,10 @@ pub struct UniformContext<'a> {
     pub material_sheen: f64,
     pub material_sheen_color: Color,
     pub material_sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    pub material_retroreflectivity: f64,
+    /// `MeshPhysicalMaterial.dispersion`.
+    pub material_dispersion: f64,
     /// `MeshPhysicalMaterial.iridescence`.
     pub material_iridescence: f64,
     /// `MeshPhysicalMaterial.iridescenceIOR`.
@@ -628,6 +672,9 @@ pub struct UniformContext<'a> {
     /// The lights of the pass, in `Scene.lights` order. Borrowed so the context
     /// stays `Copy` and can be spread with `..camera_uniforms` per draw.
     pub lights: &'a [LightState],
+    /// The lights whose shadow this draw comes before; see
+    /// [`LightState::previous_shadow_matrix`].
+    pub early_shadow_matrices: &'a [usize],
     /// `Morph.js`' `base` uniform: `1 - Σ morphTargetInfluences`.
     pub morph_base: f64,
     /// `mesh.morphTargetInfluences` — the `uniformArray` contents.
@@ -645,13 +692,6 @@ pub struct UniformContext<'a> {
     /// `Sprite.center`, for `SpriteNodeMaterial`'s
     /// `reference( 'center', 'vec2', object )`.
     pub object_center: Vector2,
-    /// `skeleton.boneMatrices` — the flat `mat4` array the bone buffer holds,
-    /// already updated for this frame.
-    pub bone_matrices: &'a [f32],
-    /// `previousBoneMatrices` — the same skeleton's bones before this frame's
-    /// update, for a draw whose `positionPrevious` is skinned. Empty
-    /// otherwise.
-    pub previous_bone_matrices: &'a [f32],
     /// `VelocityNode`'s four matrices for this draw, from
     /// [`VelocityState::update`](crate::nodes::velocity::VelocityState).
     /// Identity — and never read — for a program that binds none of them.
@@ -659,14 +699,49 @@ pub struct UniformContext<'a> {
     /// The camera the pass draws through (`camera.id`), which keys its
     /// velocity history. 0 for the renderer's own quads.
     pub camera_id: u32,
-    /// An `ArrayCamera`'s sub-cameras' `matrixWorldInverse` and
-    /// `projectionMatrix`, sixteen floats each in `camera.cameras` order —
-    /// what `cameraViewMatrices` / `cameraProjectionMatrices` hold. Empty
-    /// for every other camera.
+    /// An `ArrayCamera`'s sub-cameras' `matrixWorldInverse`,
+    /// `projectionMatrix` and `matrixWorld`, sixteen floats each in
+    /// `camera.cameras` order — what `cameraViewMatrices`,
+    /// `cameraProjectionMatrices` and `cameraWorldMatrices` hold. Empty for
+    /// every other camera.
     pub camera_view_matrices: &'a [f32],
     pub camera_projection_matrices: &'a [f32],
-    /// The same sub-cameras' `viewport`s, in CSS pixels.
-    pub camera_viewports: &'a [Vector4],
+    pub camera_world_matrices: &'a [f32],
+    /// What the draw loop reads of the same sub-cameras.
+    pub sub_cameras: &'a [SubCamera],
+}
+
+/// One `ArrayCamera` sub-camera, as `WebGPUBackend.draw()` reads it.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub struct SubCamera {
+    /// `subCamera.viewport`, in CSS pixels. Without one the draw keeps the
+    /// viewport that is set.
+    pub viewport: Option<Vector4>,
+    /// `subCamera.layers`.
+    pub layers: Layers,
+    /// `frustumArray.getFrustum( i )`, when `camera.perCameraFrustumCulled`
+    /// asks for the test.
+    pub frustum: Option<Frustum>,
+}
+
+impl SubCamera {
+    /// Whether `object` is drawn through this sub-camera. `None` is a draw
+    /// with no object of its own, the background, whose mesh three.js leaves
+    /// on layer 0 with `frustumCulled = false`.
+    pub(super) fn draws(&self, object: Option<&Object3D>) -> bool {
+        let Some(object) = object else {
+            return Layers::default().test(&self.layers);
+        };
+        object.layers.test(&self.layers)
+            && self.frustum.as_ref().is_none_or(|frustum| {
+                !object.frustum_culled
+                    || object
+                        .payload
+                        .bounding_sphere_in(&object.matrix_world)
+                        .is_some_and(|sphere| frustum.intersects_sphere(&sphere))
+            })
+    }
 }
 
 impl Default for UniformContext<'_> {
@@ -696,11 +771,15 @@ impl Default for UniformContext<'_> {
             material_metalness: 0.0,
             material_roughness: 1.0,
             material_bump_scale: 1.0,
+            material_displacement_scale: 1.0,
+            material_displacement_bias: 0.0,
             // `MeshPhysicalMaterial`'s defaults.
             material_ior: 1.5,
             material_specular_intensity: 1.0,
             material_specular_color: Color::new(1.0, 1.0, 1.0),
             material_sheen: 0.0,
+            material_retroreflectivity: 0.0,
+            material_dispersion: 0.0,
             material_sheen_color: Color::new(0.0, 0.0, 0.0),
             material_sheen_roughness: 1.0,
             material_iridescence: 0.0,
@@ -738,12 +817,14 @@ impl Default for UniformContext<'_> {
             camera_far: 2000.0,
             camera_view_matrices: &[],
             camera_projection_matrices: &[],
-            camera_viewports: &[],
+            camera_world_matrices: &[],
+            sub_cameras: &[],
             time: 0.0,
             delta_time: 0.0,
             frame_id: 0,
             tone_mapping_exposure: 1.0,
             lights: &[],
+            early_shadow_matrices: &[],
             morph_base: 1.0,
             morph_influences: &[],
             previous_morph_base: 1.0,
@@ -752,11 +833,10 @@ impl Default for UniformContext<'_> {
             bind_matrix_inverse: Matrix4::identity(),
             previous_bind_matrix_inverse: Matrix4::identity(),
             object_center: Vector2::new(0.5, 0.5),
-            bone_matrices: &[],
-            previous_bone_matrices: &[],
             velocity: Default::default(),
             camera_id: 0,
             object: None,
+            material: None,
             occluded: None,
             clipping: None,
         }
@@ -938,6 +1018,12 @@ impl UniformContext<'_> {
                 UniformSource::MaterialMetalness => vec![self.material_metalness as f32],
                 UniformSource::MaterialRoughness => vec![self.material_roughness as f32],
                 UniformSource::MaterialBumpScale => vec![self.material_bump_scale as f32],
+                UniformSource::MaterialDisplacementScale => {
+                    vec![self.material_displacement_scale as f32]
+                }
+                UniformSource::MaterialDisplacementBias => {
+                    vec![self.material_displacement_bias as f32]
+                }
                 UniformSource::MaterialIor => vec![self.material_ior as f32],
                 UniformSource::MaterialSpecularIntensity => {
                     vec![self.material_specular_intensity as f32]
@@ -947,6 +1033,10 @@ impl UniformContext<'_> {
                     self.material_specular_color.g as f32,
                     self.material_specular_color.b as f32,
                 ],
+                UniformSource::MaterialRetroreflectivity => {
+                    vec![self.material_retroreflectivity as f32]
+                }
+                UniformSource::MaterialDispersion => vec![self.material_dispersion as f32],
                 UniformSource::MaterialSheen => vec![self.material_sheen as f32],
                 UniformSource::MaterialSheenColor => vec![
                     self.material_sheen_color.r as f32,
@@ -1095,8 +1185,28 @@ impl UniformContext<'_> {
                 }
                 UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
                 UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
+                UniformSource::LightDataColor => batch_color(self.lights)
+                    .iter()
+                    .map(|&v| v as f32)
+                    .collect(),
+                UniformSource::LightDataCount(kind, max_count) => {
+                    vec![batch_count(*kind, *max_count, self.lights) as f32]
+                }
+                UniformSource::LightHalfWidth(i) => {
+                    let v = self.lights[*i].half_width;
+                    vec![v.x as f32, v.y as f32, v.z as f32]
+                }
+                UniformSource::LightHalfHeight(i) => {
+                    let v = self.lights[*i].half_height;
+                    vec![v.x as f32, v.y as f32, v.z as f32]
+                }
                 UniformSource::ShadowMatrix(i) => {
-                    self.lights[*i].shadow_matrix.to_f32_array().to_vec()
+                    let light = &self.lights[*i];
+                    if self.early_shadow_matrices.contains(i) {
+                        light.previous_shadow_matrix.to_f32_array().to_vec()
+                    } else {
+                        light.shadow_matrix.to_f32_array().to_vec()
+                    }
                 }
                 UniformSource::ShadowCameraNear(i) => {
                     vec![self.lights[*i].shadow_camera_near as f32]
@@ -1115,6 +1225,14 @@ impl UniformContext<'_> {
                     vec![s.x as f32, s.y as f32]
                 }
                 UniformSource::ShadowIntensity(i) => vec![self.lights[*i].shadow_intensity as f32],
+                UniformSource::ShadowCascadeMatrix(i, cascade) => self.lights[*i]
+                    .shadow_cascade_matrices[*cascade]
+                    .to_f32_array()
+                    .to_vec(),
+                UniformSource::ShadowCascadeData(i, cascade) => {
+                    let d = self.lights[*i].shadow_cascade_data[*cascade];
+                    vec![d.x as f32, d.y as f32, d.z as f32, d.w as f32]
+                }
                 UniformSource::ToneMappingExposure => vec![self.tone_mapping_exposure as f32],
                 UniformSource::Value(values) => values.iter().map(|&v| v as f32).collect(),
                 // Read per draw, so `sampleWeight.value = …` between two
@@ -1135,6 +1253,7 @@ impl UniformContext<'_> {
                         object: self.object.expect(
                             "three-rs: an object-update uniform is only reachable from a draw that has a render object",
                         ),
+                        material: self.material,
                         occluded: self.occluded,
                     })
                     .iter()
@@ -1209,5 +1328,20 @@ impl ComputeProgramGpu {
         });
 
         ComputeProgramGpu { layouts, pipeline }
+    }
+}
+
+/// `ReversedDepthFuncs` — `WebGPUPipelineUtils.js`: the depth function that
+/// keeps a material's meaning when near is 1 and far is 0.
+pub(super) fn reversed_depth_func(depth_func: DepthFunc) -> DepthFunc {
+    match depth_func {
+        DepthFunc::Never => DepthFunc::Never,
+        DepthFunc::Always => DepthFunc::Always,
+        DepthFunc::Less => DepthFunc::Greater,
+        DepthFunc::LessEqual => DepthFunc::GreaterEqual,
+        DepthFunc::Equal => DepthFunc::Equal,
+        DepthFunc::GreaterEqual => DepthFunc::LessEqual,
+        DepthFunc::Greater => DepthFunc::Less,
+        DepthFunc::NotEqual => DepthFunc::NotEqual,
     }
 }

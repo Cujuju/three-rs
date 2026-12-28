@@ -93,6 +93,33 @@ impl Type {
         }
     }
 
+    /// `NodeBuilder.changeComponentType()`: this scalar or vector type over
+    /// `component`. A type with no components (`void`) is left alone.
+    pub(crate) fn with_component(self, component: Type) -> Type {
+        match self.components() {
+            0 => self,
+            n => Type::vector_of(component, n),
+        }
+    }
+
+    /// `NodeBuilder.getIntegerType()`: an integer type keeps itself, anything
+    /// else becomes the `i32` type of its width.
+    pub(crate) fn integer(self) -> Type {
+        match self.component_type() {
+            Type::I32 | Type::U32 => self,
+            _ => self.with_component(Type::I32),
+        }
+    }
+
+    /// `NodeBuilder.getVectorFromMatrix()`.
+    pub(crate) fn vector_from_matrix(self) -> Type {
+        match self {
+            Type::Mat2 => Type::Vec2,
+            Type::Mat3 => Type::Vec3,
+            _ => Type::Vec4,
+        }
+    }
+
     /// The vector type with `self`'s component type and `n` components.
     pub fn vector_of(component: Type, n: usize) -> Type {
         match (component, n) {
@@ -301,7 +328,9 @@ pub enum UniformSource {
     /// The decay exponent — see [`UniformSource::LightColorIntensity`].
     LightDecay(usize),
     /// The light's position through the camera view matrix — see
-    /// [`UniformSource::LightColorIntensity`].
+    /// [`UniformSource::LightColorIntensity`]. Under an `ArrayCamera` the
+    /// builder puts `cameraViewMatrix * lightPosition( light )` in its place,
+    /// since each sub-camera has its own view space (`lightViewPosition()`).
     LightViewPosition(usize),
     /// `Morph.js`' `base = uniform( 1 )`, updated per object to
     /// `1 - Σ morphTargetInfluences` (or 1 when the targets are relative).
@@ -321,6 +350,16 @@ pub enum UniformSource {
     LightConeCos(usize),
     /// `SpotLightNode.penumbraCosNode` — see [`UniformSource::LightConeCos`].
     LightPenumbraCos(usize),
+    /// `AmbientLightDataNode.colorNode` — the batched ambient lights, summed.
+    LightDataColor,
+    /// `countNode` of the `DynamicLighting` data node for the lights of a
+    /// kind, and the most it can be.
+    LightDataCount(crate::lights::LightKind, usize),
+    /// `RectAreaLightNode.halfWidth` — half the light's width along its
+    /// local x axis, in world space.
+    LightHalfWidth(usize),
+    /// `RectAreaLightNode.halfHeight` — see [`UniformSource::LightHalfWidth`].
+    LightHalfHeight(usize),
     /// `ShadowNode`'s per-shadow references: `lightShadowMatrix( light )`, the
     /// shadow camera's near and far planes (`PointShadowNode`) and
     /// `reference( …, shadow )` for the five scalars.
@@ -342,6 +381,11 @@ pub enum UniformSource {
     ShadowMapSize(usize),
     /// `reference( 'intensity', 'float', shadow )`.
     ShadowIntensity(usize),
+    /// `SunShadowNode`'s two uniforms per cascade, by light and cascade:
+    /// `shadow.getMatrix( i )`.
+    ShadowCascadeMatrix(usize, usize),
+    /// `shadow._cascadeData[ i ]` — see [`UniformSource::ShadowCascadeMatrix`].
+    ShadowCascadeData(usize, usize),
     /// `materialLineWidth` — `MaterialNode.LINE_WIDTH`, i.e.
     /// `material.linewidth`. Only a fat-line material reads it; a hairline
     /// `Line` ignores it, as WebGL and WebGPU both do.
@@ -352,6 +396,10 @@ pub enum UniformSource {
     MaterialRoughness,
     /// `MeshStandardMaterial.bumpScale`.
     MaterialBumpScale,
+    /// `material.displacementScale`.
+    MaterialDisplacementScale,
+    /// `material.displacementBias`.
+    MaterialDisplacementBias,
     /// `MeshPhysicalMaterial`'s `ior` / `specularIntensity` / `specularColor`,
     /// and `MeshStandardMaterial.normalScale`.
     MaterialIor,
@@ -365,6 +413,10 @@ pub enum UniformSource {
     MaterialSheenColor,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     MaterialSheenRoughness,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    MaterialRetroreflectivity,
+    /// `MeshPhysicalMaterial.dispersion`.
+    MaterialDispersion,
     /// `MeshPhysicalMaterial.diffuseRoughness`.
     MaterialDiffuseRoughness,
     /// `MeshPhysicalMaterial.iridescence` — `KHR_materials_iridescence`.
@@ -447,7 +499,7 @@ pub enum UniformSource {
     /// whose `OBJECT` update reads `object3d.matrixWorld`). Unlike
     /// [`UniformSource::ObjectUpdate`] it does not need a render object, so a
     /// compute kernel can read it: `computeSkinning()` and
-    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §44.
+    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §49.
     Live(LiveValue),
     /// `cameraNormalMatrix` — `uniform( camera.normalMatrix )`. Nothing in
     /// `WebGPURenderer` ever writes a camera's `normalMatrix` (only
@@ -567,6 +619,10 @@ pub(crate) type ObjectUpdateFn = dyn Fn(&NodeFrame) -> Vec<f64>;
 pub struct NodeFrame<'a> {
     /// `frame.object` — the render object about to be drawn.
     pub object: &'a crate::core::Object3D,
+    /// `frame.material` — the material about to be drawn, which in a shadow
+    /// pass is the pass' override material. `None` where the port draws with
+    /// no material of an application's.
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
     /// `renderContextData.occluded` for the current render context: the ids of
     /// the objects whose last resolved occlusion query drew no samples. `None`
     /// until a query has resolved, as three's is `undefined`.
@@ -674,12 +730,16 @@ impl UniformSource {
             | UniformSource::MaterialMetalness
             | UniformSource::MaterialRoughness
             | UniformSource::MaterialBumpScale
+            | UniformSource::MaterialDisplacementScale
+            | UniformSource::MaterialDisplacementBias
             | UniformSource::MaterialIor
             | UniformSource::MaterialSpecularIntensity
             | UniformSource::MaterialSpecularColor
             | UniformSource::MaterialSheen
             | UniformSource::MaterialSheenColor
             | UniformSource::MaterialSheenRoughness
+            | UniformSource::MaterialRetroreflectivity
+            | UniformSource::MaterialDispersion
             | UniformSource::MaterialDiffuseRoughness
             | UniformSource::MaterialIridescence
             | UniformSource::MaterialIridescenceIor
@@ -729,6 +789,10 @@ pub struct UniformNode {
 pub enum BufferSource {
     /// `InstancedMesh.instanceMatrix`.
     InstanceMatrix,
+    /// `Instance.js`' `PreviousInstanceMatrixNode`: the same matrices as the
+    /// last frame left them, for the `positionPrevious` of a draw into a
+    /// `velocity` MRT.
+    PreviousInstanceMatrix,
     /// `InstancedMesh.instanceColor` — `setColorAt()`'s three floats per
     /// instance, always a `stepMode: 'instance'` vertex buffer (three.js wraps
     /// it in a fresh `InstancedBufferAttribute( colors.array, 3 )` and never
@@ -751,28 +815,20 @@ pub enum BufferSource {
     UniformArray(Rc<Vec<f32>>),
     /// `Camera.js`' `uniformArray( matrices ).setGroup( renderGroup )
     /// .setName( 'cameraViewMatrices' )` — every `ArrayCamera` sub-camera's
-    /// `matrixWorldInverse`, rewritten per render. A render-group buffer, the
-    /// only one.
+    /// `matrixWorldInverse`, rewritten per render, in the render group.
     CameraViewMatrices,
     /// The same for `cameraProjectionMatrices` — the sub-cameras'
     /// `projectionMatrix`.
     CameraProjectionMatrices,
+    /// The same for `cameraWorldMatrices` — the sub-cameras' `matrixWorld`.
+    CameraWorldMatrices,
     /// `ClippingNode`'s `uniformArray( intersectionPlanes ).setGroup(
     /// renderGroup )` — the clipping context's intersection planes in view
-    /// space, one `vec4` each, written per draw from the draw's context.
+    /// space (world space under an `ArrayCamera`), one `vec4` each, written per
+    /// draw from the draw's context.
     ClippingIntersection,
     /// The same for the context's `unionPlanes`.
     ClippingUnion,
-    /// `buffer( previousBoneMatrices, 'mat4', bones )` — `Skinning.js`'
-    /// `getPreviousSkinnedPosition()`: the skeleton's bone matrices as they
-    /// were before this frame's `skeleton.update()`, for the
-    /// `positionPrevious` of a draw into a `velocity` MRT.
-    PreviousBoneMatrices,
-    /// `referenceBuffer( 'skeleton.boneMatrices', 'mat4', bones )` — the
-    /// skeleton's bone matrices as one `array< mat4x4<f32>, N >`. Three falls
-    /// back to a bone *texture* when `bones * 64` passes the uniform buffer
-    /// limit; the ladder's skeletons fit (Michelle is 65 bones, 4160 bytes).
-    BoneMatrices,
     /// A per-instance attribute the caller fills itself — three.js'
     /// `new InstancedBufferAttribute( array, itemSize )` on the geometry, e.g.
     /// `BatchedText`'s `aGlyphUV` / `aGlyphBounds` / `aColor` / `aOpacity`.
@@ -787,16 +843,18 @@ pub enum BufferSource {
     /// `WGSLNodeBuilder.getStorageAccess()` emits a runtime-sized array; the
     /// `count` on the [`BufferNode`] is only what the renderer allocates.
     Storage,
+    /// `storage( attribute, type ).toReadOnly()` over the same kind of buffer:
+    /// `var<storage, read>` in a kernel too.
+    ReadOnlyStorage,
     /// `instancedArray( count, 'uint' ).toAtomic()` — [`BufferSource::Storage`]
     /// whose elements are declared `atomic< T >`
     /// (`WGSLNodeBuilder.getUniforms()`'s `bufferNode.isAtomic` arm), so the
     /// only way to touch one is an [`atomic function`](Node::Atomic).
     AtomicStorage,
-    /// `storage( indirectAttribute, struct( … ), count )` — an
+    /// `storageStruct( indirectAttribute, struct( … ) )` — an
     /// `IndirectStorageBufferAttribute` read and written through a named WGSL
-    /// struct (`StructTypeNode`). Declared as the struct itself rather than
-    /// wrapped in `{ value : array< … > }`, which is
-    /// `WGSLNodeBuilder.isCustomStruct()`'s single-struct case. `init` is the
+    /// struct (`StructTypeNode`). A `StorageStructNode` is declared as the
+    /// struct itself rather than wrapped in `{ value : array< … > }`. `init` is the
     /// attribute's `Uint32Array`, uploaded once when the GPU buffer is made;
     /// see [`crate::core::IndirectStorageBufferAttribute`].
     Struct {
@@ -820,56 +878,118 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
-    /// `buffer( skeleton.boneMatrices, 'mat4', bones )` — `computeSkinning()`'s
-    /// bone matrices: a plain uniform `BufferNode` over the skeleton's own
-    /// array rather than `SkinningNode`'s `referenceBuffer`, so it is resolved
-    /// from the skeleton it names and not from a render object. The
-    /// skeleton's `OnObjectUpdate` (`skeleton.update()`, once per frame) runs
-    /// when the buffer is written.
-    SkeletonBoneMatrices(SkeletonRef),
+    /// `instancedArray( count | array, struct( … ) )` — an array of a
+    /// `StructTypeNode`, declared `{ value : array< StructType0 > }`. See
+    /// [`tsl::StructArray`](crate::nodes::tsl::StructArray).
+    StructArray {
+        /// The element's members.
+        layout: Rc<StructLayout>,
+        /// The typed array's bits, uploaded once, or `None` for a buffer that
+        /// starts at zero.
+        init: Option<Rc<Vec<u32>>>,
+    },
     /// `uniformArray( values )` over an array the application keeps changing
     /// — a JavaScript array the shader's owner writes into. The reader returns
     /// the elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// [`Live`](Self::Live) with `setGroup( renderGroup ).setName( name )`.
+    RenderLive {
+        /// The binding's name in WGSL.
+        name: &'static str,
+        /// The reader.
+        value: LiveValue,
+    },
+    /// One of the arrays of a `DynamicLighting` data node, in the render
+    /// group: the pass's batched lights of a kind.
+    LightData(
+        crate::lights::LightKind,
+        crate::addons::lighting::LightDataField,
+    ),
 }
 
 impl BufferSource {
+    /// The element's layout.
+    ///
+    /// # Panics
+    ///
+    /// If this is no [`StructArray`](Self::StructArray).
+    pub(crate) fn struct_array_layout(&self) -> &Rc<StructLayout> {
+        match self {
+            BufferSource::StructArray { layout, .. } => layout,
+            _ => unreachable!("three-rs: only a struct array has members per element"),
+        }
+    }
+
     /// A `var<storage>` binding rather than a `var<uniform>` one — every
     /// `StorageBufferNode` shape the port has.
     pub(crate) fn is_storage(&self) -> bool {
         matches!(
             self,
             BufferSource::Storage
+                | BufferSource::ReadOnlyStorage
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+                | BufferSource::StructArray { .. }
         )
     }
 
-    /// The group the binding joins and the name three gives it: the two
+    /// `.toReadOnly()` — `var<storage, read>` in the compute stage, where a
+    /// storage buffer is `read_write` otherwise.
+    pub(crate) fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            BufferSource::ReadOnlyStorage
+                | BufferSource::StorageData {
+                    read_only: true,
+                    ..
+                }
+        )
+    }
+
+    /// The group the binding joins and the name three gives it: the
     /// camera arrays are `renderGroup` buffers named by `setName()`, the
     /// clipping planes are unnamed `renderGroup` buffers, and everything else
-    /// is an object-group `NodeBuffer_N` (`None`).
+    /// is an object-group `nodeUniformN` (`None`).
     pub(crate) fn group_and_name(&self) -> (UniformGroup, Option<&'static str>) {
         match self {
             BufferSource::CameraViewMatrices => (UniformGroup::Render, Some("cameraViewMatrices")),
             BufferSource::CameraProjectionMatrices => {
                 (UniformGroup::Render, Some("cameraProjectionMatrices"))
             }
-            // `setGroup( renderGroup )` without a name: `NodeBuffer_N`.
-            BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
-                (UniformGroup::Render, None)
+            BufferSource::CameraWorldMatrices => {
+                (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
+            // `setGroup( renderGroup )` without a name: `nodeUniformN`.
+            BufferSource::ClippingIntersection
+            | BufferSource::ClippingUnion
+            | BufferSource::LightData(..) => (UniformGroup::Render, None),
+            BufferSource::RenderLive { name, .. } => (UniformGroup::Render, Some(name)),
             _ => (UniformGroup::Object, None),
         }
     }
 }
 
-/// The skeleton behind [`BufferSource::SkeletonBoneMatrices`], compared by
-/// identity: one skeleton is one buffer however many kernels read it.
+/// The skeleton behind [`TextureSource::SkeletonBones`], compared by identity.
 #[derive(Clone)]
 pub struct SkeletonRef(pub(crate) Rc<RefCell<crate::objects::Skeleton>>);
+
+impl SkeletonRef {
+    pub(crate) fn new(skeleton: Rc<RefCell<crate::objects::Skeleton>>) -> Self {
+        Self(skeleton)
+    }
+
+    fn address(&self) -> usize {
+        Rc::as_ptr(&self.0) as *const u8 as usize
+    }
+}
+
+impl std::fmt::Debug for SkeletonRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SkeletonRef").field(&self.address()).finish()
+    }
+}
 
 impl PartialEq for SkeletonRef {
     fn eq(&self, other: &Self) -> bool {
@@ -892,7 +1012,9 @@ pub struct StructMember {
 /// members keep their declaration order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructLayout {
-    /// The struct's name in WGSL.
+    /// The struct's name in WGSL. Empty for a `struct( members )` with no name,
+    /// which each program numbers `StructTypeN` in the order it meets them;
+    /// only a [`BufferSource::StructArray`] takes one.
     pub name: &'static str,
     /// The struct's members, in declaration order.
     pub members: Vec<StructMember>,
@@ -903,6 +1025,11 @@ impl StructLayout {
     /// `WGSLNodeBuilder.getStructMembers()`'s spelling, `atomic< u32 >` with
     /// the spaces three puts inside it.
     pub(crate) fn wgsl(&self) -> String {
+        self.wgsl_as(self.name)
+    }
+
+    /// [`wgsl`](Self::wgsl) under the name a program gave it.
+    pub(crate) fn wgsl_as(&self, name: &str) -> String {
         let members: Vec<String> = self
             .members
             .iter()
@@ -915,7 +1042,30 @@ impl StructLayout {
                 }
             })
             .collect();
-        format!("struct {} {{\n{}\n}};", self.name, members.join(",\n"))
+        format!("struct {name} {{\n{}\n}};", members.join(",\n"))
+    }
+
+    /// The stride of `array< T >` over this struct in a storage buffer, in
+    /// bytes: each member at a multiple of its alignment, and the whole rounded
+    /// up to the largest (WGSL, "Alignment and Size").
+    pub(crate) fn stride(&self) -> usize {
+        let (mut end, mut align) = (0usize, 4usize);
+        for member in &self.members {
+            let (member_align, size) = match member.ty {
+                Type::Mat2 => (8, 16),
+                Type::Mat3 => (16, 48),
+                Type::Mat4 => (16, 64),
+                ty => match ty.components() {
+                    1 => (4, 4),
+                    2 => (8, 8),
+                    3 => (16, 12),
+                    _ => (16, 16),
+                },
+            };
+            end = end.next_multiple_of(member_align) + size;
+            align = align.max(member_align);
+        }
+        end.next_multiple_of(align)
     }
 
     /// The member's index, by name — `.get( name )`.
@@ -973,11 +1123,9 @@ impl BufferId {
 /// The CPU-side buffer behind one or more *instanced vertex attributes* —
 /// three.js' `InstancedBufferAttribute` / `InstancedInterleavedBuffer`.
 ///
-/// `createInstanceMatrixNode()` branches on
-/// `uniformBufferSize <= builder.getUniformBufferLimit()`: under the limit the
-/// data is a uniform buffer indexed by `instanceIndex` ([`BufferNode`]), over it
-/// an instanced attribute, which is what lifts the ~1024-instance cap the
-/// 64 KiB uniform binding imposes. `Rc` identity is the buffer's identity.
+/// An `InstancedMesh`'s matrices are one of these unless its geometry leaves
+/// no vertex buffer for them — see
+/// [`InstanceEntry`](crate::nodes::tsl::InstanceEntry). `Rc` identity is the buffer's identity.
 #[derive(Debug)]
 pub struct InstanceBuffer {
     /// This buffer's identity — see [`BufferId`].
@@ -1007,6 +1155,9 @@ pub struct BufferNode {
     pub element_ty: Type,
     /// The number of elements.
     pub count: usize,
+    /// `node.setName( name )`: the binding's name in the WGSL, or `None` for
+    /// `nodeUniformN`. A `Cell` for the reason `UniformNode`'s is.
+    pub name: std::cell::Cell<Option<&'static str>>,
 }
 
 /// The texture a `TextureNode` / `CubeTextureNode` samples.
@@ -1035,8 +1186,26 @@ pub enum TextureSource {
     /// `storageTexture( StorageTexture )` — a `texture_storage_2d<format,
     /// access>`, what `textureStore()` writes and `.load()` reads.
     Storage(Texture, StorageAccess),
-    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`.
-    Storage3D(Data3DTexture, StorageAccess),
+    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`, one mip
+    /// level of it (`StorageTextureNode.mipLevel`).
+    Storage3D(Data3DTexture, StorageAccess, u32),
+    /// `texture( depthTexture, uv )` with no `.compare()` of a map that has a
+    /// `compareFunction` — a shadow map read for its depth. The function makes
+    /// it filterable to `WGSLNodeBuilder.isUnfilterable()`, so unlike
+    /// [`Depth`](Self::Depth) it is sampled, through a `non-filtering` sampler.
+    DepthRead(DepthTexture),
+    /// `cubeTexture( cubeDepthTexture, direction )` with no `.compare()` — the
+    /// same read of a point light's shadow map.
+    CubeDepthRead(CubeDepthTexture),
+    /// `texture( skeleton.boneTexture )`, whose `value` `Skinning.js`' object
+    /// update sets to the drawn object's skeleton's: the renderer resolves it
+    /// for each draw, so skeletons share a program.
+    Bones,
+    /// The same for `skeleton.previousBoneTexture`.
+    PreviousBones,
+    /// `computeSkinning()`'s `texture( skeleton.boneTexture )`: a kernel draws
+    /// no object, so this names its skeleton.
+    SkeletonBones(SkeletonRef),
 }
 
 impl TextureSource {
@@ -1044,25 +1213,71 @@ impl TextureSource {
     pub(crate) fn id(&self) -> usize {
         match self {
             TextureSource::Texture2D(t) | TextureSource::Storage(t, _) => t.id(),
-            TextureSource::Depth(t) | TextureSource::ShadowMap(t) => t.id(),
+            TextureSource::Depth(t) | TextureSource::ShadowMap(t) | TextureSource::DepthRead(t) => {
+                t.id()
+            }
             TextureSource::Cube(t) => t.id(),
             TextureSource::DataArray(t) => t.id(),
             TextureSource::Data(t) => t.id(),
-            TextureSource::CubeDepth(t) => t.id(),
-            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, _) => t.id(),
+            TextureSource::CubeDepth(t) | TextureSource::CubeDepthRead(t) => t.id(),
+            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, ..) => t.id(),
+            // A `TextureId` counts up from the bottom and an address is
+            // never this high, so neither is ever another texture's.
+            TextureSource::Bones => usize::MAX,
+            TextureSource::PreviousBones => usize::MAX - 1,
+            TextureSource::SkeletonBones(skeleton) => {
+                skeleton.0.borrow_mut().ensure_bone_texture().id()
+            }
         }
     }
 
-    /// Bound as a storage texture rather than a sampled one. A texture a
-    /// kernel stores into and a material samples is two bindings of one
-    /// texture, so the builder keys its binding names on this as well as on
-    /// [`id`](Self::id).
+    /// Bound as a storage texture rather than a sampled one.
     pub(crate) fn is_storage_binding(&self) -> bool {
         matches!(
             self,
             TextureSource::Storage(..) | TextureSource::Storage3D(..)
         )
     }
+
+    /// The mip level a storage binding views — `binding.mipLevel`, 0 but for a
+    /// [`Storage3D`](Self::Storage3D) that names another.
+    pub(crate) fn storage_level(&self) -> u32 {
+        match self {
+            TextureSource::Storage3D(_, _, level) => *level,
+            _ => 0,
+        }
+    }
+
+    /// How the texture is bound; see [`TextureRole`].
+    pub(crate) fn role(&self) -> TextureRole {
+        match self {
+            TextureSource::Storage(..) => TextureRole::Storage,
+            TextureSource::Storage3D(_, access, level) => {
+                TextureRole::StorageLevel(*access, *level)
+            }
+            TextureSource::DepthRead(_) | TextureSource::CubeDepthRead(_) => TextureRole::DepthRead,
+            _ => TextureRole::Sampled,
+        }
+    }
+}
+
+/// What a program binds a texture as. A texture a kernel stores into and a
+/// material samples is two bindings of one texture, and so are two mip levels
+/// of one, so the builder keys its binding names on this as well as on the
+/// texture's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TextureRole {
+    /// A sampled (or loaded) `texture_*`.
+    Sampled,
+    /// A shadow map read for its depth, beside the comparison read of it.
+    DepthRead,
+    /// `texture_storage_2d`: one binding per texture, whatever the access, as
+    /// `TextureNode.getUniformHash()` has it.
+    Storage,
+    /// `texture_storage_3d`: one per access and level, as `VXGIVolume`'s
+    /// `MipStorageTexture3DNode.getUniformHash()` has it, so a kernel can read
+    /// one level while it writes the next.
+    StorageLevel(StorageAccess, u32),
 }
 
 /// `NodeAccess` for a `StorageTextureNode` — the `access` of its
@@ -1121,13 +1336,20 @@ impl TextureSource {
     pub(crate) fn owner(&self) -> crate::textures::TextureOwner {
         match self {
             TextureSource::Texture2D(texture) => texture.owner(),
-            TextureSource::Depth(depth) | TextureSource::ShadowMap(depth) => depth.owner(),
+            TextureSource::Depth(depth)
+            | TextureSource::ShadowMap(depth)
+            | TextureSource::DepthRead(depth) => depth.owner(),
             TextureSource::Cube(cube) => cube.owner(),
             TextureSource::DataArray(data) => data.owner(),
             TextureSource::Data(data) => data.owner(),
-            TextureSource::CubeDepth(cube) => cube.owner(),
-            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => data.owner(),
+            TextureSource::CubeDepth(cube) | TextureSource::CubeDepthRead(cube) => cube.owner(),
+            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
+            TextureSource::Bones
+            | TextureSource::PreviousBones
+            | TextureSource::SkeletonBones(_) => {
+                unreachable!("three-rs: resolved to the skeleton's texture before it is viewed")
+            }
         }
     }
 }
@@ -1181,12 +1403,20 @@ pub enum SampleMode {
     /// `textureSampleCompare( t, t_sampler, uv, depth )` — the depth-compare
     /// read `ShadowFilterNode`'s `depthCompare` lowers to.
     Compare(NodeRef),
+    /// `textureSampleCompare( t, t_sampler, uv, i32( layer ), depth )` —
+    /// [`Compare`](Self::Compare) on one layer of a depth array texture,
+    /// `texture( depthTexture, uv ).depth( layer ).compare( depth )`. The
+    /// layer comes first.
+    CompareLayer(NodeRef, NodeRef),
     /// `textureLoad( t, coord, u32( 0u ) )` — an unclamped texel fetch at an
     /// integer coordinate, what `Batch.js` reads its data textures with. When
     /// the node's type is a scalar the snippet is swizzled (`.x`), which is
     /// how Three's `textureLoad( … ).x` on the `r32uint` indirect table lands
     /// in one `u32` property.
     LoadTexel,
+    /// `textureNode.load( coord ).level( level )` —
+    /// `textureLoad( t, coord, u32( level ) )`.
+    LoadTexelLevel(NodeRef),
     /// `storageTexture( t ).load( coord )` — `textureLoad( t, coord )` on a
     /// `texture_storage_*`, which takes no level argument
     /// (`WGSLNodeBuilder.generateStorageTextureLoad()`).
@@ -1274,32 +1504,20 @@ impl Builtin {
     }
 }
 
-/// `SubgroupFunctionNode.getInputType()`: the longer of the two inputs'
-/// types, a matrix counting as length 0, and `b`'s on a tie.
-pub(crate) fn subgroup_input_type(a: Option<&NodeRef>, b: Option<&NodeRef>) -> Type {
-    let length = |node: Option<&NodeRef>| match node.map(NodeRef::ty) {
-        Some(ty) if ty.is_matrix() => 0,
-        Some(ty) => ty.components(),
-        None => 0,
-    };
-    if length(a) > length(b) {
-        a.map(NodeRef::ty)
-    } else {
-        b.map(NodeRef::ty)
-    }
-    // Three returns `bType`, `null` for a one-input function whose input is a
-    // matrix; the port's `Type` has no null, and a matrix is its own type.
-    .or_else(|| a.map(NodeRef::ty))
-    .unwrap_or(Type::Void)
+/// `SubgroupFunctionNode.getInputType()`: the value's type, `null` for
+/// `subgroupElect()`, which takes none. The second parameter is a lane id, a
+/// mask or a delta, and has no say in it.
+pub(crate) fn subgroup_input_type(a: Option<&NodeRef>) -> Type {
+    a.map_or(Type::Void, NodeRef::ty)
 }
 
 /// `SubgroupFunctionNode.generateNodeType()`: `subgroupElect` is a `bool`,
 /// `subgroupBallot` a `uvec4`, everything else its input type.
-fn subgroup_type(method: &str, a: Option<&NodeRef>, b: Option<&NodeRef>) -> Type {
+fn subgroup_type(method: &str, a: Option<&NodeRef>) -> Type {
     match method {
         "subgroupElect" => Type::Bool,
         "subgroupBallot" => Type::UVec4,
-        _ => subgroup_input_type(a, b),
+        _ => subgroup_input_type(a),
     }
 }
 
@@ -1314,6 +1532,97 @@ pub struct VarDef {
     pub value: NodeRef,
     /// The variable's WGSL type.
     pub ty: Type,
+    /// `toVar( name, 'private' )`: the variable is in the private address
+    /// space, declared in module scope whatever uses it.
+    pub private: bool,
+    /// Where the variable was created.
+    pub(crate) origin: Origin,
+}
+
+/// Where in the graph's construction a variable was created: what three reads
+/// off the stack that was current when `toVar()` ran. The port has no current
+/// stack, so a variable is stamped with the layout `fn` whose body was being
+/// built and with the time, which a [`Node::Loop`] is stamped with too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Origin {
+    /// The `fn` body being built, 0 outside of all of them.
+    pub(crate) function: usize,
+    /// 0 for a constant shared by every graph, like an accessor.
+    pub(crate) time: u64,
+}
+
+thread_local! {
+    static ORIGIN: std::cell::Cell<(Origin, bool)> =
+        const { std::cell::Cell::new((Origin { function: 0, time: 0 }, false)) };
+}
+
+impl Origin {
+    /// The stamp of a node created now.
+    pub(crate) fn now() -> Self {
+        ORIGIN.with(|cell| {
+            let (mut origin, shared) = cell.get();
+            origin.time += 1;
+            cell.set((origin, shared));
+            if shared {
+                Origin::default()
+            } else {
+                origin
+            }
+        })
+    }
+
+    /// The stamp of a value that has no place of its own: it is computed where
+    /// it is first read.
+    pub(crate) fn nowhere() -> Self {
+        Self {
+            function: 0,
+            time: u64::MAX,
+        }
+    }
+
+    /// A number for a `fn` body no other one of this thread has.
+    pub(crate) fn unique() -> usize {
+        Self::now();
+        ORIGIN.with(|cell| cell.get().0.time as usize)
+    }
+
+    /// The `fn` body being built, analysed or generated.
+    pub(crate) fn function() -> usize {
+        ORIGIN.with(|cell| cell.get().0.function)
+    }
+
+    /// Until the guard drops, nodes are created in the body of `function`.
+    pub(crate) fn enter(function: usize) -> OriginGuard {
+        Self::set(function, false)
+    }
+
+    /// Until the guard drops, nodes are created outside of every graph.
+    fn enter_shared() -> OriginGuard {
+        Self::set(0, true)
+    }
+
+    fn set(function: usize, shared: bool) -> OriginGuard {
+        ORIGIN.with(|cell| {
+            let (mut origin, outer_shared) = cell.get();
+            let guard = OriginGuard(origin.function, outer_shared);
+            origin.function = function;
+            cell.set((origin, shared));
+            guard
+        })
+    }
+}
+
+/// Restores what [`Origin::enter`] replaced.
+pub(crate) struct OriginGuard(usize, bool);
+
+impl Drop for OriginGuard {
+    fn drop(&mut self) {
+        ORIGIN.with(|cell| {
+            let (mut origin, _) = cell.get();
+            origin.function = self.0;
+            cell.set((origin, self.1));
+        });
+    }
 }
 
 /// Sampling choices used by `webgpu_centroid_sampling`. The variants pair
@@ -1576,6 +1885,25 @@ impl std::fmt::Debug for DebugCallback {
     }
 }
 
+/// `Loop( { update } )`.
+#[derive(Clone, Debug)]
+pub enum LoopUpdate {
+    /// A node: `i += update`.
+    Step(NodeRef),
+    /// A string, written after the index as it stands: `i <<= shift`.
+    Text(&'static str),
+}
+
+impl LoopUpdate {
+    /// The node the update reads. A string names its variables itself.
+    pub(crate) fn node(&self) -> Option<&NodeRef> {
+        match self {
+            LoopUpdate::Step(step) => Some(step),
+            LoopUpdate::Text(_) => None,
+        }
+    }
+}
+
 /// The node set. Closed on purpose: an exhaustive `match` in the builder is
 /// what tells the next rung it has added something the generator cannot emit.
 /// [`Node::Custom`] is the one opening, and it can only compose the others.
@@ -1588,6 +1916,10 @@ pub enum Node {
         ty: Type,
         /// One entry per component.
         values: Vec<f64>,
+        /// `ConstNode.isWeak`: a bare number rather than an explicit
+        /// `float()` / `int()` / …, which adopts the type of the operands
+        /// beside it.
+        weak: bool,
     },
     /// `array< f32, N >( … )` — `QuadMesh`'s `vertexNode`.
     ConstArray {
@@ -1595,6 +1927,14 @@ pub enum Node {
         element_ty: Type,
         /// The array's contents, one entry per component of each element.
         values: Vec<f64>,
+    },
+    /// `array( [ … ] )` of computed elements — `ArrayNode`, a `TempNode`: read
+    /// more than once, it is held in one `let`.
+    Array {
+        /// The array's element type.
+        element_ty: Type,
+        /// One node per element.
+        elements: Vec<NodeRef>,
     },
     /// The same literal array held in a `var<private> nodeVarN : array< T, N >`
     /// rather than written out at each use — three.js' `TempNode` promotion of
@@ -1608,7 +1948,7 @@ pub enum Node {
     },
     /// `UniformNode`.
     Uniform(Rc<UniformNode>),
-    /// `BufferNode` element access: `NodeBuffer_N.value[ index ]`.
+    /// `BufferNode` element access: `nodeUniformN.value[ index ]`.
     BufferElement {
         /// The buffer being indexed.
         buffer: Rc<BufferNode>,
@@ -1642,21 +1982,23 @@ pub enum Node {
     /// itself runs from `updateBefore()` (`NodeUpdateType.FRAME`), which the
     /// builder records in
     /// [`NodeProgram::update_before`](crate::nodes::NodeProgram) for the
-    /// renderer to dispatch. See `docs/nodes.md` §44 and §57.
+    /// renderer to dispatch. See `docs/nodes.md` §49 and §57.
     Compute {
         /// The compute kernel's statements and dispatch size.
         flow: Rc<crate::nodes::ComputeFlow>,
-        /// The value read outside the compute stage.
-        output: NodeRef,
+        /// The value read outside the compute stage. `None` for a kernel
+        /// whose `Fn` returns nothing: it generates nothing there, and is
+        /// only dispatched.
+        output: Option<NodeRef>,
     },
     /// `VarNode` — a cached `var<private>`.
     Var(Rc<VarDef>),
-    /// `VarNode` with `intent` set, as it ends up when something assigns to
-    /// it — see [`to_var_intent`](crate::nodes::tsl::to_var_intent). A WGSL
+    /// `toAssignable()` — a `VarNode` the assignment that follows may write
+    /// to. See [`to_assignable`](crate::nodes::tsl::to_assignable). A WGSL
     /// function-scope `var`, declared with its value where it is first
     /// built (`var nodeVar0 : vec3<f32> = …;`) instead of hoisted into the
     /// `// vars` block.
-    VarIntent(Rc<VarDef>),
+    Assignable(Rc<VarDef>),
     /// `VarNode` with `readOnly` set — `node.toConst()`. A WGSL `let`, so it is
     /// declared where it is assigned and, unlike a `var<private>`, cannot be
     /// written again.
@@ -1751,6 +2093,9 @@ pub enum Node {
     Texture {
         /// The texture being sampled.
         texture: Rc<TextureSource>,
+        /// The non-mergeable node this tap belongs to, or `None` for one that
+        /// shares its texture's binding.
+        reference: Option<TextureReference>,
         /// The sample coordinate.
         uv: NodeRef,
         /// How the texture is read.
@@ -1817,19 +2162,25 @@ pub enum Node {
         /// reaches the loop header as `i32( ( - nodeVar1 ) )`.
         start: Option<NodeRef>,
         /// `Loop( { start, end }, … )`'s `end`, or `Loop( count, … )`'s
-        /// count — the loop's exclusive upper bound.
+        /// count — the loop's exclusive upper bound. For a `while` it is the condition: see
+        /// `index`.
         count: NodeRef,
         /// The loop index, as it appears inside `body` (`Node::Param`). Its
         /// type is `Loop( { type } )`: `i32`, or `f32` for `hashBlur`'s
-        /// `type: 'float'`, which also changes the step to `i += 1.`.
+        /// `type: 'float'`, which also changes the step to `i += 1.`. `bool`
+        /// is three's `isWhile`: `while ( count )`, with no index at all.
         index: NodeRef,
         /// `Loop( { condition } )` — `"<"` unless the caller asked for
         /// another comparison (`boxBlur`'s `"<="`).
         condition: &'static str,
-        /// `Loop( { update } )` — `i += update` in place of the default step.
-        update: Option<NodeRef>,
+        /// `Loop( { update } )`, in place of the default step.
+        update: Option<LoopUpdate>,
         /// The loop body's statements.
         body: Vec<NodeRef>,
+        /// When the body began to be built: a variable older than that was
+        /// created outside of the loop. 0 if the body was built by the caller
+        /// and nobody can tell.
+        opened: u64,
     },
     /// `Break()` — a bare `break;` out of the innermost `Loop`.
     Break,
@@ -1886,10 +2237,12 @@ pub enum Node {
     Discard,
     /// `return value;` inside an emitted `fn` — what an `If( cond, () => {
     /// return x; } )` in a `Fn()` body compiles to (`neutralToneMapping`'s
-    /// early out).
+    /// early out). With no value it is `Return()`, a bare `return;`, which can
+    /// also end a compute kernel early.
     Return {
-        /// The returned value.
-        value: NodeRef,
+        /// The returned value, or `None` for the bare `return;` a kernel's
+        /// `If( cond, () => { Return(); } )` compiles to.
+        value: Option<NodeRef>,
     },
     /// `x.not()` — `( ! x )`. A `bool`, or a `bvecN` for an `N`-vector
     /// operand (`OperatorNode.getNodeType()`'s `'!'` arm).
@@ -1917,10 +2270,21 @@ pub enum Node {
         ty: Type,
     },
     /// `storageStruct.get( 'member' )` — `MemberNode` on a
-    /// [`BufferSource::Struct`] storage buffer: `NodeBuffer_N.member`.
+    /// [`BufferSource::Struct`] storage buffer: `nodeUniformN.member`.
     StructMember {
         /// The struct buffer.
         buffer: Rc<BufferNode>,
+        /// The member's index in the struct's layout.
+        member: usize,
+    },
+    /// `structArray.element( i ).get( 'member' )` — `MemberNode` on an
+    /// `ArrayElementNode` of a [`BufferSource::StructArray`]:
+    /// `nodeUniformN.value[ i ].member`.
+    BufferMember {
+        /// The array of structs.
+        buffer: Rc<BufferNode>,
+        /// The element's index.
+        index: NodeRef,
         /// The member's index in the struct's layout.
         member: usize,
     },
@@ -2060,11 +2424,22 @@ impl NodeRef {
         Rc::as_ptr(&self.0) as *const u8 as usize
     }
 
+    /// `ConstNode.isWeak`: the value of a bare number, which has no type of its
+    /// own to impose on the other operands.
+    pub(crate) fn weak_value(&self) -> Option<f64> {
+        match self.node() {
+            Node::Const {
+                values, weak: true, ..
+            } => Some(values[0]),
+            _ => None,
+        }
+    }
+
     /// `Node.getNodeType( builder )`.
     pub fn ty(&self) -> Type {
         match &*self.0 {
             Node::Const { ty, .. } => *ty,
-            Node::ConstArray { element_ty, .. } => *element_ty,
+            Node::ConstArray { element_ty, .. } | Node::Array { element_ty, .. } => *element_ty,
             Node::ArrayVar { element_ty, .. } => *element_ty,
             Node::Uniform(u) => u.ty,
             Node::BufferElement { buffer, .. } => buffer.element_ty,
@@ -2072,7 +2447,7 @@ impl NodeRef {
             Node::InstancedAttribute { ty, .. } => *ty,
             Node::Builtin(b) => b.ty(),
             Node::Var(v) => v.ty,
-            Node::VarIntent(v) => v.ty,
+            Node::Assignable(v) => v.ty,
             Node::Let(v) => v.ty,
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => v.ty,
             Node::TextureSize { .. } => Type::UVec2,
@@ -2107,12 +2482,15 @@ impl NodeRef {
                 BufferSource::Struct { layout, .. } => layout.members[*member].ty,
                 _ => unreachable!("three-rs: a struct member is only built on a struct buffer"),
             },
+            Node::BufferMember { buffer, member, .. } => {
+                buffer.source.struct_array_layout().members[*member].ty
+            }
             // `AtomicFunctionNode.getNodeType()` is the pointer's type.
             Node::Atomic { pointer, .. } => pointer.ty(),
             Node::Workgroup(def) => def.element_ty,
             Node::Barrier { .. } => Type::Void,
-            Node::Subgroup { method, a, b } => subgroup_type(method, a.as_ref(), b.as_ref()),
-            Node::Compute { output, .. } => output.ty(),
+            Node::Subgroup { method, a, .. } => subgroup_type(method, a.as_ref()),
+            Node::Compute { output, .. } => output.as_ref().map_or(Type::Void, NodeRef::ty),
             Node::Custom(custom) => custom.node_type(),
             Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {
                 node.ty()
@@ -2130,8 +2508,24 @@ impl From<&NodeRef> for NodeRef {
     }
 }
 
-/// `float( x )` from a Rust number — the `From` impls are what let TSL methods
-/// take `impl Into<NodeRef>` and read like the JS.
+/// A `ComputeNode` whose `Fn` returns nothing, as a node: what
+/// `material.geometryNode` takes. It is dispatched once per frame before the
+/// pass that draws with the material and adds no line to the shader; for a
+/// kernel with a value to read, see [`compute_node`](crate::nodes::tsl::compute_node).
+impl From<crate::nodes::ComputeFlow> for NodeRef {
+    fn from(flow: crate::nodes::ComputeFlow) -> Self {
+        NodeRef::new(Node::Compute {
+            flow: Rc::new(flow),
+            output: None,
+        })
+    }
+}
+
+/// A bare number — the `From` impls are what let TSL methods take
+/// `impl Into<NodeRef>` and read like the JS. It is a *weak* constant
+/// (`ConstNode.isWeak`), whichever Rust number it was: `x.mul( 2.0 )` and
+/// `x.mul( 2 )` both follow `x`'s type, where `x.mul( float( 2 ) )` promotes an
+/// integer `x` to `float`.
 macro_rules! const_from {
     ($t:ty, $ty:expr) => {
         impl From<$t> for NodeRef {
@@ -2139,6 +2533,7 @@ macro_rules! const_from {
                 NodeRef::new(Node::Const {
                     ty: $ty,
                     values: vec![v as f64],
+                    weak: true,
                 })
             }
         }
@@ -2155,6 +2550,7 @@ impl From<bool> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Bool,
             values: vec![if v { 1.0 } else { 0.0 }],
+            weak: false,
         })
     }
 }
@@ -2164,6 +2560,7 @@ impl From<Color> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![c.r, c.g, c.b],
+            weak: false,
         })
     }
 }
@@ -2173,6 +2570,7 @@ impl From<Vector2> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec2,
             values: vec![v.x, v.y],
+            weak: false,
         })
     }
 }
@@ -2182,6 +2580,7 @@ impl From<Vector3> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Vec3,
             values: vec![v.x, v.y, v.z],
+            weak: false,
         })
     }
 }
@@ -2191,7 +2590,45 @@ impl From<Matrix4> for NodeRef {
         NodeRef::new(Node::Const {
             ty: Type::Mat4,
             values: m.elements.to_vec(),
+            weak: false,
         })
+    }
+}
+
+/// `NodeBuilder.getPromotedComponentType( ...nodes )`: the component type the
+/// operands of an operator or a math method share. Explicit types promote
+/// `bool` < `uint` < `int` < `float`; a weak constant then adopts that type,
+/// truncated like any other integer constant, unless it is out of the integer
+/// type's range. Weak constants alone are `float`.
+pub(crate) fn promoted_component_type(nodes: &[&NodeRef]) -> Type {
+    let rank = |ty: Type| match ty {
+        Type::Bool => 0,
+        Type::U32 => 1,
+        Type::I32 => 2,
+        _ => 3,
+    };
+    let mut ty: Option<Type> = None;
+    let (mut has_weak, mut fits_uint, mut fits_int) = (false, true, true);
+    for node in nodes {
+        if let Some(value) = node.weak_value() {
+            let value = value.trunc();
+            has_weak = true;
+            fits_uint &= (0.0..=4294967295.0).contains(&value);
+            fits_int &= (-2147483648.0..=2147483647.0).contains(&value);
+        } else if node.ty().components() > 0 {
+            let component = node.ty().component_type();
+            if ty.is_none_or(|t| rank(component) > rank(t)) {
+                ty = Some(component);
+            }
+        }
+    }
+    match ty {
+        None => Type::F32,
+        Some(Type::Bool) if has_weak => Type::F32,
+        Some(Type::U32) if !fits_uint && fits_int => Type::I32,
+        Some(Type::U32) if !fits_uint => Type::F32,
+        Some(Type::I32) if !fits_int => Type::F32,
+        Some(ty) => ty,
     }
 }
 
@@ -2219,6 +2656,8 @@ impl<T: Clone + 'static> Lazy<T> {
     pub fn get(&self, init: impl FnOnce() -> T) -> T {
         let mut slot = self.cell.borrow_mut();
         if slot.is_none() {
+            // A constant belongs to no graph, whoever asks for it first.
+            let _shared = Origin::enter_shared();
             *slot = Some(init());
         }
         slot.as_ref()
@@ -2247,6 +2686,8 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::LightGroundColor(i)
             | UniformSource::LightConeCos(i)
             | UniformSource::LightPenumbraCos(i)
+            | UniformSource::LightHalfWidth(i)
+            | UniformSource::LightHalfHeight(i)
             | UniformSource::ShadowMatrix(i)
             | UniformSource::ShadowCameraNear(i)
             | UniformSource::ShadowCameraFar(i)
@@ -2256,6 +2697,9 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::ShadowBlurSamples(i)
             | UniformSource::ShadowMapSize(i)
             | UniformSource::ShadowIntensity(i) => i.hash(state),
+            UniformSource::LightDataCount(kind, max_count) => (kind, max_count).hash(state),
+            UniformSource::ShadowCascadeMatrix(i, cascade)
+            | UniformSource::ShadowCascadeData(i, cascade) => (i, cascade).hash(state),
             // A baked `uniform( value )`: two materials can generate identical
             // WGSL and differ only here (a texture's uv matrix, say), so the
             // bits are part of the key.
@@ -2285,7 +2729,7 @@ impl std::hash::Hash for BufferSource {
             }
             // The layout is spelled into the WGSL, which the key already
             // hashes; the initial contents are a value and stay out.
-            BufferSource::Struct { layout, .. } => {
+            BufferSource::Struct { layout, .. } | BufferSource::StructArray { layout, .. } => {
                 layout.name.hash(state);
                 for member in &layout.members {
                     member.name.hash(state);
@@ -2295,24 +2739,42 @@ impl std::hash::Hash for BufferSource {
             }
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
-            BufferSource::SkeletonBoneMatrices(skeleton) => {
-                (Rc::as_ptr(&skeleton.0) as *const u8 as usize).hash(state)
-            }
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::LightData(kind, field) => (kind, field).hash(state),
+            BufferSource::RenderLive { name, value } => {
+                name.hash(state);
+                value.hash(state);
+            }
             BufferSource::InstanceMatrix
+            | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstanceColor
             | BufferSource::MorphInfluences
             | BufferSource::PreviousMorphInfluences
-            | BufferSource::BoneMatrices
-            | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraWorldMatrices
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
+            | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage => {}
         }
     }
+}
+
+/// `TextureNode.getUniformHash()` for a node with `mergeable = false`.
+///
+/// Taps of one texture normally share a binding, keyed on the texture. Three
+/// builds the texture behind a `materialReference()` with `uniformTexture()`,
+/// which is keyed on the node instead: a material with one image in two slots
+/// declares it twice, so either slot can take another texture later without
+/// a new program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureReference {
+    /// `materialReference( property, 'texture' )`, one node per property.
+    Material(&'static str),
+    /// A `uniformTexture( value )` of the application's own.
+    Uniform(u32),
 }
 
 impl std::hash::Hash for TextureSource {
@@ -2327,23 +2789,28 @@ impl std::hash::Hash for TextureSource {
             // per draw. Neither the image data nor the `gpu` handle either —
             // the key must not move when the texture is uploaded.
             TextureSource::Texture2D(texture) => texture.id().hash(state),
-            TextureSource::Depth(texture) | TextureSource::ShadowMap(texture) => {
-                texture.id().hash(state)
-            }
+            TextureSource::Depth(texture)
+            | TextureSource::ShadowMap(texture)
+            | TextureSource::DepthRead(texture) => texture.id().hash(state),
             TextureSource::Cube(texture) => texture.id().hash(state),
             TextureSource::DataArray(texture) => texture.id().hash(state),
             TextureSource::Data(texture) => texture.id().hash(state),
-            TextureSource::CubeDepth(texture) => texture.id().hash(state),
+            TextureSource::CubeDepth(texture) | TextureSource::CubeDepthRead(texture) => {
+                texture.id().hash(state)
+            }
             TextureSource::Texture3D(texture) => texture.id().hash(state),
             // The access is part of the declaration, so it is part of the key.
             TextureSource::Storage(texture, access) => {
                 texture.id().hash(state);
                 access.hash(state);
             }
-            TextureSource::Storage3D(texture, access) => {
+            TextureSource::Storage3D(texture, access, level) => {
                 texture.id().hash(state);
                 access.hash(state);
+                level.hash(state);
             }
+            TextureSource::Bones | TextureSource::PreviousBones => {}
+            TextureSource::SkeletonBones(skeleton) => skeleton.address().hash(state),
         }
     }
 }
@@ -2354,20 +2821,26 @@ impl std::fmt::Debug for BufferSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BufferSource::InstanceMatrix => f.write_str("InstanceMatrix"),
+            BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
             BufferSource::Storage => f.write_str("Storage"),
+            BufferSource::ReadOnlyStorage => f.write_str("ReadOnlyStorage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),
             BufferSource::Struct { layout, init } => f
                 .debug_struct("Struct")
                 .field("layout", &layout.name)
                 .field("init", &format_args!("{} words", init.len()))
                 .finish(),
+            BufferSource::StructArray { layout, init } => f
+                .debug_struct("StructArray")
+                .field("layout", &layout.members)
+                .field("init", &init.as_ref().map(|init| init.len()))
+                .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
             BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
-            BufferSource::BoneMatrices => f.write_str("BoneMatrices"),
-            BufferSource::PreviousBoneMatrices => f.write_str("PreviousBoneMatrices"),
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),
             BufferSource::CameraProjectionMatrices => f.write_str("CameraProjectionMatrices"),
+            BufferSource::CameraWorldMatrices => f.write_str("CameraWorldMatrices"),
             BufferSource::ClippingIntersection => f.write_str("ClippingIntersection"),
             BufferSource::ClippingUnion => f.write_str("ClippingUnion"),
             BufferSource::Attribute(data) => f
@@ -2383,11 +2856,15 @@ impl std::fmt::Debug for BufferSource {
                 .field("init", &format_args!("{} words", init.len()))
                 .field("read_only", read_only)
                 .finish(),
-            BufferSource::SkeletonBoneMatrices(skeleton) => f
-                .debug_tuple("SkeletonBoneMatrices")
-                .field(&format_args!("{} bones", skeleton.0.borrow().bones.len()))
-                .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::LightData(kind, field) => {
+                f.debug_tuple("LightData").field(kind).field(field).finish()
+            }
+            BufferSource::RenderLive { name, value } => f
+                .debug_struct("RenderLive")
+                .field("name", name)
+                .field("value", value)
+                .finish(),
         }
     }
 }

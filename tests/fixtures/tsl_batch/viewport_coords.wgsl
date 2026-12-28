@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -17,10 +17,10 @@ var<private> output : OutputStruct;
 // uniforms
 
 struct renderStruct {
-	cameraProjectionMatrix : mat4x4<f32>,
-	cameraViewMatrix : mat4x4<f32>,
 	nodeUniform1 : vec2<f32>,
-	nodeUniform0 : vec4<f32>
+	nodeUniform0 : vec4<f32>,
+	cameraProjectionMatrix : mat4x4<f32>,
+	cameraViewMatrix : mat4x4<f32>
 };
 @binding( 0 ) @group( 0 )
 var<uniform> render : renderStruct;

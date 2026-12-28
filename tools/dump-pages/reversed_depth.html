@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - what a reversed depth buffer changes in WGSL</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			for tests/nodes_reversed_depth_wgsl.rs. A reversed depth buffer changes
+			no material of webgpu_reversed_depth_buffer, so here are ones it does.
+
+			A plane whose fragmentNode holds the two depth conversions and the two
+			tests of PostProcessingUtils.js, and one MeshPhongMaterial per kind of
+			shadow: a spot light through PCFShadowFilter, a point light, and a spot
+			light through VSMShadowFilter. The lights are in a scene each.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { float, uv, vec4, perspectiveDepthToViewZ, orthographicDepthToViewZ } from 'three/tsl';
+
+			const { isBackgroundDepth, isDepthInFront } = THREE.TSL;
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 3, 6 );
+			camera.lookAt( 0, 0, 0 );
+
+			const geometry = new THREE.PlaneGeometry( 4, 4 );
+
+			const probe = new THREE.MeshBasicNodeMaterial();
+			probe.name = 'conversions';
+			const depth = uv().x;
+			probe.fragmentNode = vec4(
+				perspectiveDepthToViewZ( depth, float( 0.5 ), float( 80 ) ),
+				orthographicDepthToViewZ( depth, float( 0.5 ), float( 80 ) ),
+				isBackgroundDepth( depth ).select( float( 1 ), float( 0 ) ),
+				isDepthInFront( depth, uv().y ).select( float( 1 ), float( 0 ) )
+			);
+
+			const probes = new THREE.Scene();
+			probes.add( new THREE.Mesh( geometry, probe ) );
+
+			const shadowed = ( name, light ) => {
+
+				const material = new THREE.MeshPhongMaterial( { color: 0xffffff } );
+				material.name = name;
+				const receiver = new THREE.Mesh( geometry, material );
+				receiver.receiveShadow = true;
+				const caster = new THREE.Mesh( geometry, material );
+				caster.castShadow = true;
+				caster.receiveShadow = true;
+				caster.position.z = 1;
+				light.position.set( 0, 0, 4 );
+				light.castShadow = true;
+				const scene = new THREE.Scene();
+				scene.add( receiver, caster, light );
+				return scene;
+
+			};
+
+			const scenes = [
+				probes,
+				shadowed( 'spot', new THREE.SpotLight( 0xffffff, 100 ) ),
+				shadowed( 'point', new THREE.PointLight( 0xffffff, 100 ) ),
+				shadowed( 'vsm', new THREE.SpotLight( 0xffffff, 100 ) )
+			];
+
+			const renderer = new THREE.WebGPURenderer( { reversedDepthBuffer: true } );
+			renderer.shadowMap.enabled = true;
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				for ( const scene of scenes ) {
+
+					renderer.shadowMap.type = scene === scenes[ 3 ] ? THREE.VSMShadowMap : THREE.PCFShadowMap;
+					renderer.render( scene, camera );
+
+				}
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

@@ -1,9 +1,9 @@
 //! Port of `three.js/src/loaders/BufferGeometryLoader.js`: `data.index`,
 //! `data.attributes` and `data.morphAttributes` (plain, instanced and
 //! interleaved, of any typed-array kind but `Float64Array`), and
-//! `data.morphTargetsRelative`; and `instanceCount`, which is what makes a
-//! [`BufferGeometry`] an `InstancedBufferGeometry` here. Not ported: `groups`,
-//! `boundingSphere`, `name`, `userData`, `usage`, `gpuType`.
+//! `data.morphTargetsRelative`; `data.groups`; and `instanceCount`, which is
+//! what makes a [`BufferGeometry`] an `InstancedBufferGeometry` here. Not
+//! ported: `boundingSphere`, `name`, `userData`, `usage`, `gpuType`.
 //!
 //! `load()` reads from the filesystem instead of the examples web server; the
 //! JSON it parses is byte-identical to what the page fetches.
@@ -97,6 +97,26 @@ impl BufferGeometryLoader {
 
         if data["morphTargetsRelative"].as_bool() == Some(true) {
             geometry.morph_targets_relative = true;
+        }
+
+        // `data.groups || data.drawcalls || data.offsets`, the last two being
+        // what older exporters called them
+        let groups = ["groups", "drawcalls", "offsets"]
+            .iter()
+            .find_map(|key| data[key].as_array());
+        for group in groups.into_iter().flatten() {
+            // An open-ended group's `count: Infinity` is serialized as null.
+            // The renderer clamps every group to the buffer, so the largest
+            // index a buffer can have stands for it.
+            let count = match &group["count"] {
+                serde_json::Value::Null => u32::MAX as usize,
+                _ => usize_field(group, "count")?,
+            };
+            let material_index = match &group["materialIndex"] {
+                serde_json::Value::Null => 0,
+                _ => usize_field(group, "materialIndex")?,
+            };
+            geometry.add_group(usize_field(group, "start")?, count, material_index);
         }
 
         Ok(geometry)

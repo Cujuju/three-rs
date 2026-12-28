@@ -259,6 +259,11 @@ pub struct BufferGeometry {
     /// automatically what culling sees. The port's method has no field behind
     /// it, so the override lands here.
     pub bounding_sphere: Option<BoundingSphere>,
+    /// `geometry.boundingSphere = other.boundingSphere`: the sphere *object*
+    /// of something that keeps writing it, an
+    /// [`ImpostorAtlas`](crate::addons::utils::ImpostorAtlas)'s, whose bake
+    /// moves the bounds of every card at once. Ahead of `bounding_sphere`.
+    pub(crate) shared_bounding_sphere: Option<Rc<Cell<BoundingSphere>>>,
     /// `InstancedBufferGeometry.instanceCount`. `Some` makes this an
     /// `InstancedBufferGeometry`: `RenderObject.getDrawParameters()` reads it
     /// ahead of the object's own count, an `InstancedMesh`'s excepted, and its
@@ -305,6 +310,7 @@ impl Clone for BufferGeometry {
             groups: self.groups.clone(),
             draw_range: self.draw_range,
             bounding_sphere: self.bounding_sphere,
+            shared_bounding_sphere: self.shared_bounding_sphere.clone(),
             instance_count: self.instance_count,
             indirect: self.indirect.clone(),
             bounds: self.bounds.clone(),
@@ -556,6 +562,9 @@ impl BufferGeometry {
     /// the bounding sphere the render-list sort reads. Served from the same
     /// cache as [`compute_bounding_box`](Self::compute_bounding_box).
     pub(crate) fn bounding_sphere_center(&self) -> Vector3 {
+        if let Some(sphere) = &self.shared_bounding_sphere {
+            return sphere.get().center;
+        }
         match self.compute_bounding_box() {
             Some(box3) => box3.center(),
             None => Vector3::ZERO,
@@ -595,6 +604,9 @@ impl BufferGeometry {
     /// whose `boundingSphere` is never invalidated by itself: there a moved
     /// vertex needs `computeBoundingSphere()` called again by hand.
     pub fn compute_bounding_sphere(&self) -> Option<BoundingSphere> {
+        if let Some(sphere) = &self.shared_bounding_sphere {
+            return Some(sphere.get());
+        }
         if let Some(sphere) = self.bounding_sphere {
             return Some(sphere);
         }

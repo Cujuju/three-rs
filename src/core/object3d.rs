@@ -90,6 +90,16 @@ pub struct Object3D {
     /// shadow maps, which makes it a different program from the same material
     /// on a non-receiving object.
     pub receive_shadow: bool,
+    /// `Object3D.static` (a keyword in Rust): the object never changes once it
+    /// has been drawn, its transform, geometry and material settings
+    /// included, so the renderer need not look at them again. A change made
+    /// anyway is not drawn. Set it back to `false` to have the object
+    /// refreshed on every draw.
+    ///
+    /// A static object is refreshed regardless when its material has a node
+    /// of its own, when it is a skinned mesh, and in a pass that writes
+    /// velocity.
+    pub is_static: bool,
     /// `object.occlusionTest` — not a declared `Object3D` property in three
     /// but an ad-hoc one the renderer reads (`RenderList.push()`,
     /// `WebGPUBackend.draw()`): when `true` the object's draws are wrapped in
@@ -162,6 +172,7 @@ impl std::fmt::Debug for Object3D {
             .field("is_light", &self.is_light)
             .field("cast_shadow", &self.cast_shadow)
             .field("receive_shadow", &self.receive_shadow)
+            .field("is_static", &self.is_static)
             .field("occlusion_test", &self.occlusion_test)
             .field("is_group", &self.is_group)
             .field("is_scene", &self.is_scene)
@@ -201,6 +212,7 @@ impl Default for Object3D {
             is_light: false,
             cast_shadow: false,
             receive_shadow: false,
+            is_static: false,
             occlusion_test: false,
             is_group: false,
             is_scene: false,
@@ -246,6 +258,7 @@ impl Clone for Object3D {
             is_light: self.is_light,
             cast_shadow: self.cast_shadow,
             receive_shadow: self.receive_shadow,
+            is_static: self.is_static,
             occlusion_test: false,
             is_group: self.is_group,
             is_scene: self.is_scene,

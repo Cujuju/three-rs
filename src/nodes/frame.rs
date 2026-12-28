@@ -86,6 +86,14 @@ pub trait NodeUpdate {
     /// [`PassNode`](crate::PassNode) is the only node that overrides it
     /// (`docs/nodes.md` §57.5); the default is a no-op.
     fn sync_before_build(&self, _samples: u32) {}
+    /// Three's `setup( builder )`, as far as a node has to know it happened:
+    /// called when a program is built that samples a texture registered to
+    /// this node. A node reached only through another node's `updateBefore()`
+    /// is updated before any such program exists, and three then draws its
+    /// materials without their `fragmentNode`.
+    /// [`TemporalReprojectNode`](crate::nodes::display::TemporalReprojectNode)
+    /// is the only node that overrides it; the default is a no-op.
+    fn set_up(&self) {}
 }
 
 /// One entry of three's `updateBeforeNodes` / `updateNodes` /
@@ -151,9 +159,10 @@ pub(crate) struct Claim {
 }
 
 /// Three's `NodeFrame`, the renderer's half: the clock and the update maps.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct NodeFrameState {
     /// `frameId`: incremented by [`update`](Self::update), once per frame.
+    /// The first frame's is 2, see [`default`](Self::default).
     pub frame_id: u64,
     /// `renderId`: which `render()` call is running. Three sets it to
     /// `info.calls` and puts the previous value back when a nested render
@@ -180,6 +189,29 @@ pub struct NodeFrameState {
     /// skeleton's last bones. Empty — and never walked — until a draw binds a
     /// velocity uniform. See [`crate::nodes::velocity`].
     pub(crate) velocity: crate::nodes::velocity::VelocityState,
+}
+
+impl Default for NodeFrameState {
+    /// The clock as three's first animation-loop callback finds it, one
+    /// update in. `Renderer.setAnimationLoop()` calls `Animation.start()`,
+    /// which runs its `update()` on the spot, so `nodeFrame.update()` counts
+    /// a frame before the callback is even stored: the first frame a page
+    /// draws has `frameId` 2. The temporal nodes pick their offsets from it
+    /// (`SSSNode` even bakes it into its shader), so the count starts at 1
+    /// here. `time` is not affected: it is still 0 on the first frame.
+    fn default() -> Self {
+        Self {
+            frame_id: 1,
+            render_id: 0,
+            time: 0.0,
+            delta_time: 0.0,
+            last_time: None,
+            renders: 0,
+            open: false,
+            maps: HashMap::new(),
+            velocity: Default::default(),
+        }
+    }
 }
 
 impl NodeFrameState {
@@ -210,6 +242,22 @@ impl NodeFrameState {
         self.open(now);
         self.renders += 1;
         std::mem::replace(&mut self.render_id, self.renders)
+    }
+
+    /// `Renderer.updateFrame( deltaTime )`: finish the open frame, if there is
+    /// one, and start the next. `deltaTime`, in seconds, replaces the time
+    /// since the last update when it is given.
+    pub(crate) fn start(&mut self, now: f64, delta_time: Option<f64>) {
+        match delta_time {
+            None => self.update(now),
+            Some(delta_time) => {
+                self.frame_id += 1;
+                self.delta_time = delta_time;
+                self.last_time = Some(now);
+                self.time += delta_time;
+            }
+        }
+        self.open = true;
     }
 
     /// Open a frame if none is open, as the first render of one does.
@@ -401,7 +449,7 @@ mod tests {
                 .filter(|w| w[0].0 == f && w[0].2 == what && w[1].2 == kind)
                 .count()
         };
-        for f in [1, 2] {
+        for f in [2, 3] {
             for what in ["before", "update", "after"] {
                 assert_eq!(count(f, what, "frame"), 1, "{what} FRAME in frame {f}");
                 assert_eq!(count(f, what, "render"), 2, "{what} RENDER in frame {f}");
@@ -409,7 +457,7 @@ mod tests {
             }
         }
         // Two frames, not four: the render into a target does not close one.
-        assert_eq!(frame.frame_id, 2);
+        assert_eq!(frame.frame_id, 3);
 
         // Order within the first draw of the first frame.
         let first: Vec<&str> = log
@@ -474,6 +522,6 @@ mod tests {
         frame.end_render(inner, false);
         assert_eq!(frame.render_id, outer_id);
         frame.end_render(outer, true);
-        assert_eq!(frame.frame_id, 1);
+        assert_eq!(frame.frame_id, 2);
     }
 }

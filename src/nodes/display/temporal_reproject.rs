@@ -5,18 +5,19 @@
 //! `velocity` attachment with a geometrically weighted 4-tap bilinear fetch
 //! (each tap trusted by how well the previous frame's depth and normal agree
 //! with the current surface), clips it to the YCoCg variance box of the
-//! current 3×3 neighbourhood, and writes the clipped history with
-//! `1 / frameCount` in alpha — the blend weight a downstream accumulating pass
-//! (`RecurrentDenoiseNode`) gives the
-//! current frame. The `Specular` mode also reprojects the reflection's
-//! parallax hit point (the beauty's alpha carries the SSR ray length) and
-//! blends the two histories.
+//! current 3×3 neighbourhood, and writes two attachments: the clipped
+//! history, and `1 / frameCount` — the *frame weight*, the blend weight a
+//! downstream accumulating pass (`RecurrentDenoiseNode`) gives the current
+//! frame. The colour is premultiplied by its coverage, which its alpha holds,
+//! so the alpha is reprojected and clipped with it. The `Specular` mode also
+//! reprojects the reflection's parallax hit point (the ray length comes from
+//! the `hitDistance` texture) and blends the two histories.
 //!
 //! Unlike [`TraaNode`](super::TraaNode) the node does not jitter the camera.
 //! It still claims the pipeline's view offset the way three's `setup()` does
 //! (`renderPipelineState.viewOffsetOwner`): before the pipeline renders it
-//! refreshes the camera's projection matrix and hands it to the velocity
-//! attachment, after it clears it. [`TemporalReprojectNode::attach`] installs
+//! hands the camera's projection matrix to the velocity attachment, after it
+//! clears it. [`TemporalReprojectNode::attach`] installs
 //! that, as `TraaNode::attach` does.
 //!
 //! Three's node is a `Node` with `updateBeforeType = FRAME`; so is this one
@@ -25,44 +26,51 @@
 //! three). As in `traa.rs`, `update_before()` asks for the scene pass first,
 //! so the beauty, normal and depth it reads are this frame's.
 //!
-//! **The history binding.** Three keeps one `texture()` node for the history
-//! and swaps its `value` between the internal history target and an external
-//! texture (`setHistoryTexture()`, used with `accumulate: false`), going back
-//! to the internal one for the frame after a resize. A texture node here binds
-//! its texture when the graph is built, so the port builds the resolve quad
-//! once per history source and picks the quad where three would swap the
-//! value (`_syncHistoryTextureBinding`).
+//! **The history binding.** Three keeps one `texture()` node each for the
+//! history's colour and frame weight and swaps their `value` between the
+//! internal history target and an external one (`setHistoryTexture()`, used
+//! with `accumulate: false`), going back to the internal one for the frame
+//! after a restart. A texture node here binds its texture when the graph is
+//! built, so the port builds the resolve quad once per history source and
+//! picks the quad where three would swap the values
+//! (`_syncHistoryTextureBinding`).
 //!
-//! **Previous depth and normal.** The previous depth is the history target's
-//! `DepthTexture` from the start (three starts from a 1×1 placeholder and
-//! points at it after the first copy; both read as an unusable depth that
-//! first frame), and the previous normal is a target of the normal's format,
-//! reallocated on every restart as three re-clones `normalNode.value`. Both
-//! are filled by copies at the bottom of `update_before()`, when the normal
-//! attachment matches the drawing buffer — three's guard is that the depth
-//! has an image, which on its pages implies the same.
+//! **Previous depth, matrices and normal.** `Reprojection` keeps the depth
+//! and the camera, as it does for `TraaNode`. The previous normal is a target
+//! of the normal's size and format, reallocated on every restart as three
+//! re-clones `normalNode.value`. Both are filled at the end of
+//! `update_before()`.
 //!
-//! Not ported: an orthographic camera, a logarithmic or reversed depth
-//! buffer, a beauty node other than a texture (three's `convertToTexture()`
+//! **The frame before `setup()`.** Three gives the seed and resolve materials
+//! their `fragmentNode` in `setup()`, which runs when a graph that samples the
+//! node is built. A `RecurrentDenoiseNode` updates its input before it draws
+//! the quad that samples it, so when nothing else samples the reprojection its
+//! first `updateBefore()` comes first, and both materials draw a node
+//! material's default: opaque black, with 0 in the second attachment. The
+//! denoiser then reads full coverage of nothing. The port builds its materials
+//! in the constructor, so it keeps the default as a quad of its own
+//! (`default_quad`) and draws it until [`NodeUpdate::set_up`] has been called.
+//!
+//! Not ported: an orthographic camera, a logarithmic depth buffer,
+//! a beauty node other than a texture (three's `convertToTexture()`
 //! of an arbitrary node — pass [`convert_to_texture`](super::convert_to_texture)'s
-//! texture), and a `RecurrentDenoiseNode` as the history source (pass its
 //! texture).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::cameras::{PerspectiveCamera, RenderCamera};
+use super::reprojection::{Reprojection, Uniform};
+use crate::cameras::PerspectiveCamera;
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::Matrix4;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, SettableValue, StructLayout, StructMember, TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, call, depth_texture_load, depth_texture_load_transformed, discard, dot, dpdx, dpdy,
-    epsilon, exp, float, floor, fwidth, get_view_position, if_then, int, ivec2, length, luminance,
-    max, mix, screen_coordinate, shader_fn, smoothstep, sqrt, struct_get, struct_new, struct_type,
-    texture_load, texture_load_transformed, texture_size, texture_uv, to_const, to_var,
-    to_var_intent, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec3, vec3_join, vec4_join,
-    ENV_RAY_LENGTH, ENV_RAY_LENGTH_THRESHOLD,
+    abs, block, call, depth_texture_load, discard, dot, dpdx, dpdy, epsilon, exp, float, floor,
+    fwidth, get_view_position, if_then, int, is_background_depth, ivec2, length, luminance, max,
+    mix, output_struct, safe_half_float, screen_coordinate, shader_fn, smoothstep, sqrt,
+    struct_get, struct_new, struct_type, texture_load, texture_size, texture_uv, to_assignable,
+    to_const, to_var, unpack_rgb_to_normal, uv, vec2, vec3, vec3_join, vec4_join, ENV_RAY_LENGTH,
+    ENV_RAY_LENGTH_THRESHOLD,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -81,23 +89,24 @@ const VARIANCE_GAMMA_MIN: f64 = 0.5;
 /// `VARIANCE_GAMMA_MAX`.
 const VARIANCE_GAMMA_MAX: f64 = 1.0;
 
-fn mat4_values(m: &Matrix4) -> Vec<f64> {
-    m.elements.to_vec()
-}
-
 /// `TemporalReprojectMode` — what the beauty input holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TemporalReprojectMode {
     /// `'diffuse'`: SSGI or scene colour. Surface-velocity reprojection only.
     #[default]
     Diffuse,
-    /// `'specular'`: SSR reflections, with the ray length in the beauty's
-    /// alpha. Adds the parallax hit-point reprojection.
+    /// `'specular'`: SSR reflections. Adds the parallax hit-point
+    /// reprojection, which needs
+    /// [`hit_distance`](TemporalReprojectOptions::hit_distance).
     Specular,
 }
 
+/// `normalDecode`: turns a texel of the normal attachment into the view-space
+/// normal.
+pub type NormalDecode = Rc<dyn Fn(NodeRef) -> NodeRef>;
+
 /// `TemporalReprojectNodeOptions`, the constructor's `options`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct TemporalReprojectOptions {
     /// `mode`, `'diffuse'` by default.
     pub mode: TemporalReprojectMode,
@@ -110,16 +119,23 @@ pub struct TemporalReprojectOptions {
     /// when `false` the history comes from
     /// [`TemporalReprojectNode::set_history_texture`] (a denoiser's output).
     pub accumulate: bool,
+    /// `normalDecode`: how a texel of the normal attachment is decoded.
+    /// `None` is three's default, `unpackRGBToNormal( value.rgb )`.
+    pub normal_decode: Option<NormalDecode>,
+    /// `hitDistance`: a texture with the reflection's ray length in red
+    /// (`SSRNode`'s). `None`, three's default, leaves the ray-length
+    /// statistics empty, so `Specular` mode sees only environment.
+    pub hit_distance: Option<Texture>,
 }
 
 /// `temporalReproject( beautyNode, depthNode, normalNode, velocityNode,
 /// camera, options )`.
 ///
 /// The inputs are the textures three's `convertToTexture()` / the pass's
-/// `getTextureNode()` would hand over: the beauty (on
-/// `webgpu_postprocessing_ssr_denoise` the SSR output, with the ray length in
-/// alpha), the scene pass's depth texture, its packed-normal attachment
-/// (`packNormalToRGB( normalView )` in `rgb`) and its `velocity` attachment.
+/// `getTextureNode()` would hand over: the beauty (premultiplied by the
+/// coverage in its alpha), the scene pass's depth texture, its normal
+/// attachment (`packNormalToRGB( normalView )` in `rgb`, or whatever
+/// `normal_decode` reads) and its `velocity` attachment.
 /// The camera must be the pass's.
 pub fn temporal_reproject(
     beauty: &Texture,
@@ -135,87 +151,6 @@ pub fn temporal_reproject(
 /// `TemporalReprojectNode` — see the module docs.
 pub struct TemporalReprojectNode(Rc<TemporalReprojectState>);
 
-/// One `uniform()` of three's: the graph's node and the value behind it.
-struct Uniform {
-    node: NodeRef,
-    value: SettableValue,
-}
-
-impl Uniform {
-    fn new(ty: Type, values: Vec<f64>) -> Self {
-        let (node, value) = uniform_settable(ty, values);
-        Self { node, value }
-    }
-
-    fn mat4(m: &Matrix4) -> Self {
-        Self::new(Type::Mat4, mat4_values(m))
-    }
-}
-
-/// `bindTemporalCameraUniforms( camera )`: the current and previous camera
-/// matrices.
-struct CameraUniforms {
-    world: Uniform,
-    view: Uniform,
-    projection: Uniform,
-    projection_inverse: Uniform,
-    world_position: Uniform,
-    previous_world: Uniform,
-    previous_view: Uniform,
-    previous_projection: Uniform,
-    previous_projection_inverse: Uniform,
-}
-
-impl CameraUniforms {
-    /// Every uniform starts as a copy of the camera, current and previous.
-    fn new(camera: &PerspectiveCamera) -> Self {
-        let world = RenderCamera::matrix_world(camera);
-        let position = camera.node.borrow().position;
-        Self {
-            world: Uniform::mat4(&world),
-            view: Uniform::mat4(&camera.matrix_world_inverse),
-            projection: Uniform::mat4(&camera.projection_matrix),
-            projection_inverse: Uniform::mat4(&camera.projection_matrix_inverse),
-            world_position: Uniform::new(Type::Vec3, vec![position.x, position.y, position.z]),
-            previous_world: Uniform::mat4(&world),
-            previous_view: Uniform::mat4(&camera.matrix_world_inverse),
-            previous_projection: Uniform::mat4(&camera.projection_matrix),
-            previous_projection_inverse: Uniform::mat4(&camera.projection_matrix_inverse),
-        }
-    }
-
-    /// `updateFromCamera( cam )`: roll the current values into the previous
-    /// ones, then read the camera. `worldPosition` is `cam.position`, as in
-    /// three.
-    fn update_from_camera(&self, camera: &PerspectiveCamera) {
-        self.previous_world.value.set(self.world.value.get());
-        self.previous_view.value.set(self.view.value.get());
-        self.previous_projection
-            .value
-            .set(self.projection.value.get());
-        self.previous_projection_inverse
-            .value
-            .set(self.projection_inverse.value.get());
-
-        self.world
-            .value
-            .set(mat4_values(&RenderCamera::matrix_world(camera)));
-        self.view
-            .value
-            .set(mat4_values(&camera.matrix_world_inverse));
-        self.projection
-            .value
-            .set(mat4_values(&camera.projection_matrix));
-        self.projection_inverse
-            .value
-            .set(mat4_values(&camera.projection_matrix_inverse));
-        let position = camera.node.borrow().position;
-        self.world_position
-            .value
-            .set(vec![position.x, position.y, position.z]);
-    }
-}
-
 /// The node's state, shared with the renderer's update-before registry.
 pub(crate) struct TemporalReprojectState {
     /// `this.beautyNode`'s texture.
@@ -224,34 +159,40 @@ pub(crate) struct TemporalReprojectState {
     depth: DepthTexture,
     /// `this.normalNode.value`.
     normal: Texture,
-    /// `this.velocityNode.value`, kept to build the external-history quad.
-    velocity: Texture,
+    /// `this.normalDecode`.
+    normal_decode: NormalDecode,
+    /// `this.hitDistanceNode`'s texture.
+    hit_distance: Option<Texture>,
     /// `this.camera`.
     camera: Rc<RefCell<PerspectiveCamera>>,
     /// `this.mode`.
     mode: TemporalReprojectMode,
     /// `this.accumulate`.
     accumulate: bool,
-    /// `this._historyRenderTarget`, with its `DepthTexture` (the previous
-    /// depth, filled by a copy).
+    /// `this._reprojection`.
+    reprojection: Reprojection,
+    /// `this._historyRenderTarget`: the colour, and the frame weight.
     history: RenderTarget,
-    /// `this._resolveRenderTarget`.
+    /// `this._resolveRenderTarget`, with the same two attachments.
     resolve: RenderTarget,
     /// `this._previousNormalTexture`, as a target so it can be allocated and
     /// copied into.
     previous_normal: RenderTarget,
+    /// `_quadMesh` with either material before `setup()`; see the module
+    /// docs.
+    default_quad: QuadMesh,
+    /// Whether three's `setup()` would have run.
+    is_set_up: Cell<bool>,
     /// `_quadMesh` with `this._seedMaterial`.
     seed_quad: QuadMesh,
     /// `_quadMesh` with `this._resolveMaterial`, reading the internal
     /// history.
     internal_quad: QuadMesh,
-    /// The same resolve reading `this._externalHistoryTexture`, built by
+    /// The same resolve reading `this._externalHistoryRenderTarget`, built by
     /// `set_history_texture()`.
     external_quad: RefCell<Option<QuadMesh>>,
     /// `this._resolution`.
     resolution: Uniform,
-    /// `this._cameraUniforms`.
-    camera_uniforms: CameraUniforms,
     /// `this.maxFrames`.
     max_frames: Uniform,
     /// `this.hitPointReprojection`.
@@ -260,8 +201,10 @@ pub(crate) struct TemporalReprojectState {
     clamp_intensity: Uniform,
     /// `this.flickerSuppression`.
     flicker_suppression: Uniform,
-    /// `this._textureNode` — `passTexture( this, resolve.texture )`.
+    /// `this._textureNode` — `passTexture( this, resolve.textures[ 0 ] )`.
     node: NodeRef,
+    /// `this._frameWeightNode` — `passTexture( this, resolve.textures[ 1 ] )`.
+    frame_weight_node: NodeRef,
     /// Whether `attach()` installed the view-offset hooks.
     attached: Cell<bool>,
 }
@@ -291,13 +234,25 @@ impl TemporalReprojectNode {
             mag_filter: TextureFilter::Linear,
         };
         // `new RenderTarget( 1, 1, { depthBuffer: false, type: HalfFloatType,
-        // depthTexture: new DepthTexture() } )`.
-        let history = RenderTarget::new_with_options(1, 1, half_float())
-            .expect("three-rs: the history target is a colour type");
-        history.set_depth_texture(DepthTexture::new());
+        // count: 2 } )`, the second attachment a `RedFormat` one.
+        let signal_and_weight = |signal: &str, weight: &str| {
+            let target = RenderTarget::new_with_options(1, 1, half_float())
+                .expect("three-rs: the history and resolve targets are a colour type");
+            target.set_count(2);
+            target.set_texture_name(0, signal);
+            target.set_texture_name(1, weight);
+            target.textures()[1].set_format(wgpu::TextureFormat::R16Float);
+            target
+        };
+        let history = signal_and_weight(
+            "Temporal Reproject / History",
+            "Temporal Reproject / History Frame Weight",
+        );
         history.set_copy_destination();
-        let resolve = RenderTarget::new_with_options(1, 1, half_float())
-            .expect("three-rs: the resolve target is a colour type");
+        let resolve = signal_and_weight(
+            "Temporal Reproject / Resolve",
+            "Temporal Reproject / Frame Weight",
+        );
         // `normalNode.value.clone()`: the format is re-read from the normal
         // at every restart, when the attachment has its final one.
         let previous_normal = RenderTarget::new_with_options(
@@ -311,13 +266,8 @@ impl TemporalReprojectNode {
         .expect("three-rs: the previous-normal target is a colour type");
         previous_normal.texture().set_format(normal.format());
         previous_normal.set_copy_destination();
-        depth.set_copyable();
-        history
-            .depth_texture()
-            .expect("three-rs: set just above")
-            .set_copyable();
 
-        let camera_uniforms = CameraUniforms::new(&camera.borrow());
+        let reprojection = Reprojection::new(depth, velocity, camera.clone());
         let resolution = Uniform::new(Type::Vec2, vec![0.0, 0.0]);
         let max_frames = Uniform::new(Type::F32, vec![32.0]);
         let hit_point_reprojection = Uniform::new(
@@ -328,36 +278,47 @@ impl TemporalReprojectNode {
         let flicker_suppression = Uniform::new(Type::F32, vec![1.0]);
 
         let seed_quad = QuadMesh::new(seed_material(beauty, &resolution.node));
-        let node = to_var(None, texture_uv(&resolve.texture(), uv()));
+        let resolved = resolve.textures();
+        let node = to_var(None, texture_uv(&resolved[0], uv()));
+        let frame_weight_node = to_var(None, texture_uv(&resolved[1], uv()));
 
         let mut state = TemporalReprojectState {
             beauty: beauty.clone(),
             depth: depth.clone(),
             normal: normal.clone(),
-            velocity: velocity.clone(),
+            normal_decode: options
+                .normal_decode
+                .unwrap_or_else(|| Rc::new(|value: NodeRef| unpack_rgb_to_normal(value.rgb()))),
+            hit_distance: options.hit_distance,
             camera,
             mode,
             accumulate: options.accumulate,
+            reprojection,
             history,
             resolve,
             previous_normal,
+            default_quad: QuadMesh::new(default_material()),
+            is_set_up: Cell::new(false),
             seed_quad,
             internal_quad: QuadMesh::new(MeshBasicNodeMaterial::new()),
             external_quad: RefCell::new(None),
             resolution,
-            camera_uniforms,
             max_frames,
             hit_point_reprojection,
             clamp_intensity,
             flicker_suppression,
             node,
+            frame_weight_node,
             attached: Cell::new(false),
         };
-        let history_texture = state.history.texture();
-        state.internal_quad = QuadMesh::new(state.resolve_material(&history_texture));
+        state.internal_quad = QuadMesh::new(state.resolve_material(&state.history));
 
         let state = Rc::new(state);
-        register_texture_update(state.resolve.texture().id(), &state);
+        // `passTexture( this, … )` twice: sampling either attachment updates
+        // the node.
+        for texture in &resolved {
+            register_texture_update(texture.id(), &state);
+        }
         Self(state)
     }
 
@@ -373,8 +334,20 @@ impl TemporalReprojectNode {
         self.0.resolve.texture()
     }
 
+    /// `temporalReprojectNode.getFrameWeightNode()` — the resolved frame
+    /// weight, `1 / frameCount`, a `float`.
+    pub fn frame_weight_node(&self) -> NodeRef {
+        self.0.frame_weight_node.clone()
+    }
+
+    /// `this._resolveRenderTarget.textures[ 1 ]` — what
+    /// [`frame_weight_node`](Self::frame_weight_node) samples, in red.
+    pub fn frame_weight_texture(&self) -> Texture {
+        self.0.resolve.textures().swap_remove(1)
+    }
+
     /// `temporalReprojectNode.maxFrames` — the most frames the history may
-    /// stand for; the output alpha never drops below `1 / maxFrames`. 32 by
+    /// stand for; the frame weight never drops below `1 / maxFrames`. 32 by
     /// default.
     pub fn max_frames(&self) -> &SettableValue {
         &self.0.max_frames.value
@@ -400,20 +373,23 @@ impl TemporalReprojectNode {
     }
 
     /// `temporalReprojectNode.setHistoryTexture( source )` — the history to
-    /// reproject when the node does not `accumulate` its own: on
-    /// `webgpu_postprocessing_ssr_denoise`, the denoiser's output. `None`
-    /// goes back to the internal history. Three stores the texture whatever
-    /// `accumulate` is and binds it only when `accumulate` is `false`; so
-    /// does this.
-    pub fn set_history_texture(&self, texture: Option<&Texture>) {
-        let quad = texture.map(|texture| QuadMesh::new(self.0.resolve_material(texture)));
+    /// reproject when the node does not `accumulate` its own: a denoiser's
+    /// `getRenderTarget()`, whose first texture is the colour premultiplied by
+    /// its coverage and whose second is the frame weight. `None` goes back to
+    /// the internal history. Three stores the target whatever `accumulate` is
+    /// and binds it only when `accumulate` is `false`; so does this.
+    ///
+    /// # Panics
+    ///
+    /// If the target has no second texture.
+    pub fn set_history_texture(&self, source: Option<&RenderTarget>) {
+        let quad = source.map(|target| QuadMesh::new(self.0.resolve_material(target)));
         *self.0.external_quad.borrow_mut() = quad;
     }
 
     /// The `OnBeforeRenderPipeline` / `OnAfterRenderPipeline` half of
-    /// `setup()`: before the pipeline renders, refresh the camera's
-    /// projection matrix and give it to the velocity attachment
-    /// (`setViewOffset()`); after, clear it (`clearViewOffset()`). The node
+    /// `setup()`: before the pipeline renders, give the camera's
+    /// projection matrix to the velocity attachment (`setViewOffset()`); after, clear it (`clearViewOffset()`). The node
     /// does not jitter. Call once, on the pipeline whose output this node
     /// feeds; when the pipeline already has a view-offset owner (a TRAA node,
     /// say) nothing is installed, as in three.
@@ -439,20 +415,20 @@ impl TemporalReprojectNode {
     }
 
     /// `temporalReprojectNode.dispose()`: release the GPU textures of the
-    /// history, resolve and previous-normal targets. The crate has no
-    /// `dispose()` on a target, so this drops the textures and returns the
-    /// targets to their 1×1 starting size; a node rendered again afterwards
-    /// starts a fresh history, as three's would after its targets were
-    /// recreated.
+    /// history, resolve and previous-normal targets and the previous depth.
+    /// The crate has no `dispose()` on a target, so this drops the textures
+    /// and returns the targets to their 1×1 starting size; a node rendered
+    /// again afterwards starts a fresh history, as three's would after its
+    /// targets were recreated.
     pub fn dispose(&self) {
         let state = &self.0;
-        for target in [&state.history, &state.resolve, &state.previous_normal] {
+        for target in [&state.previous_normal, &state.history, &state.resolve] {
             target.set_size(1, 1);
-            target.texture().clear_gpu();
+            for texture in target.textures() {
+                texture.clear_gpu();
+            }
         }
-        if let Some(depth) = state.history.depth_texture() {
-            depth.inner().borrow_mut().gpu = None;
-        }
+        state.reprojection.dispose();
     }
 
     /// The `TemporalReproject.seed` quad material, for the dump gate.
@@ -477,9 +453,8 @@ impl TemporalReprojectState {
     /// `setViewOffset()`: three only keeps the velocity attachment's
     /// projection unjittered — there is no jitter of its own to apply.
     fn set_view_offset(&self, renderer: &mut Renderer) {
-        let mut camera = self.camera.borrow_mut();
-        camera.update_projection_matrix();
-        renderer.set_velocity_projection_matrix(Some(camera.projection_matrix));
+        let projection = self.camera.borrow().projection_matrix;
+        renderer.set_velocity_projection_matrix(Some(projection));
     }
 
     /// `setSize( width, height )`.
@@ -490,33 +465,28 @@ impl TemporalReprojectState {
     }
 
     /// `this._resolveMaterial` with `_buildResolve()`'s `fragmentNode`,
-    /// reading `history`.
-    fn resolve_material(&self, history: &Texture) -> MeshBasicNodeMaterial {
-        let cam = &self.camera_uniforms;
+    /// reading `history`'s two textures.
+    fn resolve_material(&self, history: &RenderTarget) -> MeshBasicNodeMaterial {
+        let history = history.textures();
+        assert!(
+            history.len() >= 2,
+            "three-rs: temporal_reproject()'s history needs a colour and a frame-weight texture"
+        );
         let fragment = resolve_node(&ResolveInputs {
             beauty: &self.beauty,
             depth: &self.depth,
             normal: &self.normal,
-            velocity: &self.velocity,
-            history,
-            previous_depth: &self
-                .history
-                .depth_texture()
-                .expect("three-rs: the history target carries a DepthTexture"),
+            normal_decode: &*self.normal_decode,
+            hit_distance: self.hit_distance.as_ref(),
+            history: &history[0],
+            history_frame_weight: &history[1],
+            reprojection: &self.reprojection,
             previous_normal: &self.previous_normal.texture(),
-            resolution: self.resolution.node.clone(),
-            view: cam.view.node.clone(),
-            projection_inverse: cam.projection_inverse.node.clone(),
-            world: cam.world.node.clone(),
-            world_position: cam.world_position.node.clone(),
-            previous_world: cam.previous_world.node.clone(),
-            previous_view: cam.previous_view.node.clone(),
-            previous_projection: cam.previous_projection.node.clone(),
-            previous_projection_inverse: cam.previous_projection_inverse.node.clone(),
-            max_frames: self.max_frames.node.clone(),
-            hit_point_reprojection: self.hit_point_reprojection.node.clone(),
-            clamp_intensity: self.clamp_intensity.node.clone(),
-            flicker_suppression: self.flicker_suppression.node.clone(),
+            resolution: &self.resolution.node,
+            max_frames: &self.max_frames.node,
+            hit_point_reprojection: &self.hit_point_reprojection.node,
+            clamp_intensity: &self.clamp_intensity.node,
+            flicker_suppression: &self.flicker_suppression.node,
             specular: self.mode == TemporalReprojectMode::Specular,
         });
         let mut material = MeshBasicNodeMaterial::new();
@@ -532,6 +502,11 @@ impl NodeUpdate for TemporalReprojectState {
         NodeUpdateType::Frame
     }
 
+    /// `TemporalReprojectNode.setup( builder )`.
+    fn set_up(&self) {
+        self.is_set_up.set(true);
+    }
+
     /// `TemporalReprojectNode.updateBefore( frame )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
         // The scene pass first — see the module docs.
@@ -539,38 +514,45 @@ impl NodeUpdate for TemporalReprojectState {
             renderer.update_before_node(&pass);
         }
 
-        self.camera_uniforms
-            .update_from_camera(&self.camera.borrow());
+        self.reprojection.sync_camera();
 
         let (width, height) = renderer.drawing_buffer_size();
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.
         let mut renderer = renderer.reset_state();
 
-        let needs_restart = self.history.size() != (width, height);
+        let needs_restart =
+            self.reprojection.needs_history_reset() || self.history.size() != (width, height);
         self.set_size(width, height);
+        let is_set_up = self.is_set_up.get();
+
+        // Make sure everything the resolve binds is allocated: a resize drops
+        // the targets' GPU textures.
+        renderer.init_render_target(&self.history);
+        renderer.init_render_target(&self.resolve);
+        self.reprojection.init(&mut renderer);
 
         let mut history_swapped_for_restart = false;
         if needs_restart {
-            renderer.init_render_target(&self.history);
-            renderer.init_render_target(&self.resolve);
-
             // `this._previousNormalTexture = this.normalNode.value.clone()`.
-            self.previous_normal.set_size(width, height);
+            let (normal_width, normal_height) = self.normal.size();
+            self.previous_normal.set_size(normal_width, normal_height);
             let previous_normal = self.previous_normal.texture();
-            if previous_normal.format() != self.normal.format() {
-                previous_normal.set_format(self.normal.format());
-                previous_normal.clear_gpu();
-            }
+            previous_normal.set_format(self.normal.format());
+            previous_normal.clear_gpu();
             renderer.init_render_target(&self.previous_normal);
 
-            // External history (a denoiser's feedback) is stale at the old
-            // resolution — use the freshly seeded internal history for this
+            // External history (a denoiser's feedback) is incompatible after
+            // a restart — use the freshly seeded internal history for this
             // frame instead.
             history_swapped_for_restart = !self.accumulate && self.external_quad.borrow().is_some();
 
             renderer.set_render_target(Some(self.history.clone()));
-            renderer.render_quad(&self.seed_quad);
+            renderer.render_quad(if is_set_up {
+                &self.seed_quad
+            } else {
+                &self.default_quad
+            });
             renderer.set_render_target(None);
         }
 
@@ -579,6 +561,7 @@ impl NodeUpdate for TemporalReprojectState {
         {
             let external = self.external_quad.borrow();
             let quad = match (&*external, self.accumulate || history_swapped_for_restart) {
+                _ if !is_set_up => &self.default_quad,
                 (Some(quad), false) => quad,
                 _ => &self.internal_quad,
             };
@@ -587,18 +570,14 @@ impl NodeUpdate for TemporalReprojectState {
         renderer.set_render_target(None);
 
         if !history_swapped_for_restart && self.accumulate {
-            renderer.copy_render_texture(&self.resolve.texture(), &self.history.texture());
+            for (resolved, history) in self.resolve.textures().iter().zip(self.history.textures()) {
+                renderer.copy_render_texture(resolved, &history);
+            }
         }
 
-        // The current depth and normal become the previous ones.
-        if self.normal.has_gpu() && self.normal.size() == (width, height) {
-            let history_depth = self
-                .history
-                .depth_texture()
-                .expect("three-rs: the history target carries a DepthTexture");
-            renderer.copy_depth_texture(&self.depth, &history_depth);
-            renderer.copy_render_texture(&self.normal, &self.previous_normal.texture());
-        }
+        // Store the depth, camera matrices and normals for the next frame.
+        self.reprojection.update(&mut renderer);
+        renderer.copy_render_texture(&self.normal, &self.previous_normal.texture());
 
         // `RendererUtils.restoreRendererState( renderer, _rendererState )`.
         drop(renderer);
@@ -606,8 +585,20 @@ impl NodeUpdate for TemporalReprojectState {
     }
 }
 
+/// `new NodeMaterial()` drawn into the two attachments with no
+/// `fragmentNode`.
+fn default_material() -> MeshBasicNodeMaterial {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.name = "TemporalReproject.seed";
+    material.fragment_node = Some(output_struct(vec![
+        vec4_join(vec![vec3(0.0, 0.0, 0.0), float(1.0)]),
+        float(0.0),
+    ]));
+    material
+}
+
 /// `this._seedMaterial` with `_buildSeed()`'s `fragmentNode`: the beauty at
-/// the resolve texel, clamped at zero.
+/// the resolve texel, with a frame weight of 1.
 fn seed_material(beauty: &Texture, resolution: &NodeRef) -> MeshBasicNodeMaterial {
     let screen_texel = floor(screen_coordinate().sub(0.5)).to(Type::IVec2);
     let beauty_size = texture_size(TextureSource::Texture2D(beauty.clone()), int(0));
@@ -617,7 +608,10 @@ fn seed_material(beauty: &Texture, resolution: &NodeRef) -> MeshBasicNodeMateria
     );
     let mut material = MeshBasicNodeMaterial::new();
     material.name = "TemporalReproject.seed";
-    material.fragment_node = Some(texture_load(beauty, beauty_texel).max(0.0));
+    material.fragment_node = Some(output_struct(vec![
+        safe_half_float(texture_load(beauty, beauty_texel)),
+        float(1.0),
+    ]));
     material
 }
 
@@ -626,39 +620,35 @@ struct ResolveInputs<'a> {
     beauty: &'a Texture,
     depth: &'a DepthTexture,
     normal: &'a Texture,
-    velocity: &'a Texture,
+    normal_decode: &'a dyn Fn(NodeRef) -> NodeRef,
+    hit_distance: Option<&'a Texture>,
     history: &'a Texture,
-    previous_depth: &'a DepthTexture,
+    history_frame_weight: &'a Texture,
+    reprojection: &'a Reprojection,
     previous_normal: &'a Texture,
-    resolution: NodeRef,
-    view: NodeRef,
-    projection_inverse: NodeRef,
-    world: NodeRef,
-    world_position: NodeRef,
-    previous_world: NodeRef,
-    previous_view: NodeRef,
-    previous_projection: NodeRef,
-    previous_projection_inverse: NodeRef,
-    max_frames: NodeRef,
-    hit_point_reprojection: NodeRef,
-    clamp_intensity: NodeRef,
-    flicker_suppression: NodeRef,
+    resolution: &'a NodeRef,
+    max_frames: &'a NodeRef,
+    hit_point_reprojection: &'a NodeRef,
+    clamp_intensity: &'a NodeRef,
+    flicker_suppression: &'a NodeRef,
     specular: bool,
 }
 
-/// `_buildResolve()`'s `resolve` `Fn()`.
+/// `_buildResolve()`: the `resolve` `Fn()`, and the `outputStruct()` of its
+/// two members.
 #[inline(never)]
 fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
     let uv_node = uv();
-    let res = &inputs.resolution;
-    let fs = &inputs.flicker_suppression;
+    let reprojection = inputs.reprojection;
+    let res = inputs.resolution;
+    let fs = inputs.flicker_suppression;
     let mut statements = Vec::new();
 
     let screen_texel = to_const(None, floor(screen_coordinate().sub(0.5)).to(Type::IVec2));
     statements.push(screen_texel.clone());
     let depth = to_var(None, depth_texture_load(inputs.depth, screen_texel.clone()));
     statements.push(depth.clone());
-    statements.push(if_then(depth.greater_than_equal(1.0), vec![discard()]));
+    statements.push(if_then(is_background_depth(depth.clone()), vec![discard()]));
 
     let beauty_size = texture_size(TextureSource::Texture2D(inputs.beauty.clone()), int(0));
     let beauty_texel = call(
@@ -668,17 +658,17 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
 
     let input_color = to_var(
         None,
-        texture_load(inputs.beauty, beauty_texel.clone()).max(0.0),
+        safe_half_float(texture_load(inputs.beauty, beauty_texel.clone())),
     );
     statements.push(input_color.clone());
     let view_normal = to_var(
         None,
-        unpack_rgb_to_normal(texture_load(inputs.normal, screen_texel.clone()).rgb()),
+        (inputs.normal_decode)(texture_load(inputs.normal, screen_texel.clone())),
     );
     statements.push(view_normal.clone());
 
-    // Shared 3×3 beauty fetch: feeds both the variance-clip box and the SSR
-    // ray-length statistics. Specular mode assigns into it, which makes three
+    // 3×3 neighbourhood: the variance-clip box and the SSR ray-length
+    // statistics. Specular mode assigns into it, which makes three
     // declare it as a variable here; diffuse mode only reads it, so it is
     // generated where first read.
     let neighborhood_layout = neighborhood_struct();
@@ -687,27 +677,34 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
         &beauty_texel,
         &input_color,
         fs,
+        inputs.hit_distance,
         &neighborhood_layout,
     );
     if inputs.specular {
-        neighborhood = to_var_intent(neighborhood);
+        neighborhood = to_assignable(neighborhood);
         statements.push(neighborhood.clone());
     }
     let world_normal = to_var(
         None,
-        view_normal.transform_normal_by_inverse_view_matrix(inputs.view.clone()),
+        view_normal
+            .transform_normal_by_inverse_view_matrix(reprojection.camera_view_matrix.node.clone()),
     );
     statements.push(world_normal.clone());
 
     let view_position = to_var(
         None,
-        get_view_position(uv_node.clone(), depth, inputs.projection_inverse.clone()),
+        get_view_position(
+            uv_node.clone(),
+            depth,
+            reprojection.camera_projection_matrix_inverse.node.clone(),
+        ),
     );
     statements.push(view_position.clone());
     let world_position = to_var(
         None,
-        inputs
-            .world
+        reprojection
+            .camera_world_matrix
+            .node
             .mul(vec4_join(vec![view_position, float(1.0)]))
             .xyz(),
     );
@@ -717,39 +714,34 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
     let history_layout = history_result_struct();
     let history_ctx = HistoryContext {
         history: inputs.history,
-        previous_depth: inputs.previous_depth,
+        history_frame_weight: inputs.history_frame_weight,
+        previous_depth: reprojection.previous_depth_texture(),
         previous_normal: inputs.previous_normal,
-        resolution: res.clone(),
-        previous_projection_inverse: inputs.previous_projection_inverse.clone(),
-        previous_world: inputs.previous_world.clone(),
-        previous_view: inputs.previous_view.clone(),
-        world_position: world_position.clone(),
-        world_normal: world_normal.clone(),
+        resolution: res,
+        previous_projection_inverse: &reprojection.previous_camera_projection_matrix_inverse.node,
+        previous_world: &reprojection.previous_camera_world_matrix.node,
+        previous_view: &reprojection.previous_camera_view_matrix.node,
+        normal_decode: inputs.normal_decode,
+        world_position: &world_position,
+        world_normal: &world_normal,
         tap_layout: &tap_layout,
         history_layout: &history_layout,
     };
     let sample_history =
-        |reproj_uv: &NodeRef| sample_history_4tap(&history_ctx, reproj_uv, &input_color.rgb());
+        |reproj_uv: &NodeRef| sample_history_4tap(&history_ctx, reproj_uv, &input_color);
 
     // Surface-velocity reprojection — the base history for both modes.
-    let velocity_off = to_var(
-        None,
-        call(
-            &velocity_to_uv_offset(),
-            vec![texture_load(inputs.velocity, screen_texel).xy()],
-        ),
-    );
-    statements.push(velocity_off.clone());
-    let motion_factor = length(velocity_off.mul(res.clone()))
+    let history_uv = to_var(None, reprojection.get_history_uv(&uv_node, screen_texel));
+    statements.push(history_uv.clone());
+    let motion_factor = length(uv_node.sub(history_uv.clone()).mul(res.clone()))
         .div(float(MAX_VELOCITY_LENGTH))
         .saturate();
-
-    let history_uv = to_var(None, uv_node.sub(velocity_off));
-    statements.push(history_uv.clone());
     let surf = sample_history(&history_uv);
 
     let history_color = to_var(None, struct_get(&surf, &history_layout, "color"));
     statements.push(history_color.clone());
+    let history_frame_weight = to_var(None, struct_get(&surf, &history_layout, "frameWeight"));
+    statements.push(history_frame_weight.clone());
     let total_confidence = to_var(None, float(1.0));
     statements.push(total_confidence.clone());
     let history_trust = to_var(None, float(0.0));
@@ -764,24 +756,26 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
             surf: &surf,
             world_position: &world_position,
             world_normal: &world_normal,
-            camera_world_position: &inputs.world_position,
-            previous_view: &inputs.previous_view,
-            previous_projection: &inputs.previous_projection,
-            hit_point_reprojection: &inputs.hit_point_reprojection,
+            reprojection,
+            hit_point_reprojection: inputs.hit_point_reprojection,
             motion_factor: &motion_factor,
             input_color: &input_color,
             history_color: &history_color,
+            history_frame_weight: &history_frame_weight,
             total_confidence: &total_confidence,
             history_trust: &history_trust,
             sample_history: &sample_history,
         }));
     }
 
-    let a = history_color.a().max(epsilon());
+    let a = history_frame_weight.max(epsilon());
 
     // Universal stretch guard: reduce confidence where a small area is
     // projected over a large one.
-    let stretch_confidence = reprojection_stretch_confidence(&history_uv, res);
+    let stretch_confidence = call(
+        &reprojection_stretch_confidence(),
+        vec![history_uv, res.clone()],
+    );
     statements.push(total_confidence.mul_assign(stretch_confidence.pow(2.0)));
 
     let variance_gamma = mix(
@@ -789,7 +783,7 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
         float(VARIANCE_GAMMA_MAX),
         motion_factor.one_minus().pow2(),
     );
-    let clipped_rgb = to_var(
+    let clipped = to_var(
         None,
         apply_variance_clipping(
             &history_color,
@@ -799,7 +793,7 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
             fs,
         ),
     );
-    statements.push(clipped_rgb.clone());
+    statements.push(clipped.clone());
 
     let clamp_intensity = inputs
         .clamp_intensity
@@ -812,9 +806,9 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
                     .clamp(0.0, 1.0),
             ),
         );
-    statements.push(history_color.rgb().assign(mix(
-        history_color.rgb(),
-        clipped_rgb.clone(),
+    statements.push(history_color.assign(mix(
+        history_color.clone(),
+        clipped.clone(),
         clamp_intensity.clone(),
     )));
 
@@ -822,7 +816,7 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
     // node as `historyColor.rgb`, so it reads the colour after the
     // assignment above; the port reads it there too.
     statements.push(
-        total_confidence.mul_assign(exp(length(history_color.rgb().sub(clipped_rgb))
+        total_confidence.mul_assign(exp(length(history_color.rgb().sub(clipped.rgb()))
             .mul(clamp_intensity)
             .mul(30.0)
             .negate())),
@@ -835,36 +829,28 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
 
     statements.push(if_then(
         total_confidence.less_than(epsilon()),
-        vec![history_color.assign(vec4_join(vec![input_color.rgb(), float(1.0)]))],
+        vec![history_color.assign(input_color)],
     ));
 
-    let current_frame_count = to_var(
-        None,
-        float(1.0)
-            .div(a)
-            .mul(total_confidence)
-            .add(1.0)
-            .min(inputs.max_frames.clone()),
-    );
-    statements.push(current_frame_count.clone());
+    // A miss is a valid sample with zero coverage, so every frame counts.
+    let current_frame_count = float(1.0)
+        .div(a)
+        .mul(total_confidence)
+        .add(1.0)
+        .min(inputs.max_frames.clone());
 
-    if inputs.specular {
-        // A black current sample means no reflection was found this frame (a
-        // miss, not dark): the next accumulating pass will count it, so take
-        // one frame back.
-        statements.push(if_then(
-            length(input_color.rgb()).less_than(epsilon()),
-            vec![current_frame_count.assign(current_frame_count.sub(1.0).max(1.0))],
-        ));
-    }
-
-    block(
+    let resolve_layout = resolve_struct();
+    let resolved = block(
         statements,
-        vec4_join(vec![
-            history_color.rgb(),
-            float(1.0).div(current_frame_count),
-        ]),
-    )
+        struct_new(
+            &resolve_layout,
+            vec![history_color, float(1.0).div(current_frame_count)],
+        ),
+    );
+    output_struct(vec![
+        struct_get(&resolved, &resolve_layout, "color"),
+        struct_get(&resolved, &resolve_layout, "frameWeight"),
+    ])
 }
 
 /// What `resolveSpecularHistory()` closes over.
@@ -876,13 +862,12 @@ struct SpecularInputs<'a> {
     surf: &'a NodeRef,
     world_position: &'a NodeRef,
     world_normal: &'a NodeRef,
-    camera_world_position: &'a NodeRef,
-    previous_view: &'a NodeRef,
-    previous_projection: &'a NodeRef,
+    reprojection: &'a Reprojection,
     hit_point_reprojection: &'a NodeRef,
     motion_factor: &'a NodeRef,
     input_color: &'a NodeRef,
     history_color: &'a NodeRef,
+    history_frame_weight: &'a NodeRef,
     total_confidence: &'a NodeRef,
     history_trust: &'a NodeRef,
     sample_history: &'a dyn Fn(&NodeRef) -> NodeRef,
@@ -900,23 +885,27 @@ fn uv_in_range(uv: &NodeRef) -> NodeRef {
 
 /// `resolveSpecularHistory()` with the three assignments `_buildResolve()`
 /// makes from its result: the parallax hit-point history blended over the
-/// surface one. Returns the statements, in three's order.
+/// surface one. The frame weight stays with the surface tap. Returns the statements, in three's order.
 #[inline(never)]
 fn resolve_specular_history(inputs: &SpecularInputs) -> Vec<NodeRef> {
     let layout = inputs.history_layout;
     let nb_layout = inputs.neighborhood_layout;
+    let reprojection = inputs.reprojection;
     let mut statements = Vec::new();
 
     let surf_valid = uv_in_range(inputs.history_uv);
 
     let history_uv_hit = to_var(
         None,
-        reproject_hit_point(
-            inputs.world_position,
-            &struct_get(inputs.neighborhood, nb_layout, "rayLength"),
-            inputs.camera_world_position,
-            inputs.previous_view,
-            inputs.previous_projection,
+        call(
+            &reproject_hit_point(),
+            vec![
+                inputs.world_position.clone(),
+                struct_get(inputs.neighborhood, nb_layout, "rayLength"),
+                reprojection.camera_world_matrix.node.element(3).xyz(),
+                reprojection.previous_camera_view_matrix.node.clone(),
+                reprojection.previous_camera_projection_matrix.node.clone(),
+            ],
         ),
     );
     statements.push(history_uv_hit.clone());
@@ -925,8 +914,8 @@ fn resolve_specular_history(inputs: &SpecularInputs) -> Vec<NodeRef> {
 
     let hit = (inputs.sample_history)(&history_uv_hit);
 
-    let hc_hit = struct_get(&hit, layout, "color").rgb().max(0.0);
-    let hc_surf = struct_get(inputs.surf, layout, "color").rgb().max(0.0);
+    let hc_hit = struct_get(&hit, layout, "color").max(0.0);
+    let hc_surf = struct_get(inputs.surf, layout, "color").max(0.0);
 
     let conf_hit = hit_valid.select(struct_get(&hit, layout, "tapConfidence"), float(0.0));
     let conf_surf = surf_valid.select(struct_get(inputs.surf, layout, "tapConfidence"), float(0.0));
@@ -943,7 +932,7 @@ fn resolve_specular_history(inputs: &SpecularInputs) -> Vec<NodeRef> {
         ),
     );
 
-    let curvature_factor = length(fwidth(inputs.world_normal.clone()))
+    let curvature_factor = length(fwidth(inputs.world_normal.xyz()))
         .mul(50.0)
         .clamp(0.0, 1.0);
 
@@ -964,22 +953,28 @@ fn resolve_specular_history(inputs: &SpecularInputs) -> Vec<NodeRef> {
 
     let color = to_var(
         None,
-        vec4_join(vec![
-            hc_hit
-                .mul(w_hit.clone())
-                .add(hc_surf.mul(w_surf.clone()))
-                .div(w_sum.clone()),
-            struct_get(inputs.surf, layout, "color").a(),
-        ]),
+        hc_hit
+            .mul(w_hit.clone())
+            .add(hc_surf.mul(w_surf.clone()))
+            .div(w_sum.clone()),
     );
     statements.push(color.clone());
-    let confidence = conf_hit.mul(w_hit).add(conf_surf.mul(w_surf)).div(w_sum);
+    let confidence = conf_hit
+        .mul(w_hit.clone())
+        .add(conf_surf.mul(w_surf.clone()))
+        .div(w_sum);
 
-    // A near-black blend means neither tap was usable — fall back to the
-    // current frame.
+    // Neither tap was usable or the history has no coverage — fall back to
+    // the current frame.
     statements.push(if_then(
-        length(color.rgb()).less_than(epsilon()),
-        vec![color.assign(vec4_join(vec![inputs.input_color.rgb(), float(1.0)]))],
+        w_hit
+            .add(w_surf)
+            .less_than(epsilon())
+            .or(color.a().less_than(epsilon())),
+        vec![
+            color.assign(inputs.input_color.clone()),
+            inputs.history_frame_weight.assign(float(1.0)),
+        ],
     ));
 
     statements.push(inputs.history_color.assign(color));
@@ -988,15 +983,15 @@ fn resolve_specular_history(inputs: &SpecularInputs) -> Vec<NodeRef> {
     statements
 }
 
-/// `struct( { mean: 'vec3', stdColor: 'vec3', rayLength: 'float',
+/// `struct( { mean: 'vec4', stdColor: 'vec4', rayLength: 'float',
 /// envProbability: 'float', stdDevRayLength: 'float' } )` —
-/// `neighborhoodStruct`, the third struct the module creates.
+/// `neighborhoodStruct`, the first struct the module creates.
 fn neighborhood_struct() -> Rc<StructLayout> {
     struct_type(
-        "StructType2",
+        "StructType0",
         vec![
-            StructMember::new("mean", Type::Vec3),
-            StructMember::new("stdColor", Type::Vec3),
+            StructMember::new("mean", Type::Vec4),
+            StructMember::new("stdColor", Type::Vec4),
             StructMember::new("rayLength", Type::F32),
             StructMember::new("envProbability", Type::F32),
             StructMember::new("stdDevRayLength", Type::F32),
@@ -1004,26 +999,39 @@ fn neighborhood_struct() -> Rc<StructLayout> {
     )
 }
 
-/// `bilinearTapStruct` — `{ color: 'vec4', weight: 'float', confidence:
-/// 'float' }`.
+/// `bilinearTapStruct` — `{ color: 'vec4', frameWeight: 'float', weight:
+/// 'float', confidence: 'float' }`.
 fn bilinear_tap_struct() -> Rc<StructLayout> {
     struct_type(
-        "StructType0",
+        "StructType1",
         vec![
             StructMember::new("color", Type::Vec4),
+            StructMember::new("frameWeight", Type::F32),
             StructMember::new("weight", Type::F32),
             StructMember::new("confidence", Type::F32),
         ],
     )
 }
 
-/// `historyResultStruct` — `{ color: 'vec4', tapConfidence: 'float',
-/// minConfidence: 'float' }`.
-fn history_result_struct() -> Rc<StructLayout> {
+/// `resolveStruct` — `{ color: 'vec4', frameWeight: 'float' }`.
+fn resolve_struct() -> Rc<StructLayout> {
     struct_type(
-        "StructType1",
+        "StructType2",
         vec![
             StructMember::new("color", Type::Vec4),
+            StructMember::new("frameWeight", Type::F32),
+        ],
+    )
+}
+
+/// `historyResultStruct` — `{ color: 'vec4', frameWeight: 'float',
+/// tapConfidence: 'float', minConfidence: 'float' }`.
+fn history_result_struct() -> Rc<StructLayout> {
+    struct_type(
+        "StructType3",
+        vec![
+            StructMember::new("color", Type::Vec4),
+            StructMember::new("frameWeight", Type::F32),
             StructMember::new("tapConfidence", Type::F32),
             StructMember::new("minConfidence", Type::F32),
         ],
@@ -1125,18 +1133,24 @@ fn clip_to_aabb() -> Rc<FnDef> {
     shader_fn(
         Some("clipToAABB"),
         vec![
-            ("history", Type::Vec3),
-            ("boxMin", Type::Vec3),
-            ("boxMax", Type::Vec3),
+            ("history", Type::Vec4),
+            ("boxMin", Type::Vec4),
+            ("boxMax", Type::Vec4),
         ],
-        Type::Vec3,
+        Type::Vec4,
         |args| {
             let (history, box_min, box_max) = (&args[0], &args[1], &args[2]);
             let p_clip = to_const(None, box_max.add(box_min.clone()).mul(0.5));
             let e_clip = box_max.sub(box_min.clone()).mul(0.5).add(1e-7);
             let v_clip = to_const(None, history.sub(p_clip.clone()));
             let abs_unit = to_const(None, v_clip.div(e_clip).abs());
-            let max_unit = to_const(None, max(max(abs_unit.x(), abs_unit.y()), abs_unit.z()));
+            let max_unit = to_const(
+                None,
+                max(
+                    max(max(abs_unit.x(), abs_unit.y()), abs_unit.z()),
+                    abs_unit.w(),
+                ),
+            );
             max_unit
                 .greater_than(1.0)
                 .select(p_clip.add(v_clip.div(max_unit.clone())), history.clone())
@@ -1145,15 +1159,16 @@ fn clip_to_aabb() -> Rc<FnDef> {
 }
 
 /// `collectNeighborhood( beautyTexture, beautyTexel, inputColor,
-/// flickerSuppression )`: one pass over the 3×3 beauty neighbourhood for the
-/// YCoCg colour moments and, by Welford, the SSR ray-length statistics of the
-/// screen-space hits.
+/// flickerSuppression, hitDistanceTexture )`: one pass over the 3×3
+/// neighbourhood for the YCoCg colour and coverage moments and, by Welford,
+/// the SSR ray-length statistics of the screen-space hits.
 #[inline(never)]
 fn collect_neighborhood(
     beauty: &Texture,
     beauty_texel: &NodeRef,
     input_color: &NodeRef,
     flicker_suppression: &NodeRef,
+    hit_distance: Option<&Texture>,
     layout: &Rc<StructLayout>,
 ) -> NodeRef {
     const OFFSETS: [(i64, i64); 8] = [
@@ -1167,11 +1182,15 @@ fn collect_neighborhood(
         (-1, 0),
     ];
 
-    // Colour moments (YCoCg) — the centre reuses the fetched input colour.
-    let center = rgb_to_ycocg(&dampen_for_variance_clip(
-        &input_color.rgb(),
-        flicker_suppression,
-    ));
+    // Colour (YCoCg) and coverage moments — the centre reuses the fetched
+    // input colour.
+    let sample = |color: &NodeRef| {
+        vec4_join(vec![
+            rgb_to_ycocg(&dampen_for_variance_clip(&color.rgb(), flicker_suppression)),
+            color.a(),
+        ])
+    };
+    let center = sample(input_color);
     let moment1 = to_var(None, center.clone());
     let moment2 = to_var(None, center.pow2());
 
@@ -1185,39 +1204,53 @@ fn collect_neighborhood(
         moment2.clone(),
         ray_length_sum.clone(),
         ray_length_count.clone(),
-        mean_ray_length.clone(),
         m2_ray_length.clone(),
     ];
+    // Only the hit distances read the running mean, so without them three's
+    // builder never meets the variable.
+    if hit_distance.is_some() {
+        statements.push(mean_ray_length.clone());
+    }
 
-    let accumulate_ray_length = |alpha: NodeRef| {
-        let delta = to_var(None, alpha.sub(mean_ray_length.clone()));
-        if_then(
-            alpha.less_than(ENV_RAY_LENGTH_THRESHOLD),
+    let accumulate_ray_length = |statements: &mut Vec<NodeRef>, x: i64, y: i64| {
+        let Some(hit_distance) = hit_distance else {
+            return;
+        };
+        let ray_length = to_const(
+            None,
+            texture_load(hit_distance, beauty_texel.add(ivec2(int(x), int(y))))
+                .x()
+                .max(0.0),
+        );
+        let delta = to_var(None, ray_length.sub(mean_ray_length.clone()));
+        statements.push(ray_length.clone());
+        statements.push(if_then(
+            ray_length.less_than(ENV_RAY_LENGTH_THRESHOLD),
             vec![
-                ray_length_sum.add_assign(alpha.clone()),
+                ray_length_sum.add_assign(ray_length.clone()),
                 ray_length_count.add_assign(1.0),
                 delta.clone(),
                 mean_ray_length.add_assign(delta.div(ray_length_count.clone())),
-                m2_ray_length.add_assign(delta.mul(alpha.sub(mean_ray_length.clone()))),
+                m2_ray_length.add_assign(delta.mul(ray_length.sub(mean_ray_length.clone()))),
             ],
-        )
+        ));
     };
 
-    statements.push(accumulate_ray_length(input_color.a()));
+    accumulate_ray_length(&mut statements, 0, 0);
 
     for (x, y) in OFFSETS {
         let neighbor = to_var(
             None,
-            texture_load(beauty, beauty_texel.add(ivec2(int(x), int(y)))).max(0.0),
+            safe_half_float(texture_load(
+                beauty,
+                beauty_texel.add(ivec2(int(x), int(y))),
+            )),
         );
         statements.push(neighbor.clone());
-        let c = rgb_to_ycocg(&dampen_for_variance_clip(
-            &neighbor.rgb(),
-            flicker_suppression,
-        ));
+        let c = sample(&neighbor);
         statements.push(moment1.add_assign(c.clone()));
         statements.push(moment2.add_assign(c.pow2()));
-        statements.push(accumulate_ray_length(neighbor.a()));
+        accumulate_ray_length(&mut statements, x, y);
     }
 
     let n = float((OFFSETS.len() + 1) as f64);
@@ -1271,25 +1304,36 @@ fn apply_variance_clipping(
     let clipped = call(
         &clip_to_aabb(),
         vec![
-            rgb_to_ycocg(&history_rgb.div(history_scale.clone())),
+            vec4_join(vec![
+                rgb_to_ycocg(&history_rgb.div(history_scale.clone())),
+                history_color.a(),
+            ]),
             box_min,
             box_max,
         ],
     );
-    block(vec![history_rgb], ycocg_to_rgb(&clipped).mul(history_scale))
+    block(
+        vec![history_rgb],
+        vec4_join(vec![
+            ycocg_to_rgb(&clipped.xyz()).mul(history_scale),
+            clipped.w(),
+        ]),
+    )
 }
 
 /// The shared inputs of every `sampleBilinearTap()` — three's `tapCtx`.
 struct HistoryContext<'a> {
     history: &'a Texture,
+    history_frame_weight: &'a Texture,
     previous_depth: &'a DepthTexture,
     previous_normal: &'a Texture,
-    resolution: NodeRef,
-    previous_projection_inverse: NodeRef,
-    previous_world: NodeRef,
-    previous_view: NodeRef,
-    world_position: NodeRef,
-    world_normal: NodeRef,
+    normal_decode: &'a dyn Fn(NodeRef) -> NodeRef,
+    resolution: &'a NodeRef,
+    previous_projection_inverse: &'a NodeRef,
+    previous_world: &'a NodeRef,
+    previous_view: &'a NodeRef,
+    world_position: &'a NodeRef,
+    world_normal: &'a NodeRef,
     tap_layout: &'a Rc<StructLayout>,
     history_layout: &'a Rc<StructLayout>,
 }
@@ -1303,8 +1347,9 @@ fn sample_bilinear_tap(
     tap_coord: &NodeRef,
     bilinear_weight: NodeRef,
 ) -> NodeRef {
-    let color = texture_load_transformed(ctx.history, tap_coord.clone()).max(0.0);
-    let reproj_depth = depth_texture_load_transformed(ctx.previous_depth, tap_coord.clone());
+    let color = safe_half_float(texture_load(ctx.history, tap_coord.clone()));
+    let frame_weight = texture_load(ctx.history_frame_weight, tap_coord.clone()).x();
+    let reproj_depth = depth_texture_load(ctx.previous_depth, tap_coord.clone());
     let reproj_view_pos = get_view_position(
         tap_coord
             .to(Type::Vec2)
@@ -1317,10 +1362,9 @@ fn sample_bilinear_tap(
         .previous_world
         .mul(vec4_join(vec![reproj_view_pos.clone(), float(1.0)]))
         .xyz();
-    let reproj_world_norm = unpack_rgb_to_normal(
-        texture_load_transformed(ctx.previous_normal, tap_coord.clone()).rgb(),
-    )
-    .transform_normal_by_inverse_view_matrix(ctx.previous_view.clone());
+    let reproj_world_norm =
+        (ctx.normal_decode)(texture_load(ctx.previous_normal, tap_coord.clone()))
+            .transform_normal_by_inverse_view_matrix(ctx.previous_view.clone());
 
     let plane_diff = to_var(
         None,
@@ -1341,7 +1385,12 @@ fn sample_bilinear_tap(
         vec![plane_diff, divide],
         struct_new(
             ctx.tap_layout,
-            vec![color.mul(weight.clone()), weight, confidence],
+            vec![
+                color.mul(weight.clone()),
+                frame_weight.mul(weight.clone()),
+                weight,
+                confidence,
+            ],
         ),
     )
 }
@@ -1350,7 +1399,11 @@ fn sample_bilinear_tap(
 /// sample at `reprojUV`, falling back to the current colour when no tap is
 /// trusted.
 #[inline(never)]
-fn sample_history_4tap(ctx: &HistoryContext, reproj_uv: &NodeRef, input_rgb: &NodeRef) -> NodeRef {
+fn sample_history_4tap(
+    ctx: &HistoryContext,
+    reproj_uv: &NodeRef,
+    input_color: &NodeRef,
+) -> NodeRef {
     let reproj_pixel_coord = to_var(None, reproj_uv.mul(ctx.resolution.clone()).sub(0.5));
     let reproj_icoord = to_const(None, floor(reproj_pixel_coord.clone()).to(Type::IVec2));
     let f_coord = reproj_pixel_coord.fract();
@@ -1375,6 +1428,10 @@ fn sample_history_4tap(ctx: &HistoryContext, reproj_uv: &NodeRef, input_rgb: &No
         .add(get(&tap10, "color"))
         .add(get(&tap01, "color"))
         .add(get(&tap11, "color"));
+    let frame_weight_sum = get(&tap00, "frameWeight")
+        .add(get(&tap10, "frameWeight"))
+        .add(get(&tap01, "frameWeight"))
+        .add(get(&tap11, "frameWeight"));
     let weight_sum = get(&tap00, "weight")
         .add(get(&tap10, "weight"))
         .add(get(&tap01, "weight"))
@@ -1387,15 +1444,15 @@ fn sample_history_4tap(ctx: &HistoryContext, reproj_uv: &NodeRef, input_rgb: &No
         .min(get(&tap10, "confidence"))
         .min(get(&tap01, "confidence").min(get(&tap11, "confidence")));
 
+    let valid = weight_sum.greater_than(0.01);
+
     block(
         vec![reproj_pixel_coord],
         struct_new(
             ctx.history_layout,
             vec![
-                weight_sum.greater_than(0.01).select(
-                    color_sum.div(weight_sum.clone()),
-                    vec4_join(vec![input_rgb.clone(), float(1.0)]),
-                ),
+                valid.select(color_sum.div(weight_sum.clone()), input_color.clone()),
+                valid.select(frame_weight_sum.div(weight_sum), float(1.0)),
                 max_conf,
                 min_conf,
             ],
@@ -1403,63 +1460,64 @@ fn sample_history_4tap(ctx: &HistoryContext, reproj_uv: &NodeRef, input_rgb: &No
     )
 }
 
-/// `reprojectionStretchConfidence( historyUV, resolution )`: the minimum
-/// singular value of the reprojection Jacobian, clamped to [0, 1] — below 1
-/// where history is magnified (undersampled).
-#[inline(never)]
-fn reprojection_stretch_confidence(history_uv: &NodeRef, resolution: &NodeRef) -> NodeRef {
-    let jx = to_var(None, dpdx(history_uv.clone()).mul(resolution.clone()));
-    let jy = to_var(None, dpdy(history_uv.clone()).mul(resolution.clone()));
+/// `reprojectionStretchConfidence( historyUV, resolution )`, with its
+/// layout: the minimum singular value of the reprojection Jacobian, clamped to
+/// [0, 1] — below 1 where history is magnified (undersampled).
+fn reprojection_stretch_confidence() -> Rc<FnDef> {
+    shader_fn(
+        Some("reprojectionStretchConfidence"),
+        vec![("historyUV", Type::Vec2), ("resolution", Type::Vec2)],
+        Type::F32,
+        |args| {
+            let (history_uv, resolution) = (&args[0], &args[1]);
+            // Jacobian columns in pixels: how the history sample position
+            // moves per screen pixel.
+            let jx = to_var(None, dpdx(history_uv.clone()).mul(resolution.clone()));
+            let jy = to_var(None, dpdy(history_uv.clone()).mul(resolution.clone()));
 
-    let det = jx.x().mul(jy.y()).sub(jx.y().mul(jy.x()));
-    let fro2 = dot(jx.clone(), jx.clone()).add(dot(jy.clone(), jy.clone()));
-    let disc = fro2
-        .mul(fro2.clone())
-        .mul(0.25)
-        .sub(det.mul(det.clone()))
-        .max(0.0)
-        .sqrt();
-    let sig_min = fro2.mul(0.5).sub(disc).max(0.0).sqrt();
+            // The singular values of the 2×2 J are the square roots of the
+            // eigenvalues of JᵀJ, whose trace is ‖J‖²_F and determinant
+            // det( J )².
+            let det = jx.x().mul(jy.y()).sub(jx.y().mul(jy.x()));
+            let fro2 = dot(jx.clone(), jx.clone()).add(dot(jy.clone(), jy.clone()));
+            let disc = fro2
+                .mul(fro2.clone())
+                .mul(0.25)
+                .sub(det.mul(det.clone()))
+                .max(0.0)
+                .sqrt();
+            let sig_min = fro2.mul(0.5).sub(disc).max(0.0).sqrt();
 
-    block(vec![jx, jy], sig_min.saturate())
-}
-
-/// `reprojectHitPoint( rayOrig, rayLength, cameraWorldPosition,
-/// previousViewMatrix, previousProjectionMatrix )`: the reflection's
-/// parallax hit point in the previous frame's UVs.
-#[inline(never)]
-fn reproject_hit_point(
-    ray_orig: &NodeRef,
-    ray_length: &NodeRef,
-    camera_world_position: &NodeRef,
-    previous_view: &NodeRef,
-    previous_projection: &NodeRef,
-) -> NodeRef {
-    let camera_ray = to_var(
-        None,
-        ray_orig.sub(camera_world_position.clone()).normalize(),
-    );
-    let parallax_hit_point = ray_orig.add(camera_ray.mul(ray_length.clone()));
-    block(
-        vec![camera_ray],
-        call(
-            &project_world_to_uv(),
-            vec![
-                parallax_hit_point,
-                previous_view.clone(),
-                previous_projection.clone(),
-            ],
-        ),
+            block(vec![jx, jy], sig_min.saturate())
+        },
     )
 }
 
-/// `velocityToUVOffset( velocity )`, with its layout: the velocity
-/// attachment's NDC offset as a UV offset.
-fn velocity_to_uv_offset() -> Rc<FnDef> {
+/// `reprojectHitPoint( rayOrig, rayLength, cameraWorldPosition,
+/// previousViewMatrix, previousProjectionMatrix )`, with its layout: the
+/// reflection's parallax hit point in the previous frame's UVs.
+fn reproject_hit_point() -> Rc<FnDef> {
     shader_fn(
-        Some("velocityToUVOffset"),
-        vec![("velocity", Type::Vec2)],
+        Some("reprojectHitPoint"),
+        vec![
+            ("rayOrig", Type::Vec3),
+            ("rayLength", Type::F32),
+            ("cameraWorldPosition", Type::Vec3),
+            ("previousViewMatrix", Type::Mat4),
+            ("previousProjectionMatrix", Type::Mat4),
+        ],
         Type::Vec2,
-        |args| args[0].mul(vec2(0.5, -0.5)),
+        |args| {
+            let (ray_orig, ray_length) = (&args[0], &args[1]);
+            let camera_ray = to_var(None, ray_orig.sub(args[2].clone()).normalize());
+            let parallax_hit_point = ray_orig.add(camera_ray.mul(ray_length.clone()));
+            block(
+                vec![camera_ray],
+                call(
+                    &project_world_to_uv(),
+                    vec![parallax_hit_point, args[3].clone(), args[4].clone()],
+                ),
+            )
+        },
     )
 }

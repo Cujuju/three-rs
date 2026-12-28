@@ -9,12 +9,10 @@
 //! ([`PassNode::set_context_shadow`], three's `builtinShadowContext`), and
 //! [`traa`] resolves the per-frame ray jitter of the temporal filtering.
 //!
-//! **There is no rung.** three lists `webgpu_postprocessing_sss` in
-//! `test/e2e/puppeteer.js`'s exception list ("Black screen"), so it has no
-//! reference screenshot to grade against. What the port checks instead is
-//! the SSS quad shader, against three's dump in
-//! `tests/nodes_display_wgsl.rs`, and the effect over several frames in
-//! `tests/sss_frames.rs`.
+//! Graded by `tests/e2e/main.rs` since three.js r188, which took the page off
+//! its e2e exception list. `tests/nodes_display_wgsl.rs` gates the SSS quad
+//! against three's dump, and `tests/sss_frames.rs` the effect over several
+//! frames.
 //!
 //! Differences from the page:
 //!
@@ -162,10 +160,18 @@ pub fn init() -> App {
 
     // pre-pass
 
+    // `pass( scene, camera, { format: THREE.RGFormat } )`: a texture node
+    // takes its type from the format, so it is set before any is made.
     let mut pre_pass = pass(scene.clone(), camera.clone());
+    pre_pass
+        .texture()
+        .set_format(wgpu::TextureFormat::Rg16Float);
     pre_pass.set_transparent(false);
 
-    pre_pass.set_mrt(mrt(vec![("output", velocity())]));
+    let mut pre_pass_mrt = mrt(vec![("output", velocity())]);
+    pre_pass_mrt.set_clear_color("output", Color::from_hex(0x000000), 1.0);
+
+    pre_pass.set_mrt(pre_pass_mrt);
 
     // `prePass.getTextureNode( 'depth' )` and `( 'output' )`: besides the
     // nodes, they link both textures to the pass.

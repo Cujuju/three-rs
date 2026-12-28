@@ -23,13 +23,14 @@
 //! * [`viewport_depth_texture`] — one `DepthTexture` shared by every such
 //!   node (`_sharedDepthbuffer`), bound `texture_depth_2d` and read with
 //!   `textureLoad`. Like the shared colour texture, each node copies on its
-//!   own guard.
+//!   own guard. In a multisampled pass the copy is multisampled too, bound
+//!   `texture_depth_multisampled_2d`, and the read takes sample 0.
 //!
 //! **Divergence**: three keeps one texture per render target the node is
 //! drawn into (`getTextureForReference`); the port keeps one per node and
 //! resizes it to whichever pass copies into it. A node read in two passes of
-//! different sizes in one frame reallocates its texture twice a frame rather
-//! than holding two.
+//! different sizes or sample counts in one frame reallocates its texture twice
+//! a frame rather than holding two.
 
 use std::cell::RefCell;
 
@@ -48,10 +49,10 @@ thread_local! {
     static SHARED_DEPTHBUFFER: RefCell<Option<DepthTexture>> = const { RefCell::new(None) };
 }
 
-/// `new FramebufferTexture()`: no image, no mipmaps, `NearestFilter` both
+/// `new FramebufferTexture( width, height )`: no image, no mipmaps, `NearestFilter` both
 /// ways, and the renderer owns the GPU texture.
-fn framebuffer_texture() -> Texture {
-    let texture = Texture::render_target(1, 1, wgpu::TextureFormat::Rgba8Unorm);
+pub(crate) fn framebuffer_texture(width: u32, height: u32) -> Texture {
+    let texture = Texture::render_target(width, height, wgpu::TextureFormat::Rgba8Unorm);
     texture.set_min_filter(MinFilter::Nearest);
     texture.set_mag_filter(TextureFilter::Nearest);
     texture
@@ -138,7 +139,7 @@ pub fn viewport_shared_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
     let texture = SHARED_FRAMEBUFFER.with(|shared| {
         shared
             .borrow_mut()
-            .get_or_insert_with(framebuffer_texture)
+            .get_or_insert_with(|| framebuffer_texture(1, 1))
             .clone()
     });
     custom(ViewportTextureNode {
@@ -159,7 +160,7 @@ pub fn viewport_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
     // `defaultFramebuffer.minFilter = LinearMipmapLinearFilter`; the mag
     // filter stays `NearestFilter`, so the texture is filterable and binds a
     // sampler.
-    let texture = framebuffer_texture();
+    let texture = framebuffer_texture(1, 1);
     texture.set_min_filter(MinFilter::LinearMipmapLinear);
     custom(ViewportTextureNode {
         name: "ViewportTextureNode",
@@ -181,7 +182,7 @@ pub fn viewport_depth_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
         framebuffer: Framebuffer::Depth(SHARED_DEPTHBUFFER.with(|shared| {
             shared
                 .borrow_mut()
-                .get_or_insert_with(DepthTexture::new)
+                .get_or_insert_with(DepthTexture::new_framebuffer)
                 .clone()
         })),
         uv: uv.into(),

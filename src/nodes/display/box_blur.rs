@@ -40,8 +40,7 @@ pub fn box_blur(map: &Texture, options: BoxBlurOptions) -> NodeRef {
 
 /// [`box_blur`] with the tap supplied: `textureNode.sample( uv )` for a
 /// texture node that is not a pass's. `SSRNode` blurs `texture(
-/// renderTarget.texture )`, whose taps carry the map's `mat3x3` uv matrix
-/// ([`texture_sample`](crate::nodes::tsl::texture_sample)).
+/// renderTarget.texture )`.
 pub(crate) fn box_blur_with(
     map: &Texture,
     options: BoxBlurOptions,

@@ -9,15 +9,16 @@
 //! and holds the next frame to exactly one write, with the pixels moved and
 //! matching a fresh renderer's frame of the moved scene.
 //!
-//! Both of `createInstanceMatrixNode()`'s branches: under the uniform-buffer
-//! limit the matrices are a uniform array, over it an instanced vertex
-//! buffer; each is its own buffer usage and its own cache entry.
+//! Both of `Instance.js`' homes for the matrices: an instanced vertex buffer,
+//! or a uniform array when the geometry's attributes leave no room for one;
+//! each is its own buffer usage and its own cache entry.
 //!
 //! One `#[test]` on purpose: each render builds its own device, and cargo runs
 //! test functions inside a binary concurrently.
 
 use std::rc::Rc;
 
+use three_rs::core::BufferAttribute;
 use three_rs::geometries::plane_geometry;
 use three_rs::math::Matrix4;
 use three_rs::{
@@ -29,8 +30,9 @@ const WIDTH: f64 = 320.0;
 const HEIGHT: f64 = 200.0;
 const COLUMNS: usize = 50;
 
-/// `count` small white quads on a grid.
-fn scene(count: usize) -> (Scene, PerspectiveCamera, ObjectRef) {
+/// `count` small white quads on a grid, their geometry with eight attributes
+/// if it is to be `crowded`.
+fn scene(count: usize, crowded: bool) -> (Scene, PerspectiveCamera, ObjectRef) {
     let mut camera = PerspectiveCamera::new(60.0, WIDTH / HEIGHT, 0.1, 100.0);
     camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     camera.look_at(&Vector3::ZERO);
@@ -40,7 +42,13 @@ fn scene(count: usize) -> (Scene, PerspectiveCamera, ObjectRef) {
 
     let mut material = MeshBasicNodeMaterial::new();
     material.color = Color::new(1.0, 1.0, 1.0);
-    let mesh = InstancedMesh::new(Rc::new(plane_geometry(0.12, 0.12, 1, 1)), material, count);
+    let mut geometry = plane_geometry(0.12, 0.12, 1, 1);
+    if crowded {
+        for name in ["a", "b", "c", "d", "e"] {
+            geometry.set_attribute(name, BufferAttribute::new(vec![0.0; 4], 1));
+        }
+    }
+    let mesh = InstancedMesh::new(Rc::new(geometry), material, count);
 
     let mut matrix = Matrix4::default();
     for i in 0..count {
@@ -93,8 +101,8 @@ fn covered(pixels: &[u8]) -> usize {
         .count()
 }
 
-fn check(count: usize) {
-    let (mut scene, mut camera, mesh) = scene(count);
+fn check(count: usize, crowded: bool) {
+    let (mut scene, mut camera, mesh) = scene(count, crowded);
     let mut renderer = new_renderer();
     renderer.info_mut().auto_reset = false;
 
@@ -185,8 +193,9 @@ fn check(count: usize) {
 
 #[test]
 fn instance_matrix_is_written_only_when_its_version_moves() {
-    // 100 * 64 bytes: the uniform-buffer branch.
-    check(100);
-    // 2000 * 64 = 128000 > 65536: the instanced vertex buffer branch.
-    check(2000);
+    // Beside three attributes: a vertex buffer, whatever the count.
+    check(100, false);
+    check(2000, false);
+    // Beside eight, 100 * 64 bytes: a uniform buffer.
+    check(100, true);
 }

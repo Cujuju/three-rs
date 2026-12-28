@@ -3,8 +3,9 @@
 //! motion on the frame after one of them moves, and is zero again once they
 //! hold still. A skinned mesh moves through its bones (`positionPrevious`
 //! skinned with last frame's bones), a morphed mesh through its influences
-//! (`positionPrevious` morphed with last frame's), and a projection override
-//! is what the camera history records. Each camera keeps its own history.
+//! (`positionPrevious` morphed with last frame's), an instanced mesh through
+//! its matrices (`positionPrevious` instanced with last frame's), and a
+//! projection override is what the camera history records. Each camera keeps its own history.
 //!
 //! `webgpu_postprocessing_motion_blur`'s graded frame is a first frame, where
 //! every velocity is zero, so the motion itself is checked here.
@@ -19,13 +20,16 @@ use three_rs::cameras::RenderCamera;
 use three_rs::core::{BufferAttribute, ObjectRef};
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::math::Matrix4;
 use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{output_property, texture_uv, uv};
 use three_rs::nodes::velocity::velocity;
 use three_rs::objects::{Bone, Skeleton, SkinnedMesh};
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::textures::TextureType;
-use three_rs::{Mesh, PerspectiveCamera, QuadMesh, Renderer, RendererParameters, Scene, Vector3};
+use three_rs::{
+    InstancedMesh, Mesh, PerspectiveCamera, QuadMesh, Renderer, RendererParameters, Scene, Vector3,
+};
 
 const SIZE: u32 = 8;
 
@@ -49,6 +53,7 @@ impl Rig {
         options.texture_type = TextureType::HalfFloat;
         let target = RenderTarget::new_with_options(SIZE, SIZE, options)
             .expect("HalfFloatType is a colour type");
+        target.set_texture_name(0, "output");
         let velocity = target.add_texture("velocity");
 
         let mut camera = PerspectiveCamera::new(60.0, 1.0, 0.1, 100.0);
@@ -140,6 +145,7 @@ fn velocity_follows_the_motion() {
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
     let renderer = an_attached_skinned_mesh_that_moves(renderer);
     let renderer = a_mesh_that_morphs(renderer);
+    let renderer = an_instance_that_moves(renderer);
     let renderer = two_cameras_in_one_frame(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
@@ -260,6 +266,31 @@ fn a_mesh_that_morphs(renderer: Renderer) -> Renderer {
         "the frame after the influence changes",
     );
     assert_near(rig.frame(), [0.0, 0.0], "the influence at rest");
+    rig.renderer
+}
+
+/// `positionPrevious` instanced with last frame's matrices: the mesh never
+/// moves, its one instance does.
+fn an_instance_that_moves(renderer: Renderer) -> Renderer {
+    let mesh = InstancedMesh::new(plane(), MeshBasicNodeMaterial::new(), 1);
+    let set_x = |x: f64| {
+        let mut matrix = Matrix4::default();
+        matrix.make_translation(x, 0.0, 0.0);
+        mesh.borrow_mut().set_matrix_at(0, &matrix);
+    };
+    set_x(0.0);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+
+    assert_near(rig.frame(), [0.0, 0.0], "the instanced mesh's first frame");
+    set_x(1.0);
+    assert_near(
+        rig.frame(),
+        [ONE_UNIT_NDC, 0.0],
+        "the frame after the instance moves",
+    );
+    assert_near(rig.frame(), [0.0, 0.0], "the instance at rest");
     rig.renderer
 }
 

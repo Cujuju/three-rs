@@ -104,7 +104,8 @@ struct Row {
     /// Whatever the cell says after that integer, e.g. "(Three itself scores
     /// 60 against the same JPEG)". Empty for most rows.
     diff_note: String,
-    steady_ms: f64,
+    /// `None` where the cell is a dash: a page nobody has timed yet.
+    steady_ms: Option<f64>,
     draw_calls: u64,
     /// The triangles cell verbatim; one row says "1 + 300000 points".
     triangles: String,
@@ -151,7 +152,10 @@ fn parse_graded_table(readme: &str) -> Vec<Row> {
                 name: cells[0].to_string(),
                 diff_pixels: diff_head.parse().ok()?,
                 diff_note,
-                steady_ms: cells[2].parse().ok()?,
+                steady_ms: match cells[2] {
+                    "—" => None,
+                    ms => Some(ms.parse().ok()?),
+                },
                 draw_calls: cells[3].parse().ok()?,
                 triangles: cells[4].to_string(),
                 browser: cells.get(5).map(|c| c.to_string()),
@@ -619,7 +623,7 @@ fn index_html(entries: &[&Entry], root: &Path, vendor: &Path, three_tag: &str) -
       </div>
       <dl>
         <div><dt>different pixels</dt><dd>{diff} <small>of 100000</small> {note}</dd></div>
-        <div><dt>steady frame</dt><dd>{steady:.1} ms</dd></div>
+        <div><dt>steady frame</dt><dd>{steady}</dd></div>
         <div><dt>draw calls</dt><dd>{calls}</dd></div>
         <div><dt>triangles</dt><dd>{tris}</dd></div>
       </dl>
@@ -630,7 +634,9 @@ fn index_html(entries: &[&Entry], root: &Path, vendor: &Path, three_tag: &str) -
             reference = escape(&reference.display().to_string()),
             diff = row.diff_pixels,
             note = note,
-            steady = row.steady_ms,
+            steady = row
+                .steady_ms
+                .map_or_else(|| "not measured".to_string(), |ms| format!("{ms:.1} ms")),
             calls = row.draw_calls,
             tris = row.triangles,
             links = links,
@@ -990,7 +996,7 @@ Measured on Intel Iris Xe.
                 name: name.to_string(),
                 diff_pixels: 0,
                 diff_note: String::new(),
-                steady_ms: 1.0,
+                steady_ms: Some(1.0),
                 draw_calls: 1,
                 triangles: "1".to_string(),
                 browser: None,
@@ -1006,7 +1012,7 @@ Measured on Intel Iris Xe.
         assert_eq!(rows.len(), 3, "three rows, header and separator dropped");
         assert_eq!(rows[0].name, "webgpu_depth_texture");
         assert_eq!(rows[0].diff_pixels, 0);
-        assert_eq!(rows[0].steady_ms, 11.0);
+        assert_eq!(rows[0].steady_ms, Some(11.0));
         assert_eq!(rows[0].draw_calls, 43);
         assert_eq!(rows[0].triangles, "671746");
         // The order is the table's order, which is the rung order.
@@ -1021,6 +1027,20 @@ Measured on Intel Iris Xe.
             rows[1].diff_note,
             "(Three itself scores 60 against the same JPEG)"
         );
+    }
+
+    #[test]
+    fn a_dash_is_an_unmeasured_time_and_anything_else_must_be_a_number() {
+        let readme = "\
+## Examples graded green
+
+| webgpu_rtt | 1 | — | 3 | 14 | yes |
+| webgpu_mrt | 87 | soon | 3 | 17437 | yes |
+";
+        let rows = parse_graded_table(readme);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "webgpu_rtt");
+        assert_eq!(rows[0].steady_ms, None);
     }
 
     #[test]
@@ -1177,7 +1197,7 @@ Measured on Intel Iris Xe.
     /// The README headline is `graded of gradeable (N.A. count)`, and every
     /// number in it is counted somewhere else: graded is the graded table (and
     /// `docs/parity.md`'s "Graded examples" line); N.A. is the rows of the page table in
-    /// `docs/parity.md` whose verdict is N.A.; gradeable is three's 231 pages
+    /// `docs/parity.md` whose verdict is N.A.; gradeable is three's 254 pages
     /// less N.A.; and the ignored count is the page table's second table,
     /// which must name exactly the `#[ignore]`d rungs in `tests/e2e/main.rs`
     /// (#293). Edit the headline, the tables and the ignore list together.
@@ -1218,7 +1238,8 @@ Measured on Intel Iris Xe.
         let ignored: BTreeSet<String> = rows
             .iter()
             .filter(|r| r.len() == 6)
-            .map(|r| r[0].trim_matches('`').to_string())
+            // A page name can hold a `-`, a Rust function name cannot.
+            .map(|r| r[0].trim_matches('`').replace('-', "_"))
             .collect();
         let na_count = verdicts.iter().filter(|r| r[1] == "N.A.").count();
         assert_eq!(
@@ -1227,8 +1248,8 @@ Measured on Intel Iris Xe.
         );
         assert_eq!(
             gradeable,
-            231 - na,
-            "gradeable is three's 231 pages less the N.A. ones"
+            254 - na,
+            "gradeable is three's 254 pages less the N.A. ones"
         );
 
         let graded_line = parity

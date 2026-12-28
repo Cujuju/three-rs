@@ -19,8 +19,8 @@ So the rung adds no new effect node. What it needed was scene and loader
 support for `bath_day.glb` and its environment.
 
 `DepthOfFieldNode` itself is ported on the same branch, for
-`webgpu_postprocessing_dof`. three's e2e harness skips that page, so it has
-no grade; see `docs/webgpu_postprocessing_dof-progress.md`.
+`webgpu_postprocessing_dof`. That page has its own rung; see
+`docs/webgpu_postprocessing_dof-progress.md`.
 
 ## What this rung adds
 

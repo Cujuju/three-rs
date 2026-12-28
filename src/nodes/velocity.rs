@@ -27,14 +27,15 @@
 //! The deformations keep histories of their own, per object and not per
 //! camera, read by the shader code that builds `positionPrevious`:
 //!
-//! * a skeleton's bone matrices (`VelocityState::rotate_bones` /
-//!   `VelocityState::previous_bones`) and a skinned mesh's
-//!   `bindMatrixInverse` — see [`crate::nodes::skinning`];
-//! * a morphed mesh's `morphTargetInfluences` — see [`crate::nodes::morph`].
+//! * a skinned mesh's `bindMatrixInverse` — see [`crate::nodes::skinning`]
+//!   (the bone matrices' previous frame is the skeleton's own
+//!   [`previous_bone_texture`](crate::objects::Skeleton::previous_bone_texture));
+//! * an instanced mesh's `instanceMatrix` — see `tsl::instanced_mesh`;
+//! * a morphed mesh's `morphTargetInfluences`, and a morphed instanced mesh's
+//!   `morphTexture` — see [`crate::nodes::morph`].
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use crate::core::{ObjectRef as SceneNode, WeakObjectRef};
 use crate::math::Matrix4;
@@ -44,7 +45,8 @@ use crate::nodes::tsl::{
     vec4_join,
 };
 use crate::nodes::NodeRef;
-use crate::objects::Skeleton;
+use crate::objects::InstanceData;
+use crate::textures::Texture;
 
 /// `velocity` — `nodeImmutable( VelocityNode )`, a `vec2`.
 ///
@@ -186,6 +188,14 @@ fn roll_object<T: Clone>(
     history.previous.clone()
 }
 
+/// The texels of one version of an `InstancedMesh.morphTexture`.
+#[derive(Clone, Debug)]
+struct MorphImage {
+    /// The texture's id and version: equal ones hold equal texels.
+    version: (usize, u32),
+    texels: Rc<Vec<u8>>,
+}
+
 fn sweep_objects<T>(histories: &mut ObjectHistories<T>) {
     if !histories.is_empty() {
         histories.retain(|_, (node, _)| node.upgrade().is_some());
@@ -202,8 +212,7 @@ struct CameraData {
     objects: ObjectHistories<Matrix4>,
 }
 
-/// Three's `_cameraData`, `Skinning.js`' `_previousBoneMatricesData` and
-/// `_bindMatrices`, and `Morph.js`' `_previousMorphInfluences`, owned by the
+/// Three's `_cameraData`, `Skinning.js`' `_bindMatrices`, and `Morph.js`' `_previousMorphInfluences`, owned by the
 /// renderer's frame.
 ///
 /// Entries are keyed by id and dropped when the object or skeleton they
@@ -215,12 +224,18 @@ struct CameraData {
 pub struct VelocityState {
     /// `_cameraData`, by camera id.
     cameras: HashMap<u32, CameraData>,
-    /// `_previousBoneMatricesData`, by skeleton address.
-    bones: HashMap<usize, (Weak<RefCell<Skeleton>>, Vec<f32>)>,
     /// `_bindMatrices`: each skinned mesh's `bindMatrixInverse`.
     bind_matrices: ObjectHistories<Matrix4>,
+    /// `Instance.js`' `_previousMatrices`: each instanced mesh's matrices,
+    /// under the id of a buffer of their own.
+    instance_matrices: ObjectHistories<InstanceData>,
     /// `_previousMorphInfluences`: each morphed mesh's influences.
     morph_influences: ObjectHistories<Vec<f64>>,
+    /// Each morphed instanced mesh's `morphTexture`, as its frames left it.
+    morph_textures: ObjectHistories<MorphImage>,
+    /// `InstancedMesh.previousMorphTexture`, by object id: the texture the
+    /// previous image is read through, and which image it holds.
+    previous_morph_textures: HashMap<u32, (MorphImage, Texture)>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
     /// Three's `velocity` is one shared node, so one override serves every
     /// draw; `TRAANode` sets it to the unjittered projection for the length of
@@ -292,6 +307,86 @@ impl VelocityState {
         )
     }
 
+    /// `getPreviousMorphTexture( mesh )`: `morph_texture` as last frame left
+    /// it, in a texture the mesh keeps from frame to frame. A mesh whose
+    /// texture changed size starts over.
+    pub(crate) fn previous_morph_texture(
+        &mut self,
+        frame_id: u64,
+        object: &SceneNode,
+        morph_texture: &Texture,
+    ) -> Texture {
+        let id = object.borrow().id;
+        let (width, height) = morph_texture.size();
+        if self
+            .previous_morph_textures
+            .get(&id)
+            .is_some_and(|(_, previous)| previous.size() != (width, height))
+        {
+            self.morph_textures.remove(&id);
+            self.previous_morph_textures.remove(&id);
+        }
+
+        let version = (morph_texture.id(), morph_texture.version());
+        let known = self
+            .morph_textures
+            .get(&id)
+            .map(|(_, history)| &history.current)
+            .filter(|image| image.version == version);
+        let image = known.cloned().unwrap_or_else(|| MorphImage {
+            version,
+            texels: Rc::new(
+                morph_texture
+                    .borrow()
+                    .data
+                    .clone()
+                    .expect("three-rs: a morphTexture holds its texels"),
+            ),
+        });
+        let image = roll_object(&mut self.morph_textures, frame_id, object, image);
+
+        let (held, previous) = self.previous_morph_textures.entry(id).or_insert_with(|| {
+            let previous =
+                Texture::data_r32float(width, height, bytemuck::cast_slice(&image.texels));
+            (image.clone(), previous)
+        });
+        if held.version != image.version {
+            previous.set_data(image.texels.to_vec());
+            *held = image;
+        }
+        previous.clone()
+    }
+
+    /// `getPreviousMatrix( object )`: the mesh's `instanceMatrix` as last frame
+    /// left it. A mesh whose number of matrices changed starts over, as in
+    /// three.
+    pub(crate) fn previous_instance_matrix(
+        &mut self,
+        frame_id: u64,
+        object: &SceneNode,
+        matrices: &InstanceData,
+    ) -> InstanceData {
+        let id = object.borrow().id;
+        let buffer = match self.instance_matrices.get(&id) {
+            Some((_, history)) if history.previous.count() == matrices.count() => {
+                history.previous.id
+            }
+            _ => {
+                self.instance_matrices.remove(&id);
+                matrices.cloned().id
+            }
+        };
+        roll_object(
+            &mut self.instance_matrices,
+            frame_id,
+            object,
+            InstanceData {
+                id: buffer,
+                ..matrices.clone()
+            },
+        )
+    }
+
     /// `getPreviousBindMatrixInverseNode()`'s update: the mesh's
     /// `bindMatrixInverse` as last frame left it. An attached mesh's follows
     /// its `matrixWorld`, so skinning last frame's bones with this frame's
@@ -310,47 +405,15 @@ impl VelocityState {
         )
     }
 
-    /// The skinning `OnObjectUpdate`'s `previousBoneMatrices.set(
-    /// skeleton.boneMatrices )`, run right before `skeleton.update()` — and
-    /// only for a skeleton some velocity draw has asked for, so the check is
-    /// one lookup in an empty map everywhere else.
-    pub(crate) fn rotate_bones(&mut self, skeleton: &Rc<RefCell<Skeleton>>) {
-        if self.bones.is_empty() {
-            return;
-        }
-        let key = Rc::as_ptr(skeleton) as *const u8 as usize;
-        if let Some((_, previous)) = self.bones.get_mut(&key) {
-            previous.clone_from(&skeleton.borrow().bone_matrices);
-        }
-    }
-
-    /// `getPreviousSkinnedPosition()`'s `previousBoneMatrices`: last frame's
-    /// bones, seeded with this frame's on first sight. Three seeds at build
-    /// time, after a `skeleton.update()`; the port's skeleton has already been
-    /// updated this frame by the time any draw asks, so it is the same array.
-    pub(crate) fn previous_bones(&mut self, skeleton: &Rc<RefCell<Skeleton>>) -> Vec<f32> {
-        let key = Rc::as_ptr(skeleton) as *const u8 as usize;
-        self.bones
-            .entry(key)
-            .or_insert_with(|| {
-                (
-                    Rc::downgrade(skeleton),
-                    skeleton.borrow().bone_matrices.clone(),
-                )
-            })
-            .1
-            .clone()
-    }
-
-    /// Drop the history of objects and skeletons that are gone, and of cameras
+    /// Drop the history of objects that are gone, and of cameras
     /// nothing has drawn through for `grace` frames.
     pub(crate) fn sweep(&mut self, frame_id: u64, grace: u64) {
         sweep_objects(&mut self.bind_matrices);
         sweep_objects(&mut self.morph_influences);
-        if !self.bones.is_empty() {
-            self.bones
-                .retain(|_, (skeleton, _)| skeleton.strong_count() > 0);
-        }
+        sweep_objects(&mut self.instance_matrices);
+        sweep_objects(&mut self.morph_textures);
+        self.previous_morph_textures
+            .retain(|id, _| self.morph_textures.contains_key(id));
         if !self.cameras.is_empty() {
             let cutoff = frame_id.saturating_sub(grace);
             self.cameras
@@ -417,6 +480,38 @@ mod tests {
         );
         assert_eq!(again.previous_camera_view, view);
         assert_eq!(again.previous_model_world, translation(1.0));
+    }
+
+    /// `previousMorphTexture` holds the influences of the frame before, in one
+    /// texture that is only written when they moved.
+    #[test]
+    fn the_previous_morph_texture_trails_by_a_frame() {
+        let mut state = VelocityState::default();
+        let object = Object3D::new_node();
+        let morph = Texture::data_r32float(2, 1, &[1.0, 0.0]);
+        let values = |texture: &Texture| -> Vec<f32> {
+            bytemuck::pod_collect_to_vec(texture.borrow().data.as_ref().unwrap())
+        };
+
+        let first = state.previous_morph_texture(1, &object, &morph);
+        assert_ne!(first.id(), morph.id());
+        assert_eq!(values(&first), [1.0, 0.0]);
+
+        morph.set_data(bytemuck::cast_slice(&[0.25f32, 0.75]).to_vec());
+        let second = state.previous_morph_texture(2, &object, &morph);
+        assert_eq!(second.id(), first.id());
+        assert_eq!(values(&second), [1.0, 0.0]);
+        assert_eq!(second.version(), 0);
+
+        let third = state.previous_morph_texture(3, &object, &morph);
+        assert_eq!(values(&third), [0.25, 0.75]);
+        assert_eq!(third.version(), 1);
+        state.previous_morph_texture(4, &object, &morph);
+        assert_eq!(third.version(), 1);
+
+        drop(object);
+        state.sweep(5, 10);
+        assert!(state.previous_morph_textures.is_empty());
     }
 
     /// r188's `cameraData.objectData`: a camera that draws an object for the

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::TextureId;
 use super::{Image, TextureFilter};
-use crate::math::ColorSpace;
+use crate::math::{ColorSpace, Transfer};
 use crate::math::{Matrix3, Vector2};
 
 /// `three.js/src/constants.js` wrapping modes.
@@ -132,9 +132,9 @@ pub struct TextureInner {
     /// `needsUpdate` is set to true". Part of the renderer's texture cache
     /// key, exactly as `Material.version` is part of the program cache key.
     pub version: u32,
-    /// `image.depth` of a `CompressedArrayTexture` — the layer count. Zero
-    /// for every 2-D texture, which is what marks this one as an array: it
-    /// is bound as `texture_2d_array<f32>` and sampled with a layer index.
+    /// `image.depth` of a `CompressedArrayTexture` or a `DataArrayTexture` —
+    /// the layer count. Zero for every 2-D texture, which is what marks this
+    /// one as an array: it is bound as `texture_2d_array<f32>` and sampled with a layer index.
     pub depth: u32,
     /// `Texture.premultiplyAlpha`. Only `KTX2Loader` sets it, from the DFD's
     /// `KHR_DF_FLAG_ALPHA_PREMULTIPLIED`; it is recorded, not acted on — three's
@@ -144,6 +144,11 @@ pub struct TextureInner {
     /// `STORAGE_BINDING`, never uploaded to, written by a compute kernel's
     /// `textureStore()`.
     pub is_storage: bool,
+    /// Whether `image` is a `{ data, width, height }` a page made
+    /// (`texture.isDataTexture`) rather than a decoded picture. The renderer
+    /// uploads both the same way; a reader of the texels on the CPU does not
+    /// treat them the same.
+    pub is_data_texture: bool,
 }
 
 /// Cloning is a handle copy, as in JS.
@@ -198,24 +203,35 @@ impl Texture {
                 depth: 0,
                 premultiply_alpha: false,
                 is_storage: false,
+                is_data_texture: false,
             })),
             TextureId::next(),
         )
     }
 
     /// The texture behind a render target's colour attachment: no image data,
-    /// no mipmaps, `flipY` irrelevant, and `minFilter = LinearFilter` (which is
-    /// what `RenderTarget`'s options set).
+    /// no mipmaps, `flipY = false` and `minFilter = LinearFilter`, as
+    /// `RenderTarget._setTextureOptions()` sets them.
     pub fn render_target(width: u32, height: u32, format: wgpu::TextureFormat) -> Self {
         let texture = Self::new(width, height, None);
         {
             let mut inner = texture.0.borrow_mut();
             inner.generate_mipmaps = false;
             inner.min_filter = MinFilter::Linear;
+            inner.flip_y = false;
             inner.own_gpu = false;
             inner.format = format;
         }
         texture
+    }
+
+    /// The same texture under an identity of its own: what `texture( t )` is
+    /// beside `passTexture( pass, t )` in three. The updater of a render
+    /// target's texture is registered by id, so a material that reads this
+    /// handle reads what the texture holds and does not ask for it to be
+    /// filled first.
+    pub(crate) fn plain(&self) -> Self {
+        Self(self.0.clone(), TextureId::next())
     }
 
     /// `new StorageTexture( width, height )` (`renderers/common/StorageTexture.js`):
@@ -289,7 +305,7 @@ impl Texture {
         let format = gpu.format();
         assert_eq!(
             format.is_srgb(),
-            color_space == ColorSpace::Srgb,
+            color_space.transfer() == Transfer::Srgb,
             "three-rs: {format:?} and {color_space:?} disagree about the transfer function"
         );
 
@@ -337,8 +353,7 @@ impl Texture {
     }
 
     /// `new DataTexture( new Uint16Array( data ), width, height, RedFormat,
-    /// HalfFloatType )` — one binary16 bit pattern per texel (`r16float`),
-    /// the format of `ImportanceSampledEnvironment`'s CDF tables.
+    /// HalfFloatType )` — one binary16 bit pattern per texel (`r16float`).
     ///
     /// Keeps all of `DataTexture`'s defaults, as [`data_r8`](Self::data_r8)
     /// does: `flipY = false`, `generateMipmaps = false` and `NearestFilter`
@@ -388,6 +403,46 @@ impl Texture {
         texture
     }
 
+    /// `new DataArrayTexture( data, width, height, depth )` with its `format`
+    /// (`DataArrayTexture.js`): `depth` images of `width` by `height`, one
+    /// after another in `data`, read with
+    /// [`texture_array`](crate::nodes::tsl::texture_array).
+    ///
+    /// The constructor's own defaults: `NearestFilter` on both sides,
+    /// `ClampToEdgeWrapping`, `generateMipmaps = false`, `flipY = false`. A
+    /// texture left at the filters is unfilterable, so it has no sampler and
+    /// is read with `textureLoad`.
+    ///
+    /// The crate's [`DataArrayTexture`](crate::textures::DataArrayTexture) is
+    /// a different, narrower thing: the float array the renderer packs morph
+    /// targets into.
+    pub fn data_array(
+        width: u32,
+        height: u32,
+        depth: u32,
+        format: wgpu::TextureFormat,
+        data: Vec<u8>,
+    ) -> Self {
+        assert!(depth > 0, "three-rs: an array texture has layers");
+        let texture = Self::new(width, height, None);
+        {
+            let mut inner = texture.0.borrow_mut();
+            inner.flip_y = false;
+            inner.generate_mipmaps = false;
+            inner.mag_filter = TextureFilter::Nearest;
+            inner.min_filter = MinFilter::Nearest;
+            inner.format = format;
+            inner.depth = depth;
+        }
+        assert_eq!(
+            data.len(),
+            texture.data_len(),
+            "three-rs: a DataArrayTexture's data is width * height * depth texels"
+        );
+        texture.0.borrow_mut().data = Some(data);
+        texture
+    }
+
     /// `new DataTexture( new Uint8Array( data ), width, height )` — the
     /// defaults, `RGBAFormat` + `UnsignedByteType` (`rgba8unorm`, or
     /// `rgba8unorm-srgb` once the colour space is set to sRGB), with
@@ -403,6 +458,7 @@ impl Texture {
         let texture = Self::new(width, height, Some(data));
         {
             let mut inner = texture.0.borrow_mut();
+            inner.is_data_texture = true;
             inner.flip_y = false;
             inner.generate_mipmaps = false;
             inner.mag_filter = TextureFilter::Nearest;
@@ -529,6 +585,7 @@ impl Texture {
                 depth: inner.depth,
                 premultiply_alpha: inner.premultiply_alpha,
                 is_storage: inner.is_storage,
+                is_data_texture: inner.is_data_texture,
             })),
             TextureId::next(),
         )
@@ -563,9 +620,9 @@ impl Texture {
     pub fn set_color_space(&self, color_space: ColorSpace) {
         let mut inner = self.0.borrow_mut();
         inner.color_space = color_space;
-        inner.format = match color_space {
-            ColorSpace::Srgb => inner.format.add_srgb_suffix(),
-            ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => inner.format.remove_srgb_suffix(),
+        inner.format = match color_space.transfer() {
+            Transfer::Srgb => inner.format.add_srgb_suffix(),
+            Transfer::Linear => inner.format.remove_srgb_suffix(),
         };
     }
 
@@ -702,18 +759,72 @@ impl Texture {
         );
     }
 
+    /// `Texture.transformUv( uv )`: where in the image a uv lands once the
+    /// texture's transform, wrap modes and `flipY` have been applied.
+    pub fn transform_uv(&self, uv: Vector2) -> Vector2 {
+        fn wrap(value: f64, wrapping: Wrapping) -> f64 {
+            if (0.0..=1.0).contains(&value) {
+                return value;
+            }
+            match wrapping {
+                Wrapping::Repeat => value - value.floor(),
+                Wrapping::ClampToEdge => {
+                    if value < 0.0 {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                }
+                Wrapping::MirroredRepeat => {
+                    if (value.floor() % 2.0).abs() == 1.0 {
+                        value.ceil() - value
+                    } else {
+                        value - value.floor()
+                    }
+                }
+            }
+        }
+        let inner = self.0.borrow();
+        let mut uv = uv;
+        uv.apply_matrix3(&inner.matrix);
+        uv.x = wrap(uv.x, inner.wrap_s);
+        uv.y = wrap(uv.y, inner.wrap_t);
+        if inner.flip_y {
+            uv.y = 1.0 - uv.y;
+        }
+        uv
+    }
+
     /// `texture.matrix.set( … )` with `texture.matrixAutoUpdate = false` — the
     /// escape hatch `GLTFTextureTransformExtension` uses, because glTF composes
     /// its uv transform as `T * R * S` and three.js as `T * S * R`. There is no
-    /// `matrixAutoUpdate` field here: the matrix is read once, when the texture
-    /// node is built, so an override simply has to be the last write.
+    /// `matrixAutoUpdate` field here: the setters above recompute the matrix as
+    /// they run, so an override simply has to be the last write.
     pub fn set_matrix(&self, matrix: Matrix3) {
         self.0.borrow_mut().matrix = matrix;
     }
 
-    /// `Texture.matrix` — what `TextureNode.setupUV()` multiplies the UV by.
+    /// `Texture.matrix` — what `TextureNode.setup()` multiplies the default UV by.
     pub fn matrix(&self) -> Matrix3 {
         self.0.borrow().matrix
+    }
+
+    /// The matrix as `textureMatrix()`'s object update reads it, padded for the
+    /// uniform block. Three keys the uniform on a `WeakMap`; the reader holds
+    /// the texture weakly for the same reason.
+    pub(crate) fn matrix_reader(&self) -> impl Fn() -> Vec<f64> + 'static {
+        let texture = Rc::downgrade(&self.0);
+        move || {
+            let matrix = match texture.upgrade() {
+                Some(texture) => texture.borrow().matrix,
+                None => Matrix3::identity(),
+            };
+            matrix
+                .to_padded_f32_array()
+                .iter()
+                .map(|&v| v as f64)
+                .collect()
+        }
     }
 
     /// `( texture.image.width, texture.image.height )`.
@@ -729,9 +840,15 @@ impl Texture {
         inner.height = height;
     }
 
+    /// `texture.image.depth` of a render target's texture: its layers, or 0
+    /// for one that is not an array.
+    pub(crate) fn set_depth(&self, depth: u32) {
+        self.0.borrow_mut().depth = depth;
+    }
+
     /// The byte length one full mip-0 image of this texture takes: `width *
-    /// height * the format's texel size`, which is what [`set_data`] asserts
-    /// and what the renderer uploads.
+    /// height * the format's texel size`, times the layers of an array, which
+    /// is what [`set_data`] asserts and what the renderer uploads.
     ///
     /// [`set_data`]: Self::set_data
     pub fn data_len(&self) -> usize {
@@ -741,7 +858,7 @@ impl Texture {
             .block_copy_size(None)
             .expect("three-rs: the texture format has no single block size")
             as usize;
-        inner.width as usize * inner.height as usize * bytes_per_texel
+        inner.width as usize * inner.height as usize * inner.depth.max(1) as usize * bytes_per_texel
     }
 
     /// `texture.image.data.set( data ); texture.needsUpdate = true` — new
@@ -968,6 +1085,16 @@ mod tests {
 
         let atlas = Texture::data_r32float(3, 5, &[0.0; 15]);
         assert_eq!(atlas.data_len(), 3 * 5 * 4);
+    }
+
+    #[test]
+    fn a_data_array_counts_its_layers_and_is_unfilterable() {
+        let format = wgpu::TextureFormat::R8Unorm;
+        let map = Texture::data_array(4, 2, 3, format, vec![0; 24]);
+        assert!(map.is_array() && map.is_unfilterable());
+        assert_eq!((map.data_len(), map.mip_level_count()), (24, 1));
+        map.set_data(vec![1; 24]);
+        assert_eq!(map.version(), 1);
     }
 
     #[test]

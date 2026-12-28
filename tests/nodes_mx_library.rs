@@ -1,36 +1,21 @@
-//! Every export of `MaterialXNodes.js`, against three.js r186's own WGSL.
+//! Every export of `MaterialXNodes.js`, against three.js r188's own WGSL.
 //!
 //! `tests/fixtures/materialx_library/page.html` calls each export once, inside
 //! a `Fn()` with a layout named `t_<case>`, so that three.js emits every call
-//! — inlined helpers included — as a `fn` of its own. The page's fragment
-//! program, dumped, is `fragment-r186.wgsl`. This test builds the same
-//! wrappers through the port and compares every `mx_*` and `t_*` `fn` line for
-//! line (trailing whitespace normalised, as in `nodes_mx_noise.rs`).
+//! as a `fn` of its own. The page's fragment program, dumped, is
+//! `fragment.wgsl`. This test builds the same wrappers through the port and
+//! compares every function, by its text (`tests/wgsl/functions.rs`: r188's own
+//! functions have no names to match on).
 //!
-//! The fixture stays at r186 although the ladder is graded against 5f610f5.
-//! A dump from 5f610f5's committed `build/` (r187dev) has the same 111 `fn`s,
-//! and 17 of them differ: `mx_hsvtorgb`, `main`, and fifteen of the `t_*`
-//! wrappers (the `mx_noise_vec4` pair, the unified noises, the rotates,
-//! `aastep`, `ramp4`, the splits, `smoothstep`, the `place2d`s,
-//! `heighttonormal`). Every one of those differences is r187dev caching a
-//! shared temp as `let nodeConstN` where r186 repeats the expression or
-//! assigns a `nodeVarN`. The port's builder follows r186 there, for every
-//! material and not just these, so moving this fixture to 5f610f5 waits on
-//! the builder learning that rule.
-//!
-//! Regenerating the fixture: build the r186 tag into a scratch copy first:
+//! Regenerating the fixture, with `THREE_JS_DIR` at the pin:
 //!
 //! ```text
-//! git -C $THREE archive r186 src utils package.json | tar -x -C $S/three-r186
-//! ln -s $THREE/node_modules $S/three-r186/node_modules
-//! (cd $S/three-r186 && npx rollup -c utils/build/rollup.config.js)
-//! # $S/vendor-r186: a symlink per entry of $THREE, except build -> $S/three-r186/build
-//! THREE_JS_DIR=$S/vendor-r186 node tools/dump-webgpu.mjs materialx_library \
-//!     --html tests/fixtures/materialx_library/page.html --out target/dumps/materialx_library
-//! cp target/dumps/materialx_library/fragment.wgsl tests/fixtures/materialx_library/fragment-r186.wgsl
+//! node tools/dump-webgpu.mjs materialx_library \
+//!     --html tests/fixtures/materialx_library/page.html
+//! cp target/dumps/materialx_library/m01_fragment_fragment.wgsl \
+//!     tests/fixtures/materialx_library/fragment.wgsl
 //! ```
 
-use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use three_rs::nodes::materialx as mx;
@@ -40,33 +25,14 @@ use three_rs::nodes::tsl::{
 };
 use three_rs::nodes::{MaterialFlow, NodeBuilder, NodeRef};
 
+#[path = "wgsl/functions.rs"]
+mod functions;
+use functions::{functions, missing};
+
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/materialx_library/fragment-r186.wgsl"
+    "/tests/fixtures/materialx_library/fragment.wgsl"
 );
-
-/// Every `fn <name> ( … ) { … }` block in a WGSL source, keyed by name.
-fn functions(src: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    let lines: Vec<&str> = src.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        if let Some(rest) = lines[i].strip_prefix("fn ") {
-            let name = rest.split([' ', '(']).next().unwrap_or("").to_string();
-            let end = (i + 1..lines.len()).find(|&j| lines[j] == "}").unwrap_or(i);
-            let body = lines[i..=end]
-                .iter()
-                .map(|l| l.trim_end())
-                .collect::<Vec<_>>()
-                .join("\n");
-            out.insert(name, body);
-            i = end + 1;
-            continue;
-        }
-        i += 1;
-    }
-    out
-}
 
 /// What each wrapper's arguments are built from in `page.html`: `p2` is
 /// `uv()`, `p3` is `positionLocal` and `f` is `positionLocal.x`.
@@ -371,87 +337,48 @@ fn generated(cases: &[Case]) -> String {
     NodeBuilder::new().build(&flow).fragment_wgsl
 }
 
-/// Functions whose statements deliberately differ from three's (see
-/// `docs/nodes.md` §8, "The MaterialX library"). Only their signature and
-/// control flow are compared.
-///
-/// `mx_hsvtorgb`: three reads f / p / q / t from vars it assigned in a
-/// *sibling* `if` branch, so its WGSL is wrong for hue sectors 2 to 5; the
-/// port hoists each value in the branch that reads it.
-const DIVERGENT: &[&str] = &["mx_hsvtorgb"];
-
-/// The signature, every `if` / `else` / `for` line and every `return`.
-fn skeleton(f: &str) -> String {
-    f.lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            l.starts_with("fn ")
-                || t.starts_with("if ")
-                || t.starts_with("} else")
-                || t.starts_with("for ")
-                || t.starts_with("return")
+/// `mx_hsvtorgb`, whose statements deliberately differ from three's (see
+/// `docs/nodes.md` §8, "The MaterialX library"): three reads f / p / q / t from
+/// vars it assigned in a *sibling* `if` branch, so its WGSL is wrong for hue
+/// sectors 2 to 5; the port hoists each value in the branch that reads it. Only
+/// its signature and control flow are compared.
+fn hsvtorgb_skeleton(function: &str) -> String {
+    if !function.starts_with("fn ( hsv : vec3<f32> ) -> vec3<f32> {") {
+        return function.to_string();
+    }
+    function
+        .lines()
+        .filter_map(|line| {
+            ["fn ", "if ", "} else", "return"]
+                .into_iter()
+                .find(|start| line.starts_with(start))
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 #[test]
-fn every_materialx_export_matches_r186() {
+fn every_materialx_export_matches_three() {
     let cases = cases();
     let wgsl = generated(&cases);
-    // `uv()` is a varying the port numbers from its own counter; three's page
-    // happens to make it `nodeVarying3`.
-    let uv_name = wgsl.lines().find_map(|l| {
-        let l = l.trim_start_matches(['\t', ' ']);
-        let rest = l.split("@location( ").nth(1)?;
-        let name = rest.split(") ").nth(1)?.split(" :").next()?;
-        (name.starts_with("nodeVarying") && l.contains("vec2<f32>")).then(|| name.to_string())
-    });
-    let wgsl = match uv_name {
-        Some(name) => wgsl.replace(&name, "nodeVarying3"),
-        None => wgsl,
-    };
-    let got = functions(&wgsl);
-    let want = functions(&std::fs::read_to_string(FIXTURE).expect("fixture"));
-
-    let mut names: Vec<&str> = cases.iter().map(|c| c.name).collect();
-    // Every `mx_*` the port emitted, and every one three emitted for the cases
-    // this test builds.
-    let mut mx: BTreeMap<&str, ()> = BTreeMap::new();
-    for name in got.keys().filter(|n| n.starts_with("mx_")) {
-        mx.insert(name, ());
-    }
-    names.extend(mx.keys());
-
-    let mut failures = Vec::new();
-    for name in names {
-        let Some(g) = got.get(name) else {
-            failures.push(format!("three-rs emitted no `fn {name}`"));
-            continue;
-        };
-        let Some(w) = want.get(name) else {
-            failures.push(format!("three.js emitted no `fn {name}`"));
-            continue;
-        };
-        let (g, w) = if DIVERGENT.contains(&name) {
-            (skeleton(g), skeleton(w))
-        } else {
-            (g.clone(), w.clone())
-        };
-        if g != w {
-            let (gl, wl): (Vec<&str>, Vec<&str>) = (g.lines().collect(), w.lines().collect());
-            let at = (0..gl.len().max(wl.len()))
-                .find(|&i| gl.get(i) != wl.get(i))
-                .unwrap_or(0);
-            failures.push(format!(
-                "`fn {name}` differs at line {at}:\n  port:  {}\n  three: {}",
-                gl.get(at).unwrap_or(&"<end>"),
-                wl.get(at).unwrap_or(&"<end>")
-            ));
-        }
-    }
     if std::env::var_os("MX_DUMP").is_some() {
         std::fs::write("target/mx_library_port.wgsl", &wgsl).unwrap();
     }
+    let ours = functions(&wgsl, hsvtorgb_skeleton);
+    let theirs = functions(
+        &std::fs::read_to_string(FIXTURE).expect("fixture"),
+        hsvtorgb_skeleton,
+    );
+    for case in &cases {
+        for (module, functions) in [("three-rs", &ours), ("three.js", &theirs)] {
+            assert!(
+                functions.iter().any(|f| f.name == case.name),
+                "{module} emitted no `fn {}`",
+                case.name
+            );
+        }
+    }
+    let failures = missing(&ours, &theirs);
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(ours.len(), theirs.len(), "the same functions, each once");
 }

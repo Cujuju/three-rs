@@ -21,7 +21,8 @@
 //!
 //! Not ported: `normalNode = null` (`getNormalFromDepth`, which the page
 //! never uses — it feeds the pre-pass's packed normals), a logarithmic depth
-//! buffer, and the two unused `distanceExponent` / `distanceFallOff`
+//! buffer, an orthographic camera (whose view direction three fixes at
+//! `vec3( 0, 0, 1 )`; the node takes a [`PerspectiveCamera`]), and the two unused `distanceExponent` / `distanceFallOff`
 //! uniforms three still declares.
 
 use std::cell::{Cell, RefCell};
@@ -31,12 +32,13 @@ use crate::cameras::PerspectiveCamera;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
-use crate::nodes::node::{SettableValue, TextureSource, Type};
+use crate::nodes::node::{FnDef, Lazy, SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, cross, depth_texture_gather, discard, dot, float, get_screen_position_from_clip,
-    get_view_position, if_then, int, interleaved_gradient_noise, loop_options, mat3_join, max, mix,
-    pass_depth_texture_uv, pi, rand, screen_coordinate, texture_sample, texture_size, texture_uv,
-    to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2_join, vec3, vec3_join,
+    abs, block, by_depth_direction, call, cross, depth_texture_gather, discard, dot, float, floor,
+    fract, get_screen_position_from_clip, get_view_position, if_else, if_then, int,
+    interleaved_gradient_noise, is_background_depth, loop_options, mat3_join, max, mix,
+    pass_depth_texture_uv, pi, rand, screen_coordinate, shader_fn, texture_size, texture_uv,
+    to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec2_join, vec3, vec3_join,
     vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -71,8 +73,12 @@ pub struct GtaoNode {
     /// `this.radius` — the world-space radius the horizons are searched
     /// within, `0.25` by default.
     pub radius: SettableValue,
-    /// `this.thickness` — how deep, in view units, a sample may sit behind
-    /// the fragment and still occlude it, `1` by default.
+    /// `this.thickness` — the largest view-space depth difference between
+    /// the shaded point and a sample for the sample to count as an occluder,
+    /// `1` by default. Lower values keep thin foreground objects from
+    /// darkening the background behind them. Samples farther away than
+    /// `radius` are always ignored, so this only has an effect when it is
+    /// smaller than `radius`.
     pub thickness: SettableValue,
     /// `this.scale` — the exponent the occlusion is raised to, `1` by
     /// default.
@@ -106,7 +112,9 @@ pub(crate) struct GtaoState {
     uniforms: Uniforms,
     /// `this._noiseTexture`.
     noise: Texture,
-    /// The settable halves of the private uniforms.
+    /// The settable halves of the private uniforms. `temporal_direction` is
+    /// the slices' rotation, as a fraction of the angle between two adjacent
+    /// ones.
     resolution: SettableValue,
     resolution_scale_uniform: SettableValue,
     temporal_direction: SettableValue,
@@ -228,8 +236,8 @@ impl GtaoNode {
 
     /// `gtaoNode.resolutionScale = value` — the AO target's size as a
     /// fraction of the drawing buffer's, `1` by default. Below `1` the centre
-    /// depth is read with a `textureGather` so the half-resolution rounding
-    /// does not band.
+    /// depth is the nearest of a `textureGather`, so the half-resolution
+    /// rounding does not band, and the normal is taken from the same texel.
     pub fn set_resolution_scale(&self, scale: f64) {
         self.state.resolution_scale.set(scale);
     }
@@ -270,6 +278,78 @@ fn material(
     material
 }
 
+/// `isValidSample( uv, centerTexel, size )` — rejects off-screen samples and
+/// samples that fall into the centre texel. It has a layout, so it is a real
+/// `fn` in the module.
+fn is_valid_sample(uv: NodeRef, center_texel: NodeRef, size: NodeRef) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|cell| {
+        cell.get(|| {
+            shader_fn(
+                Some("isValidSample"),
+                vec![
+                    ("uv", Type::Vec2),
+                    ("centerTexel", Type::Vec2),
+                    ("size", Type::Vec2),
+                ],
+                Type::Bool,
+                |args| {
+                    let [uv, center_texel, size] = args else {
+                        unreachable!("isValidSample takes three arguments")
+                    };
+                    let texel = to_const(None, floor(uv.mul(size.clone())));
+                    let on_screen = uv
+                        .x()
+                        .greater_than(0.0)
+                        .and(uv.x().less_than(1.0))
+                        .and(uv.y().greater_than(0.0))
+                        .and(uv.y().less_than(1.0));
+                    let off_center = texel
+                        .x()
+                        .not_equal(center_texel.x())
+                        .or(texel.y().not_equal(center_texel.y()));
+                    block(vec![texel], on_screen.and(off_center))
+                },
+            )
+        })
+    });
+    call(&def, vec![uv, center_texel, size])
+}
+
+/// The uv at the centre of the texel, among the four of the `textureGather`
+/// `g` around `uv`, whose depth is `d`: the statements that compute it, then
+/// the uv itself. `GTAONode` and `SSGINode` both take the normal from it
+/// below full resolution.
+pub(super) fn gathered_texel_uv(
+    depth: &DepthTexture,
+    uv: &NodeRef,
+    g: &NodeRef,
+    d: &NodeRef,
+) -> (Vec<NodeRef>, NodeRef) {
+    let size = to_const(None, depth_size(depth));
+    let offset = to_const(
+        None,
+        g.w().equal(d.clone()).select(
+            vec2(0.5, 0.5),
+            g.z().equal(d.clone()).select(
+                vec2(1.5, 0.5),
+                g.y()
+                    .equal(d.clone())
+                    .select(vec2(1.5, 1.5), vec2(0.5, 1.5)),
+            ),
+        ),
+    );
+    let texel_uv = floor(uv.mul(size.clone()).sub(0.5))
+        .add(offset.clone())
+        .div(size.clone());
+    (vec![size, offset], texel_uv)
+}
+
+/// `vec2( textureSize( this.depthNode, 0 ) )`.
+fn depth_size(depth: &DepthTexture) -> NodeRef {
+    texture_size(TextureSource::Depth(depth.clone()), int(0)).to(Type::Vec2)
+}
+
 /// `GTAONode.setup()`'s `this._ao` `Fn()`.
 fn ao_node(
     depth: &DepthTexture,
@@ -282,21 +362,45 @@ fn ao_node(
 
     // `sampleDepth` — `this.depthNode.sample( uv ).r`; no logarithmic depth.
     let sample_depth = |coord: NodeRef| pass_depth_texture_uv(depth, coord);
-    // `sampleCenterDepth`: sidestep the nearest-rounding during depth access
-    // for the unjittered centre pixel to avoid banding.
-    let sample_center_depth = |coord: NodeRef| {
-        let g = depth_texture_gather(depth, coord);
-        g.x().min(g.y()).min(g.z().min(g.w()))
-    };
 
-    let depth_value = to_const(
-        None,
-        u.resolution_scale.less_than(1.0).select(
-            sample_center_depth(uv_node.clone()),
-            sample_depth(uv_node.clone()),
-        ),
+    let depth_value = to_var(None, float(0.0));
+    let normal_uv = to_var(None, uv_node.clone());
+
+    // Below full resolution, use the nearest depth texel to avoid banding, and
+    // take the normal from the same texel. A normal blended across two
+    // surfaces belongs to neither and shows up as dotted rims at silhouettes
+    // and dashes along creases.
+    let pick_depth = if_else(
+        u.resolution_scale.less_than(1.0),
+        {
+            let g = to_const(None, depth_texture_gather(depth, uv_node.clone()));
+            // `d`: `minD`, or `maxD` with a reversed depth buffer. The other
+            // one is never read.
+            let nearest = {
+                let g = g.clone();
+                to_const(
+                    None,
+                    by_depth_direction(Type::F32, move |reversed| {
+                        if reversed {
+                            g.x().max(g.y()).max(g.z().max(g.w()))
+                        } else {
+                            g.x().min(g.y()).min(g.z().min(g.w()))
+                        }
+                    }),
+                )
+            };
+            let (texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &nearest);
+            let mut statements = vec![g, nearest.clone(), depth_value.assign(nearest)];
+            statements.extend(texel);
+            statements.push(normal_uv.assign(texel_uv));
+            statements
+        },
+        vec![depth_value.assign(sample_depth(uv_node.clone()))],
     );
-    let discard_far = if_then(depth_value.greater_than_equal(1.0), vec![discard()]);
+    let discard_far = if_then(is_background_depth(depth_value.clone()), vec![discard()]);
+
+    let depth_size = to_const(None, depth_size(depth));
+    let center_texel = to_const(None, floor(uv_node.mul(depth_size.clone())));
 
     let view_position = to_const(
         None,
@@ -310,7 +414,7 @@ fn ao_node(
     // the page's `unpackRGBToNormal` inside the node.
     let view_normal = to_const(
         None,
-        unpack_rgb_to_normal(texture_uv(normal, uv_node.clone()))
+        unpack_rgb_to_normal(texture_uv(normal, normal_uv.clone()))
             .xyz()
             .normalize(),
     );
@@ -318,6 +422,13 @@ fn ao_node(
     let radius = u.radius.clone();
     let inv_radius = to_const(None, radius.reciprocal());
     let view_dir = to_const(None, view_position.xyz().negate().normalize());
+    // Nudge the shaded point toward the camera, in proportion to its depth, so
+    // depth and normal quantization do not make coplanar neighbours register
+    // as occluders on grazing surfaces (XeGTAO).
+    let biased_view_position = to_const(
+        None,
+        view_position.add(view_dir.mul(abs(view_position.z()).mul(0.0005))),
+    );
     let clip_position = to_const(
         None,
         u.projection
@@ -327,7 +438,7 @@ fn ao_node(
     let noise_resolution = texture_size(TextureSource::Texture2D(noise.clone()), int(0));
     let noise_uv = vec2_join(vec![uv_node.x(), uv_node.y().one_minus()])
         .mul(u.resolution.div(noise_resolution));
-    let noise_texel = texture_sample(noise, noise_uv);
+    let noise_texel = texture_uv(noise, noise_uv);
     let random_vec = noise_texel.xyz().mul(2.0).sub(1.0);
     let tangent = vec3_join(vec![random_vec.xy(), float(0.0)]).normalize();
     let bitangent = vec3_join(vec![tangent.y().mul(-1.0), tangent.x(), float(0.0)]);
@@ -340,11 +451,14 @@ fn ao_node(
 
     let ao = to_var(None, float(0.0));
 
-    // Per-step phase jitter for spatio-temporal decorrelation.
+    // Per-pixel offset of the ray-march steps in `[ 0, 1 )`, so all steps stay
+    // inside the radius. The per-frame hash decorrelates the pattern over
+    // time, which helps TAA convergence.
     let noise_jitter_idx = u.temporal_direction.mul(0.02);
-    let step_jitter =
+    let step_jitter = fract(
         interleaved_gradient_noise(screen_coordinate().add(u.temporal_offset.clone()))
-            .add(rand(uv_node.add(noise_jitter_idx).mul(2.0).sub(1.0)));
+            .add(rand(uv_node.add(noise_jitter_idx))),
+    );
 
     // Each iteration analyses one vertical "slice" of the 3D space around
     // the fragment.
@@ -355,12 +469,15 @@ fn ao_node(
         int(i64::from(directions)),
         "<",
         |i| {
+            // Slices are spaced `π / directions` apart. The temporal rotation
+            // is a fraction of that spacing, so the six rotations cover the
+            // gap between two slices evenly over time.
             let angle = to_const(
                 None,
                 i.to_float()
+                    .add(u.temporal_direction.clone())
                     .div(f64::from(directions))
-                    .mul(pi())
-                    .add(u.temporal_direction.clone()),
+                    .mul(pi()),
             );
             let sample_dir = to_const(
                 None,
@@ -417,12 +534,13 @@ fn ao_node(
                 let scene_view_position = to_const(
                     None,
                     get_view_position(
-                        screen_position,
+                        screen_position.clone(),
                         sample_depth_value,
                         u.projection_inverse.clone(),
                     ),
                 );
-                let view_delta = to_const(None, scene_view_position.sub(view_position.clone()));
+                let view_delta =
+                    to_const(None, scene_view_position.sub(biased_view_position.clone()));
                 let len = to_const(None, view_delta.length());
                 // Manual normalise guards against a zero-length delta.
                 let s_h =
@@ -432,14 +550,16 @@ fn ao_node(
                 // approaches the radius boundary.
                 let dist_fac = len.mul(inv_radius.clone()).min(1.0);
                 let dist_fac_sq = dist_fac.mul(dist_fac.clone());
-                if_then(
-                    abs(view_delta.z()).less_than(u.thickness.clone()),
+                let update = if_then(
+                    is_valid_sample(screen_position, center_texel.clone(), depth_size.clone())
+                        .and(abs(view_delta.z()).less_than(u.thickness.clone())),
                     vec![horizon.assign(mix(
                         max(horizon.clone(), s_h),
                         horizon.clone(),
                         dist_fac_sq,
                     ))],
-                )
+                );
+                [len, update]
             };
 
             // For each slice, the inner loop ray-marches to find the horizons.
@@ -447,28 +567,26 @@ fn ao_node(
                 loop_options("j", Type::I32, int(0), int(i64::from(steps)), "<", |j| {
                     // Quadratic step distribution (`sampleDist = t²`) concentrates
                     // samples in the near field.
-                    let t = to_const(
-                        None,
-                        j.to_float()
-                            .add(1.0)
-                            .add(step_jitter.clone())
-                            .mul(inv_steps),
-                    );
+                    let t = to_const(None, j.to_float().add(step_jitter.clone()).mul(inv_steps));
                     let sample_dist = t.mul(t.clone());
                     let clip_offset = to_const(None, clip_dir_radius.mul(sample_dist));
-                    vec![
-                        march(clip_position.add(clip_offset.clone()), cos_horizons.x()),
-                        march(clip_position.sub(clip_offset), cos_horizons.y()),
-                    ]
+                    let mut statements = Vec::with_capacity(4);
+                    statements.extend(march(
+                        clip_position.add(clip_offset.clone()),
+                        cos_horizons.x(),
+                    ));
+                    statements.extend(march(clip_position.sub(clip_offset), cos_horizons.y()));
+                    statements
                 });
 
             // Cosine-weighted inner integral, closed-form (Activision GTAO
             // paper, Eq. 7): `−cos( 2h − γ ) + cos( γ ) + 2h sin( γ )` per
-            // horizon, ½ for the integral and ½ for averaging the two. The
-            // `+sampleDir` samples (`cosHorizons.x`) live on the −T side of
-            // the slice, so `hPos` reads from `.y`.
-            let h_pos = to_const(None, cos_horizons.y().acos());
-            let h_neg = to_const(None, cos_horizons.x().acos().negate());
+            // horizon. The 0.25 comes from the integral itself, `∫₀ʰ cos( θ − γ )
+            // sin( θ ) dθ = ¼ term( h )`; the two half-slice terms are summed,
+            // not averaged. The `+sampleDir` samples (`cosHorizons.x`) live on
+            // the −T side of the slice, so `hPos` reads from `.y`.
+            let h_pos = to_const(None, cos_horizons.y().clamp(-1.0, 1.0).acos());
+            let h_neg = to_const(None, cos_horizons.x().clamp(-1.0, 1.0).acos().negate());
             let term = |h: &NodeRef| {
                 h.mul(2.0)
                     .sub(angle_n.clone())
@@ -505,11 +623,16 @@ fn ao_node(
 
     let statements = vec![
         depth_value,
+        normal_uv,
+        pick_depth,
         discard_far,
+        depth_size,
+        center_texel,
         view_position,
         view_normal,
         inv_radius,
         view_dir,
+        biased_view_position,
         clip_position,
         ao.clone(),
         slices,
@@ -613,6 +736,8 @@ impl NodeUpdate for GtaoState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.normal.id()) {
             let mut renderer = renderer.save_state();
             renderer.context_ao = None;
+            renderer.context_indirect_specular = None;
+            renderer.context_indirect_diffuse = None;
             renderer.update_before_node(&pass);
         }
 

@@ -1,15 +1,17 @@
 # `webgpu_water`
 
-Status: **ported, ungraded.** Three.js lists the page in its e2e exception
-list (`'webgpu_water', // 1 min`), so it has no rung. The water's WGSL is
-gated by `tests/nodes_water_wgsl.rs` and its frames by
-`tests/water2_frames.rs`. Scored informally with
-`three_rs::testing::compare` (three's `test/e2e/image.js` comparator,
-threshold 0.1%), the port's first frame differs from r188's
-`examples/screenshots/webgpu_water.jpg` in 2 of 100000 pixels (0.002%). It
-differs from a local dump of three.js r188's page in 0 pixels. Intel Iris
-Xe, Mesa 25.3.6, wgpu on Vulkan. Steady frame 4.0 ms (release, the viewer
-headless), 29 draw calls, 48 560 triangles.
+Status: **graded, passing.** 3 of 100000 pixels against three.js r188's
+`examples/screenshots/webgpu_water.jpg` (limit 100), Intel Iris Xe, Mesa
+25.3.6, wgpu on Vulkan. Three's own frame, dumped on the same machine with
+`tools/dump-webgpu.mjs`, is 2 pixels from that reference, and the port's is 0
+from three's. Steady frame 5.7 ms (release, the viewer headless; the best of five
+runs on a machine that was also compiling, where the 0.4.0 viewer's best was
+5.4 ms), 29 draw calls, 48 560 triangles. The first frame makes six more draws, which convert
+the background into a cube.
+
+The page was in three's e2e exception list (`'webgpu_water', // 1 min`) until
+r188 took it out, so it had no rung before. The water's WGSL is also gated by
+`tests/nodes_water_wgsl.rs` and its flow by `tests/water2_frames.rs`.
 
 "The Night Pool" (`models/gltf/pool.glb`, Draco with WebP textures) is
 scaled to a tenth. A `Water2Mesh` fills its basin 0.2 above the floor, and
@@ -39,7 +41,7 @@ read. Bloom and FXAA are the existing display nodes.
 | `src/loaders/gltf_loader.rs` | `transmissionTexture` into `transmission_map`; `occlusionTexture.strength` into `ao_map_intensity` |
 | `src/materials/` | `transmission_map` (three's `transmissionMap`), whose red channel multiplies `transmission` |
 | `examples/` | `webgpu_water.rs`; a `dump_wgsl` section `water2`; a viewer entry after Ocean |
-| `tests/` | `nodes_water_wgsl.rs` against both branches' dumps; `water2_frames.rs`, which steps `flowConfig` through a wrap and a reset and checks the refraction and the tint on the GPU |
+| `tests/` | the `webgpu_water` rung and its row in `steady_frame_builds_nothing`; `nodes_water_wgsl.rs` against both branches' dumps; `water2_frames.rs`, which steps `flowConfig` through a wrap and a reset and checks the refraction and the tint on the GPU |
 | `tools/dump-pages/` | `water2_flow_map.html` |
 
 `docs/nodes.md` §83 is the long form.
@@ -64,7 +66,9 @@ read. Bloom and FXAA are the existing display nodes.
 - `screenUV`, which the water reads three times, is one `nodeVarN` in the
   port and one `let nodeConstN` in three (§8). The WGSL gate inlines both.
 - The parenthesised `flipX`, as for `webgpu_ocean` (§76.2).
-- The Ultra HDR environment loads synchronously before the first frame.
+- The Ultra HDR environment loads synchronously before the first frame. It is
+  handed over as `Background::Equirectangular`, which the renderer turns into
+  a cube, as three's `CubeMapNode` does.
   Upstream's `load()` callback lands asynchronously, and three's screenshot
   shows it already applied.
 - The whole graph is built at construction. Upstream builds the mirror there

@@ -21,7 +21,7 @@
 //!    (every texel of the source's 16² level, weighted).
 //!
 //! The cube camera, the box and the copy of the environment into the source
-//! target are [`CubeMapGenerator`]'s, which the background blur shares.
+//! target are `CubeMapGenerator`'s, which the background blur shares.
 
 use crate::error::Error;
 use crate::materials::MeshBasicNodeMaterial;
@@ -152,8 +152,9 @@ pub struct PmremGenerator {
     source: Option<(CubeTexture, bool)>,
     /// `this._cubeMapGenerator`.
     cube_maps: CubeMapGenerator,
-    ggx: Option<GgxMaterial>,
-    integration: Option<IntegrationMaterial>,
+    /// Each with its material's box, [`CubeMapGenerator::box_scene`].
+    ggx: Option<(Scene, GgxMaterial)>,
+    integration: Option<(Scene, IntegrationMaterial)>,
 }
 
 impl Default for PmremGenerator {
@@ -317,22 +318,18 @@ impl PmremGenerator {
         let size = self.cube_size;
         let source = self.source_target(false);
         if self.ggx.is_none() {
-            self.ggx = Some(ggx_material(&source));
-            self.integration = Some(integration_material(&source));
+            let ggx = ggx_material(&source);
+            let scene = self.cube_maps.box_scene(ggx.material.clone());
+            self.ggx = Some((scene, ggx));
+            let integration = integration_material(&source);
+            let scene = self.cube_maps.box_scene(integration.material.clone());
+            self.integration = Some((scene, integration));
         }
         let max_lod = pmrem.mip_level_count() - 1;
 
-        let (ggx, integration) = (
-            self.ggx.as_ref().expect("three-rs: built above"),
-            self.integration.as_ref().expect("three-rs: built above"),
-        );
-        let (ggx_material, ggx_roughness, ggx_lod_bias) = (
-            ggx.material.clone(),
-            ggx.roughness.clone(),
-            ggx.lod_bias.clone(),
-        );
-        let (integration_material, integration_roughness) =
-            (integration.material.clone(), integration.roughness.clone());
+        let (ggx_scene, ggx) = self.ggx.as_mut().expect("three-rs: built above");
+        let (integration_scene, integration) =
+            self.integration.as_mut().expect("three-rs: built above");
         integration
             .source_lod
             .set(vec![(size as f64 / INTEGRATION_SIZE as f64).log2()]);
@@ -340,13 +337,13 @@ impl PmremGenerator {
         for lod in 0..=max_lod {
             let roughness = lod_to_roughness(lod, max_lod);
             if uses_integration(lod, max_lod) {
-                integration_roughness.set(vec![roughness]);
+                integration.roughness.set(vec![roughness]);
                 self.cube_maps
-                    .render(renderer, pmrem, lod, &integration_material)?;
+                    .render(renderer, pmrem, lod, integration_scene)?;
             } else {
-                ggx_roughness.set(vec![roughness]);
-                ggx_lod_bias.set(vec![lod_bias(size, roughness)]);
-                self.cube_maps.render(renderer, pmrem, lod, &ggx_material)?;
+                ggx.roughness.set(vec![roughness]);
+                ggx.lod_bias.set(vec![lod_bias(size, roughness)]);
+                self.cube_maps.render(renderer, pmrem, lod, ggx_scene)?;
             }
         }
         Ok(())
@@ -369,11 +366,13 @@ impl PmremGenerator {
 
         let (forward, forward_sigma) = blur_material(&source);
         forward_sigma.set(vec![sigma]);
-        self.cube_maps.render(renderer, pmrem, 0, &forward)?;
+        let mut forward = self.cube_maps.box_scene(forward);
+        self.cube_maps.render(renderer, pmrem, 0, &mut forward)?;
 
         let (back, back_sigma) = blur_material(pmrem);
         back_sigma.set(vec![sigma]);
-        self.cube_maps.render(renderer, &source, 0, &back)?;
+        let mut back = self.cube_maps.box_scene(back);
+        self.cube_maps.render(renderer, &source, 0, &mut back)?;
         renderer.generate_cube_mipmaps(&source);
         Ok(())
     }

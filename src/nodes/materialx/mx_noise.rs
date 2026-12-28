@@ -28,7 +28,7 @@ use std::rc::Rc;
 
 use crate::nodes::node::{FnDef, Lazy, NodeRef, Type};
 use crate::nodes::tsl::{
-    block, call, float, if_else, if_else_if, if_then, inline_fn, int, join, loop_n, loop_options,
+    block, call, float, if_else, if_else_if, if_then, int, join, loop_n, loop_options,
     return_statement, shader_fn, to_var, uint, vec2, vec2_join, vec3, vec3_join, vec4_join,
 };
 
@@ -55,7 +55,6 @@ fn reverse_vars(params: &[NodeRef]) -> (Vec<NodeRef>, Vec<NodeRef>) {
 
 mx_fn!(
     mx_select_def,
-    "mx_select",
     vec![("b", Type::Bool), ("t", Type::F32), ("f", Type::F32)],
     Type::F32,
     |params| {
@@ -69,7 +68,6 @@ mx_fn!(
 
 mx_fn!(
     mx_negate_if_def,
-    "mx_negate_if",
     vec![("val", Type::F32), ("b", Type::Bool)],
     Type::F32,
     |params| {
@@ -79,16 +77,10 @@ mx_fn!(
     }
 );
 
-mx_fn!(
-    mx_floor_def,
-    "mx_floor",
-    vec![("x", Type::F32)],
-    Type::I32,
-    |params| {
-        let (stmts, v) = reverse_vars(params);
-        block(stmts, v[0].floor().to(Type::I32))
-    }
-);
+mx_fn!(mx_floor_def, vec![("x", Type::F32)], Type::I32, |params| {
+    let (stmts, v) = reverse_vars(params);
+    block(stmts, v[0].floor().to(Type::I32))
+});
 
 /// `mx_floorfrac( x, i )` — an `Fn()` with no layout, so it is inlined: the
 /// `int` out-parameter takes `mx_floor( x )` and the fraction is returned.
@@ -100,22 +92,16 @@ fn mx_floorfrac(x: NodeRef, i: &NodeRef) -> NodeRef {
     )
 }
 
-mx_fn!(
-    mx_fade_def,
-    "mx_fade",
-    vec![("t", Type::F32)],
-    Type::F32,
-    |params| {
-        let (stmts, v) = reverse_vars(params);
-        let t = v[0].clone();
-        block(
-            stmts,
-            t.mul(&t)
-                .mul(&t)
-                .mul(t.mul(t.mul(float(6.0)).sub(float(15.0))).add(float(10.0))),
-        )
-    }
-);
+mx_fn!(mx_fade_def, vec![("t", Type::F32)], Type::F32, |params| {
+    let (stmts, v) = reverse_vars(params);
+    let t = v[0].clone();
+    block(
+        stmts,
+        t.mul(&t)
+            .mul(&t)
+            .mul(t.mul(t.mul(float(6.0)).sub(float(15.0))).add(float(10.0))),
+    )
+});
 
 // ---------------------------------------------------------------------------
 // the Jenkins one-at-a-time hash (`u32`, wrapping)
@@ -123,7 +109,6 @@ mx_fn!(
 
 mx_fn!(
     mx_rotl32_def,
-    "mx_rotl32",
     vec![("x", Type::U32), ("k", Type::I32)],
     Type::U32,
     |params| {
@@ -139,7 +124,6 @@ mx_fn!(
 
 mx_fn!(
     mx_bjfinal_def,
-    "mx_bjfinal",
     vec![("a", Type::U32), ("b", Type::U32), ("c", Type::U32)],
     Type::U32,
     |params| {
@@ -169,7 +153,6 @@ mx_fn!(
 
 mx_fn!(
     mx_hash_int_2_def,
-    "mx_hash_int_2",
     vec![("x", Type::I32), ("y", Type::I32), ("z", Type::I32)],
     Type::U32,
     |params| {
@@ -193,7 +176,6 @@ mx_fn!(
 
 mx_fn!(
     mx_hash_vec3_1_def,
-    "mx_hash_vec3_1",
     vec![("x", Type::I32), ("y", Type::I32), ("z", Type::I32)],
     Type::UVec3,
     |params| {
@@ -229,7 +211,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_float_1_def,
-    "mx_gradient_float_1",
     vec![
         ("hash", Type::U32),
         ("x", Type::F32),
@@ -278,7 +259,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_vec3_1_def,
-    "mx_gradient_vec3_1",
     vec![
         ("hash", Type::UVec3),
         ("x", Type::F32),
@@ -304,7 +284,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_scale3d_0_def,
-    "mx_gradient_scale3d_0",
     vec![("v", Type::F32)],
     Type::F32,
     |params| {
@@ -315,7 +294,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_scale3d_1_def,
-    "mx_gradient_scale3d_1",
     vec![("v", Type::Vec3)],
     Type::Vec3,
     |params| {
@@ -366,7 +344,6 @@ fn trilerp_params(ty: Type) -> Vec<(&'static str, Type)> {
 
 mx_fn!(
     mx_trilerp_0_def,
-    "mx_trilerp_0",
     trilerp_params(Type::F32),
     Type::F32,
     trilerp_body
@@ -374,7 +351,6 @@ mx_fn!(
 
 mx_fn!(
     mx_trilerp_1_def,
-    "mx_trilerp_1",
     trilerp_params(Type::Vec3),
     Type::Vec3,
     trilerp_body
@@ -468,7 +444,6 @@ fn perlin_body(
 
 mx_fn!(
     mx_perlin_noise_float_1_def,
-    "mx_perlin_noise_float_1",
     vec![("p", Type::Vec3)],
     Type::F32,
     |params| perlin_body(
@@ -482,7 +457,6 @@ mx_fn!(
 
 mx_fn!(
     mx_perlin_noise_vec3_1_def,
-    "mx_perlin_noise_vec3_1",
     vec![("p", Type::Vec3)],
     Type::Vec3,
     |params| perlin_body(
@@ -507,9 +481,6 @@ fn fractal_params() -> Vec<(&'static str, Type)> {
     ]
 }
 
-/// `octaves` is copied into a var last, not third: its `VarNode` is only
-/// reached when the `Loop`'s count is built, which is after `result` and
-/// `amplitude`. The dumps show `nodeVar5 = octaves;` below `nodeVar4 = 1.0;`.
 fn fractal_body(params: &[NodeRef], zero: NodeRef, noise: &Rc<FnDef>) -> NodeRef {
     let p = to_var(None, params[0].clone());
     let octaves = to_var(None, params[1].clone());
@@ -530,10 +501,10 @@ fn fractal_body(params: &[NodeRef], zero: NodeRef, noise: &Rc<FnDef>) -> NodeRef
         vec![
             diminish,
             lacunarity,
+            octaves,
             p,
             result.clone(),
             amplitude,
-            octaves,
             body,
         ],
         result,
@@ -542,7 +513,6 @@ fn fractal_body(params: &[NodeRef], zero: NodeRef, noise: &Rc<FnDef>) -> NodeRef
 
 mx_fn!(
     mx_fractal_noise_float_def,
-    "mx_fractal_noise_float",
     fractal_params(),
     Type::F32,
     |params| fractal_body(params, float(0.0), &mx_perlin_noise_float_1_def())
@@ -550,7 +520,6 @@ mx_fn!(
 
 mx_fn!(
     mx_fractal_noise_vec3_def,
-    "mx_fractal_noise_vec3",
     fractal_params(),
     Type::Vec3,
     |params| fractal_body(params, vec3(0.0, 0.0, 0.0), &mx_perlin_noise_vec3_1_def())
@@ -562,7 +531,6 @@ mx_fn!(
 
 mx_fn!(
     mx_hash_int_1_def,
-    "mx_hash_int_1",
     vec![("x", Type::I32), ("y", Type::I32)],
     Type::U32,
     |params| {
@@ -606,7 +574,6 @@ fn hash_vec3_body(params: &[NodeRef], hash: &Rc<FnDef>) -> NodeRef {
 
 mx_fn!(
     mx_hash_vec3_0_def,
-    "mx_hash_vec3_0",
     vec![("x", Type::I32), ("y", Type::I32)],
     Type::UVec3,
     |params| hash_vec3_body(params, &mx_hash_int_1_def())
@@ -614,7 +581,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_float_0_def,
-    "mx_gradient_float_0",
     vec![("hash", Type::U32), ("x", Type::F32), ("y", Type::F32)],
     Type::F32,
     |params| {
@@ -644,7 +610,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_vec3_0_def,
-    "mx_gradient_vec3_0",
     vec![("hash", Type::UVec3), ("x", Type::F32), ("y", Type::F32)],
     Type::Vec3,
     |params| {
@@ -691,7 +656,6 @@ fn bilerp_params(ty: Type) -> Vec<(&'static str, Type)> {
 
 mx_fn!(
     mx_bilerp_0_def,
-    "mx_bilerp_0",
     bilerp_params(Type::F32),
     Type::F32,
     bilerp_body
@@ -699,7 +663,6 @@ mx_fn!(
 
 mx_fn!(
     mx_bilerp_1_def,
-    "mx_bilerp_1",
     bilerp_params(Type::Vec3),
     Type::Vec3,
     bilerp_body
@@ -707,7 +670,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_scale2d_0_def,
-    "mx_gradient_scale2d_0",
     vec![("v", Type::F32)],
     Type::F32,
     |params| {
@@ -718,7 +680,6 @@ mx_fn!(
 
 mx_fn!(
     mx_gradient_scale2d_1_def,
-    "mx_gradient_scale2d_1",
     vec![("v", Type::Vec3)],
     Type::Vec3,
     |params| {
@@ -785,7 +746,6 @@ fn perlin2_body(
 
 mx_fn!(
     mx_perlin_noise_float_0_def,
-    "mx_perlin_noise_float_0",
     vec![("p", Type::Vec2)],
     Type::F32,
     |params| perlin2_body(
@@ -799,7 +759,6 @@ mx_fn!(
 
 mx_fn!(
     mx_perlin_noise_vec3_0_def,
-    "mx_perlin_noise_vec3_0",
     vec![("p", Type::Vec2)],
     Type::Vec3,
     |params| perlin2_body(
@@ -838,6 +797,35 @@ pub(super) fn mx_perlin_noise_float(p: NodeRef) -> NodeRef {
     call(&def, vec![p])
 }
 
+mx_fn!(
+    mx_perlin_noise_vec4_0_def,
+    vec![("p", Type::Vec2)],
+    Type::Vec4,
+    |params| perlin_noise_vec4_body(&params[0], vec2(19.0, 73.0))
+);
+
+mx_fn!(
+    mx_perlin_noise_vec4_1_def,
+    vec![("p", Type::Vec3)],
+    Type::Vec4,
+    |params| perlin_noise_vec4_body(&params[0], vec3(19.0, 73.0, 29.0))
+);
+
+/// `vec4( mx_perlin_noise_vec3( p ), mx_perlin_noise_float( p.add( offset ) ) )`
+/// — `MaterialXNodes.js`.
+fn perlin_noise_vec4_body(p: &NodeRef, offset: NodeRef) -> NodeRef {
+    vec4_join(vec![
+        mx_perlin_noise_vec3(p.clone()),
+        mx_perlin_noise_float(p.add(offset)),
+    ])
+}
+
+/// `mx_perlin_noise_vec4( p )` — `_0` for a `vec2`, `_1` for a `vec3`.
+pub(super) fn mx_perlin_noise_vec4(p: NodeRef) -> NodeRef {
+    let def = by_position(&p, mx_perlin_noise_vec4_0_def, mx_perlin_noise_vec4_1_def);
+    call(&def, vec![p])
+}
+
 /// `mx_perlin_noise_vec3( p )` — `_0` for a `vec2`, `_1` for a `vec3`.
 pub(super) fn mx_perlin_noise_vec3(p: NodeRef) -> NodeRef {
     let def = by_position(&p, mx_perlin_noise_vec3_0_def, mx_perlin_noise_vec3_1_def);
@@ -850,7 +838,6 @@ pub(super) fn mx_perlin_noise_vec3(p: NodeRef) -> NodeRef {
 
 mx_fn!(
     mx_bits_to_01_def,
-    "mx_bits_to_01",
     vec![("bits", Type::U32)],
     Type::F32,
     |params| {
@@ -865,7 +852,6 @@ mx_fn!(
 // rebound in *forward* order (`a = uint( a ).toVar()`), and so copied that way.
 mx_fn!(
     mx_bjmix_def,
-    "mx_bjmix",
     vec![("a", Type::U32), ("b", Type::U32), ("c", Type::U32)],
     Type::UVec3,
     |params| {
@@ -903,7 +889,6 @@ mx_fn!(
 
 mx_fn!(
     mx_cell_noise_float_1_def,
-    "mx_cell_noise_float_1",
     vec![("p", Type::Vec2)],
     Type::F32,
     |params| {
@@ -924,7 +909,6 @@ mx_fn!(
 
 mx_fn!(
     mx_cell_noise_float_2_def,
-    "mx_cell_noise_float_2",
     vec![("p", Type::Vec3)],
     Type::F32,
     |params| {
@@ -946,7 +930,6 @@ mx_fn!(
 
 mx_fn!(
     mx_cell_noise_vec3_1_def,
-    "mx_cell_noise_vec3_1",
     vec![("p", Type::Vec2)],
     Type::Vec3,
     |params| {
@@ -970,7 +953,7 @@ mx_fn!(
     }
 );
 
-/// `mx_cell_noise_vec3_2` and the layout-less `mx_cell_noise_vec3_3d` share
+/// `mx_cell_noise_vec3_2` and the `mx_cell_noise_vec3_3d` share
 /// this body: a `bjmix` of the three cell coordinates, then three `bjfinal`s.
 /// The seed is a JS expression (`0xdeadbeef + ( 4 << 2 ) + 13`), so it reaches
 /// the graph already folded.
@@ -1017,19 +1000,17 @@ fn cell_noise_vec3_body(position: NodeRef) -> NodeRef {
 
 mx_fn!(
     mx_cell_noise_vec3_2_def,
-    "mx_cell_noise_vec3_2",
     vec![("p", Type::Vec3)],
     Type::Vec3,
     |params| cell_noise_vec3_body(params[0].clone())
 );
 
-/// `mx_cell_noise_vec3_3d( position )` — no layout, so inlined.
-fn mx_cell_noise_vec3_3d(position: NodeRef) -> NodeRef {
-    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
-    let def =
-        CELL.with(|c| c.get(|| inline_fn(1, Type::Vec3, |a| cell_noise_vec3_body(a[0].clone()))));
-    call(&def, vec![position])
-}
+mx_fn!(
+    mx_cell_noise_vec3_3d_def,
+    vec![("position", Type::Vec3)],
+    Type::Vec3,
+    |params| cell_noise_vec3_body(params[0].clone())
+);
 
 /// `mx_cell_noise_float( p )` — `_1` for a `vec2`, `_2` for a `vec3`.
 pub(super) fn mx_cell_noise_float(p: NodeRef) -> NodeRef {
@@ -1049,7 +1030,6 @@ pub(super) fn mx_cell_noise_vec3(p: NodeRef) -> NodeRef {
 
 mx_fn!(
     mx_fractal_noise_float_2d_def,
-    "mx_fractal_noise_float_2d",
     vec![
         ("p", Type::Vec2),
         ("octaves", Type::I32),
@@ -1060,8 +1040,8 @@ mx_fn!(
     |params| fractal_body(params, float(0.0), &mx_perlin_noise_float_0_def())
 );
 
-/// `mx_fractal_noise_vec2` / `_vec4`: the copies land in source order here
-/// (`diminish, lacunarity, octaves, p`), since nothing defers `octaves`.
+/// `mx_fractal_noise_vec2` / `_vec4`: the copies, in source order
+/// (`diminish, lacunarity, octaves, p`).
 fn fractal_copies(params: &[NodeRef]) -> (Vec<NodeRef>, [NodeRef; 4]) {
     let diminish = to_var(None, params[3].clone());
     let lacunarity = to_var(None, params[2].clone());
@@ -1085,7 +1065,6 @@ fn fractal_offset(p: &NodeRef) -> NodeRef {
 
 mx_fn!(
     mx_fractal_noise_vec2_def,
-    "mx_fractal_noise_vec2",
     fractal_params(),
     Type::Vec2,
     |params| {
@@ -1111,7 +1090,6 @@ mx_fn!(
 
 mx_fn!(
     mx_fractal_noise_vec4_def,
-    "mx_fractal_noise_vec4",
     fractal_params(),
     Type::Vec4,
     |params| {
@@ -1230,7 +1208,7 @@ fn worley_distance_body(params: &[NodeRef], dim: usize) -> NodeRef {
         stmts.push(tmp.clone());
         to_var(None, vec2_join(vec![tmp.x(), tmp.y()]))
     } else {
-        to_var(None, mx_cell_noise_vec3_3d(cell))
+        to_var(None, call(&mx_cell_noise_vec3_3d_def(), vec![cell]))
     };
     stmts.push(off.clone());
     stmts.extend(jitter_offset(&off, &jitter));
@@ -1261,7 +1239,6 @@ fn worley_distance_body(params: &[NodeRef], dim: usize) -> NodeRef {
 
 mx_fn!(
     mx_worley_distance_0_def,
-    "mx_worley_distance_0",
     vec![
         ("p", Type::Vec2),
         ("x", Type::I32),
@@ -1277,7 +1254,6 @@ mx_fn!(
 
 mx_fn!(
     mx_worley_distance_1_def,
-    "mx_worley_distance_1",
     vec![
         ("p", Type::Vec3),
         ("x", Type::I32),
@@ -1394,7 +1370,6 @@ fn worley_nearest_params(dim: usize) -> Vec<(&'static str, Type)> {
 
 mx_fn!(
     mx_worley_noise_vec2_0_def,
-    "mx_worley_noise_vec2_0",
     worley_nearest_params(2),
     Type::Vec2,
     |params| worley_nearest_body(params, 2, 2)
@@ -1402,7 +1377,6 @@ mx_fn!(
 
 mx_fn!(
     mx_worley_noise_vec2_1_def,
-    "mx_worley_noise_vec2_1",
     worley_nearest_params(3),
     Type::Vec2,
     |params| worley_nearest_body(params, 3, 2)
@@ -1410,7 +1384,6 @@ mx_fn!(
 
 mx_fn!(
     mx_worley_noise_vec3_0_def,
-    "mx_worley_noise_vec3_0",
     worley_nearest_params(2),
     Type::Vec3,
     |params| worley_nearest_body(params, 2, 3)
@@ -1418,7 +1391,6 @@ mx_fn!(
 
 mx_fn!(
     mx_worley_noise_vec3_1_def,
-    "mx_worley_noise_vec3_1",
     worley_nearest_params(3),
     Type::Vec3,
     |params| worley_nearest_body(params, 3, 3)
@@ -1451,7 +1423,7 @@ fn worley_min_loops(
             body.push(tmp.clone());
             to_var(None, vec2_join(vec![tmp.x(), tmp.y()]))
         } else {
-            to_var(None, mx_cell_noise_vec3_3d(cell))
+            to_var(None, call(&mx_cell_noise_vec3_3d_def(), vec![cell]))
         };
         body.push(off.clone());
         body.extend(jitter_offset(&off, jitter));
@@ -1496,7 +1468,7 @@ fn worley_style_body(params: &[NodeRef], dim: usize) -> NodeRef {
     let cell_noise = if dim == 2 {
         call(&mx_cell_noise_vec3_1_def(), vec![minpos.add(&p)])
     } else {
-        mx_cell_noise_vec3_3d(minpos.add(&p))
+        call(&mx_cell_noise_vec3_3d_def(), vec![minpos.add(&p)])
     };
     stmts.push(result.clone());
     stmts.push(if_then(
@@ -1517,7 +1489,6 @@ fn worley_style_params(dim: usize) -> Vec<(&'static str, Type)> {
 
 mx_fn!(
     mx_worley_noise_vec3_style_0_def,
-    "mx_worley_noise_vec3_style_0",
     worley_style_params(2),
     Type::Vec3,
     |params| worley_style_body(params, 2)
@@ -1525,7 +1496,6 @@ mx_fn!(
 
 mx_fn!(
     mx_worley_noise_vec3_style_1_def,
-    "mx_worley_noise_vec3_style_1",
     worley_style_params(3),
     Type::Vec3,
     |params| worley_style_body(params, 3)
@@ -1540,87 +1510,106 @@ fn worley_float_tail(style: &NodeRef, sqdist: &NodeRef, cell_noise: NodeRef) -> 
     )
 }
 
-// `mx_worley_noise_float_3d( position, jitter, style )` — no layout. Unlike
+// `mx_worley_noise_float_3d( position, jitter, style )`. Unlike
 // the other converted bodies its copies are in source order.
-mx_inline!(mx_worley_noise_float_3d_def, 3, Type::F32, |a| {
-    let position = to_var(None, a[0].to(Type::Vec3));
-    let jitter = to_var(None, a[1].to(Type::F32));
-    let style = to_var(None, a[2].to(Type::I32));
-    let mut stmts = vec![position.clone(), jitter.clone(), style.clone()];
-    let (cell_stmts, cells, localpos) = worley_cells(&position, 3);
-    stmts.extend(cell_stmts);
-    let sqdist = to_var(None, float(1e6));
-    let minpos = to_var(None, zero_n(3));
-    stmts.extend([sqdist.clone(), minpos.clone()]);
-    stmts.push(worley_min_loops(
-        3,
-        &localpos,
-        &cells,
-        &jitter,
-        &int(0),
-        &sqdist,
-        &minpos,
-    ));
-    stmts.push(worley_float_tail(
-        &style,
-        &sqdist,
-        mx_cell_noise_float(minpos.add(&position)),
-    ));
-    block(stmts, sqdist)
-});
+mx_fn!(
+    mx_worley_noise_float_3d_def,
+    vec![
+        ("position", Type::Vec3),
+        ("jitter", Type::F32),
+        ("style", Type::I32)
+    ],
+    Type::F32,
+    |a| {
+        let position = to_var(None, a[0].to(Type::Vec3));
+        let jitter = to_var(None, a[1].to(Type::F32));
+        let style = to_var(None, a[2].to(Type::I32));
+        let mut stmts = vec![position.clone(), jitter.clone(), style.clone()];
+        let (cell_stmts, cells, localpos) = worley_cells(&position, 3);
+        stmts.extend(cell_stmts);
+        let sqdist = to_var(None, float(1e6));
+        let minpos = to_var(None, zero_n(3));
+        stmts.extend([sqdist.clone(), minpos.clone()]);
+        stmts.push(worley_min_loops(
+            3,
+            &localpos,
+            &cells,
+            &jitter,
+            &int(0),
+            &sqdist,
+            &minpos,
+        ));
+        stmts.push(worley_float_tail(
+            &style,
+            &sqdist,
+            mx_cell_noise_float(minpos.add(&position)),
+        ));
+        block(stmts, sqdist)
+    }
+);
 
-// `mx_worley_noise_float_2d( texcoord, jitter, style )` — no layout, and a
+// `mx_worley_noise_float_2d( texcoord, jitter, style )` has a
 // body of its own: the jitter comes from two `mx_cell_noise_float` lookups
 // and the distance is always squared Euclidean.
-mx_inline!(mx_worley_noise_float_2d_def, 3, Type::F32, |a| {
-    let texcoord = to_var(None, a[0].to(Type::Vec2));
-    let jitter = to_var(None, a[1].to(Type::F32));
-    let style = to_var(None, a[2].to(Type::I32));
-    let floor_pos = to_var(None, texcoord.floor());
-    let localpos = to_var(
-        None,
-        vec2_join(vec![texcoord.x().fract(), texcoord.y().fract()]),
-    );
-    let sqdist = to_var(None, float(1e6));
-    let minpos = to_var(None, zero_n(2));
-    let mut stmts = vec![
-        texcoord.clone(),
-        jitter.clone(),
-        style.clone(),
-        floor_pos.clone(),
-        localpos.clone(),
-        sqdist.clone(),
-        minpos.clone(),
-    ];
-    stmts.push(worley_loops(2, |idx| {
-        let cell = to_var(None, cell_corner(idx));
-        let seed = to_var(
+mx_fn!(
+    mx_worley_noise_float_2d_def,
+    vec![
+        ("texcoord", Type::Vec2),
+        ("jitter", Type::F32),
+        ("style", Type::I32)
+    ],
+    Type::F32,
+    |a| {
+        let texcoord = to_var(None, a[0].to(Type::Vec2));
+        let jitter = to_var(None, a[1].to(Type::F32));
+        let style = to_var(None, a[2].to(Type::I32));
+        let floor_pos = to_var(None, texcoord.floor());
+        let localpos = to_var(
             None,
-            vec2_join(vec![
-                cell.x().add(floor_pos.x()),
-                cell.y().add(floor_pos.y()),
-            ]),
+            vec2_join(vec![texcoord.x().fract(), texcoord.y().fract()]),
         );
-        let lookup = |w: f64| mx_cell_noise_float(vec3_join(vec![seed.x(), seed.y(), float(w)]));
-        let off = to_var(None, vec2_join(vec![lookup(0.0), lookup(1.0)]));
-        let mut body = vec![cell.clone(), seed.clone(), off.clone()];
-        body.extend(jitter_offset(&off, &jitter));
-        let cellpos = to_var(None, cell.add(&off).sub(&localpos));
-        let dist = to_var(None, cellpos.dot(&cellpos));
-        body.extend([cellpos.clone(), dist.clone()]);
-        body.push(if_then(
-            dist.less_than(&sqdist),
-            vec![sqdist.assign(&dist), minpos.assign(&cellpos)],
+        let sqdist = to_var(None, float(1e6));
+        let minpos = to_var(None, zero_n(2));
+        let mut stmts = vec![
+            texcoord.clone(),
+            jitter.clone(),
+            style.clone(),
+            floor_pos.clone(),
+            localpos.clone(),
+            sqdist.clone(),
+            minpos.clone(),
+        ];
+        stmts.push(worley_loops(2, |idx| {
+            let cell = to_var(None, cell_corner(idx));
+            let seed = to_var(
+                None,
+                vec2_join(vec![
+                    cell.x().add(floor_pos.x()),
+                    cell.y().add(floor_pos.y()),
+                ]),
+            );
+            let lookup =
+                |w: f64| mx_cell_noise_float(vec3_join(vec![seed.x(), seed.y(), float(w)]));
+            let off = to_var(None, vec2_join(vec![lookup(0.0), lookup(1.0)]));
+            let mut body = vec![cell.clone(), seed.clone(), off.clone()];
+            body.extend(jitter_offset(&off, &jitter));
+            let cellpos = to_var(None, cell.add(&off).sub(&localpos));
+            let dist = to_var(None, cellpos.dot(&cellpos));
+            body.extend([cellpos.clone(), dist.clone()]);
+            body.push(if_then(
+                dist.less_than(&sqdist),
+                vec![sqdist.assign(&dist), minpos.assign(&cellpos)],
+            ));
+            body
+        }));
+        stmts.push(worley_float_tail(
+            &style,
+            &sqdist,
+            mx_cell_noise_float(minpos.add(&texcoord)),
         ));
-        body
-    }));
-    stmts.push(worley_float_tail(
-        &style,
-        &sqdist,
-        mx_cell_noise_float(minpos.add(&texcoord)),
-    ));
-    block(stmts, sqdist)
-});
+        block(stmts, sqdist)
+    }
+);
 
 /// `mx_worley_noise_float_3d( position, jitter, style )`.
 pub(super) fn mx_worley_noise_float_3d(p: NodeRef, jitter: NodeRef, style: NodeRef) -> NodeRef {
@@ -1718,75 +1707,111 @@ fn unified_prelude(stmts: &mut Vec<NodeRef>, v: &[NodeRef]) -> (NodeRef, NodeRef
 }
 
 // `mx_unifiednoise2d( noiseType, texcoord, freq, offset, jitter, outmin,
-// outmax, clampoutput, octaves, lacunarity, diminish, style )` — no layout.
-mx_inline!(mx_unifiednoise2d_def, 12, Type::F32, |a| {
-    let v = unified_copies(a, Type::Vec2);
-    let mut stmts = v.clone();
-    let (apply_offset, jitter_mult) = unified_prelude(&mut stmts, &v);
-    let cell_jitter = to_var(
-        None,
-        super::mx_core::mx_rotate2d(apply_offset.clone(), jitter_mult.clone()),
-    );
-    let fractal_input = to_var(
-        None,
-        vec3_join(vec![apply_offset.x(), apply_offset.y(), jitter_mult]),
-    );
-    let result = to_var(None, float(0.0));
-    stmts.extend([cell_jitter.clone(), fractal_input.clone(), result.clone()]);
-    let noise_type = &v[0];
-    let noises = [
-        perlin_noise_float_scaled(cell_jitter.clone(), 0.5, 0.5),
-        mx_cell_noise_float(cell_jitter),
-        mx_worley_noise_float_2d(apply_offset, v[4].clone(), v[11].clone()),
-        call(
-            &mx_fractal_noise_float_def(),
-            vec![fractal_input, v[8].clone(), v[9].clone(), v[10].clone()],
-        ),
-    ];
-    for (i, noise) in noises.into_iter().enumerate() {
-        stmts.push(if_then(
-            noise_type.equal(int(i as i64)),
-            vec![result.assign(noise)],
-        ));
+// outmax, clampoutput, octaves, lacunarity, diminish, style )`.
+mx_fn!(
+    mx_unifiednoise2d_def,
+    vec![
+        ("noiseType", Type::I32),
+        ("texcoord", Type::Vec2),
+        ("freq", Type::Vec2),
+        ("offset", Type::Vec2),
+        ("jitter", Type::F32),
+        ("outmin", Type::F32),
+        ("outmax", Type::F32),
+        ("clampoutput", Type::F32),
+        ("octaves", Type::I32),
+        ("lacunarity", Type::F32),
+        ("diminish", Type::F32),
+        ("style", Type::I32)
+    ],
+    Type::F32,
+    |a| {
+        let v = unified_copies(a, Type::Vec2);
+        let mut stmts = v.clone();
+        let (apply_offset, jitter_mult) = unified_prelude(&mut stmts, &v);
+        let cell_jitter = to_var(
+            None,
+            super::mx_core::mx_rotate2d(apply_offset.clone(), jitter_mult.clone()),
+        );
+        let fractal_input = to_var(
+            None,
+            vec3_join(vec![apply_offset.x(), apply_offset.y(), jitter_mult]),
+        );
+        let result = to_var(None, float(0.0));
+        stmts.extend([cell_jitter.clone(), fractal_input.clone(), result.clone()]);
+        let noise_type = &v[0];
+        let noises = [
+            perlin_noise_float_scaled(cell_jitter.clone(), 0.5, 0.5),
+            mx_cell_noise_float(cell_jitter),
+            mx_worley_noise_float_2d(apply_offset, v[4].clone(), v[11].clone()),
+            call(
+                &mx_fractal_noise_float_def(),
+                vec![fractal_input, v[8].clone(), v[9].clone(), v[10].clone()],
+            ),
+        ];
+        for (i, noise) in noises.into_iter().enumerate() {
+            stmts.push(if_then(
+                noise_type.equal(int(i as i64)),
+                vec![result.assign(noise)],
+            ));
+        }
+        let output = unified_tail(&mut stmts, &v, &result);
+        block(stmts, output)
     }
-    let output = unified_tail(&mut stmts, &v, &result);
-    block(stmts, output)
-});
+);
 
-// `mx_unifiednoise3d( … )` — no layout. Unlike the 2D form it starts from the
+// `mx_unifiednoise3d( … )`. Unlike the 2D form it starts from the
 // Perlin value and rotates about `( 0.1, 1, 0 )`.
-mx_inline!(mx_unifiednoise3d_def, 12, Type::F32, |a| {
-    let v = unified_copies(a, Type::Vec3);
-    let mut stmts = v.clone();
-    let (apply_offset, jitter_mult) = unified_prelude(&mut stmts, &v);
-    let cell_jitter = to_var(
-        None,
-        super::mx_core::mx_rotate3d(apply_offset.clone(), jitter_mult, vec3(0.1, 1.0, 0.0)),
-    );
-    stmts.push(cell_jitter.clone());
-    let result = to_var(
-        None,
-        perlin_noise_float_scaled(cell_jitter.clone(), 0.5, 0.5),
-    );
-    stmts.push(result.clone());
-    let noise_type = &v[0];
-    let noises = [
-        mx_cell_noise_float(cell_jitter.clone()),
-        mx_worley_noise_float_3d(apply_offset, v[4].clone(), v[11].clone()),
-        call(
-            &mx_fractal_noise_float_def(),
-            vec![cell_jitter, v[8].clone(), v[9].clone(), v[10].clone()],
-        ),
-    ];
-    for (i, noise) in noises.into_iter().enumerate() {
-        stmts.push(if_then(
-            noise_type.equal(int(i as i64 + 1)),
-            vec![result.assign(noise)],
-        ));
+mx_fn!(
+    mx_unifiednoise3d_def,
+    vec![
+        ("noiseType", Type::I32),
+        ("position", Type::Vec3),
+        ("freq", Type::Vec3),
+        ("offset", Type::Vec3),
+        ("jitter", Type::F32),
+        ("outmin", Type::F32),
+        ("outmax", Type::F32),
+        ("clampoutput", Type::F32),
+        ("octaves", Type::I32),
+        ("lacunarity", Type::F32),
+        ("diminish", Type::F32),
+        ("style", Type::I32)
+    ],
+    Type::F32,
+    |a| {
+        let v = unified_copies(a, Type::Vec3);
+        let mut stmts = v.clone();
+        let (apply_offset, jitter_mult) = unified_prelude(&mut stmts, &v);
+        let cell_jitter = to_var(
+            None,
+            super::mx_core::mx_rotate3d(apply_offset.clone(), jitter_mult, vec3(0.1, 1.0, 0.0)),
+        );
+        stmts.push(cell_jitter.clone());
+        let result = to_var(
+            None,
+            perlin_noise_float_scaled(cell_jitter.clone(), 0.5, 0.5),
+        );
+        stmts.push(result.clone());
+        let noise_type = &v[0];
+        let noises = [
+            mx_cell_noise_float(cell_jitter.clone()),
+            mx_worley_noise_float_3d(apply_offset, v[4].clone(), v[11].clone()),
+            call(
+                &mx_fractal_noise_float_def(),
+                vec![cell_jitter, v[8].clone(), v[9].clone(), v[10].clone()],
+            ),
+        ];
+        for (i, noise) in noises.into_iter().enumerate() {
+            stmts.push(if_then(
+                noise_type.equal(int(i as i64 + 1)),
+                vec![result.assign(noise)],
+            ));
+        }
+        let output = unified_tail(&mut stmts, &v, &result);
+        block(stmts, output)
     }
-    let output = unified_tail(&mut stmts, &v, &result);
-    block(stmts, output)
-});
+);
 
 /// `mx_unifiednoise2d` / `mx_unifiednoise3d` with its twelve arguments.
 pub(super) fn mx_unifiednoise(dim: usize, args: Vec<NodeRef>) -> NodeRef {

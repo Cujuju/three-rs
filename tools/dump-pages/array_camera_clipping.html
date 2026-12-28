@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - ClippingGroup and a point light under an ArrayCamera</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL of ClippingNode's three paths and of lightViewPosition()
+			under an ArrayCamera can be dumped (three.js #35096, #34912).
+
+			clipping_discard.html's planes over the same two spheres, plus a Phong
+			sphere under the outer group only, lit by a point light. Two
+			sub-cameras side by side. 'clip-distances' is stripped from the device
+			unless the page is dumped under the name array_camera_clipping_hardware,
+			so without it every plane is tested in the fragment stage.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+
+			const hardware = location.pathname.includes( '_hardware' );
+
+			const requestDevice = GPUAdapter.prototype.requestDevice;
+			GPUAdapter.prototype.requestDevice = function ( descriptor ) {
+				if ( ! hardware && descriptor && descriptor.requiredFeatures ) {
+					descriptor = { ...descriptor, requiredFeatures: descriptor.requiredFeatures.filter( ( f ) => f !== 'clip-distances' ) };
+				}
+				return requestDevice.call( this, descriptor );
+			};
+
+			const width = window.innerWidth / 2, height = window.innerHeight;
+			const cameras = [ - 1, 1 ].map( ( x, i ) => {
+				const camera = new THREE.PerspectiveCamera( 50, width / height, 0.1, 100 );
+				camera.viewport = new THREE.Vector4( i * width, 0, width, height );
+				camera.position.set( x, 0, 4 );
+				camera.lookAt( 0, 0, 0 );
+				camera.updateMatrixWorld();
+				return camera;
+			} );
+			const camera = new THREE.ArrayCamera( cameras );
+			camera.position.z = 4;
+
+			const scene = new THREE.Scene();
+
+			const light = new THREE.PointLight( 0xffffff, 20 );
+			light.position.set( 0, 1, 2 );
+			scene.add( light );
+
+			const outer = new THREE.ClippingGroup();
+			outer.clippingPlanes = [ new THREE.Plane( new THREE.Vector3( - 1, 0, 0 ), 0.5 ) ];
+			scene.add( outer );
+
+			const inner = new THREE.ClippingGroup();
+			inner.clippingPlanes = [
+				new THREE.Plane( new THREE.Vector3( 0, - 1, 0 ), 0.2 ),
+				new THREE.Plane( new THREE.Vector3( 0, 0, - 1 ), 0.1 )
+			];
+			inner.clipIntersection = true;
+			outer.add( inner );
+
+			const geometry = new THREE.SphereGeometry( 0.8, 32, 16 );
+
+			const discard = new THREE.Mesh( geometry, new THREE.MeshBasicNodeMaterial( { color: 0xff8040 } ) );
+			discard.position.x = - 1;
+			inner.add( discard );
+
+			const alpha = new THREE.Mesh( geometry, new THREE.MeshBasicNodeMaterial( { color: 0x40ff80, alphaToCoverage: true } ) );
+			alpha.position.x = 1;
+			inner.add( alpha );
+
+			const lit = new THREE.Mesh( geometry, new THREE.MeshPhongNodeMaterial( { color: 0x8080ff } ) );
+			lit.position.y = - 1;
+			outer.add( lit );
+
+			const renderer = new THREE.WebGPURenderer( { antialias: true } );
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

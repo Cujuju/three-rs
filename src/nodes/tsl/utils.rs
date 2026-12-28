@@ -9,9 +9,14 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{block, context, custom, dot, float, pack_normal_to_rgb, sqrt, to_varying, uv};
+use super::{
+    block, call, context, custom, dot, float, pack_normal_to_rgb, shader_fn, sqrt, to_var,
+    to_varying, uv,
+};
 use crate::nodes::code::CodeDef;
-use crate::nodes::node::{ContextValue, CustomNode, DebugCallback, Node, NodeRef, Type};
+use crate::nodes::node::{
+    ContextValue, CustomNode, DebugCallback, FnDef, Lazy, Node, NodeRef, Type,
+};
 use crate::nodes::{NodeBuilder, NodeUpdateType};
 use crate::renderer::Renderer;
 
@@ -100,6 +105,88 @@ pub fn unpack_rgb_to_normal(node: impl Into<NodeRef>) -> NodeRef {
 #[deprecated(note = "three.js r185 renamed `colorToDirection()` to `unpackRGBToNormal()`")]
 pub fn color_to_direction(node: impl Into<NodeRef>) -> NodeRef {
     unpack_rgb_to_normal(node)
+}
+
+/// `packNormalToOctahedral( normal )` — a unit direction folded onto the
+/// octahedron and flattened to a `vec2` in [-1, 1], so a normal fits a
+/// two-channel float target at even precision over the sphere.
+/// [`unpack_octahedral_to_normal`] inverts it.
+pub fn pack_normal_to_octahedral(normal: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|cell| {
+        cell.get(|| {
+            shader_fn(
+                None,
+                vec![("normal", Type::Vec3)],
+                Type::Vec2,
+                |params: &[NodeRef]| {
+                    let normal = params[0].clone();
+                    let p = to_var(
+                        None,
+                        normal
+                            .xy()
+                            .div(normal.x().abs().add(normal.y().abs()).add(normal.z().abs())),
+                    );
+                    let sign_not_zero = super::vec2_join(vec![
+                        p.x()
+                            .greater_than_equal(0.0)
+                            .select(float(1.0), float(-1.0)),
+                        p.y()
+                            .greater_than_equal(0.0)
+                            .select(float(1.0), float(-1.0)),
+                    ]);
+                    let folded = p.swizzle("yx").abs().one_minus().mul(sign_not_zero);
+                    block(vec![p.clone()], normal.z().less_than(0.0).select(folded, p))
+                },
+            )
+        })
+    });
+    call(&def, vec![normal.into()])
+}
+
+/// `unpackOctahedralToNormal( encoded )` — the unit direction
+/// [`pack_normal_to_octahedral`] encoded.
+///
+/// Neighbouring texels can sit on either side of the fold, so read the
+/// encoding with a nearest filter and unpack each tap.
+pub fn unpack_octahedral_to_normal(encoded: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|cell| {
+        cell.get(|| {
+            shader_fn(
+                None,
+                vec![("encoded", Type::Vec2)],
+                Type::Vec3,
+                |params: &[NodeRef]| {
+                    let encoded = params[0].clone();
+                    let normal = to_var(
+                        None,
+                        super::vec3_join(vec![
+                            encoded.clone(),
+                            float(1.0).sub(encoded.x().abs()).sub(encoded.y().abs()),
+                        ]),
+                    );
+                    let t = to_var(None, normal.z().negate().max(0.0));
+                    let fold = |axis: NodeRef| {
+                        axis.clone().assign(
+                            axis.clone()
+                                .add(axis.greater_than_equal(0.0).select(t.negate(), t.clone())),
+                        )
+                    };
+                    block(
+                        vec![
+                            normal.clone(),
+                            t.clone(),
+                            fold(normal.x()),
+                            fold(normal.y()),
+                        ],
+                        normal.normalize(),
+                    )
+                },
+            )
+        })
+    });
+    call(&def, vec![encoded.into()])
 }
 
 // ---------------------------------------------------------------------------
@@ -411,5 +498,46 @@ impl NodeRef {
     /// `node.debug( callback )` — see [`debug`].
     pub fn debug(&self, callback: Option<DebugCallback>) -> NodeRef {
         debug(self, callback)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::materials::{setup, MeshBasicNodeMaterial, SetupContext};
+
+    /// The octahedral pair, against the bodies three emits for
+    /// `webgpu_postprocessing_ssr_mirror` at r188 (`fn22` of its pre-pass and
+    /// `fn23` of `SSRNode.SSR`; the numbering after the name is per module).
+    #[test]
+    fn octahedral_packing_emits_threes_functions() {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.color_node = Some(unpack_octahedral_to_normal(pack_normal_to_octahedral(
+            crate::nodes::tsl::normal_local(),
+        )));
+        let wgsl = NodeBuilder::new()
+            .build(&setup(&material, &SetupContext::default(), None))
+            .fragment_wgsl;
+        let squeezed: String = wgsl.split_whitespace().collect::<Vec<_>>().join(" ");
+        for expected in [
+            "( normal : vec3<f32> ) -> vec2<f32> { var nodeVar0 : vec2<f32>; \
+             var nodeVar1 : vec2<f32>; var nodeVar2 : f32; var nodeVar3 : f32; \
+             nodeVar0 = ( normal.xy / vec2<f32>( ( ( abs( normal.x ) + abs( normal.y ) ) + abs( normal.z ) ) ) ); \
+             if ( ( normal.z < 0.0 ) ) { \
+             if ( ( nodeVar0.x >= 0.0 ) ) { nodeVar2 = 1.0; } else { nodeVar2 = -1.0; } \
+             if ( ( nodeVar0.y >= 0.0 ) ) { nodeVar3 = 1.0; } else { nodeVar3 = -1.0; } \
+             nodeVar1 = ( ( vec2<f32>( 1.0 ) - abs( nodeVar0.yx ) ) * vec2<f32>( nodeVar2, nodeVar3 ) ); \
+             } else { nodeVar1 = nodeVar0; } return nodeVar1; }",
+            "( encoded : vec2<f32> ) -> vec3<f32> { var nodeVar0 : vec3<f32>; \
+             var nodeVar1 : f32; var nodeVar2 : f32; var nodeVar3 : f32; \
+             nodeVar0 = vec3<f32>( encoded, ( ( 1.0 - abs( encoded.x ) ) - abs( encoded.y ) ) ); \
+             nodeVar1 = max( ( - nodeVar0.z ), 0.0 ); \
+             if ( ( nodeVar0.x >= 0.0 ) ) { nodeVar2 = ( - nodeVar1 ); } else { nodeVar2 = nodeVar1; } \
+             nodeVar0.x = ( nodeVar0.x + nodeVar2 ); \
+             if ( ( nodeVar0.y >= 0.0 ) ) { nodeVar3 = ( - nodeVar1 ); } else { nodeVar3 = nodeVar1; } \
+             nodeVar0.y = ( nodeVar0.y + nodeVar3 ); return normalize( nodeVar0 ); }",
+        ] {
+            assert!(squeezed.contains(expected), "missing {expected}\n{wgsl}");
+        }
     }
 }

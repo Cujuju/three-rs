@@ -24,8 +24,8 @@
 //! What the value holds and what it leaves out:
 //!
 //! * Three's `saveRendererState()` list, as far as the port has the field:
-//!   `toneMapping`, `toneMappingExposure`, `outputColorSpace`, the render
-//!   target and its active mipmap level, the render-object function, the
+//!   `toneMapping`, `toneMappingExposure`, `dithering`, `outputColorSpace`, the render
+//!   target with its active mipmap level and depth slice, the render-object function, the
 //!   pixel ratio, the MRT, the clear colour and alpha, `autoClear`,
 //!   `autoClearColor`, `autoClearDepth`, `opaque`, `transparent` and the
 //!   scissor test. The port has no `autoClearStencil`, and no active cube
@@ -83,6 +83,7 @@ pub(crate) struct RenderObjects {
 pub(crate) struct RendererState {
     render_target: Option<RenderTarget>,
     active_mipmap_level: u32,
+    active_cube_face: u32,
     mrt: Option<MrtNode>,
     clear_color: [f64; 4],
     auto_clear: bool,
@@ -94,9 +95,12 @@ pub(crate) struct RendererState {
     camera_layers: Option<Layers>,
     context_shadow: Option<ShadowContext>,
     context_ao: Option<NodeRef>,
+    context_indirect_diffuse: Option<NodeRef>,
+    context_indirect_specular: Option<NodeRef>,
     render_objects: RenderObjects,
     tone_mapping: ToneMapping,
     tone_mapping_exposure: f64,
+    dithering: bool,
     output_color_space: ColorSpace,
     pixel_ratio: f64,
     scissor_test: bool,
@@ -134,6 +138,7 @@ impl HoldsRendererState for Renderer {
         RendererState {
             render_target: self.render_target.clone(),
             active_mipmap_level: self.active_mipmap_level,
+            active_cube_face: self.active_cube_face,
             mrt: self.mrt.clone(),
             clear_color: self.clear_color,
             auto_clear: self.auto_clear,
@@ -145,6 +150,8 @@ impl HoldsRendererState for Renderer {
             camera_layers: self.camera_layers,
             context_shadow: self.context_shadow.clone(),
             context_ao: self.context_ao.clone(),
+            context_indirect_diffuse: self.context_indirect_diffuse.clone(),
+            context_indirect_specular: self.context_indirect_specular.clone(),
             render_objects: RenderObjects {
                 toon_outline: self.toon_outline.clone(),
                 function: self.render_object_function.clone(),
@@ -153,6 +160,7 @@ impl HoldsRendererState for Renderer {
             },
             tone_mapping: self.tone_mapping,
             tone_mapping_exposure: self.tone_mapping_exposure,
+            dithering: self.dithering,
             output_color_space: self.output_color_space,
             pixel_ratio: self.pixel_ratio,
             scissor_test: self.scissor_test,
@@ -163,6 +171,7 @@ impl HoldsRendererState for Renderer {
         // `setRenderTarget( state.renderTarget, state.activeCubeFace,
         // state.activeMipmapLevel )`.
         self.set_render_target_level(state.render_target, state.active_mipmap_level);
+        self.active_cube_face = state.active_cube_face;
         self.mrt = state.mrt;
         self.clear_color = state.clear_color;
         self.auto_clear = state.auto_clear;
@@ -174,12 +183,15 @@ impl HoldsRendererState for Renderer {
         self.camera_layers = state.camera_layers;
         self.context_shadow = state.context_shadow;
         self.context_ao = state.context_ao;
+        self.context_indirect_diffuse = state.context_indirect_diffuse;
+        self.context_indirect_specular = state.context_indirect_specular;
         self.toon_outline = state.render_objects.toon_outline;
         self.render_object_function = state.render_objects.function;
         self.oit = state.render_objects.oit;
         self.outline_selection = state.render_objects.outline_selection;
         self.tone_mapping = state.tone_mapping;
         self.tone_mapping_exposure = state.tone_mapping_exposure;
+        self.dithering = state.dithering;
         self.output_color_space = state.output_color_space;
         // `setPixelRatio()` also drops the canvas target, so it is only
         // called when the ratio really changed inside the scope.
@@ -303,6 +315,7 @@ mod tests {
         RendererState {
             render_target: None,
             active_mipmap_level: 0,
+            active_cube_face: 0,
             mrt: None,
             clear_color: [0.0, 0.0, 0.0, 0.0],
             auto_clear: true,
@@ -314,9 +327,12 @@ mod tests {
             camera_layers: None,
             context_shadow: None,
             context_ao: None,
+            context_indirect_diffuse: None,
+            context_indirect_specular: None,
             render_objects: RenderObjects::default(),
             tone_mapping: ToneMapping::None,
             tone_mapping_exposure: 1.0,
+            dithering: false,
             output_color_space: ColorSpace::Srgb,
             pixel_ratio: 1.0,
             scissor_test: false,
@@ -330,6 +346,7 @@ mod tests {
         RendererState {
             render_target: Some(RenderTarget::new(4, 4)),
             active_mipmap_level: 2,
+            active_cube_face: 3,
             mrt: Some(MrtNode::default()),
             clear_color: [0.25, 0.5, 0.75, 0.5],
             auto_clear: false,
@@ -341,12 +358,15 @@ mod tests {
             camera_layers: Some(Layers::default()),
             context_shadow: None,
             context_ao: Some(crate::nodes::tsl::float(1.0)),
+            context_indirect_diffuse: Some(crate::nodes::tsl::float(0.25)),
+            context_indirect_specular: Some(crate::nodes::tsl::float(0.5)),
             render_objects: RenderObjects {
                 oit: Some(OitRenderObjects::Accumulate),
                 ..RenderObjects::default()
             },
             tone_mapping: ToneMapping::AcesFilmic,
             tone_mapping_exposure: 2.0,
+            dithering: true,
             output_color_space: ColorSpace::LinearSrgb,
             pixel_ratio: 2.0,
             scissor_test: true,
@@ -358,6 +378,7 @@ mod tests {
         let target = |s: &RendererState| s.render_target.as_ref().map(|t| t.texture().id());
         assert_eq!(target(a), target(b), "render target");
         assert_eq!(a.active_mipmap_level, b.active_mipmap_level);
+        assert_eq!(a.active_cube_face, b.active_cube_face);
         assert_eq!(a.mrt.is_some(), b.mrt.is_some(), "mrt");
         assert_eq!(a.clear_color, b.clear_color);
         assert_eq!(a.auto_clear, b.auto_clear);
@@ -372,6 +393,16 @@ mod tests {
             a.context_ao.as_ref().map(NodeRef::key),
             b.context_ao.as_ref().map(NodeRef::key),
             "context ao"
+        );
+        assert_eq!(
+            a.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            b.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            "context indirect diffuse"
+        );
+        assert_eq!(
+            a.context_indirect_specular.as_ref().map(NodeRef::key),
+            b.context_indirect_specular.as_ref().map(NodeRef::key),
+            "context indirect specular"
         );
         assert_eq!(a.render_objects.oit, b.render_objects.oit);
         assert_eq!(
@@ -388,6 +419,7 @@ mod tests {
         );
         assert_eq!(a.tone_mapping, b.tone_mapping);
         assert_eq!(a.tone_mapping_exposure, b.tone_mapping_exposure);
+        assert_eq!(a.dithering, b.dithering);
         assert_eq!(a.output_color_space, b.output_color_space);
         assert_eq!(a.pixel_ratio, b.pixel_ratio);
         assert_eq!(a.scissor_test, b.scissor_test);

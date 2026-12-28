@@ -208,10 +208,12 @@ fn main() {
             environment: None,
             lighting_disabled: false,
             viewport_opaque_mip: None,
-            instance_count: Some(1000),
+            instance: Some(InstanceEntry::new(1000, 3, false, false)),
             instanced: true,
-            instance_color: None,
+            instance_color: false,
+            light_data: Vec::new(),
             lights: Vec::new(),
+            ltc: None,
             morph: None,
             skin: None,
             batch: None,
@@ -224,7 +226,10 @@ fn main() {
             geometry_attributes: Vec::new(),
             array_cameras: 0,
             orthographic: false,
+            perspective_shadows: Vec::new(),
             ambient_occlusion: None,
+            indirect_specular: None,
+            indirect_diffuse: None,
             clipping: None,
         },
     );
@@ -338,19 +343,27 @@ fn main() {
         "radial_blur_scene",
         &radial_scene,
         SetupContext {
-            instance_count: Some(100),
+            instance: Some(InstanceEntry::new(100, 3, true, false)),
             instanced: true,
-            instance_color: Some(100),
+            instance_color: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Hemisphere,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -399,19 +412,27 @@ fn main() {
         "ssaa_scene",
         &ssaa_scene,
         SetupContext {
-            instance_count: Some(120),
+            instance: Some(InstanceEntry::new(120, 3, true, false)),
             instanced: true,
-            instance_color: Some(120),
+            instance_color: true,
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .chain(std::iter::once(LightDesc {
+                    color_node: None,
                     index: 3,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 }))
                 .collect(),
             ..SetupContext::default()
@@ -435,10 +456,10 @@ fn main() {
         &bloom_scene,
         SetupContext {
             mrt: Some(three_rs::materials::MrtContext {
-                node: three_rs::nodes::mrt(vec![
+                node: Some(three_rs::nodes::mrt(vec![
                     ("output", output_property()),
                     ("bloomIntensity", float(0.0)),
-                ]),
+                ])),
                 attachments: vec!["output".to_string(), "bloomIntensity".to_string()],
                 output_types: Vec::new(),
             }),
@@ -568,14 +589,22 @@ fn main() {
         output: Some(direct_hook.clone()),
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -643,9 +672,9 @@ fn main() {
         "anamorphic_scene",
         &anamorphic_scene,
         SetupContext {
-            instance_count: Some(200),
+            instance: Some(InstanceEntry::new(200, 3, true, false)),
             instanced: true,
-            instance_color: Some(200),
+            instance_color: true,
             ..SetupContext::default()
         },
     );
@@ -726,14 +755,22 @@ fn main() {
         let lit = SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             // `COLOR_0` is a `VEC4` on every one of the file's primitives, so
@@ -805,9 +842,13 @@ fn main() {
     let four = SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             })
             .collect(),
         ..SetupContext::default()
@@ -843,14 +884,22 @@ fn main() {
     let bulb_lights = |shadow: Option<ShadowMap>| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: shadow,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Hemisphere,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -925,7 +974,7 @@ fn main() {
         "instance_mesh_2000",
         &many,
         SetupContext {
-            instance_count: Some(MANY),
+            instance: Some(InstanceEntry::new(MANY, 3, false, false)),
             instanced: true,
             ..SetupContext::default()
         },
@@ -942,14 +991,22 @@ fn main() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             morph: three_rs::nodes::morph::get_entry(&geometry),
@@ -963,7 +1020,12 @@ fn main() {
         "tsl_galaxy_sprite",
         &webgpu_tsl_galaxy::galaxy_material(),
         SetupContext {
-            instance_count: Some(webgpu_tsl_galaxy::COUNT),
+            instance: Some(InstanceEntry::new(
+                webgpu_tsl_galaxy::COUNT,
+                3,
+                false,
+                false,
+            )),
             instanced: true,
             ..SetupContext::default()
         },
@@ -991,19 +1053,31 @@ fn main() {
     let lit = |shadows: bool| SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Spot,
+                ies_map: None,
                 shadow_map: shadows.then(|| ShadowMap::Planar(spot_map.clone())),
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: shadows.then(|| ShadowMap::Planar(dir_map.clone())),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1123,25 +1197,37 @@ fn main() {
     let vsm_lit = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Spot,
+                ies_map: None,
                 shadow_map: Some(ShadowMap::Filtered {
                     map: ShadowFilterMap::Moments(vsm_horizontal.clone()),
                     filter: ShadowFilter::Vsm,
                 }),
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: Some(ShadowMap::Filtered {
                     map: ShadowFilterMap::Moments(vsm_dir_moments.clone()),
                     filter: ShadowFilter::Vsm,
                 }),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1156,23 +1242,35 @@ fn main() {
     let two_points = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 2,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -1407,20 +1505,25 @@ fn main() {
         "skinning_body",
         &body,
         SetupContext {
-            skin: Some(three_rs::nodes::skinning::SkinEntry {
-                bones: 65,
-                previous: false,
-            }),
+            skin: Some(three_rs::nodes::skinning::SkinEntry { previous: false }),
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -1748,9 +1851,13 @@ fn main() {
         &lit,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },
@@ -1761,7 +1868,7 @@ fn main() {
     // cube conversion, `m03`/`m04` the cube skybox under the page's MRT, and
     // `m09`/`m10` the helmet.
     let mrt_emissive = || three_rs::materials::MrtContext {
-        node: three_rs::nodes::mrt(vec![
+        node: Some(three_rs::nodes::mrt(vec![
             ("output", output_property()),
             (
                 "emissive",
@@ -1770,7 +1877,7 @@ fn main() {
                     output_property().w(),
                 ]),
             ),
-        ]),
+        ])),
         attachments: vec!["output".to_string(), "emissive".to_string()],
         output_types: Vec::new(),
     };
@@ -1962,7 +2069,7 @@ fn main() {
     // the helmet's is its normal map's, and the two `vec3` members are written
     // as `vec4( v, 1.0 )` rather than carrying `Output.w`.
     let mrt_four = || three_rs::materials::MrtContext {
-        node: {
+        node: Some({
             let mut node = three_rs::nodes::mrt(vec![("output", output_property())]);
             node.set_deferred("normal", || {
                 three_rs::nodes::tsl::pack_normal_to_rgb(three_rs::nodes::tsl::normal_view())
@@ -1970,7 +2077,7 @@ fn main() {
             node.set("diffuse", three_rs::nodes::tsl::diffuse_color());
             node.set("emissive", three_rs::nodes::tsl::emissive_color());
             node
-        },
+        }),
         attachments: vec![
             "output".to_string(),
             "normal".to_string(),
@@ -2128,9 +2235,13 @@ fn main() {
         &webgpu_tsl_raging_sea::raging_sea_material(),
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },
@@ -2155,9 +2266,13 @@ fn dump_refraction() {
         SetupContext {
             lights: (0..4)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .collect(),
             ..SetupContext::default()
@@ -2172,9 +2287,13 @@ fn dump_refraction() {
 fn dump_backdrop() {
     let spot = || SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Spot,
+            ies_map: None,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2201,14 +2320,22 @@ fn dump_modifier_curve() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Directional,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2261,21 +2388,25 @@ fn dump_instance_path() {
 fn dump_deferred() {
     let eight_points: Vec<LightDesc> = (0..8)
         .map(|index| LightDesc {
+            color_node: None,
             index,
+            projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: None,
+            probe_grid: None,
         })
         .collect();
 
     // `opaquePass.setMRT( mrt( { output: diffuseColor, position: vec4(
     // positionView, metalness ), normal: vec4( normalView, roughness ) } ) )`.
     let g_buffer = || three_rs::materials::MrtContext {
-        node: {
+        node: Some({
             let mut node = three_rs::nodes::mrt(vec![("output", diffuse_color())]);
             node.set_deferred("position", || vec4_join(vec![position_view(), metalness()]));
             node.set_deferred("normal", || vec4_join(vec![normal_view(), roughness()]));
             node
-        },
+        }),
         attachments: vec![
             "output".to_string(),
             "position".to_string(),
@@ -2359,8 +2490,8 @@ fn dump_deferred() {
 /// `webgpu_postprocessing_ca`'s two quad programs: the `RTT` pass that
 /// `convertToTexture( renderOutput( scenePass ) )` inserts, and the
 /// `RenderPipeline` quad that samples it through `chromaticAberration()`.
-/// Diffed against `dump-postprocessing_ca/m17_fragment_fragment_RTT.wgsl` and
-/// `m19_fragment_fragment_RenderPipeline.wgsl`.
+/// Diffed against `m20_fragment_fragment_RTT.wgsl` and
+/// `m21_fragment_fragment_RenderPipeline.wgsl` of the page's r188 dump.
 ///
 /// Both are built from the real nodes the example uses, not stand-ins, so the
 /// `RTTNode` here is the same `TextureNode`-over-a-`RenderTarget` the page
@@ -2400,9 +2531,13 @@ fn dump_chromatic_aberration() {
 fn dump_room_environment() {
     let point = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2418,7 +2553,7 @@ fn dump_room_environment() {
         "room_boxes",
         &boxes,
         SetupContext {
-            instance_count: Some(6),
+            instance: Some(InstanceEntry::new(6, 3, false, false)),
             instanced: true,
             ..point.clone()
         },
@@ -2448,9 +2583,13 @@ fn dump_room_environment() {
     let clearcoat_ctx = || SetupContext {
         environment: Some(Environment::Pmrem(environment.handle())),
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2484,14 +2623,22 @@ fn dump_room_environment() {
     let occlusion_ctx = || SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -2503,14 +2650,22 @@ fn dump_room_environment() {
     let toon_ctx = SetupContext {
         lights: vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
         ],
         ..SetupContext::default()
@@ -2637,9 +2792,13 @@ fn dump_room_environment() {
         SetupContext {
             lights: (0..3)
                 .map(|index| LightDesc {
+                    color_node: None,
                     index,
+                    projection: None,
                     kind: LightKind::Point,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 })
                 .collect(),
             ..SetupContext::default()
@@ -2674,14 +2833,22 @@ fn dump_camera_array() {
             array_cameras: 36,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Directional,
+                    ies_map: None,
                     shadow_map: Some(ShadowMap::Planar(map)),
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2698,9 +2865,13 @@ fn dump_camera_array() {
 fn dump_scene_fog() {
     let lit = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Directional,
+            ies_map: None,
             shadow_map: None,
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -2733,18 +2904,26 @@ fn dump_scene_fog() {
         "fog_height",
         &MeshBasicNodeMaterial::phong(Color::from_hex(0xcd959a)),
         SetupContext {
-            instance_count: Some(100),
+            instance: Some(InstanceEntry::new(100, 3, false, false)),
             instanced: true,
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Directional,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2781,17 +2960,25 @@ fn dump_shadowmap_opacity() {
         SetupContext {
             lights: vec![
                 LightDesc {
+                    color_node: None,
                     index: 0,
+                    projection: None,
                     kind: LightKind::Ambient,
+                    ies_map: None,
                     shadow_map: None,
+                    probe_grid: None,
                 },
                 LightDesc {
+                    color_node: None,
                     index: 1,
+                    projection: None,
                     kind: LightKind::Directional,
+                    ies_map: None,
                     shadow_map: Some(ShadowMap::Transmitted {
                         map: Box::new(ShadowMap::Planar(DepthTexture::new())),
                         color: colour,
                     }),
+                    probe_grid: None,
                 },
             ],
             ..SetupContext::default()
@@ -2817,9 +3004,13 @@ fn dump_shadowmap_opacity() {
     let mirror_ctx = || SetupContext {
         lights: (0..4)
             .map(|index| LightDesc {
+                color_node: None,
                 index,
+                projection: None,
                 kind: LightKind::Point,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             })
             .collect(),
         ..SetupContext::default()
@@ -2877,11 +3068,11 @@ fn dump_shadowmap_opacity() {
         &knot,
         SetupContext {
             mrt: Some(three_rs::materials::MrtContext {
-                node: {
+                node: Some({
                     let mut node = three_rs::nodes::mrt(vec![("output", output_property())]);
                     node.set_deferred("normal", normal_world);
                     node
-                },
+                }),
                 attachments: vec!["output".to_string(), "normal".to_string()],
                 output_types: Vec::new(),
             }),
@@ -2893,6 +3084,7 @@ fn dump_shadowmap_opacity() {
     options.mag_filter = three_rs::TextureFilter::Nearest;
     let g_buffer = three_rs::renderer::RenderTarget::new_with_options(800, 500, options).unwrap();
     g_buffer.set_count(2);
+    g_buffer.set_texture_name(0, "output");
     g_buffer.set_texture_name(1, "normal");
     let attachments = g_buffer.textures();
     let mut composite = MeshBasicNodeMaterial::new();
@@ -3035,9 +3227,9 @@ fn dump_materials_alphahash() {
         "materials_alphahash",
         &material,
         SetupContext {
-            instance_count: Some(27),
+            instance: Some(InstanceEntry::new(27, 3, true, false)),
             instanced: true,
-            instance_color: Some(27),
+            instance_color: true,
             environment: Some(Environment::Pmrem(environment.handle())),
             ..SetupContext::default()
         },
@@ -3053,14 +3245,22 @@ fn dump_tsl_halftone() {
     let lights = || {
         vec![
             LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Ambient,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
             LightDesc {
+                color_node: None,
                 index: 1,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             },
         ]
     };
@@ -3094,10 +3294,7 @@ fn dump_tsl_halftone() {
         "tsl_halftone_body",
         &body,
         SetupContext {
-            skin: Some(three_rs::nodes::skinning::SkinEntry {
-                bones: 65,
-                previous: false,
-            }),
+            skin: Some(three_rs::nodes::skinning::SkinEntry { previous: false }),
             lights: lights(),
             ..SetupContext::default()
         },
@@ -3119,9 +3316,13 @@ fn dump_tsl_earth() {
         &globe,
         SetupContext {
             lights: vec![LightDesc {
+                color_node: None,
                 index: 0,
+                projection: None,
                 kind: LightKind::Directional,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             }],
             ..SetupContext::default()
         },

@@ -9,7 +9,7 @@
 
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
-use three_rs::nodes::tsl::{float, normal_world, tangent_world, vec4_join};
+use three_rs::nodes::tsl::{float, normal_world, tangent_world, vec4_join, InstanceEntry};
 use three_rs::nodes::{NodeBuilder, NodeProgram, NodeRef};
 use three_rs::objects::BatchedMesh;
 
@@ -34,7 +34,7 @@ fn batched(has_tangent_attribute: bool) -> SetupContext {
 
 fn instanced(has_tangent_attribute: bool) -> SetupContext {
     SetupContext {
-        instance_count: Some(2),
+        instance: Some(InstanceEntry::new(2, 4, false, false)),
         has_tangent_attribute,
         ..SetupContext::default()
     }

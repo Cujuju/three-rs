@@ -1,31 +1,31 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-		<title>three-rs dump page - denoise() with and without a normal node as two quads</title>
+		<title>three-rs dump page - every mode of denoise() and temporalDenoise()</title>
 		<meta charset="utf-8">
 	</head>
 	<body>
 		<!--
 			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
 			so the WGSL of DenoiseNode.js can be dumped and gated in
-			tests/nodes_display_wgsl.rs. No webgpu_* example of r187 calls denoise()
-			(webgpu_postprocessing_ssr_denoise.html uses recurrentDenoise()), so this
-			page is its only dump.
+			tests/nodes_display_wgsl.rs. The examples that use the node each reach
+			one or two of its modes; this page has them all:
 
-			denoise() is a plain Node whose setup() returns its Fn() call, so it is
-			inlined into whatever material reads it. Each call is wrapped in
-			convertToTexture(), which renders it on an RTT quad of its own; the
-			second reads the first's texture, and the RenderPipeline's output is a
-			copy of the second:
+			  screenFast      denoise(), the defaults, with normals
+			  screenAlpha     denoise(), 'quality', alpha, no normals
+			                  (getNormalFromDepth)
+			  temporalFast    temporalDenoise(), roughness and hit distance
+			  temporalCover   temporalDenoise(), 'fast', coverage: the first
+			                  filter pass reads the history directly
+			  temporalAlpha   temporalDenoise(), 'quality', alpha: a prepare
+			                  pass over the history
+			  temporalQuality temporalDenoise(), 'quality', the defaults
+			  textureQuality  texture space, 'quality', a variance and coverage
+			  textureFast     texture space, the defaults
 
-			  denoise( scenePassColor, depth, normal, camera )  -> RTT quad 1
-			  denoise( rtt1, depth, null, camera )             -> RTT quad 2
-			                                                      (normals from
-			                                                      getNormalFromDepth)
-			  RenderPipeline output                            -> copy quad
-
-			The scene pass writes the view normal unpacked, as the node's own
-			docs suggest: mrt( { output, normal: normalView } ).
+			They are independent and the RenderPipeline's output is their sum. A
+			node that reads another one's output would be drawn before three has
+			set the other one up.
 		-->
 		<script type="importmap">
 			{
@@ -41,8 +41,8 @@
 		<script type="module">
 
 			import * as THREE from 'three/webgpu';
-			import { pass, mrt, output, normalView, convertToTexture } from 'three/tsl';
-			import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
+			import { pass, mrt, output, normalView, velocity, materialRoughness, sample, texture } from 'three/tsl';
+			import { denoise, temporalDenoise } from 'three/addons/tsl/display/DenoiseNode.js';
 
 			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
 			camera.position.set( 0, 1.5, 4 );
@@ -70,18 +70,55 @@
 			const scenePass = pass( scene, camera );
 			scenePass.setMRT( mrt( {
 				output: output,
-				normal: normalView
+				normal: normalView,
+				velocity: velocity,
+				surface: materialRoughness
 			} ) );
 
-			const scenePassColor = scenePass.getTextureNode( 'output' );
-			const scenePassNormal = scenePass.getTextureNode( 'normal' );
-			const scenePassDepth = scenePass.getTextureNode( 'depth' );
+			const input = scenePass.getTextureNode( 'output' );
+			const depth = scenePass.getTextureNode( 'depth' );
+			const normal = scenePass.getTextureNode( 'normal' );
+			const sceneVelocity = scenePass.getTextureNode( 'velocity' );
+			const surface = scenePass.getTextureNode( 'surface' );
+			const roughness = sample( ( uv ) => surface.sample( uv ).r );
+			const hitDistance = sample( ( uv ) => surface.sample( uv ).g );
 
-			const withNormals = convertToTexture( denoise( scenePassColor, scenePassDepth, scenePassNormal, camera ) );
-			const fromDepth = convertToTexture( denoise( withNormals, scenePassDepth, null, camera ) );
+			const screen = { depth, normal, camera };
+			const temporal = { ...screen, velocity: sceneVelocity };
+
+			const screenFast = denoise( input, screen );
+			const screenAlpha = denoise( input, { depth, camera, alpha: true, quality: 'quality' } );
+			const temporalFast = temporalDenoise( input, { ...temporal, roughness, hitDistance } );
+			const temporalCover = temporalDenoise( input, { ...temporal, coverage: true } );
+			const temporalAlpha = temporalDenoise( input, { ...temporal, alpha: true, quality: 'quality' } );
+			const temporalQuality = temporalDenoise( input, { ...temporal, quality: 'quality' } );
+
+			// texture space: an 8x8 map of a flat surface, with one empty column
+
+			const map = ( texel ) => {
+
+				const data = new Float32Array( 8 * 8 * 4 );
+
+				for ( let i = 0; i < 64; i ++ ) data.set( texel( i % 8, Math.floor( i / 8 ) ), i * 4 );
+
+				const t = new THREE.DataTexture( data, 8, 8, THREE.RGBAFormat, THREE.FloatType );
+				t.needsUpdate = true;
+
+				return texture( t );
+
+			};
+
+			const mapColor = map( ( x, y ) => [ ( x + y ) % 2, 0.5, 0.5, x < 7 ? 1 : 0 ] );
+			const mapPosition = map( ( x, y ) => [ x, 0, y, x < 7 ? 1 : 0 ] );
+			const mapNormal = map( () => [ 0, 1, 0, 0 ] );
+			const mapVariance = map( ( x ) => [ x < 7 ? 0.1 : - 1, 0, 0, 0 ] );
+
+			const textureQuality = denoise( mapColor, { position: mapPosition, normal: mapNormal, variance: mapVariance, quality: 'quality', coverage: true } );
+			const textureFast = denoise( mapColor, { position: mapPosition, normal: mapNormal } );
 
 			const renderPipeline = new THREE.RenderPipeline( renderer );
-			renderPipeline.outputNode = fromDepth;
+			renderPipeline.outputNode = screenFast.add( screenAlpha ).add( temporalFast ).add( temporalCover )
+				.add( temporalAlpha ).add( temporalQuality ).add( textureQuality ).add( textureFast );
 
 			renderer.setAnimationLoop( () => renderPipeline.render() );
 

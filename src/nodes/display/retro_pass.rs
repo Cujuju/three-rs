@@ -281,11 +281,14 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.alpha_test_node,
         &m.emissive_node,
         &m.mask_node,
+        &m.mask_shadow_node,
         &m.cast_shadow_node,
+        &m.cast_shadow_position_node,
         &m.received_shadow_position_node,
         &m.specular_node,
         &m.normal_node,
         &m.position_node,
+        &m.geometry_node,
         &m.scale_node,
         &m.rotation_node,
         &m.size_node,
@@ -296,6 +299,17 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.backdrop_alpha_node,
         &m.metalness_node,
         &m.roughness_node,
+        &m.thickness_color_node,
+        &m.thickness_distortion_node,
+        &m.thickness_ambient_node,
+        &m.thickness_attenuation_node,
+        &m.thickness_power_node,
+        &m.thickness_scale_node,
+        &m.light_map_node,
+        &m.clearcoat_node,
+        &m.clearcoat_roughness_node,
+        &m.retroreflectivity_node,
+        &m.dispersion_node,
         &m.depth_node,
     ]
     .iter()
@@ -323,7 +337,8 @@ impl RenderObjectFunction for RetroFunction {
             | MaterialKind::Lambert
             | MaterialKind::Standard
             | MaterialKind::Physical
-            | MaterialKind::Toon => false,
+            | MaterialKind::Toon
+            | MaterialKind::Matcap => false,
             // Not ported; see the module documentation.
             _ => return material,
         };

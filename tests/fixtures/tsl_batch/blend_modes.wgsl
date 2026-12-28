@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -21,7 +21,7 @@ var<private> output : OutputStruct;
 
 
 // codes
-fn blendBurn ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
+fn fn36 ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 
 	
 
@@ -31,7 +31,7 @@ fn blendBurn ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 }
 
 
-fn blendDodge ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
+fn fn37 ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 
 	
 
@@ -41,7 +41,7 @@ fn blendDodge ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 }
 
 
-fn blendScreen ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
+fn fn38 ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 
 	
 
@@ -51,7 +51,7 @@ fn blendScreen ( base : vec3<f32>, blend : vec3<f32> ) -> vec3<f32> {
 }
 
 
-fn blendColor ( base : vec4<f32>, blend : vec4<f32> ) -> vec4<f32> {
+fn fn40 ( base : vec4<f32>, blend : vec4<f32> ) -> vec4<f32> {
 
 	
 
@@ -65,17 +65,17 @@ fn blendColor ( base : vec4<f32>, blend : vec4<f32> ) -> vec4<f32> {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	let nodeConst0 = vec3<f32>( nodeVarying4, 0.5 );
-	let nodeConst1 = vec3<f32>( nodeVarying4.y, 0.25, nodeVarying4.x );
+	let nodeConst0 = vec3<f32>( nodeVarying3, 0.5 );
+	let nodeConst1 = vec3<f32>( nodeVarying3.y, 0.25, nodeVarying3.x );
 
 	// result
 
-	output.color = ( vec4<f32>( ( ( blendBurn( nodeConst0, nodeConst1 ) + blendDodge( nodeConst0, nodeConst1 ) ) + blendScreen( nodeConst0, nodeConst1 ) ), 1.0 ) + blendColor( vec4<f32>( nodeConst0, nodeVarying4.x ), vec4<f32>( nodeConst1, nodeVarying4.y ) ) );
+	output.color = ( vec4<f32>( ( ( fn36( nodeConst0, nodeConst1 ) + fn37( nodeConst0, nodeConst1 ) ) + fn38( nodeConst0, nodeConst1 ) ), 1.0 ) + fn40( vec4<f32>( nodeConst0, nodeVarying3.x ), vec4<f32>( nodeConst1, nodeVarying3.y ) ) );
 
 	return output;
 

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 enable subgroups;
@@ -14,11 +14,11 @@ var<private> instanceIndex : u32;
 
 // uniforms
 
-struct NodeBuffer_2698Struct {
+struct nodeUniform0Struct {
 	value : array< u32 >
 };
 @binding( 0 ) @group( 0 )
-var<storage, read_write> NodeBuffer_2698 : NodeBuffer_2698Struct;
+var<storage, read_write> nodeUniform0 : nodeUniform0Struct;
 
 struct objectStruct {
 	nodeUniform1 : u32
@@ -57,7 +57,7 @@ fn main( @builtin( subgroup_id ) subgroupIndex : u32,
 	// flow -> subgroup_builtins
 	if ( instanceIndex >= object.nodeUniform1 ) { return; }
 
-	NodeBuffer_2698.value[ instanceIndex ] = ( ( ( subgroupSize + subgroupIndex ) + invocationSubgroupIndex ) + invocationLocalIndex );
+	nodeUniform0.value[ instanceIndex ] = ( ( ( subgroupSize + subgroupIndex ) + invocationSubgroupIndex ) + invocationLocalIndex );
 
 	
 

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - a clearcoat under a RectAreaLight</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the clearcoat branch of PhysicalLightingModel.directRectArea() can be
+			dumped. webgpu_lights_rectarealight's materials have no clearcoat.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { RectAreaLightTexturesLib } from 'three/addons/lights/RectAreaLightTexturesLib.js';
+
+			THREE.RectAreaLightNode.setLTC( RectAreaLightTexturesLib.init() );
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.z = 4;
+
+			const scene = new THREE.Scene();
+
+			const light = new THREE.RectAreaLight( 0xffffff, 5, 2, 3 );
+			light.position.set( 2, 2, 2 );
+			light.lookAt( 0, 0, 0 );
+			scene.add( light );
+
+			const material = new THREE.MeshPhysicalMaterial( { color: 0x804020, roughness: 0.6, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.1 } );
+			scene.add( new THREE.Mesh( new THREE.SphereGeometry( 1, 32, 16 ), material ) );
+
+			const renderer = new THREE.WebGPURenderer( { antialias: true } );
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

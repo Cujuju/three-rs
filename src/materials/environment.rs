@@ -12,7 +12,8 @@ use crate::nodes::pmrem_utils::roughness_to_mip;
 use crate::nodes::tsl::{
     bent_normal_view, camera_world_matrix, clearcoat_normal_view, clearcoat_roughness,
     cube_texture_level, float, material_env_intensity, material_env_rotation, mix, normal_view,
-    normal_world, position_view_direction, reflect, roughness, transform_direction, vec4_join,
+    normal_world, position_view_direction, reflect, retroreflectivity, roughness,
+    transform_direction, vec4_join,
 };
 use crate::nodes::NodeRef;
 use crate::textures::CubeTexture;
@@ -172,6 +173,13 @@ pub(crate) fn reflect_vector_of_roughness(normal: NodeRef, roughness_value: Node
     transform_direction(camera_world_matrix(), reflect_vec)
 }
 
+/// `createRetroRadianceContext( roughness, normalView )`'s `getUV`: the view
+/// direction itself, mixed with the normal as the reflect vector is.
+pub(crate) fn retro_vector_of_roughness(normal: NodeRef, roughness_value: NodeRef) -> NodeRef {
+    let retro_vec = mix(position_view_direction(), normal, pow4(roughness_value)).normalize();
+    transform_direction(camera_world_matrix(), retro_vec)
+}
+
 /// `pow4( x )` — `x.pow(4)` is three's `MathNode.POW` with an integer exponent,
 /// which it unrolls to three multiplies.
 fn pow4(x: NodeRef) -> NodeRef {
@@ -180,7 +188,16 @@ fn pow4(x: NodeRef) -> NodeRef {
 
 /// `EnvironmentNode.setup()`'s two `addAssign`s, in three's order: `radiance`
 /// first, then `irradiance`, on top of what the scene's lights put in both.
-pub(crate) fn setup(env: &Environment, anisotropy: bool, clearcoat: bool, out: &mut Vec<NodeRef>) {
+///
+/// With `retroreflection` the radiance is mixed by `Retroreflectivity` with a
+/// second read of the environment, along the view direction.
+pub(crate) fn setup(
+    env: &Environment,
+    anisotropy: bool,
+    clearcoat: bool,
+    retroreflection: bool,
+    out: &mut Vec<NodeRef>,
+) {
     let radiance_prop = crate::nodes::tsl::radiance();
     let irradiance_prop = crate::nodes::tsl::irradiance();
 
@@ -192,10 +209,21 @@ pub(crate) fn setup(env: &Environment, anisotropy: bool, clearcoat: bool, out: &
     };
     let radiance = env
         .sample(
-            reflect_vector_of_roughness(radiance_normal, roughness()),
+            reflect_vector_of_roughness(radiance_normal.clone(), roughness()),
             roughness(),
         )
         .mul(material_env_intensity());
+    let radiance = if retroreflection {
+        let retro_radiance = env
+            .sample(
+                retro_vector_of_roughness(radiance_normal, roughness()),
+                roughness(),
+            )
+            .mul(material_env_intensity());
+        mix(radiance, retro_radiance, retroreflectivity().saturate())
+    } else {
+        radiance
+    };
     out.push(radiance_prop.assign(radiance_prop.add(radiance)));
 
     // `.mul( Math.PI )`: the PMREM holds radiance, and the lighting

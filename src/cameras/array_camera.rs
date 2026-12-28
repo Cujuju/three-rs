@@ -29,8 +29,8 @@ pub struct ArrayCamera {
     /// the sub-cameras that do not see it.
     ///
     /// It costs one more frustum test per sub-camera, so it pays only when the
-    /// sub-cameras' frustums barely overlap. The renderer does not read it
-    /// yet: every sub-camera draws what any of them sees.
+    /// sub-cameras' frustums barely overlap. The sub-cameras' `layers` are
+    /// tested whether or not it is set.
     pub per_camera_frustum_culled: bool,
 }
 
@@ -60,6 +60,9 @@ impl DerefMut for ArrayCamera {
 }
 
 impl RenderCamera for ArrayCamera {
+    fn zoom(&self) -> f64 {
+        self.camera.zoom
+    }
     fn far(&self) -> f64 {
         self.camera.far
     }
@@ -101,6 +104,18 @@ impl RenderCamera for ArrayCamera {
     }
     fn coordinate_system(&self) -> CoordinateSystem {
         self.camera.coordinate_system
+    }
+    fn reversed_depth(&self) -> bool {
+        self.camera.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.camera.reversed_depth {
+            self.camera.use_reversed_depth();
+            for camera in &mut self.cameras {
+                camera.reversed_depth = true;
+                camera.update_projection_matrix();
+            }
+        }
     }
     fn matrix_world(&self) -> Matrix4 {
         self.camera.node.borrow().matrix_world

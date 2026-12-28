@@ -8,7 +8,7 @@ use std::rc::Rc;
 use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::plane_geometry;
 use three_rs::math::{Vector3, Vector4};
-use three_rs::objects::{BindMode, Bone, Skeleton, SkinnedMesh};
+use three_rs::objects::{BindMode, Bone, InstancedBufferAttribute, Skeleton, SkinnedMesh};
 
 fn skinned() -> three_rs::core::ObjectRef {
     SkinnedMesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), None)
@@ -249,4 +249,28 @@ fn get_vertex_attribute() {
         [0.4540934607088898, 0.17978457697657613, 1.0],
         "normal",
     );
+}
+
+/// `skin.isInstancedMesh = true; skin.instanceMatrix = …; skin.count = n;`,
+/// which is how `webgpu_skinning_instancing` makes one skin many: the renderer
+/// asks a `SkinnedMesh` for its matrices as an `InstancedMesh`.
+#[test]
+fn instance_matrix_makes_a_skin_an_instanced_mesh() {
+    let object = skinned();
+    {
+        let node = object.borrow();
+        assert!(!node.payload.is_instanced_mesh());
+        assert!(node.payload.instance_matrix().is_none());
+    }
+
+    {
+        let mut node = object.borrow_mut();
+        let skin = node.payload.skinned_mesh_mut().unwrap();
+        skin.instance_matrix = Some(InstancedBufferAttribute::new(vec![0.0; 3 * 16], 16));
+        skin.mesh.count = Some(3);
+    }
+    let node = object.borrow();
+    assert!(node.is_skinned_mesh(), "it is still a skin");
+    assert!(node.payload.is_instanced_mesh());
+    assert_eq!(node.payload.instance_matrix().unwrap().count(), 3);
 }

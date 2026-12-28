@@ -1,8 +1,6 @@
-//! `ssgi()`, over frames. three lists `webgpu_postprocessing_ssgi` in its
-//! e2e exception list, so there is no reference screenshot and no rung; the
-//! SSGI shader is gated against three's dump in
-//! `tests/nodes_display_wgsl.rs`, and what its two targets hold is checked
-//! here.
+//! `ssgi()`, over frames. The SSGI shader is gated against three's dump in
+//! `tests/nodes_display_wgsl.rs` and its page in `tests/ssgi_page_frames.rs`;
+//! what its two targets hold is checked here.
 //!
 //! An unlit red wall standing on an unlit white floor, seen from in front
 //! and to the side, with a scene pass writing colour, depth and packed
@@ -17,7 +15,7 @@
 //!   the Iris Xe), and the floor at the wall's foot is darker (about 210):
 //!   the wall is a horizon above the floor's hemisphere;
 //! * the same floor at the wall's foot gathers the wall's red as GI — red
-//!   well above green — and more of it than the open floor does (about 208
+//!   well above green — and more of it than the open floor does (about 204
 //!   against 0);
 //! * nothing is NaN (a NaN reads back as 0, so a black AO pixel where the
 //!   floor is would show it);
@@ -28,6 +26,9 @@
 //!   they should: more AO, the open floor reaching the wall, and the floor
 //!   lighting itself through its backfacing samples (the reasons are at the
 //!   assertions);
+//! * `resolutionScale = 0.5` sizes both targets to half the canvas and,
+//!   through the `textureGather` path, still puts the AO and the red GI at
+//!   the wall's foot;
 //! * `giIntensity = 0` is a uniform, not a rebuild: the next frame's GI is
 //!   black wherever there is geometry.
 //!
@@ -307,6 +308,32 @@ fn ssgi_occludes_and_bounces_the_wall() {
         "the floor's backfacing samples light it ({open_green_backface:.1} against {open_green:.1})"
     );
     assert!(gi_sum(&gi_backface) > gi_sum(&base_gi), "GI only grows");
+
+    // `resolutionScale = 0.5`: the depth gather, and the normal of the
+    // nearest texel at a silhouette.
+    gi_pass.set_resolution_scale(0.5);
+    let half_ao = frame(&mut ao_view, &mut renderer);
+    let half_gi = frame(&mut gi_view, &mut renderer);
+    assert_eq!(gi_pass.ao_texture().size(), (SIZE / 2, SIZE / 2));
+    assert_eq!(gi_pass.gi_texture().size(), (SIZE / 2, SIZE / 2));
+    let (foot_half, open_half) = (mean(&half_ao, foot, 0), mean(&half_ao, open, 0));
+    let (red_half, green_half) = (mean(&half_gi, foot, 0), mean(&half_gi, foot, 1));
+    println!(
+        "half resolution: AO foot {foot_half:.1}, open {open_half:.1}; GI foot red {red_half:.1} green {green_half:.1}"
+    );
+    assert!(
+        geometry.iter().all(|&i| half_ao[i][0] > 0),
+        "no NaN at half resolution"
+    );
+    assert!(
+        foot_half < open_half - 15.0,
+        "the wall's foot is occluded at half resolution ({foot_half:.1} against {open_half:.1})"
+    );
+    assert!(
+        red_half > green_half + 40.0,
+        "and gathers the wall's red ({red_half:.1} against green {green_half:.1})"
+    );
+    gi_pass.set_resolution_scale(1.0);
 
     // `giIntensity = 0`: a uniform write, seen on the next frame.
     gi_pass.gi_intensity.set(vec![0.0]);

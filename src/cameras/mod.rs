@@ -22,46 +22,33 @@ mod sealed {
     impl Sealed for super::PerspectiveCamera {}
 }
 
-/// A `&mut PerspectiveCamera` that is either plain or taken out of a
-/// `RefCell`.
+/// An example's camera as the viewer and the browser shell hand it to
+/// `OrbitControls`: a plain field of either kind, or a `PerspectiveCamera`
+/// taken out of a `RefCell`.
 ///
 /// An example whose `pass( scene, camera )` renders from `updateBefore()`
 /// shares its camera with the pass (`docs/nodes.md` §57), so it holds an
 /// `Rc<RefCell<PerspectiveCamera>>` and can only lend the camera as a
-/// `RefMut`. The viewer and the browser shell hand either kind to
-/// `OrbitControls`, which takes `&mut PerspectiveCamera`; this is what they
-/// hold in between.
+/// `RefMut`.
 #[doc(hidden)]
 pub enum CameraMut<'a> {
     /// A camera that is a plain field of the example.
     Borrowed(&'a mut PerspectiveCamera),
+    /// An orthographic camera that is a plain field of the example.
+    Orthographic(&'a mut OrthographicCamera),
     /// A camera the example shares with its passes.
     Shared(std::cell::RefMut<'a, PerspectiveCamera>),
-}
-
-impl std::ops::Deref for CameraMut<'_> {
-    type Target = PerspectiveCamera;
-
-    fn deref(&self) -> &PerspectiveCamera {
-        match self {
-            Self::Borrowed(camera) => camera,
-            Self::Shared(camera) => camera,
-        }
-    }
-}
-
-impl std::ops::DerefMut for CameraMut<'_> {
-    fn deref_mut(&mut self) -> &mut PerspectiveCamera {
-        match self {
-            Self::Borrowed(camera) => camera,
-            Self::Shared(camera) => camera,
-        }
-    }
 }
 
 impl<'a> From<&'a mut PerspectiveCamera> for CameraMut<'a> {
     fn from(camera: &'a mut PerspectiveCamera) -> Self {
         Self::Borrowed(camera)
+    }
+}
+
+impl<'a> From<&'a mut OrthographicCamera> for CameraMut<'a> {
+    fn from(camera: &'a mut OrthographicCamera) -> Self {
+        Self::Orthographic(camera)
     }
 }
 
@@ -101,6 +88,15 @@ pub trait RenderCamera: sealed::Sealed {
     fn matrix_world_inverse(&self) -> Matrix4;
     /// `camera.coordinateSystem`.
     fn coordinate_system(&self) -> CoordinateSystem;
+    /// `camera.reversedDepth` — whether the projection puts the near plane at
+    /// depth 1 and the far plane at 0.
+    fn reversed_depth(&self) -> bool;
+    /// `Renderer._updateCamera()`'s reversed-depth half: set
+    /// `camera._reversedDepth` and rebuild the projection, on an
+    /// [`ArrayCamera`]'s sub-cameras too. A camera stays reversed once a
+    /// renderer has reversed it, as three's does.
+    #[doc(hidden)]
+    fn use_reversed_depth(&mut self);
     /// `camera.matrixWorld`.
     fn matrix_world(&self) -> Matrix4;
     /// `camera.layers`.
@@ -112,6 +108,8 @@ pub trait RenderCamera: sealed::Sealed {
     fn far(&self) -> f64;
     /// `camera.near` — `LineSegments2`' screen-space raycast clips to it.
     fn near(&self) -> f64;
+    /// `camera.zoom`, which `LOD.update()` divides the distance by.
+    fn zoom(&self) -> f64;
     /// `camera.setViewOffset( fullWidth, fullHeight, x, y, width, height )`,
     /// which both of three's cameras implement and `updateProjectionMatrix()`s
     /// through. On the trait so a render-pipeline hook or a pass node can
@@ -177,6 +175,9 @@ impl RenderCamera for PerspectiveCamera {
     fn far(&self) -> f64 {
         self.far
     }
+    fn zoom(&self) -> f64 {
+        self.zoom
+    }
     fn near(&self) -> f64 {
         self.near
     }
@@ -197,6 +198,15 @@ impl RenderCamera for PerspectiveCamera {
     }
     fn coordinate_system(&self) -> CoordinateSystem {
         self.coordinate_system
+    }
+    fn reversed_depth(&self) -> bool {
+        self.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.reversed_depth {
+            self.reversed_depth = true;
+            self.update_projection_matrix();
+        }
     }
     fn matrix_world(&self) -> Matrix4 {
         self.node.borrow().matrix_world
@@ -227,6 +237,9 @@ impl RenderCamera for OrthographicCamera {
     fn far(&self) -> f64 {
         self.far
     }
+    fn zoom(&self) -> f64 {
+        self.zoom
+    }
     fn near(&self) -> f64 {
         self.near
     }
@@ -247,6 +260,15 @@ impl RenderCamera for OrthographicCamera {
     }
     fn coordinate_system(&self) -> CoordinateSystem {
         self.coordinate_system
+    }
+    fn reversed_depth(&self) -> bool {
+        self.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.reversed_depth {
+            self.reversed_depth = true;
+            self.update_projection_matrix();
+        }
     }
     fn matrix_world(&self) -> Matrix4 {
         self.object.matrix_world

@@ -1,9 +1,10 @@
 //! The WGSL gate for issue #166's two rungs: what the node system generates
 //! for `webgpu_compute_texture`'s kernel and material and for
 //! `webgpu_volume_perlin`'s raymarch — and since, for `webgpu_texturegrad`'s
-//! gradient taps — against three.js' own dumps of the same
-//! pages at 5f610f5 (`tests/fixtures/textures/`, verbatim output of
-//! `tools/dump-webgpu.mjs`).
+//! gradient taps and `webgpu_textures_2d-array`'s layer — against three.js' own dumps of the same
+//! pages (`tests/fixtures/textures/`, verbatim output of
+//! `tools/dump-webgpu.mjs`: `volume_perlin`, `volume_cloud` and `textures_2d_array` at r188, where `hitBox` is a
+//! function, the others at 5f610f5).
 //!
 //! [`canonical`] is the only thing between the two texts, and every rule in it
 //! is a divergence listed in `docs/nodes.md` §8:
@@ -11,7 +12,7 @@
 //! - the banner line, and the compute template's `enable subgroups;` and
 //!   `@builtin( subgroup_size )` parameter;
 //! - the numbers in `nodeUniformN` / `nodeVarN` / `nodeVaryingN` /
-//!   `nodeConstN`, renumbered on both sides by order of first appearance;
+//!   `nodeConstN` / `fnN`, renumbered on both sides by order of first appearance;
 //! - lines that are empty or only whitespace. Three leaves an indented blank
 //!   line after the last statement of every `If` body and an empty
 //!   `// directives` block in a render stage; the port leaves neither.
@@ -24,6 +25,10 @@
 
 use std::collections::HashMap;
 
+#[path = "wgsl/functions.rs"]
+mod functions;
+use functions::{functions, missing};
+
 use three_rs::materials::{setup, SetupContext};
 use three_rs::nodes::wgsl::TextureKind;
 use three_rs::nodes::{BindingDesc, NodeBuilder};
@@ -32,12 +37,24 @@ use three_rs::Texture;
 #[path = "../examples/webgpu_compute_texture.rs"]
 #[allow(dead_code)]
 mod compute_texture;
+#[path = "../examples/webgpu_compute_texture_3d.rs"]
+#[allow(dead_code)]
+mod compute_texture_3d;
+#[path = "../examples/webgpu_compute_texture_pingpong.rs"]
+#[allow(dead_code)]
+mod compute_texture_pingpong;
 #[path = "../examples/webgpu_texturegather.rs"]
 #[allow(dead_code)]
 mod texturegather;
 #[path = "../examples/webgpu_texturegrad.rs"]
 #[allow(dead_code)]
 mod texturegrad;
+#[path = "../examples/webgpu_textures_2d-array.rs"]
+#[allow(dead_code)]
+mod textures_2d_array;
+#[path = "../examples/webgpu_volume_cloud.rs"]
+#[allow(dead_code)]
+mod volume_cloud;
 #[path = "../examples/webgpu_volume_perlin.rs"]
 #[allow(dead_code)]
 mod volume_perlin;
@@ -63,7 +80,7 @@ fn canonical(wgsl: &str) -> String {
     );
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
-    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst"] {
+    for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst", "fn"] {
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut result = String::with_capacity(out.len());
         let mut rest = out.as_str();
@@ -125,7 +142,7 @@ fn assert_same(generated: &str, three: &str, what: &str) {
             b.lines().count()
         ));
     }
-    panic!("{what}: generated WGSL differs from three.js 5f610f5\n{report}");
+    panic!("{what}: generated WGSL differs from three.js\n{report}");
 }
 
 /// `computeTexture( { storageTexture } ).compute( width * height )` — the
@@ -189,6 +206,122 @@ fn compute_texture_material_matches_three() {
     );
 }
 
+/// `webgpu_compute_texture_pingpong`'s two kernels as whole modules: the hash
+/// noise with its `vec2` seed uniform, and the blur, which binds one
+/// `rgba16float` storage texture to write and another to read, and loads five
+/// texels through signed coordinates. The second direction is the same WGSL
+/// over the swapped pair.
+#[test]
+fn compute_texture_pingpong_kernels_match_three() {
+    use compute_texture_pingpong::{compute_init, compute_ping_pong, HEIGHT, WIDTH};
+    use three_rs::nodes::node::TextureSource;
+    use three_rs::nodes::{tsl::uniform_settable, StorageAccess, Type};
+
+    let (ping, pong) = (
+        Texture::storage(WIDTH, HEIGHT),
+        Texture::storage(WIDTH, HEIGHT),
+    );
+    for texture in [&ping, &pong] {
+        texture.set_texture_type(three_rs::TextureType::HalfFloat);
+    }
+
+    let (seed, _) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
+    let program = NodeBuilder::new().build_compute(&compute_init(&ping, &seed));
+    assert_same(
+        &program.wgsl,
+        include_str!("fixtures/textures/compute_texture_pingpong_init.compute.wgsl"),
+        "compute_texture_pingpong init kernel",
+    );
+    assert_eq!(program.dispatch, [4096, 1, 1]);
+
+    let name = "Ping-Pong Texture / Update, Ping to Pong";
+    let mut programs = Vec::new();
+    for (read, write) in [(&ping, &pong), (&pong, &ping)] {
+        let program = NodeBuilder::new().build_compute(&compute_ping_pong(read, write, name));
+        assert_same(
+            &program.wgsl,
+            include_str!("fixtures/textures/compute_texture_pingpong_update.compute.wgsl"),
+            "compute_texture_pingpong update kernel",
+        );
+        let bound: Vec<_> = program
+            .groups
+            .iter()
+            .flatten()
+            .filter_map(|b| match b {
+                BindingDesc::Texture {
+                    kind,
+                    source: TextureSource::Storage(texture, _),
+                    ..
+                } => Some((*kind, texture.id())),
+                _ => None,
+            })
+            .collect();
+        let storage = |access| TextureKind::Storage {
+            format: wgpu::TextureFormat::Rgba16Float,
+            access,
+            dim3: false,
+        };
+        assert_eq!(
+            bound,
+            [
+                (storage(StorageAccess::WriteOnly), write.id()),
+                (storage(StorageAccess::ReadOnly), read.id()),
+            ]
+        );
+        programs.push(program.wgsl);
+    }
+    assert_eq!(programs[0], programs[1]);
+}
+
+/// `webgpu_compute_texture_3d`'s kernel: the MaterialX noise library, `time`
+/// in the render group, and a `textureStore` into a
+/// `texture_storage_3d<rgba8unorm, write>`. Its 125000 workgroups do not fit
+/// one dimension.
+#[test]
+fn compute_texture_3d_kernel_matches_three() {
+    let size = compute_texture_3d::SIZE;
+    let volume = three_rs::Data3DTexture::storage(size, size, size);
+    let program = NodeBuilder::new().build_compute(&compute_texture_3d::compute_cloud(&volume));
+    let three = include_str!("fixtures/textures/compute_texture_3d.compute.wgsl");
+
+    assert_eq!(program.dispatch, [65535, 2, 1]);
+    assert_same(
+        &section(&program.wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "compute_texture_3d kernel uniforms",
+    );
+    // The noise library comes out in another order, so its functions are
+    // matched by their text and the flow's one call by its place.
+    let flow = |wgsl: &str| {
+        let main = wgsl.find("@compute").expect("an entry point");
+        section(&wgsl[main..], "// system", "textureStore")
+    };
+    assert_same(
+        &flow(&program.wgsl),
+        &flow(three),
+        "compute_texture_3d kernel flow",
+    );
+    let ours = functions(&program.wgsl, str::to_string);
+    let theirs = functions(three, str::to_string);
+    let failures = missing(&ours, &theirs);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!(ours.len(), theirs.len());
+}
+
+/// `transparentRaymarchingTexture` over the volume the kernel writes: three
+/// taps a step, the `rgb` and `a` accumulation, `Break()`, and `setRGB()`.
+#[test]
+fn compute_texture_3d_fragment_matches_three() {
+    let size = compute_texture_3d::SIZE;
+    let volume = three_rs::Data3DTexture::storage(size, size, size);
+    let (material, _) = compute_texture_3d::material(&volume);
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/compute_texture_3d.fragment.wgsl");
+
+    assert_same(&program.fragment_wgsl, three, "compute_texture_3d fragment");
+}
+
 /// `opaqueRaymarchingTexture` on a `texture3D()`: the `hitBox` slab test, the
 /// float-stepped `Loop`, the four-step bisection with `select`, the
 /// `Texture3DNode.normal()` chain, `Break()`, and the `bool` uniform stored
@@ -211,6 +344,37 @@ fn volume_perlin_fragment_matches_three() {
         &section(three, "// flow", "DiffuseColor = "),
         "volume_perlin fragment flow",
     );
+    // `hitBox`, the one layout function of the program.
+    let ours = functions(&program.fragment_wgsl, str::to_string);
+    let theirs = functions(three, str::to_string);
+    let failures = missing(&ours, &theirs);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    assert_eq!((ours.len(), theirs.len()), (1, 1));
+}
+
+/// `transparentRaymarchingTexture`: the density tap with its `smoothstep`
+/// written back over it, the two shading taps, the under-compositing into the
+/// `vec4` the loop exits on, and `setRGB()` on the way out. The two `0.25`
+/// uniforms are distinct members.
+#[test]
+fn volume_cloud_fragment_matches_three() {
+    let texture = volume_cloud::volume_texture();
+    let (material, _) = volume_cloud::material(&texture);
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/volume_cloud.fragment.wgsl");
+    validate(&program.fragment_wgsl, "volume_cloud fragment");
+
+    assert_same(
+        &section(&program.fragment_wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "volume_cloud fragment uniforms",
+    );
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
+        &section(three, "// flow", "DiffuseColor = "),
+        "volume_cloud fragment flow",
+    );
 }
 
 /// `RaymarchingBox`'s two varyings: the camera in the box's local space and
@@ -230,7 +394,7 @@ fn volume_perlin_vertex_writes_the_ray_varyings() {
     assert!(program
         .vertex_wgsl
         .contains(&format!("\tvaryings.nodeVarying0 = {origin}")));
-    assert!(three.contains("( position - varyings.nodeVarying3 );"));
+    assert!(three.contains("( position - varyings.nodeVarying0 );"),);
     assert!(program
         .vertex_wgsl
         .contains("\tvaryings.nodeVarying1 = ( position - varyings.nodeVarying0 );"));
@@ -253,6 +417,18 @@ fn volume_data_matches_three() {
     assert_eq!(checksum, 2_534_957_684);
 }
 
+/// The same checksum over `webgpu_volume_cloud`'s fill, from the page's loop
+/// run under Node against r188's `ImprovedNoise.js` and `Vector3.js`.
+#[test]
+fn cloud_volume_data_matches_three() {
+    let data = volume_cloud::volume_data();
+    assert_eq!(data.len(), 128 * 128 * 128);
+    let checksum = data.iter().fold(0u32, |sum, &b| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(b))
+    });
+    assert_eq!(checksum, 2_649_864_333);
+}
+
 /// Parse and validate a generated module the way wgpu will, so a binding or
 /// builtin the generator gets wrong fails here rather than at pipeline
 /// creation.
@@ -268,9 +444,7 @@ fn validate(wgsl: &str, what: &str) {
     .unwrap_or_else(|e| panic!("{what}: {e:?}\n{wgsl}"));
 }
 
-/// `Storage3DTexture`, which no graded rung reaches yet (three's
-/// `webgpu_compute_texture_3d` also needs `CanvasTexture` and MaterialX noise,
-/// see `docs/nodes.md` §31): a kernel that `textureStore`s into it through a
+/// `Storage3DTexture` on its own, without a page: a kernel that `textureStore`s into it through a
 /// `vec3<u32>` coordinate, and a material that samples the same texture with
 /// `texture3D( t, null, 0 )`. Both modules must validate, the kernel's binding
 /// must be a write-only 3D storage texture of the texture's format, and the
@@ -355,6 +529,31 @@ fn texturegrad_fragment_matches_three() {
         &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
         &section(three, "// flow", "DiffuseColor = "),
         "texturegrad fragment flow",
+    );
+}
+
+/// `webgpu_textures_2d-array`'s `colorNode`: one layer of a `RedFormat`
+/// `DataArrayTexture` at its default `NearestFilter`s, so `textureLoad` with
+/// the layer before the level, no sampler, and the fetch narrowed to `.x`.
+#[test]
+fn textures_2d_array_fragment_matches_three() {
+    let format = wgpu::TextureFormat::R8Unorm;
+    let map = Texture::data_array(1, 1, 109, format, vec![0; 109]);
+    let mut material = three_rs::materials::MeshBasicNodeMaterial::new();
+    material.color_node = Some(textures_2d_array::color_node(&map));
+    let flow = setup(&material, &SetupContext::default(), None);
+    let program = NodeBuilder::new().build(&flow);
+    let three = include_str!("fixtures/textures/textures_2d_array.fragment.wgsl");
+
+    assert_same(
+        &section(&program.fragment_wgsl, "// uniforms", "// vars"),
+        &section(three, "// uniforms", "// vars"),
+        "textures_2d_array fragment uniforms",
+    );
+    assert_same(
+        &section(&program.fragment_wgsl, "// flow", "DiffuseColor = "),
+        &section(three, "// flow", "DiffuseColor = "),
+        "textures_2d_array fragment flow",
     );
 }
 

@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::CACHE_GRACE_FRAMES;
 use crate::nodes::node::TextureSource;
-use crate::textures::{MinFilter, TextureFilter, Wrapping};
+use crate::textures::{MinFilter, TextureCompareFunction, TextureFilter, Wrapping};
 
 /// One draw's identity, for the buffers that hold its per-draw data — its
 /// uniform groups, its bone matrices and morph influences, its instance
@@ -28,9 +28,17 @@ use crate::textures::{MinFilter, TextureFilter, Wrapping};
 /// read whichever wrote last. The same object, geometry and material can be
 /// drawn twice in one pass (a material array naming one material in two
 /// groups, the renderer's own quad drawn with one material twice), so the
-/// n-th such draw gets the n-th buffer. Across passes sharing is safe — each
-/// pass is its own submit, and the queue applies the next pass's writes after
-/// the previous pass has read its own.
+/// n-th such draw gets the n-th buffer. Across passes that follow one another
+/// sharing is safe — each pass is its own submit, and the queue applies the
+/// next pass's writes after the previous pass has read its own.
+///
+/// `nesting` is what makes the key unique between passes that do *not* follow
+/// one another. An `updateBefore()` renders from inside the pass whose draws
+/// are being resolved, and is submitted first: a nested draw of the same
+/// object with the same material would write over a buffer the outer pass has
+/// filled and not yet drawn with. Three has no such case because
+/// `RenderObjects.get()` keys a render object by its render context and pass
+/// id as well, so each pass's draw of an object has bindings of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DrawKey {
     /// `Object3D.id`; `None` for the renderer's own draws (quad, background,
@@ -42,6 +50,8 @@ pub(super) struct DrawKey {
     pub material: usize,
     pub variant: u64,
     pub occurrence: u32,
+    /// How many passes were being resolved when this one began.
+    pub nesting: u32,
 }
 
 /// Hands out [`DrawKey::occurrence`] for one pass.
@@ -73,6 +83,14 @@ pub(super) enum SlotOwner {
     /// Sub-camera `i` of an `ArrayCamera`: its `cameraIndex` buffer, holding
     /// `i`, shared by every draw — `cameraData.indexesGPU[ i ]`.
     CameraIndex(u32),
+    /// The render group the draws of one bundle share, per program. The bundle
+    /// key names the camera and the output, and `nesting` keeps a render inside
+    /// a draw off the buffers of the pass it interrupts.
+    Bundle {
+        bundle: u64,
+        program: u64,
+        nesting: u32,
+    },
 }
 
 /// One persistent per-draw buffer: the owner, the bind group and the binding
@@ -175,8 +193,8 @@ impl SamplerKey {
                 }
             }
             // `ShadowNode.setupShadow()`: `LinearFilter` on both when the
-            // shadow type is `PCFShadowMap`, and `compareFunction =
-            // LessEqualCompare`, which `WebGPUTextureUtils.updateSampler()`
+            // shadow type is `PCFShadowMap`, and the texture's
+            // `compareFunction`, which `WebGPUTextureUtils.updateSampler()`
             // turns into a comparison sampler.
             TextureSource::ShadowMap(depth) => {
                 let inner = depth.inner().borrow();
@@ -186,11 +204,10 @@ impl SamplerKey {
                     min_filter: filter(inner.min_filter),
                     mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                     anisotropy_clamp: 1,
-                    compare: Some(wgpu::CompareFunction::LessEqual),
+                    compare: Some(compare_function(inner.compare_function)),
                 }
             }
-            // `compareFunction = LessEqualCompare` makes this a comparison
-            // sampler; the filters are the shadow type's (`LinearFilter` for
+            // Its `compareFunction` makes this a comparison sampler; the filters are the shadow type's (`LinearFilter` for
             // PCF, `NearestFilter` otherwise).
             TextureSource::CubeDepth(cube) => {
                 let inner = cube.inner().borrow();
@@ -200,7 +217,7 @@ impl SamplerKey {
                     min_filter: filter(inner.min_filter),
                     mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                     anisotropy_clamp: 1,
-                    compare: Some(wgpu::CompareFunction::LessEqual),
+                    compare: Some(compare_function(inner.compare_function)),
                 }
             }
             // `Data3DTexture`: wrapS/T/R and the two filters, no anisotropy
@@ -224,8 +241,12 @@ impl SamplerKey {
             // A depth texture is read with `textureLoad`; the one sampler it
             // ever gets is `textureGather`'s `non-filtering` one
             // (`generateTextureGather()`), which `updateSampler()` builds
-            // from the texture's `NearestFilter`s and clamped wrapping.
-            TextureSource::Depth(_) => Self {
+            // from the texture's `NearestFilter`s and clamped wrapping. A
+            // shadow map read without `.compare()` gets the same one, whatever
+            // its filters: a depth texture is never filtered by a plain sampler.
+            TextureSource::Depth(_)
+            | TextureSource::DepthRead(_)
+            | TextureSource::CubeDepthRead(_) => Self {
                 address: [clamp; 3],
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
@@ -235,6 +256,9 @@ impl SamplerKey {
             },
             TextureSource::DataArray(_)
             | TextureSource::Data(_)
+            | TextureSource::Bones
+            | TextureSource::PreviousBones
+            | TextureSource::SkeletonBones(_)
             | TextureSource::Storage(..)
             | TextureSource::Storage3D(..) => {
                 panic!("three-rs: this texture is read with textureLoad, not sampled")
@@ -378,6 +402,15 @@ pub(super) fn padded(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     }
 }
 
+/// `WebGPUConstants.GPUCompareFunction` for a texture's `compareFunction`.
+fn compare_function(function: TextureCompareFunction) -> wgpu::CompareFunction {
+    match function {
+        TextureCompareFunction::Less => wgpu::CompareFunction::Less,
+        TextureCompareFunction::LessEqual => wgpu::CompareFunction::LessEqual,
+        TextureCompareFunction::GreaterEqual => wgpu::CompareFunction::GreaterEqual,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,7 +422,19 @@ mod tests {
             material,
             variant: 0,
             occurrence: 0,
+            nesting: 0,
         }
+    }
+
+    #[test]
+    fn a_pass_rendered_inside_another_shares_no_slot_with_it() {
+        let outer = Occurrences::default().next(draw(1, 2));
+        let nested = Occurrences::default().next(DrawKey {
+            nesting: 1,
+            ..draw(1, 2)
+        });
+        assert_eq!(nested.occurrence, 0);
+        assert_ne!(outer, nested);
     }
 
     #[test]

@@ -9,12 +9,12 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::cameras::RenderCamera;
+use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::{CoordinateSystem, Frustum, Matrix4};
+use crate::math::{CoordinateSystem, Frustum, Matrix4, Vector3};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
-use crate::objects::Payload;
+use crate::objects::{Lod, Payload};
 
 /// One entry of `RenderList.opaque` / `RenderList.transparent`.
 ///
@@ -44,8 +44,51 @@ pub(crate) struct RenderItem {
     /// (`RenderObject.getDrawParameters()`).
     pub group: Option<Group>,
     /// `renderItem.clippingContext` — the planes of the `ClippingGroup`s
-    /// above the object, in view space. `None` when no group clips it.
+    /// above the object, in view space (world space under an `ArrayCamera`).
+    /// `None` when no group clips it.
     pub clipping: Option<Rc<ClippingContext>>,
+    /// `renderObject.bundle` — the `BundleGroup` the item is recorded with,
+    /// or `None` for one drawn straight into the pass.
+    pub bundle: Option<BundleItem>,
+}
+
+/// The `BundleGroup` of a [`RenderItem`], as this render found it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BundleItem {
+    /// `_bundles.get( bundleGroup, camera, renderContext )`, by the key of the
+    /// renderer's own map.
+    pub key: u64,
+    /// `bundleGroup.version`.
+    pub version: u32,
+    /// `bundleGroup.static`.
+    pub is_static: bool,
+    /// `_bundleNeedsUpdate()`: the group was walked for this render, and
+    /// three.js calls the objects' render hooks only then.
+    pub recorded: bool,
+}
+
+/// `renderList.pushBundle( { bundleGroup, camera, renderList } )`.
+pub(crate) struct Bundle {
+    pub group: ObjectRef,
+    /// `groupOrder` and `clippingContext` as the walk reached the group.
+    pub group_order: f64,
+    pub clipping: Option<Rc<ClippingContext>>,
+    /// The group's own render list. Empty until the renderer has decided
+    /// between [`project_bundle`] and the list it already has.
+    pub list: BundleList,
+}
+
+/// The two lists of a bundle's `renderList` that `_renderBundle()` draws.
+#[derive(Clone, Default)]
+pub(crate) struct BundleList {
+    pub opaque: Vec<RenderItem>,
+    pub transparent: Vec<RenderItem>,
+}
+
+impl BundleList {
+    pub fn items_mut(&mut self) -> impl Iterator<Item = &mut RenderItem> {
+        self.opaque.iter_mut().chain(&mut self.transparent)
+    }
 }
 
 impl RenderItem {
@@ -83,7 +126,7 @@ fn compare(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
 
-/// `class RenderList`, minus the bundles, the transmissive double pass and the
+/// `class RenderList`, minus the transmissive double pass and the
 /// occlusion-query bookkeeping.
 #[derive(Default)]
 pub(crate) struct RenderList {
@@ -94,6 +137,8 @@ pub(crate) struct RenderList {
     /// `RenderList.lightsArray` — every visible light in the tree, in traversal
     /// order, which is what `LightsNode.setLights()` receives.
     pub lights: Vec<ObjectRef>,
+    /// `RenderList.bundles`, drawn after both lists.
+    pub bundles: Vec<Bundle>,
 }
 
 impl RenderList {
@@ -128,14 +173,18 @@ impl RenderList {
     }
 
     /// The draw order `Renderer._renderScene()` uses: all the opaque items, then
-    /// all the transparent ones.
+    /// all the transparent ones, then each bundle's.
     pub fn items(&self) -> impl Iterator<Item = &RenderItem> {
-        self.opaque.iter().chain(self.transparent.iter())
+        let bundled = self
+            .bundles
+            .iter()
+            .flat_map(|bundle| bundle.list.opaque.iter().chain(&bundle.list.transparent));
+        self.opaque.iter().chain(&self.transparent).chain(bundled)
     }
 
     /// Total drawable count.
     pub fn len(&self) -> usize {
-        self.opaque.len() + self.transparent.len()
+        self.items().count()
     }
 }
 
@@ -153,11 +202,17 @@ pub(crate) struct ProjectCamera {
     /// an object is drawn when any sub-camera sees it. Empty for every other
     /// camera.
     pub sub_frustums: Vec<Frustum>,
+    /// `camera.reversedDepth`: the sort's `z` is negated, so near stays first.
+    pub reversed_depth: bool,
     /// `renderContext.clippingContext.updateGlobal( scene, camera )` — the
-    /// view matrix the `ClippingGroup` planes are projected with, whether
+    /// matrix the `ClippingGroup` planes are projected with, whether
     /// this is a shadow pass (where only `clipShadows` groups clip), and
     /// whether the device has `clip-distances`.
     pub clipping: ClippingView,
+    /// What `lod.update( camera )` reads of the camera, its world position and
+    /// its zoom. `None` in a shadow pass, which leaves every `LOD` as the view
+    /// set it.
+    pub lod_view: Option<(Vector3, f64)>,
 }
 
 impl ProjectCamera {
@@ -177,22 +232,25 @@ impl ProjectCamera {
         projection_matrix: &Matrix4,
         matrix_world_inverse: &Matrix4,
         coordinate_system: CoordinateSystem,
+        reversed_depth: bool,
         hardware_clipping: bool,
     ) -> Self {
         let mut proj_screen_matrix = Matrix4::identity();
         proj_screen_matrix.multiply_matrices(projection_matrix, matrix_world_inverse);
 
         let mut frustum = Frustum::default();
-        frustum.set_from_projection_matrix(&proj_screen_matrix, coordinate_system, false);
+        frustum.set_from_projection_matrix(&proj_screen_matrix, coordinate_system, reversed_depth);
 
         Self {
             layers,
             proj_screen_matrix,
             frustum,
+            reversed_depth,
             sub_frustums: Vec::new(),
             // Every caller is a shadow pass, which three renders with a
             // `ShadowPassMaterial` as the scene's `overrideMaterial`.
             clipping: ClippingView::new(*matrix_world_inverse, true, hardware_clipping),
+            lod_view: None,
         }
     }
 
@@ -204,30 +262,42 @@ impl ProjectCamera {
             .multiply_matrices(&camera.projection_matrix(), &camera.matrix_world_inverse());
 
         let mut frustum = Frustum::default();
-        // `reversedDepth` is off: `Renderer.reversedDepth` defaults to false and
-        // nothing in the ladder turns it on.
-        frustum.set_from_projection_matrix(&proj_screen_matrix, camera.coordinate_system(), false);
+        frustum.set_from_projection_matrix(
+            &proj_screen_matrix,
+            camera.coordinate_system(),
+            camera.reversed_depth(),
+        );
 
-        let sub_frustums = camera
-            .sub_cameras()
-            .iter()
-            .map(|sub| {
-                let mut matrix = Matrix4::identity();
-                matrix.multiply_matrices(&sub.projection_matrix, &sub.matrix_world_inverse);
-                let mut frustum = Frustum::default();
-                frustum.set_from_projection_matrix(&matrix, sub.coordinate_system, false);
-                frustum
-            })
-            .collect();
+        // `ClippingContext.updateGlobal()`: an `ArrayCamera`'s sub-cameras
+        // share the planes, so they stay in world space.
+        let clipping_matrix = if camera.sub_cameras().is_empty() {
+            camera.matrix_world_inverse()
+        } else {
+            Matrix4::identity()
+        };
+
+        let mut position = Vector3::ZERO;
+        position.set_from_matrix_position(&camera.matrix_world());
 
         Self {
             layers: camera.layers(),
             proj_screen_matrix,
             frustum,
-            sub_frustums,
-            clipping: ClippingView::new(camera.matrix_world_inverse(), false, hardware_clipping),
+            reversed_depth: camera.reversed_depth(),
+            sub_frustums: camera.sub_cameras().iter().map(sub_frustum).collect(),
+            clipping: ClippingView::new(clipping_matrix, false, hardware_clipping),
+            lod_view: Some((position, camera.zoom())),
         }
     }
+}
+
+/// `FrustumArray.setFromArrayCamera()` for one sub-camera.
+pub(super) fn sub_frustum(camera: &PerspectiveCamera) -> Frustum {
+    let mut matrix = Matrix4::identity();
+    matrix.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+    let mut frustum = Frustum::default();
+    frustum.set_from_projection_matrix(&matrix, camera.coordinate_system, camera.reversed_depth);
+    frustum
 }
 
 /// `Renderer._projectObject( object, camera, groupOrder, renderList, … )`.
@@ -248,11 +318,47 @@ pub(crate) fn project_object(
     render_list: &mut RenderList,
     sort_objects: bool,
 ) {
-    project(object, camera, group_order, render_list, sort_objects, None);
+    project(
+        object,
+        camera,
+        group_order,
+        render_list,
+        sort_objects,
+        None,
+        true,
+    );
+}
+
+/// The walk below a `BundleGroup`, sorted: `_bundleDepth` is not zero, so
+/// `isCulled()` is false for everything it meets.
+pub(crate) fn project_bundle(
+    bundle: &Bundle,
+    camera: &ProjectCamera,
+    sort_objects: bool,
+) -> BundleList {
+    let mut list = RenderList::new();
+    for child in bundle.group.children() {
+        project(
+            &child,
+            camera,
+            bundle.group_order,
+            &mut list,
+            sort_objects,
+            bundle.clipping.clone(),
+            false,
+        );
+    }
+    list.sort();
+    // `_renderBundle()` draws neither the lights nor the bundles of this list.
+    BundleList {
+        opaque: list.opaque,
+        transparent: list.transparent,
+    }
 }
 
 /// [`project_object`] with the walk's `clippingContext` argument: the
-/// context of the nearest enabled `ClippingGroup` above `object`.
+/// context of the nearest enabled `ClippingGroup` above `object`. `cull` is
+/// `_bundleDepth === 0`.
 fn project(
     object: &ObjectRef,
     camera: &ProjectCamera,
@@ -260,6 +366,7 @@ fn project(
     render_list: &mut RenderList,
     sort_objects: bool,
     clipping: Option<Rc<ClippingContext>>,
+    cull: bool,
 ) {
     if !object.borrow().visible {
         return;
@@ -271,10 +378,11 @@ fn project(
     let visible = object.borrow().layers.test(&camera.layers);
 
     if visible {
-        let (is_group, is_light, is_drawable) = {
+        let (is_group, is_lod, is_light, is_drawable) = {
             let o = object.borrow();
             (
                 o.is_group,
+                o.payload.lod().is_some_and(|lod| lod.auto_update),
                 o.is_light,
                 o.is_mesh() || o.is_line() || o.is_points() || o.payload.is_sprite(),
             )
@@ -290,6 +398,12 @@ fn project(
                     clipping = ClippingContext::group_context(&clipping, group, &camera.clipping);
                 }
             }
+        } else if is_lod {
+            // `if ( object.autoUpdate && clippingContext.shadowPass !== true )
+            //      object.update( camera )`
+            if let Some((position, zoom)) = &camera.lod_view {
+                Lod::update_for(object, position, *zoom);
+            }
         } else if is_light {
             render_list.push_light(object.clone());
         } else if is_drawable {
@@ -300,8 +414,21 @@ fn project(
                 render_list,
                 sort_objects,
                 &clipping,
+                cull,
             );
         }
+    }
+
+    // `if ( object.isBundleGroup === true ) { … return }`, whether or not the
+    // group passed the layers test.
+    if object.borrow().payload.is_bundle_group() {
+        render_list.bundles.push(Bundle {
+            group: object.clone(),
+            group_order,
+            clipping,
+            list: BundleList::default(),
+        });
+        return;
     }
 
     for child in object.children() {
@@ -312,6 +439,7 @@ fn project(
             render_list,
             sort_objects,
             clipping.clone(),
+            cull,
         );
     }
 }
@@ -338,6 +466,7 @@ fn project_drawable(
     render_list: &mut RenderList,
     sort_objects: bool,
     clipping: &Option<Rc<ClippingContext>>,
+    cull: bool,
 ) {
     // `Frustum.intersectsObject( object )` fills `object.boundingSphere` in the
     // first time it is asked for it — `if ( object.boundingSphere === null )
@@ -351,7 +480,7 @@ fn project_drawable(
     {
         let needs_sphere = {
             let o = object.borrow();
-            o.frustum_culled
+            cull && o.frustum_culled
                 && matches!(&o.payload, Payload::InstancedMesh(instanced)
                     if instanced.bounding_sphere.is_none())
         };
@@ -372,7 +501,7 @@ fn project_drawable(
     // `Mesh.intersectsFrustum` / `Line.intersectsFrustum` are both
     // `frustum.intersectsObject( this )`, the geometry's bounding sphere pushed
     // through `matrixWorld`.
-    if o.frustum_culled {
+    if cull && o.frustum_culled {
         let inside = match o.payload.bounding_sphere_in(&o.matrix_world) {
             // `FrustumArray.intersectsObject()` under an `ArrayCamera`.
             Some(sphere) if !camera.sub_frustums.is_empty() => camera
@@ -404,6 +533,8 @@ fn project_drawable(
     } else {
         0.0
     };
+    // `if ( camera.reversedDepth === true ) z = - z` — `RenderList.push()`.
+    let z = if camera.reversed_depth { -z } else { z };
 
     // `if ( Array.isArray( material ) )`: one item per `geometry.groups`
     // entry whose `material[ group.materialIndex ]` exists and is visible, in
@@ -427,6 +558,7 @@ fn project_drawable(
                             matrix_world: o.matrix_world,
                             group: Some(*group),
                             clipping: clipping.clone(),
+                            bundle: None,
                         },
                         material.in_transparent_list(),
                     )
@@ -467,6 +599,7 @@ fn project_drawable(
         matrix_world: o.matrix_world,
         group: None,
         clipping: clipping.clone(),
+        bundle: None,
     };
 
     drop(o);
@@ -900,6 +1033,46 @@ mod tests {
         assert!((w + 9.9).abs() < 1e-5, "{w}");
     }
 
+    /// A `BundleGroup` has its own list, walked without culling and with the
+    /// group order of the group; a light or a bundle group below it is in no
+    /// list that is drawn.
+    #[test]
+    fn a_bundle_group_keeps_its_descendants_out_of_the_lists() {
+        use crate::objects::BundleGroup;
+
+        let scene = Scene::new();
+        let direct = mesh_at(0.0);
+        let bundle = BundleGroup::new();
+        bundle.borrow_mut().render_order = 3.0;
+        // On the default camera's layer or not, the group is a bundle.
+        bundle.borrow_mut().layers.set(5);
+        let (near, behind, nested) = (mesh_at(1.0), mesh_at(50.0), mesh_at(0.0));
+        let inner = BundleGroup::new();
+        inner.add(&nested);
+        bundle.add(&behind);
+        bundle.add(&near);
+        bundle.add(&inner);
+        bundle.add(&PointLight::new(Color::new(1.0, 1.0, 1.0), 1.0, 0.0));
+        scene.add(&bundle);
+        scene.add(&direct);
+
+        let camera = camera();
+        let mut list = project(&scene, &camera);
+        assert_eq!(list.len(), 1, "only the direct mesh");
+        assert!(list.lights.is_empty());
+        assert_eq!(list.bundles.len(), 1);
+
+        list.bundles[0].list =
+            project_bundle(&list.bundles[0], &ProjectCamera::new(&camera, false), true);
+        let ids: Vec<u32> = list.items().map(|item| item.id).collect();
+        let id = |node: &ObjectRef| node.borrow().id;
+        assert_eq!(
+            ids,
+            [id(&direct), id(&behind), id(&near)],
+            "the bundle's after the direct ones, sorted, the one behind the camera too"
+        );
+    }
+
     /// `getGroupContext()` in a shadow pass: only a `clipShadows` group
     /// clips, and a disabled group never does.
     #[test]
@@ -941,6 +1114,7 @@ mod tests {
                 &camera.projection_matrix(),
                 &camera.matrix_world_inverse(),
                 camera.coordinate_system(),
+                camera.reversed_depth(),
                 false,
             ),
             0.0,
