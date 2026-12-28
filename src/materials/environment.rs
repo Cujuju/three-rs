@@ -14,6 +14,7 @@ use crate::nodes::tsl::{
     normal_world, position_view_direction, reflect, roughness, transform_direction, vec4_join,
 };
 use crate::nodes::NodeRef;
+use crate::renderer::pmrem::PmremSource;
 use crate::textures::CubeTexture;
 
 /// What a material needs to read a generated PMREM: the cube and its `maxLod`
@@ -32,6 +33,10 @@ pub struct PmremHandle {
     /// The uniform holding the cube's maximum mip level, for
     /// `roughness_to_mip`.
     pub max_lod: NodeRef,
+    /// `material.envMap` / `scene.environment` itself: the map the PMREM is
+    /// generated from, for a node that reads it unfiltered (`RetroPassNode`).
+    /// `None` when the PMREM came from a scene and is the map.
+    pub(crate) source: Option<PmremSource>,
 }
 
 /// The handle is part of [`SetupContext`]'s derived hash — the render object's

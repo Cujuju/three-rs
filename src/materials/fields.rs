@@ -947,6 +947,7 @@ mod tests {
                 m.pmrem_env = Some(PmremHandle {
                     texture: t.cubes[&PmremEnv].clone(),
                     max_lod: float(8.0),
+                    source: None,
                 })
             }
             EnvMapIntensity => m.env_map_intensity = 0.5,

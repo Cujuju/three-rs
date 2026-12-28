@@ -173,9 +173,15 @@ have their own sections after the release they ship with. The format follows [Ke
   fly), coalesce overlapping or adjacent slices, and are cleared after upload.
   First uploads and resized arrays always upload whole. Interleaved buffers
   shared across geometries now share one GPU buffer in the renderer.
+- **Display-node gaps** (#100): `godrays()` takes a `DirectionalLight`, through
+  the new `LightShadow::depth_texture()`. `retro_pass()` reflects the
+  environment map on standard materials and has a `dispose()`.
 
 ### Changed
 
+- **`sss()` takes any camera, and draws into a one-channel target** (#100), as
+  in three.js. (Breaking: the shadow term's node is an `f32`, so read `.x()`
+  only; `PmremHandle` can no longer be built from a literal.)
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

@@ -348,15 +348,34 @@ impl Primitive {
 /// of its own render (see [`PassNode`]); the render loop asks it once per
 /// draw, where three calls the function.
 pub(crate) trait RenderObjectFunction {
-    /// The material to draw in place of `material`. `background` is the
-    /// skybox draw, whose material three builds as a plain `NodeMaterial`
-    /// (`Background.js`) where the port's is a basic one.
-    fn material(&self, material: &MeshBasicNodeMaterial, background: bool)
-        -> MeshBasicNodeMaterial;
+    /// Runs once before the pass that installs the function renders `scene`,
+    /// for work that needs the renderer. Three does such work from a node's
+    /// `setup()`, inside the draw.
+    fn prepare(&self, _renderer: &mut Renderer, _scene: &Scene) {}
+
+    /// The material to draw in place of `source`.
+    fn material(&self, source: &RenderObjectSource<'_>) -> MeshBasicNodeMaterial;
 
     /// What tags the derived material's cache key, so that its programs are
     /// told apart from the source material's own: the function's identity.
     fn variant(&self) -> u64;
+
+    /// What the derived materials' programs live for: once it is dropped they
+    /// are evicted, however often the source material is drawn.
+    fn owner(&self) -> Weak<usize>;
+}
+
+/// What a [`RenderObjectFunction`] is told about a draw.
+pub(crate) struct RenderObjectSource<'a> {
+    /// The draw's own material — a snapshot, whose `id` is not the source's.
+    pub material: &'a MeshBasicNodeMaterial,
+    /// `material.id` of the material the snapshot was taken from.
+    pub material_id: usize,
+    /// `scene.environment`.
+    pub scene_environment: Option<&'a materials::environment::PmremHandle>,
+    /// The skybox draw, whose material three builds as a plain `NodeMaterial`
+    /// (`Background.js`) where the port's is a basic one.
+    pub background: bool,
 }
 
 /// One entry of the render list, already resolved to what the draw needs.
@@ -683,14 +702,17 @@ impl ComputeEntry {
     }
 }
 
-/// Weak handle to the asset behind a shared-material background variant.
-/// Once dropped, its never-reused id can never be queried again.
+/// Weak handle to what a variant was made for: the asset behind a background,
+/// or a render-object function. Once dropped, its never-reused id can never be
+/// queried again.
 #[derive(Clone)]
 enum VariantOwner {
     Node(Weak<crate::nodes::node::Node>),
     Environment(
         Weak<dyn Fn(crate::nodes::NodeRef, crate::nodes::NodeRef) -> crate::nodes::NodeRef>,
     ),
+    /// [`RenderObjectFunction::owner`].
+    RenderObjectFunction(Weak<usize>),
 }
 
 impl VariantOwner {
@@ -698,6 +720,7 @@ impl VariantOwner {
         match self {
             VariantOwner::Node(w) => w.strong_count() > 0,
             VariantOwner::Environment(w) => w.strong_count() > 0,
+            VariantOwner::RenderObjectFunction(w) => w.strong_count() > 0,
         }
     }
 }
@@ -711,8 +734,8 @@ struct CachedProgram {
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
-    /// Weak handle to the background node or environment node behind this
-    /// variant; once dropped, the variant can never hit again and is evicted.
+    /// Weak handle to what this variant was made for; once dropped, the
+    /// variant can never hit again and is evicted.
     variant_owner: Option<VariantOwner>,
     /// Whether `program` owns the passes behind its textures: set by a draw,
     /// cleared when the material (or variant) goes stale. A program from
@@ -1459,8 +1482,9 @@ pub struct Renderer {
     shadow_maps: HashMap<usize, ShadowMap>,
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
-    /// once.
-    shadow_targets: HashMap<usize, RenderTarget>,
+    /// once. Beside each, the id of the light's own depth texture
+    /// (`LightShadow::depth_texture`) it draws into, if it does.
+    shadow_targets: HashMap<usize, (Option<usize>, RenderTarget)>,
     /// `PointShadowNode.setupRenderTarget()`'s cube render target: the
     /// `CubeDepthTexture` the shader samples plus the colour attachment the
     /// pass needs and nothing samples.
@@ -2450,7 +2474,12 @@ impl Renderer {
             // `Background.update()` unshifts the skybox into the render list,
             // so it goes through the render-object function like any draw.
             if let Some(function) = &self.render_object_function {
-                material = function.material(&material, true);
+                material = function.material(&RenderObjectSource {
+                    material: &material,
+                    material_id: key.id,
+                    scene_environment: scene.environment.as_ref(),
+                    background: true,
+                });
                 key = key.variant(hash_of(&(
                     VARIANT_RENDER_OBJECT_FUNCTION,
                     function.variant(),
@@ -2863,16 +2892,22 @@ impl Renderer {
             // `this._currentRenderObjectFunction( object, scene, camera,
             // geometry, material, … )`: a pass's function draws the item with
             // a material of its own, keyed on the source's.
-            let (material, key) = match &self.render_object_function {
+            let (material, key, variant_owner) = match &self.render_object_function {
                 Some(function) => (
-                    function.material(&material, false),
+                    function.material(&RenderObjectSource {
+                        material: &material,
+                        material_id: key.id,
+                        scene_environment: scene.environment.as_ref(),
+                        background: false,
+                    }),
                     key.variant(hash_of(&(
                         VARIANT_RENDER_OBJECT_FUNCTION,
                         function.variant(),
                         key.variant,
                     ))),
+                    Some(VariantOwner::RenderObjectFunction(function.owner())),
                 ),
-                None => (material, key),
+                None => (material, key, None),
             };
 
             let renderable = Renderable {
@@ -2885,7 +2920,7 @@ impl Renderer {
                 // `MeshStandardNodeMaterial` in an environment scene and in the
                 // real scene — already gets two programs.
                 key,
-                variant_owner: None,
+                variant_owner,
                 setup: SetupContext {
                     array_cameras: camera.sub_cameras().len(),
                     orthographic: camera.is_orthographic_camera(),
@@ -3320,12 +3355,14 @@ impl Renderer {
                             shadow.camera.projection_matrix(),
                             shadow.camera.matrix_world_inverse(),
                             shadow.camera.matrix_world(),
+                            // `clone()` drops the handle, so it travels apart.
+                            shadow.depth_texture.clone(),
                             shadow.clone(),
                         )
                     })
                 }
             };
-            let Some((map_size, projection, view, world, shadow)) = prepared else {
+            let Some((map_size, projection, view, world, light_depth, shadow)) = prepared else {
                 continue;
             };
             let vsm = shadow_type == ShadowMapType::Vsm;
@@ -3335,7 +3372,19 @@ impl Renderer {
             // caster's `castShadowNode` — plus the `depth24plus`
             // `ShadowDepthTexture` every `textureSampleCompare` reads.
             let (width, height) = (map_size.x as u32, map_size.y as u32);
-            let target = self
+            // A light whose map a display node reads names the texture to
+            // draw into. A target cached for this index with another is stale.
+            let light_depth_id = light_depth.as_ref().map(DepthTexture::id);
+            if self
+                .shadow_targets
+                .get(&index)
+                .is_some_and(|(id, _)| *id != light_depth_id)
+            {
+                self.shadow_targets.remove(&index);
+                // The VSM blur reads the replaced target's depth texture.
+                self.vsm_passes.remove(&index);
+            }
+            let (_, target) = self
                 .shadow_targets
                 .entry(index)
                 .or_insert_with(|| {
@@ -3351,10 +3400,12 @@ impl Renderer {
                         },
                     )
                     .expect("three-rs: the shadow target is an UnsignedByte colour type");
-                    let depth = DepthTexture::new();
+                    let depth = light_depth.unwrap_or_default();
+                    // The light's texture may have the size of an older target.
+                    depth.inner().borrow_mut().gpu = None;
                     depth.set_filters(TextureFilter::Linear, TextureFilter::Linear);
                     target.set_depth_texture(depth);
-                    target
+                    (light_depth_id, target)
                 })
                 .clone();
             if mode == PassMode::Draw {
@@ -8907,18 +8958,18 @@ impl Renderer {
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
         self.node_builder_states.retain(|_, states| {
+            states.by_dynamic_key.retain(|_, entry| {
+                let owned = entry
+                    .variant_owner
+                    .as_ref()
+                    .is_none_or(VariantOwner::is_alive);
+                if !owned && std::mem::take(&mut entry.holds_passes) {
+                    entry.program.release_registered_updates();
+                }
+                owned
+            });
             if states.evict_per_variant {
                 states.by_dynamic_key.retain(|_, entry| {
-                    if entry
-                        .variant_owner
-                        .as_ref()
-                        .is_some_and(|owner| !owner.is_alive())
-                    {
-                        if std::mem::take(&mut entry.holds_passes) {
-                            entry.program.release_registered_updates();
-                        }
-                        return false;
-                    }
                     if entry.last_used >= cutoff {
                         entry.compile_owners.retain(|_, owner| owner.is_alive());
                         return true;

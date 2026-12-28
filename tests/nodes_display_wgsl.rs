@@ -275,6 +275,68 @@ fn check(label: &str, which: Region) {
     );
 }
 
+/// `main()`'s statements with what the two builders number differently
+/// removed: a generated name becomes `N`, and `let N = `, `var N : T = ` and
+/// `N = ` are one spelling. The operators and their order stay, which the
+/// fingerprint does not see. The `output.*` line is left out: its type is the
+/// render target's, and a quad built here has none.
+fn statements(wgsl: &str) -> Vec<String> {
+    let generated = |word: &str| {
+        let word = word.trim_end_matches("_sampler");
+        let name = word.trim_end_matches(|c: char| c.is_ascii_digit());
+        name.len() < word.len()
+            && [
+                "nodeVar",
+                "nodeConst",
+                "nodeUniform",
+                "nodeVarying",
+                "NodeBuffer_",
+            ]
+            .contains(&name)
+    };
+    let strip = |line: &str| {
+        let mut out = String::new();
+        let mut word = String::new();
+        for c in line.trim().chars().chain([' ']) {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                word.push(c);
+                continue;
+            }
+            out.push_str(if generated(&word) { "N" } else { &word });
+            word.clear();
+            out.push(c);
+        }
+        let out = out.trim_end();
+        let bare = out.strip_prefix("let ").or(out.strip_prefix("var "));
+        match bare.and_then(|bare| bare.split_once(" = ")) {
+            Some((name, value)) => {
+                format!("{} = {value}", name.split(" : ").next().unwrap())
+            }
+            None => out.to_owned(),
+        }
+    };
+    region(wgsl, Region::Body)
+        .lines()
+        .map(strip)
+        .filter(|line| !line.is_empty() && !line.starts_with("output."))
+        .collect()
+}
+
+/// [`check`], and every statement of the body.
+fn check_statements(label: &str) {
+    check(label, Region::Body);
+    let quads = materials::display_quads();
+    let quad = quads.iter().find(|quad| quad.label == label).unwrap();
+    let flow = setup(&quad.material, &SetupContext::default(), None);
+    let ours = NodeBuilder::new().build(&flow).fragment_wgsl;
+    let (ours, three) = (statements(&ours), statements(&fixture(quad.fixture)));
+    assert!(!three.is_empty(), "{label}: the fixture has a body");
+    for (ours, three) in ours.iter().zip(&three) {
+        assert_eq!(ours, three, "{label}: the first statement that differs");
+    }
+    assert_eq!(ours.len(), three.len(), "{label}");
+}
+
 #[test]
 fn gaussian_blur_horizontal_matches_three() {
     check("gaussian_blur_horizontal", Region::Body);
@@ -542,6 +604,11 @@ fn sss_matches_three() {
     check("sss", Region::Body);
 }
 
+#[test]
+fn sss_under_an_orthographic_camera_matches_three() {
+    check_statements("sss_orthographic");
+}
+
 /// The page's ground in the scene pass: a Phong floor under a hemisphere
 /// light and the shadow-casting directional light, in linear fog, with
 /// `builtinShadowContext( sss.r, dirLight )` multiplied into the directional
@@ -747,6 +814,11 @@ fn gtao_screen_position_from_clip_matches_three() {
 #[test]
 fn godrays_matches_three() {
     check("godrays", Region::Body);
+}
+
+#[test]
+fn godrays_of_a_directional_light_matches_three() {
+    check_statements("godrays_directional");
 }
 
 #[test]
@@ -1366,6 +1438,92 @@ fn oit_accumulate_back_side_matches_three() {
 #[test]
 fn retro_barrel_matches_three() {
     check("retro_barrel", Region::Body);
+}
+
+/// The program `retroPass()` draws a classic grey `MeshStandardMaterial` with,
+/// as in `tools/dump-pages/retro_environment.html`.
+fn retro_environment_program(own: bool, metalness_map: bool) -> three_rs::nodes::NodeProgram {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use three_rs::nodes::display::{retro_pass, RetroPassOptions};
+    use three_rs::nodes::pmrem_node::PmremEnvironment;
+    use three_rs::nodes::tsl::uniform_settable;
+    use three_rs::nodes::Type;
+    use three_rs::textures::CubeTexture;
+    use three_rs::{Color, MeshBasicNodeMaterial, PerspectiveCamera, Scene, Texture, TextureType};
+
+    let retro = retro_pass(
+        Rc::new(RefCell::new(Scene::new())),
+        Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0))),
+        RetroPassOptions::default().affine_distortion(uniform_settable(Type::F32, vec![0.0]).0),
+    );
+    // The cube stands for the one the equirectangular map is converted to.
+    let cube = CubeTexture::render_target(2, TextureType::UnsignedByte);
+    let environment = PmremEnvironment::new(&cube).handle();
+
+    let mut source = MeshBasicNodeMaterial::standard(Color::from_hex(0x888888), 1.0, 0.75);
+    if own {
+        source.pmrem_env = Some(environment.clone());
+    }
+    if metalness_map {
+        let map = Texture::new(1, 1, Some(vec![0, 0, 128, 255]));
+        map.set_min_filter(three_rs::textures::MinFilter::Nearest);
+        map.set_mag_filter(three_rs::textures::TextureFilter::Nearest);
+        source.metalness_map = Some(map);
+    }
+    let material = retro.retro_material(&source, Some(&environment));
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    NodeBuilder::new().build(&setup(&material, &ctx, None))
+}
+
+/// A page's fixture with the cube tap's `uint( 0 )` level, which three casts as
+/// `f32( 0.0 )`, spelt as the port has it. The cast does nothing.
+fn retro_environment_fixture(name: &str) -> String {
+    fixture(name).replace(", f32( 0.0 ) );", ", 0.0 );")
+}
+
+#[test]
+fn retro_scene_environment_matches_three() {
+    let program = retro_environment_program(false, false);
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(
+            &retro_environment_fixture("retro_environment_m08_scene.wgsl"),
+            Region::Body
+        ),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}
+
+/// A material's own `envMap`, alone and with a `metalnessMap`: the colour the
+/// reflection is mixed into.
+#[test]
+fn retro_env_map_matches_three() {
+    for (metalness_map, name) in [
+        (false, "retro_environment_m04_plain.wgsl"),
+        (true, "retro_environment_m06_mapped.wgsl"),
+    ] {
+        let program = retro_environment_program(true, metalness_map);
+        for which in [
+            Region::Statement("DiffuseColor = "),
+            Region::Statement("= textureSampleLevel("),
+        ] {
+            assert_eq!(
+                fingerprint(&program.fragment_wgsl, which),
+                fingerprint(&retro_environment_fixture(name), which),
+                "{name}\n{}",
+                program.fragment_wgsl
+            );
+        }
+    }
 }
 
 #[test]

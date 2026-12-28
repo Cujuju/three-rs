@@ -5,7 +5,7 @@
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::math::{Matrix4, Vector2, Vector3, RAD2DEG};
 use crate::nodes::NodeRef;
-use crate::textures::CubeDepthTexture;
+use crate::textures::{CubeDepthTexture, DepthTexture};
 
 use super::shadow_filter::ShadowFilterFn;
 
@@ -164,12 +164,16 @@ pub struct LightShadow {
     /// shadow render, whichever comes first, so a node built before the first
     /// frame (`GodraysNode`) and the renderer name the same texture.
     pub(crate) point_depth_texture: Option<CubeDepthTexture>,
+    /// `this.map.depthTexture` of a spot or directional light's shadow, once
+    /// [`LightShadow::depth_texture`] has been asked for it. `None` leaves the
+    /// map to the renderer, which then draws into a texture of its own.
+    pub(crate) depth_texture: Option<DepthTexture>,
 }
 
-/// Field for field, except the point light's cube depth texture, which the
-/// clone starts without. Three's `LightShadow.copy()` never copies `map`, so a
-/// copied shadow renders into a map of its own; a derived `Clone` would share
-/// the `CubeDepthTexture` handle and have two lights draw into one texture.
+/// Field for field, except the depth textures, which the clone starts
+/// without. Three's `LightShadow.copy()` never copies `map`, so a copied
+/// shadow renders into a map of its own; a derived `Clone` would share the
+/// handle and have two lights draw into one texture.
 impl Clone for LightShadow {
     fn clone(&self) -> Self {
         Self {
@@ -186,6 +190,7 @@ impl Clone for LightShadow {
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
             point_depth_texture: None,
+            depth_texture: None,
         }
     }
 }
@@ -228,6 +233,7 @@ impl LightShadow {
             filter_node: None,
             shadow_node: None,
             point_depth_texture: None,
+            depth_texture: None,
         }
     }
 
@@ -244,6 +250,17 @@ impl LightShadow {
         let size = self.map_size.x as u32;
         self.point_depth_texture
             .get_or_insert_with(|| CubeDepthTexture::new(size))
+            .clone()
+    }
+
+    /// `light.shadow.map.depthTexture` for a spot or directional light: the
+    /// depth texture the renderer draws the shadow into from the next frame
+    /// on. For a node that samples the map itself (`GodraysNode`), as
+    /// [`point_depth_texture`](Self::point_depth_texture) is for a point
+    /// light. The renderer sizes it to `mapSize` and sets its filters.
+    pub fn depth_texture(&mut self) -> DepthTexture {
+        self.depth_texture
+            .get_or_insert_with(DepthTexture::new)
             .clone()
     }
 
@@ -329,5 +346,13 @@ mod tests {
         let copy = shadow.clone();
         assert!(shadow.point_depth_texture.is_some());
         assert!(copy.point_depth_texture.is_none());
+    }
+
+    #[test]
+    fn clone_does_not_share_the_depth_texture() {
+        let mut shadow = LightShadow::directional();
+        let id = shadow.depth_texture().id();
+        assert_eq!(shadow.depth_texture().id(), id, "one handle per shadow");
+        assert!(shadow.clone().depth_texture.is_none());
     }
 }

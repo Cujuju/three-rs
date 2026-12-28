@@ -383,6 +383,23 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: sss_quad,
     });
 
+    // tools/dump-pages/sss_orthographic.html `m03`: the same quad under an
+    // orthographic camera, without temporal filtering (frame id 0).
+    let sss_orthographic = sss(
+        &DepthTexture::new(),
+        std::rc::Rc::new(std::cell::RefCell::new(three_rs::OrthographicCamera::new(
+            -2.0, 2.0, 2.0, -2.0, 0.1, 20.0,
+        ))),
+        &three_rs::DirectionalLight::new(three_rs::Color::from_hex(0xffffff), 3.0),
+    );
+    let mut sss_orthographic_quad = sss_orthographic.quad_material(0);
+    sss_orthographic_quad.vertex_node = Some(quad_vertex_node());
+    quads.push(DisplayQuad {
+        label: "sss_orthographic",
+        fixture: "sss_orthographic_m03_sss.wgsl",
+        material: sss_orthographic_quad,
+    });
+
     // webgpu_postprocessing_ao `m18`: `ao( prePassDepth, prePassNormal,
     // camera )`'s quad, `GTAO`, at the page's 16 samples (three slices of
     // six steps). The depth and normal are the pre-pass's attachments.
@@ -417,6 +434,19 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         label: "godrays",
         fixture: "webgpu_postprocessing_godrays_m09_godrays.wgsl",
         material: raymarch,
+    });
+
+    // tools/dump-pages/godrays_directional.html `m05`: the same quad for a
+    // directional light, over its planar shadow map.
+    let directional_light = three_rs::DirectionalLight::new(Color::from_hex(0xffffff), 3.0);
+    directional_light.borrow_mut().cast_shadow = true;
+    let godrays_directional = godrays(&scene_depth, camera.clone(), &directional_light);
+    let mut raymarch_directional = godrays_directional.quad_material().clone();
+    raymarch_directional.vertex_node = Some(quad_vertex_node());
+    quads.push(DisplayQuad {
+        label: "godrays_directional",
+        fixture: "godrays_directional_m05_godrays.wgsl",
+        material: raymarch_directional,
     });
 
     // …`m11`: `bilateralBlur( godraysPassColor, 4, 0.1 )`. Three caches one

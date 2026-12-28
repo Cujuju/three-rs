@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - godrays() of a directional light</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the DirectionalLight branch of GodraysNode.js can be dumped and gated
+			in tests/nodes_display_wgsl.rs. The only webgpu_* example that calls
+			godrays(), webgpu_postprocessing_godrays.html, uses a point light.
+
+			A box between a shadow-casting directional light and a floor. The
+			pipeline's output is the rays' own texture. The renderer keeps its
+			default PCFShadowMap, so the shadow map has a compare function.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { pass, vec4 } from 'three/tsl';
+			import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 2, 12 );
+			camera.lookAt( 0, 1, 0 );
+
+			const scene = new THREE.Scene();
+
+			const light = new THREE.DirectionalLight( 0xffffff, 3 );
+			light.position.set( 3, 6, 2 );
+			light.castShadow = true;
+			light.shadow.camera.near = 1;
+			light.shadow.camera.far = 20;
+			scene.add( light );
+
+			const box = new THREE.Mesh( new THREE.BoxGeometry( 2, 2, 2 ), new THREE.MeshPhongNodeMaterial( { color: 0xff8844 } ) );
+			box.position.y = 2;
+			box.castShadow = true;
+			box.receiveShadow = true;
+			scene.add( box );
+
+			const floor = new THREE.Mesh( new THREE.PlaneGeometry( 20, 20 ), new THREE.MeshPhongNodeMaterial( { color: 0x888888 } ) );
+			floor.rotation.x = - Math.PI / 2;
+			floor.receiveShadow = true;
+			scene.add( floor );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.shadowMap.enabled = true;
+			document.body.appendChild( renderer.domElement );
+
+			const scenePass = pass( scene, camera );
+			const godraysPass = godrays( scenePass.getTextureNode( 'depth' ), camera, light );
+
+			// The beauty is in the output so that the scene, and with it the
+			// shadow map, is built before the rays are.
+			const renderPipeline = new THREE.RenderPipeline( renderer );
+			renderPipeline.outputNode = scenePass.getTextureNode().mul( 0 ).add( vec4( godraysPass.getTextureNode().rgb.mul( 8 ), 1 ) );
+
+			renderer.setAnimationLoop( () => renderPipeline.render() );
+
+		</script>
+	</body>
+</html>

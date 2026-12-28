@@ -61,8 +61,8 @@ to get past it.
 
 ## What is left out
 
-`docs/nodes.md` §71.3 lists what the node leaves out: an orthographic
-camera, a logarithmic depth buffer, and the quad's shared context. The
+`docs/nodes.md` §71.3 lists what the node leaves out: a logarithmic depth
+buffer and the quad's shared context. The
 example's module docs cover what the page does differently:
 
 - the model loads synchronously;

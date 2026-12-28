@@ -44,8 +44,6 @@
 //!
 //! Not ported, and absent from the API rather than ignored:
 //!
-//! * an `OrthographicCamera` — the node takes a [`PerspectiveCamera`], so
-//!   the `orthographicDepthToViewZ` branch of `getViewZ` never applies;
 //! * a logarithmic depth buffer (`logarithmicDepthToViewZ` →
 //!   `viewZToPerspectiveDepth` in `sampleDepth`), which the port's renderer
 //!   does not have;
@@ -62,16 +60,11 @@
 //! `after_image.rs`: [`Renderer::render_quad`] never goes through the
 //! render-object function.
 //!
-//! Divergences: three's target is `RedFormat`; the port has no one-channel
-//! render target, so the quad writes its float into an `rgba8unorm` target
-//! (so the `OutputStruct` member is a `vec4` splat of three's `f32`) and the
-//! consumer reads `.x`. `getScreenPosition` (`PostProcessingUtils.js`) is a
-//! private helper here.
+//! `getScreenPosition` (`PostProcessingUtils.js`) is a private helper here.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::cameras::PerspectiveCamera;
 use crate::core::ObjectRef;
 use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
@@ -80,13 +73,13 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     abs, block, break_loop, discard, float, fract, get_view_position, if_then,
-    interleaved_gradient_noise, loop_n, max, mix, pass_depth_texture_uv,
-    perspective_depth_to_view_z, rand, screen_coordinate, texture_uv, to_const, to_var,
-    transform_direction, uniform, uniform_settable, uv, vec2_join, vec4_join,
+    interleaved_gradient_noise, loop_n, max, mix, orthographic_depth_to_view_z,
+    pass_depth_texture_uv, perspective_depth_to_view_z, rand, screen_coordinate, texture_uv,
+    to_const, to_var, transform_direction, uniform, uniform_settable, uv, vec2_join, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
-use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer};
+use crate::renderer::{CameraRef, RenderTarget, RenderTargetOptions, Renderer};
 use crate::textures::{DepthTexture, TextureFilter, TextureType};
 
 /// `_spatialOffsets`: the per-frame ray offset under temporal filtering.
@@ -95,15 +88,12 @@ const SPATIAL_OFFSETS: [f64; 4] = [0.0, 0.5, 0.25, 0.75];
 /// `sss( depthNode, camera, mainLight )`.
 ///
 /// `depth` is the texture three's `depthNode` samples — the page's
-/// `prePass.getTextureNode( 'depth' )`. `camera` must be the pass's, and
+/// `prePass.getTextureNode( 'depth' )`. `camera` must be the pass's,
+/// perspective or orthographic, and
 /// `main_light` the light whose direction the rays march along (a
 /// `DirectionalLight` in the page: the direction is its position minus its
 /// target's).
-pub fn sss(
-    depth: &DepthTexture,
-    camera: Rc<RefCell<PerspectiveCamera>>,
-    main_light: &ObjectRef,
-) -> SssNode {
+pub fn sss(depth: &DepthTexture, camera: CameraRef, main_light: &ObjectRef) -> SssNode {
     SssNode::new(depth, camera, main_light)
 }
 
@@ -129,7 +119,7 @@ pub(crate) struct SssState {
     /// `this.depthNode.value`, the pass's depth attachment.
     depth: DepthTexture,
     /// `this._camera`.
-    camera: Rc<RefCell<PerspectiveCamera>>,
+    camera: CameraRef,
     /// `this._mainLight`.
     main_light: ObjectRef,
     /// `this._sssRenderTarget`.
@@ -197,13 +187,9 @@ fn render_vec3() -> (NodeRef, SettableValue) {
 impl SssNode {
     /// `new SSSNode( depthNode, camera, mainLight )`. The material `setup()`
     /// gives it is built on the first frame — see the module docs.
-    pub fn new(
-        depth: &DepthTexture,
-        camera: Rc<RefCell<PerspectiveCamera>>,
-        main_light: &ObjectRef,
-    ) -> Self {
+    pub fn new(depth: &DepthTexture, camera: CameraRef, main_light: &ObjectRef) -> Self {
         // `new RenderTarget( 1, 1, { depthBuffer: false, format: RedFormat,
-        // type: UnsignedByteType } )`, minus the `RedFormat`.
+        // type: UnsignedByteType } )`.
         let target = RenderTarget::new_with_options(
             1,
             1,
@@ -216,6 +202,7 @@ impl SssNode {
             },
         )
         .expect("three-rs: the SSS target is a colour type");
+        target.set_red_format();
 
         let (max_distance, max_distance_value) = uniform_settable(Type::F32, vec![0.1]);
         let (thickness, thickness_value) = uniform_settable(Type::F32, vec![0.01]);
@@ -322,17 +309,20 @@ impl SssNode {
     /// include.
     #[doc(hidden)]
     pub fn quad_material(&self, frame_id: u64) -> MeshBasicNodeMaterial {
-        material(&self.state.depth, &self.state.uniforms, frame_id)
+        self.state.material(frame_id)
     }
 }
 
-/// `this._material` with `setup()`'s `fragmentNode`, the SSS `Fn()` read on
-/// the frame `frame_id`.
-fn material(depth: &DepthTexture, uniforms: &Uniforms, frame_id: u64) -> MeshBasicNodeMaterial {
-    let mut material = MeshBasicNodeMaterial::new();
-    material.name = "SSS";
-    material.fragment_node = Some(sss_node(depth, uniforms, frame_id));
-    material
+impl SssState {
+    /// `this._material` with `setup()`'s `fragmentNode`, the SSS `Fn()` read
+    /// on the frame `frame_id`.
+    fn material(&self, frame_id: u64) -> MeshBasicNodeMaterial {
+        let perspective = self.camera.borrow().is_perspective_camera();
+        let mut material = MeshBasicNodeMaterial::new();
+        material.name = "SSS";
+        material.fragment_node = Some(sss_node(&self.depth, &self.uniforms, perspective, frame_id));
+        material
+    }
 }
 
 /// `getScreenPosition( viewPosition, projectionMatrix )` —
@@ -352,14 +342,19 @@ fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> No
 }
 
 /// `SSSNode.setup()`'s `sss` `Fn()`.
-fn sss_node(depth: &DepthTexture, u: &Uniforms, frame_id: u64) -> NodeRef {
+fn sss_node(depth: &DepthTexture, u: &Uniforms, perspective: bool, frame_id: u64) -> NodeRef {
     let uv_node = uv();
 
     // `sampleDepth` — `this.depthNode.sample( uv ).r`; no logarithmic depth.
     let sample_depth = |coord: NodeRef| pass_depth_texture_uv(depth, coord);
-    // `getViewZ` — the perspective branch; see the module docs.
+    // `getViewZ`.
     let get_view_z = |depth: NodeRef| {
-        perspective_depth_to_view_z(depth, u.camera_near.clone(), u.camera_far.clone())
+        let (near, far) = (u.camera_near.clone(), u.camera_far.clone());
+        if perspective {
+            perspective_depth_to_view_z(depth, near, far)
+        } else {
+            orthographic_depth_to_view_z(depth, near, far)
+        }
     };
 
     let depth_value = to_var(None, sample_depth(uv_node.clone()));
@@ -562,13 +557,13 @@ impl NodeUpdate for SssState {
         {
             let camera = self.camera.borrow();
             self.camera_view_matrix
-                .set(mat4_values(&camera.matrix_world_inverse));
+                .set(mat4_values(&camera.matrix_world_inverse()));
             self.camera_projection_matrix
-                .set(mat4_values(&camera.projection_matrix));
+                .set(mat4_values(&camera.projection_matrix()));
             self.camera_projection_matrix_inverse
-                .set(mat4_values(&camera.projection_matrix_inverse));
-            self.camera_near.set(vec![camera.near]);
-            self.camera_far.set(vec![camera.far]);
+                .set(mat4_values(&camera.projection_matrix_inverse()));
+            self.camera_near.set(vec![camera.near()]);
+            self.camera_far.set(vec![camera.far()]);
         }
         {
             let object = self.main_light.borrow();
@@ -586,8 +581,7 @@ impl NodeUpdate for SssState {
         // consumer material sets up again, re-baking `this._frameId` — see
         // the module docs.
         let mut quad = self.quad.borrow_mut();
-        let quad = quad
-            .get_or_insert_with(|| QuadMesh::new(material(&self.depth, &self.uniforms, frame_id)));
+        let quad = quad.get_or_insert_with(|| QuadMesh::new(self.material(frame_id)));
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.
         let mut renderer = renderer.reset_state();

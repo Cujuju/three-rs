@@ -4,18 +4,26 @@
 //! grid, with no texture mipmaps and, optionally, with affine (not
 //! perspective-correct) texture mapping.
 
-use std::cell::{Cell, OnceCell};
-use std::rc::Rc;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
+use crate::materials::environment::PmremHandle;
 use crate::materials::{MaterialKind, MeshBasicNodeMaterial};
 use crate::math::Color;
 use crate::nodes::tsl::{
-    block, camera_projection_matrix, camera_view_matrix, custom, float, mix, position_world,
-    screen_size, texture_uv, to_varying, uv, vec2, vec4_join,
+    block, call, camera_projection_matrix, camera_view_matrix, cube_texture, cube_texture_level,
+    custom, float, inline_fn, material_color, material_metalness_value, mix, position_world,
+    reflect_vector, screen_size, texture, texture_uv, to_varying, uv, vec2, vec4_join,
 };
 use crate::nodes::{ContextValue, CustomNode, NodeBuilder, NodeRef, Type};
-use crate::renderer::{CameraRef, PassNode, PassOptions, RenderObjectFunction, SceneRef};
-use crate::textures::TextureFilter;
+use crate::objects::Scene;
+use crate::renderer::cube_render_target::{cube_for_equirectangular, render_equirectangular};
+use crate::renderer::pmrem::PmremSource;
+use crate::renderer::{
+    CameraRef, PassNode, PassOptions, RenderObjectFunction, RenderObjectSource, Renderer, SceneRef,
+};
+use crate::textures::{CubeTexture, TextureFilter};
 
 /// `retroPass( scene, camera, options )`'s options object.
 #[derive(Clone, Debug, Default)]
@@ -84,12 +92,22 @@ impl RetroPassOptions {
 /// node slots: a source with none of them set is a classic one. See
 /// `is_node_material`.
 ///
+/// # Reflections
+///
+/// A classic standard material with an environment — its own
+/// [`pmrem_env`](MeshBasicNodeMaterial::pmrem_env), or else
+/// [`Scene::environment`] — mixes the environment map into its colour by
+/// metalness, along the reflection vector. The map is the one the PMREM is
+/// generated from: an equirectangular one is converted to a cube once, before
+/// the pass renders. A `scene.environment_node` graph is not read, as in
+/// three.
+///
+/// Three wraps the map in a plain `texture()`, so for an environment that is
+/// already a cube its WGSL reads a cube with a `vec2` and does not compile.
+/// The port samples the cube.
+///
 /// # Not ported
 ///
-/// - the `MeshStandardMaterial` + `envMap` / `scene.environment` branch,
-///   which mixes a `CubeMapNode` reflection into `colorNode` by metalness:
-///   the page takes it only for the Damaged Helmet, which is not its default
-///   model. A standard source is drawn as a Phong one without it.
 /// - the background draw keeps its own material. Three's background is a
 ///   plain `NodeMaterial`, so its retro material is a Phong one with
 ///   `lights = false` and every node copied over; that draws diffuse plus a
@@ -97,10 +115,6 @@ impl RetroPassOptions {
 /// - sprite, points, fat-line, normal and shadow materials are drawn as themselves;
 ///   three would hand them to a Phong material, which the port's flows for
 ///   those kinds cannot be.
-/// - the per-material cache and `dispose()`: the port derives the material
-///   per draw (a clone) and keys its programs on the source's, so a changed
-///   source or a changed [`set_filter_textures`](RetroPassNode::set_filter_textures)
-///   is picked up on the next frame without one.
 pub struct RetroPassNode {
     pass: PassNode,
     node: NodeRef,
@@ -132,7 +146,9 @@ impl RetroPassNode {
         let function = Rc::new(RetroFunction {
             affine_distortion: options.affine_distortion,
             filter_textures: Cell::new(options.filter_textures),
-            id: next_id(),
+            id: RefCell::new(Rc::new(next_id())),
+            materials: RefCell::default(),
+            environments: RefCell::default(),
         });
         pass.set_render_object_function(Some(function.clone()));
 
@@ -161,9 +177,34 @@ impl RetroPassNode {
         &self.pass
     }
 
-    /// `retroPass.filterTextures = value` (followed, on the page, by
-    /// `retro.dispose()`): whether classic materials' textures keep their
-    /// mipmaps. Takes effect on the next frame.
+    /// The material a draw of `source` is made with, for
+    /// `tests/nodes_display_wgsl.rs`.
+    #[doc(hidden)]
+    pub fn retro_material(
+        &self,
+        source: &MeshBasicNodeMaterial,
+        scene_environment: Option<&PmremHandle>,
+    ) -> MeshBasicNodeMaterial {
+        self.function.material(&RenderObjectSource {
+            material: source,
+            material_id: source.id.get(),
+            scene_environment,
+            background: false,
+        })
+    }
+
+    /// `retroPass.dispose()` — drops the retro nodes kept per material and
+    /// the converted environment maps. Both are made again when next drawn.
+    pub fn dispose(&self) {
+        self.function.materials.borrow_mut().clear();
+        self.function.environments.borrow_mut().clear();
+        // The programs built so far hold the dropped cubes.
+        *self.function.id.borrow_mut() = Rc::new(next_id());
+    }
+
+    /// `retroPass.filterTextures = value`: whether classic materials'
+    /// textures keep their mipmaps. Takes effect on the next frame, without
+    /// the `retro.dispose()` the page follows it with.
     pub fn set_filter_textures(&self, filter_textures: bool) {
         self.function.filter_textures.set(filter_textures);
     }
@@ -314,11 +355,184 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
 struct RetroFunction {
     affine_distortion: Option<NodeRef>,
     filter_textures: Cell<bool>,
-    id: usize,
+    /// Part of the retro programs' key, and their owner: a new one drops them.
+    id: RefCell<Rc<usize>>,
+    /// `this._materialCache`, on the source material's id.
+    materials: RefCell<HashMap<usize, RetroMaterial>>,
+    /// `CubeMapNode`'s `_cache`: the cube made of each equirectangular map,
+    /// on the map's id.
+    environments: RefCell<HashMap<usize, ConvertedMap>>,
+}
+
+/// An equirectangular map's cube, and whether it has been drawn into.
+struct ConvertedMap {
+    cube: CubeTexture,
+    drawn: bool,
+}
+
+/// What `_materialCache` keeps: the nodes of a source's retro material, and
+/// what they were made for. The rest is copied from the source every draw.
+struct RetroMaterial {
+    /// `retroMaterialData.version`.
+    version: u32,
+    /// Three calls `dispose()` for a change of either of these.
+    filter_textures: bool,
+    environment: Option<usize>,
+    color_node: Option<NodeRef>,
+    context: ContextValue,
+}
+
+/// `material.isMeshStandardMaterial`, without the node materials: their own
+/// `colorNode` is copied back over the reflection.
+fn reflects(material: &MeshBasicNodeMaterial) -> bool {
+    matches!(
+        material.kind,
+        MaterialKind::Standard | MaterialKind::Physical
+    ) && !is_node_material(material)
+}
+
+impl RetroFunction {
+    /// `new CubeMapNode( texture( envMap ) )`'s cube. An equirectangular
+    /// map's is made here and drawn by
+    /// [`prepare`](RenderObjectFunction::prepare), so that
+    /// [`PassNode::compile`] can build with it before any render.
+    fn environment_cube(&self, handle: &PmremHandle) -> CubeTexture {
+        match &handle.source {
+            Some(PmremSource::Equirectangular(map)) => {
+                let mut environments = self.environments.borrow_mut();
+                let converted = environments
+                    .entry(map.id())
+                    .or_insert_with(|| ConvertedMap {
+                        cube: cube_for_equirectangular(map),
+                        drawn: false,
+                    });
+                converted.cube.clone()
+            }
+            Some(PmremSource::Cube(cube)) => cube.clone(),
+            None => handle.texture.clone(),
+        }
+    }
+
+    /// `CubeMapNode.updateBefore()`: convert the map once, if it needs it.
+    fn convert_environment(&self, renderer: &mut Renderer, handle: &PmremHandle) {
+        let Some(PmremSource::Equirectangular(map)) = &handle.source else {
+            return;
+        };
+        let cube = self.environment_cube(handle);
+        let drawn = self
+            .environments
+            .borrow_mut()
+            .get_mut(&map.id())
+            .is_some_and(|converted| std::mem::replace(&mut converted.drawn, true));
+        if drawn {
+            return;
+        }
+        render_equirectangular(&mut renderer.reset_state(), map, &cube)
+            .expect("three-rs: an environment cube is a colour type");
+    }
+
+    /// `const envMap = material.envMap || scene.environment` as the cube to
+    /// mix in, with the environment fields moved over to the Phong material.
+    fn reflect(
+        &self,
+        material: &mut MeshBasicNodeMaterial,
+        scene_environment: Option<&PmremHandle>,
+    ) -> Option<CubeTexture> {
+        let Some(own) = material.pmrem_env.take() else {
+            return scene_environment.map(|handle| self.environment_cube(handle));
+        };
+        // The property copy hands the Phong material `envMap` as well, which
+        // its `BasicEnvironmentNode` multiplies in.
+        material.env_map = Some(self.environment_cube(&own));
+        material.env_map.clone()
+    }
+
+    /// The `colorNode` and `contextNode` three builds for a new retro material.
+    fn build(
+        &self,
+        source: &MeshBasicNodeMaterial,
+        environment: Option<&CubeTexture>,
+    ) -> RetroMaterial {
+        let filter_textures = self.filter_textures.get();
+
+        let mut context = ContextValue::new();
+        if let Some(affine) = &self.affine_distortion {
+            // `getUV: ( texture ) => texture.isCubeTextureNode ? reflectVector
+            // : affine.mix( uv(), _affineUv.div( _w ) )`. Only 2D taps read
+            // `getUV` in the port, and a cube tap's default is
+            // `reflectVector` already.
+            let clip = clip_space_retro();
+            context = context.set(
+                "getUV",
+                mix(uv(), clip.affine_uv.div(clip.w.clone()), affine.clone()),
+            );
+        }
+        if !filter_textures {
+            // `getTextureLevel: () => uint( 0 )`, which the builder formats
+            // as the `f32` level `textureSampleLevel` takes: `0.0` in the dump.
+            context = context.set("getTextureLevel", float(0.0));
+        }
+
+        RetroMaterial {
+            version: source.version,
+            filter_textures,
+            environment: environment.map(CubeTexture::id),
+            color_node: environment
+                .map(|cube| reflection_color(source, cube.clone(), filter_textures)),
+            context,
+        }
+    }
+}
+
+/// `metalness.mix( materialColor, new CubeMapNode( texture( envMap ) ) )`. A
+/// deferred `Fn`, so that the taps are made in the retro material's context.
+fn reflection_color(
+    source: &MeshBasicNodeMaterial,
+    cube: CubeTexture,
+    filter_textures: bool,
+) -> NodeRef {
+    let map = source.map.clone();
+    let color = inline_fn(0, Type::Vec4, move |_| {
+        // `materialColor`.
+        let color = match &map {
+            Some(map) => material_color().mul(texture(map)),
+            None => vec4_join(vec![material_color(), float(1.0)]),
+        };
+        let reflection = if filter_textures {
+            cube_texture(&cube, reflect_vector())
+        } else {
+            cube_texture_level(&cube, reflect_vector(), float(0.0))
+        };
+        mix(color, reflection, material_metalness_value())
+    });
+    call(&color, Vec::new())
 }
 
 impl RenderObjectFunction for RetroFunction {
-    fn material(&self, source: &MeshBasicNodeMaterial, background: bool) -> MeshBasicNodeMaterial {
+    fn prepare(&self, renderer: &mut Renderer, scene: &Scene) {
+        let mut handles: Vec<PmremHandle> = Vec::new();
+        let mut collect = |material: &MeshBasicNodeMaterial| {
+            if reflects(material) {
+                handles.extend(material.pmrem_env.clone().or(scene.environment.clone()));
+            }
+        };
+        if let Some(material) = &scene.override_material {
+            collect(material);
+        } else {
+            scene.node.traverse(&mut |object| {
+                let object = object.borrow();
+                let own = object.material().into_iter();
+                own.chain(object.payload.material_array())
+                    .for_each(&mut collect);
+            });
+        }
+        for handle in &handles {
+            self.convert_environment(renderer, handle);
+        }
+    }
+
+    fn material(&self, draw: &RenderObjectSource<'_>) -> MeshBasicNodeMaterial {
+        let source = draw.material;
         let mut material = source.clone();
         let basic = match source.kind {
             MaterialKind::Basic => true,
@@ -330,7 +544,7 @@ impl RenderObjectFunction for RetroFunction {
             // Not ported; see the module documentation.
             _ => return material,
         };
-        if background {
+        if draw.background {
             return material;
         }
 
@@ -354,35 +568,38 @@ impl RenderObjectFunction for RetroFunction {
             return material;
         }
 
-        // `retroMaterial.vertexNode = material.vertexNode || _clipSpaceRetro`;
-        // `colorNode = material.colorNode || materialColor`, which is the
-        // port's `color_node: None`.
-        let clip = clip_space_retro();
-        material.vertex_node = Some(clip.position.clone());
-        material.color_node = None;
+        let environment = reflects(source)
+            .then(|| self.reflect(&mut material, draw.scene_environment))
+            .flatten();
 
-        let mut context = ContextValue::new();
-        if let Some(affine) = &self.affine_distortion {
-            // `getUV: ( texture ) => texture.isCubeTextureNode ? reflectVector
-            // : affine.mix( uv(), _affineUv.div( _w ) )`. Only 2D taps read
-            // `getUV` in the port, and a cube tap's default is
-            // `reflectVector` already.
-            context = context.set(
-                "getUV",
-                mix(uv(), clip.affine_uv.div(clip.w.clone()), affine.clone()),
-            );
-        }
-        if !self.filter_textures.get() {
-            // `getTextureLevel: () => uint( 0 )`, which the builder formats
-            // as the `f32` level `textureSampleLevel` takes: `0.0` in the dump.
-            context = context.set("getTextureLevel", float(0.0));
-        }
-        material.context_node = Some(context);
+        let mut materials = self.materials.borrow_mut();
+        let retro = materials
+            .entry(draw.material_id)
+            .and_modify(|retro| {
+                if retro.version != source.version
+                    || retro.filter_textures != self.filter_textures.get()
+                    || retro.environment != environment.as_ref().map(CubeTexture::id)
+                {
+                    *retro = self.build(source, environment.as_ref());
+                }
+            })
+            .or_insert_with(|| self.build(source, environment.as_ref()));
+
+        // `retroMaterial.vertexNode = material.vertexNode || _clipSpaceRetro`;
+        // `colorNode = material.colorNode || materialColor`, which without a
+        // reflection is the port's `color_node: None`.
+        material.vertex_node = Some(clip_space_retro().position.clone());
+        material.color_node = retro.color_node.clone();
+        material.context_node = Some(retro.context.clone());
 
         material
     }
 
     fn variant(&self) -> u64 {
-        (self.id as u64) << 1 | u64::from(self.filter_textures.get())
+        (**self.id.borrow() as u64) << 1 | u64::from(self.filter_textures.get())
+    }
+
+    fn owner(&self) -> Weak<usize> {
+        Rc::downgrade(&self.id.borrow())
     }
 }

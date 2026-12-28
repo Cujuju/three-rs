@@ -118,14 +118,36 @@ pub fn from_equirectangular_texture(
     renderer: &mut Renderer,
     source: &Texture,
 ) -> Result<CubeTexture, Error> {
-    let size = source.size().1;
+    let cube = cube_for_equirectangular(source);
+    render_equirectangular(renderer, source, &cube)?;
+    Ok(cube)
+}
 
-    let texture_type = match source.format() {
+/// `CubeRenderTarget`'s colour type for an equirectangular map.
+fn cube_texture_type(source: &Texture) -> TextureType {
+    match source.format() {
         wgpu::TextureFormat::Rgba16Float => TextureType::HalfFloat,
         _ => TextureType::UnsignedByte,
-    };
-    let cube = CubeTexture::render_target(size, texture_type);
+    }
+}
+
+/// `new CubeRenderTarget( texture.image.height )`'s texture, not drawn yet: a
+/// material can be built with it before [`render_equirectangular`] fills it.
+pub(crate) fn cube_for_equirectangular(source: &Texture) -> CubeTexture {
+    let cube = CubeTexture::render_target(source.size().1, cube_texture_type(source));
     cube.set_color_space(source.color_space());
+    cube
+}
+
+/// `fromEquirectangularTexture()`'s render, into
+/// [`cube_for_equirectangular`]'s cube.
+pub(crate) fn render_equirectangular(
+    renderer: &mut Renderer,
+    source: &Texture,
+    cube: &CubeTexture,
+) -> Result<(), Error> {
+    let size = source.size().1;
+    let texture_type = cube_texture_type(source);
 
     // `new Mesh( new BoxGeometry( 5, 5, 5 ), material )`, seen from inside:
     // `side = BackSide`, `blending = NoBlending`, and a colour node that is the
@@ -155,6 +177,9 @@ pub fn from_equirectangular_texture(
         },
     )?;
 
+    // The copy keeps the bytes, so an sRGB cube needs sRGB faces.
+    face_target.texture().set_format(cube.gpu_format());
+
     // `const currentMRT = renderer.getMRT(); renderer.setMRT( null )` — the
     // conversion writes one attachment however many the frame that asked for it
     // has.
@@ -170,9 +195,9 @@ pub fn from_equirectangular_texture(
         }
         camera.look_at(&Vector3::new(look_at[0], look_at[1], look_at[2]));
         renderer.render(&scene, &mut camera);
-        renderer.copy_to_cube_layer(&face_target, &cube, layer as u32, 0);
+        renderer.copy_to_cube_layer(&face_target, cube, layer as u32, 0);
     }
     drop(renderer);
 
-    Ok(cube)
+    Ok(())
 }

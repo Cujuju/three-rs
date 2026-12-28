@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - sss() under an orthographic camera</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the orthographicDepthToViewZ branch of SSSNode.js, and the red
+			output its RedFormat target gives the quad, can be dumped and gated in
+			tests/nodes_display_wgsl.rs. The only webgpu_* example that calls
+			sss(), webgpu_postprocessing_sss.html, uses a perspective camera.
+
+			A unit box on a floor with the light behind it, as in
+			tests/sss_frames.rs. The pipeline's output is the shadow term.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { pass, vec3, vec4 } from 'three/tsl';
+			import { sss } from 'three/addons/tsl/display/SSSNode.js';
+
+			const aspect = window.innerWidth / window.innerHeight;
+			const camera = new THREE.OrthographicCamera( - 2 * aspect, 2 * aspect, 2, - 2, 0.1, 20 );
+			camera.position.set( 0, 3, 5 );
+			camera.lookAt( 0, 0, 0 );
+
+			const scene = new THREE.Scene();
+
+			const light = new THREE.DirectionalLight( 0xffffff, 3 );
+			light.position.set( 0, 3, - 4 );
+			scene.add( light );
+
+			const box = new THREE.Mesh( new THREE.BoxGeometry( 1, 1, 1 ), new THREE.MeshPhongNodeMaterial( { color: 0xff8844 } ) );
+			box.position.y = 0.5;
+			scene.add( box );
+
+			const floor = new THREE.Mesh( new THREE.PlaneGeometry( 6, 6 ), new THREE.MeshPhongNodeMaterial( { color: 0x888888 } ) );
+			floor.rotation.x = - Math.PI / 2;
+			scene.add( floor );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			const scenePass = pass( scene, camera );
+			const sssPass = sss( scenePass.getTextureNode( 'depth' ), camera, light );
+			sssPass.maxDistance.value = 1;
+			sssPass.thickness.value = 0.1;
+
+			const renderPipeline = new THREE.RenderPipeline( renderer );
+			renderPipeline.outputNode = vec4( vec3( sssPass.getTextureNode().r ), 1 );
+
+			renderer.setAnimationLoop( () => renderPipeline.render() );
+
+		</script>
+	</body>
+</html>
