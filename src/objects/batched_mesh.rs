@@ -1,7 +1,7 @@
-//! Port of `three.js/src/objects/BatchedMesh.js` — the subset
-//! `webgpu_mesh_batch` exercises: geometry ranges packed into one
-//! `BufferGeometry`, per-instance matrices and colours in `DataTexture`s, the
-//! per-instance frustum cull and the sorted draw list `onBeforeRender()` builds.
+//! Port of `three.js/src/objects/BatchedMesh.js`: geometry ranges packed into
+//! one `BufferGeometry`, per-instance matrices and colours in `DataTexture`s,
+//! the per-instance frustum cull and the sorted draw list `onBeforeRender()`
+//! builds.
 //!
 //! Under `WebGPURenderer` there is no multi-draw and no indirect draw: the
 //! backend walks `_multiDrawStarts` / `_multiDrawCounts` and issues one
@@ -10,6 +10,7 @@
 //! `@builtin(instance_index)` reads and what `_indirectTexture` maps back to an
 //! instance id. See `docs/rung11-progress.md`.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::cameras::PerspectiveCamera;
@@ -17,7 +18,7 @@ use crate::core::{
     ArrayKind, BufferAttribute, BufferGeometry, Index, Object3D, ObjectRef, TypedArray,
 };
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::{Box3, CoordinateSystem, Frustum, Matrix4, Sphere, Vector3};
+use crate::math::{Box3, Color, CoordinateSystem, Frustum, Matrix4, Sphere, Vector3, Vector4};
 use crate::nodes::batch::BatchEntry;
 use crate::objects::{Mesh, Payload};
 use crate::textures::DataTexture;
@@ -109,7 +110,6 @@ pub struct BatchCamera {
 }
 
 /// `BatchedMesh extends Mesh`.
-#[derive(Clone)]
 pub struct BatchedMesh {
     /// The `Mesh` half: geometry, material and morph state.
     pub mesh: Mesh,
@@ -134,6 +134,11 @@ pub struct BatchedMesh {
     instance_info: Vec<InstanceInfo>,
     geometry_info: Vec<GeometryInfo>,
 
+    /// `_availableInstanceIds` / `_availableGeometryIds` — deleted ids, reused
+    /// lowest first.
+    available_instance_ids: BTreeSet<usize>,
+    available_geometry_ids: BTreeSet<usize>,
+
     next_index_start: usize,
     next_vertex_start: usize,
     geometry_count: usize,
@@ -150,6 +155,8 @@ pub struct BatchedMesh {
     multi_draw_counts: Vec<i32>,
     multi_draw_count: usize,
     multi_draw_bytes_per_element: usize,
+    /// Whether the draw list addresses the wireframe index.
+    multi_draw_wireframe: bool,
 
     /// three.js' module-level `_vector`, reproduced as state because
     /// `getBoundingBoxAt()` / `getBoundingSphereAt()` overwrite it while they
@@ -194,6 +201,8 @@ impl BatchedMesh {
             bounding_sphere: None,
             instance_info: Vec::new(),
             geometry_info: Vec::new(),
+            available_instance_ids: BTreeSet::new(),
+            available_geometry_ids: BTreeSet::new(),
             next_index_start: 0,
             next_vertex_start: 0,
             geometry_count: 0,
@@ -206,6 +215,7 @@ impl BatchedMesh {
             multi_draw_counts: vec![0; max_instance_count],
             multi_draw_count: 0,
             multi_draw_bytes_per_element: 1,
+            multi_draw_wireframe: false,
             shared_vector: Vector3::ZERO,
             matrices_texture: init_matrices_texture(max_instance_count),
             indirect_texture: init_indirect_texture(max_instance_count),
@@ -221,7 +231,53 @@ impl BatchedMesh {
 
     /// `instanceCount` — the number of active instances.
     pub fn instance_count(&self) -> usize {
-        self.instance_info.iter().filter(|i| i.active).count()
+        self.instance_info.len() - self.available_instance_ids.len()
+    }
+
+    /// `unusedVertexCount` — the vertices left after the last packed geometry.
+    /// Space freed by [`delete_geometry`](Self::delete_geometry) counts only
+    /// after [`optimize`](Self::optimize).
+    ///
+    /// Zero when [`set_geometry_size`](Self::set_geometry_size) cut off a
+    /// deleted range at the end, where three.js goes negative.
+    pub fn unused_vertex_count(&self) -> usize {
+        self.max_vertex_count.saturating_sub(self.next_vertex_start)
+    }
+
+    /// `unusedIndexCount` — [`unused_vertex_count`](Self::unused_vertex_count)
+    /// for the index. An unindexed batch reports its whole maximum, where
+    /// three.js' `-1` sentinels can add two.
+    pub fn unused_index_count(&self) -> usize {
+        self.max_index_count.saturating_sub(self.next_index_start)
+    }
+
+    /// `validateInstanceId( instanceId )`.
+    ///
+    /// # Panics
+    ///
+    /// If the instance is out of range or deleted, where three.js throws. So
+    /// does every method here that takes an instance id.
+    pub fn validate_instance_id(&self, instance_id: usize) {
+        assert!(
+            self.instance_info
+                .get(instance_id)
+                .is_some_and(|info| info.active),
+            "THREE.BatchedMesh: Invalid instanceId {instance_id}. \
+             Instance is either out of range or has been deleted."
+        );
+    }
+
+    /// `validateGeometryId( geometryId )`.
+    ///
+    /// # Panics
+    ///
+    /// If the geometry is out of range or deleted, where three.js throws.
+    pub fn validate_geometry_id(&self, geometry_id: usize) {
+        assert!(
+            self.geometry_range_at(geometry_id).is_some(),
+            "THREE.BatchedMesh: Invalid geometryId {geometry_id}. \
+             Geometry is either out of range or has been deleted."
+        );
     }
 
     /// The packed geometry every instance draws a range of.
@@ -230,7 +286,8 @@ impl BatchedMesh {
     }
 
     /// `getGeometryRangeAt( geometryId )` — the packed range this geometry
-    /// owns inside the shared `BufferGeometry`.
+    /// owns inside the shared `BufferGeometry`. `None` for an id that is out of
+    /// range or deleted, where three.js throws.
     pub fn geometry_range_at(&self, geometry_id: usize) -> Option<&GeometryInfo> {
         self.geometry_info
             .get(geometry_id)
@@ -268,17 +325,6 @@ impl BatchedMesh {
         self
     }
 
-    fn init_colors_texture(&mut self) {
-        let size = (self.max_instance_count as f64).sqrt().ceil().max(1.0) as u32;
-        // "4 floats per RGBA pixel initialized to white" — the alpha a
-        // `Color.toArray()` never writes therefore stays 1.
-        self.colors_texture = Some(DataTexture::new_f32(
-            vec![1.0; (size * size * 4) as usize],
-            size,
-            size,
-        ));
-    }
-
     /// `_initializeGeometry( reference )`.
     fn initialize_geometry(&mut self, reference: &BufferGeometry) {
         if self.geometry_initialized {
@@ -286,8 +332,13 @@ impl BatchedMesh {
         }
         let max_vertex_count = self.max_vertex_count;
         let max_index_count = self.max_index_count;
+        // A geometry that is already referenced elsewhere (the renderer keeps a
+        // `Weak`) cannot gain attributes in place, so a copy takes over.
+        if Rc::get_mut(&mut self.mesh.geometry).is_none() {
+            self.mesh.geometry = Rc::new(BufferGeometry::clone(&self.mesh.geometry));
+        }
         let geometry = Rc::get_mut(&mut self.mesh.geometry)
-            .expect("three-rs: the batch geometry is shared; add geometries before rendering");
+            .expect("three-rs: the batch geometry was just made unique");
 
         // "create new attribute buffers to hold the geometry data", each of
         // the reference's typed-array kind and `normalized`.
@@ -354,15 +405,31 @@ impl BatchedMesh {
             if src.is_external() || dst.is_external() {
                 crate::core::panic_external("BufferAttribute");
             }
-            assert_eq!(
-                src.item_size, dst.item_size,
-                "THREE.BatchedMesh: All attributes must have a consistent itemSize."
+            assert!(
+                src.item_size == dst.item_size && src.normalized == dst.normalized,
+                "THREE.BatchedMesh: All attributes must have a consistent itemSize \
+                 and normalized value."
             );
         }
     }
 
     /// `addGeometry( geometry )` with the default reserved counts.
     pub fn add_geometry(&mut self, geometry: &BufferGeometry) -> usize {
+        self.add_geometry_reserved(geometry, None, None)
+    }
+
+    /// `addGeometry( geometry, reservedVertexCount, reservedIndexCount )` —
+    /// `None` is three.js' `-1`, the geometry's own count. Reserve more to let
+    /// [`set_geometry_at`](Self::set_geometry_at) swap in a larger geometry.
+    ///
+    /// The lowest id freed by [`delete_geometry`](Self::delete_geometry) is
+    /// reused first. Its old range is not: call [`optimize`](Self::optimize).
+    pub fn add_geometry_reserved(
+        &mut self,
+        geometry: &BufferGeometry,
+        reserved_vertex_count: Option<usize>,
+        reserved_index_count: Option<usize>,
+    ) -> usize {
         if !self.geometry_initialized
             && (geometry
                 .index
@@ -375,11 +442,14 @@ impl BatchedMesh {
         self.initialize_geometry(geometry);
         self.validate_geometry(geometry);
 
-        let reserved_vertex_count = geometry
+        let vertex_count = geometry
             .position()
             .expect("three-rs: an added geometry needs a position attribute")
             .count();
-        let reserved_index_count = geometry.index.as_ref().map(|i| i.count()).unwrap_or(0);
+        let reserved_vertex_count = reserved_vertex_count.unwrap_or(vertex_count);
+        let reserved_index_count = geometry.index.as_ref().map_or(0, |index| {
+            reserved_index_count.unwrap_or_else(|| index.count())
+        });
 
         let info = GeometryInfo {
             vertex_start: self.next_vertex_start,
@@ -406,11 +476,20 @@ impl BatchedMesh {
             "THREE.BatchedMesh: Reserved space request exceeds the maximum buffer size."
         );
 
-        let geometry_id = self.geometry_count;
-        self.geometry_count += 1;
-        self.geometry_info.push(info);
+        Self::validate_reservation(&info, geometry);
+        let geometry_id = match self.available_geometry_ids.pop_first() {
+            Some(id) => {
+                self.geometry_info[id] = info;
+                id
+            }
+            None => {
+                self.geometry_count += 1;
+                self.geometry_info.push(info);
+                self.geometry_count - 1
+            }
+        };
 
-        self.set_geometry_at(geometry_id, geometry);
+        self.write_geometry(geometry_id, geometry);
 
         let info = &self.geometry_info[geometry_id];
         self.next_index_start = (info.index_start.max(0) as usize) + info.reserved_index_count;
@@ -425,18 +504,29 @@ impl BatchedMesh {
             geometry_id < self.geometry_count,
             "THREE.BatchedMesh: Maximum geometry count reached."
         );
+        self.validate_geometry_id(geometry_id);
         self.validate_geometry(geometry);
 
-        let info = self.geometry_info[geometry_id].clone();
-        let has_index = self.mesh.geometry.index.is_some();
-        let src_index_count = geometry.index.as_ref().map(|i| i.count()).unwrap_or(0);
+        Self::validate_reservation(&self.geometry_info[geometry_id], geometry);
+        self.write_geometry(geometry_id, geometry)
+    }
+
+    fn validate_reservation(info: &GeometryInfo, geometry: &BufferGeometry) {
         assert!(
-            !(has_index && src_index_count > info.reserved_index_count
-                || geometry.position().map(|p| p.count()).unwrap_or(0)
-                    > info.reserved_vertex_count),
+            geometry
+                .position()
+                .is_some_and(|p| p.count() <= info.reserved_vertex_count)
+                && geometry
+                    .index
+                    .as_ref()
+                    .is_none_or(|index| index.count() <= info.reserved_index_count),
             "THREE.BatchedMesh: Reserved space not large enough for provided geometry."
         );
+    }
 
+    fn write_geometry(&mut self, geometry_id: usize, geometry: &BufferGeometry) -> usize {
+        let info = &self.geometry_info[geometry_id];
+        let has_index = self.mesh.geometry.index.is_some();
         let vertex_start = info.vertex_start;
         let reserved_vertex_count = info.reserved_vertex_count;
         let vertex_count = geometry
@@ -444,53 +534,37 @@ impl BatchedMesh {
             .expect("three-rs: an added geometry needs a position attribute")
             .count();
 
-        {
-            let batch = Rc::get_mut(&mut self.mesh.geometry)
-                .expect("three-rs: the batch geometry is shared; add geometries before rendering");
-
-            let names: Vec<String> = batch.attributes().map(|(n, _)| n.to_string()).collect();
-            for name in names {
-                let src = geometry
-                    .get_attribute(&name)
-                    .expect("three-rs: validate_geometry checked this attribute exists");
-                let item_size = src.item_size;
-                let src_count = src.count();
-                let dst = batch
-                    .get_attribute_mut(&name)
-                    .expect("three-rs: the batch geometry has this attribute");
-                copy_attribute_data(src, dst, vertex_start);
-                // "fill the rest in with zeroes"
-                for i in src_count..reserved_vertex_count {
-                    for c in 0..item_size {
-                        dst.set_component(vertex_start + i, c, 0.0);
-                    }
+        let batch = &self.mesh.geometry;
+        for (name, dst) in batch.attributes() {
+            let src = geometry
+                .get_attribute(name)
+                .expect("three-rs: validate_geometry checked this attribute exists");
+            let item_size = src.item_size;
+            copy_attribute_data(src, dst, vertex_start);
+            // "fill the rest in with zeroes"
+            for i in src.count()..reserved_vertex_count {
+                for c in 0..item_size {
+                    dst.store(vertex_start + i, c, 0.0);
                 }
-                dst.set_needs_update();
             }
+            dst.add_update_range(vertex_start * item_size, reserved_vertex_count * item_size);
+            dst.set_needs_update();
         }
 
-        let (start, count) = if has_index {
-            let index_start = info.index_start.max(0) as usize;
-            let reserved_index_count = info.reserved_index_count;
-            let src: Vec<u32> = geometry
-                .index
-                .as_ref()
-                .map(|index| (0..index.count()).map(|i| index.get_x(i) as u32).collect())
-                .unwrap_or_default();
-            let batch = Rc::get_mut(&mut self.mesh.geometry)
-                .expect("three-rs: the batch geometry is shared; add geometries before rendering");
-            if let Some(dst_index) = batch.index.as_mut() {
-                for (i, value) in src.iter().enumerate() {
-                    dst_index.set_x(index_start + i, (vertex_start as u32 + value) as f64);
+        let (start, count) = match (&batch.index, &geometry.index) {
+            (Some(dst), Some(src)) => {
+                let index_start = info.index_start.max(0) as usize;
+                for i in 0..src.count() {
+                    dst.store(index_start + i, 0, vertex_start as f64 + src.get_x(i));
                 }
-                for i in src.len()..reserved_index_count {
-                    dst_index.set_x(index_start + i, vertex_start as f64);
+                for i in src.count()..info.reserved_index_count {
+                    dst.store(index_start + i, 0, vertex_start as f64);
                 }
-                dst_index.set_needs_update();
+                dst.add_update_range(index_start, info.reserved_index_count);
+                dst.set_needs_update();
+                (index_start, src.count())
             }
-            (index_start, src.len())
-        } else {
-            (vertex_start, vertex_count)
+            _ => (vertex_start, vertex_count),
         };
 
         let info = &mut self.geometry_info[geometry_id];
@@ -511,18 +585,31 @@ impl BatchedMesh {
         geometry_id
     }
 
-    /// `addInstance( geometryId )`.
+    /// `addInstance( geometryId )`. The lowest id freed by
+    /// [`delete_instance`](Self::delete_instance) is reused first. As in
+    /// three.js a reused id is reset to white but keeps its old alpha.
     pub fn add_instance(&mut self, geometry_id: usize) -> usize {
         assert!(
-            self.instance_info.len() < self.max_instance_count,
+            self.instance_info.len() < self.max_instance_count
+                || !self.available_instance_ids.is_empty(),
             "THREE.BatchedMesh: Maximum item count reached."
         );
-        let draw_id = self.instance_info.len();
-        self.instance_info.push(InstanceInfo {
+        self.validate_geometry_id(geometry_id);
+        let info = InstanceInfo {
             visible: true,
             active: true,
             geometry_index: geometry_id,
-        });
+        };
+        let draw_id = match self.available_instance_ids.pop_first() {
+            Some(id) => {
+                self.instance_info[id] = info;
+                id
+            }
+            None => {
+                self.instance_info.push(info);
+                self.instance_info.len() - 1
+            }
+        };
 
         let identity = Matrix4::identity().to_array();
         self.matrices_texture.with_f32_mut(|data| {
@@ -543,8 +630,229 @@ impl BatchedMesh {
         draw_id
     }
 
+    /// `deleteGeometry( geometryId )` — also deletes every instance of it. An
+    /// id that is out of range or already deleted is ignored.
+    pub fn delete_geometry(&mut self, geometry_id: usize) -> &mut Self {
+        if self.geometry_range_at(geometry_id).is_none() {
+            return self;
+        }
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if info.active && info.geometry_index == geometry_id {
+                self.delete_instance(i);
+            }
+        }
+        self.geometry_info[geometry_id].active = false;
+        self.available_geometry_ids.insert(geometry_id);
+        self.visibility_changed = true;
+        self
+    }
+
+    /// `deleteInstance( instanceId )`.
+    pub fn delete_instance(&mut self, instance_id: usize) -> &mut Self {
+        self.validate_instance_id(instance_id);
+        self.instance_info[instance_id].active = false;
+        self.available_instance_ids.insert(instance_id);
+        self.visibility_changed = true;
+        self
+    }
+
+    /// `optimize()` — closes the gaps deleted geometries left, so their space
+    /// can be used again.
+    pub fn optimize(&mut self) -> &mut Self {
+        let mut next_vertex_start = 0;
+        let mut next_index_start = 0;
+
+        // Reused ids mean the id order need not be the buffer order.
+        let mut ids: Vec<usize> = (0..self.geometry_info.len()).collect();
+        ids.sort_by_key(|&id| {
+            let info = &self.geometry_info[id];
+            (info.vertex_start, info.index_start)
+        });
+
+        let geometry = &self.mesh.geometry;
+        for id in ids {
+            let info = &mut self.geometry_info[id];
+            if !info.active {
+                continue;
+            }
+
+            if let Some(index) = &geometry.index {
+                let start = info.index_start.max(0) as usize;
+                let count = info.reserved_index_count;
+                if start != next_index_start || info.vertex_start != next_vertex_start {
+                    // The indices move with the vertices they point at.
+                    let delta = next_vertex_start as f64 - info.vertex_start as f64;
+                    let mut array = index.data_mut();
+                    for i in start..start + count {
+                        let value = array.get(i) + delta;
+                        array.set(i, value);
+                    }
+                    array.copy_within(start..start + count, next_index_start);
+                    drop(array);
+                    index.add_update_range(next_index_start, count);
+                    index.set_needs_update();
+                    info.index_start = next_index_start as isize;
+                }
+                next_index_start += count;
+            }
+
+            let (start, count) = (info.vertex_start, info.reserved_vertex_count);
+            if start != next_vertex_start {
+                for (_, attribute) in geometry.attributes() {
+                    let size = attribute.item_size;
+                    attribute.data_mut().copy_within(
+                        start * size..(start + count) * size,
+                        next_vertex_start * size,
+                    );
+                    attribute.add_update_range(next_vertex_start * size, count * size);
+                    attribute.set_needs_update();
+                }
+                info.vertex_start = next_vertex_start;
+            }
+            next_vertex_start += count;
+
+            info.start = if geometry.index.is_some() {
+                info.index_start.max(0) as usize
+            } else {
+                info.vertex_start
+            };
+        }
+
+        self.next_index_start = next_index_start;
+        self.next_vertex_start = next_vertex_start;
+        self.visibility_changed = true;
+        self
+    }
+
+    /// `setInstanceCount( maxInstanceCount )` — resizes the instance storage.
+    ///
+    /// # Panics
+    ///
+    /// If an instance id at or above `max_instance_count` is in use, where
+    /// three.js throws.
+    pub fn set_instance_count(&mut self, max_instance_count: usize) {
+        // Drop the deleted ids at the end.
+        while let Some(last) = self.instance_info.len().checked_sub(1) {
+            if !self.available_instance_ids.remove(&last) {
+                break;
+            }
+            self.instance_info.pop();
+        }
+        assert!(
+            max_instance_count >= self.instance_info.len(),
+            "THREE.BatchedMesh: Instance ids outside the range {max_instance_count} \
+             are being used. Cannot shrink instance count."
+        );
+
+        self.multi_draw_starts.resize(max_instance_count, 0);
+        self.multi_draw_counts.resize(max_instance_count, 0);
+        self.multi_draw_count = self.multi_draw_count.min(max_instance_count);
+        self.max_instance_count = max_instance_count;
+
+        let indirect = init_indirect_texture(max_instance_count);
+        self.indirect_texture
+            .with_u32(|src| indirect.with_u32_mut(|dst| copy_prefix(src, dst)));
+        self.indirect_texture = indirect;
+
+        let matrices = init_matrices_texture(max_instance_count);
+        self.matrices_texture
+            .with_f32(|src| matrices.with_f32_mut(|dst| copy_prefix(src, dst)));
+        self.matrices_texture = matrices;
+
+        if let Some(old) = &self.colors_texture {
+            let colors = init_colors_texture(max_instance_count);
+            old.with_f32(|src| colors.with_f32_mut(|dst| copy_prefix(src, dst)));
+            self.colors_texture = Some(colors);
+        }
+    }
+
+    /// `setGeometrySize( maxVertexCount, maxIndexCount )` — resizes the packed
+    /// geometry, replacing [`geometry`](Self::geometry). To shrink past a
+    /// deleted geometry, call [`optimize`](Self::optimize) first.
+    ///
+    /// # Panics
+    ///
+    /// If an active geometry's range does not fit, where three.js throws.
+    pub fn set_geometry_size(&mut self, max_vertex_count: usize, max_index_count: usize) {
+        let active = || self.geometry_info.iter().filter(|info| info.active);
+        let required_vertices = active()
+            .map(|info| info.vertex_start + info.reserved_vertex_count)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            required_vertices <= max_vertex_count,
+            "THREE.BatchedMesh: Geometry vertex values are being used outside the range \
+             {max_vertex_count}. Cannot shrink further."
+        );
+        if self.mesh.geometry.index.is_some() {
+            let required_indices = active()
+                .map(|info| info.index_start.max(0) as usize + info.reserved_index_count)
+                .max()
+                .unwrap_or(0);
+            assert!(
+                required_indices <= max_index_count,
+                "THREE.BatchedMesh: Geometry index values are being used outside the range \
+                 {max_index_count}. Cannot shrink further."
+            );
+        }
+
+        self.max_vertex_count = max_vertex_count;
+        self.max_index_count = max_index_count;
+        if !self.geometry_initialized {
+            return;
+        }
+
+        let old = std::mem::replace(&mut self.mesh.geometry, Rc::new(BufferGeometry::new()));
+        self.geometry_initialized = false;
+        self.initialize_geometry(&old);
+
+        let geometry = &self.mesh.geometry;
+        if let (Some(src), Some(dst)) = (&old.index, &geometry.index) {
+            copy_array_contents(src, dst);
+        }
+        for (name, src) in old.attributes() {
+            if let Some(dst) = geometry.get_attribute(name) {
+                copy_array_contents(src, dst);
+            }
+        }
+    }
+
+    /// `setVisibleAt( instanceId, visible )`.
+    pub fn set_visible_at(&mut self, instance_id: usize, visible: bool) -> &mut Self {
+        self.validate_instance_id(instance_id);
+        let info = &mut self.instance_info[instance_id];
+        if info.visible != visible {
+            info.visible = visible;
+            self.visibility_changed = true;
+        }
+        self
+    }
+
+    /// `getVisibleAt( instanceId )`.
+    pub fn visible_at(&self, instance_id: usize) -> bool {
+        self.validate_instance_id(instance_id);
+        self.instance_info[instance_id].visible
+    }
+
+    /// `setGeometryIdAt( instanceId, geometryId )`.
+    pub fn set_geometry_id_at(&mut self, instance_id: usize, geometry_id: usize) -> &mut Self {
+        self.validate_instance_id(instance_id);
+        self.validate_geometry_id(geometry_id);
+        self.instance_info[instance_id].geometry_index = geometry_id;
+        self.visibility_changed = true;
+        self
+    }
+
+    /// `getGeometryIdAt( instanceId )`.
+    pub fn geometry_id_at(&self, instance_id: usize) -> usize {
+        self.validate_instance_id(instance_id);
+        self.instance_info[instance_id].geometry_index
+    }
+
     /// `setMatrixAt( instanceId, matrix )`.
     pub fn set_matrix_at(&mut self, instance_id: usize, matrix: &Matrix4) -> &mut Self {
+        self.validate_instance_id(instance_id);
         let values = matrix.to_array();
         self.matrices_texture.with_f32_mut(|data| {
             for (i, v) in values.iter().enumerate() {
@@ -556,6 +864,7 @@ impl BatchedMesh {
 
     /// `getMatrixAt( instanceId, matrix )`.
     pub fn matrix_at(&self, instance_id: usize) -> Matrix4 {
+        self.validate_instance_id(instance_id);
         let values: Vec<f64> = self.matrices_texture.with_f32(|data| {
             data[instance_id * 16..instance_id * 16 + 16]
                 .iter()
@@ -567,28 +876,57 @@ impl BatchedMesh {
         matrix
     }
 
-    /// `setColorAt( instanceId, color )`. `Color.toArray()` writes `rgb` only,
-    /// so the alpha stays at the texture's initial 1.
-    pub fn set_color_at(&mut self, instance_id: usize, color: &crate::math::Color) -> &mut Self {
-        if self.colors_texture.is_none() {
-            self.init_colors_texture();
-        }
-        let colors = self
-            .colors_texture
-            .as_ref()
-            .expect("three-rs: the colours texture was just initialised");
-        colors.with_f32_mut(|data| {
-            data[instance_id * 4] = color.r as f32;
-            data[instance_id * 4 + 1] = color.g as f32;
-            data[instance_id * 4 + 2] = color.b as f32;
-        });
+    /// `setColorAt( instanceId, color )` with a `Color`. `Color.toArray()`
+    /// writes `rgb` only, so the instance's alpha is left as it was.
+    pub fn set_color_at(&mut self, instance_id: usize, color: &Color) -> &mut Self {
+        self.write_color(instance_id, &color.to_array())
+    }
+
+    /// `setColorAt( instanceId, color )` with a `Vector4`, whose `w` is the
+    /// instance's alpha. It shows when the material is `transparent`.
+    pub fn set_color_alpha_at(&mut self, instance_id: usize, color: &Vector4) -> &mut Self {
+        self.write_color(instance_id, &color.to_array())
+    }
+
+    fn write_color(&mut self, instance_id: usize, values: &[f64]) -> &mut Self {
+        self.validate_instance_id(instance_id);
+        let max_instance_count = self.max_instance_count;
+        self.colors_texture
+            .get_or_insert_with(|| init_colors_texture(max_instance_count))
+            .with_f32_mut(|data| {
+                for (dst, v) in data[instance_id * 4..].iter_mut().zip(values) {
+                    *dst = *v as f32;
+                }
+            });
         self
+    }
+
+    /// `getColorAt( instanceId, color )` with a `Color`: white until a colour
+    /// is set.
+    pub fn color_at(&self, instance_id: usize) -> Color {
+        let color = self.color_alpha_at(instance_id);
+        Color::new(color.x, color.y, color.z)
+    }
+
+    /// `getColorAt( instanceId, color )` with a `Vector4`: opaque white until a
+    /// colour is set.
+    pub fn color_alpha_at(&self, instance_id: usize) -> Vector4 {
+        self.validate_instance_id(instance_id);
+        self.colors_texture
+            .as_ref()
+            .map_or(Vector4::new(1.0, 1.0, 1.0, 1.0), |colors| {
+                colors.with_f32(|data| {
+                    let [x, y, z, w] = [0, 1, 2, 3].map(|c| data[instance_id * 4 + c] as f64);
+                    Vector4::new(x, y, z, w)
+                })
+            })
     }
 
     /// `getBoundingBoxAt( geometryId, target )` — computed from the packed
     /// geometry's own index range, so it costs nothing until the first cull.
     pub fn bounding_box_at(&mut self, geometry_id: usize) -> Option<Box3> {
-        if geometry_id >= self.geometry_count || self.mesh.geometry.has_external_shape() {
+        self.geometry_range_at(geometry_id)?;
+        if self.mesh.geometry.has_external_shape() {
             return None;
         }
         if self.geometry_info[geometry_id].bounding_box.is_none() {
@@ -611,7 +949,8 @@ impl BatchedMesh {
 
     /// `getBoundingSphereAt( geometryId, target )`.
     pub fn bounding_sphere_at(&mut self, geometry_id: usize) -> Option<Sphere> {
-        if geometry_id >= self.geometry_count || self.mesh.geometry.has_external_shape() {
+        self.geometry_range_at(geometry_id)?;
+        if self.mesh.geometry.has_external_shape() {
             return None;
         }
         if self.geometry_info[geometry_id].bounding_sphere.is_none() {
@@ -780,9 +1119,11 @@ impl BatchedMesh {
         self.indirect_texture.with_u32(|data| data[..n].to_vec())
     }
 
-    /// `onBeforeRender( renderer, scene, camera, geometry, material )`.
+    /// `onBeforeRender( renderer, scene, camera, geometry, material )`, with the
+    /// batch's own material.
     pub fn on_before_render(&mut self, matrix_world: &Matrix4, camera: &BatchCamera) {
-        self.on_before_render_array(matrix_world, camera, &[]);
+        let wireframe = self.mesh.material.as_ref().is_some_and(|m| m.wireframe);
+        self.on_before_render_array(matrix_world, camera, &[], wireframe);
     }
 
     /// [`on_before_render`](Self::on_before_render) for `camera.isArrayCamera`:
@@ -791,23 +1132,35 @@ impl BatchedMesh {
     ///
     /// Unlike `FrustumArray.setFromArrayCamera()`, the frustums are taken into
     /// the batch's local frame; see `docs/nodes.md` §8.
+    ///
+    /// `wireframe` is whether this pass draws through the wireframe index.
     pub(crate) fn on_before_render_array(
         &mut self,
         matrix_world: &Matrix4,
         camera: &BatchCamera,
         sub_cameras: &[PerspectiveCamera],
+        wireframe: bool,
     ) {
-        if !self.visibility_changed && !self.per_object_frustum_culled && !self.sort_objects {
+        // The wireframe test is the port's: a shadow pass and a wireframe main
+        // pass address different indices.
+        if !self.visibility_changed
+            && !self.per_object_frustum_culled
+            && !self.sort_objects
+            && self.multi_draw_wireframe == wireframe
+        {
             return;
         }
 
-        // The indexed multi-draw start offset is in bytes.
-        let bytes_per_element = self
-            .mesh
-            .geometry
-            .index
-            .as_ref()
-            .map_or(1, |index| index.kind().bytes_per_element());
+        // The indexed multi-draw start offset is in bytes. A wireframe index
+        // holds two entries per triangle corner, 32-bit past 65535 vertices.
+        let geometry = &self.mesh.geometry;
+        let (bytes_per_element, multiplier) = if wireframe {
+            let vertex_count = geometry.position().map_or(0, BufferAttribute::count);
+            (if vertex_count > 65535 { 4 } else { 2 }, 2)
+        } else {
+            let index = geometry.index.as_ref();
+            (index.map_or(1, |i| i.kind().bytes_per_element()), 1)
+        };
 
         let local_frustum = |projection: &Matrix4, view: &Matrix4, system: CoordinateSystem| {
             let mut m = Matrix4::identity();
@@ -925,8 +1278,9 @@ impl BatchedMesh {
 
             let mut indirect = Vec::with_capacity(list.len());
             for item in &list {
-                self.multi_draw_starts[multi_draw_count] = (item.start * bytes_per_element) as i32;
-                self.multi_draw_counts[multi_draw_count] = item.count as i32;
+                self.multi_draw_starts[multi_draw_count] =
+                    (item.start * bytes_per_element * multiplier) as i32;
+                self.multi_draw_counts[multi_draw_count] = (item.count * multiplier) as i32;
                 indirect.push(item.index as u32);
                 multi_draw_count += 1;
             }
@@ -959,8 +1313,9 @@ impl BatchedMesh {
                     continue;
                 }
                 let range = &self.geometry_info[geometry_id];
-                self.multi_draw_starts[multi_draw_count] = (range.start * bytes_per_element) as i32;
-                self.multi_draw_counts[multi_draw_count] = range.count as i32;
+                self.multi_draw_starts[multi_draw_count] =
+                    (range.start * bytes_per_element * multiplier) as i32;
+                self.multi_draw_counts[multi_draw_count] = (range.count * multiplier) as i32;
                 indirect.push(i as u32);
                 multi_draw_count += 1;
             }
@@ -973,7 +1328,50 @@ impl BatchedMesh {
 
         self.multi_draw_count = multi_draw_count;
         self.multi_draw_bytes_per_element = bytes_per_element;
+        self.multi_draw_wireframe = wireframe;
         self.visibility_changed = false;
+    }
+}
+
+/// `clone()` — `new BatchedMesh().copy( source )`: its own geometry and data
+/// textures, so editing one batch leaves the other alone. As in three.js the
+/// custom sort is not copied and the draw list is rebuilt on the next render.
+///
+/// three.js 5f610f5 means to copy the texture data too, but the clone still
+/// shares the matrices and loses its colours; see `docs/nodes.md` §8.
+impl Clone for BatchedMesh {
+    fn clone(&self) -> Self {
+        let mut mesh = self.mesh.clone();
+        mesh.geometry = Rc::new(BufferGeometry::clone(&self.mesh.geometry));
+        Self {
+            mesh,
+            per_object_frustum_culled: self.per_object_frustum_culled,
+            sort_objects: self.sort_objects,
+            custom_sort: None,
+            bounding_box: self.bounding_box,
+            bounding_sphere: self.bounding_sphere,
+            instance_info: self.instance_info.clone(),
+            geometry_info: self.geometry_info.clone(),
+            available_instance_ids: self.available_instance_ids.clone(),
+            available_geometry_ids: self.available_geometry_ids.clone(),
+            next_index_start: self.next_index_start,
+            next_vertex_start: self.next_vertex_start,
+            geometry_count: self.geometry_count,
+            visibility_changed: true,
+            geometry_initialized: self.geometry_initialized,
+            max_instance_count: self.max_instance_count,
+            max_vertex_count: self.max_vertex_count,
+            max_index_count: self.max_index_count,
+            multi_draw_starts: self.multi_draw_starts.clone(),
+            multi_draw_counts: self.multi_draw_counts.clone(),
+            multi_draw_count: 0,
+            multi_draw_bytes_per_element: self.multi_draw_bytes_per_element,
+            multi_draw_wireframe: self.multi_draw_wireframe,
+            shared_vector: Vector3::ZERO,
+            matrices_texture: self.matrices_texture.duplicate(),
+            indirect_texture: self.indirect_texture.duplicate(),
+            colors_texture: self.colors_texture.as_ref().map(DataTexture::duplicate),
+        }
     }
 }
 
@@ -1000,6 +1398,28 @@ fn init_indirect_texture(max_instance_count: usize) -> DataTexture {
     DataTexture::new_u32(vec![0; (size * size) as usize], size, size)
 }
 
+/// `_initColorsTexture()`: "4 floats per RGBA pixel initialized to white".
+fn init_colors_texture(max_instance_count: usize) -> DataTexture {
+    let size = (max_instance_count as f64).sqrt().ceil().max(1.0) as u32;
+    DataTexture::new_f32(vec![1.0; (size * size * 4) as usize], size, size)
+}
+
+/// `copyArrayContents( src, target )` between two texture payloads.
+fn copy_prefix<T: Copy>(src: &[T], target: &mut [T]) {
+    let len = src.len().min(target.len());
+    target[..len].copy_from_slice(&src[..len]);
+}
+
+/// `copyArrayContents( src, target )` between two attributes, whose array
+/// types differ when a resize changed the index width.
+fn copy_array_contents(src: &BufferAttribute, target: &BufferAttribute) {
+    let src = src.data();
+    let mut target = target.data_mut();
+    for i in 0..src.len().min(target.len()) {
+        target.set(i, src.get(i));
+    }
+}
+
 /// `copyAttributeData( src, target, targetOffset )` from
 /// `BatchedMesh.js`'s utils: a straight typed-array copy when both arrays are
 /// the same kind and `src` is not interleaved, otherwise through the
@@ -1012,12 +1432,12 @@ fn init_indirect_texture(max_instance_count: usize) -> DataTexture {
 /// tells them apart and copies the decoded values through the getters.
 ///
 /// [`ArrayKind`]: crate::core::ArrayKind
-fn copy_attribute_data(src: &BufferAttribute, target: &mut BufferAttribute, target_offset: usize) {
+fn copy_attribute_data(src: &BufferAttribute, target: &BufferAttribute, target_offset: usize) {
     let item_size = target.item_size;
     if src.is_interleaved() || src.kind() != target.kind() {
         for i in 0..src.count() {
             for c in 0..item_size {
-                target.set_component(i + target_offset, c, src.get_component(i, c));
+                target.store(i + target_offset, c, src.get_component(i, c));
             }
         }
     } else {
@@ -1027,7 +1447,6 @@ fn copy_attribute_data(src: &BufferAttribute, target: &mut BufferAttribute, targ
             dst.set(target_offset * item_size + i, src.get(i));
         }
     }
-    target.set_needs_update();
 }
 
 #[cfg(test)]
@@ -1076,7 +1495,7 @@ mod tests {
             }
             for sort_objects in [true, false] {
                 batched.sort_objects = sort_objects;
-                batched.on_before_render_array(&matrix_world, &batch_camera, &sub_cameras);
+                batched.on_before_render_array(&matrix_world, &batch_camera, &sub_cameras, false);
                 let mut drawn = batched.indirect_prefix(batched.multi_draw_count());
                 drawn.sort_unstable();
                 assert_eq!(drawn, [0, 2], "batch at {batch_x}, sort {sort_objects}");

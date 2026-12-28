@@ -174,6 +174,14 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`Object3D::update_matrix_world_override`** (#83): a node's own
   `updateMatrixWorld( force )`, run by every traversal, with
   `ObjectRef::update_matrix_world_base` as `super.updateMatrixWorld( force )`.
+- **The rest of three.js' `BatchedMesh` API** (#87): `set_visible_at` /
+  `visible_at`, `set_geometry_id_at` / `geometry_id_at`, `color_at`,
+  `set_color_alpha_at` / `color_alpha_at` (`Vector4` colours),
+  `delete_instance`, `delete_geometry`, `optimize`, `set_instance_count`,
+  `set_geometry_size`, `unused_vertex_count`, `unused_index_count` and
+  `add_geometry_reserved`. Deleted ids are reused. Methods that take an
+  instance id now panic on one that is out of range or deleted, where three.js
+  throws, and `add_geometry` refuses a mismatched `normalized`.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -447,6 +455,13 @@ have their own sections after the release they ship with. The format follows [Ke
 - Canvas draws initialize fresh depth buffers even with `auto_clear` or
   `auto_clear_depth` disabled, including after a resize (#123).
 
+- **`BatchedMesh` can be edited after its first render** (#87): adding or
+  replacing a geometry used to panic once the renderer had drawn the batch.
+- **A cloned `BatchedMesh` owns its geometry, matrices and colours** (#87).
+  Editing the clone used to change the original. As in three.js the clone does
+  not keep the custom sort.
+- **A wireframe `BatchedMesh` draws lines** (#87), where it used to draw line
+  pairs from the triangle index.
 - **`BatchedMesh` is culled by its instances' bounds** (#71): adds
   `BatchedMesh::bounding_box`, `bounding_sphere`, `compute_bounding_box()` and
   `compute_bounding_sphere()`. The first cull computes a missing sphere, where

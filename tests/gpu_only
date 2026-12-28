@@ -19,6 +19,7 @@ three-rs/pmrem_scene
 three-rs/renderer_array_texture_sampling
 three-rs/renderer_attribute_usage
 three-rs/renderer_background_cache
+three-rs/renderer_batched_mesh_api
 three-rs/renderer_batched_mesh_culled
 three-rs/renderer_blending
 three-rs/renderer_canvas_target

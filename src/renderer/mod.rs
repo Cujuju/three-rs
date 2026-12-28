@@ -2819,11 +2819,19 @@ impl Renderer {
             for item in render_list.items() {
                 let matrix_world = item.matrix_world;
                 let mut object = item.node.borrow_mut();
+                // The draw list has to address the index this pass draws, so the
+                // material it draws with decides; three.js passes the object's own.
+                let wireframe = match &self.outline_selection {
+                    Some(selection) => selection.material_for(&object),
+                    None => scene.override_material.as_ref().or(item.material(&object)),
+                }
+                .is_some_and(|material| material.wireframe);
                 if let Some(batched) = object.payload.batched_mesh_mut() {
                     batched.on_before_render_array(
                         &matrix_world,
                         &batch_camera,
                         camera.sub_cameras(),
+                        wireframe,
                     );
                 }
                 if let Some(segments) = object
@@ -3631,7 +3639,13 @@ impl Renderer {
                     let mut object = item.node.borrow_mut();
                     if object.cast_shadow || (vsm && object.receive_shadow) {
                         if let Some(batched) = object.payload.batched_mesh_mut() {
-                            batched.on_before_render(&item.matrix_world, &shadow_batch_camera);
+                            // The shadow material is never `wireframe`.
+                            batched.on_before_render_array(
+                                &item.matrix_world,
+                                &shadow_batch_camera,
+                                &[],
+                                false,
+                            );
                         }
                     }
                 }
@@ -4158,7 +4172,13 @@ impl Renderer {
                     let mut object = item.node.borrow_mut();
                     if object.cast_shadow || (vsm && object.receive_shadow) {
                         if let Some(batched) = object.payload.batched_mesh_mut() {
-                            batched.on_before_render(&item.matrix_world, &face_batch_camera);
+                            // The shadow material is never `wireframe`.
+                            batched.on_before_render_array(
+                                &item.matrix_world,
+                                &face_batch_camera,
+                                &[],
+                                false,
+                            );
                         }
                     }
                 }
@@ -5390,9 +5410,9 @@ impl Renderer {
             // `firstInstance` is the draw ordinal `i`, not the instance
             // id — `@builtin(instance_index)` reads it and
             // `_indirectTexture` maps it back.
-            match &geometry.index {
-                Some(index) => {
-                    pass.set_index_buffer(index.buffer.slice(..), index.format);
+            match geometry.draw_index(draw.wireframe) {
+                Some((buffer, format, _)) => {
+                    pass.set_index_buffer(buffer.slice(..), format);
                     for sub in sub_draws {
                         pass.draw_indexed(
                             sub.first_index..sub.first_index + sub.index_count,
