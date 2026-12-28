@@ -750,9 +750,8 @@ impl ComputeEntry {
     }
 }
 
-/// Weak handle to what a variant was made for: the asset behind a background,
-/// or a render-object function. Once dropped, its never-reused id can never be
-/// queried again.
+/// Weak handle to the asset behind a background, VSM pass or render-object
+/// function. Its variant cannot be requested after that asset is dropped.
 #[derive(Clone)]
 enum VariantOwner {
     Node(Weak<crate::nodes::node::Node>),
@@ -764,6 +763,10 @@ enum VariantOwner {
 }
 
 impl VariantOwner {
+    fn node(node: &crate::nodes::NodeRef) -> Self {
+        Self::Node(Rc::downgrade(node.as_rc()))
+    }
+
     fn is_alive(&self) -> bool {
         match self {
             VariantOwner::Node(w) => w.strong_count() > 0,
@@ -2638,7 +2641,7 @@ impl Renderer {
             // the same node every frame.
             Some(Background::Node(node)) => {
                 let variant = hash_of(&("node", node.key()));
-                let owner = VariantOwner::Node(Rc::downgrade(node.as_rc()));
+                let owner = VariantOwner::node(&node);
                 Some((
                     materials::background_node_color_node(node),
                     variant,
@@ -3878,6 +3881,9 @@ impl Renderer {
             for (target, key, material) in steps {
                 let mut material = material;
                 material.vertex_node = Some(materials::quad_vertex_node());
+                // A live light can outlast its maps. Each pair of VSM targets
+                // owns its blur graphs, whose programs bind those maps.
+                let variant_owner = material.fragment_node.as_ref().map(VariantOwner::node);
                 let items = [Renderable {
                     object: None,
                     fog: None,
@@ -3907,7 +3913,7 @@ impl Renderer {
                     texture_overrides: Vec::new(),
                     group: None,
                     object_center: Vector2::new(0.5, 0.5),
-                    variant_owner: None,
+                    variant_owner,
                 }];
                 match mode {
                     PassMode::Draw => {
@@ -9256,6 +9262,10 @@ impl Renderer {
                 return !states.by_dynamic_key.is_empty();
             }
 
+            // A compile owner cannot keep a material with no live variants.
+            if states.by_dynamic_key.is_empty() {
+                return false;
+            }
             if states.last_used >= cutoff {
                 states.compile_owners.retain(|_, owner| owner.is_alive());
                 states.by_dynamic_key.retain(|_, entry| {

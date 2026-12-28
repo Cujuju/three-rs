@@ -771,6 +771,11 @@ first draw evicts that variant even while the scene stays alive; a variant on
 `output_material`, `default_material`, or a background whose node is still held
 alive stays pinned if compiled and never drawn until its compiling owner drops.
 
+A VSM blur program also tracks its pass's fragment node weakly. Compiling
+keeps the program warm across loading frames while the graph owns its maps.
+Once the renderer drops the maps, the next sweep releases the blur programs
+and their texture bindings even if the light is still alive.
+
 A program owns the passes it samples only while its material (or shared variant)
 is fresh, which is
 what keeps a pass updating after its `PassNode` handle is dropped, as before.

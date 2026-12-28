@@ -11,8 +11,8 @@ use three_rs::geometries::{box_geometry, plane_geometry};
 use three_rs::lights::ShadowMapType;
 use three_rs::nodes::tsl::{lights, point_shadow, shadow, vec3, vec4};
 use three_rs::{
-    Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera, QuadMesh, Renderer,
-    RendererParameters, Scene, Vector3,
+    Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera, QuadMesh, RenderTarget,
+    Renderer, RendererParameters, Scene, Vector3,
 };
 
 #[path = "support/lighting_nodes.rs"]
@@ -398,6 +398,10 @@ fn shadow_updates_are_shared_by_light_per_render() {
     let _gpu = gpu();
     let light = directional(1.0);
     let mut stage = Stage::new(colored(shadow(&light, None)));
+    // Offscreen renders share a frame but each needs a fresh shadow.
+    stage
+        .renderer
+        .set_render_target(Some(RenderTarget::new(TILE as u32, TILE as u32)));
     stage.render();
     let first = stage.renderer.info().render.calls;
 
@@ -410,6 +414,14 @@ fn shadow_updates_are_shared_by_light_per_render() {
     stage.render();
     let shared = stage.renderer.info().render.calls;
     assert_eq!(shared, first + 1, "only the second receiver adds a draw");
+    let frame = stage.renderer.node_frame().frame_id;
+    stage.render();
+    assert_eq!(stage.renderer.node_frame().frame_id, frame);
+    assert_eq!(
+        stage.renderer.info().render.calls,
+        shared,
+        "one caster draw again in the same frame"
+    );
 
     second.borrow_mut().mesh_mut().unwrap().material = Some(colored(diffuse([&directional(1.0)])));
     stage.render();
@@ -514,6 +526,49 @@ fn a_quad_reads_the_last_shadow_map() {
     stage.renderer.shadow_map_type = ShadowMapType::Vsm;
     stage.renderer.render_quad(&quad);
     assert!(stage.at(centre) >= LIT_MIN, "quad refreshes stale moments");
+}
+
+/// Compile pins last through loading frames while the graph owns the VSM
+/// targets. Keeping just the light cannot keep the blur programs alive.
+#[test]
+fn compiled_vsm_passes_follow_the_graph_even_when_the_light_survives() {
+    // Decision 13, then one sweep to retire the graph and one for its blur passes.
+    const CACHE_GRACE_FRAMES: usize = 4;
+    const SWEEPS_AFTER_GRACE: usize = 2;
+    let _gpu = gpu();
+    let mut renderer = renderer(TILE, TILE);
+    renderer.shadow_map_type = ShadowMapType::Vsm;
+    let mut camera = camera();
+    let loading = Scene::new();
+    let loading_frames = |renderer: &mut Renderer, camera: &mut OrthographicCamera| {
+        for _ in 0..CACHE_GRACE_FRAMES + SWEEPS_AFTER_GRACE {
+            renderer.render(&loading, &mut *camera);
+        }
+    };
+    let caches =
+        |renderer: &Renderer| (renderer.material_cache_len(), renderer.program_cache_lens());
+    renderer.render(&loading, &mut camera);
+    let baseline = caches(&renderer);
+
+    let light = directional(1.0);
+    let (graph, _, _) = scene(colored(shadow(&light, None)));
+    renderer.render(&graph, &mut camera);
+    renderer.compile(&graph, &mut camera);
+    assert!(renderer.material_cache_len() > baseline.0);
+    loading_frames(&mut renderer, &mut camera);
+    renderer.render(&graph, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+
+    renderer.compile(&graph, &mut camera);
+    drop(graph);
+    loading_frames(&mut renderer, &mut camera);
+    assert_eq!(
+        caches(&renderer),
+        baseline,
+        "the light alone retained programs"
+    );
+    drop(light);
 }
 
 /// Graphs over lights that come and go leave no programs behind.
