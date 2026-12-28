@@ -7,6 +7,7 @@
 //! [`Error::UnsupportedFormat`](crate::Error::UnsupportedFormat).
 
 use super::compressed_texture_loader::{header_words, level_bytes, view};
+use super::loader::{impl_loader, LoaderBase};
 use super::{CompressedTexData, CompressedTextureLoader, EngineFormat};
 use crate::error::Error;
 use crate::textures::Mipmap;
@@ -32,13 +33,17 @@ const MAX_LEVELS: u32 = 32;
 const CUBE_FACES: u32 = 6;
 
 /// `new PVRLoader()`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PvrLoader;
+#[derive(Clone, Debug, Default)]
+pub struct PvrLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(PvrLoader);
 
 impl PvrLoader {
     /// `new PVRLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 }
 

@@ -836,3 +836,115 @@ fn gltf_keeps_absolute_urls() {
     base.path = dir;
     GltfLoader::load_with("model.gltf", &base, &Ktx2Loader::new()).unwrap();
 }
+
+#[test]
+fn image_files_report_once_under_the_resolved_url() {
+    use three_rs::loaders::{
+        CompressedTextureLoader, DdsLoader, ExrLoader, IesLoader, KtxLoader, PvrLoader, TgaLoader,
+        TiffLoader,
+    };
+
+    fn check<L: Loader>(loader: L, dir: &Path, file: &str, load: impl Fn(&L, &Path) -> bool) {
+        let (manager, log) = logging_manager(dir);
+        let resolved = format!("dir/{file}");
+        let alias = format!("{}/nested/alias", fixture_url(dir));
+        let target = format!("{}/{file}", fixture_url(dir));
+        manager.set_url_modifier(move |url| {
+            if url == alias {
+                target.clone()
+            } else {
+                url.to_owned()
+            }
+        });
+        let loader = loader.with_manager(manager).set_path(dir);
+        assert!(load(&loader, &Path::new("nested").join("alias")), "{file}");
+        assert_eq!(
+            json!(log.take()),
+            json!([
+                ["start", resolved, 0, 1],
+                ["progress", resolved, 1, 1],
+                ["load"]
+            ])
+        );
+        assert!(
+            !load(&loader, &Path::new("nested").join("missing")),
+            "{file}"
+        );
+        assert_eq!(
+            json!(log.take()),
+            json!([
+                ["start", "dir/nested/missing", 1, 2],
+                ["error", "dir/nested/missing"],
+                ["progress", "dir/nested/missing", 2, 2],
+                ["load"]
+            ])
+        );
+    }
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/image_loaders/files");
+    fn load<L: Loader>(loader: &L, path: &Path) -> bool {
+        loader.load_any(path).is_ok()
+    }
+    check(ExrLoader::new(), &dir, "zip.exr", load);
+    check(TgaLoader::new(), &dir, "rgb24.tga", load);
+    check(TiffLoader::new(), &dir, "lzw.tif", load);
+    check(IesLoader::new(), &dir, "whole.ies", load);
+    check(DdsLoader::new(), &dir, "etc1.dds", load);
+    check(KtxLoader::new(), &dir, "cube_bc1.ktx", |l, p| {
+        l.load_cubemap(p).is_ok()
+    });
+    // PVRTC can be decoded, but has no GPU format.
+    let vendor = three_rs::testing::three_js_dir().join("examples/textures/compressed");
+    check(PvrLoader::new(), &vendor, "disturb_2bpp_rgb.pvr", |l, p| {
+        l.load_data(p).is_ok()
+    });
+}
+
+#[test]
+fn compressed_faces_finish_one_batch_even_after_a_failure() {
+    use three_rs::loaders::{CompressedTextureLoader, DdsLoader};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/image_loaders/files");
+    for second in ["etc1.dds", "missing.dds", "rgb24.tga", "cube_dxt1_mip.dds"] {
+        let (manager, log) = logging_manager(&dir);
+        let loader = DdsLoader::new().with_manager(manager).set_path(&dir);
+        let mut faces = ["etc1.dds"; 6];
+        faces[1] = second;
+        let success = second == faces[0];
+        assert_eq!(loader.load_faces(faces).is_ok(), success);
+        let mut expected = vec![json!(["start", "dir/etc1.dds", 0, 1])];
+        for (index, file) in faces.iter().enumerate() {
+            let url = format!("dir/{file}");
+            if index == 1 && !success {
+                expected.push(json!(["error", url]));
+            }
+            expected.push(json!(["progress", url, index + 1, faces.len()]));
+        }
+        expected.push(json!(["load"]));
+        assert_eq!(log.take(), expected);
+    }
+}
+
+#[test]
+fn compressed_conversion_errors_precede_completion() {
+    use three_rs::loaders::{CompressedTextureLoader, DdsLoader};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/image_loaders/files");
+    for (file, as_cube) in [("etc1.dds", true), ("cube_dxt1_mip.dds", false)] {
+        let (manager, log) = logging_manager(&dir);
+        let loader = DdsLoader::new().with_manager(manager).set_path(&dir);
+        if as_cube {
+            assert!(loader.load_cubemap(file).is_err());
+        } else {
+            assert!(loader.load(file).is_err());
+        }
+        let url = format!("dir/{file}");
+        assert_eq!(
+            json!(log.take()),
+            json!([
+                ["start", url, 0, 1],
+                ["error", url],
+                ["progress", url, 1, 1],
+                ["load"]
+            ])
+        );
+    }
+}

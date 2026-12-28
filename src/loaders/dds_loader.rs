@@ -9,6 +9,7 @@
 //! without rounding up, and misreads every level after such a one.
 
 use super::compressed_texture_loader::{header_words, level_bytes, view};
+use super::loader::{impl_loader, LoaderBase};
 use super::{CompressedTexData, CompressedTextureLoader, EngineFormat};
 use crate::error::Error;
 use crate::textures::Mipmap;
@@ -52,13 +53,17 @@ enum Layout {
 }
 
 /// `new DDSLoader()`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DdsLoader;
+#[derive(Clone, Debug, Default)]
+pub struct DdsLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(DdsLoader);
 
 impl DdsLoader {
     /// `new DDSLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 }
 

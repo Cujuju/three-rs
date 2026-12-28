@@ -93,7 +93,8 @@ use crate::extras::{from_half_float, to_half_float};
 use crate::math::ColorSpace;
 use crate::textures::{Texture, TextureType};
 
-use super::EngineFormat;
+use super::loader::{impl_loader, LoaderBase};
+use super::{DataTextureLoader, EngineFormat, TexData, TexelData};
 pub use header::{
     ExrAttribute, ExrChannel, ExrCompression, ExrHeader, ExrLevelMode, ExrPixelType, ExrTiles,
 };
@@ -138,34 +139,42 @@ pub struct ExrTexData {
 }
 
 impl ExrTexData {
+    fn into_tex_data(self) -> TexData {
+        let data = match (self.format, self.data) {
+            (EngineFormat::Red, ExrData::HalfFloat(data)) => TexelData::R16Float(data),
+            (EngineFormat::Red, ExrData::Float(data)) => TexelData::R32Float(data),
+            (EngineFormat::Rg, ExrData::HalfFloat(data)) => TexelData::Rg16Float(data),
+            (EngineFormat::Rg, ExrData::Float(data)) => TexelData::Rg32Float(data),
+            (_, ExrData::HalfFloat(data)) => TexelData::Rgba16Float(data),
+            (_, ExrData::Float(data)) => TexelData::Rgba32Float(data),
+        };
+        TexData {
+            color_space: Some(ColorSpace::LinearSrgb),
+            ..TexData::new(self.width, self.height, data)
+        }
+    }
+
     /// The `DataTexture` `DataTextureLoader` builds from this.
     pub fn into_texture(self) -> Texture {
-        use wgpu::TextureFormat as Gpu;
-        let half = matches!(self.data, ExrData::HalfFloat(_));
-        let format = match (self.format, half) {
-            (EngineFormat::Red, true) => Gpu::R16Float,
-            (EngineFormat::Red, false) => Gpu::R32Float,
-            (EngineFormat::Rg, true) => Gpu::Rg16Float,
-            (EngineFormat::Rg, false) => Gpu::Rg32Float,
-            (_, true) => Gpu::Rgba16Float,
-            (_, false) => Gpu::Rgba32Float,
-        };
-        let bytes: &[u8] = match &self.data {
-            ExrData::HalfFloat(data) => bytemuck::cast_slice(data),
-            ExrData::Float(data) => bytemuck::cast_slice(data),
-        };
-        let texture = Texture::data_float(self.width, self.height, format, bytes);
-        texture.set_color_space(ColorSpace::LinearSrgb);
-        texture
+        self.into_tex_data().into_texture()
     }
 }
 
 /// `new EXRLoader()`.
 #[derive(Debug, Clone)]
 pub struct ExrLoader {
+    base: LoaderBase,
     texture_type: TextureType,
     output_format: EngineFormat,
     part: usize,
+}
+
+impl_loader!(ExrLoader);
+
+impl DataTextureLoader for ExrLoader {
+    fn parse_tex_data(&self, buffer: &[u8]) -> Result<TexData, Error> {
+        Ok(self.parse(buffer)?.into_tex_data())
+    }
 }
 
 impl Default for ExrLoader {
@@ -178,6 +187,7 @@ impl ExrLoader {
     /// `HalfFloatType`, `RGBAFormat`, part 0.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::HalfFloat,
             output_format: EngineFormat::Rgba,
             part: 0,
@@ -218,8 +228,7 @@ impl ExrLoader {
 
     /// `loader.load( url )`.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        Ok(self.parse(&bytes)?.into_texture())
+        self.load_data_texture(path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

@@ -13,6 +13,7 @@
 //! OpenGL does rather than halved into a fraction.
 
 use super::compressed_texture_loader::{header_words, view};
+use super::loader::{impl_loader, LoaderBase};
 use super::{CompressedTexData, CompressedTextureLoader, EngineFormat};
 use crate::error::Error;
 use crate::textures::Mipmap;
@@ -25,13 +26,17 @@ const HEADER_WORDS: usize = 13;
 const SAME_ENDIAN: u32 = 0x0403_0201;
 
 /// `new KTXLoader()`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct KtxLoader;
+#[derive(Clone, Debug, Default)]
+pub struct KtxLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(KtxLoader);
 
 impl KtxLoader {
     /// `new KTXLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 }
 

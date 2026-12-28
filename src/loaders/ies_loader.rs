@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
 use super::lut_text::to_uint8;
 use crate::error::Error;
 use crate::extras::to_half_float;
@@ -17,10 +18,13 @@ const VERTICAL_RANGE: f64 = 180.0;
 const HORIZONTAL_SAMPLES: usize = 360;
 
 /// `new IESLoader()`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct IesLoader {
+    base: LoaderBase,
     texture_type: TextureType,
 }
+
+impl_loader!(IesLoader);
 
 impl Default for IesLoader {
     fn default() -> Self {
@@ -231,6 +235,7 @@ impl IesLoader {
     /// `new IESLoader()` — `type = HalfFloatType`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::HalfFloat,
         }
     }
@@ -253,8 +258,10 @@ impl IesLoader {
 
     /// `loader.load( url )`.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        self.parse(&String::from_utf8_lossy(&bytes))
+        self.base
+            .load_file(path.as_ref(), ParseFailure::ResolvedUrl, |_, bytes| {
+                self.parse(&decode_text(bytes))
+            })
     }
 
     /// `loader.parse( text )`: a red `DataTexture`, 180 texels wide along the

@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use super::loader::{finish_all, Loader, ParseFailure};
 use super::EngineFormat;
 use crate::error::Error;
 use crate::textures::{CubeTexture, MinFilter, Mipmap, Texture, TextureFilter};
@@ -51,7 +52,12 @@ impl CompressedTexData {
             .block_copy_size(None)
             .expect("three-rs: a colour format has one block size");
         let full_chain = self.width.max(self.height).max(1).ilog2() + 1;
-        if !self.width.is_multiple_of(block_width)
+        let faces = if self.is_cubemap { CUBE_FACES } else { 1 };
+        if self.width == 0
+            || self.height == 0
+            || self.mipmap_count == 0
+            || (self.mipmap_count as usize).checked_mul(faces) != Some(self.mipmaps.len())
+            || !self.width.is_multiple_of(block_width)
             || !self.height.is_multiple_of(block_height)
             || self.mipmap_count > full_chain
         {
@@ -113,7 +119,7 @@ impl CompressedTexData {
     /// leaves to validation.
     pub fn into_cube_texture(self) -> Result<CubeTexture, Error> {
         let levels = self.mipmap_count as usize;
-        if !self.is_cubemap || self.mipmaps.len() != levels * CUBE_FACES {
+        if !self.is_cubemap {
             return Err(Self::wrong_kind("the file is not a cube map: use load"));
         }
         if self.width != self.height {
@@ -124,60 +130,76 @@ impl CompressedTexData {
         let faces = (0..CUBE_FACES)
             .map(|_| mipmaps.by_ref().take(levels).collect())
             .collect();
-        let texture = CubeTexture::compressed(faces, format);
-        if levels == 1 {
-            texture.set_filters(MinFilter::Linear, TextureFilter::Linear);
-        }
-        Ok(texture)
+        Ok(cube_texture(faces, format))
     }
+}
+
+fn cube_texture(faces: Vec<Vec<Mipmap>>, format: wgpu::TextureFormat) -> CubeTexture {
+    let single_level = faces[0].len() == 1;
+    let texture = CubeTexture::compressed(faces, format);
+    if single_level {
+        texture.set_filters(MinFilter::Linear, TextureFilter::Linear);
+    }
+    texture
+}
+
+fn load_file<L: CompressedTextureLoader + ?Sized, T>(
+    loader: &L,
+    path: &Path,
+    convert: impl FnOnce(CompressedTexData) -> Result<T, Error>,
+) -> Result<T, Error> {
+    loader
+        .base()
+        .load_file(path, ParseFailure::ResolvedUrl, |_, bytes| {
+            convert(loader.parse(bytes, true)?)
+        })
 }
 
 /// `CompressedTextureLoader`: [`parse`](Self::parse) is the subclass's, the
 /// rest is the base class's.
-pub trait CompressedTextureLoader {
+pub trait CompressedTextureLoader: Loader {
     /// `loader.parse( buffer, loadMipmaps )`.
     fn parse(&self, buffer: &[u8], load_mipmaps: bool) -> Result<CompressedTexData, Error>;
 
+    /// Read the mipmaps before GPU conversion, including formats such as PVRTC.
+    fn load_data(&self, path: impl AsRef<Path>) -> Result<CompressedTexData, Error> {
+        load_file(self, path.as_ref(), Ok)
+    }
+
     /// `loader.load( url )` for a file that holds a 2D texture.
     fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        self.parse(&crate::io::read(path.as_ref())?, true)?
-            .into_texture()
+        load_file(self, path.as_ref(), CompressedTexData::into_texture)
     }
 
     /// `loader.load( url )` for a file that holds all six faces of a cube map.
     fn load_cubemap<P: AsRef<Path>>(&self, path: P) -> Result<CubeTexture, Error> {
-        self.parse(&crate::io::read(path.as_ref())?, true)?
-            .into_cube_texture()
+        load_file(self, path.as_ref(), CompressedTexData::into_cube_texture)
     }
 
     /// `loader.load( [ px, nx, py, ny, pz, nz ] )`: one file per face. Upstream
     /// takes the format of the file that arrives last; a mismatch, which would
     /// upload garbage, is an error here.
     fn load_faces<P: AsRef<Path>>(&self, paths: [P; 6]) -> Result<CubeTexture, Error> {
-        let mut cube: Option<CompressedTexData> = None;
-        for path in &paths {
-            let face = self.parse(&crate::io::read(path.as_ref())?, true)?;
-            match &mut cube {
-                None => {
-                    cube = Some(CompressedTexData {
-                        is_cubemap: true,
-                        ..face
-                    })
+        let requests = paths.iter().map(|path| self.base().start(path.as_ref()));
+        let mut layout = None;
+        let faces = finish_all(requests.collect(), |request| {
+            request.finish_file(ParseFailure::ResolvedUrl, |_, bytes| {
+                let face = self.parse(bytes, true)?;
+                if face.is_cubemap || face.width != face.height {
+                    return Err(CompressedTexData::wrong_kind("expected one square face"));
                 }
-                Some(cube) => {
-                    let shape =
-                        |data: &CompressedTexData| (data.width, data.height, data.mipmap_count);
-                    if shape(cube) != shape(&face) || cube.format != face.format {
-                        return Err(CompressedTexData::wrong_kind(
-                            "the six faces differ in size, format or mipmap count",
-                        ));
-                    }
-                    cube.mipmaps.extend(face.mipmaps);
+                let format = face.checked_format()?;
+                let shape = (face.width, face.mipmap_count, face.format, format);
+                if *layout.get_or_insert(shape) != shape {
+                    return Err(CompressedTexData::wrong_kind(
+                        "the six faces differ in size, format or mipmap count",
+                    ));
                 }
-            }
-        }
-        cube.expect("three-rs: there are six faces")
-            .into_cube_texture()
+                Ok(face.mipmaps)
+            })
+        })?;
+        let (_, _, _, format) = layout.expect("three-rs: there are six faces");
+        Ok(cube_texture(faces, format))
     }
 }
 

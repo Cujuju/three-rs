@@ -8,8 +8,10 @@
 
 use std::path::Path;
 
+use super::loader::{impl_loader, LoaderBase};
+use super::{DataTextureLoader, TexData, TexelData};
 use crate::error::Error;
-use crate::textures::Texture;
+use crate::textures::{MinFilter, Texture};
 
 const HEADER_BYTES: usize = 18;
 
@@ -43,8 +45,24 @@ pub struct TgaTexData {
 }
 
 /// `new TGALoader()`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TgaLoader;
+#[derive(Clone, Debug, Default)]
+pub struct TgaLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(TgaLoader);
+
+impl DataTextureLoader for TgaLoader {
+    fn parse_tex_data(&self, buffer: &[u8]) -> Result<TexData, Error> {
+        let image = self.parse(buffer)?;
+        Ok(TexData {
+            flip_y: Some(true),
+            min_filter: Some(MinFilter::LinearMipmapLinear),
+            generate_mipmaps: Some(true),
+            ..TexData::new(image.width, image.height, TexelData::Rgba8(image.data))
+        })
+    }
+}
 
 struct Header {
     id_length: u8,
@@ -200,15 +218,13 @@ fn decode_rle(data: &[u8], pixel_bytes: usize, total: usize) -> Result<Vec<u8>, 
 impl TgaLoader {
     /// `new TGALoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// `loader.load( url )`: the `DataTexture` `DataTextureLoader` builds, with
     /// `flipY`, a generated mip chain and linear filters.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        let image = self.parse(&crate::io::read(path.as_ref())?)?;
-        // `Texture`'s own defaults are the ones `parse()` asks for.
-        Ok(Texture::new(image.width, image.height, Some(image.data)))
+        self.load_data_texture(path.as_ref())
     }
 
     /// `TGALoader.parse( buffer )`.

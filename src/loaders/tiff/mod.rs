@@ -18,9 +18,11 @@ mod rgba;
 
 use std::path::Path;
 
+use super::loader::{impl_loader, LoaderBase};
 use super::{image_buffer, inflate::unzlib, MAX_DECODED_BYTES};
+use super::{DataTextureLoader, TexData, TexelData};
 use crate::error::Error;
-use crate::textures::{MinFilter, Texture, TextureFilter};
+use crate::textures::{MinFilter, Texture};
 use ifd::{Ifd, Tag};
 
 const LOADER: &str = "TIFFLoader";
@@ -51,25 +53,34 @@ pub struct TiffTexData {
 }
 
 /// `new TIFFLoader()`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TiffLoader;
+#[derive(Debug, Clone, Default)]
+pub struct TiffLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(TiffLoader);
+
+impl DataTextureLoader for TiffLoader {
+    fn parse_tex_data(&self, buffer: &[u8]) -> Result<TexData, Error> {
+        let image = self.parse(buffer)?;
+        Ok(TexData {
+            flip_y: Some(true),
+            min_filter: Some(MinFilter::LinearMipmapLinear),
+            generate_mipmaps: Some(false),
+            ..TexData::new(image.width, image.height, TexelData::Rgba8(image.data))
+        })
+    }
+}
 
 impl TiffLoader {
     /// `new TIFFLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// `loader.load( url )`. As upstream the colour space is left unset.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Texture, Error> {
-        let image = self.parse(&crate::io::read(path.as_ref())?)?;
-        let texture = Texture::data_rgba8(image.width, image.height, image.data);
-        texture.set_flip_y(true);
-        // `DataTexture`'s default, which `texData` leaves alone.
-        texture.set_generate_mipmaps(false);
-        texture.set_mag_filter(TextureFilter::Linear);
-        texture.set_min_filter(MinFilter::LinearMipmapLinear);
-        Ok(texture)
+        self.load_data_texture(path.as_ref())
     }
 
     /// `loader.parse( buffer )`.

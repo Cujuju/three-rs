@@ -410,9 +410,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `AnimationLoader` | Present | AnimationLoader (src/loaders/animation_loader.rs:11) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs) | synchronous, path-based |
-| `CompressedTextureLoader` | Present | CompressedTextureLoader (src/loaders/compressed_texture_loader.rs:137) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | a trait: `parse()` is the subclass's; `load()` returns a `Texture`, `load_cubemap()` a `CubeTexture`; synchronous; six separate face files are parsed one by one and passed to `CubeTexture::compressed` |
+| `CompressedTextureLoader` | Present | CompressedTextureLoader (src/loaders/compressed_texture_loader.rs:160) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | a trait: `parse()` is the subclass's; `load()` returns a `Texture`, `load_cubemap()` a `CubeTexture`; synchronous; the manager tracks six face files as one batch (tests/loaders_core.rs) |
 | `CubeTextureLoader` | Present | CubeTextureLoader (src/loaders/cube_texture_loader.rs:16) | webgpu_cubemap_mix, webgpu_materials_envmaps | synchronous, path-based |
-| `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:123) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs | a trait; `HdrLoader` implements it |
+| `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:139) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs, tests/loaders_images.rs | implemented by `HdrLoader`, `ExrLoader`, `TgaLoader` and `TiffLoader` |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
 | `ObjectLoader` | Absent | — | — | not ported |
 | `MaterialLoader` | Absent | — | — | not ported |
@@ -653,7 +653,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `AMFLoader` | Absent | — | — |  |
 | `BVHLoader` | Absent | — | — |  |
 | `ColladaLoader` | Absent | — | — |  |
-| `DDSLoader` | Present | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | levels whose size is not a multiple of 4 take whole blocks |
+| `DDSLoader` | Present | DdsLoader (src/loaders/dds_loader.rs:57) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | levels whose size is not a multiple of 4 take whole blocks |
 | `DRACOLoader` | Partial | loaders::draco (src/loaders/draco.rs:1, doc(hidden)) | tests/gltf_draco.rs | glTF-driven half only; no standalone .drc load/parse to BufferGeometry |
 | `EXRLoader` | Present | ExrLoader (src/loaders/exr/mod.rs:165) | tests/loaders_images.rs (oracle against three's parse under node) | tiled parts of multi-part files, deep tiles and subsampled channels outside B44, which three decodes to noise, are errors |
 | `FBXLoader` | Absent | — | — |  |
@@ -664,11 +664,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `GaussianSplatPLYLoader` | Absent | — | — |  |
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:38) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
-| `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:21) | tests/loaders_images.rs (oracle against three's parse under node) |  |
+| `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:22) | tests/loaders_images.rs (oracle against three's parse under node) |  |
 | `KMZLoader` | Absent | — | — |  |
 | `KSPLATLoader` | Absent | — | — |  |
-| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:107) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | a cube comes from into_cube_texture; 3D results parse but have no renderer path |
-| `KTXLoader` | Present | KtxLoader (src/loaders/ktx_loader.rs:29) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | also reads six-face files, which three refuses; PVRTC parses, WebGPU has no format for it |
+| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:108) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | a cube comes from into_cube_texture; 3D results parse but have no renderer path |
+| `KTXLoader` | Present | KtxLoader (src/loaders/ktx_loader.rs:30) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | also reads six-face files, which three refuses; PVRTC parses, WebGPU has no format for it |
 | `LDrawLoader` | Absent | — | — |  |
 | `LUT3dlLoader` | Present | Lut3dlLoader (src/loaders/lut_3dl_loader.rs:49) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut | synchronous load(); setType() refuses types other than UnsignedByte/Float |
 | `LUTCubeLoader` | Present | LutCubeLoader (src/loaders/lut_cube_loader.rs:58) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut (graded) | synchronous load(); setType() refuses types other than UnsignedByte/Float |
@@ -683,15 +683,15 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PCDLoader` | Absent | — | — |  |
 | `PDBLoader` | Absent | — | — |  |
 | `PLYLoader` | Absent | — | — |  |
-| `PVRLoader` | Present | PvrLoader (src/loaders/pvr_loader.rs:36) | tests/loaders_images.rs (oracle against three's parse under node) | v2 and v3; PVRTC parses, WebGPU has no format for it |
+| `PVRLoader` | Present | PvrLoader (src/loaders/pvr_loader.rs:37) | tests/loaders_images.rs (oracle against three's parse under node) | v2 and v3; PVRTC parses, WebGPU has no format for it |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
 | `SPLATLoader` | Absent | — | — |  |
 | `SPZLoader` | Absent | — | — |  |
 | `STLLoader` | Absent | — | — |  |
 | `SVGLoader` | Absent | — | — |  |
 | `TDSLoader` | Absent | — | — |  |
-| `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:47) | tests/loaders_images.rs (oracle against three's parse under node) |  |
-| `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:55) | tests/loaders_images.rs (oracle against three's parse under node) | camera raw, separate planes and JPEG strips without their own header, which three leaves blank or throws on, are errors |
+| `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:49) | tests/loaders_images.rs (oracle against three's parse under node) |  |
+| `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:57) | tests/loaders_images.rs (oracle against three's parse under node) | camera raw, separate planes and JPEG strips without their own header, which three leaves blank or throws on, are errors |
 | `TTFLoader` | Absent | — | — | sdf-text reads TTF via ttf-parser but is not a TTFLoader |
 | `USDLoader` | Absent | — | — |  |
 | `USDZLoader` | Absent | — | — |  |

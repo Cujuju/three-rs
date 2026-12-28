@@ -112,7 +112,9 @@ have their own sections after the release they ship with. The format follows [Ke
   `CompressedTextureLoader` trait, each checked against three's own parser.
   `CubeTexture::compressed` is `CompressedCubeTexture`, which the renderer now
   uploads and `Ktx2Texture::into_cube_texture` returns. `EngineFormat` has the
-  other compressed formats, and `Error` gains `TextureLoader`.
+  same constants as three.js, and `Error` gains `TextureLoader`.
+  All seven loaders use the shared loading manager. `load_data()` reads
+  compressed mipmaps even for PVRTC, which WebGPU cannot sample.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with

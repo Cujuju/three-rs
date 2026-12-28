@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use three_rs::loaders::{
-    CompressedTexData, CompressedTextureLoader, DdsLoader, EngineFormat, ExrData, ExrLoader,
-    IesLoader, KtxLoader, PvrLoader, TgaLoader, TiffLoader,
+    CompressedTexData, CompressedTextureLoader, DataTextureLoader, DdsLoader, EngineFormat,
+    ExrData, ExrLoader, IesLoader, KtxLoader, PvrLoader, TgaLoader, TiffLoader,
 };
 use three_rs::testing::three_js_dir;
 use three_rs::textures::{MinFilter, Mipmap, TextureFilter, Wrapping};
@@ -239,6 +239,24 @@ fn ies_matches_three() {
 }
 
 #[test]
+fn two_channel_exr_uses_the_requested_float_format() {
+    let bytes = std::fs::read(path("zip.exr")).unwrap();
+    let mut loader = ExrLoader::new();
+    loader.set_output_format(EngineFormat::Rg).unwrap();
+    for (kind, expected) in [
+        (TextureType::HalfFloat, wgpu::TextureFormat::Rg16Float),
+        (TextureType::Float, wgpu::TextureFormat::Rg32Float),
+    ] {
+        loader.set_data_type(kind).unwrap();
+        let texture = loader.create_data_texture(&bytes).unwrap();
+        let image = texture.borrow();
+        assert_eq!(image.format, expected);
+        assert_eq!(image.color_space, ColorSpace::LinearSrgb);
+        assert!(!image.generate_mipmaps && !image.flip_y);
+    }
+}
+
+#[test]
 fn exr_matches_three() {
     for case in cases("exr") {
         let file = name(&case);
@@ -418,6 +436,11 @@ fn impossible_compressed_textures_are_refused() {
         is_cubemap: false,
     };
     assert!(texture(&[4, 2, 1]).into_texture().is_ok());
+    for count in [0, 2] {
+        let mut invalid = texture(&[4]);
+        invalid.mipmap_count = count;
+        assert!(invalid.into_texture().is_err());
+    }
     assert!(texture(&[4, 2, 1, 1]).into_texture().is_err());
     assert!(texture(&[6]).into_texture().is_err());
     let huge = CompressedTexData {
