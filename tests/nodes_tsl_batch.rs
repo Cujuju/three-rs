@@ -2319,7 +2319,8 @@ fn subgroup_bits_matches_three() {
 /// WGSL takes an `i32` or a `u32` lane id; naga 30's validator only a `u32`
 /// (`naga-30.0.1/src/valid/function.rs` `validate_subgroup_gather`), so
 /// three's spelling is checked as text and naga sees the same calls with
-/// `uint` ids.
+/// `uint` ids. The renderer converts the id (`src/renderer/subgroups.rs`);
+/// `tests/renderer_compute_subgroups.rs` runs that.
 #[test]
 fn subgroup_shuffle_matches_three() {
     let with_uint_ids = instanced_array(64, Type::F32);

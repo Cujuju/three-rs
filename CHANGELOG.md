@@ -370,6 +370,12 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`ColorSpace::ExtendedSrgb` and `Color::get_style_in`** (#84). `Color`
   now converts to and from every `ColorSpace`; it ignored Display P3 and
   linear Rec. 2020. (Breaking for exhaustive matches on `ColorSpace`.)
+- **TSL `buffer()`, `instance()`, `instanced_mesh()`, `camera_index()`,
+  `camera_viewport()`, `tangent_view_frame()`, `bitangent_view_frame()` and
+  `batch_indirect_index()`** (#81): `buffer()` binds a typed array as a uniform
+  array, in materials and compute kernels, with `update()` and update ranges.
+  `instance()` places a plain mesh's instances from attributes or storage
+  buffers of your own.
 
 ### Changed
 
@@ -512,6 +518,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`ObjectRef::update_world_matrix` leaves a skinned mesh's
   `bind_matrix_inverse` alone** (#84), as three.js' `updateWorldMatrix()` does.
   `update_matrix_world`, which rendering calls, still updates it.
+- **`InstancedMesh` instances that move now write their velocity** (#81), so
+  TRAA and motion blur follow them. Only the mesh's own motion counted before.
+- **`subgroup_elect`, `subgroup_broadcast`, `subgroup_shuffle` and
+  `quad_broadcast` run on native devices** (#81) with any id and value type;
+  naga 30 rejected them as three.js writes them.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

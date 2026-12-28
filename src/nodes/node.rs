@@ -11,7 +11,9 @@ use std::cell::{Cell, RefCell};
 use std::hash::Hash;
 use std::rc::Rc;
 
+use crate::core::{AttributeId, TypedArray, UpdateRange};
 use crate::math::{Color, Matrix4, Vector2, Vector3};
+use crate::objects::InstanceData;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DepthTexture,
     Texture,
@@ -781,6 +783,9 @@ pub enum BufferSource {
     /// The same for `cameraProjectionMatrices` — the sub-cameras'
     /// `projectionMatrix`.
     CameraProjectionMatrices,
+    /// The same for `cameraViewports` — the sub-cameras' `viewport`, as set:
+    /// not scaled by the pixel ratio.
+    CameraViewports,
     /// `ClippingNode`'s `uniformArray( intersectionPlanes ).setGroup(
     /// renderGroup )` — the clipping context's intersection planes in view
     /// space, one `vec4` each, written per draw from the draw's context.
@@ -864,6 +869,117 @@ pub enum BufferSource {
     /// elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// `buffer( value, type, count )` — the application's own array, uploaded
+    /// when its version moves.
+    Value(BufferValue),
+    /// `instance( matrices, colors )`'s attributes, read at every draw. A
+    /// uniform buffer or a vertex buffer, as [`BufferSource::InstanceMatrix`].
+    InstancedAttribute(LiveAttribute),
+    /// `getPreviousInstance()` — the same attribute as it was last frame.
+    PreviousInstancedAttribute(LiveAttribute),
+    /// `getPreviousInstance()` of the drawn `InstancedMesh`.
+    PreviousInstanceMatrix,
+}
+
+/// The attribute behind [`BufferSource::InstancedAttribute`], compared by
+/// identity like [`LiveValue`].
+#[derive(Clone)]
+pub struct LiveAttribute(Rc<dyn Fn() -> InstanceData>);
+
+impl LiveAttribute {
+    pub(crate) fn new(read: impl Fn() -> InstanceData + 'static) -> Self {
+        Self(Rc::new(read))
+    }
+
+    /// The attribute now.
+    pub(crate) fn read(&self) -> InstanceData {
+        (self.0)()
+    }
+
+    fn address(&self) -> usize {
+        Rc::as_ptr(&self.0).cast::<u8>() as usize
+    }
+}
+
+impl PartialEq for LiveAttribute {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// `BufferNode.value`, its version and its update ranges, compared by
+/// identity: the array moves, the program does not.
+#[derive(Clone)]
+pub struct BufferValue(Rc<BufferValueInner>);
+
+struct BufferValueInner {
+    /// Keys the GPU buffer, beside the instanced attributes'.
+    id: AttributeId,
+    array: RefCell<TypedArray>,
+    /// The fewest elements the declared WGSL array can be bound to.
+    min_len: usize,
+    version: Cell<u32>,
+    update_ranges: RefCell<Vec<UpdateRange>>,
+}
+
+impl BufferValue {
+    pub(crate) fn new(array: TypedArray, min_len: usize) -> Self {
+        let value = Self(Rc::new(BufferValueInner {
+            id: AttributeId::next(),
+            array: RefCell::new(array),
+            min_len,
+            version: Cell::new(0),
+            update_ranges: RefCell::new(Vec::new()),
+        }));
+        value.assert_bindable();
+        value
+    }
+
+    fn assert_bindable(&self) {
+        let array = self.0.array.borrow();
+        assert_eq!(
+            array.kind().bytes_per_element(),
+            std::mem::size_of::<u32>(),
+            "three-rs: buffer() takes a 32-bit array, got {:?}",
+            array.kind()
+        );
+        assert!(
+            array.len() >= self.0.min_len,
+            "three-rs: buffer() declares {} array elements and was given {}",
+            self.0.min_len,
+            array.len()
+        );
+    }
+
+    pub(crate) fn update(&self, write: impl FnOnce(&mut TypedArray)) {
+        write(&mut self.0.array.borrow_mut());
+        self.0.version.set(self.0.version.get().wrapping_add(1));
+        self.assert_bindable();
+    }
+
+    pub(crate) fn id(&self) -> usize {
+        self.0.id.get()
+    }
+
+    pub(crate) fn version(&self) -> u32 {
+        self.0.version.get()
+    }
+
+    pub(crate) fn update_ranges(&self) -> &RefCell<Vec<UpdateRange>> {
+        &self.0.update_ranges
+    }
+
+    /// The array's bytes, one 32-bit word per element.
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        let array = self.0.array.borrow();
+        array.to_bytes(array.kind(), 1, 1)
+    }
+}
+
+impl PartialEq for BufferValue {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl BufferSource {
@@ -879,7 +995,7 @@ impl BufferSource {
         )
     }
 
-    /// The group the binding joins and the name three gives it: the two
+    /// The group the binding joins and the name three gives it: the three
     /// camera arrays are `renderGroup` buffers named by `setName()`, the
     /// clipping planes are unnamed `renderGroup` buffers, and everything else
     /// is an object-group `NodeBuffer_N` (`None`).
@@ -889,6 +1005,7 @@ impl BufferSource {
             BufferSource::CameraProjectionMatrices => {
                 (UniformGroup::Render, Some("cameraProjectionMatrices"))
             }
+            BufferSource::CameraViewports => (UniformGroup::Render, Some("cameraViewports")),
             // `setGroup( renderGroup )` without a name: `NodeBuffer_N`.
             BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
                 (UniformGroup::Render, None)
@@ -2423,13 +2540,20 @@ impl std::hash::Hash for BufferSource {
             }
             BufferSource::LightProbe(index) => index.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::Value(value) => value.id().hash(state),
+            BufferSource::InstancedAttribute(attribute)
+            | BufferSource::PreviousInstancedAttribute(attribute) => {
+                attribute.address().hash(state)
+            }
             BufferSource::InstanceMatrix
+            | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstanceColor
             | BufferSource::MorphInfluences
             | BufferSource::BoneMatrices
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraViewports
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
@@ -2490,6 +2614,17 @@ impl std::fmt::Debug for BufferSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BufferSource::InstanceMatrix => f.write_str("InstanceMatrix"),
+            BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
+            BufferSource::CameraViewports => f.write_str("CameraViewports"),
+            BufferSource::Value(value) => f.debug_tuple("Value").field(&value.id()).finish(),
+            BufferSource::InstancedAttribute(attribute) => f
+                .debug_tuple("InstancedAttribute")
+                .field(&attribute.address())
+                .finish(),
+            BufferSource::PreviousInstancedAttribute(attribute) => f
+                .debug_tuple("PreviousInstancedAttribute")
+                .field(&attribute.address())
+                .finish(),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
             BufferSource::Storage => f.write_str("Storage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),

@@ -1,0 +1,65 @@
+// Three.js r187dev - Node System
+
+// global
+diagnostic( off, derivative_uniformity );
+
+
+// directives
+
+
+// structs
+
+struct OutputStruct {
+	@location( 0 ) color: vec4<f32>
+};
+var<private> output : OutputStruct;
+
+// uniforms
+
+
+// vars
+var<private> normalViewGeometry : vec3<f32>;
+var<private> normalView : vec3<f32>;
+var<private> nodeVar0 : f32;
+var<private> bitangentViewFrame : vec3<f32>;
+
+// codes
+
+
+@fragment
+fn main( @location( 0 ) v_positionView : vec3<f32>,
+	@location( 1 ) v_normalViewGeometry : vec3<f32>,
+	@location( 2 ) nodeVarying5 : vec2<f32> ) -> OutputStruct {
+
+	// flow
+	// code
+
+	normalViewGeometry = normalize( v_normalViewGeometry );
+	normalView = normalViewGeometry;
+	let nodeConst0 = cross( - dpdy( v_positionView ), normalView );
+	let nodeConst1 = dpdx( nodeVarying5 );
+	let nodeConst2 = cross( normalView, dpdx( v_positionView ) );
+	let nodeConst3 = - dpdy( nodeVarying5 );
+	let nodeConst4 = ( ( nodeConst0 * vec3<f32>( nodeConst1.y ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.y ) ) );
+	let nodeConst5 = ( ( nodeConst0 * vec3<f32>( nodeConst1.x ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.x ) ) );
+	let nodeConst6 = max( dot( nodeConst5, nodeConst5 ), dot( nodeConst4, nodeConst4 ) );
+
+	if ( ( nodeConst6 == 0.0 ) ) {
+
+		nodeVar0 = 0.0;
+
+	} else {
+
+		nodeVar0 = inverseSqrt( nodeConst6 );
+
+	}
+
+	bitangentViewFrame = ( nodeConst4 * vec3<f32>( nodeVar0 ) );
+
+	// result
+
+	output.color = vec4<f32>( bitangentViewFrame, 1.0 );
+
+	return output;
+
+}

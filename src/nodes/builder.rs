@@ -901,6 +901,10 @@ pub struct NodeBuilder {
     array_cameras: Option<ArrayCameraNodes>,
     /// [`MaterialFlow::geometry_has_tangent`] for the flow being built.
     geometry_has_tangent: bool,
+    /// [`MaterialFlow::geometry_has_normal`] for the flow being built.
+    geometry_has_normal: bool,
+    /// [`MaterialFlow::needs_previous_data`] for the flow being built.
+    needs_previous_data: bool,
     /// [`MaterialFlow::geometry_attributes`] for the flow being built.
     geometry_attributes: Vec<AttributeDesc>,
     /// [`MaterialFlow::clip_distances`] for the flow being built.
@@ -921,6 +925,7 @@ pub struct NodeBuilder {
 struct ArrayCameraNodes {
     view: NodeRef,
     projection: NodeRef,
+    viewport: NodeRef,
 }
 
 impl Default for NodeBuilder {
@@ -1010,6 +1015,8 @@ impl NodeBuilder {
             output_type: Type::Vec4,
             array_cameras: None,
             geometry_has_tangent: true,
+            geometry_has_normal: true,
+            needs_previous_data: false,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             weak_texture_updates: false,
@@ -3955,6 +3962,12 @@ pub struct MaterialFlow {
     /// reads `tangent` whatever the geometry has, so it is the one checked.
     /// `true` in [`MaterialFlow::new`]: a hand-made flow keeps the slot.
     pub geometry_has_tangent: bool,
+    /// `builder.hasGeometryAttribute( 'normal' )`, which `instance()` asks.
+    /// `true` in [`MaterialFlow::new`].
+    pub geometry_has_normal: bool,
+    /// `builder.needsPreviousData()`: the pass's MRT has a `velocity` output.
+    /// `false` in [`MaterialFlow::new`].
+    pub needs_previous_data: bool,
     /// The geometry's attributes as
     /// [`BufferGeometry::attribute_descs`](crate::core::BufferGeometry::attribute_descs)
     /// lists them — `builder.geometry.getAttribute( name )`, which
@@ -4016,6 +4029,8 @@ impl MaterialFlow {
             vertex_statements: Vec::new(),
             position,
             geometry_has_tangent: true,
+            geometry_has_normal: true,
+            needs_previous_data: false,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             context: None,
@@ -4123,6 +4138,16 @@ impl NodeBuilder {
         }
     }
 
+    /// `builder.hasGeometryAttribute( 'normal' )`.
+    pub(crate) fn geometry_has_normal(&self) -> bool {
+        self.geometry_has_normal
+    }
+
+    /// `builder.needsPreviousData()`.
+    pub(crate) fn needs_previous_data(&self) -> bool {
+        self.needs_previous_data
+    }
+
     /// The fragment output type for a render target whose colour attachment
     /// has `components` channels — `NodeBuilder.getOutputType()`, which maps
     /// the target texture's format to a vector length. Only the two-channel
@@ -4135,47 +4160,35 @@ impl NodeBuilder {
     /// per build from `builder.camera`. The port's accessors are process-wide
     /// singletons that every cached node (`normalWorld`, `positionView`, a
     /// light's direction) already holds, so the decision is made here
-    /// instead: wherever the build reaches one of the two uniforms it builds
-    /// the array element in its place. The element's index is `cameraIndex`
-    /// — `uniform( 0, 'uint' ).setName( 'u_cameraIndex' ).setGroup(
-    /// sharedUniformGroup( 'cameraIndex' ) ).toVarying( 'v_cameraIndex' )`,
-    /// which is flat because it is a `u32`. `docs/nodes.md` §40.
+    /// instead: wherever the build reaches one of the two uniforms, or
+    /// `cameraViewport`, it builds the array element in its place, indexed by
+    /// [`camera_index`](super::tsl::camera_index). `docs/nodes.md` §40.
     #[doc(hidden)]
     pub fn with_array_cameras(mut self, count: usize) -> Self {
         if count == 0 {
             return self;
         }
-        let camera_index = NodeRef::new(Node::Varying(Rc::new(super::node::VaryingDef {
-            name: Some("v_cameraIndex"),
-            value: NodeRef::new(Node::Uniform(Rc::new(UniformNode {
-                source: UniformSource::CameraIndex,
-                ty: Type::U32,
-                group: UniformGroup::CameraIndex,
-                name: std::cell::Cell::new(Some("u_cameraIndex")),
-            }))),
-            ty: Type::U32,
-            flat: true,
-        })));
-        let element = |source| {
+        let element = |source, element_ty| {
             NodeRef::new(Node::BufferElement {
                 buffer: Rc::new(super::node::BufferNode {
                     id: super::node::BufferId::next(),
                     source,
-                    element_ty: Type::Mat4,
+                    element_ty,
                     count,
                 }),
-                index: camera_index.clone(),
+                index: super::tsl::camera_index(),
             })
         };
         self.array_cameras = Some(ArrayCameraNodes {
-            view: element(BufferSource::CameraViewMatrices),
-            projection: element(BufferSource::CameraProjectionMatrices),
+            view: element(BufferSource::CameraViewMatrices, Type::Mat4),
+            projection: element(BufferSource::CameraProjectionMatrices, Type::Mat4),
+            viewport: element(BufferSource::CameraViewports, Type::Vec4),
         });
         self
     }
 
     /// The array element that stands in for `node` under an `ArrayCamera`,
-    /// when `node` is the camera's view or projection uniform.
+    /// when `node` is the camera's view or projection uniform or its viewport.
     fn array_camera_element(&self, node: &NodeRef) -> Option<NodeRef> {
         let nodes = self.array_cameras.as_ref()?;
         match node.node() {
@@ -4184,6 +4197,9 @@ impl NodeBuilder {
                 UniformSource::CameraProjectionMatrix => Some(nodes.projection.clone()),
                 _ => None,
             },
+            Node::Let(_) if node.key() == super::tsl::camera_viewport().key() => {
+                Some(nodes.viewport.clone())
+            }
             _ => None,
         }
     }
@@ -4215,6 +4231,8 @@ impl NodeBuilder {
             cx.extra.insert("clipSpace", flow.position.clone());
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
+        self.geometry_has_normal = flow.geometry_has_normal;
+        self.needs_previous_data = flow.needs_previous_data;
         self.geometry_attributes
             .clone_from(&flow.geometry_attributes);
         self.clip_distances = flow.clip_distances;

@@ -720,27 +720,15 @@ fn setup_inner(
         pre_vertex.extend(crate::nodes::batch::batch(entry));
     }
 
+    // `builder.needsPreviousData()`.
+    let needs_previous_data = ctx.mrt.as_ref().is_some_and(|mrt| mrt.node.has("velocity"));
     if let Some(count) = ctx.instance_count {
-        let matrix = instance_matrix(count);
-        pre_vertex.push(
-            position_local().assign(
-                matrix
-                    .mul(vec4_join(vec![position_local(), float(1.0)]))
-                    .xyz(),
-            ),
-        );
-        // `InstanceNode`: the normal is transformed by the inverse transpose of
-        // the instance matrix' upper 3x3.
-        let m3 = join(
-            Type::Mat3,
-            vec![
-                matrix.element(0).xyz(),
-                matrix.element(1).xyz(),
-                matrix.element(2).xyz(),
-            ],
-        );
-        let inv_t = transpose(inverse(m3));
-        pre_vertex.push(normal_local().assign(inv_t.mul(normal_local()).normalize()));
+        let previous = needs_previous_data.then(|| previous_instance_matrix(count));
+        pre_vertex.extend(instance_transform(
+            &instance_matrix(count),
+            previous.as_ref(),
+            !ctx.geometry_missing_normal,
+        ));
     }
 
     // `setupHardwareClipping()` and `setupClipping()`: a `ClippingGroup`'s
@@ -893,6 +881,8 @@ fn setup_inner(
         vertex_statements: clipping.hardware.iter().map(|(l, _)| l.clone()).collect(),
         position,
         geometry_has_tangent: ctx.has_tangent_attribute,
+        geometry_has_normal: !ctx.geometry_missing_normal,
+        needs_previous_data,
         geometry_attributes: ctx.geometry_attributes.clone(),
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         context: Some(crate::nodes::builder::current_context(Clone::clone)),

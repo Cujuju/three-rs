@@ -3876,8 +3876,8 @@ frustum holds it, and it is then drawn for every sub-camera.
 ### 40.3 `ArrayCamera`: the port
 
 * **Substitution at build time.** `NodeBuilder::with_array_cameras( n )`
-  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` uniform nodes for
-  `BufferElement` nodes in `analyze()` and `generate()`. It does not rebuild
+  swaps the `CameraViewMatrix` / `CameraProjectionMatrix` uniform nodes, and
+  `cameraViewport`, for `BufferElement` nodes in `analyze()` and `generate()`. It does not rebuild
   them in `tsl`: the TSL singletons (`camera_view_matrix()` and the nodes
   built on it, such as `positionView` and `modelViewMatrix`) are cached
   process-wide and already hold the plain uniform. The element is
@@ -6067,7 +6067,7 @@ store does.
 
 ### 62.3 Not ported
 
-- `positionPrevious` for instancing, batching and `Line2`.
+- `positionPrevious` for batching and `Line2`. Instancing is §101.3.
 - The bone-texture path.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.
@@ -8489,28 +8489,32 @@ invocations in workgroups of 128, each storing `subgroupAdd( 1u )` and
 
 On an adapter without the feature, the test prints why and returns.
 
-### 84.4 What naga 30 cannot run
+### 84.4 What naga 30 cannot take as three writes it
 
-The port's WGSL for these calls matches three's dump. naga 30 cannot run
-three of them natively:
+The builder's WGSL for these calls matches three's dump. naga 30 refuses four
+of them, so `wgsl_source` respells them in the module a native device is given
+(`src/renderer/subgroups.rs`). The browser build is given three's text.
 
 - **`subgroupElect()`.** naga's WGSL front end lists it as a keyword
   (`naga-30.0.1/src/keywords/wgsl.rs:430`), but `lower/mod.rs` has no arm
-  for it. The `subgroupBallot` arm is at `:3675`. So a kernel that calls it
-  fails to parse. The `subgroup_bits` gate checks the text against three's,
-  then validates the same kernel without `subgroupElect` through naga.
+  for it. It becomes `( subgroupExclusiveAdd( 1u ) == 0u )`: WGSL elects the
+  active invocation with the lowest id, which is the one with no active
+  invocation before it.
 - **`subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` ids.** WGSL
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
-  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build the
-  id as an `int`, or at the input type, where the id wins a tie. So any
-  scalar `e` with a `u32` id validates, at the cost of converting `e` to
-  `u32`; a vector `e` fails. `subgroup_shuffle_matches_three` checks three's
-  `int` ids as text, then validates a `u32` variant.
-  `subgroupBroadcast` and `quadBroadcast` also need a constant id. Three's
-  `int`-from-number rule gives them one.
+  (`src/valid/function.rs:718`) accepts only `u32`, and three builds the id as
+  an `int`, or at the input type. The id becomes `u32( id )`, which keeps a
+  constant one constant.
 
-These three rows are Partial. The other subgroup functions pass naga with
-`Capabilities::SUBGROUP`.
+The respelling reads calls, not text: it skips comments, matches brackets and
+does not take a template's commas for an argument's. It runs only on a module
+with the `enable subgroups;` line.
+
+`tests/nodes_tsl_batch.rs` gates the builder's text.
+`elections_and_gathers_run_on_the_device` in
+`tests/renderer_compute_subgroups.rs` runs all four, with `int` ids and `vec2`
+values, against each invocation's own `subgroupIndex` and
+`invocationSubgroupIndex`.
 
 ### 84.5 `quadBroadcast`'s arity
 
@@ -8521,7 +8525,8 @@ throws. So three cannot build it, and there is no fixture.
 
 The port takes the `id` that WGSL's `quadBroadcast` needs. It generates
 what three's `QUAD_BROADCAST` arm was written to produce, and the
-`quad_broadcast_validates` test validates that through naga.
+`quad_broadcast_validates` test validates that through naga. The device test of
+§84.4 checks its values.
 
 ### 84.6 `BarrierNode.setup()`
 
@@ -10052,3 +10057,63 @@ renders them. No graded example uses them: `webgpu_lights_ies_spotlight` needs
 - **`ProjectorLight.aspect` is on time.** Three updates `shadow.aspect` after
   the shadow map was drawn with the old one, so a changed aspect reaches the
   cast shadow a frame late. The port updates the projection before both.
+
+## 101. `buffer()`, `instance()` and the last internal accessors
+
+`tools/tsl_accessors_reference.mjs` runs three's own `WebGPURenderer` under
+node on a stand-in device and writes the WGSL it builds. Two of its probes
+repeat ones Chrome dumped for §84, as a check on the stand-in.
+`tests/nodes_tsl_accessors.rs` compares the port with that WGSL, and
+`tests/renderer_tsl_accessors.rs` draws and dispatches it.
+
+### 101.1 `buffer( value, type, count )`
+
+`UniformBuffer` holds a typed array and its `BufferNode`; `element( i )` reads
+it. The array is uploaded as it is, as in three, so it must already have
+WGSL's uniform layout. Three hands the browser an array whose stride a uniform
+block cannot have, and the browser rejects it. The port panics when the node is
+made and names `uniformArray()`.
+
+Changing `bufferNode.value` in place is `update( |array| … )`, which queues the
+upload. Three writes the whole array at every draw instead, so both show the
+new values at the next one. `add_update_range()` limits the upload.
+A compute kernel binds a uniform buffer the same way.
+
+### 101.2 `instance( matrices, colors )` and `instancedMesh( mesh )`
+
+`NodeMaterial.setupPosition()` and the public nodes share one body,
+`instance_transform()`. The matrices are a uniform buffer up to the device's
+binding limit, four interleaved vertex attributes over it, and a read-only
+storage buffer for a `StorageInstancedBufferAttribute`. The normal's
+statements are left out when the geometry has none.
+
+- **It is a statement.** Three's node adds to the current stack when it is
+  called. The port has no implicit stack, so it goes in
+  `block( vec![ instance( … ) ], position_local() )`.
+- **It takes a live handle.** An `Rc<RefCell<InstancedBufferAttribute>>` is
+  read at every draw. The count is fixed when the node is first built, and an
+  attribute that shrinks below it is an error.
+- **`instancedMesh( mesh )` holds the mesh weakly**, so a mesh whose own
+  material reads it does not leak. Whether it has colours is read at the call.
+
+### 101.3 `positionPrevious` for instances
+
+When the MRT has a `velocity` output, `Instance.js` places `positionPrevious`
+with last frame's matrices. The port now does too, for an `InstancedMesh` and
+for `instance()`; before, an instance that moved wrote the velocity of a still
+one. `VelocityState::previous_instances` keeps the arrays by attribute and rolls
+them once per frame. It holds the `Rc` the attribute was uploaded from, so the
+next write copies the array and a still one costs nothing.
+
+Three's previous matrices for a storage attribute are a clone of its CPU array,
+so what a kernel wrote is not in them. The port keeps that.
+
+### 101.4 The accessors
+
+`cameraIndex`, `cameraViewport`, `tangentViewFrame`, `bitangentViewFrame` and
+`batchIndirectIndex` existed inside other nodes and are now public.
+`cameraViewport` under an `ArrayCamera` is
+`cameraViewports.value[ v_cameraIndex ]`, substituted at build time like the
+matrices (§40.3); its values are each sub-camera's `viewport` as it was set.
+Three writes the second of the two view frames without the `vec3<f32>( … )`
+around its scale; the port writes it in both.

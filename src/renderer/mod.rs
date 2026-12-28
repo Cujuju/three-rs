@@ -27,6 +27,8 @@ mod renderer_utils;
 mod screen_reads;
 mod shadow_targets;
 mod ssaa_pass;
+#[cfg(not(target_arch = "wasm32"))]
+mod subgroups;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -5825,27 +5827,25 @@ impl Renderer {
                         ))
                     }
                     BindingDesc::Buffer {
-                        source: BufferSource::SkeletonBoneMatrices(skeleton),
-                        count,
-                        ..
-                    } => Resource::Buffer(self.skeleton_bone_buffer(
-                        SlotKey {
-                            owner: SlotOwner::Compute(program_key),
-                            group: group_index as u32,
-                            binding: resources.len() as u32,
-                        },
-                        skeleton,
-                        *count,
-                    )),
-                    BindingDesc::Buffer {
                         id,
                         count,
                         element_ty,
                         source,
                         ..
-                    } => {
-                        Resource::Buffer(self.storage_buffer_for(*id, source, *count, *element_ty))
-                    }
+                    } => Resource::Buffer(self.node_buffer(
+                        SlotKey {
+                            owner: SlotOwner::Compute(program_key),
+                            group: group_index as u32,
+                            binding: resources.len() as u32,
+                        },
+                        *id,
+                        source,
+                        *count,
+                        *element_ty,
+                        &None,
+                        &None,
+                        uniforms,
+                    )),
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
                     }
@@ -6814,6 +6814,18 @@ impl Renderer {
                 wgpu::BufferUsages::UNIFORM,
             );
         }
+        if let BufferSource::CameraViewports = source {
+            let mut data = vec![[0f32; 4]; count];
+            for (out, v) in data.iter_mut().zip(uniforms.camera_viewports) {
+                *out = [v.x as f32, v.y as f32, v.z as f32, v.w as f32];
+            }
+            return self.slot_buffer(
+                slot,
+                "three-rs camera viewports",
+                bytemuck::cast_slice(&data),
+                wgpu::BufferUsages::UNIFORM,
+            );
+        }
         // `ClippingNode`'s planes, from this draw's clipping context: the
         // buffer's `count` is the context's plane count, which is in the
         // program key, so the two agree and the context's own list is
@@ -7060,6 +7072,7 @@ impl Renderer {
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraViewports
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
@@ -7074,6 +7087,30 @@ impl Renderer {
                     .as_ref()
                     .expect("three-rs: instanceMatrix needs an InstancedMesh");
                 self.attribute_buffer("three-rs instanceMatrix", attribute, usage)
+            }
+            BufferSource::PreviousInstanceMatrix => {
+                let attribute = instance_matrix
+                    .as_ref()
+                    .expect("three-rs: instanceMatrix needs an InstancedMesh");
+                self.previous_attribute_buffer(attribute, usage)
+            }
+            BufferSource::InstancedAttribute(attribute) => {
+                let attribute = live_instances(attribute, count);
+                self.attribute_buffer("three-rs instance()", &attribute, usage)
+            }
+            BufferSource::PreviousInstancedAttribute(attribute) => {
+                self.previous_attribute_buffer(&live_instances(attribute, count), usage)
+            }
+            BufferSource::Value(value) => {
+                let bytes = value.bytes();
+                self.versioned_buffer(
+                    "three-rs buffer()",
+                    value.id(),
+                    value.version(),
+                    &bytes,
+                    value.update_ranges(),
+                    usage,
+                )
             }
             BufferSource::InstanceColor => {
                 let attribute = instance_color
@@ -9655,11 +9692,46 @@ impl Renderer {
         attribute: &InstanceData,
         usage: wgpu::BufferUsages,
     ) -> Serial<wgpu::Buffer> {
+        self.versioned_buffer(
+            label,
+            attribute.id,
+            attribute.version,
+            bytemuck::cast_slice(attribute.array.as_slice()),
+            &attribute.update_ranges,
+            usage,
+        )
+    }
+
+    /// [`attribute_buffer`](Self::attribute_buffer) of `getPreviousInstance()`'s
+    /// clone of `attribute`.
+    fn previous_attribute_buffer(
+        &mut self,
+        attribute: &InstanceData,
+        usage: wgpu::BufferUsages,
+    ) -> Serial<wgpu::Buffer> {
+        let frame_id = self.node_frame.frame_id;
+        let previous = self
+            .node_frame
+            .velocity
+            .previous_instances(frame_id, attribute);
+        self.attribute_buffer("three-rs previousInstanceMatrix", &previous, usage)
+    }
+
+    /// [`attribute_buffer`](Self::attribute_buffer) over any array of 32-bit
+    /// elements with an attribute's id, version and update ranges.
+    fn versioned_buffer(
+        &mut self,
+        label: &str,
+        id: usize,
+        version: u32,
+        bytes: &[u8],
+        update_ranges: &std::cell::RefCell<Vec<UpdateRange>>,
+        usage: wgpu::BufferUsages,
+    ) -> Serial<wgpu::Buffer> {
         let frames = self.node_frame.frame_id;
-        let bytes: &[u8] = bytemuck::cast_slice(attribute.array.as_slice());
-        if let Some(entry) = self.attribute_buffers.get_mut(&(attribute.id, usage)) {
+        if let Some(entry) = self.attribute_buffers.get_mut(&(id, usage)) {
             entry.last_used = frames;
-            if entry.version == attribute.version {
+            if entry.version == version {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {
@@ -9667,11 +9739,11 @@ impl Renderer {
                     &self.queue,
                     &entry.buffer.gpu,
                     bytes,
-                    attribute.array.len(),
-                    &attribute.update_ranges.borrow(),
+                    bytes.len() / std::mem::size_of::<f32>(),
+                    &update_ranges.borrow(),
                 );
-                attribute.update_ranges.borrow_mut().clear();
-                entry.version = attribute.version;
+                update_ranges.borrow_mut().clear();
+                entry.version = version;
                 if wrote {
                     self.info.build.buffers_written += 1;
                 }
@@ -9680,13 +9752,13 @@ impl Renderer {
         }
         let buffer = self.create_buffer_init(label, bytes, usage);
         let buffer = self.serial(buffer);
-        attribute.update_ranges.borrow_mut().clear();
+        update_ranges.borrow_mut().clear();
         self.info.build.buffers_written += 1;
         self.attribute_buffers.insert(
-            (attribute.id, usage),
+            (id, usage),
             AttributeBuffer {
                 buffer: buffer.clone(),
-                version: attribute.version,
+                version,
                 last_used: frames,
             },
         );
@@ -10746,6 +10818,17 @@ fn hash_of(value: &impl std::hash::Hash) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
+}
+
+/// `instance()`'s attribute now, checked against the count it was built for.
+fn live_instances(attribute: &crate::nodes::node::LiveAttribute, count: usize) -> InstanceData {
+    let data = attribute.read();
+    assert!(
+        data.count().max(1) >= count,
+        "three-rs: instance() was built for {count} instances and its attribute now has {}",
+        data.count()
+    );
+    data
 }
 
 /// The stride WGSL gives one element of a runtime-sized `array< T >` in a
