@@ -2,6 +2,7 @@
 
 use crate::error::Error;
 use crate::materials::MeshBasicNodeMaterial;
+use crate::math::ColorSpace;
 use crate::nodes::tsl::{texture_uv, uv};
 use crate::objects::QuadMesh;
 use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer};
@@ -42,7 +43,8 @@ pub fn decompress(
     )?;
     // `renderer.outputColorSpace = blitTexture.colorSpace`: an sRGB source is
     // decoded when sampled, so it has to be encoded again when written.
-    if blit_texture.format().is_srgb() {
+    let is_srgb = blit_texture.format().is_srgb();
+    if is_srgb {
         target
             .texture()
             .set_format(wgpu::TextureFormat::Rgba8UnormSrgb);
@@ -68,7 +70,12 @@ pub fn decompress(
         readable.set_min_filter(source.min_filter);
         readable.set_mag_filter(source.mag_filter);
         readable.set_wrapping(source.wrap_s, source.wrap_t);
-        readable.set_color_space(source.color_space);
+        // `Texture::compressed` takes an sRGB format without setting `color_space`.
+        readable.set_color_space(if is_srgb {
+            ColorSpace::Srgb
+        } else {
+            source.color_space
+        });
     }
     Ok(readable)
 }

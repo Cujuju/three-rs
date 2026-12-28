@@ -5,6 +5,7 @@
 //! One test function, because each renderer builds its own device and cargo
 //! runs test functions concurrently.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
 use three_rs::nodes::tsl::{
@@ -13,8 +14,8 @@ use three_rs::nodes::tsl::{
 use three_rs::nodes::{NodeRef, Type};
 use three_rs::textures::{DataArrayTexture, Image, MinFilter, TextureFilter, Wrapping};
 use three_rs::{
-    plane_geometry, ColorSpace, Mesh, MeshBasicNodeMaterial, OrthographicCamera, Renderer,
-    RendererParameters, Scene, Texture,
+    plane_geometry, ColorSpace, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
+    Renderer, RendererParameters, Scene, Texture,
 };
 
 const SIZE: u32 = 8;
@@ -33,15 +34,21 @@ fn rgb(color: [u8; 4]) -> [u8; 3] {
 
 /// Draws a full-frame quad of one colour node and reads its middle pixel.
 fn draw(renderer: &mut Renderer, color: NodeRef) -> [u8; 3] {
+    draw_scene(renderer, &quad(color).0)
+}
+
+fn quad(color: NodeRef) -> (Scene, ObjectRef) {
     let mut material = MeshBasicNodeMaterial::new();
     material.color_node = Some(color);
     let scene = Scene::new();
-    scene.add(&Mesh::new(
-        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
-        material,
-    ));
+    let mesh = Mesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), material);
+    scene.add(&mesh);
+    (scene, mesh)
+}
+
+fn draw_scene(renderer: &mut Renderer, scene: &Scene) -> [u8; 3] {
     let mut camera = OrthographicCamera::new(-0.5, 0.5, 0.5, -0.5, -1.0, 1.0);
-    renderer.render(&scene, &mut camera);
+    renderer.render(scene, &mut camera);
     let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
     let middle = ((height / 2 * width + width / 2) * 4) as usize;
     [pixels[middle], pixels[middle + 1], pixels[middle + 2]]
@@ -72,6 +79,20 @@ fn array_textures_sample_with_their_own_settings() {
     assert_eq!(tap(renderer, 1.25, 0), rgb(GREEN), "clamped");
     map.set_wrapping(Wrapping::Repeat, Wrapping::ClampToEdge);
     assert_eq!(tap(renderer, 1.25, 0), rgb(RED), "repeated");
+
+    // -- the shader does that wrapping, so a drawn material has to rebuild ---
+    let (scene, mesh) = quad(data_array_texture(&map, at(1.25, 0.5), int(0)));
+    assert_eq!(draw_scene(renderer, &scene), rgb(RED), "repeated");
+    map.set_wrapping(Wrapping::ClampToEdge, Wrapping::ClampToEdge);
+    mesh.borrow_mut()
+        .mesh_mut()
+        .unwrap()
+        .material
+        .as_mut()
+        .unwrap()
+        .set_needs_update();
+    assert_eq!(draw_scene(renderer, &scene), rgb(GREEN), "clamped again");
+    map.set_wrapping(Wrapping::Repeat, Wrapping::ClampToEdge);
 
     // -- LinearFilter: a real sampler, on the same texture ------------------
     map.set_min_filter(MinFilter::Linear);
@@ -124,6 +145,21 @@ fn array_textures_sample_with_their_own_settings() {
         float(1.0),
     ]);
     assert_eq!(draw(renderer, color), [204, 51, 51]);
+
+    // -- 16-bit normalized: `textureLoad`, whatever the filters -------------
+    if renderer
+        .device()
+        .features()
+        .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+    {
+        let texels = [0u16, 0x3333].map(u16::to_le_bytes).concat();
+        let deep = DataArrayTexture::with_format(texels, 1, 1, 2, wgpu::TextureFormat::R16Unorm);
+        deep.set_min_filter(MinFilter::Linear);
+        deep.set_mag_filter(TextureFilter::Linear);
+        let value = data_array_texture(&deep, at(0.5, 0.5), int(1));
+        let color = vec4_join(vec![value.clone(), value.clone(), value, float(1.0)]);
+        assert_eq!(draw(renderer, color), [51, 51, 51]);
+    }
 
     // -- flipY turns every layer over on upload -----------------------------
     let column = DataArrayTexture::with_format([RED, GREEN, BLUE, BLACK].concat(), 1, 2, 2, unorm);
@@ -196,4 +232,16 @@ fn array_textures_sample_with_their_own_settings() {
             );
         }
     }
+
+    // -- a format the mipmap pass cannot draw into is refused by name -------
+    let integers =
+        DataArrayTexture::with_format(vec![0; 16], 2, 2, 1, wgpu::TextureFormat::Rgba8Uint);
+    integers.set_generate_mipmaps(true);
+    let color = data_array_texture(&integers, at(0.5, 0.5), int(0)).to(Type::Vec4);
+    let refused = catch_unwind(AssertUnwindSafe(|| draw(renderer, color))).unwrap_err();
+    let message = refused.downcast_ref::<String>().unwrap();
+    assert!(
+        message.contains("cannot have generated mipmaps"),
+        "{message}"
+    );
 }

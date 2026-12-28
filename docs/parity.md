@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
-| textures | 18 | 11 | 5 | 0 | 2 | 69% |
+| textures | 18 | 10 | 6 | 0 | 2 | 62% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **947** | **94** | **158** | **120** | **79%** |
+| **total** | **1319** | **946** | **95** | **158** | **120** | **79%** |
 
 TSL by family:
 
@@ -380,7 +380,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 11 Present, 5 Partial, 0 Absent, 2 N.A.
+18 rows: 10 Present, 6 Partial, 0 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -388,7 +388,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `VideoFrameTexture` | Partial | Texture::from_external_image / set_external_image (src/textures/texture.rs, wasm32) | tools/web_canvas_texture.mjs (Chrome WebGPU) | wasm32-only via `wgpu::ExternalImageSource::VideoFrame` with `VideoTexture` defaults; no separate class or native WebCodecs |
 | `FramebufferTexture` | Partial | Texture::framebuffer (src/textures/framebuffer_texture.rs) | tests/textures_reference.rs (defaults oracle); webgpu_backdrop (graded) | constructor on Texture; `renderer.copyFramebufferToTexture` is not public yet |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs:314) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
-| `DataArrayTexture` | Present | DataArrayTexture (src/textures/data_array_texture.rs) | tests/textures_reference.rs (defaults, clone and WGSL oracle), tests/renderer_array_texture_sampling.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | `wrapR` is not stored: WebGPU clamps the layer index |
+| `DataArrayTexture` | Partial | DataArrayTexture (src/textures/data_array_texture.rs) | tests/textures_reference.rs (defaults, clone and WGSL oracle), tests/renderer_array_texture_sampling.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | `wrapR` is not stored: WebGPU clamps the layer index; filtering a float32 array panics without `FLOAT32_FILTERABLE` (#92) |
 | `Data3DTexture` | Present | Data3DTexture (src/textures/data3d_texture.rs:60) | webgpu_volume_perlin |  |
 | `CompressedTexture` | Present | Texture::compressed (src/textures/compressed_texture.rs:33) | tests/ktx2_loader.rs; webgpu_loader_gltf_compressed |  |
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |

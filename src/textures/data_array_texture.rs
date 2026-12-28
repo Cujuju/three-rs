@@ -115,8 +115,12 @@ impl DataArrayTexture {
     /// [`wgpu::TextureFormat::Rgba8Unorm`], and with `SRGBColorSpace`
     /// [`wgpu::TextureFormat::Rgba8UnormSrgb`].
     ///
-    /// An integer format is read as `u32` or `i32` components and never
-    /// filtered.
+    /// An integer format is read as `u32` or `i32` components. Neither it nor a
+    /// 16-bit normalized format is ever filtered.
+    ///
+    /// Filtering a 32-bit float format needs
+    /// [`wgpu::Features::FLOAT32_FILTERABLE`]. Without it the first draw panics,
+    /// as for a 2-D [`Texture`](super::Texture); three.js falls back to nearest.
     ///
     /// Panics if `format` is block-compressed or depth, or `data` is not exactly
     /// `width * height * depth` texels of it.
@@ -221,7 +225,8 @@ impl DataArrayTexture {
     }
 
     /// `texture.wrapS = wrap_s; texture.wrapT = wrap_t`. `wrapR` has no effect
-    /// on an array: WebGPU clamps the layer index.
+    /// on an array: WebGPU clamps the layer index. With `NearestFilter` on both
+    /// filters the shader does the wrapping, so it needs `material.needsUpdate`.
     pub fn set_wrapping(&self, wrap_s: Wrapping, wrap_t: Wrapping) {
         let mut inner = self.0.borrow_mut();
         inner.wrap_s = wrap_s;
@@ -233,7 +238,9 @@ impl DataArrayTexture {
         self.0.borrow_mut().anisotropy = anisotropy;
     }
 
-    /// `texture.generateMipmaps = value`, before the first upload.
+    /// `texture.generateMipmaps = value`, before the first upload. The format
+    /// must be filterable and renderable, or the first draw panics: integer and
+    /// `rgb9e5ufloat` formats are not.
     pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
         let mut inner = self.0.borrow_mut();
         assert!(
@@ -259,13 +266,18 @@ impl DataArrayTexture {
         }
     }
 
-    /// `WGSLNodeBuilder.isUnfilterable()`: an integer format, or
-    /// `NearestFilter` on both filters.
+    /// `WGSLNodeBuilder.isUnfilterable()`: an integer or 16-bit normalized
+    /// format, or `NearestFilter` on both filters.
     pub(crate) fn is_unfilterable(&self) -> bool {
         let inner = self.0.borrow();
         let nearest =
             inner.mag_filter == TextureFilter::Nearest && inner.min_filter == MinFilter::Nearest;
+        let norm16 = inner
+            .format
+            .required_features()
+            .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
         nearest
+            || norm16
             || !matches!(
                 inner.format.sample_type(None, None),
                 Some(wgpu::TextureSampleType::Float { .. })

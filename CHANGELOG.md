@@ -87,6 +87,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `flip_y` and `clone_texture`, sampled by the new `tsl::data_array_texture`.
   Array textures with `NearestFilter` both ways, compressed ones included, no
   longer panic.
+- **16-bit normalized textures** (`r16unorm` and its relatives) work on any
+  adapter with `TEXTURE_FORMAT_16BIT_NORM`, which the renderer now requests (#82).
 - **`Texture::framebuffer`** (`FramebufferTexture`) and
   **`Texture::set_source_texture`**, which moves an external texture to another
   `wgpu::Texture` (#82).

@@ -143,6 +143,15 @@ fn decompress_returns_a_readable_copy() {
     assert_eq!(copy.color_space(), ColorSpace::Srgb);
     assert_matches_three(&copy, "srgb", 1);
 
+    // -- as does one whose format alone says sRGB ---------------------------
+    let source = compressed(
+        vec![bc1(MIXED_565); 4],
+        wgpu::TextureFormat::Bc1RgbaUnormSrgb,
+    );
+    let copy = decompress(&source, None, &mut renderer).unwrap();
+    assert_eq!(copy.format(), wgpu::TextureFormat::Rgba8UnormSrgb);
+    assert_matches_three(&copy, "srgb", 1);
+
     // -- alpha survives, and so does the colour under it --------------------
     let source = compressed(vec![bc3(51, RED_565); 4], wgpu::TextureFormat::Bc3RgbaUnorm);
     let copy = decompress(&source, None, &mut renderer).unwrap();

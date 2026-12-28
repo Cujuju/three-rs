@@ -1782,7 +1782,11 @@ impl Renderer {
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
+        //
+        // `TEXTURE_FORMAT_16BIT_NORM` gates `r16unorm` and its relatives, part of
+        // WebGPU's `texture-formats-tier1`, which three requests the same way.
         let wanted = wgpu::Features::FLOAT32_FILTERABLE
+            | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | COMPRESSION_FEATURES
@@ -7221,6 +7225,31 @@ impl Renderer {
         );
     }
 
+    /// Fails before wgpu's validation error when the device lacks the feature
+    /// that gates `format`.
+    fn assert_format_supported(&self, format: wgpu::TextureFormat) {
+        let missing = format.required_features() - self.device.features();
+        assert!(
+            missing.is_empty(),
+            "three-rs: {format:?} needs {missing:?}, which this device does not have \
+             (see Ktx2Loader::detect_support)"
+        );
+    }
+
+    /// Mip generation filters each level into the next as a render attachment.
+    fn assert_mipmap_format(&self, format: wgpu::TextureFormat) {
+        let features = format.guaranteed_format_features(self.device.features());
+        assert!(
+            features
+                .allowed_usages
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                && features
+                    .flags
+                    .contains(wgpu::TextureFormatFeatureFlags::FILTERABLE),
+            "three-rs: {format:?} cannot have generated mipmaps on this device"
+        );
+    }
+
     // -- resources -------------------------------------------------------
 
     /// `Background`'s skybox geometry, built once per renderer just as
@@ -7316,9 +7345,11 @@ impl Renderer {
                 "three-rs: filtering {format:?} needs wgpu::Features::FLOAT32_FILTERABLE, \
                  which this adapter does not expose"
             );
+            self.assert_format_supported(format);
             let mip_level_count = texture.mip_level_count();
             let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
             if mip_level_count > 1 {
+                self.assert_mipmap_format(format);
                 usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
             }
             let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -7605,12 +7636,7 @@ impl Renderer {
         // can carry. `Ktx2Loader::detect_support` only picks a compressed
         // target the device has; a texture built by hand for another device
         // fails here instead of as a wgpu validation error.
-        let missing = format.required_features() - self.device.features();
-        assert!(
-            missing.is_empty(),
-            "three-rs: {format:?} needs {missing:?}, which this device does not have \
-             (see Ktx2Loader::detect_support)"
-        );
+        self.assert_format_supported(format);
 
         // A texture that brings its own levels (`texture.mipmaps`) never has
         // them generated, so it is never a render attachment — which a
