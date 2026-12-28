@@ -76,7 +76,7 @@ pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use mtl_loader::{MaterialCreator, MtlLoader, MtlMaterialOptions};
-pub use obj_loader::{Obj, ObjLoader};
+pub use obj_loader::{Obj, ObjLoader, ObjMaterialsLoader};
 pub use pcd_loader::PcdLoader;
 pub use ply_loader::PlyLoader;
 pub use pvr_loader::PvrLoader;

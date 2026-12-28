@@ -136,7 +136,8 @@ have their own sections after the release they ship with. The format follows [Ke
   parses (`tests/loaders_models.rs`). MTL's `disp` and `-mm` are read past:
   there is no `displacementMap`.
 - **`ObjLoader`** (#79): `l` and `p` elements, vertices-only point clouds,
-  material names, and `set_materials()` with an `MtlLoader` library.
+  material names, and `set_materials()`, which gives an `ObjMaterialsLoader`
+  for an `MtlLoader` library.
 - **`Line::with_materials`, `LineSegments::with_materials` and
   `Points::with_materials`** (#79): one material per geometry group.
 - **`BufferAttribute::float64`** (#79): a `Float64Array` attribute, uploaded as
@@ -330,9 +331,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`Texture::external` uses `LinearMipmapLinearFilter`** (#82), three.js'
   default, so a source with several levels is filtered between them.
 - **Breaking** (#79): a material's `name` is a `Cow<'static, str>` (use
-  `.into()`); `Line` and `Points` have a `materials` field; `ObjLoader` is
-  built with `new()`; `Error::Model`, `ArrayKind::F64` and `TypedArray::F64`
-  are new variants.
+  `.into()`); `Line` and `Points` have a `materials` field; `Error::Model`,
+  `ArrayKind::F64` and `TypedArray::F64` are new variants.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

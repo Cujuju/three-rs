@@ -54,10 +54,14 @@ pub struct Obj {
 }
 
 /// `new OBJLoader()`.
-#[derive(Clone, Default)]
-pub struct ObjLoader {
+#[derive(Debug, Clone, Default)]
+pub struct ObjLoader;
+
+/// An `OBJLoader` with a material library, from [`ObjLoader::set_materials`].
+#[derive(Clone)]
+pub struct ObjMaterialsLoader {
     /// `loader.materials`. `create()` caches in it, as it does upstream.
-    materials: Option<RefCell<MaterialCreator>>,
+    materials: RefCell<MaterialCreator>,
 }
 
 /// `geometry.type`.
@@ -513,232 +517,254 @@ fn for_primitive(material: MeshBasicNodeMaterial, primitive: Primitive) -> MeshB
 impl ObjLoader {
     /// `new OBJLoader()`.
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
-    /// `loader.setMaterials( materials )`: what `usemtl` names stand for.
-    pub fn set_materials(&mut self, materials: MaterialCreator) -> &mut Self {
-        self.materials = Some(RefCell::new(materials));
-        self
+    /// `loader.setMaterials( materials )`: what `usemtl` names stand for. It
+    /// gives a loader to use in this one's place.
+    pub fn set_materials(&self, materials: MaterialCreator) -> ObjMaterialsLoader {
+        ObjMaterialsLoader {
+            materials: RefCell::new(materials),
+        }
     }
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Obj, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        self.parse(&String::from_utf8_lossy(&bytes))
+        self.parse(&read(path.as_ref())?)
     }
 
     /// `loader.parse( text )`.
     pub fn parse(&self, text: &str) -> Result<Obj, Error> {
-        let mut state = ParserState::new();
+        parse(text, None)
+    }
+}
 
-        // This is faster than String.split with regex that splits on both
-        let text = text.replace("\r\n", "\n");
-        // join lines separated by a line continuation character (\)
-        let text = text.replace("\\\n", "");
+impl ObjMaterialsLoader {
+    /// `loader.loadAsync( url )`, synchronously.
+    pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Obj, Error> {
+        self.parse(&read(path.as_ref())?)
+    }
 
-        for line in text.split('\n') {
-            let line = line.trim_start_matches(is_js_whitespace);
-            let Some(line_first_char) = line.chars().next() else {
-                continue;
-            };
+    /// `loader.parse( text )`.
+    pub fn parse(&self, text: &str) -> Result<Obj, Error> {
+        parse(text, Some(&self.materials))
+    }
+}
 
-            // skip comments
-            if line_first_char == '#' {
-                continue;
-            }
+fn read(path: &Path) -> Result<String, Error> {
+    let bytes = crate::io::read(path)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
 
-            if line_first_char == 'v' {
-                let data = split_whitespace_runs(line);
-                let float = |i: usize| data.get(i).map_or(f64::NAN, |s| parse_float(s));
-                match data[0] {
-                    "v" => {
-                        state.vertices.extend([float(1), float(2), float(3)]);
-                        if data.len() >= 7 {
-                            let mut color = Color::default();
-                            color.set_rgb(float(4), float(5), float(6), ColorSpace::Srgb);
-                            state
-                                .colors
-                                .extend([Some(color.r), Some(color.g), Some(color.b)]);
-                        } else {
-                            // if no colors are defined, add placeholders so
-                            // color and vertex indices match
-                            state.colors.extend([None; 3]);
-                        }
-                    }
-                    "vn" => state.normals.extend([float(1), float(2), float(3)]),
-                    "vt" => state.uvs.extend([float(1), float(2)]),
-                    _ => {}
-                }
-            } else if line_first_char == 'f' {
-                let line_data = trim(&line[1..]);
-                let face_vertices: Vec<Vec<&str>> = split_whitespace_runs(line_data)
-                    .into_iter()
-                    .filter(|vertex| !vertex.is_empty())
-                    .map(|vertex| vertex.split('/').collect())
-                    .collect();
+/// `loader.parse( text )`, with `loader.materials`.
+fn parse(text: &str, library: Option<&RefCell<MaterialCreator>>) -> Result<Obj, Error> {
+    let mut state = ParserState::new();
 
-                // Draw an edge between the first vertex and all subsequent
-                // vertices to form an n-gon
-                for j in 1..face_vertices.len().saturating_sub(1) {
-                    state.add_face([&face_vertices[0], &face_vertices[j], &face_vertices[j + 1]]);
-                }
-            } else if line_first_char == 'l' {
-                let parts: Vec<&str> = trim(&line[1..]).split(' ').collect();
-                if line.contains('/') {
-                    let mut vertices = Vec::new();
-                    let mut uvs = Vec::new();
-                    for part in parts {
-                        let mut indices = part.split('/');
-                        vertices.extend(indices.next().filter(|vertex| !vertex.is_empty()));
-                        let uv = indices.next();
-                        if uv != Some("") {
-                            uvs.push(uv);
-                        }
-                    }
-                    state.add_line_geometry(&vertices, &uvs);
-                } else {
-                    state.add_line_geometry(&parts, &[]);
-                }
-            } else if line_first_char == 'p' {
-                let points: Vec<&str> = trim(&line[1..]).split(' ').collect();
-                state.add_point_geometry(&points);
-            } else if let Some(name) = object_name(line) {
-                // o object_name
-                // or
-                // g group_name
-                state.start_object(&name, true);
-            } else if let Some(name) = line.strip_prefix("usemtl ") {
-                // material
-                state.object().start_material(trim(name));
-            } else if let Some(library) = line.strip_prefix("mtllib ") {
-                // mtl file
-                state.material_libraries.push(trim(library).to_string());
-            } else if line.starts_with("usemap ") {
-                // the line is parsed but ignored since the loader assumes
-                // textures are defined MTL files
-            } else if line_first_char == 's' {
-                let result: Vec<&str> = line.split(' ').collect();
-                let smooth = match result.get(1) {
-                    Some(value) => {
-                        let value = trim(value).to_lowercase();
-                        value != "0" && value != "off"
-                    }
-                    // ZBrush can produce "s" lines #11707
-                    None => true,
-                };
-                let object = state.object();
-                object.smooth = smooth;
-                if let Some(material) = object.materials.last_mut() {
-                    material.smooth = smooth;
-                }
-            }
-            // Anything else — `'\0'` included — is skipped, where three
-            // `console.warn`s an unexpected line.
+    // This is faster than String.split with regex that splits on both
+    let text = text.replace("\r\n", "\n");
+    // join lines separated by a line continuation character (\)
+    let text = text.replace("\\\n", "");
+
+    for line in text.split('\n') {
+        let line = line.trim_start_matches(is_js_whitespace);
+        let Some(line_first_char) = line.chars().next() else {
+            continue;
+        };
+
+        // skip comments
+        if line_first_char == '#' {
+            continue;
         }
 
-        state.finalize();
-
-        let container = Group::new();
-
-        let f32s = |values: &[f64]| values.iter().map(|&v| v as f32).collect::<Vec<f32>>();
-
-        let has_primitives = !(state.objects.len() == 1 && state.objects[0].vertices.is_empty());
-        if !has_primitives {
-            // if there is only the default parser state object with no geometry
-            // data, interpret data as point cloud
-            if !state.vertices.is_empty() {
-                let mut material = default_material(Primitive::Points);
-                let mut geometry = BufferGeometry::new();
-                geometry.set_attribute("position", BufferAttribute::new(f32s(&state.vertices), 3));
-                if state.colors[0].is_some() {
-                    let colors: Vec<f64> =
-                        state.colors.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
-                    geometry.set_attribute("color", BufferAttribute::new(f32s(&colors), 3));
-                    material.vertex_colors = true;
+        if line_first_char == 'v' {
+            let data = split_whitespace_runs(line);
+            let float = |i: usize| data.get(i).map_or(f64::NAN, |s| parse_float(s));
+            match data[0] {
+                "v" => {
+                    state.vertices.extend([float(1), float(2), float(3)]);
+                    if data.len() >= 7 {
+                        let mut color = Color::default();
+                        color.set_rgb(float(4), float(5), float(6), ColorSpace::Srgb);
+                        state
+                            .colors
+                            .extend([Some(color.r), Some(color.g), Some(color.b)]);
+                    } else {
+                        // if no colors are defined, add placeholders so
+                        // color and vertex indices match
+                        state.colors.extend([None; 3]);
+                    }
                 }
-                container.add(&Points::new(Rc::new(geometry), material));
+                "vn" => state.normals.extend([float(1), float(2), float(3)]),
+                "vt" => state.uvs.extend([float(1), float(2)]),
+                _ => {}
             }
-            return Ok(Obj {
-                group: container,
-                material_libraries: state.material_libraries,
+        } else if line_first_char == 'f' {
+            let line_data = trim(&line[1..]);
+            let face_vertices: Vec<Vec<&str>> = split_whitespace_runs(line_data)
+                .into_iter()
+                .filter(|vertex| !vertex.is_empty())
+                .map(|vertex| vertex.split('/').collect())
+                .collect();
+
+            // Draw an edge between the first vertex and all subsequent
+            // vertices to form an n-gon
+            for j in 1..face_vertices.len().saturating_sub(1) {
+                state.add_face([&face_vertices[0], &face_vertices[j], &face_vertices[j + 1]]);
+            }
+        } else if line_first_char == 'l' {
+            let parts: Vec<&str> = trim(&line[1..]).split(' ').collect();
+            if line.contains('/') {
+                let mut vertices = Vec::new();
+                let mut uvs = Vec::new();
+                for part in parts {
+                    let mut indices = part.split('/');
+                    vertices.extend(indices.next().filter(|vertex| !vertex.is_empty()));
+                    let uv = indices.next();
+                    if uv != Some("") {
+                        uvs.push(uv);
+                    }
+                }
+                state.add_line_geometry(&vertices, &uvs);
+            } else {
+                state.add_line_geometry(&parts, &[]);
+            }
+        } else if line_first_char == 'p' {
+            let points: Vec<&str> = trim(&line[1..]).split(' ').collect();
+            state.add_point_geometry(&points);
+        } else if let Some(name) = object_name(line) {
+            // o object_name
+            // or
+            // g group_name
+            state.start_object(&name, true);
+        } else if let Some(name) = line.strip_prefix("usemtl ") {
+            // material
+            state.object().start_material(trim(name));
+        } else if let Some(library) = line.strip_prefix("mtllib ") {
+            // mtl file
+            state.material_libraries.push(trim(library).to_string());
+        } else if line.starts_with("usemap ") {
+            // the line is parsed but ignored since the loader assumes
+            // textures are defined MTL files
+        } else if line_first_char == 's' {
+            let result: Vec<&str> = line.split(' ').collect();
+            let smooth = match result.get(1) {
+                Some(value) => {
+                    let value = trim(value).to_lowercase();
+                    value != "0" && value != "off"
+                }
+                // ZBrush can produce "s" lines #11707
+                None => true,
+            };
+            let object = state.object();
+            object.smooth = smooth;
+            if let Some(material) = object.materials.last_mut() {
+                material.smooth = smooth;
+            }
+        }
+        // Anything else — `'\0'` included — is skipped, where three
+        // `console.warn`s an unexpected line.
+    }
+
+    state.finalize();
+
+    let container = Group::new();
+
+    let f32s = |values: &[f64]| values.iter().map(|&v| v as f32).collect::<Vec<f32>>();
+
+    let has_primitives = !(state.objects.len() == 1 && state.objects[0].vertices.is_empty());
+    if !has_primitives {
+        // if there is only the default parser state object with no geometry
+        // data, interpret data as point cloud
+        if !state.vertices.is_empty() {
+            let mut material = default_material(Primitive::Points);
+            let mut geometry = BufferGeometry::new();
+            geometry.set_attribute("position", BufferAttribute::new(f32s(&state.vertices), 3));
+            if state.colors[0].is_some() {
+                let colors: Vec<f64> = state.colors.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+                geometry.set_attribute("color", BufferAttribute::new(f32s(&colors), 3));
+                material.vertex_colors = true;
+            }
+            container.add(&Points::new(Rc::new(geometry), material));
+        }
+        return Ok(Obj {
+            group: container,
+            material_libraries: state.material_libraries,
+        });
+    }
+
+    // `state.materials`, by name, smoothing and vertex colours.
+    let mut materials: HashMap<(String, bool, bool), MeshBasicNodeMaterial> = HashMap::new();
+
+    for object in &state.objects {
+        // Skip o/g line declarations that did not follow with any faces
+        if object.vertices.is_empty() {
+            continue;
+        }
+
+        let mut geometry = BufferGeometry::new();
+        geometry.set_attribute("position", BufferAttribute::new(f32s(&object.vertices), 3));
+        if !object.normals.is_empty() {
+            geometry.set_attribute("normal", BufferAttribute::new(f32s(&object.normals), 3));
+        }
+        let has_vertex_colors = !object.colors.is_empty();
+        if has_vertex_colors {
+            geometry.set_attribute("color", BufferAttribute::new(f32s(&object.colors), 3));
+        }
+        if object.has_uv_indices {
+            geometry.set_attribute("uv", BufferAttribute::new(f32s(&object.uvs), 2));
+        }
+
+        // Create materials
+        let mut created: Vec<MeshBasicNodeMaterial> = Vec::new();
+        for source in &object.materials {
+            created.push(if let Some(creator) = library {
+                let material = creator.borrow_mut().create(&source.name)?;
+                for_primitive(material, object.primitive)
+            } else {
+                materials
+                    .entry((source.name.clone(), source.smooth, has_vertex_colors))
+                    .or_insert_with(|| {
+                        let mut material = default_material(object.primitive);
+                        material.name = source.name.clone().into();
+                        material.flat_shading = !source.smooth;
+                        material.vertex_colors = has_vertex_colors;
+                        material
+                    })
+                    .clone()
             });
         }
 
-        // `state.materials`, by name, smoothing and vertex colours.
-        let mut materials: HashMap<(String, bool, bool), MeshBasicNodeMaterial> = HashMap::new();
-
-        for object in &state.objects {
-            // Skip o/g line declarations that did not follow with any faces
-            if object.vertices.is_empty() {
-                continue;
+        // Create mesh
+        if created.len() > 1 {
+            for (mi, source) in object.materials.iter().enumerate() {
+                geometry.add_group(
+                    source.group_start.max(0) as usize,
+                    source.group_count.max(0) as usize,
+                    mi,
+                );
             }
-
-            let mut geometry = BufferGeometry::new();
-            geometry.set_attribute("position", BufferAttribute::new(f32s(&object.vertices), 3));
-            if !object.normals.is_empty() {
-                geometry.set_attribute("normal", BufferAttribute::new(f32s(&object.normals), 3));
-            }
-            let has_vertex_colors = !object.colors.is_empty();
-            if has_vertex_colors {
-                geometry.set_attribute("color", BufferAttribute::new(f32s(&object.colors), 3));
-            }
-            if object.has_uv_indices {
-                geometry.set_attribute("uv", BufferAttribute::new(f32s(&object.uvs), 2));
-            }
-
-            // Create materials
-            let mut created: Vec<MeshBasicNodeMaterial> = Vec::new();
-            for source in &object.materials {
-                created.push(if let Some(creator) = &self.materials {
-                    let material = creator.borrow_mut().create(&source.name)?;
-                    for_primitive(material, object.primitive)
-                } else {
-                    materials
-                        .entry((source.name.clone(), source.smooth, has_vertex_colors))
-                        .or_insert_with(|| {
-                            let mut material = default_material(object.primitive);
-                            material.name = source.name.clone().into();
-                            material.flat_shading = !source.smooth;
-                            material.vertex_colors = has_vertex_colors;
-                            material
-                        })
-                        .clone()
-                });
-            }
-
-            // Create mesh
-            if created.len() > 1 {
-                for (mi, source) in object.materials.iter().enumerate() {
-                    geometry.add_group(
-                        source.group_start.max(0) as usize,
-                        source.group_count.max(0) as usize,
-                        mi,
-                    );
-                }
-            }
-            let geometry = Rc::new(geometry);
-            let mesh = if created.len() > 1 {
-                match object.primitive {
-                    Primitive::Mesh => Mesh::with_materials(geometry, created),
-                    Primitive::Line => LineSegments::with_materials(geometry, created),
-                    Primitive::Points => Points::with_materials(geometry, created),
-                }
-            } else {
-                let material = created.remove(0);
-                match object.primitive {
-                    Primitive::Mesh => Mesh::new(geometry, Some(material)),
-                    Primitive::Line => LineSegments::new(geometry, material),
-                    Primitive::Points => Points::new(geometry, material),
-                }
-            };
-            mesh.borrow_mut().name = object.name.clone();
-            container.add(&mesh);
         }
-
-        Ok(Obj {
-            group: container,
-            material_libraries: state.material_libraries,
-        })
+        let geometry = Rc::new(geometry);
+        let mesh = if created.len() > 1 {
+            match object.primitive {
+                Primitive::Mesh => Mesh::with_materials(geometry, created),
+                Primitive::Line => LineSegments::with_materials(geometry, created),
+                Primitive::Points => Points::with_materials(geometry, created),
+            }
+        } else {
+            let material = created.remove(0);
+            match object.primitive {
+                Primitive::Mesh => Mesh::new(geometry, Some(material)),
+                Primitive::Line => LineSegments::new(geometry, material),
+                Primitive::Points => Points::new(geometry, material),
+            }
+        };
+        mesh.borrow_mut().name = object.name.clone();
+        container.add(&mesh);
     }
+
+    Ok(Obj {
+        group: container,
+        material_libraries: state.material_libraries,
+    })
 }

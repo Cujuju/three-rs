@@ -247,7 +247,7 @@ fn float64_positions_draw() {
     let array = points.iter().flat_map(|p| [p.x, p.y, p.z]).collect();
     let pixels = render(|scene| {
         let mut geometry = BufferGeometry::new();
-        geometry.set_attribute("position", BufferAttribute::float64(array, 3));
+        geometry.set_attribute("position", BufferAttribute::float64(array, 3, false));
         scene.add(&Points::new(
             Rc::new(geometry),
             PointsNodeMaterial::points(),

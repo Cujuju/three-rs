@@ -151,7 +151,7 @@ fn material(m: &MeshBasicNodeMaterial) -> Value {
         "name": m.name,
         "flatShading": m.flat_shading,
         "vertexColors": m.vertex_colors,
-        "color": [m.color.r, m.color.g, m.color.b].map(js_number),
+        "color": ([m.color.r, m.color.g, m.color.b].map(js_number)),
         "opacity": js_number(m.opacity),
         "transparent": m.transparent,
         "hasMap": m.map.is_some(),
@@ -223,11 +223,12 @@ fn vendor_models_match_three() {
         std::fs::read_to_string(path).unwrap()
     };
     for (file, want) in oracle()["models"].as_object().unwrap() {
-        let mut loader = ObjLoader::new();
-        if let Some(mtl) = want["mtl"].as_str() {
-            loader.set_materials(library(&read(mtl)));
+        let text = read(file);
+        let obj = match want["mtl"].as_str() {
+            Some(mtl) => ObjLoader.set_materials(library(&read(mtl))).parse(&text),
+            None => ObjLoader.parse(&text),
         }
-        let obj = loader.parse(&read(file)).unwrap();
+        .unwrap();
         check(file, &obj, want);
     }
 }
@@ -235,8 +236,7 @@ fn vendor_models_match_three() {
 #[test]
 fn a_material_library_matches_three() {
     let want = &oracle()["library"];
-    let mut loader = ObjLoader::new();
-    loader.set_materials(library(want["mtl"].as_str().unwrap()));
+    let loader = ObjLoader.set_materials(library(want["mtl"].as_str().unwrap()));
     let obj = loader.parse(want["text"].as_str().unwrap()).unwrap();
     check("library", &obj, want);
 }

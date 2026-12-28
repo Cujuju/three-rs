@@ -345,16 +345,12 @@ impl MaterialCreator {
             Some(load) => load(&url)?,
             None => TextureLoader::new().load(&url)?,
         };
-        {
-            let mut texture = texture.borrow_mut();
-            (texture.repeat.x, texture.repeat.y) = params.scale;
-            (texture.offset.x, texture.offset.y) = params.offset;
-            let wrap = self.options.wrap.unwrap_or(Wrapping::Repeat);
-            texture.wrap_s = wrap;
-            texture.wrap_t = wrap;
-            if color_space == ColorSpace::Srgb {
-                texture.color_space = color_space;
-            }
+        texture.set_repeat(params.scale.0, params.scale.1);
+        texture.set_offset(params.offset.0, params.offset.1);
+        let wrap = self.options.wrap.unwrap_or(Wrapping::Repeat);
+        texture.set_wrapping(wrap, wrap);
+        if color_space == ColorSpace::Srgb {
+            texture.set_color_space(color_space);
         }
         *slot(material) = Some(texture);
         Ok(())
