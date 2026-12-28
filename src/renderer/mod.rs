@@ -2570,7 +2570,7 @@ impl Renderer {
         // runs here instead: still after `updateMatrixWorld()` and the
         // scene-level cull, and still before anything reads `_multiDrawCount`,
         // the indirect texture or the bind group built from it.
-        // Skipped during `compile()` so `BatchedMesh` bounds/sort caches and
+        // Skipped during `compile()` so the `BatchedMesh` draw list and
         // `LineSegments2.resolution` stay untouched before the first render.
         if mode == PassMode::Draw {
             let batch_camera = crate::objects::BatchCamera {
@@ -2588,7 +2588,11 @@ impl Renderer {
                 let matrix_world = item.matrix_world;
                 let mut object = item.node.borrow_mut();
                 if let Some(batched) = object.payload.batched_mesh_mut() {
-                    batched.on_before_render(&matrix_world, &batch_camera);
+                    batched.on_before_render_array(
+                        &matrix_world,
+                        &batch_camera,
+                        camera.sub_cameras(),
+                    );
                 }
                 if let Some(segments) = object
                     .payload

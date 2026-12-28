@@ -102,6 +102,9 @@ fn main_pass_culled_batched_mesh_draws_nothing_and_counts_zero() {
     let mut mat = MeshBasicNodeMaterial::new();
     mat.color = Color::from_hex(0xff2020);
     let batched = BatchedMesh::new(4, 32, 64, mat);
+    // Leaves only the per-instance cull: the batch's own sphere is cached, and
+    // these tests move an instance after the first cull.
+    batched.borrow_mut().frustum_culled = false;
     let instance_b = {
         let mut obj = batched.borrow_mut();
         let bm = obj.payload.batched_mesh_mut().unwrap();
@@ -198,6 +201,9 @@ fn main_pass_zero_instances_indexed_and_unindexed_draw_nothing() {
         let mut mat = MeshBasicNodeMaterial::new();
         mat.color = Color::from_hex(0xff00ff);
         let batched = BatchedMesh::new(2, 16, 24, mat);
+        // Leaves only the per-instance cull: the batch's own sphere is cached
+        // empty before the first instance is added below.
+        batched.borrow_mut().frustum_culled = false;
         let geom = if indexed {
             xy_quad(0.0, 0.0, 32.0, 32.0)
         } else {
@@ -308,6 +314,9 @@ fn directional_shadow_pass_culled_batched_mesh_casts_no_shadow() {
     let mut batch_mat = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
     batch_mat.side = Side::Double;
     let batched = BatchedMesh::new(4, 64, 128, batch_mat);
+    // Leaves only the per-instance cull: the batch's own sphere is cached, and
+    // these tests move an instance after the first cull.
+    batched.borrow_mut().frustum_culled = false;
     let instance_b = {
         let mut obj = batched.borrow_mut();
         obj.cast_shadow = true;
@@ -424,6 +433,9 @@ fn point_shadow_pass_culled_batched_mesh_casts_no_shadow() {
     let mut batch_mat = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
     batch_mat.side = Side::Double;
     let batched = BatchedMesh::new(4, 64, 128, batch_mat);
+    // Leaves only the per-instance cull: the batch's own sphere is cached, and
+    // these tests move an instance after the first cull.
+    batched.borrow_mut().frustum_culled = false;
     let instance_b = {
         let mut obj = batched.borrow_mut();
         obj.cast_shadow = true;
@@ -517,6 +529,9 @@ fn compile_warms_empty_batched_mesh_for_main_and_shadow_passes() {
     let mut batch_mat = MeshBasicNodeMaterial::phong(Color::from_hex(0xff2020));
     batch_mat.side = Side::Double;
     let batched = BatchedMesh::new(4, 64, 128, batch_mat);
+    // Leaves only the per-instance cull: the batch's own sphere is cached, and
+    // these tests move an instance after the first cull.
+    batched.borrow_mut().frustum_culled = false;
     let instance_b = {
         let mut obj = batched.borrow_mut();
         obj.cast_shadow = true;
@@ -575,4 +590,55 @@ fn compile_warms_empty_batched_mesh_for_main_and_shadow_passes() {
         centre[0] > 180 && centre[1] < 80,
         "first visible instance should draw red at centre, got {centre:?}"
     );
+}
+
+/// Issue #71: the added geometry sits outside the camera, and its instance's
+/// matrix brings it into view. The batch must be culled by its instances'
+/// bounds, so it draws, and `compile()` warms its pipeline.
+#[test]
+fn instance_translated_into_view_is_compiled_and_drawn() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(64.0);
+    renderer.set_output_color_space(ColorSpace::LinearSrgb);
+
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x0000ff));
+    let mut mat = MeshBasicNodeMaterial::new();
+    mat.color = Color::from_hex(0xff2020);
+    let batched = BatchedMesh::new(1, 4, 6, mat);
+    let instance = {
+        let mut obj = batched.borrow_mut();
+        let bm = obj.payload.batched_mesh_mut().unwrap();
+        let geometry = bm.add_geometry(&xy_quad(500.0, 0.0, 564.0, 64.0));
+        let id = bm.add_instance(geometry);
+        let mut m = Matrix4::identity();
+        m.make_translation(-500.0, 0.0, 0.0);
+        bm.set_matrix_at(id, &m);
+        id
+    };
+    scene.add(&batched);
+
+    let mut camera = OrthographicCamera::new(0.0, 64.0, 64.0, 0.0, 0.1, 100.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+
+    renderer.compile(&scene, &mut camera);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+    assert_eq!(renderer.info().render.calls, 1);
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    let centre = centre_rgb(w, h, &pixels);
+    assert!(centre[0] > 200 && centre[2] < 50, "got {centre:?}");
+
+    // Out of view with a recomputed sphere: the whole batch is culled.
+    {
+        let mut obj = batched.borrow_mut();
+        let bm = obj.payload.batched_mesh_mut().unwrap();
+        bm.set_matrix_at(instance, &Matrix4::identity());
+        bm.compute_bounding_sphere();
+        // Only the object-level cull can drop the draw now.
+        bm.per_object_frustum_culled = false;
+    }
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().render.calls, 0);
 }

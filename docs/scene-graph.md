@@ -150,7 +150,9 @@ deliberately asymmetric, as three.js' are:
   children still are, which is how rung 5's bulb spheres reach the draw list (see
   "Lights in the tree" below).
 - a mesh **or a line** is culled when `frustumCulled` is set and its geometry's
-  bounding sphere, pushed through `matrixWorld`, misses the frustum; then
+  bounding sphere, pushed through `matrixWorld`, misses the frustum (an
+  `InstancedMesh` or `BatchedMesh` uses its own sphere over all its instances,
+  computed by the first cull and cached until `compute_bounding_sphere()`); then
   skipped again if its material is not `visible`; otherwise pushed with `z` =
   the bounding-sphere centre in clip space (a `Vector4`, no perspective divide).
   three.js has one arm for all three of `isMesh || isLine || isPoints`, and so
