@@ -7003,7 +7003,10 @@ impl Renderer {
             TextureSource::DataArray(data) => {
                 assert!(matches!(
                     kind,
-                    TextureKind::Float2DArray | TextureKind::Sampled2DArray
+                    TextureKind::Float2DArray
+                        | TextureKind::Sampled2DArray
+                        | TextureKind::Uint2DArray
+                        | TextureKind::Sint2DArray
                 ));
                 let gpu = self.ensure_data_array_texture(data);
                 (data.id(), gpu, Some(wgpu::TextureViewDimension::D2Array))
@@ -7341,10 +7344,12 @@ impl Renderer {
                 let inner = texture.borrow();
                 if !created && !inner.layer_updates.is_empty() {
                     for &layer in &inner.layer_updates {
-                        self.write_array_layers(&gpu, inner.data.bytes(), layer..layer + 1);
+                        self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
                     }
                 } else {
-                    self.write_array_layers(&gpu, inner.data.bytes(), 0..depth);
+                    for layer in 0..depth {
+                        self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
+                    }
                 }
             }
             self.generate_mipmaps(&gpu);
@@ -7356,14 +7361,22 @@ impl Renderer {
         texture.with_gpu(|gpu| gpu.clone())
     }
 
-    /// Writes `layers` of level 0 from `data`, which holds every layer.
-    fn write_array_layers(&self, gpu: &wgpu::Texture, data: &[u8], layers: std::ops::Range<u32>) {
+    /// Writes one layer of level 0 from `data`, which holds every layer.
+    fn write_array_layer(&self, gpu: &wgpu::Texture, data: &[u8], layer: u32, flip_y: bool) {
         let texel_bytes = gpu
             .format()
             .block_copy_size(None)
             .expect("three-rs: the texture format has no single block size");
         let bytes_per_row = gpu.width() * texel_bytes;
         let layer_bytes = bytes_per_row as usize * gpu.height() as usize;
+        let start = layer as usize * layer_bytes;
+        let rows = &data[start..start + layer_bytes];
+        let rows = if flip_y {
+            let flipped = rows.rchunks_exact(bytes_per_row as usize);
+            std::borrow::Cow::Owned(flipped.flatten().copied().collect())
+        } else {
+            std::borrow::Cow::Borrowed(rows)
+        };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: gpu,
@@ -7371,11 +7384,11 @@ impl Renderer {
                 origin: wgpu::Origin3d {
                     x: 0,
                     y: 0,
-                    z: layers.start,
+                    z: layer,
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &data[layers.start as usize * layer_bytes..layers.end as usize * layer_bytes],
+            &rows,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
@@ -7384,7 +7397,7 @@ impl Renderer {
             wgpu::Extent3d {
                 width: gpu.width(),
                 height: gpu.height(),
-                depth_or_array_layers: layers.end - layers.start,
+                depth_or_array_layers: 1,
             },
         );
     }

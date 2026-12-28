@@ -7,8 +7,10 @@
 
 use std::rc::Rc;
 
-use three_rs::nodes::tsl::{data_array_texture, float, int, texture_array, vec2_join, vec4_join};
-use three_rs::nodes::NodeRef;
+use three_rs::nodes::tsl::{
+    data_array_texture, float, int, join, texture_array, texture_load_array, vec2_join, vec4_join,
+};
+use three_rs::nodes::{NodeRef, Type};
 use three_rs::textures::{DataArrayTexture, Image, MinFilter, TextureFilter, Wrapping};
 use three_rs::{
     plane_geometry, ColorSpace, Mesh, MeshBasicNodeMaterial, OrthographicCamera, Renderer,
@@ -102,6 +104,40 @@ fn array_textures_sample_with_their_own_settings() {
     let value = data_array_texture(&red, at(0.5, 0.5), int(1));
     let color = vec4_join(vec![value.clone(), value, float(0.0), float(1.0)]);
     assert_eq!(draw(renderer, color), [204, 204, 0]);
+
+    // -- integer formats: `u32` and `i32` components, sampled and loaded -----
+    let unsigned =
+        DataArrayTexture::with_format(vec![7, 204], 1, 1, 2, wgpu::TextureFormat::R8Uint);
+    let signed = DataArrayTexture::with_format(
+        [-51i8, 51].map(|v| v as u8).to_vec(),
+        1,
+        1,
+        2,
+        wgpu::TextureFormat::R8Sint,
+    );
+    let texel = join(Type::IVec2, vec![int(0), int(0)]);
+    let channel = |value: NodeRef| value.to(Type::F32).div(float(255.0));
+    let color = vec4_join(vec![
+        channel(data_array_texture(&unsigned, at(0.5, 0.5), int(1))),
+        channel(data_array_texture(&signed, at(0.5, 0.5), int(0))).abs(),
+        channel(texture_load_array(&signed, texel, int(1))),
+        float(1.0),
+    ]);
+    assert_eq!(draw(renderer, color), [204, 51, 51]);
+
+    // -- flipY turns every layer over on upload -----------------------------
+    let column = DataArrayTexture::with_format([RED, GREEN, BLUE, BLACK].concat(), 1, 2, 2, unorm);
+    let first_row = |renderer: &mut Renderer, layer: i64| {
+        draw(
+            renderer,
+            data_array_texture(&column, at(0.5, 0.25), int(layer)),
+        )
+    };
+    assert_eq!(first_row(renderer, 1), rgb(BLUE));
+    column.set_flip_y(true);
+    column.set_needs_update();
+    assert_eq!(first_row(renderer, 0), rgb(GREEN), "flipped layer 0");
+    assert_eq!(first_row(renderer, 1), rgb(BLACK), "flipped layer 1");
 
     // -- mipmaps, regenerated when one layer changes ------------------------
     let checker = |a: [u8; 4], b: [u8; 4]| [a, b, b, a].concat();

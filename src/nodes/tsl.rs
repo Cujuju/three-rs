@@ -5130,7 +5130,8 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
 
 /// `texture( dataArrayTexture, uv ).depth( layer )` — one layer of a
 /// [`DataArrayTexture`], filtered and wrapped by the texture's own settings.
-/// A red or red-green format gives a `float` or a `vec2`, as [`texture`] does.
+/// A red or red-green format gives a `float` or a `vec2`, as [`texture`] does,
+/// and an integer format `u32` or `i32` components.
 ///
 /// [`texture_load_array`] reads a texel by its integer coordinate instead.
 pub fn data_array_texture(map: &DataArrayTexture, coord: NodeRef, layer: NodeRef) -> NodeRef {
@@ -6643,7 +6644,7 @@ pub fn texture_load_array(map: &DataArrayTexture, coord: NodeRef, layer: NodeRef
         TextureSource::DataArray(map.clone()),
         coord,
         SampleMode::LoadLayer(layer),
-        Type::Vec4,
+        texture_type_for_format(map.format()),
     )
 }
 
@@ -6659,7 +6660,7 @@ pub fn texture_load_array_level(
         TextureSource::DataArray(map.clone()),
         coord,
         SampleMode::LoadLayerLevel(layer, level.into()),
-        Type::Vec4,
+        texture_type_for_format(map.format()),
     )
 }
 

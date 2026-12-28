@@ -106,6 +106,7 @@ fn check_array(texture: &DataArrayTexture, expected: &Value) {
     assert_eq!(min_filter(inner.min_filter), expected["minFilter"]);
     assert_eq!(inner.anisotropy, expected["anisotropy"]);
     assert_eq!(inner.generate_mipmaps, expected["generateMipmaps"]);
+    assert_eq!(inner.flip_y, expected["flipY"]);
 }
 
 fn array() -> DataArrayTexture {

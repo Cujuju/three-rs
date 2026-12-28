@@ -4,8 +4,8 @@
 //!
 //! [`DataArrayTexture::new`] is the float form (`rgba32float`) `Morph.js` uses;
 //! [`DataArrayTexture::with_format`] takes any other format. Both start with
-//! three's defaults: `NearestFilter`, `ClampToEdgeWrapping`, no mipmaps, no
-//! `flipY`. `texture_load_array` reads texels, `data_array_texture` samples.
+//! three's defaults: `NearestFilter`, `ClampToEdgeWrapping`, no mipmaps and
+//! `flipY = false`. `texture_load_array` reads texels, `data_array_texture` samples.
 
 use super::{MinFilter, TextureFilter, TextureId, Wrapping};
 use std::cell::{Ref, RefCell};
@@ -58,6 +58,8 @@ pub struct DataArrayTextureInner {
     pub anisotropy: u16,
     /// `texture.generateMipmaps`.
     pub generate_mipmaps: bool,
+    /// `texture.flipY`.
+    pub flip_y: bool,
     /// `texture.version`, bumped by `needsUpdate = true`. The renderer
     /// re-uploads when this runs ahead of `uploaded`.
     pub version: u32,
@@ -113,8 +115,11 @@ impl DataArrayTexture {
     /// [`wgpu::TextureFormat::Rgba8Unorm`], and with `SRGBColorSpace`
     /// [`wgpu::TextureFormat::Rgba8UnormSrgb`].
     ///
-    /// Panics if `format` is block-compressed, depth or integer, or `data` is
-    /// not exactly `width * height * depth` texels of it.
+    /// An integer format is read as `u32` or `i32` components and never
+    /// filtered.
+    ///
+    /// Panics if `format` is block-compressed or depth, or `data` is not exactly
+    /// `width * height * depth` texels of it.
     pub fn with_format(
         data: Vec<u8>,
         width: u32,
@@ -123,11 +128,7 @@ impl DataArrayTexture {
         format: wgpu::TextureFormat,
     ) -> Self {
         assert!(
-            !format.is_compressed()
-                && matches!(
-                    format.sample_type(None, None),
-                    Some(wgpu::TextureSampleType::Float { .. })
-                ),
+            !format.is_compressed() && !format.is_depth_stencil_format(),
             "three-rs: {format:?} is not a DataArrayTexture format"
         );
         let texel = format
@@ -164,6 +165,7 @@ impl DataArrayTexture {
                 wrap_t: Wrapping::ClampToEdge,
                 anisotropy: 1,
                 generate_mipmaps: false,
+                flip_y: false,
                 version: 1,
                 uploaded: 0,
                 layer_updates: BTreeSet::new(),
@@ -191,6 +193,7 @@ impl DataArrayTexture {
             copy.wrap_t = inner.wrap_t;
             copy.anisotropy = inner.anisotropy;
             copy.generate_mipmaps = inner.generate_mipmaps;
+            copy.flip_y = inner.flip_y;
         }
         texture
     }
@@ -240,6 +243,12 @@ impl DataArrayTexture {
         inner.generate_mipmaps = generate_mipmaps;
     }
 
+    /// `texture.flipY = value`; pair it with
+    /// [`set_needs_update`](Self::set_needs_update) after the first upload.
+    pub fn set_flip_y(&self, flip_y: bool) {
+        self.0.borrow_mut().flip_y = flip_y;
+    }
+
     /// The mip levels the GPU texture has.
     pub(crate) fn mip_level_count(&self) -> u32 {
         let inner = self.0.borrow();
@@ -250,10 +259,17 @@ impl DataArrayTexture {
         }
     }
 
-    /// `WGSLNodeBuilder.isUnfilterable()`: `NearestFilter` on both filters.
+    /// `WGSLNodeBuilder.isUnfilterable()`: an integer format, or
+    /// `NearestFilter` on both filters.
     pub(crate) fn is_unfilterable(&self) -> bool {
         let inner = self.0.borrow();
-        inner.mag_filter == TextureFilter::Nearest && inner.min_filter == MinFilter::Nearest
+        let nearest =
+            inner.mag_filter == TextureFilter::Nearest && inner.min_filter == MinFilter::Nearest;
+        nearest
+            || !matches!(
+                inner.format.sample_type(None, None),
+                Some(wgpu::TextureSampleType::Float { .. })
+            )
     }
 
     /// `texture.id` — unique per texture, stable for its lifetime.
@@ -400,6 +416,7 @@ impl std::fmt::Debug for DataArrayTextureInner {
             .field("wrap_t", &self.wrap_t)
             .field("anisotropy", &self.anisotropy)
             .field("generate_mipmaps", &self.generate_mipmaps)
+            .field("flip_y", &self.flip_y)
             .field("gpu", &self.gpu)
             .finish()
     }

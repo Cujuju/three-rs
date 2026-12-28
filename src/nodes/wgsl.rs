@@ -228,6 +228,10 @@ pub enum TextureKind {
     /// sampler: the morph data texture, and any array with `NearestFilter` both
     /// ways.
     Float2DArray,
+    /// `texture_2d_array<u32>` — a `DataArrayTexture` of unsigned integers.
+    Uint2DArray,
+    /// `texture_2d_array<i32>` — a `DataArrayTexture` of signed integers.
+    Sint2DArray,
     /// `texture_2d_array<f32>` with a filtering sampler — a
     /// `CompressedArrayTexture` (or any [`Texture`](crate::textures::Texture)
     /// with array layers) or a filtered `DataArrayTexture`, read with
@@ -282,6 +286,8 @@ impl TextureKind {
             TextureKind::Float2DArray | TextureKind::Sampled2DArray => "texture_2d_array<f32>",
             TextureKind::FloatData2D => "texture_2d<f32>",
             TextureKind::Uint2D => "texture_2d<u32>",
+            TextureKind::Uint2DArray => "texture_2d_array<u32>",
+            TextureKind::Sint2DArray => "texture_2d_array<i32>",
             TextureKind::Depth2D | TextureKind::DepthCompare2D => "texture_depth_2d",
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
@@ -341,6 +347,8 @@ impl TextureKind {
                 | TextureKind::Float2DArray
                 | TextureKind::FloatData2D
                 | TextureKind::Uint2D
+                | TextureKind::Uint2DArray
+                | TextureKind::Sint2DArray
                 | TextureKind::Storage { .. }
         )
     }

@@ -1,8 +1,11 @@
-//! `WebGPUTextureUtils.decompress()`: BC blocks with a known texel in every
-//! corner, read back and drawn beside their source.
+//! `WebGPUTextureUtils.decompress()` against three.js' own, run in Chrome over
+//! the same BC blocks: `tests/fixtures/textures/decompress.json` is the output
+//! of `tools/webgpu_texture_utils_reference.mjs`. The copy is also drawn beside
+//! its source.
 
 use std::rc::Rc;
 
+use serde_json::Value;
 use three_rs::addons::webgpu_texture_utils::decompress;
 use three_rs::nodes::tsl::texture;
 use three_rs::textures::{Image, MinFilter, TextureFilter, Wrapping};
@@ -15,7 +18,7 @@ const RED_565: u16 = 0xf800;
 const GREEN_565: u16 = 0x07e0;
 const BLUE_565: u16 = 0x001f;
 const WHITE_565: u16 = 0xffff;
-/// Channels 16, 16 and 16 of 31, 63 and 31: 132, 65, 132 once expanded.
+/// Mid-range channels: 132, 65, 132 once expanded to 8 bits.
 const MIXED_565: u16 = 0x8210;
 
 /// A BC1 block of one colour.
@@ -62,6 +65,34 @@ fn draw(renderer: &mut Renderer, map: &Texture) -> [[u8; 4]; 4] {
     })
 }
 
+/// The pixels of one case of three's run, and its image size.
+fn three(case: &str) -> ((u32, u32), Vec<u8>) {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/textures/decompress.json")).unwrap();
+    let case = &fixture[case];
+    assert_eq!(case["flipY"], true);
+    assert_eq!(case["keepsSampler"], true);
+    let size = |key: &str| case[key].as_u64().unwrap() as u32;
+    (
+        (size("width"), size("height")),
+        serde_json::from_value(case["rgba"].clone()).unwrap(),
+    )
+}
+
+/// `tolerance` is for the sRGB decode and encode, which each GPU rounds itself.
+#[track_caller]
+fn assert_matches_three(copy: &Texture, case: &str, tolerance: u8) {
+    let (size, expected) = three(case);
+    assert_eq!(copy.size(), size, "{case}");
+    let inner = copy.borrow();
+    assert!(inner.flip_y, "{case}");
+    let actual = inner.data.as_ref().unwrap();
+    assert_eq!(actual.len(), expected.len(), "{case}");
+    for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
+        assert!(a.abs_diff(*b) <= tolerance, "{case} byte {i}: {a} for {b}");
+    }
+}
+
 #[test]
 fn decompress_returns_a_readable_copy() {
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
@@ -97,15 +128,8 @@ fn decompress_returns_a_readable_copy() {
         let inner = copy.borrow();
         assert_eq!(inner.min_filter, MinFilter::Linear);
         assert_eq!(inner.mag_filter, TextureFilter::Linear);
-        // Like three's canvas, the image starts with the source's last row.
-        let data = inner.data.as_ref().unwrap();
-        assert_eq!(
-            data[..4],
-            [0, 0, 255, 255],
-            "blue, the source's third block"
-        );
-        assert_eq!(data[7 * 8 * 4..][..4], [255, 0, 0, 255], "red, its first");
     }
+    assert_matches_three(&copy, "corners", 0);
     // Drawing also shows that the renderer still has its 32x16 canvas.
     assert_eq!(draw(&mut renderer, &copy), expected);
 
@@ -117,20 +141,19 @@ fn decompress_returns_a_readable_copy() {
     source.set_color_space(ColorSpace::Srgb);
     let copy = decompress(&source, None, &mut renderer).unwrap();
     assert_eq!(copy.color_space(), ColorSpace::Srgb);
-    let inner = copy.borrow();
-    let texel = &inner.data.as_ref().unwrap()[..4];
-    for (actual, expected) in texel.iter().zip([132u8, 65, 132, 255]) {
-        assert!(actual.abs_diff(expected) <= 1, "sRGB texel {texel:?}");
-    }
-    drop(inner);
+    assert_matches_three(&copy, "srgb", 1);
 
     // -- alpha survives, and so does the colour under it --------------------
     let source = compressed(vec![bc3(51, RED_565); 4], wgpu::TextureFormat::Bc3RgbaUnorm);
     let copy = decompress(&source, None, &mut renderer).unwrap();
-    assert_eq!(copy.borrow().data.as_ref().unwrap()[..4], [255, 0, 0, 51]);
+    assert_matches_three(&copy, "alpha", 0);
 
     // -- maxTextureSize -----------------------------------------------------
+    let source = compressed(
+        [RED_565, GREEN_565, BLUE_565, WHITE_565].map(bc1).to_vec(),
+        wgpu::TextureFormat::Bc1RgbaUnorm,
+    );
+    source.set_filters(MinFilter::Linear, TextureFilter::Linear);
     let copy = decompress(&source, Some(2), &mut renderer).unwrap();
-    assert_eq!(copy.size(), (2, 2));
-    assert_eq!(copy.data_len(), 2 * 2 * 4);
+    assert_matches_three(&copy, "limited", 0);
 }
