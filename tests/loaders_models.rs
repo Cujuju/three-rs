@@ -52,7 +52,9 @@ fn check(format: &str, parse: impl Fn(&[u8], &Value) -> Option<Value>) {
     }
 }
 
-/// Equality with the path of the first difference; numbers compare as `f64`.
+/// Equality with the path of the first difference. Numbers may differ by the
+/// last bit of an `f64`: V8's `Math.pow` and Rust's `powf` round sRGB
+/// conversions differently.
 fn assert_same(at: &str, got: &Value, want: &Value) {
     match (got, want) {
         (Value::Object(got), Value::Object(want)) => {
@@ -72,7 +74,9 @@ fn assert_same(at: &str, got: &Value, want: &Value) {
             }
         }
         (Value::Number(got), Value::Number(want)) => {
-            assert_eq!(got.as_f64(), want.as_f64(), "{at}");
+            let (got, want) = (got.as_f64().unwrap(), want.as_f64().unwrap());
+            let last_bit = f64::EPSILON * want.abs();
+            assert!((got - want).abs() <= last_bit, "{at}: {got} is not {want}");
         }
         _ => assert_eq!(got, want, "{at}"),
     }

@@ -80,6 +80,8 @@ function describe( text, label, mtl ) {
 					// the malformed face's normal.z depends on the CPU.
 					let word = words[ i ];
 					if ( label === 'malformed_numbers' && name === 'normal' && i % 3 === 2 && word === 0xffc00000 ) word = 0x7fc00000;
+					// Newer V8s write `undefined` as this NaN, older ones as the default.
+					if ( word === 0xfff7ffff ) word = 0x7fc00000;
 					bytes.writeUInt32LE( word, i * 4 );
 					if ( i < 18 ) head.push( word );
 

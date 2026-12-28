@@ -371,7 +371,7 @@ fn main() {
     let sample_rt = Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float);
     let (sample_weight, _cell) = uniform_settable(three_rs::nodes::Type::F32, vec![0.125]);
     let mut ssaa = MeshBasicNodeMaterial::new();
-    ssaa.name = "SSAA";
+    ssaa.name = "SSAA".into();
     ssaa.fragment_node = Some(unpremultiply_alpha(texture(&sample_rt).mul(sample_weight)));
     ssaa.transparent = true;
     ssaa.depth_test = false;
@@ -387,7 +387,7 @@ fn main() {
     // hand-rolled stand-in: `renderOutput( passNode.getTextureNode() )`.
     let accumulator = three_rs::PassNode::new();
     let mut ssaa_output = MeshBasicNodeMaterial::new();
-    ssaa_output.name = "RenderPipeline";
+    ssaa_output.name = "RenderPipeline".into();
     ssaa_output.fragment_node = Some(three_rs::materials::render_output(
         accumulator.node(),
         three_rs::ToneMapping::None,
@@ -497,7 +497,7 @@ fn main() {
     // `m12`: `outputNode = outputPass.add( bloomPass ).renderOutput()` with
     // `outputColorTransform = false`, under neutral tone mapping.
     let mut bloom_output = MeshBasicNodeMaterial::new();
-    bloom_output.name = "RenderPipeline";
+    bloom_output.name = "RenderPipeline".into();
     bloom_output.fragment_node = Some(three_rs::materials::render_output(
         bloom_pass.texture_node("output").add(bloom_node.node()),
         three_rs::ToneMapping::Neutral,
@@ -522,7 +522,7 @@ fn main() {
     let frame_diff = previous.sub(current.clone()).abs();
     let saturation_amount = luminance(frame_diff).mul(1000.0).clamp(0.0, 3.0);
     let mut difference_quad = MeshBasicNodeMaterial::new();
-    difference_quad.name = "RenderPipeline";
+    difference_quad.name = "RenderPipeline".into();
     difference_quad.fragment_node = Some(three_rs::materials::render_output(
         saturation(current, saturation_amount),
         three_rs::ToneMapping::Neutral,
@@ -692,7 +692,7 @@ fn main() {
     // `vec4 * vec3`, so the tint widens with `w = 1.0`.
     let tint_color = uniform_value(three_rs::nodes::Type::Vec3, vec![0.478, 0.541, 1.0]);
     let mut anamorphic_output = MeshBasicNodeMaterial::new();
-    anamorphic_output.name = "RenderPipeline";
+    anamorphic_output.name = "RenderPipeline".into();
     anamorphic_output.fragment_node = Some(three_rs::materials::render_output(
         anamorphic_pass
             .node()
@@ -788,7 +788,7 @@ fn main() {
         );
 
         let mut output = MeshBasicNodeMaterial::new();
-        output.name = "RenderPipeline";
+        output.name = "RenderPipeline".into();
         output.fragment_node = Some(three_rs::materials::render_output(
             scene_pass.texture_node("output").add(bloom_node.node()),
             three_rs::ToneMapping::Reinhard,
@@ -1865,7 +1865,7 @@ fn main() {
     // anisotropy map, a clearcoat with its own normal map, and a PMREM
     // environment whose radiance rides the bent normal.
     let mut lamp_metal = MeshBasicNodeMaterial::physical(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    lamp_metal.name = "lamp metal";
+    lamp_metal.name = "lamp metal".into();
     lamp_metal.map = Some(map());
     let metal_roughness = map();
     lamp_metal.metalness_map = Some(metal_roughness.clone());
@@ -1893,7 +1893,7 @@ fn main() {
     // `_volume`, so the whole of `getIBLVolumeRefraction` inlines into `main`
     // over the renderer's mipped copy of the opaque frame.
     let mut lamp_glass = MeshBasicNodeMaterial::physical(Color::new(1.0, 1.0, 1.0), 0.0, 0.1);
-    lamp_glass.name = "lamp glass";
+    lamp_glass.name = "lamp glass".into();
     lamp_glass.ior = 1.5;
     lamp_glass.transmission = 1.0;
     lamp_glass.thickness = 0.02;
@@ -1915,7 +1915,7 @@ fn main() {
     );
 
     let mut lamp_filament = MeshBasicNodeMaterial::standard(Color::new(0.09, 0.09, 0.09), 0.7, 0.0);
-    lamp_filament.name = "lamp filament";
+    lamp_filament.name = "lamp filament".into();
     lamp_filament.emissive = Color::new(1.0, 0.5, 0.25);
     lamp_filament.emissive_intensity = 25.0;
     show(
@@ -2002,7 +2002,7 @@ fn main() {
         map
     };
     let mut fabric = MeshBasicNodeMaterial::physical(Color::new(0.883, 0.035, 0.0), 0.8, 0.0);
-    fabric.name = "fabric Mystere Mango Velvet";
+    fabric.name = "fabric Mystere Mango Velvet".into();
     fabric.map = Some(sheen_map());
     // `occlusionTexture.texCoord = 1`: the one `uv1` read on the ladder.
     let ao = map();
@@ -2102,7 +2102,7 @@ fn main() {
         fog_pass.node(),
     );
     let mut custom_fog_quad = MeshBasicNodeMaterial::new();
-    custom_fog_quad.name = "RenderPipeline";
+    custom_fog_quad.name = "RenderPipeline".into();
     custom_fog_quad.fragment_node = Some(three_rs::materials::render_output(
         fog_factor.mix(scene_pass_tm, Color::from_hex(0x4080cc)),
         three_rs::ToneMapping::None,
@@ -2370,7 +2370,7 @@ fn dump_chromatic_aberration() {
     // the pipeline's output node: `renderPipeline.outputColorTransform = false`,
     // so there is no second `renderOutput` around it.
     let mut ca = MeshBasicNodeMaterial::new();
-    ca.name = "RenderPipeline";
+    ca.name = "RenderPipeline".into();
     ca.fragment_node = Some(three_rs::nodes::display::chromatic_aberration(
         &ca_input.texture(),
         uniform_value(three_rs::nodes::Type::F32, vec![1.5]),
@@ -2886,7 +2886,7 @@ fn dump_shadowmap_opacity() {
     g_buffer.set_texture_name(1, "normal");
     let attachments = g_buffer.textures();
     let mut composite = MeshBasicNodeMaterial::new();
-    composite.name = "RenderPipeline";
+    composite.name = "RenderPipeline".into();
     composite.fragment_node = Some(three_rs::materials::render_output(
         mix(
             texture(&attachments[0]),
