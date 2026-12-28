@@ -453,3 +453,41 @@ fn an_exr_block_of_countless_channels_is_refused() {
         "{error}"
     );
 }
+
+/// Compressed data may not grow past what the header's sizes need. Each file
+/// is made to need less than its data holds.
+#[test]
+fn data_longer_than_its_texels_is_refused() {
+    let patched = |file: &str, before: &[u8], skip: usize, value: &[u8]| {
+        let mut bytes = std::fs::read(path(file)).expect("a file");
+        let found = bytes.windows(before.len()).position(|w| w == before);
+        let at = found.expect("the attribute") + before.len() + skip;
+        bytes[at..at + value.len()].copy_from_slice(value);
+        bytes
+    };
+    let refused = |file: &str, result: Result<(), Error>| {
+        let error = result.expect_err(file).to_string();
+        assert!(error.contains("than expected"), "{file}: {error}");
+    };
+
+    // Past the attribute's size, `xMin` and `yMin`.
+    const X_MAX_SKIP: usize = 12;
+    // A column less than they have.
+    const NARROWER: &[u8] = &[35, 0, 0, 0];
+    for file in ["rle", "zip", "pxr24", "zips_float", "deep", "deep_rle"] {
+        let file = format!("{file}.exr");
+        let bytes = patched(&file, b"dataWindow\0box2i\0", X_MAX_SKIP, NARROWER);
+        refused(&file, ExrLoader::new().parse(&bytes).map(drop));
+    }
+    // A deep channel of floats read as one of halves.
+    const HALF: &[u8] = &[1];
+    let bytes = patched("deep.exr", b"\0Z\0", 0, HALF);
+    refused("deep.exr", ExrLoader::new().parse(&bytes).map(drop));
+    // The width's tag, type and count.
+    const WIDTH: &[u8] = &[0, 1, 3, 0, 1, 0, 0, 0];
+    let bytes = patched("deflate_rgb16.tif", WIDTH, 0, &[44, 0]);
+    refused(
+        "deflate_rgb16.tif",
+        TiffLoader::new().parse(&bytes).map(drop),
+    );
+}

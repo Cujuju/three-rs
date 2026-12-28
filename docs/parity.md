@@ -667,7 +667,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:21) | tests/loaders_images.rs (oracle against three's parse under node) |  |
 | `KMZLoader` | Absent | — | — |  |
 | `KSPLATLoader` | Absent | — | — |  |
-| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:103) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | a cube comes from into_cube_texture; 3D results parse but have no renderer path |
+| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:107) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | a cube comes from into_cube_texture; 3D results parse but have no renderer path |
 | `KTXLoader` | Present | KtxLoader (src/loaders/ktx_loader.rs:29) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | also reads six-face files, which three refuses; PVRTC parses, WebGPU has no format for it |
 | `LDrawLoader` | Absent | — | — |  |
 | `LUT3dlLoader` | Present | Lut3dlLoader (src/loaders/lut_3dl_loader.rs:49) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut | synchronous load(); setType() refuses types other than UnsignedByte/Float |

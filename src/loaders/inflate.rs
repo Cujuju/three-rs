@@ -5,6 +5,7 @@
 //! gzip stream whose length differs from its trailer is an error, where fflate
 //! would pad or cut it to that length.
 
+use super::{reserve_within, MAX_DECODED_BYTES};
 use crate::error::Error;
 
 const MAX_CODE_BITS: usize = 15;
@@ -95,6 +96,7 @@ const TRUNCATED: Reason = "unexpected EOF";
 const BAD_BLOCK: Reason = "invalid block type";
 const BAD_CODE: Reason = "invalid length/literal";
 const BAD_DISTANCE: Reason = "invalid distance";
+const TOO_LONG: Reason = "the data decompresses to more than expected";
 
 /// The compressed bytes, least significant bit first.
 struct Bits<'a> {
@@ -221,9 +223,14 @@ fn dynamic_codes(bits: &mut Bits) -> Result<(Code, Code), Reason> {
     ))
 }
 
-fn inflate_raw(data: &[u8]) -> Result<Vec<u8>, Reason> {
+/// `inflt()`. Output past `limit` bytes is an error, found before it is stored.
+fn inflate_raw(data: &[u8], limit: usize) -> Result<Vec<u8>, Reason> {
     let mut bits = Bits { data, position: 0 };
     let mut out = Vec::new();
+    let reserve = |out: &mut Vec<u8>, count| {
+        let fits = reserve_within(out, count, limit);
+        fits.then_some(()).ok_or(TOO_LONG)
+    };
     loop {
         let last = bits.take(1)? == 1;
         let (literals, distances) = match bits.take(2)? {
@@ -232,7 +239,9 @@ fn inflate_raw(data: &[u8]) -> Result<Vec<u8>, Reason> {
                 let header = data.get(start..start + 4).ok_or(TRUNCATED)?;
                 let length = usize::from(u16::from_le_bytes([header[0], header[1]]));
                 let end = start + 4 + length;
-                out.extend_from_slice(data.get(start + 4..end).ok_or(TRUNCATED)?);
+                let stored = data.get(start + 4..end).ok_or(TRUNCATED)?;
+                reserve(&mut out, length)?;
+                out.extend_from_slice(stored);
                 bits.position = end * 8;
                 if last {
                     return Ok(out);
@@ -247,6 +256,7 @@ fn inflate_raw(data: &[u8]) -> Result<Vec<u8>, Reason> {
         loop {
             let symbol = literals.read(&mut bits, BAD_CODE)?;
             if symbol < END_OF_BLOCK {
+                reserve(&mut out, 1)?;
                 out.push(symbol as u8);
                 continue;
             }
@@ -259,6 +269,7 @@ fn inflate_raw(data: &[u8]) -> Result<Vec<u8>, Reason> {
             let &(base, extra) = DISTANCES.get(symbol).ok_or(BAD_DISTANCE)?;
             let distance = base + bits.take(extra)?;
             let from = out.len().checked_sub(distance).ok_or(BAD_DISTANCE)?;
+            reserve(&mut out, length)?;
             if distance >= length {
                 out.extend_from_within(from..from + length);
             } else {
@@ -306,9 +317,12 @@ pub(super) fn gunzip(data: &[u8], loader: &'static str) -> Result<Vec<u8>, Error
     let gunzip = || {
         let start = gzip_data_start(data).ok_or("invalid gzip data")?;
         let end = data.len().saturating_sub(GZIP_TRAILER_BYTES);
-        let out = inflate_raw(data.get(start..end).ok_or("invalid gzip data")?)?;
-        // The trailer's length is the uncompressed one modulo 2^32.
-        if data.last_chunk::<4>().map(|l| u32::from_le_bytes(*l)) != Some(out.len() as u32) {
+        let body = data.get(start..end).ok_or("invalid gzip data")?;
+        // The trailer ends with the uncompressed length.
+        let stated = data.last_chunk().ok_or("invalid gzip data")?;
+        let stated = u32::from_le_bytes(*stated) as usize;
+        let out = inflate_raw(body, stated.min(MAX_DECODED_BYTES))?;
+        if out.len() != stated {
             return Err("the gzip data does not have its stated length");
         }
         Ok(out)
@@ -316,9 +330,9 @@ pub(super) fn gunzip(data: &[u8], loader: &'static str) -> Result<Vec<u8>, Error
     gunzip().map_err(|reason: Reason| Error::model(loader, reason))
 }
 
-/// `unzlibSync( data )`. A failure is attributed to `loader`.
-#[allow(dead_code)]
-pub(super) fn unzlib(data: &[u8], loader: &'static str) -> Result<Vec<u8>, Error> {
+/// `unzlibSync( data )` to at most `limit` bytes. A failure is attributed to
+/// `loader`.
+pub(super) fn unzlib(data: &[u8], limit: usize, loader: &'static str) -> Result<Vec<u8>, Error> {
     const DICTIONARY: u8 = 1 << 5;
     let unzlib = || {
         let body = data
@@ -331,7 +345,7 @@ pub(super) fn unzlib(data: &[u8], loader: &'static str) -> Result<Vec<u8>, Error
         if !deflate || u16::from_be_bytes([cmf, flags]) % 31 != 0 || flags & DICTIONARY != 0 {
             return Err("invalid zlib data");
         }
-        inflate_raw(body)
+        inflate_raw(body, limit)
     };
     unzlib().map_err(|reason: Reason| Error::model(loader, reason))
 }
@@ -352,22 +366,51 @@ mod tests {
     #[test]
     fn inflates_every_block_type() {
         let squares: Vec<String> = (0..60).map(|i| (i * i).to_string()).collect();
-        assert_eq!(unzlib(STORED, "T").unwrap(), b"stored");
-        assert_eq!(unzlib(FIXED, "T").unwrap(), b"hello hello hello hello");
-        assert_eq!(unzlib(DYNAMIC, "T").unwrap(), squares.join(" ").as_bytes());
+        let squares = squares.join(" ");
+        let streams: [(&[u8], &[u8]); 3] = [
+            (STORED, b"stored"),
+            (FIXED, b"hello hello hello hello"),
+            (DYNAMIC, squares.as_bytes()),
+        ];
+        for (stream, expected) in streams {
+            let length = expected.len();
+            assert_eq!(unzlib(stream, length, "T").unwrap(), expected);
+            // Any smaller limit is refused, whichever symbol passes it.
+            for limit in 0..length {
+                let error = unzlib(stream, limit, "T").unwrap_err();
+                assert!(error.to_string().contains(TOO_LONG), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn gzip_stops_at_its_stated_length() {
+        let gzip = |stated: u32| {
+            let body = &FIXED[ZLIB_HEADER_BYTES..FIXED.len() - ZLIB_TRAILER_BYTES];
+            let header = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255];
+            let checksum = [0; 4];
+            [&header, body, &checksum, &stated.to_le_bytes()].concat()
+        };
+        assert_eq!(gunzip(&gzip(23), "T").unwrap(), b"hello hello hello hello");
+        let error = gunzip(&gzip(22), "T").unwrap_err();
+        assert!(error.to_string().contains(TOO_LONG), "{error}");
+        assert!(gunzip(&gzip(24), "T").is_err());
     }
 
     #[test]
     fn damaged_streams_are_errors() {
         for end in 0..DYNAMIC.len() - ZLIB_TRAILER_BYTES {
-            assert!(unzlib(&DYNAMIC[..end], "T").is_err(), "cut at {end}");
+            assert!(
+                unzlib(&DYNAMIC[..end], usize::MAX, "T").is_err(),
+                "cut at {end}"
+            );
         }
         // Whatever a flipped byte decodes to, it must not panic.
         for at in 0..DYNAMIC.len() {
             for flip in [1, 0x10, 0xff] {
                 let mut data = DYNAMIC.to_vec();
                 data[at] ^= flip;
-                let _ = unzlib(&data, "T");
+                let _ = unzlib(&data, usize::MAX, "T");
             }
         }
         assert!(gunzip(b"\x1f\x8b\x08", "T").is_err());

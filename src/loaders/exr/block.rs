@@ -3,7 +3,7 @@
 use super::{error, ExrChannel, ExrPixelType, LOADER};
 use crate::error::Error;
 use crate::extras::{from_half_float, to_half_float};
-use crate::loaders::inflate::unzlib;
+use crate::loaders::{inflate::unzlib, reserve_within};
 
 /// `predictor()` and `interleaveScalar()`: undoes the differences, then deals
 /// the two halves out to even and odd bytes.
@@ -20,19 +20,27 @@ fn unpredict(mut data: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// `decodeRunLength()`.
-pub(super) fn decode_runs(mut data: &[u8]) -> Result<Vec<u8>, Error> {
+/// `decodeRunLength()`. Output past `limit` bytes is an error, found before it
+/// is stored.
+pub(super) fn decode_runs(mut data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
     let truncated = || error("a run is cut short");
     let mut out = Vec::new();
+    let reserve = |out: &mut Vec<u8>, count| {
+        let fits = reserve_within(out, count, limit);
+        fits.then_some(())
+            .ok_or_else(|| error("the runs are longer than expected"))
+    };
     while let Some((&length, rest)) = data.split_first() {
         let length = length as i8;
         let count = usize::from(length.unsigned_abs());
         if length < 0 {
             let (literal, rest) = rest.split_at_checked(count).ok_or_else(truncated)?;
+            reserve(&mut out, count)?;
             out.extend_from_slice(literal);
             data = rest;
         } else {
             let (&value, rest) = rest.split_first().ok_or_else(truncated)?;
+            reserve(&mut out, count + 1)?;
             out.resize(out.len() + count + 1, value);
             data = rest;
         }
@@ -40,14 +48,14 @@ pub(super) fn decode_runs(mut data: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// `uncompressRLE()`.
-pub(super) fn rle(data: &[u8]) -> Result<Vec<u8>, Error> {
-    decode_runs(data).map(unpredict)
+/// `uncompressRLE()`, to at most `limit` bytes.
+pub(super) fn rle(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+    decode_runs(data, limit).map(unpredict)
 }
 
-/// `uncompressZIP()`.
-pub(super) fn zip(data: &[u8]) -> Result<Vec<u8>, Error> {
-    unzlib(data, LOADER).map(unpredict)
+/// `uncompressZIP()`, to at most `limit` bytes.
+pub(super) fn zip(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+    unzlib(data, limit, LOADER).map(unpredict)
 }
 
 /// `uncompressPXR()`: each line of a channel as planes of bytes, most
@@ -59,16 +67,19 @@ pub(super) fn pxr24(
     columns: usize,
     lines: usize,
 ) -> Result<Vec<u8>, Error> {
-    let raw = unzlib(data, LOADER)?;
+    // The planes of a texel's bytes, and the bits each value has lost.
+    let stored = |pixel_type| match pixel_type {
+        ExrPixelType::Half => (2, 0),
+        ExrPixelType::Float => (3, 8),
+        ExrPixelType::Uint => (4, 0),
+    };
+    let texel: usize = channels.iter().map(|c| stored(c.pixel_type).0).sum();
+    let raw = unzlib(data, columns * lines * texel, LOADER)?;
     let mut rest = &raw[..];
     let mut out = Vec::new();
     for _ in 0..lines {
         for channel in channels {
-            let (planes, lost_bits) = match channel.pixel_type {
-                ExrPixelType::Half => (2, 0),
-                ExrPixelType::Float => (3, 8),
-                ExrPixelType::Uint => (4, 0),
-            };
+            let (planes, lost_bits) = stored(channel.pixel_type);
             let (bytes, after) = rest
                 .split_at_checked(planes * columns)
                 .ok_or_else(|| error("a PXR24 block is shorter than its texels"))?;
@@ -213,4 +224,21 @@ pub(super) fn b44(
         plane += columns * bytes;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_stop_at_the_limit() {
+        // Four sevens, then two bytes as they are.
+        let runs = [3, 7, 0xfe, 1, 2];
+        assert_eq!(decode_runs(&runs, 6).unwrap(), [7, 7, 7, 7, 1, 2]);
+        // In the literal, before it, and in the run.
+        for limit in [5, 4, 3, 0] {
+            let error = decode_runs(&runs, limit).unwrap_err();
+            assert!(error.to_string().contains("longer"), "{error}");
+        }
+    }
 }

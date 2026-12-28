@@ -102,3 +102,17 @@ fn image_buffer<T: Clone>(sizes: &[usize], fill: T) -> Option<Vec<T>> {
     buffer.resize(length, fill);
     Some(buffer)
 }
+
+/// Makes room in a decoder's output for `count` more values. `false` if that
+/// would pass `limit` values or there is no memory for them.
+fn reserve_within<T>(out: &mut Vec<T>, count: usize, limit: usize) -> bool {
+    let Some(length) = out.len().checked_add(count).filter(|l| *l <= limit) else {
+        return false;
+    };
+    if length <= out.capacity() {
+        return true;
+    }
+    // Doubling, but never past the limit.
+    let capacity = out.capacity().saturating_mul(2).clamp(length, limit);
+    out.try_reserve_exact(capacity - out.len()).is_ok()
+}

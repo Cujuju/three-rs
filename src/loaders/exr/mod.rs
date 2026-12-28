@@ -525,7 +525,7 @@ impl<'a> Decoder<'a> {
             .ok_or_else(|| error("a block is too large"))?;
         let line_bytes = area.columns * texel;
         let raw = if size < block_bytes {
-            self.decompress(data, area)?
+            self.decompress(data, area, block_bytes)?
         } else {
             Cow::Borrowed(data)
         };
@@ -550,12 +550,18 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    fn decompress<'d>(&self, data: &'d [u8], area: &Area) -> Result<Cow<'d, [u8]>, Error> {
+    /// `block_bytes` is what the area's texels take.
+    fn decompress<'d>(
+        &self,
+        data: &'d [u8],
+        area: &Area,
+        block_bytes: usize,
+    ) -> Result<Cow<'d, [u8]>, Error> {
         let (channels, columns, lines) = (self.channels, area.columns, area.lines);
         Ok(Cow::Owned(match self.compression {
             ExrCompression::None => return Ok(Cow::Borrowed(data)),
-            ExrCompression::Rle => block::rle(data)?,
-            ExrCompression::Zips | ExrCompression::Zip => block::zip(data)?,
+            ExrCompression::Rle => block::rle(data, block_bytes)?,
+            ExrCompression::Zips | ExrCompression::Zip => block::zip(data, block_bytes)?,
             ExrCompression::Piz => piz::uncompress(data, channels, columns, lines)?,
             ExrCompression::Pxr24 => block::pxr24(data, channels, columns, lines)?,
             ExrCompression::B44 => block::b44(data, channels, columns, lines, false)?,
@@ -578,7 +584,8 @@ impl<'a> Decoder<'a> {
         if counts.is_empty() {
             return Ok(());
         }
-        let counts = self.deep_data(counts, self.width * size_of::<u32>())?;
+        let counts_bytes = self.width * size_of::<u32>();
+        let counts = self.deep_data(counts, counts_bytes, counts_bytes)?;
         let (ends, _) = counts.as_chunks::<4>();
         if ends.len() < self.width {
             return Err(error("a deep line has too few sample counts"));
@@ -589,7 +596,12 @@ impl<'a> Decoder<'a> {
             return Ok(());
         }
 
-        let data = self.deep_data(data, raw_size)?;
+        let texel: usize = self.channels.iter().map(|c| c.pixel_type.bytes()).sum();
+        let line_bytes = total
+            .checked_mul(texel)
+            .filter(|bytes| *bytes <= super::MAX_DECODED_BYTES)
+            .ok_or_else(|| error("a deep line is too large"))?;
+        let data = self.deep_data(data, raw_size, line_bytes)?;
         let mut planes = Vec::with_capacity(self.channels.len());
         let mut rest = &data[..];
         for channel in self.channels {
@@ -642,15 +654,21 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    /// `decompressDeepData()`.
-    fn deep_data<'d>(&self, data: &'d [u8], raw_size: usize) -> Result<Cow<'d, [u8]>, Error> {
+    /// `decompressDeepData()`, to at most `limit` bytes. `raw_size` is what
+    /// the file says it decompresses to.
+    fn deep_data<'d>(
+        &self,
+        data: &'d [u8],
+        raw_size: usize,
+        limit: usize,
+    ) -> Result<Cow<'d, [u8]>, Error> {
         match self.compression {
             ExrCompression::None => Ok(Cow::Borrowed(data)),
             ExrCompression::Rle | ExrCompression::Zips if data.len() >= raw_size => {
                 Ok(Cow::Borrowed(data))
             }
-            ExrCompression::Rle => block::rle(data).map(Cow::Owned),
-            ExrCompression::Zips => block::zip(data).map(Cow::Owned),
+            ExrCompression::Rle => block::rle(data, limit).map(Cow::Owned),
+            ExrCompression::Zips => block::zip(data, limit).map(Cow::Owned),
             compression => Err(error(format!(
                 "{compression:?} is unsupported for deep data"
             ))),

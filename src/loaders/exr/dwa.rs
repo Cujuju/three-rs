@@ -13,6 +13,7 @@ use crate::loaders::inflate::unzlib;
 /// Texels along each side of a DCT block.
 const SIDE: usize = 8;
 const BLOCK: usize = SIDE * SIDE;
+const HALF_BYTES: usize = size_of::<u16>();
 /// Codes of the AC coefficients' compression.
 const STATIC_HUFFMAN: usize = 0;
 const DEFLATE: usize = 1;
@@ -298,9 +299,13 @@ pub(super) fn uncompress(
         return Err(error(format!("DWA version {version} is unsupported")));
     }
     let blocks = columns.div_ceil(SIDE) * lines.div_ceil(SIDE);
-    if ac_count > blocks * BLOCK * channels.len() {
+    let most_dc = blocks.saturating_mul(channels.len());
+    if ac_count > most_dc.saturating_mul(BLOCK) {
         return Err(error("DWA has too many values"));
     }
+    let texel: usize = channels.iter().map(|c| c.pixel_type.bytes()).sum();
+    let line_bytes = columns * texel;
+    let block_bytes = line_bytes * lines;
     let rules = rules(&mut reader)?;
 
     // Deflated planes no rule covers come first.
@@ -309,16 +314,20 @@ pub(super) fn uncompress(
         [] => Vec::new(),
         data => match ac_compression {
             STATIC_HUFFMAN => huffman::uncompress(data, ac_count)?,
-            DEFLATE => halves(&unzlib(data, LOADER)?),
+            DEFLATE => halves(&unzlib(data, ac_count.saturating_mul(HALF_BYTES), LOADER)?),
             _ => return Err(error("unknown DWA AC compression")),
         },
     };
     let dc = match reader.take(dc_size, 1)? {
         [] => Vec::new(),
-        data => halves(&block::zip(data)?),
+        data => halves(&block::zip(data, most_dc.saturating_mul(HALF_BYTES))?),
     };
     let runs = match reader.take(runs_size, 1)? {
-        data if runs_count > 0 => block::decode_runs(&unzlib(data, LOADER)?)?,
+        data if runs_count > 0 => {
+            // A run or literal takes at most two bytes for each it stands for.
+            let runs = unzlib(data, block_bytes.saturating_mul(2), LOADER)?;
+            block::decode_runs(&runs, block_bytes)?
+        }
         _ => Vec::new(),
     };
 
@@ -336,9 +345,8 @@ pub(super) fn uncompress(
         }
     }
 
-    let line_bytes = columns * channels.iter().map(|c| c.pixel_type.bytes()).sum::<usize>();
     let mut out = Output {
-        bytes: vec![0; line_bytes * lines],
+        bytes: vec![0; block_bytes],
         channels,
         columns,
         line_bytes,

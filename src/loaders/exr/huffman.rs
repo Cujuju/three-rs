@@ -4,6 +4,7 @@
 use super::error;
 use super::reader::Reader;
 use crate::error::Error;
+use crate::loaders::reserve_within;
 
 /// The symbols: every 16-bit value, and one for a run.
 const SYMBOLS: usize = (1 << 16) + 1;
@@ -160,7 +161,7 @@ fn emit(
         // The run symbol is the last one, so the others are 16-bit values.
         (symbol as u16, 1)
     };
-    if out.len() + count > limit {
+    if !reserve_within(out, count, limit) {
         return Err(error("hufDecode issues"));
     }
     out.resize(out.len() + count, value);

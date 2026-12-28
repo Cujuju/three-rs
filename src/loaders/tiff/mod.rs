@@ -18,7 +18,7 @@ mod rgba;
 
 use std::path::Path;
 
-use super::{image_buffer, MAX_DECODED_BYTES};
+use super::{image_buffer, inflate::unzlib, MAX_DECODED_BYTES};
 use crate::error::Error;
 use crate::textures::{MinFilter, Texture, TextureFilter};
 use ifd::{Ifd, Tag};
@@ -176,7 +176,8 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
             let rows = tile_height.min(height - y);
             let mut tile =
                 image_buffer(&[tile_row, rows], 0).ok_or_else(|| error("a tile is too large"))?;
-            layout.decompress(source, &mut tile, tile_width, rows)?;
+            let whole = tile_row.saturating_mul(tile_height);
+            layout.decompress(source, &mut tile, whole, tile_width, rows)?;
             let left = row_bytes(x).unwrap_or(row);
             let used = tile_row.min(row - left);
             for (line, tile) in tile.chunks_exact(tile_row).enumerate() {
@@ -193,7 +194,7 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
             } else {
                 ifd.chunk(file, Tag::StripOffsets, Tag::StripByteCounts, index)?
             };
-            layout.decompress(source, strip, width, lines)?;
+            layout.decompress(source, strip, row * rows, width, lines)?;
         }
     }
 
@@ -216,10 +217,12 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
 
 impl Layout<'_> {
     /// `UTIF.decode._decompress()`: one strip or tile, `columns` by `lines`.
+    /// `whole` is its size with the rows past the image some writers keep.
     fn decompress(
         &self,
         source: &[u8],
         out: &mut [u8],
+        whole: usize,
         columns: usize,
         lines: usize,
     ) -> Result<(), Error> {
@@ -245,7 +248,7 @@ impl Layout<'_> {
                 jpeg::decode(tables, source, rgb)?.store(out, columns, lines, self.samples)?;
             }
             8 | 32946 => {
-                let bytes = crate::loaders::inflate::unzlib(source, LOADER)?;
+                let bytes = unzlib(source, whole.min(MAX_DECODED_BYTES), LOADER)?;
                 codecs::copy(&bytes, out);
             }
             32773 => codecs::pack_bits(source, out),
