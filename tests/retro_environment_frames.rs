@@ -13,6 +13,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
+use three_rs::materials::MaterialKind;
+use three_rs::math::ColorSpace;
 use three_rs::nodes::display::{retro_pass, RetroPassOptions};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
 use three_rs::{
@@ -60,8 +62,10 @@ fn retro_pass_reflects_the_environment() {
     let mut pipeline = RenderPipeline::new();
     pipeline.output_node = Some(retro.node());
 
-    // Precompiled, the programs still read the converted map.
+    // Precompiled, the programs still read the converted map; and `dispose()`
+    // before the first frame does not leave them on the empty one.
     retro.pass().compile(&mut renderer);
+    retro.dispose();
 
     // A pixel off the centre, clear of the light's specular highlight.
     let mut pixel = |what: &str| {
@@ -88,6 +92,31 @@ fn retro_pass_reflects_the_environment() {
         green[1] > 100 && green[0] < 40 && green[2] < 40,
         "{green:?}"
     );
+
+    // An sRGB map is decoded once: 128 is 0.216 linear, of the 0.645 the white
+    // plane showed, which is 104 again (45 if it were decoded twice).
+    let grey_map = Texture::new(8, 4, Some([128, 128, 128, 255].repeat(32)));
+    grey_map.set_color_space(ColorSpace::Srgb);
+    let grey_environment = PmremEnvironment::from_equirectangular(&grey_map);
+    scene.borrow_mut().environment = Some(grey_environment.handle());
+    let grey = pixel("sRGB grey scene.environment");
+    assert!((100..115).contains(&grey[0]), "{grey:?}");
+
+    // `scene.overrideMaterial` is what is drawn, so its map is converted.
+    scene.borrow_mut().override_material = Some(MeshBasicNodeMaterial::standard(
+        Color::from_hex(0xffffff),
+        1.0,
+        1.0,
+    ));
+    scene.borrow_mut().environment = Some(environment([255, 0, 0]).handle());
+    edit(&|material| material.kind = MaterialKind::Basic);
+    let overridden = pixel("red scene.environment, override material");
+    assert!(overridden[0] > 100 && overridden[1] < 40, "{overridden:?}");
+    scene.borrow_mut().override_material = None;
+    edit(&|material| {
+        material.kind = MaterialKind::Standard;
+        material.set_needs_update();
+    });
 
     // The material's own map wins over the scene's.
     edit(&|material| {

@@ -146,7 +146,7 @@ impl RetroPassNode {
         let function = Rc::new(RetroFunction {
             affine_distortion: options.affine_distortion,
             filter_textures: Cell::new(options.filter_textures),
-            id: next_id(),
+            id: Cell::new(next_id()),
             materials: RefCell::default(),
             environments: RefCell::default(),
         });
@@ -198,6 +198,8 @@ impl RetroPassNode {
     pub fn dispose(&self) {
         self.function.materials.borrow_mut().clear();
         self.function.environments.borrow_mut().clear();
+        // The programs built so far hold the dropped cubes.
+        self.function.id.set(next_id());
     }
 
     /// `retroPass.filterTextures = value`: whether classic materials'
@@ -353,7 +355,8 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
 struct RetroFunction {
     affine_distortion: Option<NodeRef>,
     filter_textures: Cell<bool>,
-    id: usize,
+    /// Part of the retro programs' key; a new one drops them all.
+    id: Cell<usize>,
     /// `this._materialCache`, on the source material's id.
     materials: RefCell<HashMap<usize, RetroMaterial>>,
     /// `CubeMapNode`'s `_cache`: the cube made of each equirectangular map,
@@ -508,15 +511,21 @@ fn reflection_color(
 impl RenderObjectFunction for RetroFunction {
     fn prepare(&self, renderer: &mut Renderer, scene: &Scene) {
         let mut handles: Vec<PmremHandle> = Vec::new();
-        scene.node.traverse(&mut |object| {
-            let object = object.borrow();
-            let own = object.material().into_iter();
-            for material in own.chain(object.payload.material_array()) {
-                if reflects(material) {
-                    handles.extend(material.pmrem_env.clone().or(scene.environment.clone()));
-                }
+        let mut collect = |material: &MeshBasicNodeMaterial| {
+            if reflects(material) {
+                handles.extend(material.pmrem_env.clone().or(scene.environment.clone()));
             }
-        });
+        };
+        if let Some(material) = &scene.override_material {
+            collect(material);
+        } else {
+            scene.node.traverse(&mut |object| {
+                let object = object.borrow();
+                let own = object.material().into_iter();
+                own.chain(object.payload.material_array())
+                    .for_each(&mut collect);
+            });
+        }
         for handle in &handles {
             self.convert_environment(renderer, handle);
         }
@@ -587,6 +596,6 @@ impl RenderObjectFunction for RetroFunction {
     }
 
     fn variant(&self) -> u64 {
-        (self.id as u64) << 1 | u64::from(self.filter_textures.get())
+        (self.id.get() as u64) << 1 | u64::from(self.filter_textures.get())
     }
 }

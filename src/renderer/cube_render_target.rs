@@ -177,6 +177,9 @@ pub(crate) fn render_equirectangular(
         },
     )?;
 
+    // The copy keeps the bytes, so an sRGB cube needs sRGB faces.
+    face_target.texture().set_format(cube.gpu_format());
+
     // `const currentMRT = renderer.getMRT(); renderer.setMRT( null )` — the
     // conversion writes one attachment however many the frame that asked for it
     // has.

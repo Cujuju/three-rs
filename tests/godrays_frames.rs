@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use three_rs::core::ObjectRef;
 use three_rs::geometries::{box_geometry, plane_geometry};
+use three_rs::lights::ShadowMapType;
 use three_rs::nodes::display::{godrays, GodraysNode};
 use three_rs::nodes::tsl::{float, vec4_join};
 use three_rs::{
@@ -151,6 +152,19 @@ fn directional_light_shafts() {
     let (late_shadowed, late_lit) = halves(&mut late_pipeline, &mut renderer);
     println!("made late: under it {late_shadowed:.1}, beside it {late_lit:.1}");
     assert_eq!((late_shadowed, late_lit), (shadowed, lit));
+
+    // The same under VSM, whose blur reads the depth texture it was built on.
+    let mut vsm = Renderer::new(RendererParameters::default()).unwrap();
+    vsm.set_pixel_ratio(1.0);
+    vsm.set_size(SIZE as f64, SIZE as f64);
+    vsm.shadow_map_enabled = true;
+    vsm.shadow_map_type = ShadowMapType::Vsm;
+    let blurred = self::setup();
+    vsm.compile(&blurred.scene.borrow(), &blurred.camera);
+    let (_vsm_pass, _vsm_node, mut vsm_pipeline) = rays(&blurred);
+    let (vsm_shadowed, vsm_lit) = halves(&mut vsm_pipeline, &mut vsm);
+    println!("VSM: under it {vsm_shadowed:.1}, beside it {vsm_lit:.1}");
+    assert!(vsm_lit > 40.0 && vsm_shadowed < vsm_lit * 0.5);
 
     // And the first scene's rays still read the first light's own map.
     late.slab.borrow_mut().cast_shadow = false;

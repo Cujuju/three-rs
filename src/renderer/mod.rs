@@ -3372,6 +3372,8 @@ impl Renderer {
                 .is_some_and(|(id, _)| *id != light_depth_id)
             {
                 self.shadow_targets.remove(&index);
+                // The VSM blur reads the replaced target's depth texture.
+                self.vsm_passes.remove(&index);
             }
             let (_, target) = self
                 .shadow_targets
