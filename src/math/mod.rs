@@ -4,6 +4,7 @@ mod box2;
 mod box3;
 mod color;
 mod color_management;
+mod color_style;
 mod cylindrical;
 mod euler;
 mod frustum;
@@ -28,6 +29,7 @@ mod vector4;
 
 pub use box2::Box2;
 pub use box3::Box3;
+pub(crate) use color::srgb_to_linear;
 pub use color::{Color, Hsl};
 pub use color_management::{ColorManagement, ColorSpace, Transfer};
 pub use cylindrical::Cylindrical;

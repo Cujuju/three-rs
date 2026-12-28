@@ -74,6 +74,7 @@ export const cases = async ( { addon } ) => {
 		file( 'missing_node', CUBE, transform( 0, 5, {}, {} ) ),
 		file( 'missing_root', CUBE, shape( 1, 0 ) ),
 		file( 'missing_model', CUBE, shape( 0, 3 ) ),
+		file( 'shared_node', CUBE, group( 0, 1, 1 ), shape( 1, 0 ) ),
 		file( 'cyclic_scene', CUBE, group( 0, 0 ) ),
 		file( 'voxels_before_size', chunk( 'XYZI', u32( 0 ) ), CUBE ),
 		file( 'huge_size', model( [ 0xffffffff, 0xffffffff, 2 ], [] ) ),

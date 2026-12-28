@@ -44,6 +44,11 @@ macro_rules! each_array {
     };
 }
 
+/// Convert each typed array element to the Number seen by the loader.
+fn number(value: impl Into<f64>) -> f64 {
+    value.into()
+}
+
 /// ECMAScript's `ToInt32`, whose low bits are every integer array's store.
 fn to_int32(value: f64) -> i32 {
     const MODULUS: f64 = 4_294_967_296.0;
@@ -67,7 +72,7 @@ impl VolumeData {
 
     /// `data[ index ]`, `None` where that is `undefined`.
     pub fn get(&self, index: usize) -> Option<f64> {
-        each_array!(self, array => array.get(index).map(|&v| f64::from(v)))
+        each_array!(self, array => array.get(index).copied().map(number))
     }
 
     /// `data[ index ] = value`, converted and dropped out of range as a typed
@@ -170,9 +175,8 @@ enum Follows {
 }
 
 impl VolumePlane {
-    /// `sliceAccess( i, j )`: the index into the volume's data, `None` where
-    /// three's index is negative.
-    pub fn slice_access(&self, i: usize, j: usize) -> Option<usize> {
+    /// `sliceAccess( i, j )`: the signed offset, which can lie outside the volume.
+    pub fn slice_access(&self, i: usize, j: usize) -> f64 {
         let index = [0, 1, 2].map(|axis| {
             let (follows, reversed) = self.access[axis];
             let at = match follows {
@@ -187,8 +191,7 @@ impl VolumePlane {
             }
         });
         let [x, y, _] = self.lengths.map(|length| length as f64);
-        let index = index[2] * x * y + index[1] * x + index[0];
-        (index >= 0.0).then_some(index as usize)
+        index[2] * x * y + index[1] * x + index[0]
     }
 }
 
@@ -271,7 +274,8 @@ impl Volume {
     pub fn compute_min_max(&mut self) -> [f64; 2] {
         let (min, max) = each_array!(&self.data, array => {
             array.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), &v| {
-                (min.min(f64::from(v)), max.max(f64::from(v)))
+                let value = number(v);
+                (min.min(value), max.max(value))
             })
         });
         (self.min, self.max) = (min, max);

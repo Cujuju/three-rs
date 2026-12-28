@@ -3,8 +3,7 @@
 //! through them.
 //!
 //! `load()` is synchronous, and three's `RangeError` for a truncated file is an
-//! [`Error::Model`]. three writes `morph_<i>` to each attribute's `name`; a
-//! [`BufferAttribute`] has none, so the names are in [`Mdd::morph_target_names`].
+//! [`Error::Model`]. Each frame's position attribute is named `morph_<i>`.
 
 use std::path::Path;
 
@@ -72,20 +71,20 @@ impl MddLoader {
         // morph targets
         let components = total_points.saturating_mul(3);
         let first = HEADER_BYTES + total_frames * 4;
-        let morph_targets = (0..total_frames)
+        let morph_targets: Vec<_> = (0..total_frames)
             .map(|i| {
                 let offset = i.saturating_mul(components.saturating_mul(4));
-                Ok(BufferAttribute::new(
-                    floats(first.saturating_add(offset), components)?,
-                    3,
-                ))
+                let data = floats(first.saturating_add(offset), components)?;
+                let mut attribute = BufferAttribute::new(data, 3);
+                attribute.name = format!("morph_{i}");
+                Ok(attribute)
             })
             .collect::<Result<_, Error>>()?;
 
         Ok(Mdd {
             clip,
+            morph_target_names: morph_targets.iter().map(|a| a.name.clone()).collect(),
             morph_targets,
-            morph_target_names: (0..total_frames).map(|i| format!("morph_{i}")).collect(),
         })
     }
 }

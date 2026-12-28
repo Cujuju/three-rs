@@ -1,4 +1,4 @@
-import { clip, numbers, object } from '../describe.mjs';
+import { clip, f32, numbers, object } from '../describe.mjs';
 
 const TWO_JOINTS = `HIERARCHY
 ROOT Hips
@@ -45,6 +45,19 @@ export const cases = async ( { three, addon } ) => {
 			root: object( skeleton.bones[ 0 ] ),
 			clip: clip( animation ),
 		};
+
+		// V8 and libm can round nearly cancelling rotation terms differently.
+		// Use the numeric comparison precision before hashing quaternion values.
+		const precision = 1e-12;
+		for ( const [ i, track ] of animation.tracks.entries() ) {
+
+			if ( track.ValueTypeName === 'quaternion' ) {
+
+				want.clip.tracks[ i ].values = f32( track.values.map( ( v ) => Math.sign( v ) * Math.round( Math.abs( v ) / precision ) * precision ) );
+
+			}
+
+		}
 
 		// The clip has to bind to the skeleton it came with.
 		const mixer = new three.AnimationMixer( skeleton.bones[ 0 ] );

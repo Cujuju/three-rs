@@ -187,9 +187,9 @@ impl GCodeLoader {
         let layers = read_layers(data);
 
         let mut path_material = MeshBasicNodeMaterial::line(Color::from_hex(0xff0000));
-        path_material.name = "path";
+        path_material.name = "path".into();
         let mut extruding_material = MeshBasicNodeMaterial::line(Color::from_hex(0x00ff00));
-        extruding_material.name = "extruded";
+        extruding_material.name = "extruded".into();
 
         let object = Group::new();
         object.borrow_mut().name = "gcode".into();

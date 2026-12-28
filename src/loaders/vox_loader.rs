@@ -10,7 +10,7 @@
 //!   `VOXData3DTexture` are left out: use [`Vox::chunks`], [`build_mesh`] and
 //!   [`build_data_3d_texture`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -35,8 +35,7 @@ const PALETTE_COLORS: usize = 256;
 const SIZE_BYTES: usize = 12;
 /// `x, y, z, colour index`.
 const VOXEL_BYTES: usize = 4;
-/// Nesting at which a scene graph is taken to be cyclic, where three
-/// overflows its stack.
+/// Limit nesting of the returned Object3D tree, whose consumers traverse recursively.
 const MAX_NODE_DEPTH: usize = 1000;
 
 /// One model of the file: an entry of `result.chunks`.
@@ -243,55 +242,74 @@ impl SceneBuilder<'_> {
         build_mesh(chunk)
     }
 
-    fn build(&self, id: u32, depth: usize) -> Result<ObjectRef, Error> {
-        if depth > MAX_NODE_DEPTH {
-            return Err(Error::model(LOADER, "The scene graph is cyclic"));
-        }
-        match self.node(id)? {
-            Node::Transform { name, child, frame } => {
-                let frame = frame.as_ref();
-                // Flatten: if child is a single-model shape, apply transform
-                // directly to mesh
-                if let Node::Shape(models) = self.node(*child)? {
-                    if let [model] = models[..] {
-                        let mesh = self.mesh(model)?;
-                        apply_transform(&mesh, name, frame);
-                        return Ok(mesh);
+    /// Build children first. A node can occur on separate branches but never
+    /// twice along the same path.
+    fn build(&self, root: u32) -> Result<ObjectRef, Error> {
+        let mut active = HashSet::new();
+        let mut pending = vec![(root, false)];
+        let mut objects = Vec::new();
+        while let Some((id, finish)) = pending.pop() {
+            let node = self.node(id)?;
+            if !finish {
+                if !active.insert(id) {
+                    return Err(Error::model(LOADER, "The scene graph is cyclic"));
+                }
+                if active.len() > MAX_NODE_DEPTH {
+                    return Err(Error::model(LOADER, "The scene graph is too deep"));
+                }
+                pending.push((id, true));
+                match node {
+                    Node::Transform { child, .. } => pending.push((*child, false)),
+                    Node::Group(children) => {
+                        pending.extend(children.iter().rev().map(|&id| (id, false)))
+                    }
+                    Node::Shape(_) => {}
+                }
+                continue;
+            }
+            active.remove(&id);
+            let object = match node {
+                Node::Transform { name, child, frame } => {
+                    let object = objects.pop().expect("the transform's child was built");
+                    let single =
+                        matches!(self.node(*child)?, Node::Shape(models) if models.len() == 1);
+                    if single {
+                        apply_transform(&object, name, frame.as_ref());
+                        object
+                    } else if frame
+                        .as_ref()
+                        .is_none_or(|f| f.rotation.is_none() && f.translation.is_none())
+                    {
+                        apply_transform(&object, name, None);
+                        object
+                    } else {
+                        let group = Group::new();
+                        apply_transform(&group, name, frame.as_ref());
+                        group.add(&object);
+                        group
                     }
                 }
-
-                let child = self.build(*child, depth + 1)?;
-                // If no transform, just return the child directly (avoid
-                // unnecessary group)
-                if frame.is_none_or(|f| f.rotation.is_none() && f.translation.is_none()) {
-                    apply_transform(&child, name, None);
-                    return Ok(child);
+                Node::Group(children) => {
+                    let group = Group::new();
+                    for child in objects.drain(objects.len() - children.len()..) {
+                        group.add(&child);
+                    }
+                    group
                 }
-
-                let group = Group::new();
-                apply_transform(&group, name, frame);
-                group.add(&child);
-                Ok(group)
-            }
-            Node::Group(children) => {
-                let group = Group::new();
-                for &child in children {
-                    group.add(&self.build(child, depth + 1)?);
-                }
-                Ok(group)
-            }
-            // Shape reached directly
-            Node::Shape(models) => {
-                if let [model] = models[..] {
-                    return self.mesh(model);
-                }
-                let group = Group::new();
-                for &model in models {
-                    group.add(&self.mesh(model)?);
-                }
-                Ok(group)
-            }
+                Node::Shape(models) => match models.as_slice() {
+                    [model] => self.mesh(*model)?,
+                    _ => {
+                        let group = Group::new();
+                        for &model in models {
+                            group.add(&self.mesh(model)?);
+                        }
+                        group
+                    }
+                },
+            };
+            objects.push(object);
         }
+        Ok(objects.pop().expect("the root was built"))
     }
 }
 
@@ -383,7 +401,7 @@ impl VoxLoader {
                 nodes: &nodes,
                 chunks: &chunks,
             };
-            Some(builder.build(0, 0)?)
+            Some(builder.build(0)?)
         };
         Ok(Vox { chunks, scene })
     }
@@ -395,7 +413,7 @@ fn voxel_grid(chunk: &VoxChunk, value: impl Fn(u8) -> u8) -> Result<Vec<u8>, Err
     let length = sx.checked_mul(sy).and_then(|n| n.checked_mul(sz));
     let mut grid = zeroed(LOADER, length.map(|n| n as usize))?;
     let (sx, sy) = (sx as usize, sy as usize);
-    for voxel in chunk.data.chunks_exact(VOXEL_BYTES) {
+    for voxel in chunk.data.as_chunks::<VOXEL_BYTES>().0 {
         let [x, y, z] = [voxel[0], voxel[1], voxel[2]].map(usize::from);
         // A voxel past the end of the grid is dropped, as by a typed array.
         if let Some(cell) = grid.get_mut(x + y * sx + z * sx * sy) {

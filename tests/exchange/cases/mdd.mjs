@@ -1,4 +1,4 @@
-import { clip, f32 } from '../describe.mjs';
+import { attribute, clip } from '../describe.mjs';
 
 export const binary = true;
 
@@ -20,7 +20,7 @@ export const cases = async ( { addon } ) => {
 		const { clip: animation, morphTargets } = new MDDLoader().parse( data );
 		return {
 			clip: clip( animation ),
-			morphTargets: morphTargets.map( ( { name, itemSize, array } ) => ( { name, attribute: { itemSize, array: f32( array ) } } ) ),
+			morphTargets: morphTargets.map( ( target ) => ( { name: target.name, attribute: attribute( target ) } ) ),
 		};
 
 	};

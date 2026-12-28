@@ -52,7 +52,7 @@ export const f32 = ( values ) => array( Float32Array.from( values ) );
 export const number = ( v ) => v === undefined ? 'NaN' : Number.isFinite( v ) ? v : String( v );
 export const numbers = ( values ) => Array.from( values, number );
 
-const attribute = ( a ) => ( { type: a.array.constructor.name, itemSize: a.itemSize, normalized: a.normalized, array: array( a.array ) } );
+export const attribute = ( a ) => ( { type: a.array.constructor.name, itemSize: a.itemSize, normalized: a.normalized, array: array( a.array ) } );
 
 export function geometry( g ) {
 
@@ -60,7 +60,10 @@ export function geometry( g ) {
 	return {
 		attributes: each( g.attributes, attribute ),
 		index: g.index && array( Uint32Array.from( g.index.array ) ),
-		groups: g.groups.map( ( { start, count, materialIndex } ) => [ start, count, materialIndex ] ),
+		// Rust groups store unsigned draw ranges. Missing COLLADA polygon counts can yield NaN.
+		groups: g.groups.map( ( { start, count, materialIndex } ) => [
+			Number.isNaN( start ) ? 0 : start, Number.isNaN( count ) ? 0 : count, materialIndex,
+		] ),
 		morphAttributes: each( g.morphAttributes, ( list ) => list.map( attribute ) ),
 	};
 
@@ -68,7 +71,7 @@ export function geometry( g ) {
 
 function material( m ) {
 
-	return { name: m.name, color: m.color.getHex(), vertexColors: m.vertexColors };
+	return { name: m.name ?? '', color: m.color.getHex(), vertexColors: m.vertexColors };
 
 }
 
@@ -76,7 +79,7 @@ export function object( o ) {
 
 	const out = {
 		type: o.type,
-		name: o.name,
+		name: o.name ?? '',
 		position: numbers( o.position ),
 		quaternion: numbers( o.quaternion ),
 		scale: numbers( o.scale ),

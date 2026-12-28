@@ -4,9 +4,8 @@
 //! Differences from three.js:
 //!
 //! - `load()` is synchronous;
-//! - three hangs the clips on `geometry.animations` and the frame name on each
-//!   morph attribute's `name`. Neither field exists here, so [`Md2`] carries
-//!   them beside the geometry;
+//! - [`Md2`] carries the clips alongside the geometry. Both morph attributes
+//!   of a frame carry its name for animation binding;
 //! - a file three rejects with `console.error` and an `undefined` result, or
 //!   whose reads would throw a `RangeError`, is an [`Error::Model`].
 
@@ -162,15 +161,30 @@ impl Md2Loader {
 
         // animation
         let morphed: &[Frame] = if num_vertices > 0 { &frames } else { &[] };
-        let positions = morphed.iter().map(|f| gather(&f.vertices, &vertex_indices));
+        let morph = |frame: &Frame, data: &[[f64; 3]]| {
+            let mut attribute = gather(data, &vertex_indices);
+            attribute.name.clone_from(&frame.name);
+            attribute
+        };
+        let positions = morphed.iter().map(|f| morph(f, &f.vertices));
         geometry.set_morph_attribute("position", positions.collect());
-        let normals = morphed.iter().map(|f| gather(&f.normals, &vertex_indices));
+        let normals = morphed.iter().map(|f| morph(f, &f.normals));
         geometry.set_morph_attribute("normal", normals.collect());
         geometry.morph_targets_relative = false;
 
         let names: Vec<&str> = frames.iter().map(|frame| frame.name.as_str()).collect();
-        let animations =
+        let mut animations =
             AnimationClip::create_clips_from_morph_target_sequences(&names, ANIMATION_FPS, false)?;
+
+        // Three scales Float32Array key times before determining clip duration.
+        for clip in &mut animations {
+            for track in &mut clip.tracks {
+                for time in &mut track.times {
+                    *time = f64::from(*time as f32);
+                }
+            }
+            clip.reset_duration();
+        }
 
         Ok(Md2 {
             geometry,

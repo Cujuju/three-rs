@@ -3,7 +3,7 @@
 
 use serde_json::{json, Map, Value};
 use three_rs::animation::AnimationClip;
-use three_rs::core::{BufferAttribute, BufferGeometry, ObjectRef, TypedArray};
+use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, TypedArray};
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::math::ColorSpace;
 
@@ -90,6 +90,7 @@ pub fn attribute(a: &BufferAttribute) -> Value {
         TypedArray::F32(v) => ("Float32Array", array(v)),
         TypedArray::U8(v) => ("Uint8Array", array(v)),
         TypedArray::U8Clamped(v) => ("Uint8ClampedArray", array(v)),
+        TypedArray::U16(v) => ("Uint16Array", array(v)),
         TypedArray::U32(v) => ("Uint32Array", array(v)),
         other => panic!("no loader here makes a {other:?}"),
     };
@@ -126,6 +127,13 @@ fn material(m: &MeshBasicNodeMaterial) -> Value {
     })
 }
 
+/// `[ o.material ].flat()`.
+pub fn materials(o: &Object3D) -> impl Iterator<Item = &MeshBasicNodeMaterial> {
+    let list = o.mesh().map_or(&[][..], |mesh| &mesh.materials);
+    let single = o.material().filter(|_| list.is_empty());
+    list.iter().chain(single)
+}
+
 pub fn object(o: &ObjectRef) -> Value {
     let children: Vec<Value> = o.children().iter().map(object).collect();
     let o = o.borrow();
@@ -140,7 +148,7 @@ pub fn object(o: &ObjectRef) -> Value {
     });
     if let Some(g) = o.geometry() {
         out["geometry"] = geometry(g);
-        out["materials"] = o.material().into_iter().map(material).collect();
+        out["materials"] = materials(&o).map(material).collect();
     }
     out
 }

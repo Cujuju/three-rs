@@ -8,19 +8,20 @@ use serde_json::{json, Value};
 use three_rs::addons::volume::{Volume, VolumeAxis, VolumeData};
 use three_rs::animation::{AnimationMixer, SceneResolver};
 use three_rs::loaders::{
-    build_data_3d_texture, build_mesh, BvhLoader, GCodeLoader, KsplatLoader, Md2Loader, MddLoader,
-    NrrdLoader, PdbLoader, SplatLoader, SpzLoader, TdsLoader, VoxLoader,
+    build_data_3d_texture, build_mesh, BvhLoader, DracoLoader, GCodeLoader, KsplatLoader,
+    Md2Loader, MddLoader, NrrdLoader, PdbLoader, SplatLoader, SpzLoader, TdsLoader, UsdLoader,
+    VoxLoader,
 };
 use three_rs::materials::{Blending, MeshBasicNodeMaterial, Side};
 use three_rs::math::Color;
 use three_rs::textures::Texture;
 
-use crate::describe::{array, attribute, clip, geometry, number, numbers, object};
+use crate::describe::{array, attribute, clip, geometry, materials, number, numbers, object};
 use crate::{check, text};
 
 #[test]
 fn bvh() {
-    check("bvh", |bytes, options| {
+    check("bvh", |bytes, options, _| {
         let on = |name: &str| options[name].as_bool().unwrap_or(true);
         let mut loader = BvhLoader::new();
         loader.animate_bone_positions = on("animateBonePositions");
@@ -32,6 +33,18 @@ fn bvh() {
             "root": object(&bones[0]),
             "clip": clip(&bvh.clip),
         });
+
+        // Match the BVH oracle's rounding of near-cancelling rotation terms.
+        for (i, track) in bvh.clip.tracks.iter().enumerate() {
+            if track.value_type().value_type_name() == "quaternion" {
+                let rounded: Vec<_> = track
+                    .values
+                    .iter()
+                    .map(|v| ((v / crate::TOLERANCE).round() * crate::TOLERANCE) as f32)
+                    .collect();
+                want["clip"]["tracks"][i]["values"] = array(&rounded);
+            }
+        }
 
         let mut mixer = AnimationMixer::new(Box::new(SceneResolver::new(bones[0].clone())));
         let action = mixer.clip_action(&bvh.clip, None, None);
@@ -53,13 +66,13 @@ fn bvh() {
 
 #[test]
 fn mdd() {
-    check("mdd", |bytes, _| {
+    check("mdd", |bytes, _, _| {
         let mdd = MddLoader::new().parse(bytes)?;
-        let targets = mdd.morph_target_names.iter().zip(&mdd.morph_targets);
+        let targets = mdd.morph_targets.iter();
         Ok(json!({
             "clip": clip(&mdd.clip),
             "morphTargets": targets
-                .map(|(name, a)| json!({ "name": name, "attribute": attribute(a) }))
+                .map(|a| json!({ "name": a.name, "attribute": attribute(a) }))
                 .collect::<Vec<_>>(),
         }))
     });
@@ -67,8 +80,15 @@ fn mdd() {
 
 #[test]
 fn md2() {
-    check("md2", |bytes, _| {
+    check("md2", |bytes, _, _| {
         let md2 = Md2Loader::new().parse(bytes)?;
+        for key in ["position", "normal"] {
+            let targets = md2.geometry.get_morph_attribute(key).unwrap();
+            assert!(
+                targets.iter().map(|a| &a.name).eq(&md2.morph_target_names),
+                "{key} frame names"
+            );
+        }
         Ok(json!({
             "geometry": geometry(&md2.geometry),
             "animations": md2.animations.iter().map(clip).collect::<Vec<_>>(),
@@ -79,7 +99,7 @@ fn md2() {
 
 #[test]
 fn gcode() {
-    check("gcode", |bytes, options| {
+    check("gcode", |bytes, options, _| {
         let mut loader = GCodeLoader::new();
         loader.split_layer = options["splitLayer"] == true;
         Ok(object(&loader.parse(text(bytes))))
@@ -88,7 +108,7 @@ fn gcode() {
 
 #[test]
 fn pdb() {
-    check("pdb", |bytes, _| {
+    check("pdb", |bytes, _, _| {
         let pdb = PdbLoader::new().parse(text(bytes))?;
         let atoms = pdb.atoms.iter().map(|atom| {
             json!({
@@ -107,7 +127,7 @@ fn pdb() {
 
 #[test]
 fn vox() {
-    check("vox", |bytes, _| {
+    check("vox", |bytes, _, _| {
         let vox = VoxLoader::new().parse(bytes)?;
         let mut chunks = Vec::new();
         for chunk in &vox.chunks {
@@ -158,7 +178,7 @@ fn plane(volume: &Volume, axis: VolumeAxis, at: f64) -> Value {
 
 #[test]
 fn nrrd() {
-    check("nrrd", |bytes, options| {
+    check("nrrd", |bytes, options, _| {
         let mut loader = NrrdLoader::new();
         loader.set_segmentation(options["segmentation"] == true);
         let nrrd = loader.parse(bytes)?;
@@ -206,21 +226,21 @@ fn nrrd() {
 
 #[test]
 fn splat() {
-    check("splat", |bytes, _| {
+    check("splat", |bytes, _, _| {
         Ok(geometry(&SplatLoader::new().parse(bytes)?))
     });
 }
 
 #[test]
 fn ksplat() {
-    check("ksplat", |bytes, _| {
+    check("ksplat", |bytes, _, _| {
         Ok(geometry(&KsplatLoader::new().parse(bytes)?))
     });
 }
 
 #[test]
 fn spz() {
-    check("spz", |bytes, _| {
+    check("spz", |bytes, _, _| {
         Ok(geometry(&SpzLoader::new().parse(bytes)?))
     });
 }
@@ -249,7 +269,7 @@ fn phong_material(m: &MeshBasicNodeMaterial) -> Value {
 
 #[test]
 fn tds() {
-    check("tds", |bytes, options| {
+    check("tds", |bytes, options, _| {
         let requests = Rc::new(RefCell::new(Vec::new()));
         let mut loader = TdsLoader::new();
         if let Some(path) = options["resourcePath"].as_str() {
@@ -268,9 +288,30 @@ fn tds() {
             .zip(want["children"].as_array_mut().unwrap())
         {
             let child = child.borrow();
-            want["materials"] = child.materials().iter().map(phong_material).collect();
+            want["rotation"] = numbers(&child.rotation.to_array());
+            want["materials"] = materials(&child).map(phong_material).collect();
         }
         let requests = requests.borrow();
         Ok(json!({ "group": want, "requests": *requests }))
+    });
+}
+
+#[test]
+fn drc() {
+    check("drc", |bytes, _, _| {
+        Ok(geometry(&DracoLoader::new().parse(bytes)?))
+    });
+}
+
+#[test]
+fn usd() {
+    check("usd", |bytes, _, _| {
+        let usd = UsdLoader::new().parse(bytes, "")?;
+        Ok(json!({
+            "scene": object(&usd.scene),
+            "perspective": usd.cameras.iter().map(|c| [c.fov, c.aspect, c.near, c.far]).collect::<Vec<_>>(),
+            "orthographic": usd.orthographic_cameras.iter().map(|c| [c.left, c.right, c.top, c.bottom, c.near, c.far]).collect::<Vec<_>>(),
+            "animations": usd.animations.iter().map(clip).collect::<Vec<_>>(),
+        }))
     });
 }

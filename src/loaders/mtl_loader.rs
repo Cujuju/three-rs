@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::js_text::{parse_float, split_whitespace_runs, trim};
+use super::js_text::{array_index, parse_float, split_whitespace_runs, trim};
 use super::loader::{decode_text, impl_loader, path_url, LoaderBase, ParseFailure};
 use super::{ConfigureLoader, Ktx2Texture, LoadingManager, TextureLoader};
 use crate::error::Error;
@@ -152,12 +152,6 @@ impl MtlLoader {
             materials: HashMap::new(),
         }
     }
-}
-
-/// A name that is a JavaScript array index: a canonical integer below 2³² − 1.
-fn array_index(name: &str) -> Option<u32> {
-    let index: u32 = name.parse().ok()?;
-    (index != u32::MAX && index.to_string() == name).then_some(index)
 }
 
 /// One material's lines, by lower-case key.

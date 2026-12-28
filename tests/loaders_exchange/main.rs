@@ -7,8 +7,14 @@
 //!
 //! Regenerate with `node tests/exchange/gen.mjs` after a vendor bump.
 
+mod collada;
 mod describe;
+mod fbx;
 mod formats;
+mod materials;
+mod nodes;
+mod packages;
+mod svg;
 
 use serde_json::Value;
 use three_rs::testing::three_js_dir;
@@ -18,8 +24,16 @@ use three_rs::Error;
 /// and `cos()`: engines and libm disagree in the last place. Arrays are
 /// compared bit for bit.
 const TOLERANCE: f64 = 1e-12;
+/// Slack for the `samples` read back from a canvas, in 8-bit steps: it may
+/// round either way.
+const CANVAS_TOLERANCE: f64 = 2.0;
 
 fn compare(path: &str, got: &Value, want: &Value) {
+    let absolute = if path.contains(".samples[") {
+        CANVAS_TOLERANCE
+    } else {
+        0.0
+    };
     match (got, want) {
         (Value::Object(got), Value::Object(want)) => {
             for (key, want) in want {
@@ -37,7 +51,7 @@ fn compare(path: &str, got: &Value, want: &Value) {
         }
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-            let slack = TOLERANCE * a.abs().max(b.abs()).max(1.0);
+            let slack = (TOLERANCE * a.abs().max(b.abs()).max(1.0)).max(absolute);
             assert!((a - b).abs() <= slack, "{path}: {a}, three has {b}");
         }
         _ => assert_eq!(got, want, "{path}"),
@@ -50,8 +64,9 @@ fn hex(text: &str) -> Vec<u8> {
     pairs.map(|&[a, b]| nibble(a) << 4 | nibble(b)).collect()
 }
 
-/// Runs `parse( bytes, options )` over every case of a format's oracle.
-fn check(format: &str, parse: impl Fn(&[u8], &Value) -> Result<Value, Error>) {
+/// Runs `parse( bytes, options, is_asset )` over every case of a format's
+/// oracle.
+fn check(format: &str, parse: impl Fn(&[u8], &Value, bool) -> Result<Value, Error>) {
     let path = format!(
         "{}/tests/exchange/{format}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -68,7 +83,7 @@ fn check(format: &str, parse: impl Fn(&[u8], &Value) -> Result<Value, Error>) {
         } else {
             case["text"].as_str().unwrap().as_bytes().to_vec()
         };
-        let got = parse(&bytes, &case["options"]);
+        let got = parse(&bytes, &case["options"], case["asset"].is_string());
         if case["rejected"] == true {
             assert!(got.is_err(), "{name}: three rejects it");
         } else {

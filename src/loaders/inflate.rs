@@ -91,7 +91,7 @@ const DISTANCES: [(usize, u32); 30] = [
 ];
 
 /// What is wrong with a stream, for the caller to attribute to its loader.
-type Reason = &'static str;
+pub(super) type Reason = &'static str;
 const TRUNCATED: Reason = "unexpected EOF";
 const BAD_BLOCK: Reason = "invalid block type";
 const BAD_CODE: Reason = "invalid length/literal";
@@ -224,7 +224,7 @@ fn dynamic_codes(bits: &mut Bits) -> Result<(Code, Code), Reason> {
 }
 
 /// `inflt()`. Output past `limit` bytes is an error, found before it is stored.
-fn inflate_raw(data: &[u8], limit: usize) -> Result<Vec<u8>, Reason> {
+pub(super) fn inflate_raw(data: &[u8], limit: usize) -> Result<Vec<u8>, Reason> {
     let mut bits = Bits { data, position: 0 };
     let mut out = Vec::new();
     let reserve = |out: &mut Vec<u8>, count| {

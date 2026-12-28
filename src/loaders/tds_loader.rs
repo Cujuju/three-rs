@@ -336,13 +336,13 @@ impl Parser<'_> {
             let texture = texture
                 .as_ref()
                 .ok_or_else(|| Error::model(LOADER, "A map is placed before it is named"))?;
-            let mut texture = texture.borrow_mut();
+            let (offset, repeat) = (texture.borrow().offset, texture.borrow().repeat);
             let value = f64::from(next.read_float());
             match next.id {
-                MAT_MAP_UOFFSET => texture.offset.x = value,
-                MAT_MAP_VOFFSET => texture.offset.y = value,
-                MAT_MAP_USCALE => texture.repeat.x = value,
-                _ => texture.repeat.y = value,
+                MAT_MAP_UOFFSET => texture.set_offset(value, offset.y),
+                MAT_MAP_VOFFSET => texture.set_offset(offset.x, value),
+                MAT_MAP_USCALE => texture.set_repeat(value, repeat.y),
+                _ => texture.set_repeat(repeat.x, value),
             }
             Ok(())
         })?;
@@ -385,6 +385,15 @@ impl Parser<'_> {
             }
         }
         geometry.compute_vertex_normals();
+        // Three reads absent corners of a trailing non-indexed face as undefined.
+        if geometry.get_index().is_none() {
+            if let Some(normal) = geometry.get_attribute_mut("normal") {
+                let count = normal.count();
+                for i in count - count % 3..count {
+                    normal.set_xyz(i, f64::NAN, f64::NAN, f64::NAN);
+                }
+            }
+        }
 
         let geometry = Rc::new(geometry);
         let mut materials: Vec<_> = materials.unwrap_or_default();
@@ -403,6 +412,7 @@ impl Parser<'_> {
                 &mut object.quaternion,
                 &mut object.scale,
             );
+            object.sync_rotation_from_quaternion();
         }
         Ok(mesh)
     }

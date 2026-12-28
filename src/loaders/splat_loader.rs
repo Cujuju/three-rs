@@ -40,7 +40,7 @@ impl SplatLoader {
         let mut covariances = Vec::with_capacity(count * 6);
         let mut colors = Vec::with_capacity(count * 4);
 
-        for row in buffer.chunks_exact(ROW_SIZE_BYTES) {
+        for row in buffer.as_chunks::<ROW_SIZE_BYTES>().0 {
             let view = ByteView::new(row, LOADER);
             for axis in 0..3 {
                 centers.push(view.f32_le(axis * 4)?);
