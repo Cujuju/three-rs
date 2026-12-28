@@ -251,6 +251,10 @@ pub struct BufferGeometry {
     /// `BufferGeometry.id`. Read-only in spirit; see [`GeometryId`] for why a
     /// clone gets a new one, and why the renderer keys on it.
     pub id: GeometryId,
+    /// `BufferGeometry.name`.
+    pub name: String,
+    /// `BufferGeometry.userData`.
+    pub user_data: serde_json::Map<String, serde_json::Value>,
     attributes: Vec<(String, BufferAttribute)>,
     /// `BufferGeometry.index`.
     pub index: Option<BufferAttribute>,
@@ -279,7 +283,7 @@ pub struct BufferGeometry {
     /// `InstancedBufferGeometry`: `RenderObject.getInstanceCount()` reads it
     /// ahead of the object's own count, and its
     /// [instanced attributes](BufferAttribute::new_instanced) step per
-    /// instance.
+    /// instance. [`ALL_INSTANCES`](Self::ALL_INSTANCES) is its `Infinity`.
     pub instance_count: Option<usize>,
     /// `BufferGeometry.indirect` — set with
     /// [`set_indirect`](Self::set_indirect).
@@ -324,6 +328,8 @@ impl BufferGeometry {
             .collect();
         Self {
             id: self.id.clone(),
+            name: self.name.clone(),
+            user_data: self.user_data.clone(),
             attributes,
             index: None,
             morph_attributes,
@@ -344,6 +350,29 @@ impl BufferGeometry {
     /// the `Rc` does the same; this exists so three.js code ports line for
     /// line.
     pub fn dispose(self: std::rc::Rc<Self>) {}
+
+    /// `instanceCount = Infinity`, which a new `InstancedBufferGeometry` has:
+    /// as many instances as the instanced attributes hold, or none when there
+    /// are no such attributes. `meshPerAttribute` does not count: WebGPU steps
+    /// every instanced buffer once per instance.
+    ///
+    /// `WebGLRenderer` draws it so. `WebGPURenderer` passes the `Infinity` on,
+    /// and WebGPU throws.
+    pub const ALL_INSTANCES: usize = usize::MAX;
+
+    /// The `instanceCount` to draw, or `None` if this is not instanced.
+    pub(crate) fn draw_instance_count(&self) -> Option<u32> {
+        let count = match self.instance_count? {
+            Self::ALL_INSTANCES => self
+                .attributes()
+                .filter(|(_, attribute)| attribute.is_instanced())
+                .map(|(_, attribute)| attribute.count())
+                .min()
+                .unwrap_or(0),
+            count => count,
+        };
+        Some(u32::try_from(count).unwrap_or(u32::MAX))
+    }
 
     /// `new BufferGeometry()`.
     pub fn new() -> Self {
@@ -910,6 +939,13 @@ impl BufferGeometry {
             let mut normal_matrix = Matrix3::identity();
             normal_matrix.get_normal_matrix(matrix);
             normal.apply_normal_matrix(&normal_matrix);
+        }
+
+        if self.bounding_sphere.is_some() {
+            // `computeBoundingSphere()`, which the override would answer.
+            if let Some((_, sphere)) = self.cached_bounds() {
+                self.bounding_sphere = Some(sphere);
+            }
         }
 
         self

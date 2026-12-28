@@ -39,8 +39,10 @@
 //!   here each mesh gets its own (equal) copy;
 //! - `console.warn` for `usemap` and unexpected lines, which are skipped
 //!   silently;
-//! - `Loader`'s `manager`, `path`, `requestHeader` and `withCredentials`, and
-//!   the callback-style `load()` — this one is synchronous.
+//! - the callback-style `load()` — this one is synchronous.
+//!
+//! `Loader`'s fields come through
+//! [`ConfigureLoader::configured`](super::ConfigureLoader::configured).
 //!
 //! `tests/loaders_obj.rs` checks the parse of `tree.obj` and of the face and
 //! index grammar.
@@ -48,6 +50,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
+use super::configured_loader::ConfigureLoader;
+use super::loader::{decode_text, LoaderBase, ParseFailure};
 use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
 use crate::error::Error;
 use crate::materials::MeshBasicNodeMaterial;
@@ -65,6 +69,16 @@ pub struct Obj {
 /// `new OBJLoader()`.
 #[derive(Debug, Clone, Default)]
 pub struct ObjLoader;
+
+impl ConfigureLoader for ObjLoader {
+    type Output = Obj;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Obj, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            self.parse(&decode_text(bytes))
+        })
+    }
+}
 
 /// A `startMaterial()` record.
 #[derive(Debug, Clone)]
@@ -499,8 +513,7 @@ impl ObjLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Obj, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        self.parse(&String::from_utf8_lossy(&bytes))
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( text )`.

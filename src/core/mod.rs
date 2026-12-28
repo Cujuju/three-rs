@@ -9,6 +9,7 @@ mod object3d;
 pub(crate) mod object_ref;
 mod raycaster;
 mod timer;
+mod usage;
 
 pub(crate) use buffer_attribute::{merged_f32_byte_ranges, panic_external, BufferKey, UploadPlan};
 pub use buffer_attribute::{
@@ -28,3 +29,4 @@ pub use object3d::Object3D;
 pub use object_ref::{ObjectRef, WeakObjectRef};
 pub use raycaster::{Face, Intersection, Raycaster, RaycasterCamera, RaycasterParams, Threshold};
 pub use timer::Timer;
+pub use usage::{GpuType, Usage};

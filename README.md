@@ -147,9 +147,11 @@ roughness, emissive strength, unlit); not AVIF. Textures from PNG, JPEG, GIF and
 an error), cube textures, KTX2,
 `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
 `BufferGeometryLoader`, `ObjLoader` (faces, no MTL), the LUT loaders
-(`.cube`, `.3dl`, image) and typeface.json fonts (`FontLoader`). Every
-loader is synchronous; there is no `LoadingManager`, `Cache` or
-`ObjectLoader`.
+(`.cube`, `.3dl`, image), typeface.json fonts (`FontLoader`) and animation
+clips (`AnimationLoader`). Every loader is synchronous and, but for
+`GltfLoader` (`load_with`), implements the `Loader` trait, some through
+`configured()`. All report to a `LoadingManager`; `loaders::cache` is three's `Cache`.
+There is no `ObjectLoader` or `MaterialLoader`.
 
 **Animation.** Keyframe tracks of every value type, clips, `PropertyMixer`,
 `PropertyBinding` (any numeric property of a node, its material, map or

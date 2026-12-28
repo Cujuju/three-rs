@@ -7,20 +7,25 @@
 
 use std::path::Path;
 
+use super::configured_loader::ConfigureLoader;
+use super::loader::{LoaderBase, ParseFailure};
 use crate::error::Error;
 use crate::extras::{Shape, ShapePath};
 
 /// `FontLoader`.
+#[derive(Debug, Clone, Default)]
 pub struct FontLoader;
 
-impl Default for FontLoader {
-    fn default() -> Self {
-        Self::new()
+impl ConfigureLoader for FontLoader {
+    type Output = Font;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Font, Error> {
+        base.load_json(url, ParseFailure::ResolvedUrl, |json| Ok(self.parse(json)))
     }
 }
 
 impl FontLoader {
-    /// A loader with no state — `new FontLoader()`.
+    /// `new FontLoader()`.
     pub fn new() -> Self {
         Self
     }
@@ -28,14 +33,7 @@ impl FontLoader {
     /// `loader.load( url, onLoad )` — synchronous here, since the harness
     /// renders a single frame once loading has settled.
     pub fn load(&self, path: impl AsRef<Path>) -> Result<Font, Error> {
-        let path = path.as_ref();
-        let text = crate::io::read_to_string(path)?;
-        let json: serde_json::Value =
-            serde_json::from_str(&text).map_err(|source| Error::Json {
-                path: Some(path.to_path_buf()),
-                source,
-            })?;
-        Ok(self.parse(json))
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `FontLoader.parse( json )`.

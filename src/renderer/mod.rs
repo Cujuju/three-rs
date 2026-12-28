@@ -59,7 +59,7 @@ pub use ssaa_pass::SsaaPassNode;
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::{
     merged_f32_byte_ranges, BufferGeometry, BufferKey, Group, InterleavedBuffer, Layers, ObjectRef,
-    UpdateRange, UploadPlan, WeakObjectRef,
+    UpdateRange, UploadPlan, Usage, WeakObjectRef,
 };
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
@@ -1466,6 +1466,9 @@ pub struct Renderer {
     /// [`InterleavedBuffer::id`]; see [`InterleavedBufferEntry`]. Swept by
     /// liveness at the start of every `render()`, like `geometries`.
     interleaved_buffers: HashMap<usize, InterleavedBufferEntry>,
+    /// The `DynamicDrawUsage` buffers this pass has uploaded, so that draws
+    /// sharing one upload it once: three's `Geometries.attributeCall`.
+    dynamic_uploads: HashSet<BufferKey>,
     /// `instancedArray()` storage, keyed by `BufferId`. Unlike [`buffers`] this
     /// is **never** aged out and never re-uploaded: the buffer *is* the state —
     /// a compute pass writes it and the next frame reads what it wrote — so
@@ -1927,6 +1930,7 @@ impl Renderer {
             buffers: HashMap::new(),
             attribute_buffers: HashMap::new(),
             interleaved_buffers: HashMap::new(),
+            dynamic_uploads: HashSet::new(),
             storage_buffers: HashMap::new(),
             readback_buffers: Default::default(),
             slot_buffers: HashMap::new(),
@@ -2889,8 +2893,8 @@ impl Renderer {
             // `RenderObject.getInstanceCount()`: an `InstancedBufferGeometry`'s
             // `instanceCount` ahead of the object's own count.
             let instance_count = geometry
-                .instance_count
-                .map_or_else(|| object.instance_count(), |count| count as u32);
+                .draw_instance_count()
+                .unwrap_or_else(|| object.instance_count());
             let instance_matrix = object
                 .instance_matrix()
                 .map(InstancedBufferAttribute::snapshot);
@@ -3591,8 +3595,8 @@ impl Renderer {
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
                 let instance_count = geometry
-                    .instance_count
-                    .map_or_else(|| object.instance_count(), |count| count as u32);
+                    .draw_instance_count()
+                    .unwrap_or_else(|| object.instance_count());
 
                 // The shadow pass is `renderer.render()` with an
                 // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
@@ -4116,8 +4120,8 @@ impl Renderer {
                     .instance_color()
                     .map(InstancedBufferAttribute::snapshot);
                 let instance_count = geometry
-                    .instance_count
-                    .map_or_else(|| object.instance_count(), |count| count as u32);
+                    .draw_instance_count()
+                    .unwrap_or_else(|| object.instance_count());
                 let (batch, sub_draws) = batch_draw_data(&object, mode);
                 let shadow_material = materials::shadow_material_for(source, shadow_type);
                 let shadow_key =
@@ -4702,6 +4706,7 @@ impl Renderer {
             self.render_target.as_ref(),
         ));
 
+        self.dynamic_uploads.clear();
         for item in items {
             if let Some(reads) = self.screen_reads.as_mut() {
                 reads.draw_index = draws.len();
@@ -8470,13 +8475,21 @@ impl Renderer {
         }
     }
 
+    /// Whether a buffer is written whether or not its version moved, as
+    /// `Attributes.update()` does for `DynamicDrawUsage`, once per pass. Ask
+    /// ahead of every upload, a first one included, so that it counts.
+    fn dynamic_upload_due(&mut self, usage: Usage, key: BufferKey) -> bool {
+        usage == Usage::DynamicDraw && self.dynamic_uploads.insert(key)
+    }
+
     /// Create or refresh the one GPU buffer shared by every view and geometry
     /// referencing `data`, clearing `data`'s update ranges after upload.
     fn sync_interleaved_buffer(&mut self, data: &Rc<InterleavedBuffer>) {
         let id = data.id();
         let version = data.version();
+        let dynamic = self.dynamic_upload_due(data.usage, BufferKey::Interleaved(id));
         if let Some(entry) = self.interleaved_buffers.get(&id) {
-            if entry.version == version {
+            if entry.version == version && !dynamic {
                 return;
             }
             let byte_len = data.upload_byte_len() as u64;
@@ -8556,6 +8569,7 @@ impl Renderer {
                 wgpu::BufferUsages::VERTEX,
             );
             attribute.clear_update_ranges();
+            self.dynamic_upload_due(attribute.usage, key);
             buffers.push((key, buffer, attribute.version()));
             buffers_written += 1;
         }
@@ -8565,6 +8579,7 @@ impl Renderer {
             let buffer =
                 self.create_buffer_init("three-rs index", &bytes, wgpu::BufferUsages::INDEX);
             index.clear_update_ranges();
+            self.dynamic_upload_due(index.usage, BufferKey::Attribute(index.id.get()));
             buffers_written += 1;
             IndexGpu {
                 id: index.id.get(),
@@ -8716,14 +8731,15 @@ impl Renderer {
             }
             let key = key.expect("three-rs: external attributes returned above");
             let version = attribute.version();
-            let gpu = &self.geometries[&id].gpu;
-            let slot = gpu.buffers.iter().position(|(k, _, _)| *k == key);
-            if let Some(slot) = slot {
-                if gpu.buffers[slot].2 == version {
-                    continue;
-                }
+            let buffers = &self.geometries[&id].gpu.buffers;
+            let slot = buffers.iter().position(|(k, _, _)| *k == key);
+            let current = slot.is_some_and(|slot| buffers[slot].2 == version);
+            let dynamic = self.dynamic_upload_due(attribute.usage, key);
+            if current && !dynamic {
+                continue;
             }
 
+            let gpu = &self.geometries[&id].gpu;
             let byte_len = attribute.upload_byte_len() as u64;
             let existing = slot.map(|slot| gpu.buffers[slot].1.clone());
             let wrote = match existing {
@@ -8760,7 +8776,7 @@ impl Renderer {
             }
             if name == "position" {
                 gpu.vertex_count = attribute.count() as u32;
-                if geometry.index.is_none() {
+                if geometry.index.is_none() && !current {
                     gpu.wireframe_index = None;
                 }
             }
@@ -8782,13 +8798,16 @@ impl Renderer {
             Some(index) => {
                 let index_id = index.id.get();
                 let version = index.version();
+                let dynamic = self.dynamic_upload_due(index.usage, BufferKey::Attribute(index_id));
                 let same_entry = self.geometries[&id]
                     .gpu
                     .index
                     .as_ref()
                     .is_some_and(|existing| existing.id == index_id);
                 if same_entry {
-                    if self.geometries[&id].gpu.index.as_ref().unwrap().version != version {
+                    let current =
+                        self.geometries[&id].gpu.index.as_ref().unwrap().version == version;
+                    if !current || dynamic {
                         let byte_len = index.upload_index_byte_len() as u64;
                         let existing_buffer = self.geometries[&id]
                             .gpu
@@ -8822,7 +8841,9 @@ impl Renderer {
                         let entry = gpu.index.as_mut().unwrap();
                         entry.version = version;
                         entry.count = index.count() as u32;
-                        gpu.wireframe_index = None;
+                        if !current {
+                            gpu.wireframe_index = None;
+                        }
                         if wrote {
                             self.info.build.buffers_written += 1;
                         }
@@ -8890,10 +8911,11 @@ impl Renderer {
         // `refresh_geometry` keys its own buffers: the initial contents are
         // built only when the buffer is first made or the version moved.
         let version = attribute.version();
+        let dynamic = self.dynamic_upload_due(attribute.usage, key);
         let gpu = &self.geometries[&geometry_id].gpu;
         let slot = gpu.buffers.iter().position(|(k, _, _)| *k == key);
         if let Some(slot) = slot {
-            if gpu.buffers[slot].2 == version {
+            if gpu.buffers[slot].2 == version && !dynamic {
                 return gpu.buffers[slot].1.clone();
             }
         }
@@ -8903,9 +8925,9 @@ impl Renderer {
         let buffer = match self.storage_buffers.get(&id.get()) {
             Some(buffer) => {
                 let buffer = buffer.gpu.clone();
-                if slot.is_some() {
-                    // `updateAttribute()`: `needsUpdate` on the attribute
-                    // writes its array (or queued ranges) over what the GPU
+                if slot.is_some() || dynamic {
+                    // `updateAttribute()`: `needsUpdate` on the attribute, or
+                    // `DynamicDrawUsage`, writes its array (or queued ranges) over what the GPU
                     // holds, kernel output included. A buffer cannot grow, so
                     // writes are clamped to it.
                     let wrote = self.write_upload_plan_clamped(&buffer, attribute.upload_plan());

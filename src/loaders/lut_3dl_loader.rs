@@ -20,12 +20,12 @@
 //!   past `size³` overwrite earlier texels, the layer indices being taken
 //!   modulo `size`.
 //!
-//! Not ported: `Loader`'s `manager`, `path` and `crossOrigin`, and the
-//! callback-style `load()`. `tests/loaders_lut.rs` grades the parse against
+//! Not ported: the callback-style `load()`. `tests/loaders_lut.rs` grades the parse against
 //! three.js' own, run under node by `tests/lut/gen.mjs`.
 
 use std::path::Path;
 
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
 use super::lut_cube_loader::lut_texture;
 use super::lut_text::{data_points, f32_bytes, js_max, lines, number, table_length, to_uint8};
 use crate::error::Error;
@@ -47,8 +47,11 @@ pub struct Lut3dl {
 /// `new LUT3dlLoader()`.
 #[derive(Debug, Clone)]
 pub struct Lut3dlLoader {
+    base: LoaderBase,
     texture_type: TextureType,
 }
+
+impl_loader!(Lut3dlLoader);
 
 impl Default for Lut3dlLoader {
     fn default() -> Self {
@@ -60,6 +63,7 @@ impl Lut3dlLoader {
     /// `new LUT3dlLoader()` — `type = UnsignedByteType`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             texture_type: TextureType::UnsignedByte,
         }
     }
@@ -89,9 +93,10 @@ impl Lut3dlLoader {
     /// replaced and a leading byte-order mark dropped, as `FileLoader`'s
     /// `response.text()` / `TextDecoder` do), then [`parse`](Self::parse).
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Lut3dl, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        let text = String::from_utf8_lossy(&bytes);
-        self.parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(&decode_text(bytes))
+            })
     }
 
     /// `loader.parse( input )`.

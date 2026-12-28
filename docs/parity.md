@@ -19,7 +19,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 11 | 5 | 0 | 2 | 69% |
-| loaders | 20 | 2 | 2 | 12 | 4 | 12% |
+| loaders | 20 | 10 | 0 | 6 | 4 | 62% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **947** | **94** | **158** | **120** | **79%** |
+| **total** | **1319** | **955** | **92** | **152** | **120** | **80%** |
 
 TSL by family:
 
@@ -143,12 +143,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Uint8ClampedBufferAttribute` | Present | BufferAttribute::uint8_clamped (src/core/buffer_attribute.rs:1736) | tests/core_buffer_attribute.rs |  |
 | `Uint8BufferAttribute` | Present | BufferAttribute::uint8 (src/core/buffer_attribute.rs:1734) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs |  |
 | `Int8BufferAttribute` | Present | BufferAttribute::int8 (src/core/buffer_attribute.rs:1732) | tests/core_buffer_attribute.rs |  |
-| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1666) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | typed arrays, normalized, `updateRanges`, and caller-owned `BufferAttribute::external` / `external_instanced` GPU buffers (#3); no `usage` |
+| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1679) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | typed arrays, normalized, `updateRanges`, and caller-owned `BufferAttribute::external` / `external_instanced` GPU buffers (#3); `usage` (tests/renderer_attribute_usage.rs) |
 | `RenderTarget` | Present | RenderTarget (src/renderer/render_target.rs:122) | webgpu_rtt, webgpu_multiple_rendertargets |  |
 | `RenderTarget3D` | Absent | — | — | not ported |
 | `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:438) is the node counterpart |
 | `UniformsGroup` | N.A. | — | — | WebGL-only |
-| `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:532) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs | a field on BufferGeometry, not a type |
+| `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:287) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs, tests/renderer_attribute_usage.rs | a field on BufferGeometry, not a type; `Infinity` is `BufferGeometry::ALL_INSTANCES` |
 | `BufferGeometry` | Present | BufferGeometry (src/core/buffer_geometry.rs:504) | tests/core_buffer_geometry.rs |  |
 | `InterleavedBufferAttribute` | Present | BufferAttribute::interleaved (src/core/buffer_attribute.rs:1770) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | view over CPU or external `Rc<InterleavedBuffer>` |
 | `InstancedInterleavedBuffer` | Present | InterleavedBuffer::new_instanced / external_instanced (src/core/buffer_attribute.rs:1226) | tests/nodes_instanced_attributes.rs, webgpu_lines_fat, tests/renderer_external_buffer.rs | geometry-level instanced interleaved buffer (CPU or external `wgpu::Buffer`) |
@@ -405,26 +405,26 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## loaders
 
-20 rows: 2 Present, 2 Partial, 12 Absent, 4 N.A.
+20 rows: 10 Present, 0 Partial, 6 Absent, 4 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `AnimationLoader` | Absent | — | — | not ported |
+| `AnimationLoader` | Present | AnimationLoader (src/loaders/animation_loader.rs:11) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs) | synchronous, path-based |
 | `CompressedTextureLoader` | Absent | — | — | not ported (Ktx2Loader is not one) |
 | `CubeTextureLoader` | Present | CubeTextureLoader (src/loaders/cube_texture_loader.rs:16) | webgpu_cubemap_mix, webgpu_materials_envmaps | synchronous, path-based |
-| `DataTextureLoader` | Partial | folded into HdrLoader::load (src/loaders/hdr_loader.rs:113) | tests/hdr_loader.rs; webgpu_pmrem_equirectangular | no generic base loader |
+| `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:123) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs | a trait; `HdrLoader` implements it |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
 | `ObjectLoader` | Absent | — | — | not ported |
 | `MaterialLoader` | Absent | — | — | not ported |
-| `BufferGeometryLoader` | Partial | BufferGeometryLoader (src/loaders/buffer_geometry_loader.rs:13) | tests/loaders_buffer_geometry.rs; webgpu_instance_mesh | no groups, bounding sphere, name or userData |
-| `DefaultLoadingManager` | Absent | — | — | loaders are synchronous; no manager |
-| `LoadingManager` | Absent | — | — | loaders are synchronous; no manager |
+| `BufferGeometryLoader` | Present | BufferGeometryLoader (src/loaders/buffer_geometry_loader.rs:23) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs), tests/loaders_buffer_geometry.rs, tests/renderer_attribute_usage.rs; webgpu_instance_mesh | synchronous, path-based; `usage` and `gpuType` values three does not define are refused |
+| `DefaultLoadingManager` | Present | default_loading_manager (src/loaders/loading_manager.rs:110) | tests/loaders_core.rs (QUnit port) | one per thread |
+| `LoadingManager` | Present | LoadingManager (src/loaders/loading_manager.rs:93) | tests/loaders_core.rs (QUnit port, and every callback vs three r187dev) | `addHandler` takes a predicate where three takes a `RegExp`; loads are synchronous, so `abort()` acts from a callback |
 | `ImageLoader` | N.A. | — | — | DOM image; comment only: src/loaders/cube_texture_loader.rs |
 | `ImageBitmapLoader` | N.A. | — | — | DOM API; comment only: src/loaders/gif.rs |
 | `FileLoader` | N.A. | — | — | browser fetch; no definition (src/io.rs is the byte seam) |
-| `Loader` | Absent | — | — | no common Loader trait; no definition (per-loader set_path only) |
-| `LoaderUtils` | Absent | — | — | not ported |
-| `Cache` | Absent | — | — | not ported; no definition (raw builder `cache` is unrelated) |
+| `Loader` | Present | Loader, LoaderBase (src/loaders/loader.rs:45) | tests/loaders_core.rs (QUnit port) | a trait; `loadAsync` is N.A. to synchronous loaders; `crossOrigin`, `withCredentials` and `requestHeader` are kept but no native load reads them |
+| `LoaderUtils` | Present | loader_utils (src/loaders/loader_utils.rs:6) | tests/loaders_core.rs (QUnit port and byte oracle) | — |
+| `Cache` | Present | cache (src/loaders/cache.rs:22) | tests/loaders_core.rs (QUnit port) | one per thread; a hit is a file's bytes or a decoded `Image` |
 | `AudioLoader` | N.A. | — | — | audio DOM |
 | `NodeLoader` | Absent | — | — | no JSON node loading |
 | `NodeObjectLoader` | Absent | — | — | no JSON node loading |

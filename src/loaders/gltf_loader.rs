@@ -67,6 +67,8 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use super::loader::{path_url, LoaderBase, ParseFailure};
+use super::loader_utils::ignores_base;
 use crate::addons::buffer_geometry_utils::{to_triangles_draw_mode, DrawMode};
 use crate::addons::skeleton_utils::rebind_cloned_skins;
 use crate::animation::property_binding::sanitize_node_name;
@@ -760,12 +762,14 @@ pub struct GltfLoader {
     primitive_cache: HashMap<String, Rc<BufferGeometry>>,
     /// `loader.setKTX2Loader( ktx2Loader )`.
     ktx2_loader: Ktx2Loader,
+    /// `GLTFParser.fileLoader`, whose manager every external file reports to.
+    file_loader: LoaderBase,
 }
 
 impl GltfLoader {
     /// `loader.load( url )`, synchronously: read the file and parse it.
     pub fn load(path: impl AsRef<Path>) -> Result<Gltf, Error> {
-        Self::open(path.as_ref(), true)?.build()
+        Self::load_with(path, &LoaderBase::default(), &Ktx2Loader::new())
     }
 
     /// `loader.setKTX2Loader( ktx2Loader ).load( url )`: [`load`](Self::load)
@@ -780,15 +784,38 @@ impl GltfLoader {
     /// transcodes to uncompressed RGBA — valid on every device — so the
     /// common case needs no renderer in hand to load a model.
     pub fn load_with_ktx2(path: impl AsRef<Path>, ktx2_loader: &Ktx2Loader) -> Result<Gltf, Error> {
-        let mut loader = Self::open(path.as_ref(), true)?;
-        loader.ktx2_loader = ktx2_loader.clone();
-        loader.build()
+        Self::load_with(path, &LoaderBase::default(), ktx2_loader)
+    }
+
+    /// `loader.load( url )` with the fields of `Loader`: its `manager` tracks
+    /// the asset and every file it names, `path` prefixes `path`, and
+    /// `resource_path`, when set, is where the named files are.
+    ///
+    /// As in three.js, the asset is two items: its file, and one that ends
+    /// when the model is built, so that `on_load` does not fire early.
+    pub fn load_with(
+        path: impl AsRef<Path>,
+        loader: &LoaderBase,
+        ktx2_loader: &Ktx2Loader,
+    ) -> Result<Gltf, Error> {
+        let path = path.as_ref();
+        let url = path_url(path);
+        loader.manager.item_start(&url);
+        let result = Self::open(path, loader, true).and_then(|mut parser| {
+            parser.ktx2_loader = ktx2_loader.clone();
+            parser.build()
+        });
+        if result.is_err() {
+            loader.manager.item_error(&url);
+        }
+        loader.manager.item_end(&url);
+        result
     }
 
     /// `loader.parse( data, path )`. Sniffs the GLB magic the way
     /// `GLTFLoader.parse` does.
     pub fn parse(data: &[u8], base: PathBuf) -> Result<Gltf, Error> {
-        Self::read(data, base, true)?.build()
+        Self::read(data, base, LoaderBase::default(), true)?.build()
     }
 
     /// [`parse`](Self::parse) with a `KTX2Loader`; see
@@ -798,7 +825,7 @@ impl GltfLoader {
         base: PathBuf,
         ktx2_loader: &Ktx2Loader,
     ) -> Result<Gltf, Error> {
-        let mut loader = Self::read(data, base, true)?;
+        let mut loader = Self::read(data, base, LoaderBase::default(), true)?;
         loader.ktx2_loader = ktx2_loader.clone();
         loader.build()
     }
@@ -809,14 +836,28 @@ impl GltfLoader {
     /// [`GltfLoader::meshopt_buffer_views`] and [`GltfLoader::accessors`] read
     /// data alone, so an unread texture extension (WebP, AVIF) need not stop
     /// them.
-    fn open(path: &Path, check_extensions: bool) -> Result<Self, Error> {
-        let data = crate::io::read(path)?;
-        let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        Self::read(&data, base, check_extensions)
+    fn open(path: &Path, loader: &LoaderBase, check_extensions: bool) -> Result<Self, Error> {
+        let data = loader.load_file(path, ParseFailure::Unreported, |_, data| Ok(data.to_vec()))?;
+        let base = if loader.resource_path.as_os_str().is_empty() {
+            let path = loader.path.join(path);
+            path.parent().unwrap_or(Path::new(".")).to_path_buf()
+        } else {
+            loader.resource_path.clone()
+        };
+        let file_loader = LoaderBase {
+            path: PathBuf::new(),
+            ..loader.clone()
+        };
+        Self::read(&data, base, file_loader, check_extensions)
     }
 
     /// The container, the JSON and the buffers: everything before `build`.
-    fn read(data: &[u8], base: PathBuf, check_extensions: bool) -> Result<Self, Error> {
+    fn read(
+        data: &[u8],
+        base: PathBuf,
+        file_loader: LoaderBase,
+        check_extensions: bool,
+    ) -> Result<Self, Error> {
         let (json, glb_buffer) = if data.len() >= 4 && &data[0..4] == b"glTF" {
             let (json, bin) = parse_glb(data)?;
             (json, bin)
@@ -854,6 +895,7 @@ impl GltfLoader {
             node_names_used: HashMap::new(),
             primitive_cache: HashMap::new(),
             ktx2_loader: Ktx2Loader::new(),
+            file_loader,
         };
 
         loader.load_buffers()?;
@@ -861,6 +903,17 @@ impl GltfLoader {
     }
 
     // --- buffers, buffer views, accessors ---------------------------------
+
+    /// `fileLoader.load( LoaderUtils.resolveURL( uri, options.path ) )`.
+    fn load_uri(&self, uri: &str) -> Result<Vec<u8>, Error> {
+        let url = if ignores_base(uri) {
+            PathBuf::from(uri)
+        } else {
+            self.base.join(uri)
+        };
+        self.file_loader
+            .load_file(&url, ParseFailure::Unreported, |_, data| Ok(data.to_vec()))
+    }
 
     /// `GLTFParser.loadBuffer`.
     fn load_buffers(&mut self) -> Result<(), Error> {
@@ -890,8 +943,7 @@ impl GltfLoader {
                     self.buffers.push(decode_data_uri(uri)?);
                 }
                 Some(uri) => {
-                    let path = self.base.join(uri);
-                    self.buffers.push(crate::io::read(&path)?);
+                    self.buffers.push(self.load_uri(uri)?);
                 }
             }
         }
@@ -1017,7 +1069,7 @@ impl GltfLoader {
     /// through [`GltfLoader::load`].
     #[doc(hidden)]
     pub fn meshopt_buffer_views(path: impl AsRef<Path>) -> Result<Vec<(usize, Vec<u8>)>, Error> {
-        let loader = Self::open(path.as_ref(), false)?;
+        let loader = Self::open(path.as_ref(), &LoaderBase::default(), false)?;
         let mut out = Vec::new();
 
         for (index, view) in loader
@@ -1042,7 +1094,7 @@ impl GltfLoader {
     /// (`tests/gltf_meshopt.rs`); a load goes through [`GltfLoader::load`].
     #[doc(hidden)]
     pub fn accessors(path: impl AsRef<Path>) -> Result<Vec<(Vec<f64>, usize)>, Error> {
-        let loader = Self::open(path.as_ref(), false)?;
+        let loader = Self::open(path.as_ref(), &LoaderBase::default(), false)?;
         let count = loader
             .json
             .get("accessors")
@@ -2431,7 +2483,7 @@ impl GltfLoader {
     pub fn draco_primitives(
         path: impl AsRef<Path>,
     ) -> Result<Vec<(usize, usize, DracoPrimitive)>, Error> {
-        let loader = Self::open(path.as_ref(), false)?;
+        let loader = Self::open(path.as_ref(), &LoaderBase::default(), false)?;
         let mut out = Vec::new();
 
         for (m, mesh) in loader
@@ -2791,7 +2843,10 @@ impl GltfLoader {
 
             let data = match (&uri, json_usize(&image_def, "bufferView")) {
                 (Some(uri), _) if uri.starts_with("data:") => decode_data_uri(uri)?,
-                (Some(uri), _) => crate::io::read(&self.base.join(uri)).unwrap_or_default(),
+                (Some(uri), _) => match self.load_uri(uri) {
+                    Err(error @ Error::Aborted { .. }) => return Err(error),
+                    result => result.unwrap_or_default(),
+                },
                 (None, Some(view)) => self.buffer_view(view)?.to_vec(),
                 (None, None) => Vec::new(),
             };

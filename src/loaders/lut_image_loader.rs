@@ -22,8 +22,8 @@
 //! transparent black. `tests/loaders_lut.rs` checks both settings against
 //! three's own loader run in Chrome by `tests/lut/gen.mjs`.
 //!
-//! Not ported: `Loader`'s `manager`, `path` and `crossOrigin`, and the
-//! callback-style `load()`. Where the image does not hold exactly `size`
+//! `Loader`'s fields come through
+//! [`ConfigureLoader::configured`](super::ConfigureLoader::configured). Where the image does not hold exactly `size`
 //! slices of `size²` texels, upstream hands all of it to `parse()` and builds
 //! a `Data3DTexture` whose data does not match its dimensions. The WebGPU
 //! upload writes layer `z` from byte `z · size² · 4`, so a longer buffer (a
@@ -35,10 +35,11 @@
 
 use std::path::Path;
 
+use super::configured_loader::ConfigureLoader;
+use super::loader::LoaderBase;
 use super::lut_cube_loader::lut_texture;
-use super::texture_loader::decode_image;
 use crate::error::Error;
-use crate::textures::Data3DTexture;
+use crate::textures::{Data3DTexture, Image};
 
 const LOADER: &str = "LUTImageLoader";
 
@@ -60,6 +61,15 @@ pub struct LutImageLoader {
     pub flip: bool,
 }
 
+impl ConfigureLoader for LutImageLoader {
+    type Output = LutImage;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<LutImage, Error> {
+        base.start(url)
+            .finish_image_with(|image| self.parse_image(image))
+    }
+}
+
 impl LutImageLoader {
     /// `new LUTImageLoader()` — `flip = false`.
     pub fn new() -> Self {
@@ -71,9 +81,10 @@ impl LutImageLoader {
     /// the first `size³` are dropped, as three's upload never reads them; an
     /// image with fewer is an [`Error::Lut`].
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<LutImage, Error> {
-        let path = path.as_ref();
-        let bytes = crate::io::read(path)?;
-        let image = decode_image(path, &bytes)?;
+        self.load_with(&LoaderBase::default(), path.as_ref())
+    }
+
+    fn parse_image(&self, image: &Image) -> Result<LutImage, Error> {
         let mut data = if image.width < image.height {
             self.image_data(image.width, image.height, &image.data)
         } else {

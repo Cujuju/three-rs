@@ -5,8 +5,11 @@
 //! once the network is idle, so the faces are always present for the graded
 //! frame; here they are decoded synchronously.
 
-use std::path::{Path, PathBuf};
+use std::any::Any;
+use std::path::Path;
+use std::rc::Rc;
 
+use super::loader::{finish_all, Loader, LoaderBase, Request};
 use crate::error::Error;
 use crate::math::ColorSpace;
 use crate::textures::{CubeTexture, Image};
@@ -14,8 +17,22 @@ use crate::textures::{CubeTexture, Image};
 /// three.js' `CubeTextureLoader`.
 #[derive(Debug, Clone, Default)]
 pub struct CubeTextureLoader {
-    /// `Loader.path`, prefixed to every url.
-    path: PathBuf,
+    base: LoaderBase,
+}
+
+impl Loader for CubeTextureLoader {
+    fn base(&self) -> &LoaderBase {
+        &self.base
+    }
+
+    fn base_mut(&mut self) -> &mut LoaderBase {
+        &mut self.base
+    }
+
+    /// The six faces take six urls, so one gives `Error::UnsupportedFormat`.
+    fn load_any(&self, url: &Path) -> Result<Box<dyn Any>, Error> {
+        Err(Error::six_urls("CubeTextureLoader url", url))
+    }
 }
 
 impl CubeTextureLoader {
@@ -26,7 +43,7 @@ impl CubeTextureLoader {
 
     /// `loader.setPath( path )`.
     pub fn set_path<P: AsRef<Path>>(mut self, path: P) -> Self {
-        self.path = path.as_ref().to_path_buf();
+        self.base.path = path.as_ref().to_path_buf();
         self
     }
 
@@ -48,20 +65,8 @@ impl CubeTextureLoader {
     }
 
     fn load_faces<P: AsRef<Path>>(&self, urls: &[P; 6]) -> Result<Vec<Image>, Error> {
-        urls.iter()
-            .map(|url| decode(&self.path.join(url.as_ref())))
-            .collect()
+        let faces = urls.iter().map(|url| self.base.start(url.as_ref()));
+        let images = finish_all(faces.collect(), Request::finish_image)?;
+        Ok(images.into_iter().map(Rc::unwrap_or_clone).collect())
     }
-}
-
-/// What the browser hands `copyExternalImageToTexture`: 8-bit RGBA, top-down,
-/// opaque where the source has no alpha channel.
-///
-/// The decoder is picked by the file's magic and not by its extension, as it
-/// is in the browser: `webgpu_materials_basic`'s six faces are PNG,
-/// `webgpu_pmrem_scene`'s are JPEG, and both reach
-/// [`super::texture_loader::decode_image`].
-fn decode(path: &Path) -> Result<Image, Error> {
-    let bytes = crate::io::read(path)?;
-    super::texture_loader::decode_image(path, &bytes)
 }
