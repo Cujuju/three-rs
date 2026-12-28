@@ -94,7 +94,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## math
 
-29 rows: 29 Present, 0 Partial, 0 Absent, 0 N.A.
+29 rows: 27 Present, 2 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -130,7 +130,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## core
 
-29 rows: 25 Present, 1 Partial, 0 Absent, 3 N.A.
+29 rows: 22 Present, 1 Partial, 3 Absent, 3 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -266,7 +266,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## objects
 
-14 rows: 12 Present, 1 Partial, 0 Absent, 1 N.A.
+14 rows: 11 Present, 1 Partial, 1 Absent, 1 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -291,17 +291,17 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `SpotLight` | Present | SpotLight (src/lights/light_object.rs:413) | webgpu_shadowmap; `map` and `colorNode`: tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | a `map` makes three's light colour a vec4; the port keeps vec3 (docs/nodes.md §100) |
-| `PointLight` | Present | PointLight (src/lights/light_object.rs:182) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
+| `SpotLight` | Present | SpotLight (src/lights/light_object.rs:414) | webgpu_shadowmap; `map` and `colorNode`: tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | a `map` makes three's light colour a vec4; the port keeps vec3 (docs/nodes.md §100) |
+| `PointLight` | Present | PointLight (src/lights/light_object.rs:372) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
 | `RectAreaLight` | Present | RectAreaLight (src/lights/light_object.rs) | tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs, unit tests | Standard and Physical (incl. clearcoat); `RectAreaLightTexturesLib` bit-exact with three.js |
-| `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:204) | webgpu_lights_physical |  |
-| `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:240) | webgpu_shadowmap, webgpu_fog_height |  |
-| `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:166) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
-| `Light` | Present | Light (src/lights/light.rs:10) + LightObject/LightKind (src/lights/light_object.rs:18) | webgpu_lights_phong |  |
+| `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:394) | webgpu_lights_physical |  |
+| `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:469) | webgpu_shadowmap, webgpu_fog_height |  |
+| `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:356) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
+| `Light` | Present | Light (src/lights/light.rs:10) + LightObject/LightKind (src/lights/light_object.rs:24) | webgpu_lights_phong |  |
 | `LightShadow` | Present | LightShadow (src/lights/light_shadow.rs:132) | webgpu_shadowmap, webgpu_shadowmap_vsm, webgpu_shadowmap_pointlight | no autoUpdate/needsUpdate/mapType/biasNode |
-| `LightProbe` | Present | LightProbe (src/lights/light_object.rs:288) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
-| `IESSpotLight` | Present | IESSpotLight (src/lights/light_object.rs:443) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `ies_map` is any texture: `IESLoader` is a separate Absent row, so `webgpu_lights_ies_spotlight` is not ported |
-| `ProjectorLight` | Present | ProjectorLight (src/lights/light_object.rs:457) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `aspect` reaches a cast shadow in the same frame, where three applies it one frame late |
+| `LightProbe` | Present | LightProbe (src/lights/light_object.rs:493) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
+| `IESSpotLight` | Present | IESSpotLight (src/lights/light_object.rs:444) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `ies_map` is any texture: `IESLoader` is a separate Absent row, so `webgpu_lights_ies_spotlight` is not ported |
+| `ProjectorLight` | Present | ProjectorLight (src/lights/light_object.rs:458) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `aspect` reaches a cast shadow in the same frame, where three applies it one frame late |
 
 ## helpers
 
@@ -851,12 +851,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LightProbeGridHelper` | Absent | — | — |  |
 | `LightProbeGridHelperWebGL` | N.A. | — | — | WebGL-only |
 | `LightProbeHelper` | N.A. | — | — | WebGL-only |
-| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:21) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
+| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:30) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
 | `LightProbeGenerator` | Present | LightProbeGenerator (src/addons/lights.rs:14) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded); tests/addons_light_probe_generator.rs | fromCubeTexture and fromCubeRenderTarget; row added after the first extraction missed it |
 | `OctreeHelper` | Absent | — | — |  |
 | `PositionalAudioHelper` | N.A. | — | — | audio DOM |
 | `RapierHelper` | Absent | — | — |  |
-| `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs:137) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/renderer_spot_light_maps.rs | dispose() not ported (freed on drop) |
+| `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs:140) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/renderer_spot_light_maps.rs | dispose() not ported (freed on drop) |
 | `TextureHelper` | N.A. | — | — | WebGL-only |
 | `TextureHelperGPU` | Absent | — | — |  |
 | `VertexNormalsHelper` | Present | addons::helpers::VertexNormalsHelper (src/addons/helpers/vertex_helpers.rs:21) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
