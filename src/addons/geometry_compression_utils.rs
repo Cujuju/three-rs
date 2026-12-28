@@ -33,27 +33,26 @@ pub enum NormalEncoding {
 }
 
 /// The raw values of an attribute that is not packed yet.
-fn unpacked_values(attribute: &BufferAttribute) -> Option<Vec<f64>> {
-    (!attribute.packed).then(|| {
-        (0..attribute.count())
-            .flat_map(|i| (0..attribute.item_size).map(move |k| raw_component(attribute, i, k)))
-            .collect()
-    })
-}
-
-fn require_item_size(
-    attribute: &BufferAttribute,
+fn unpacked_values(
+    geometry: &BufferGeometry,
     name: &'static str,
     item_size: usize,
     operation: &'static str,
-) -> Result<(), Error> {
-    if attribute.item_size == item_size {
-        return Ok(());
+) -> Result<Option<Vec<f64>>, Error> {
+    let attribute = require_attribute(geometry, name, operation)?;
+    if attribute.packed {
+        return Ok(None);
     }
-    Err(Error::InvalidGeometry {
-        operation,
-        reason: format!("{name}.itemSize is not {item_size}, which cannot be encoded"),
-    })
+    if attribute.item_size != item_size {
+        return Err(Error::InvalidGeometry {
+            operation,
+            reason: format!("{name}.itemSize is not {item_size}, which cannot be encoded"),
+        });
+    }
+    let values = (0..attribute.count())
+        .flat_map(|i| (0..item_size).map(move |k| raw_component(attribute, i, k)))
+        .collect();
+    Ok(Some(values))
 }
 
 /// `compressNormals( geometry, encodeMethod )` — replaces the `normal`
@@ -68,11 +67,9 @@ pub fn compress_normals(
     encoding: NormalEncoding,
 ) -> Result<(), Error> {
     const OPERATION: &str = "GeometryCompressionUtils.compressNormals()";
-    let attribute = require_attribute(geometry, "normal", OPERATION)?;
-    let Some(values) = unpacked_values(attribute) else {
+    let Some(values) = unpacked_values(geometry, "normal", 3, OPERATION)? else {
         return Ok(());
     };
-    require_item_size(attribute, "normal", 3, OPERATION)?;
 
     let normals = values.as_chunks::<3>().0.iter().copied();
     let (kind, item_size, encoded): (_, _, Vec<f64>) = match encoding {
@@ -115,11 +112,9 @@ pub fn compress_normals(
 /// components.
 pub fn compress_positions(geometry: &mut BufferGeometry) -> Result<(), Error> {
     const OPERATION: &str = "GeometryCompressionUtils.compressPositions()";
-    let attribute = require_attribute(geometry, "position", OPERATION)?;
-    let Some(values) = unpacked_values(attribute) else {
+    let Some(values) = unpacked_values(geometry, "position", 3, OPERATION)? else {
         return Ok(());
     };
-    require_item_size(attribute, "position", 3, OPERATION)?;
     let quantized = quantized_encode::<3>(&values);
 
     // before the packed positions replace the ones it is measured from
@@ -137,11 +132,9 @@ pub fn compress_positions(geometry: &mut BufferGeometry) -> Result<(), Error> {
 /// [`Error::InvalidGeometry`] without a `uv` attribute of two components.
 pub fn compress_uvs(geometry: &mut BufferGeometry) -> Result<(), Error> {
     const OPERATION: &str = "GeometryCompressionUtils.compressUvs()";
-    let attribute = require_attribute(geometry, "uv", OPERATION)?;
-    let Some(values) = unpacked_values(attribute) else {
+    let Some(values) = unpacked_values(geometry, "uv", 2, OPERATION)? else {
         return Ok(());
     };
-    require_item_size(attribute, "uv", 2, OPERATION)?;
 
     let min = values.iter().copied().fold(f64::INFINITY, js_min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, js_max);

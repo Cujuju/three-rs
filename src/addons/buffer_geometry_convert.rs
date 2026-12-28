@@ -131,21 +131,8 @@ pub fn interleave_attributes(
 
 /// An array element as stored, without `denormalize()`.
 pub(super) fn raw_component(attribute: &BufferAttribute, index: usize, component: usize) -> f64 {
-    let stride = attribute
-        .data_buffer()
-        .map_or(attribute.item_size, |data| data.stride());
-    let offset = if attribute.is_interleaved() {
-        attribute.offset()
-    } else {
-        0
-    };
-    let data = attribute.data();
-    let slot = index * stride + offset + component;
-    if slot < data.len() {
-        data.get(slot)
-    } else {
-        f64::NAN
-    }
+    super::buffer_geometry_utils::component_slot(attribute, index, component)
+        .map_or(f64::NAN, |slot| attribute.data().get(slot))
 }
 
 /// `BufferGeometryUtils.deinterleaveAttribute( attribute )` — the attribute

@@ -430,10 +430,27 @@ fn unusable_geometries_are_errors() {
     to_triangles_draw_mode(&mut bare, DrawMode::TriangleFan);
     assert!(bare.index.is_none());
 
-    let mut short_morph = boxy();
-    short_morph.set_morph_attribute("position", vec![BufferAttribute::new(vec![0.0; 3], 3)]);
-    let mesh = Mesh::new(Rc::new(short_morph), None);
-    set_influences(&mesh, [1.0, 0.0]);
+    for target in [
+        BufferAttribute::new(vec![0.0; 3], 3),
+        BufferAttribute::new(vec![0.0; count(&boxy()) * 2], 2),
+    ] {
+        let mut geometry = boxy();
+        geometry.set_morph_attribute("position", vec![target]);
+        let mesh = Mesh::new(Rc::new(geometry), None);
+        set_influences(&mesh, [1.0, 0.0]);
+        check(
+            compute_morphed_attributes(&mesh),
+            "computeMorphedAttributes",
+        );
+    }
+
+    let mut malformed = boxy();
+    malformed.set_attribute("normal", BufferAttribute::new(vec![0.0; 6], 2));
+    check(
+        compress_normals(&mut malformed, NormalEncoding::Default),
+        "compressNormals",
+    );
+    let mesh = Mesh::new(Rc::new(malformed), None);
     check(
         compute_morphed_attributes(&mesh),
         "computeMorphedAttributes",

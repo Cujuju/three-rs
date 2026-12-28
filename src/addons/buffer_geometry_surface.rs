@@ -32,7 +32,7 @@ pub struct MorphedAttributes {
 /// # Errors
 ///
 /// [`Error::InvalidGeometry`] when the object has no geometry, or `position`,
-/// `normal` or the index is missing or in a caller-owned GPU buffer.
+/// `normal`, active morph targets or indices cannot be read as vertex data.
 pub fn compute_morphed_attributes(object: &ObjectRef) -> Result<MorphedAttributes, Error> {
     const OPERATION: &str = "BufferGeometryUtils.computeMorphedAttributes()";
 
@@ -47,6 +47,11 @@ pub fn compute_morphed_attributes(object: &ObjectRef) -> Result<MorphedAttribute
         .ok_or_else(|| invalid("the object has no geometry"))?;
     let position = require_attribute(geometry, "position", OPERATION)?;
     let normal = require_attribute(geometry, "normal", OPERATION)?;
+    if position.item_size < 3 || normal.item_size < 3 {
+        return Err(invalid(
+            "position and normal must have at least three components",
+        ));
+    }
     let corners = corner_vertices(geometry)
         .ok_or_else(|| invalid("the index must be CPU-readable and within range"))?;
 
@@ -68,10 +73,12 @@ pub fn compute_morphed_attributes(object: &ObjectRef) -> Result<MorphedAttribute
             .zip(&influences)
         {
             if weight != 0.0
-                && (target.is_external() || vertices.last().is_some_and(|&v| v >= target.count()))
+                && (target.is_external()
+                    || target.item_size < 3
+                    || vertices.last().is_some_and(|&v| v >= target.count()))
             {
                 return Err(invalid(
-                    "active morph targets must be CPU-readable and cover the drawn vertices",
+                    "active morph targets must provide a readable 3D vector for every drawn vertex",
                 ));
             }
         }

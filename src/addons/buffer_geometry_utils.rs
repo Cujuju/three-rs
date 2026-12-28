@@ -638,7 +638,11 @@ fn attr_count(attribute: &BufferAttribute) -> usize {
     }
 }
 
-fn component_slot(attribute: &BufferAttribute, index: usize, component: usize) -> Option<usize> {
+pub(super) fn component_slot(
+    attribute: &BufferAttribute,
+    index: usize,
+    component: usize,
+) -> Option<usize> {
     let (stride, offset) = match attribute.data_buffer() {
         Some(data) => (data.stride(), attribute.offset()),
         None => (attribute.item_size, 0),

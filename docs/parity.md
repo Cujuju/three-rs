@@ -801,7 +801,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Present | addons::color_utils::set_kelvin (src/addons/color_utils.rs:11) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
-| `GeometryCompressionUtils` | Present | addons::geometry_compression_utils (src/addons/geometry_compression_utils.rs:66) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
+| `GeometryCompressionUtils` | Present | addons::geometry_compression_utils (src/addons/geometry_compression_utils.rs:65) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
 | `GeometryUtils` | Present | addons::geometry_utils::{hilbert_2d, hilbert_3d, gosper} (src/addons/geometry_utils.rs:19) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs); tests/extras_spline_oracle.rs; webgpu_lines_fat |  |
 | `LDrawUtils` | Absent | — | — |  |
 | `SceneOptimizer` | Present | addons::scene_optimizer::SceneOptimizer (src/addons/scene_optimizer.rs:30) | tests/addons_scene/optimizing.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) | `toBatchedMesh`; `toInstancingMesh` only throws "not implemented yet" in three and is left out |
