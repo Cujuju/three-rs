@@ -23,6 +23,7 @@ import { pathToFileURL } from 'node:url';
 
 const load = file => import( pathToFileURL( path.resolve( process.argv[ 2 ], file ) ).href );
 const THREE = await load( 'build/three.module.js' );
+const { IESSpotLight, ProjectorLight } = await load( 'build/three.webgpu.js' );
 const SkeletonUtils = await load( 'examples/jsm/utils/SkeletonUtils.js' );
 const { MorphAnimMesh } = await load( 'examples/jsm/misc/MorphAnimMesh.js' );
 const { MorphBlendMesh } = await load( 'examples/jsm/misc/MorphBlendMesh.js' );
@@ -86,6 +87,8 @@ const objects = {
 	},
 	materials: () => new THREE.Mesh( new THREE.BoxGeometry(), [ new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial() ] ),
 	skinned: () => skinned( [ 'hip', 'spine', 'head' ], 1 ),
+	ies: () => new IESSpotLight( 0xffffff, 2 ),
+	projector: () => Object.assign( new ProjectorLight( 0xffffff, 2 ), { aspect: 1 } ),
 	spot: () => new THREE.SpotLight( 0xffffff, 2 ),
 	point: () => new THREE.PointLight( 0xffffff, 2 ),
 	hemisphere: () => new THREE.HemisphereLight( 0xffffff, 0x000000, 1 ),
