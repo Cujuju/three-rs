@@ -2,6 +2,7 @@
 
 mod constants;
 mod parse;
+pub(super) use parse::rotation;
 
 use std::collections::HashMap;
 use std::path::Path;

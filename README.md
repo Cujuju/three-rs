@@ -159,7 +159,11 @@ clips (`AnimationLoader`). Every loader is synchronous and, but for
 `configured()`. All report to a `LoadingManager`; `loaders::cache` is three's `Cache`.
 `MaterialLoader` parses 14 built-in material classes with caller-supplied
 2D and cube texture handles. Unsupported types and settings return errors.
-There is no `ObjectLoader`.
+`ObjectLoader` reads a subset of r187 `Object3D.toJSON()` documents into a
+native hierarchy with cameras, lights, meshes and inline RGBA8 textures.
+Geometry and texture handles are shared. Material UUIDs resolve to shared
+definitions in `LoadedObject.mesh_materials`. Each native mesh owns a material
+snapshot, so editing one mesh’s material leaves other meshes unchanged.
 
 **Animation.** Keyframe tracks of every value type, clips, `PropertyMixer`,
 `PropertyBinding` (any numeric property of a node, its material, map or
