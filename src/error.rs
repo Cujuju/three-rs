@@ -307,7 +307,9 @@ impl fmt::Display for Error {
             }
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
-            Self::Lut { loader, reason } | Self::Model { loader, reason } | Self::TextureLoader { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
+            Self::Lut { loader, reason }
+            | Self::Model { loader, reason }
+            | Self::TextureLoader { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }

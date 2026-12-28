@@ -343,7 +343,7 @@ fn damaged_files_do_not_panic() {
     for file in files {
         let path = file.expect("an entry").path();
         let file = path.to_string_lossy().into_owned();
-        if file.ends_with(".json") || file.ends_with(".jpg") {
+        if file.starts_with('.') || file.ends_with(".json") || file.ends_with(".jpg") {
             continue;
         }
         let bytes = std::fs::read(&path).expect("a file");

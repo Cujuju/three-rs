@@ -25,6 +25,7 @@ three-rs/renderer_canvas_target
 three-rs/renderer_canvas_texture
 three-rs/renderer_host_canvas
 three-rs/renderer_compile
+three-rs/renderer_compressed_cube
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_points
 three-rs/renderer_compute_subgroups
