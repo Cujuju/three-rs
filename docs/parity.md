@@ -19,7 +19,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 12 | 4 | 0 | 2 | 75% |
-| loaders | 20 | 11 | 0 | 5 | 4 | 69% |
+| loaders | 20 | 11 | 1 | 4 | 4 | 69% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 121 | 13 | 2 | 5 | 89% |
 | tsl | 683 | 647 | 5 | 6 | 25 | 98% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
-| **total** | **1319** | **1088** | **49** | **62** | **120** | **91%** |
+| **total** | **1319** | **1088** | **50** | **61** | **120** | **91%** |
 
 TSL by family:
 
@@ -405,7 +405,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## loaders
 
-20 rows: 11 Present, 0 Partial, 5 Absent, 4 N.A.
+20 rows: 11 Present, 1 Partial, 4 Absent, 4 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -415,7 +415,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:139) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs, tests/loaders_images.rs | implemented by `HdrLoader`, `ExrLoader`, `TgaLoader` and `TiffLoader` |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
 | `ObjectLoader` | Absent | — | — | not ported |
-| `MaterialLoader` | Absent | — | — | not ported |
+| `MaterialLoader` | Partial | src/loaders/material_loader | tests/loaders_material.rs (5f610f5) | 14 built-ins. No generic, distance, shader or custom materials, clipping planes or iridescenceMap. Only default line caps, joins, wireframe width, depth packing, constant blend color/alpha, clipping flags, dithering, allowOverride and toneMapped. Caller supplies 2D maps and cube envMap. |
 | `BufferGeometryLoader` | Present | BufferGeometryLoader (src/loaders/buffer_geometry_loader.rs:23) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs), tests/loaders_buffer_geometry.rs, tests/renderer_attribute_usage.rs; webgpu_instance_mesh | synchronous, path-based; `usage` and `gpuType` values three does not define are refused |
 | `DefaultLoadingManager` | Present | default_loading_manager (src/loaders/loading_manager.rs:110) | tests/loaders_core.rs (QUnit port) | one per thread |
 | `LoadingManager` | Present | LoadingManager (src/loaders/loading_manager.rs:93) | tests/loaders_core.rs (QUnit port, and every callback vs three r187dev) | `addHandler` takes a predicate where three takes a `RegExp`; loads are synchronous, so `abort()` acts from a callback |

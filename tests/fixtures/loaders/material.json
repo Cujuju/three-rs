@@ -1,0 +1,371 @@
+{
+  "common": {
+    "metadata": {
+      "version": 4.7,
+      "type": "Material",
+      "generator": "Material.toJSON"
+    },
+    "blending": 1,
+    "side": 0,
+    "shadowSide": null,
+    "vertexColors": false,
+    "opacity": 1,
+    "blendSrc": 204,
+    "blendDst": 205,
+    "blendEquation": 100,
+    "blendSrcAlpha": null,
+    "blendDstAlpha": null,
+    "blendEquationAlpha": null,
+    "blendColor": 0,
+    "blendAlpha": 0,
+    "depthFunc": 3,
+    "depthTest": true,
+    "depthWrite": true,
+    "colorWrite": true,
+    "clipIntersection": false,
+    "clipShadows": false,
+    "stencilWriteMask": 255,
+    "stencilFunc": 519,
+    "stencilRef": 0,
+    "stencilFuncMask": 255,
+    "stencilFail": 7680,
+    "stencilZFail": 7680,
+    "stencilZPass": 7680,
+    "stencilWrite": false,
+    "polygonOffset": false,
+    "polygonOffsetFactor": 0,
+    "polygonOffsetUnits": 0,
+    "dithering": false,
+    "alphaTest": 0,
+    "alphaHash": false,
+    "alphaToCoverage": false,
+    "premultipliedAlpha": false,
+    "forceSinglePass": false,
+    "allowOverride": true,
+    "visible": true,
+    "toneMapped": true,
+    "name": ""
+  },
+  "defaults": [
+    {
+      "uuid": "MeshBasic",
+      "type": "MeshBasicMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "envMapRotation": [
+        0,
+        0,
+        0,
+        "XYZ"
+      ],
+      "reflectivity": 1,
+      "refractionRatio": 0.98,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "fog": true
+    },
+    {
+      "uuid": "MeshStandard",
+      "type": "MeshStandardMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "roughness": 1,
+      "metalness": 0,
+      "emissive": 0,
+      "emissiveIntensity": 1,
+      "envMapRotation": [
+        0,
+        0,
+        0,
+        "XYZ"
+      ],
+      "envMapIntensity": 1,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "flatShading": false,
+      "fog": true
+    },
+    {
+      "uuid": "MeshPhysical",
+      "type": "MeshPhysicalMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "roughness": 1,
+      "metalness": 0,
+      "sheen": 0,
+      "sheenColor": 0,
+      "sheenRoughness": 1,
+      "emissive": 0,
+      "emissiveIntensity": 1,
+      "specularIntensity": 1,
+      "specularColor": 16777215,
+      "clearcoat": 0,
+      "clearcoatRoughness": 0,
+      "diffuseRoughness": 0,
+      "dispersion": 0,
+      "retroreflectivity": 0,
+      "iridescence": 0,
+      "iridescenceIOR": 1.3,
+      "iridescenceThicknessRange": [
+        100,
+        400
+      ],
+      "anisotropy": 0,
+      "anisotropyRotation": 0,
+      "envMapRotation": [
+        0,
+        0,
+        0,
+        "XYZ"
+      ],
+      "envMapIntensity": 1,
+      "reflectivity": 0.5,
+      "transmission": 0,
+      "thickness": 0,
+      "attenuationDistance": null,
+      "attenuationColor": 16777215,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "flatShading": false,
+      "fog": true
+    },
+    {
+      "uuid": "MeshPhong",
+      "type": "MeshPhongMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "emissive": 0,
+      "emissiveIntensity": 1,
+      "specular": 1118481,
+      "shininess": 30,
+      "envMapRotation": [
+        0,
+        0,
+        0,
+        "XYZ"
+      ],
+      "envMapIntensity": 1,
+      "reflectivity": 1,
+      "refractionRatio": 0.98,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "flatShading": false,
+      "fog": true
+    },
+    {
+      "uuid": "MeshLambert",
+      "type": "MeshLambertMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "emissive": 0,
+      "emissiveIntensity": 1,
+      "envMapRotation": [
+        0,
+        0,
+        0,
+        "XYZ"
+      ],
+      "envMapIntensity": 1,
+      "reflectivity": 1,
+      "refractionRatio": 0.98,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "flatShading": false,
+      "fog": true
+    },
+    {
+      "uuid": "MeshToon",
+      "type": "MeshToonMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "emissive": 0,
+      "emissiveIntensity": 1,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "wireframeLinecap": "round",
+      "wireframeLinejoin": "round",
+      "fog": true
+    },
+    {
+      "uuid": "MeshMatcap",
+      "type": "MeshMatcapMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "flatShading": false,
+      "fog": true
+    },
+    {
+      "uuid": "MeshNormal",
+      "type": "MeshNormalMaterial",
+      "transparent": false,
+      "wireframe": false,
+      "wireframeLinewidth": 1,
+      "flatShading": false
+    },
+    {
+      "uuid": "MeshDepth",
+      "type": "MeshDepthMaterial",
+      "transparent": false,
+      "depthPacking": 3200,
+      "wireframe": false,
+      "wireframeLinewidth": 1
+    },
+    {
+      "uuid": "LineBasic",
+      "type": "LineBasicMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "linewidth": 1,
+      "linecap": "round",
+      "linejoin": "round",
+      "fog": true
+    },
+    {
+      "uuid": "LineDashed",
+      "type": "LineDashedMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "linewidth": 1,
+      "linecap": "round",
+      "linejoin": "round",
+      "dashSize": 3,
+      "gapSize": 1,
+      "scale": 1,
+      "fog": true
+    },
+    {
+      "uuid": "Sprite",
+      "type": "SpriteMaterial",
+      "transparent": true,
+      "color": 16777215,
+      "sizeAttenuation": true,
+      "rotation": 0,
+      "fog": true
+    },
+    {
+      "uuid": "Points",
+      "type": "PointsMaterial",
+      "transparent": false,
+      "color": 16777215,
+      "size": 1,
+      "sizeAttenuation": true,
+      "fog": true
+    },
+    {
+      "uuid": "Shadow",
+      "type": "ShadowMaterial",
+      "transparent": true,
+      "color": 0,
+      "fog": true
+    }
+  ],
+  "standard": {
+    "input": {
+      "type": "MeshStandardMaterial",
+      "map": "shared",
+      "normalMap": "shared",
+      "envMap": "sky",
+      "alphaMap": "missing",
+      "color": 7372944,
+      "roughness": 0.25,
+      "metalness": 0.75,
+      "normalScale": -2,
+      "vertexColors": 2
+    },
+    "color": [
+      0.16202937562896222,
+      0.21586050010324417,
+      0.2788942634659966
+    ],
+    "roughness": 0.25,
+    "metalness": 0.75,
+    "normalScale": [
+      -2,
+      -2
+    ],
+    "vertexColors": true,
+    "shared": true,
+    "environment": true,
+    "missing": true
+  },
+  "physical": {
+    "input": {
+      "type": "MeshPhysicalMaterial",
+      "map": "shared",
+      "normalMap": "shared",
+      "envMap": "sky",
+      "alphaMap": "missing",
+      "color": 16744512,
+      "reflectivity": 0.75,
+      "clearcoat": 0.625,
+      "transmission": 0.375,
+      "normalScale": [
+        1,
+        -1
+      ],
+      "vertexColors": 0,
+      "clearcoatNormalMap": "shared",
+      "clearcoatNormalScale": [
+        0.5,
+        -0.5
+      ],
+      "iridescenceIOR": 1.4,
+      "iridescenceThicknessRange": [
+        90,
+        430
+      ],
+      "envMapRotation": [
+        0.1,
+        0.2,
+        0.3,
+        "YZX"
+      ],
+      "attenuationDistance": 5
+    },
+    "color": [
+      1,
+      0.21586050010324417,
+      0.05126945836711539
+    ],
+    "roughness": 1,
+    "metalness": 0,
+    "normalScale": [
+      1,
+      -1
+    ],
+    "vertexColors": false,
+    "ior": 1.8571428571428574,
+    "clearcoat": 0.625,
+    "transmission": 0.375,
+    "shared": true,
+    "environment": true,
+    "missing": true
+  },
+  "errors": [
+    null,
+    {
+      "type": "MeshStandardMaterial",
+      "envMapRotation": null
+    },
+    {
+      "type": "MeshPhysicalMaterial",
+      "clearcoatNormalScale": null
+    },
+    {
+      "type": "MeshBasicMaterial",
+      "clippingPlanes": {}
+    }
+  ]
+}
