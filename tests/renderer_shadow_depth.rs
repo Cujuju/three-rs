@@ -1,8 +1,10 @@
-//! GPU readback tests for shadows of materials with a `depth_node` (issue #70).
+//! GPU readback tests for the inputs `Renderer._getShadowNodes()` forwards to
+//! the shadow pass: `depth_node` (issue #70), and the alpha and mask a caster is
+//! cut by (issue #85).
 //!
-//! `Renderer._getShadowNodes()` forwards `material.depthNode` to the shadow
-//! pass, so the node's value is the depth the shadow map stores. A caster
-//! writing the far plane casts no shadow.
+//! A `depthNode`'s value is the depth the shadow map stores, so a caster
+//! writing the far plane casts no shadow. Nor does one whose texels all fail
+//! the alpha test or the mask.
 //!
 //! The scene is that of `renderer_shadow_position.rs`: a white receiver on
 //! `z = 0`, a light at `(0, 5, 4)` and casters at `y = 2.5`, `z = 2`, whose
@@ -13,8 +15,9 @@ use std::sync::Mutex;
 
 use three_rs::geometries::{box_geometry, plane_geometry};
 use three_rs::lights::ShadowMapType;
-use three_rs::nodes::tsl::{camera_far, camera_near, float};
+use three_rs::nodes::tsl::{camera_far, camera_near, float, vec4};
 use three_rs::nodes::NodeRef;
+use three_rs::textures::Texture;
 use three_rs::{
     Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
     PointLight, Renderer, RendererParameters, Scene, SpotLight, Vector3,
@@ -28,6 +31,7 @@ const SHADOW_NEAR: f64 = 0.5;
 const SHADOW_FAR: f64 = 25.0;
 /// Where the two casters' shadows land for every light kind.
 const SHADOW_X: f64 = 2.0;
+const CASTER_Y: f64 = 2.5;
 
 static GPU: Mutex<()> = Mutex::new(());
 
@@ -130,7 +134,9 @@ impl Stage {
         let caster = Mesh::new(Rc::new(box_geometry(0.9, 0.9, 0.4, 1, 1, 1)), material);
         {
             let mut object = caster.borrow_mut();
-            object.position.set(self.light.caster_x(shadow_x), 2.5, 2.0);
+            object
+                .position
+                .set(self.light.caster_x(shadow_x), CASTER_Y, 2.0);
             object.cast_shadow = true;
         }
         self.scene.add(&caster);
@@ -138,12 +144,18 @@ impl Stage {
     }
 
     /// The red channel at world `(x, 0, 0)`.
-    fn render_at(&mut self, xs: [f64; 2]) -> [u8; 2] {
+    fn render_at<const N: usize>(&mut self, xs: [f64; N]) -> [u8; N] {
+        self.render_at_points(xs.map(|x| (x, 0.0)))
+    }
+
+    /// The red channel at world `(x, y, 0)`, as the orthographic camera sees it.
+    fn render_at_points<const N: usize>(&mut self, points: [(f64, f64); N]) -> [u8; N] {
         self.renderer.render(&self.scene, &mut self.camera);
         let (_, _, pixels) = self.renderer.read_canvas_pixels().unwrap();
-        xs.map(|x| {
-            let column = ((x + HALF_EXTENT) / (2.0 * HALF_EXTENT) * SIZE as f64) as usize;
-            pixels[(SIZE / 2 * SIZE + column) * 4]
+        let texel = |offset: f64| (offset / (2.0 * HALF_EXTENT) * SIZE as f64) as usize;
+        points.map(|(x, y)| {
+            let (column, row) = (texel(x + HALF_EXTENT), texel(HALF_EXTENT - y));
+            pixels[(row * SIZE + column) * 4]
         })
     }
 }
@@ -225,4 +237,72 @@ fn depth_node_ignores_source_depth_state_and_updates() {
     }
     let [_, near] = stage.render_at([-SHADOW_X, SHADOW_X]);
     assert_shadowed(near, "edited to the near plane");
+}
+
+/// The shadow alpha is the map's times the `color_node`'s: each passes the
+/// alpha test alone, and their product fails it.
+#[test]
+fn map_and_color_node_alphas_multiply() {
+    const ALPHA_TEST: f64 = 0.5;
+    const MAP_ALPHA: u8 = 160; // 0.63
+    const COLOR_ALPHA: f64 = 0.7;
+    let _gpu = gpu();
+    let caster = |map: bool, color: bool| {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.alpha_test = ALPHA_TEST;
+        material.map = map.then(|| Texture::new(1, 1, Some(vec![255, 255, 255, MAP_ALPHA])));
+        material.color_node = color.then(|| vec4(1.0, 1.0, 1.0, COLOR_ALPHA));
+        material
+    };
+    for light in Light::ALL {
+        let mut stage = Stage::new(light, ShadowMapType::Pcf);
+        stage.add_caster(-SHADOW_X, caster(true, false));
+        stage.add_caster(0.0, caster(false, true));
+        stage.add_caster(SHADOW_X, caster(true, true));
+        let [map, color, both] = stage.render_at([-SHADOW_X, 0.0, SHADOW_X]);
+        assert_shadowed(map, &format!("{light:?} map alone"));
+        assert_shadowed(color, &format!("{light:?} color_node alone"));
+        assert_lit(both, &format!("{light:?} map and color_node"));
+    }
+}
+
+/// `mask_shadow_node ?? mask_node` cuts the shadow, and only `mask_node` cuts
+/// the visible surface.
+#[test]
+fn mask_shadow_node_replaces_the_mask_in_the_shadow_only() {
+    let _gpu = gpu();
+    let keep = |kept: bool| float(if kept { 1.0 } else { 0.0 }).greater_than(float(0.5));
+    let caster = |mask: Option<bool>, mask_shadow: Option<bool>| {
+        let mut material = MeshBasicNodeMaterial::new();
+        // Black, against the lit receiver behind it.
+        material.color = Color::new(0.0, 0.0, 0.0);
+        material.mask_node = mask.map(keep);
+        material.mask_shadow_node = mask_shadow.map(keep);
+        material
+    };
+    for light in Light::ALL {
+        let mut stage = Stage::new(light, ShadowMapType::Pcf);
+        stage.add_caster(-SHADOW_X, caster(None, Some(false)));
+        stage.add_caster(0.0, caster(Some(false), Some(true)));
+        stage.add_caster(SHADOW_X, caster(Some(false), None));
+        let surface = |shadow_x: f64| (light.caster_x(shadow_x), CASTER_Y);
+        let [cut, kept, fallback, cut_surface, kept_surface] = stage.render_at_points([
+            (-SHADOW_X, 0.0),
+            (0.0, 0.0),
+            (SHADOW_X, 0.0),
+            surface(-SHADOW_X),
+            surface(0.0),
+        ]);
+        assert_lit(cut, &format!("{light:?} mask_shadow_node cuts the shadow"));
+        assert_shadowed(kept, &format!("{light:?} mask_shadow_node over mask_node"));
+        assert_lit(fallback, &format!("{light:?} mask_node fallback"));
+        assert!(
+            cut_surface <= SHADOW_MAX,
+            "{light:?}: mask_shadow_node cut the visible surface, got {cut_surface}"
+        );
+        assert!(
+            kept_surface > SHADOW_MAX,
+            "{light:?}: mask_node left the visible surface, got {kept_surface}"
+        );
+    }
 }

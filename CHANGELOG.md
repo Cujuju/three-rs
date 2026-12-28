@@ -251,6 +251,12 @@ have their own sections after the release they ship with. The format follows [Ke
   to the shadow pass (`Renderer._getShadowNodes()`), and `camera_near` /
   `camera_far` in a shadow pass are the shadow camera's planes instead of the
   defaults `0.1` and `2000`.
+- **Shadows honour `maskShadowNode`, and a `map`'s alpha beside a `color_node`**
+  (#85): `shadow_material_for` multiplies the shadow alpha by both alphas
+  instead of dropping the map's, and masks by the new
+  `MeshBasicNodeMaterial::mask_shadow_node`, falling back to `mask_node`
+  (`Renderer._getShadowNodes()`). (Breaking for `MeshBasicNodeMaterial` literals
+  without `..`.)
 - **`SpriteNodeMaterial` `size_attenuation = false` under orthographic cameras** (#47):
   `setup_position_view_sprite` now multiplies sprite scale by `-mvPosition.z`
   only for perspective cameras, matching three.js `SpriteNodeMaterial.js`.

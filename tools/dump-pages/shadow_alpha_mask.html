@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - alpha and mask in the shadow pass</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the shadow-pass WGSL of casters whose alpha and mask come from several
+			inputs can be dumped and gated in tests/nodes_shadow_material_wgsl.rs
+			(issue #85).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs shadow_alpha_mask \
+			    --html tools/dump-pages/shadow_alpha_mask.html \
+			    --out target/dumps/shadow_alpha_mask
+
+			Scenes rendered, one caster each:
+			  - MapColor: map and colorNode, with alphaTest
+			  - MaskShadow: maskShadowNode beside a different maskNode
+			  - MaskShadowOnly: maskShadowNode alone
+			  - Combined: map, colorNode, castShadowNode, maskNode and
+			    maskShadowNode, with alphaTest
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { uv, vec4 } from 'three/tsl';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 2, 4 );
+			camera.lookAt( 0, 0, 0 );
+
+			function makeScene( material ) {
+
+				const scene = new THREE.Scene();
+				const light = new THREE.DirectionalLight( 0xffffff, 2 );
+				light.position.set( 2, 4, 2 );
+				light.castShadow = true;
+				scene.add( light );
+
+				const receiver = new THREE.Mesh( new THREE.PlaneGeometry( 4, 4 ), new THREE.MeshLambertNodeMaterial() );
+				receiver.rotation.x = - Math.PI / 2;
+				receiver.receiveShadow = true;
+				scene.add( receiver );
+
+				const caster = new THREE.Mesh( new THREE.BoxGeometry(), material );
+				caster.position.y = 1;
+				caster.castShadow = true;
+				scene.add( caster );
+
+				return scene;
+
+			}
+
+			const map = new THREE.DataTexture( new Uint8Array( [ 255, 255, 255, 128 ] ), 1, 1 );
+			map.magFilter = THREE.LinearFilter;
+			map.minFilter = THREE.LinearFilter;
+			map.needsUpdate = true;
+
+			const mapColor = new THREE.MeshBasicNodeMaterial( { map, alphaTest: 0.5 } );
+			mapColor.name = 'MapColor';
+			mapColor.colorNode = vec4( 0.25, 0.5, 0.75, uv().x );
+
+			const maskShadow = new THREE.MeshBasicNodeMaterial();
+			maskShadow.name = 'MaskShadow';
+			maskShadow.maskNode = uv().x.greaterThan( 0.5 );
+			maskShadow.maskShadowNode = uv().y.greaterThan( 0.25 );
+
+			const maskShadowOnly = new THREE.MeshBasicNodeMaterial();
+			maskShadowOnly.name = 'MaskShadowOnly';
+			maskShadowOnly.maskShadowNode = uv().y.greaterThan( 0.25 );
+
+			const combined = new THREE.MeshBasicNodeMaterial( { map, alphaTest: 0.5 } );
+			combined.name = 'Combined';
+			combined.colorNode = vec4( 0.25, 0.5, 0.75, uv().x );
+			combined.castShadowNode = vec4( 0.75, 0.5, 0.25, 0.875 );
+			combined.maskNode = uv().x.greaterThan( 0.5 );
+			combined.maskShadowNode = uv().y.greaterThan( 0.25 );
+
+			const scenes = [ mapColor, maskShadow, maskShadowOnly, combined ].map( makeScene );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.shadowMap.enabled = true;
+			renderer.shadowMap.transmitted = true;
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				for ( const scene of scenes ) renderer.render( scene, camera );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>
