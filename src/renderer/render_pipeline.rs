@@ -63,7 +63,7 @@ impl RenderPipeline {
     /// `new RenderPipeline()`.
     pub fn new() -> Self {
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "RenderPipeline";
+        material.name = "RenderPipeline".into();
         Self {
             output_node: None,
             output_color_transform: true,

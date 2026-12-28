@@ -157,7 +157,7 @@ impl RttNode {
         // material's fragment is built in its own `NodeBuilder` pass anyway,
         // so there is no shared context to keep it out of.
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "RTT";
+        material.name = "RTT".into();
         material.fragment_node = Some(node);
 
         let node = Self(Rc::new(RttState {

@@ -523,7 +523,7 @@ impl PmremGenerator {
 /// no depth test or write.
 fn pmrem_material(name: &'static str, fragment_node: NodeRef) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = name;
+    material.name = name.into();
     material.side = Side::Back;
     material.blending = Blending::No;
     material.depth_test = false;

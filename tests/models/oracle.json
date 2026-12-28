@@ -1,0 +1,2619 @@
+{
+	"ply": {
+		"dolphins": {
+			"file": "examples/models/ply/ascii/dolphins.ply",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 855,
+						"hash": "edd7cdbdc128e5ee",
+						"head": "c58f5a41000000004c170944ea84c7c1000000001964004413e19cc17b1402c175330044a53daa413333c3c004c608446cb83a42000000004c170d44ddf547420ad763c0bc540c44"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 5067,
+					"hash": "b47d367525b46a05",
+					"head": "00000100020002000300000004000000030003000500040006000400050005000700060008000600070009000a000b00030002000c000c000d000300050003000d000d000e000500"
+				},
+				"groups": []
+			}
+		},
+		"dolphins_colored": {
+			"file": "examples/models/ply/ascii/dolphins_colored.ply",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 855,
+						"hash": "edd7cdbdc128e5ee",
+						"head": "c58f5a41000000004c170944ea84c7c1000000001964004413e19cc17b1402c175330044a53daa413333c3c004c608446cb83a42000000004c170d44ddf547420ad763c0bc540c44"
+					},
+					"color": {
+						"array": "Uint8Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 855,
+						"hash": "67a94de5711af506",
+						"head": "ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 5067,
+					"hash": "b47d367525b46a05",
+					"head": "00000100020002000300000004000000030003000500040006000400050005000700060008000600070009000a000b00030002000c000c000d000300050003000d000d000e000500"
+				},
+				"groups": []
+			}
+		},
+		"dolphins_be": {
+			"file": "examples/models/ply/binary/dolphins_be.ply",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 855,
+						"hash": "edd7cdbdc128e5ee",
+						"head": "c58f5a41000000004c170944ea84c7c1000000001964004413e19cc17b1402c175330044a53daa413333c3c004c608446cb83a42000000004c170d44ddf547420ad763c0bc540c44"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 5067,
+					"hash": "b47d367525b46a05",
+					"head": "00000100020002000300000004000000030003000500040006000400050005000700060008000600070009000a000b00030002000c000c000d000300050003000d000d000e000500"
+				},
+				"groups": []
+			}
+		},
+		"dolphins_le": {
+			"file": "examples/models/ply/binary/dolphins_le.ply",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 855,
+						"hash": "edd7cdbdc128e5ee",
+						"head": "c58f5a41000000004c170944ea84c7c1000000001964004413e19cc17b1402c175330044a53daa413333c3c004c608446cb83a42000000004c170d44ddf547420ad763c0bc540c44"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 5067,
+					"hash": "b47d367525b46a05",
+					"head": "00000100020002000300000004000000030003000500040006000400050005000700060008000600070009000a000b00030002000c000c000d000300050003000d000d000e000500"
+				},
+				"groups": []
+			}
+		},
+		"lucy": {
+			"file": "examples/models/ply/binary/Lucy100k.ply",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 50002,
+						"hash": "9e7ec105c36441b7",
+						"head": "e1b5a4c3c21e1644b549f542bd32a6c3fad416440921ed42fba7a7c3602f18443b40e4421d09aac314f21844cf27eb4269deaac3d46919440350f942e78aa8c3006019441dd8de42"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 300000,
+					"hash": "8abd5b77a480eb72",
+					"head": "ef352036c435e8010000494c0300020001002c355034f134ef3501002036ee01f301ef01e90101000000e9010000e801010002002036203602001436143602008d361138fa371b00"
+				},
+				"groups": []
+			}
+		},
+		"polygons": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820350a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520330a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a656e645f6865616465720a30203020300a31203020300a31203120300a30203120300a2d31203120300a3420302031203220330a35203020312032203320340a332030203220340a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 5,
+						"hash": "da1a570d4a46e3a5",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f00000000000000000000803f00000000000080bf0000803f00000000"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 9,
+					"hash": "1770848cd3b42da9",
+					"head": "000001000200000002000300000002000400"
+				},
+				"groups": []
+			}
+		},
+		"attributes": {
+			"hex": "706c790a666f726d617420617363696920312e300a636f6d6d656e74206d6164652075700a6f626a5f696e666f20780a656c656d656e742076657274657820320a70726f706572747920666c6f617420706f73780a70726f706572747920666c6f617420706f73790a70726f706572747920666c6f617420706f737a0a70726f706572747920666c6f6174206e780a70726f706572747920666c6f6174206e790a70726f706572747920666c6f6174206e7a0a70726f706572747920666c6f617420730a70726f706572747920666c6f617420740a70726f7065727479207563686172207265640a70726f706572747920756368617220677265656e0a70726f706572747920756368617220626c75650a656e645f6865616465720a302031203220302030203120302e323520302e3735203235352031323820370a33203420352030203120302031652d33202e3520302031203330300a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "ae84d8b16310b1a8",
+						"head": "000000000000803f0000004000004040000080400000a040"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "cbadddae62e52365",
+						"head": "00000000000000000000803f000000000000803f00000000"
+					},
+					"uv": {
+						"array": "Float32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"hash": "40f5d72681ece533",
+						"head": "0000803e0000403f6f12833a0000003f"
+					},
+					"color": {
+						"array": "Uint8Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 2,
+						"hash": "23e69477c7d538a4",
+						"head": "ff3701000072"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"float_colors": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a70726f706572747920666c6f617420720a70726f706572747920666c6f617420670a70726f706572747920666c6f617420620a656e645f6865616465720a302031203220302e3520302e303120312e350a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "e15abad3be4cb208",
+						"head": "000000000000803f00000040"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "c33ca77ec0c397a0",
+						"head": "9a2d5b3ed8e54a3ac0602240"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"double_and_int": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f706572747920646f75626c6520780a70726f706572747920646f75626c6520790a70726f706572747920646f75626c65207a0a70726f70657274792073686f7274206e780a70726f70657274792073686f7274206e790a70726f70657274792073686f7274206e7a0a70726f706572747920696e7420750a70726f706572747920696e7420760a656e645f6865616465720a302e3120316533303020322030783130202d34303030302033203520360a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float64Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "517758c3d4c7f062",
+						"head": "9a9999999999b93f9c7500883ce4377e0000000000000040"
+					},
+					"normal": {
+						"array": "Int16Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "9b33633f24797be7",
+						"head": "1000c0630300"
+					},
+					"uv": {
+						"array": "Int32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 1,
+						"hash": "cdc21d36f6b03286",
+						"head": "0500000006000000"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"face_uv_and_color": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820340a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520320a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a70726f7065727479206c69737420756368617220666c6f617420746578636f6f72640a70726f7065727479207563686172207265640a70726f706572747920756368617220677265656e0a70726f706572747920756368617220626c75650a656e645f6865616465720a30203020300a31203020300a31203120300a30203120300a342030203120322033203820302030203120302031203120302031203235352031303020330a332030203120322036202e31202e32202e33202e34202e35202e362030203530203230300a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 9,
+						"hash": "9ac045e29a277028",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f000000000000000000000000000000000000803f0000803f00000000000000000000803f00000000"
+					},
+					"uv": {
+						"array": "Float32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 9,
+						"hash": "615ba515094616e9",
+						"head": "00000000000000000000803f000000000000803f0000803f00000000000000000000803f0000803f000000000000803fcdcccc3dcdcc4c3e9a99993ecdcccc3e0000003f9a99193f"
+					},
+					"color": {
+						"array": "Uint8Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 9,
+						"hash": "3f8046b9fe781142",
+						"head": "ff2000ff2000ff2000ff2000ff2000ff2000000893000893000893"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"face_color_of_dropped_polygon": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820350a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520320a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a70726f706572747920666c6f6174207265640a70726f706572747920666c6f617420677265656e0a70726f706572747920666c6f617420626c75650a656e645f6865616465720a30203020300a31203020300a31203120300a30203120300a2d31203120300a3520302031203220332034202e35202e35202e350a33203020312032202e31202e32202e330a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "51c9270dad0dd9d8",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f00000000"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "736511eb3ef75bc3",
+						"head": "9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3e9a2d5b3ec736243cdd98073d4efe953dc736243cdd98073d4efe953dc736243cdd98073d4efe953d"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"index_past_the_end": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820340a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520310a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a70726f7065727479207563686172207265640a70726f706572747920756368617220677265656e0a70726f706572747920756368617220626c75650a656e645f6865616465720a30203020300a31203020300a31203120300a30203120300a332030203120392031203220330a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "a1ca552284bf0535",
+						"head": "0000000000000000000000000000803f00000000000000000000c07f0000c07f0000c07f"
+					},
+					"color": {
+						"array": "Uint8Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 3,
+						"hash": "e604823a249029bf",
+						"head": "000000000000000000"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"large_index": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820340a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520310a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a656e645f6865616465720a30203020300a31203020300a31203120300a30203120300a33203020312036353533350a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "626e9b4ee4828305",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f00000000000000000000803f00000000"
+					}
+				},
+				"index": {
+					"array": "Uint32Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 3,
+					"hash": "e40051b7921c825a",
+					"head": "0000000001000000ffff0000"
+				},
+				"groups": []
+			}
+		},
+		"mapped": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820320a70726f706572747920666c6f617420610a70726f706572747920666c6f617420620a70726f706572747920666c6f617420630a70726f7065727479207563686172206b310a70726f7065727479207563686172206b320a70726f7065727479207563686172206d310a70726f70657274792075696e7438206d320a656e645f6865616465720a312032203320342035203620370a3820392031302031312031322031332031340a",
+			"options": {
+				"propertyNames": {
+					"a": "x",
+					"b": "y",
+					"c": "z"
+				},
+				"customProperties": {
+					"same": [
+						"k1",
+						"k2"
+					],
+					"mixed": [
+						"m1",
+						"m2"
+					],
+					"missing": [
+						"k1",
+						"nope"
+					],
+					"none": [
+						"nope"
+					]
+				}
+			},
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "8db720e9cf8a8aab",
+						"head": "0000803f0000004000004040000000410000104100002041"
+					},
+					"same": {
+						"array": "Uint8Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"hash": "e74efd5e53c34d05",
+						"head": "04050b0c"
+					},
+					"mixed": {
+						"array": "Float32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"hash": "d695fa3fe6283185",
+						"head": "0000c0400000e0400000504100006041"
+					},
+					"missing": {
+						"array": "Uint8Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 2,
+						"hash": "cd22fc5e44e2eb92",
+						"head": "04000b00"
+					},
+					"none": {
+						"array": "Float32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "b901c1935e0f1b75",
+						"head": "0000c07f0000c07f"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"duplicate_names": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f706572747920696e7420780a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656e645f6865616465720a3120322e35203320340a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Int32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "6213b2de59080550",
+						"head": "020000000300000004000000"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"other_elements": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e74206d6174657269616c20320a70726f706572747920696e7420610a70726f7065727479206c69737420756368617220696e7420620a656c656d656e742076657274657820310a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206564676520300a656e645f6865616465720a31203220332034203520302037203820390a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "664f18628cb48755",
+						"head": "0000e0400000004100001041"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"truncated": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820330a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520310a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730a656e645f6865616465720a3020302030203120312031203220320a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "42a18453c511f358",
+						"head": "0000000000000000000000000000803f0000803f0000803f"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"empty_body": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820330a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656e645f6865616465720a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"hash": "cbf29ce484222325",
+						"head": ""
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"crlf": {
+			"hex": "706c790d0a666f726d617420617363696920312e300d0a656c656d656e742076657274657820340d0a70726f706572747920666c6f617420780d0a70726f706572747920666c6f617420790d0a70726f706572747920666c6f6174207a0d0a656c656d656e74206661636520310d0a70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730d0a656e645f6865616465720d0a30203020300d0a31203020300d0a31203120300d0a30203120300d0a332030203120320d0a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "626e9b4ee4828305",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f00000000000000000000803f00000000"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 3,
+					"hash": "37f11cf1d36d7afe",
+					"head": "000001000200"
+				},
+				"groups": []
+			}
+		},
+		"cr": {
+			"hex": "706c790d666f726d617420617363696920312e300d656c656d656e742076657274657820340d70726f706572747920666c6f617420780d70726f706572747920666c6f617420790d70726f706572747920666c6f6174207a0d656c656d656e74206661636520310d70726f7065727479206c69737420756368617220696e74207665727465785f696e64696365730d656e645f6865616465720d30203020300d31203020300d31203120300d30203120300d332030203120320d",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "626e9b4ee4828305",
+						"head": "0000000000000000000000000000803f00000000000000000000803f0000803f00000000000000000000803f00000000"
+					}
+				},
+				"index": {
+					"array": "Uint16Array",
+					"itemSize": 1,
+					"normalized": false,
+					"count": 3,
+					"hash": "37f11cf1d36d7afe",
+					"head": "000001000200"
+				},
+				"groups": []
+			}
+		},
+		"no_header": {
+			"hex": "706c6f70",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"hash": "cbf29ce484222325",
+						"head": ""
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"unknown_type_unused": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f706572747920626f6f6c20666c61670a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656e645f6865616465720a312032203320340a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "3369862319c4f295",
+						"head": "000000400000404000008040"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"unknown_type_position": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f70657274792068616c6620780a70726f70657274792068616c6620790a70726f70657274792068616c66207a0a656e645f6865616465720a31203220330a",
+			"result": {
+				"error": "TypeError: PositionClass is not a constructor"
+			}
+		},
+		"list_position": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f7065727479206c69737420756368617220696e7420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656e645f6865616465720a312032203320340a",
+			"result": {
+				"error": "TypeError: PositionClass is not a constructor"
+			}
+		},
+		"property_before_element": {
+			"hex": "706c790a666f726d617420617363696920312e300a70726f706572747920666c6f617420780a656e645f6865616465720a310a",
+			"result": {
+				"error": "TypeError: Cannot read properties of undefined (reading 'properties')"
+			}
+		},
+		"face_without_indices": {
+			"hex": "706c790a666f726d617420617363696920312e300a656c656d656e742076657274657820310a70726f706572747920666c6f617420780a70726f706572747920666c6f617420790a70726f706572747920666c6f6174207a0a656c656d656e74206661636520310a70726f706572747920696e742069640a656e645f6865616465720a302030203020310a",
+			"result": {
+				"error": "TypeError: Cannot read properties of undefined (reading 'length')"
+			}
+		},
+		"binary_be": {
+			"hex": "706c790a666f726d61742062696e6172795f6269675f656e6469616e20312e300a656c656d656e742076657274657820330a70726f706572747920646f75626c6520780a70726f706572747920666c6f617420790a70726f70657274792073686f7274207a0a70726f7065727479207573686f7274207265640a70726f7065727479207573686f727420677265656e0a70726f7065727479207573686f727420626c75650a70726f7065727479206368617220710a656c656d656e74206661636520310a70726f7065727479206c697374207573686f72742075696e74207665727465785f696e6465780a70726f706572747920756368617220666c61670a70726f7065727479206c69737420756368617220666c6f617420746578636f6f72640a656e645f6865616465720a3fb999999999999a000000000000ffff75300007fb3ff199999999999a3eaaaaabffffffff75300007fb4000cccccccccccd3f2aaaabfffeffff75300007fb00030000000200000000000000010906000000003e1249253e9249253edb6db73f1249253f36db6e",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float64Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "82d5c89019508c15",
+						"head": "cdcccccccccc0040000000605555e53f00000000000000c09a9999999999b93f000000000000000000000000000000009a9999999999f13f000000605555d53f000000000000f0bf"
+					},
+					"color": {
+						"array": "Uint16Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 3,
+						"hash": "e0ca0a30e6160764",
+						"head": "ffff512d0100ffff512d0100ffff512d0100"
+					},
+					"uv": {
+						"array": "Float32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 3,
+						"hash": "6f871a8aa31612b9",
+						"head": "000000002549123e2549923eb76ddb3e2549123f6edb363f"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"binary_le": {
+			"hex": "706c790a666f726d61742062696e6172795f6c6974746c655f656e6469616e20312e300a656c656d656e742076657274657820330a70726f706572747920646f75626c6520780a70726f706572747920666c6f617420790a70726f70657274792073686f7274207a0a70726f7065727479207573686f7274207265640a70726f7065727479207573686f727420677265656e0a70726f7065727479207573686f727420626c75650a70726f7065727479206368617220710a656c656d656e74206661636520310a70726f7065727479206c697374207573686f72742075696e74207665727465785f696e6465780a70726f706572747920756368617220666c61670a70726f7065727479206c69737420756368617220666c6f617420746578636f6f72640a656e645f6865616465720a9a9999999999b93f000000000000ffff30750700fb9a9999999999f13fabaaaa3effffffff30750700fbcdcccccccccc0040abaa2a3ffeffffff30750700fb03000200000000000000010000000906000000002549123e2549923eb76ddb3e2549123f6edb363f",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float64Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "82d5c89019508c15",
+						"head": "cdcccccccccc0040000000605555e53f00000000000000c09a9999999999b93f000000000000000000000000000000009a9999999999f13f000000605555d53f000000000000f0bf"
+					},
+					"color": {
+						"array": "Uint16Array",
+						"itemSize": 3,
+						"normalized": true,
+						"count": 3,
+						"hash": "e0ca0a30e6160764",
+						"head": "ffff512d0100ffff512d0100ffff512d0100"
+					},
+					"uv": {
+						"array": "Float32Array",
+						"itemSize": 2,
+						"normalized": false,
+						"count": 3,
+						"hash": "6f871a8aa31612b9",
+						"head": "000000002549123e2549923eb76ddb3e2549123f6edb363f"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"binary_truncated": {
+			"hex": "706c790a666f726d61742062696e6172795f6c6974746c655f656e6469616e20312e300a656c656d656e742076657274657820330a70726f706572747920646f75626c6520780a70726f706572747920666c6f617420790a70726f70657274792073686f7274207a0a70726f7065727479207573686f7274207265640a70726f7065727479207573686f727420677265656e0a70726f7065727479207573686f727420626c75650a70726f7065727479206368617220710a656c656d656e74206661636520310a70726f7065727479206c697374207573686f72742075696e74207665727465785f696e6465780a70726f706572747920756368617220666c61670a70726f7065727479206c69737420756368617220666c6f617420746578636f6f72640a656e645f6865616465720a9a9999999999b93f000000000000ffff30750700fb9a9999999999f13fabaaaa3effffffff30750700fbcdcccccccccc0040abaa2a3ffeffffff30750700fb03000200000000000000010000000906000000002549123e2549923eb76ddb3e2549123f6edb36",
+			"result": {
+				"error": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		},
+		"binary_crlf": {
+			"hex": "706c790d0a666f726d61742062696e6172795f6c6974746c655f656e6469616e20312e300d0a656c656d656e742076657274657820310d0a70726f706572747920666c6f617420780d0a70726f706572747920666c6f617420790d0a70726f706572747920666c6f6174207a0d0a656e645f6865616465720d0a0000803f0000004000004040",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "1de40d89811fe258",
+						"head": "0000803f0000004000004040"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		}
+	},
+	"stl": {
+		"ascii/pr2_head_pan": {
+			"file": "examples/models/stl/ascii/pr2_head_pan.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3000,
+						"hash": "f30d0f5655af8aef",
+						"head": "79e59abd9415c3bd5f626cbdd34aa1bd6b9ba2bdbe3059bd853e98bd5184b4bd4cc370bd79e59abd9415c3bd5f626cbd5f45a6bd6f12c3bd0c8f3dbdd34aa1bd6b9ba2bdbe3059bd"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3000,
+						"hash": "1e186be1f29ac6f0",
+						"head": "37e142bfde38293d2aab25bf37e142bfde38293d2aab25bf37e142bfde38293d2aab25bfd20066bf247b44bdfb75dfbed20066bf247b44bdfb75dfbed20066bf247b44bdfb75dfbe"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						3000,
+						0
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"MYSOLID created by IVCON, original data in binary/pr2_head_pan.stl"
+				]
+			}
+		},
+		"ascii/pr2_head_tilt": {
+			"file": "examples/models/stl/ascii/pr2_head_tilt.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3156,
+						"hash": "086b73d820f41a26",
+						"head": "d6ff793dd6c7c33d59ddea3dd6ff793db9a7cb3da7b1dd3d8638963dd6c7c33ddfddea3d8638963df8e2cb3d4930053ed6ff793de811c33df41afb3d8638963de811c33df41afb3d"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3156,
+						"hash": "b0704bade8abb2d5",
+						"head": "9c53493639b95bbf425e03bf9c53493639b95bbf425e03bf9c53493639b95bbf425e03bfbd3786364fb25dbfb002003fbd3786364fb25dbfb002003fbd3786364fb25dbfb002003f"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						3156,
+						0
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"MYSOLID created by IVCON, original data in binary/pr2_head_tilt.stl"
+				]
+			}
+		},
+		"ascii/slotted_disk": {
+			"file": "examples/models/stl/ascii/slotted_disk.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 864,
+						"hash": "3a2acff67e8806a0",
+						"head": "9358cdbc5f2f4b3e0ad7a3bd000000000000003f0ad7a3bd9358cd3c5f2f4b3e0ad7a3bd9358cd3c5f2f4b3e0ad7a3bd000000000000003f0ad7a3bddb42a43d52affc3e0ad7a3bd"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 864,
+						"hash": "1b1c1804f699ca94",
+						"head": "0000000000000000000080bf0000000000000000000080bf0000000000000000000080bf0000000000000000000080bf0000000000000000000080bf0000000000000000000080bf"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						864,
+						0
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"DiskBase"
+				]
+			}
+		},
+		"binary/colored": {
+			"file": "examples/models/stl/binary/colored.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6468,
+						"hash": "b872a5a1df114198",
+						"head": "b6d5d03e1ddbe93e9684bfbcfcd9c53e34bcf23e47f30dbd1818d03e1ddbe93e29f6c03ab6d5d03e1ddbe93e9684bfbc5cccd03e1ddbe93e4ab845bdfcd9c53e34bcf23e47f30dbd"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6468,
+						"hash": "b5bdcb120a233dbb",
+						"head": "58e61d3f314b493fe712133d58e61d3f314b493fe712133d58e61d3f314b493fe712133dfd16213f44f6463f2373ecbafd16213f44f6463f2373ecbafd16213f44f6463f2373ecba"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6468,
+						"hash": "896d4cc9ea5c228d",
+						"head": "0000803f6b334c3e000000000000803f6b334c3e000000000000803f6b334c3e000000000000803f6b334c3e000000000000803f6b334c3e000000000000803f6b334c3e00000000"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": 1,
+				"groupNames": []
+			}
+		},
+		"binary/pr2_head_pan": {
+			"file": "examples/models/stl/binary/pr2_head_pan.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3000,
+						"hash": "5acda6b4d2c7b884",
+						"head": "71e59abd8015c3bd84626cbdd84aa1bd679ba2bdbc3059bdb23e98bd7284b4bd3cc370bd71e59abd8015c3bd84626cbd3f45a6bd6c12c3bdf68e3dbdd84aa1bd679ba2bdbc3059bd"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3000,
+						"hash": "f252ef0f77d6b64f",
+						"head": "31e142bfd838293d25ab25bf31e142bfd838293d25ab25bf31e142bfd838293d25ab25bfd90066bfa77b44bdf275dfbed90066bfa77b44bdf275dfbed90066bfa77b44bdf275dfbe"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		},
+		"binary/pr2_head_tilt": {
+			"file": "examples/models/stl/binary/pr2_head_tilt.stl",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3156,
+						"hash": "d63a366ad2f9eb96",
+						"head": "25007a3ddbc7c33d96ddea3d25007a3dd1a7cb3dbdb1dd3d8638963dd9c7c33da4ddea3d8638963d35e3cb3d3530053e25007a3dcf11c33df71afb3d8638963dc711c33ddb1afb3d"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3156,
+						"hash": "0f9a06fd452d7ff2",
+						"head": "cefe5d3632b95bbf475e03bfcefe5d3632b95bbf475e03bfcefe5d3632b95bbf475e03bf63bf8e364db25dbfab02003f63bf8e364db25dbfab02003f63bf8e364db25dbfab02003f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		},
+		"two_solids": {
+			"hex": "736f6c6964206f6e652074776f0a206661636574206e6f726d616c2030203020310a20206f75746572206c6f6f700a2020207665727465782030203020300a2020207665727465782031203020300a2020207665727465782030203120300a2020656e646c6f6f700a20656e6466616365740a656e64736f6c6964206f6e652074776f0a736f6c69640a206661636574206e6f726d616c20316530202d2e35202b320a20206f75746572206c6f6f700a2020207665727465782031203220330a2020207665727465782034203520360a2020207665727465782037203820390a2020656e646c6f6f700a20656e6466616365740a206661636574206e6f726d616c2030203120300a20206f75746572206c6f6f700a2020207665727465782031203120310a2020207665727465782032203220320a2020207665727465782033203320330a2020656e646c6f6f700a20656e6466616365740a656e64736f6c69640a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 9,
+						"hash": "744414c615afa015",
+						"head": "0000000000000000000000000000803f0000000000000000000000000000803f000000000000803f0000004000004040000080400000a0400000c0400000e0400000004100001041"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 9,
+						"hash": "e259ac39bdb10575",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f0000803f000000bf000000400000803f000000bf000000400000803f000000bf00000040"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						3,
+						0
+					],
+					[
+						3,
+						6,
+						1
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"one two",
+					" facet normal 1e0 -.5 +2"
+				]
+			}
+		},
+		"crlf": {
+			"hex": "736f6c696420610d0a206661636574206e6f726d616c2030203020310d0a20206f75746572206c6f6f700d0a2020207665727465782030203020300d0a2020207665727465782031203020300d0a2020207665727465782030203120300d0a2020656e646c6f6f700d0a20656e6466616365740d0a656e64736f6c696420610d0a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "1d3535e07c06fa35",
+						"head": "0000000000000000000000000000803f0000000000000000000000000000803f00000000"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "7ce656229a057e88",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						3,
+						0
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"a"
+				]
+			}
+		},
+		"malformed_facets": {
+			"hex": "736f6c6964206261640a206661636574206e6f726d616c203020300a206f75746572206c6f6f700a207665727465782031203220330a207665727465782034207820360a20656e646c6f6f700a20656e6466616365740a206661636574206e6f726d616c2030203020310a20206f75746572206c6f6f700a2020207665727465782030203020300a2020207665727465782031203020300a2020207665727465782030203120300a2020656e646c6f6f700a20656e6466616365740a656e64736f6c6964206261640a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "01c7a30278cdaa18",
+						"head": "0000803f00000040000040400000000000000000000000000000803f0000000000000000000000000000803f00000000"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "90e05834a9618185",
+						"head": "00000000000000000000c07f00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					}
+				},
+				"index": null,
+				"groups": [
+					[
+						0,
+						4,
+						0
+					]
+				],
+				"alpha": null,
+				"groupNames": [
+					"bad"
+				]
+			}
+		},
+		"unterminated": {
+			"hex": "736f6c696420610a206661636574206e6f726d616c2030203020310a20206f75746572206c6f6f700a2020207665727465782030203020300a2020207665727465782031203020300a2020207665727465782030203120300a2020656e646c6f6f700a20656e6466616365740a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"hash": "cbf29ce484222325",
+						"head": ""
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"hash": "cbf29ce484222325",
+						"head": ""
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		},
+		"no_solid": {
+			"hex": "68656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f2068656c6c6f20",
+			"result": {
+				"error": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		},
+		"short": {
+			"hex": "736f6c696420610a656e64736f6c696420610a",
+			"result": {
+				"error": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		},
+		"binary": {
+			"hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000803f00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a40000000000000000000000000803f0000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a410000",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "087bc68dfcde7e30",
+						"head": "00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a400000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a41"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "abc4dda369498cf5",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		},
+		"binary_solid_header": {
+			"hex": "736f6c696420696e206e616d65206f6e6c7900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000803f00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a40000000000000000000000000803f0000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a410000",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "087bc68dfcde7e30",
+						"head": "00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a400000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a41"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "abc4dda369498cf5",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		},
+		"binary_colors": {
+			"hex": "7878434f4c4f523dff8010804d4154455249414c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000803f00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a403e0e00000000000000000000803f0000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a410080",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "087bc68dfcde7e30",
+						"head": "00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a400000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a41"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "abc4dda369498cf5",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "cdb0da7eefa06c0a",
+						"head": "449d6d3f65ef853e88211c3c449d6d3f65ef853e88211c3c449d6d3f65ef853e88211c3c0000803f890a5d3eb6c9a93b0000803f890a5d3eb6c9a93b0000803f890a5d3eb6c9a93b"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": 0.5019607843137255,
+				"groupNames": []
+			}
+		},
+		"binary_missing_facets": {
+			"hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000803f00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a400000",
+			"result": {
+				"error": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		},
+		"binary_trailing": {
+			"hex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000803f00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a40000000000000000000000000803f0000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a41000000000000000000",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "087bc68dfcde7e30",
+						"head": "00000000abaaaa3eabaa2a3f0000803fabaaaa3f5555d53f0000004055551540abaa2a400000204155552541abaa2a410000304155553541abaa3a410000404155554541abaa4a41"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 6,
+						"hash": "abc4dda369498cf5",
+						"head": "00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f00000000000000000000803f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"alpha": null,
+				"groupNames": []
+			}
+		}
+	},
+	"xyz": {
+		"helix": {
+			"file": "examples/models/xyz/helix_201.xyz",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 201,
+						"hash": "a7e199c61cdf4be9",
+						"head": "1c1db43ebe7849bf14e737c0b679013fd83935bfa9bf37c03d6b243f004f19bf249737c02167413f8863edbe766d37c0ed26573f4a4a9dbe9a4237c01aa8643fd3a50abe7f1637c0"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"mixed": {
+			"hex": "2320636f6d6d656e740a31203220330a0a2020340935203620200a312032203320340a3720382039203235352031323820300d0a7820316532202d2e350a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 4,
+						"hash": "5c21e69dd4b30d06",
+						"head": "0000803f0000004000004040000080400000a0400000c0400000e04000000041000010410000c07f0000c842000000bf"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "6f7e2b787442fcf4",
+						"head": "0000803f890a5d3e00000000"
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		},
+		"empty": {
+			"hex": "",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 0,
+						"hash": "cbf29ce484222325",
+						"head": ""
+					}
+				},
+				"index": null,
+				"groups": []
+			}
+		}
+	},
+	"pcd": {
+		"simple": {
+			"file": "examples/models/pcd/ascii/simple.pcd",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 213,
+						"hash": "2ebce16acb97d0b0",
+						"head": "130f703fd7ddac3e00000000f775683f5f7bb63e00000000d0b3513f0ad7a33e00000000c0cf783f04568e3e00000000fca9713f29e8963e00000000062a7b3f0e4a783e00000000"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 213,
+						"hash": "ed79fc95903a742d",
+						"head": "890a5d3e890a5d3ecfd23e3f890a5d3e890a5d3ecfd23e3f890a5d3e890a5d3ecfd23e3f890a5d3e890a5d3ecfd23e3f890a5d3e890a5d3ecfd23e3f890a5d3e890a5d3ecfd23e3f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"zaghetto": {
+			"file": "examples/models/pcd/binary/Zaghetto.pcd",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 59750,
+						"hash": "f473b05d378f6eb6",
+						"head": "dbbf323f465f513fc6bf0f3fe76f323f05c0503ffb3f0f3fa4a5323f44c0513ffb3f0f3fd999323fd13f513ffb3f0f3fdbbf323f520f513f2fc00e3f4f40333f857c503fbc3f0e3f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"zaghetto_8bit": {
+			"file": "examples/models/pcd/binary/Zaghetto_8bit.pcd",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 59750,
+						"hash": "f473b05d378f6eb6",
+						"head": "dbbf323f465f513fc6bf0f3fe76f323f05c0503ffb3f0f3fa4a5323f44c0513ffb3f0f3fd999323fd13f513ffb3f0f3fdbbf323f520f513f2fc00e3f4f40333f857c503fbc3f0e3f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"pcl_logo": {
+			"file": "examples/models/pcd/binary_compressed/pcl_logo.pcd",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 12909,
+						"hash": "1842fe544847ece0",
+						"head": "143f76bfb6847c3e00000000143f76bf36ab7e3e00000000666676bf09f9803e00000000827376bf93a9823e000000002b8776bfe63f843e000000002b8776bf39d6853e00000000"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 12909,
+						"hash": "9ba26e3746c7ec8e",
+						"head": "890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e890a5d3e"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_all": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a20726762206e6f726d616c5f78206e6f726d616c5f79206e6f726d616c5f7a20696e74656e73697479206c6162656c2072696e670a53495a4520342038203220342034203420342031203420310a5459504520462046204920462046204620462055205520550a434f554e5420312031203120312031203120312031203120330a574944544820320a48454947485420310a504f494e545320320a444154412061736369690a312032203320342e32313038652b303620302030203120372e352031322030203020300a0a3420352036206e616e203020312030203820307831660a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "6cde4c1e373a7278",
+						"head": "0000803f0000004000004040000080400000a0400000c040"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "cbadddae62e52365",
+						"head": "00000000000000000000803f000000000000803f00000000"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "2e9a8515dbcafa8b",
+						"head": "890a5d3e890a5d3ecfd23e3f04f1063f0000000000000000"
+					},
+					"intensity": {
+						"array": "Float32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "42dd83317fce2442",
+						"head": "0000f04000000041"
+					},
+					"label": {
+						"array": "Int32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "45184fb7edda6386",
+						"head": "0c0000001f000000"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_integer_rgb": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a207267620a53495a4520342034203420340a5459504520462046204620550a434f554e5420312031203120310a574944544820320a48454947485420310a504f494e545320320a444154412061736369690a31203220332031363731313933350a3120322033202d310a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "7badafdcf0c0d595",
+						"head": "0000803f00000040000040400000803f0000004000004040"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "a3f86ba9ccb4c178",
+						"head": "0000803f000000000000803f0000803f0000803f0000803f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_crlf": {
+			"hex": "23202e50434420762e370d0a56455253494f4e202e370d0a4649454c445320782079207a0d0a53495a452034203420340d0a545950452046204620460d0a434f554e542031203120310d0a574944544820320d0a48454947485420310d0a504f494e545320320d0a444154412061736369690d0a31203220330d0a34203520360d0a0d0a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 3,
+						"hash": "3c97b983deb47365",
+						"head": "0000803f0000004000004040000080400000a0400000c0400000c07f0000c07f0000c07f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_no_count": {
+			"hex": "23202e70636420762e370a76657273696f6e202e370a6669656c647320782079207a0a73697a652034203420340a747970652066206620660a776964746820320a68656967687420310a706f696e747320320a646174612061736369690a31203220330a34203520360a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "6cde4c1e373a7278",
+						"head": "0000803f0000004000004040000080400000a0400000c040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_unicode_comment": {
+			"hex": "2320636166c3a920f09f98800a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412061736369690a31203220330a34203520360a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "15fa8180e1303d05",
+						"head": "0000c07f000040400000c07f000080400000a0400000c040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"ascii_rgb_without_type": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c4453207267620a53495a452034203420340a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412061736369690a310a",
+			"result": {
+				"error": "TypeError: Cannot read properties of null (reading '0')"
+			}
+		},
+		"ascii_no_y": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c44532078207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412061736369690a3120320a",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 1,
+						"hash": "3f4db9d356b7fd05",
+						"head": "0000803f0000c07f00000040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"no_data": {
+			"hex": "4649454c445320782079207a0a",
+			"result": {
+				"error": "TypeError: Cannot read properties of null (reading '1')"
+			}
+		},
+		"data_first": {
+			"hex": "444154412061736369690a31203220330a",
+			"result": {
+				"error": "TypeError: Cannot read properties of null (reading '1')"
+			}
+		},
+		"unknown_data": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a44415441207a69700a616263",
+			"result": {
+				"attributes": {},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"binary_all": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a20726762206e6f726d616c5f78206e6f726d616c5f79206e6f726d616c5f7a20696e74656e73697479206c6162656c2072696e670a53495a4520342038203220342034203420342031203420310a5459504520462046204920462046204620462055205520550a434f554e5420312031203120312031203120312031203120330a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000003f0000000000000000d4fe0a64fa00000000009a99193fcdcc4c3fc800286bee0001020000c03f555555555555d53fd3fe0a65fa00000000009a99193fcdcc4c3fc901286bee000102",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "d63a8f40a377a2e0",
+						"head": "0000003f00000000000096c30000c03fabaaaa3e008096c3"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "e1ac97cb43794401",
+						"head": "000000009a99193fcdcc4c3f000000009a99193fcdcc4c3f"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "7c2c2b9ad75f5ac0",
+						"head": "abba743f067f023e61eb463babba743f7f42053e61eb463b"
+					},
+					"intensity": {
+						"array": "Float32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "4dae28c07123f6ac",
+						"head": "0000484300004943"
+					},
+					"label": {
+						"array": "Int32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "ec8684e930bfc864",
+						"head": "00286bee01286bee"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"binary_big_endian": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a20726762206e6f726d616c5f78206e6f726d616c5f79206e6f726d616c5f7a20696e74656e73697479206c6162656c2072696e670a53495a4520342038203220342034203420342031203420310a5459504520462046204920462046204620462055205520550a434f554e5420312031203120312031203120312031203120330a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a3f0000000000000000000000fed40a64fa00000000003f19999a3f4ccccdc8ee6b28000001023fc000003fd5555555555555fed30a65fa00000000003f19999a3f4ccccdc9ee6b2801000102",
+			"options": {
+				"littleEndian": false
+			},
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "d63a8f40a377a2e0",
+						"head": "0000003f00000000000096c30000c03fabaaaa3e008096c3"
+					},
+					"normal": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "e1ac97cb43794401",
+						"head": "000000009a99193fcdcc4c3f000000009a99193fcdcc4c3f"
+					},
+					"color": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "7c2c2b9ad75f5ac0",
+						"head": "abba743f067f023e61eb463babba743f7f42053e61eb463b"
+					},
+					"intensity": {
+						"array": "Float32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "4dae28c07123f6ac",
+						"head": "0000484300004943"
+					},
+					"label": {
+						"array": "Int32Array",
+						"itemSize": 1,
+						"normalized": false,
+						"count": 2,
+						"hash": "ec8684e930bfc864",
+						"head": "00286bee01286bee"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": true,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"binary_width_height": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a444154412062696e6172790a0000803f0000004000004040000080400000a0400000c040",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "6cde4c1e373a7278",
+						"head": "0000803f0000004000004040000080400000a0400000c040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"binary_short": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000803f0000004000004040000080400000a040",
+			"result": {
+				"error": "RangeError: Offset is outside the bounds of the DataView"
+			}
+		},
+		"binary_no_size": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000803f0000004000004040000080400000a0400000c040",
+			"result": {
+				"error": "TypeError: Cannot read properties of null (reading '0')"
+			}
+		},
+		"binary_no_type": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000803f0000004000004040000080400000a0400000c040",
+			"result": {
+				"error": "TypeError: Cannot read properties of null (reading '0')"
+			}
+		},
+		"binary_unknown_type": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046205120460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000803f0000004000004040000080400000a0400000c040",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "e992d79fca432068",
+						"head": "0000803f0000c07f00004040000080400000c07f0000c040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"binary_missing_y": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c44532078207a0a53495a45203420340a54595045204620460a434f554e54203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172790a0000803f000000400000404000008040",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "1b4feec2b8578a28",
+						"head": "0000803f0000c07f00000040000040400000c07f00008040"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"compressed": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a0800000018000000030000803fe00b03",
+			"result": {
+				"attributes": {
+					"position": {
+						"array": "Float32Array",
+						"itemSize": 3,
+						"normalized": false,
+						"count": 2,
+						"hash": "616b7bfc18e4b415",
+						"head": "0000803f0000803f0000803f0000803f0000803f0000803f"
+					}
+				},
+				"index": null,
+				"groups": [],
+				"type": "Points",
+				"material": {
+					"size": 0.005,
+					"vertexColors": false,
+					"transparent": false,
+					"sizeAttenuation": true
+				}
+			}
+		},
+		"compressed_small_output": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a0800000014000000030000803fe00b03",
+			"result": {
+				"error": "Error: THREE.PCDLoader: Output buffer is not large enough"
+			}
+		},
+		"compressed_bad_reference": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a0700000018000000030000803f2009",
+			"result": {
+				"error": "Error: THREE.PCDLoader: Invalid compressed data"
+			}
+		},
+		"compressed_cut_literal": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a0300000018000000090102",
+			"result": {
+				"error": "Error: THREE.PCDLoader: Invalid compressed data"
+			}
+		},
+		"compressed_empty": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a0000000018000000",
+			"result": {
+				"error": "Error: THREE.PCDLoader: Invalid compressed data"
+			}
+		},
+		"compressed_short": {
+			"hex": "23202e50434420762e370a56455253494f4e202e370a4649454c445320782079207a0a53495a452034203420340a545950452046204620460a434f554e542031203120310a574944544820320a48454947485420310a504f494e545320320a444154412062696e6172795f636f6d707265737365640a2800000018000000030000803fe00b03",
+			"result": {
+				"error": "RangeError: Invalid typed array length: 40"
+			}
+		}
+	},
+	"mtl": {
+		"female02": {
+			"file": "examples/models/obj/female02/female02.mtl",
+			"result": {
+				"materials": [
+					{
+						"name": "FrontColorNoCullingID__01_-_Default1noCulli",
+						"index": 0,
+						"side": 0,
+						"color": [
+							0.6038273388475408,
+							0.6038273388475408,
+							0.6038273388475408
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/01_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "_02_-_Default1noCulli__02_-_Default1noCulli",
+						"index": 1,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/02_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "_01_-_Default1noCulli__01_-_Default1noCulli",
+						"index": 2,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/01_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "FrontColorNoCullingID__03_-_Default1noCulli",
+						"index": 3,
+						"side": 0,
+						"color": [
+							0.6038273388475408,
+							0.6038273388475408,
+							0.6038273388475408
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/03_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "_03_-_Default1noCulli__03_-_Default1noCulli",
+						"index": 4,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/03_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "FrontColorNoCullingID__02_-_Default1noCulli",
+						"index": 5,
+						"side": 0,
+						"color": [
+							0.6038273388475408,
+							0.6038273388475408,
+							0.6038273388475408
+						],
+						"specular": [
+							0.023227824218689137,
+							0.023227824218689137,
+							0.023227824218689137
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 154.901961,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/02_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					}
+				]
+			}
+		},
+		"male02": {
+			"file": "examples/models/obj/male02/male02.mtl",
+			"result": {
+				"materials": [
+					{
+						"name": "_01_-_Default1noCulli__01_-_Default1noCulli",
+						"index": 0,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.003935939502123245,
+							0.003935939502123245,
+							0.003935939502123245
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/01_-_Default1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "FrontColorNoCullingID_male-02-1noCulling.JP",
+						"index": 1,
+						"side": 0,
+						"color": [
+							0.6038273388475408,
+							0.6038273388475408,
+							0.6038273388475408
+						],
+						"specular": [
+							0.003935939502123245,
+							0.003935939502123245,
+							0.003935939502123245
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/male-02-1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "male-02-1noCullingID_male-02-1noCulling.JP",
+						"index": 2,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.003935939502123245,
+							0.003935939502123245,
+							0.003935939502123245
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/male-02-1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "orig_02_-_Defaul1noCu_orig_02_-_Defaul1noCu",
+						"index": 3,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.003935939502123245,
+							0.003935939502123245,
+							0.003935939502123245
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/orig_02_-_Defaul1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "FrontColorNoCullingID_orig_02_-_Defaul1noCu",
+						"index": 4,
+						"side": 0,
+						"color": [
+							0.6038273388475408,
+							0.6038273388475408,
+							0.6038273388475408
+						],
+						"specular": [
+							0.003935939502123245,
+							0.003935939502123245,
+							0.003935939502123245
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "base/orig_02_-_Defaul1noCulling.JPG",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					}
+				]
+			}
+		},
+		"walt": {
+			"file": "examples/models/obj/walt/WaltHead.mtl",
+			"result": {
+				"materials": [
+					{
+						"name": "lambert2SG.001",
+						"index": 0,
+						"side": 0,
+						"color": [
+							0.36724646819968176,
+							0.36724646819968176,
+							0.36724646819968176
+						],
+						"specular": [
+							0.050876088164650994,
+							0.050876088164650994,
+							0.050876088164650994
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 92.156863,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					}
+				]
+			}
+		},
+		"everything": {
+			"hex": "4b642039203920390d0a6e65776d746c2066697273740d0a4b612031203120310d0a4b6420302e3520302e323520310d0a4b7320302e3120302e320d0a4b652030203120300d0a4e732039362e350d0a696c6c756d20320d0a6420302e350d0a6d61705f4b64202d73203220332031202d6f20302e3520302e32352030206d792066696c652e706e670d0a6d61705f4b64206f746865722e706e670d0a6d61705f4b7320737065632e706e670d0a6d61705f4b652048545450533a2f2f6578616d706c652e636f6d2f652e706e670d0a6e6f726d206e2e706e670d0a62756d70202d626d20302e3320622e706e670d0a6d61705f62756d70207365636f6e642e706e670d0a6d61705f6420612e706e670d0a6e65776d746c2031300d0a547220302e32350d0a4b440931203120310d0a6e65776d746c20320d0a547220300d0a6420310d0a4b640d0a4e730d0a6e65776d746c20636c6561720d0a2320636f6d6d656e740d0a6420302e310d0a547220302e330d0a6d61705f4b64202d7320320d0a6e65776d746c2066697273740d0a4b642031203020300d0a6e65776d746c0d0a4b642030203020300d0a6e65776d746c203030370d0a4e73206162630d0a642078",
+			"result": {
+				"materials": [
+					{
+						"name": "2",
+						"index": 0,
+						"side": 0,
+						"color": [
+							"NaN",
+							"NaN",
+							"NaN"
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					},
+					{
+						"name": "10",
+						"index": 1,
+						"side": 0,
+						"color": [
+							1,
+							1,
+							1
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 0.75,
+						"transparent": true,
+						"bumpScale": 1,
+						"maps": {}
+					},
+					{
+						"name": "first",
+						"index": 2,
+						"side": 0,
+						"color": [
+							1,
+							0,
+							0
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					},
+					{
+						"name": "clear",
+						"index": 3,
+						"side": 0,
+						"color": [
+							1,
+							1,
+							1
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 0.7,
+						"transparent": true,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "",
+								"repeat": [
+									2,
+									"NaN"
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "",
+						"index": 4,
+						"side": 0,
+						"color": [
+							0,
+							0,
+							0
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					},
+					{
+						"name": "007",
+						"index": 5,
+						"side": 0,
+						"color": [
+							1,
+							1,
+							1
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": "NaN",
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					}
+				]
+			}
+		},
+		"options": {
+			"hex": "6e65776d746c20610a4b64203235352030203132380a4b732030203020300a4b652030203020300a547220302e37350a6d61705f4b6420612e706e670a6e65776d746c20620a4b642030203020300a",
+			"options": {
+				"materialOptions": {
+					"side": 2,
+					"wrap": 1001,
+					"normalizeRGB": true,
+					"ignoreZeroRGBs": true,
+					"invertTrProperty": true
+				},
+				"resourcePath": "res/",
+				"create": [
+					"unknown"
+				]
+			},
+			"result": {
+				"materials": [
+					{
+						"name": "a",
+						"index": 0,
+						"side": 2,
+						"color": [
+							1,
+							0,
+							0.21586050010324417
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 0.75,
+						"transparent": true,
+						"bumpScale": 1,
+						"maps": {
+							"map": {
+								"url": "res/a.png",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1001,
+									1001
+								],
+								"srgb": true
+							}
+						}
+					},
+					{
+						"name": "b",
+						"index": 1,
+						"side": 2,
+						"color": [
+							1,
+							1,
+							1
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					},
+					{
+						"name": "unknown",
+						"index": null,
+						"side": 2,
+						"color": [
+							1,
+							1,
+							1
+						],
+						"specular": [
+							0.005605391621829108,
+							0.005605391621829108,
+							0.005605391621829108
+						],
+						"emissive": [
+							0,
+							0,
+							0
+						],
+						"shininess": 30,
+						"opacity": 1,
+						"transparent": false,
+						"bumpScale": 1,
+						"maps": {}
+					}
+				]
+			}
+		},
+		"empty": {
+			"hex": "",
+			"result": {
+				"materials": []
+			}
+		}
+	}
+}

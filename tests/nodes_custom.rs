@@ -137,7 +137,7 @@ fn fog_composite(make_fog: impl FnOnce(NodeRef) -> NodeRef) -> NodeProgram {
     let scene_pass_tm =
         three_rs::materials::tone_mapping_node(ToneMapping::AcesFilmic, float(1.0), pass.node());
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "RenderPipeline";
+    material.name = "RenderPipeline".into();
     material.fragment_node = Some(render_output(
         fog_factor.mix(scene_pass_tm, Color::from_hex(0x4080cc)),
         ToneMapping::None,

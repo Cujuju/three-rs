@@ -1945,7 +1945,7 @@ impl Renderer {
             output_hook: None,
             background_material: {
                 let mut material = MeshBasicNodeMaterial::new();
-                material.name = "Background.material";
+                material.name = "Background.material".into();
                 material.vertex_node = Some(materials::background_vertex_node());
                 material.side = Side::Back;
                 material.depth_test = false;
@@ -1954,7 +1954,7 @@ impl Renderer {
             },
             output_material: {
                 let mut material = MeshBasicNodeMaterial::new();
-                material.name = "outputColorTransform";
+                material.name = "outputColorTransform".into();
                 material
             },
             pipelines: HashMap::new(),
@@ -3860,10 +3860,10 @@ impl Renderer {
             let vertical = target();
             let horizontal = target();
             let mut vertical_material = MeshBasicNodeMaterial::new();
-            vertical_material.name = "VSMVertical";
+            vertical_material.name = "VSMVertical".into();
             vertical_material.fragment_node = Some(crate::lights::vsm_pass_vertical(index, depth));
             let mut horizontal_material = MeshBasicNodeMaterial::new();
-            horizontal_material.name = "VSMHorizontal";
+            horizontal_material.name = "VSMHorizontal".into();
             horizontal_material.fragment_node = Some(crate::lights::vsm_pass_horizontal(
                 index,
                 &vertical.texture(),

@@ -118,7 +118,7 @@ fn lookup_texture(name: &str, bytes: &[u8]) -> Texture {
 /// A quad material for one of the three passes.
 fn pass_quad(name: &'static str, fragment: NodeRef) -> QuadMesh {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = name;
+    material.name = name.into();
     material.fragment_node = Some(fragment);
     QuadMesh::new(material)
 }

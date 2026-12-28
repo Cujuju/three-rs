@@ -97,7 +97,7 @@ impl SharpenNode {
         .expect("three-rs: the sharpen target is a HalfFloat colour type");
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "Sharpen_RCAS";
+        material.name = "Sharpen_RCAS".into();
         material.fragment_node = Some(rcas(map, sharpness, denoise, false));
 
         let node = to_var(None, texture_uv(&target.texture(), uv()));

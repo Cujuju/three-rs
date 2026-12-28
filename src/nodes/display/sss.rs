@@ -319,7 +319,7 @@ impl SssState {
     fn material(&self, frame_id: u64) -> MeshBasicNodeMaterial {
         let perspective = self.camera.borrow().is_perspective_camera();
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "SSS";
+        material.name = "SSS".into();
         material.fragment_node = Some(sss_node(&self.depth, &self.uniforms, perspective, frame_id));
         material
     }

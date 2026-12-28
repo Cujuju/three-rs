@@ -68,7 +68,7 @@ impl ToonOutlinePassNode {
         alpha_node: NodeRef,
     ) -> MeshBasicNodeMaterial {
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "Toon_Outline";
+        material.name = "Toon_Outline".into();
         material.side = Side::Back;
 
         // vertex node

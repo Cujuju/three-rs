@@ -320,11 +320,13 @@ impl Payload {
     }
 
     /// `object.material` when it is an array (`Array.isArray( material )`):
-    /// the [`Mesh::materials`] of a plain `Mesh`, empty for everything else
-    /// and for a mesh with a single material.
+    /// the `materials` of a plain `Mesh`, a `Line` or a `Points`, empty for
+    /// everything else and for an object with a single material.
     pub(crate) fn material_array(&self) -> &[MeshBasicNodeMaterial] {
         match self {
             Payload::Mesh(mesh) => &mesh.materials,
+            Payload::Line(line) => &line.materials,
+            Payload::Points(points) => &points.materials,
             _ => &[],
         }
     }

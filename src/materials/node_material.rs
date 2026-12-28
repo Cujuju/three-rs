@@ -293,7 +293,7 @@ pub fn shadow_material_for(
     shadow_type: crate::lights::ShadowMapType,
 ) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "ShadowMaterial";
+    material.name = "ShadowMaterial".into();
     material.blending = Blending::No;
     material.fog = false;
     // `material.transparent || transmission > 0 || transmissionNode ||

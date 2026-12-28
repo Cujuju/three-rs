@@ -327,7 +327,7 @@ impl AnaglyphPassNode {
         };
         let state = CompositeState::new(scene, camera, Some(eyes), |map_left, map_right| {
             let mut material = MeshBasicNodeMaterial::new();
-            material.name = "Anaglyph";
+            material.name = "Anaglyph".into();
             material.fragment_node =
                 Some(anaglyph_node(map_left, map_right, left_node, right_node));
             material

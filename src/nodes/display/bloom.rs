@@ -248,7 +248,7 @@ impl BloomNode {
 
         // 1. the luminosity high pass.
         let mut high_pass_material = MeshBasicNodeMaterial::new();
-        high_pass_material.name = "Bloom_highPass";
+        high_pass_material.name = "Bloom_highPass".into();
         high_pass_material.fragment_node = Some(high_pass(HighPassInput {
             input,
             threshold: threshold_node,
@@ -279,7 +279,7 @@ impl BloomNode {
 
         // 3. the composite.
         let mut composite_material = MeshBasicNodeMaterial::new();
-        composite_material.name = "Bloom_comp";
+        composite_material.name = "Bloom_comp".into();
         composite_material.fragment_node =
             Some(Self::composite_node(&vertical, radius_node, strength_node));
 
@@ -365,7 +365,7 @@ impl BloomNode {
         };
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "Bloom_separable";
+        material.name = "Bloom_separable".into();
         material.fragment_node = Some(crate::nodes::tsl::block(
             vec![
                 diffuse_sum.clone(),

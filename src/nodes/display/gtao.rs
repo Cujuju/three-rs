@@ -265,7 +265,7 @@ fn material(
     samples: u32,
 ) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "GTAO";
+    material.name = "GTAO".into();
     material.fragment_node = Some(ao_node(depth, normal, noise, uniforms, samples));
     material
 }

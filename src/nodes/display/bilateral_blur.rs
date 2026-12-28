@@ -140,7 +140,7 @@ impl BilateralBlurNode {
             // `this._passDirection` — one per material here.
             let (pass_direction, _) = uniform_settable(Type::Vec2, pass_direction.to_vec());
             let mut material = MeshBasicNodeMaterial::new();
-            material.name = "Bilateral_blur";
+            material.name = "Bilateral_blur".into();
             material.fragment_node = Some(blur(
                 map,
                 direction.clone(),

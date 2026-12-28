@@ -462,7 +462,7 @@ fn seed_material(
         vec4(0.0, 0.0, 0.0, 0.0),
     );
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "TAAU.seed";
+    material.name = "TAAU.seed".into();
     material.color_node = Some(fragment);
     material.output_node = Some(output_struct(vec![color_output, lock_output]));
     material
@@ -490,7 +490,7 @@ struct ResolveInputs<'a> {
 /// `this._resolveMaterial`.
 fn resolve_material(inputs: &ResolveInputs) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "TAAU.resolve";
+    material.name = "TAAU.resolve".into();
     material.color_node = Some(resolve_node(inputs));
     material.output_node = Some(output_struct(vec![
         inputs.color_output.clone(),

@@ -186,12 +186,12 @@ impl SsaoNode {
         };
 
         let mut ao_material = MeshBasicNodeMaterial::new();
-        ao_material.name = "SSAO.AO";
+        ao_material.name = "SSAO.AO".into();
         ao_material.fragment_node = Some(ao_node(depth, &normal, &uniforms));
 
         let blur_material = |input: &Texture, direction: NodeRef| {
             let mut material = MeshBasicNodeMaterial::new();
-            material.name = "SSAO.Blur";
+            material.name = "SSAO.Blur".into();
             let input = input.clone();
             material.fragment_node = Some(depth_aware_blur(
                 move |coord| texture_with_uv(&input, coord),

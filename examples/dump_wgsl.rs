@@ -589,7 +589,7 @@ fn main() {
     // The background quad of the same frame: `Background.material` with the
     // substituted `uniform( color )` node, and the same inline tail.
     let mut direct_background = MeshBasicNodeMaterial::new();
-    direct_background.name = "Background.material";
+    direct_background.name = "Background.material".into();
     direct_background.color_node = Some(three_rs::materials::background_node_color_node(
         uniform_value(three_rs::nodes::Type::Vec3, vec![0.0, 0.0, 0.0]),
     ));
@@ -1386,7 +1386,7 @@ fn main() {
     // rung 10: the scene's `backgroundNode`, against
     // `handoff/scouts/rung10/m0{0,1}_*_Background.material-r186.wgsl`.
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.color_node = Some(three_rs::materials::background_node_color_node(
@@ -1648,7 +1648,7 @@ fn main() {
     let environment = PmremEnvironment::new(&hdr_cube);
     let (level, _level_cell) = uniform_settable(three_rs::nodes::Type::F32, vec![0.5]);
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.depth_test = false;
@@ -1689,7 +1689,7 @@ fn main() {
     // node context. Three's dump of it is `m05`/`m06` in `dump-pmrem_test/`.
     // Same atlas read as `pmrem_background` above, a different uv and level.
     let mut pmrem_background = MeshBasicNodeMaterial::new();
-    pmrem_background.name = "Background.material";
+    pmrem_background.name = "Background.material".into();
     pmrem_background.vertex_node = Some(three_rs::materials::background_vertex_node());
     pmrem_background.side = Side::Back;
     pmrem_background.depth_test = false;
@@ -1795,7 +1795,7 @@ fn main() {
         6
     ]);
     let mut emissive_background = MeshBasicNodeMaterial::new();
-    emissive_background.name = "Background.material";
+    emissive_background.name = "Background.material".into();
     emissive_background.color_node =
         Some(three_rs::materials::background_color_node(&background_cube));
     emissive_background.vertex_node = Some(three_rs::materials::background_vertex_node());
@@ -1816,7 +1816,7 @@ fn main() {
     // to attachment 1.
     let map = || Texture::new(4, 4, Some(vec![0; 4 * 4 * 4]));
     let mut helmet = MeshBasicNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    helmet.name = "Material_MR";
+    helmet.name = "Material_MR".into();
     helmet.map = Some(map());
     let metal_roughness = map();
     helmet.metalness_map = Some(metal_roughness.clone());
@@ -1841,7 +1841,7 @@ fn main() {
     // difference from `bloom_emissive_helmet` above is where the handle came
     // from, and the fragment shader may not be able to tell.
     let mut gltf_helmet = MeshBasicNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    gltf_helmet.name = "Material_MR";
+    gltf_helmet.name = "Material_MR".into();
     gltf_helmet.map = Some(map());
     let metal_roughness = map();
     gltf_helmet.metalness_map = Some(metal_roughness.clone());
@@ -1930,7 +1930,7 @@ fn main() {
     // `dump-gltf/m04`: the cube skybox with no MRT — `scene.background` at
     // `backgroundBlurriness` 0, so the sharp cube and not a PMREM read.
     let mut gltf_background = MeshBasicNodeMaterial::new();
-    gltf_background.name = "Background.material";
+    gltf_background.name = "Background.material".into();
     gltf_background.color_node = Some(three_rs::materials::background_color_node(&background_cube));
     gltf_background.vertex_node = Some(three_rs::materials::background_vertex_node());
     gltf_background.side = Side::Back;
@@ -2976,7 +2976,7 @@ fn dump_cubemap_mix() {
     });
 
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.depth_test = false;
