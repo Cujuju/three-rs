@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | nodes | 141 | 115 | 19 | 2 | 5 | 85% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
-| addons/loaders | 71 | 22 | 2 | 47 | 0 | 31% |
+| addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
-| **total** | **1319** | **1019** | **80** | **100** | **120** | **85%** |
+| **total** | **1319** | **1036** | **87** | **76** | **120** | **86%** |
 
 TSL by family:
 
@@ -644,29 +644,29 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-71 rows: 22 Present, 2 Partial, 47 Absent, 0 N.A.
+71 rows: 39 Present, 9 Partial, 23 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `3DMLoader` | Absent | — | — |  |
-| `3MFLoader` | Absent | — | — |  |
-| `AMFLoader` | Absent | — | — |  |
-| `BVHLoader` | Absent | — | — |  |
-| `ColladaLoader` | Absent | — | — |  |
+| `3MFLoader` | Present | ThreeMfLoader (src/loaders/three_mf/mod.rs:47) | tests/loaders_exchange (3mf.json) |  |
+| `AMFLoader` | Present | AmfLoader (src/loaders/amf_loader.rs:30) | tests/loaders_exchange (amf.json) |  |
+| `BVHLoader` | Present | BvhLoader (src/loaders/bvh_loader.rs:38) | tests/loaders_exchange (bvh.json) |  |
+| `ColladaLoader` | Present | ColladaLoader (src/loaders/collada/mod.rs:67) | tests/loaders_exchange (collada.json) |  |
 | `DDSLoader` | Present | DdsLoader (src/loaders/dds_loader.rs:57) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | levels whose size is not a multiple of 4 take whole blocks |
-| `DRACOLoader` | Partial | loaders::draco (src/loaders/draco.rs:1, doc(hidden)) | tests/gltf_draco.rs | glTF-driven half only; no standalone .drc load/parse to BufferGeometry |
+| `DRACOLoader` | Present | DracoLoader (src/loaders/draco_loader.rs:21) | tests/loaders_exchange (drc.json) |  |
 | `EXRLoader` | Present | ExrLoader (src/loaders/exr/mod.rs:165) | tests/loaders_images.rs (oracle against three's parse under node) | tiled parts of multi-part files, deep tiles and subsampled channels outside B44, which three decodes to noise, are errors |
-| `FBXLoader` | Absent | — | — |  |
+| `FBXLoader` | Partial | FbxLoader (src/loaders/fbx/mod.rs:79) | tests/loaders_exchange (fbx.json) | Equirectangular reflection maps omitted |
 | `FontLoader` | Present | FontLoader, Font (src/loaders/font_loader.rs:14) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
-| `GCodeLoader` | Absent | — | — |  |
+| `GCodeLoader` | Present | GCodeLoader (src/loaders/gcode_loader.rs:22) | tests/loaders_exchange (gcode.json) |  |
 | `GLTFGaussianSplatLoaderExtension` | Absent | — | — |  |
 | `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:633) | tests/gltf_loader.rs, gltf_cameras_lights.rs, gltf_draco.rs, gltf_meshopt.rs, gltf_cubicspline.rs, gltf_meshes.rs, renderer_gltf_primitives.rs; webgpu_loader_gltf | cameras (`GltfCamera` on `gltf.cameras` and scene camera nodes) and `KHR_lights_punctual` (point, spot, directional; tests/gltf_cameras_lights.rs live vs three); meshes shared by nodes, skins and unnamed nodes, primitive dedup, every primitive mode, `EXT_mesh_gpu_instancing`, `EXT_materials_bump`, samplers and texture sharing, morph targets and `userData` (tests/gltf_meshes.rs, live vs three via tools/gltf_meshes_reference.mjs; drawn by tests/renderer_gltf_primitives.rs); `KHR_meshopt_compression` with the v1 vertex codec and `COLOR` filter (tests/gltf_meshopt.rs, byte for byte vs three's decoder); no `EXT_texture_avif` (#96), `KHR_materials_dispersion` or sheen/iridescence/specular-intensity/diffuse-roughness maps (#97), or `extras.pivot` (#98); morphed points and lines load but draw unmorphed (#99); a line loop is a closed `Line`, RGBA instance colours drop their alpha, shared points and lines keep their morph weights, and a `weights` track moves only its own clone. CUBICSPLINE: tests/gltf_cubicspline.rs (live three.js reference); KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:2665; tests/gltf_loader.rs coffee_mug_unlit_material) |
 | `GaussianSplatPLYLoader` | Absent | — | — |  |
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:38) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
 | `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:22) | tests/loaders_images.rs (oracle against three's parse under node) |  |
-| `KMZLoader` | Absent | — | — |  |
-| `KSPLATLoader` | Absent | — | — |  |
+| `KMZLoader` | Present | KmzLoader (src/loaders/kmz_loader.rs:29) | tests/loaders_exchange (kmz.json) |  |
+| `KSPLATLoader` | Present | KsplatLoader (src/loaders/ksplat_loader.rs:177) | tests/loaders_exchange (ksplat.json) |  |
 | `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:108) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed | a cube comes from into_cube_texture; 3D results parse but have no renderer path |
 | `KTXLoader` | Present | KtxLoader (src/loaders/ktx_loader.rs:30) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | also reads six-face files, which three refuses; PVRTC parses, WebGPU has no format for it |
 | `LDrawLoader` | Absent | — | — |  |
@@ -674,34 +674,34 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LUTCubeLoader` | Present | LutCubeLoader (src/loaders/lut_cube_loader.rs:58) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut (graded) | synchronous load(); setType() refuses types other than UnsignedByte/Float |
 | `LUTImageLoader` | Present | LutImageLoader (src/loaders/lut_image_loader.rs:52) | tests/loaders_lut.rs (byte oracle against three's loader in Chrome, flip off and on); webgpu_postprocessing_3dlut | an image with fewer than size slices of size² texels is refused in load() rather than left to fail at the upload; a longer one is cut to the size³ texels three's upload reads |
 | `LWOLoader` | Absent | — | — |  |
-| `MD2Loader` | Absent | — | — |  |
-| `MDDLoader` | Absent | — | — |  |
+| `MD2Loader` | Present | Md2Loader (src/loaders/md2_loader.rs:43) | tests/loaders_exchange (md2.json) |  |
+| `MDDLoader` | Present | MddLoader (src/loaders/mdd_loader.rs:34) | tests/loaders_exchange (mdd.json) |  |
 | `MTLLoader` | Present | MtlLoader (src/loaders/mtl_loader.rs:46) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) |  |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
-| `NRRDLoader` | Absent | — | — |  |
+| `NRRDLoader` | Present | NrrdLoader (src/loaders/nrrd_loader.rs:29) | tests/loaders_exchange (nrrd.json) |  |
 | `OBJLoader` | Present | ObjLoader (src/loaders/obj_loader.rs:59) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) |  |
 | `PCDLoader` | Present | PcdLoader (src/loaders/pcd_loader.rs:44) | tests/loaders_models.rs (oracle against three under node) |  |
-| `PDBLoader` | Absent | — | — |  |
+| `PDBLoader` | Present | PdbLoader (src/loaders/pdb_loader.rs:47) | tests/loaders_exchange (pdb.json) |  |
 | `PLYLoader` | Present | PlyLoader (src/loaders/ply_loader.rs:40) | tests/loaders_models.rs (oracle against three under node) |  |
 | `PVRLoader` | Present | PvrLoader (src/loaders/pvr_loader.rs:37) | tests/loaders_images.rs (oracle against three's parse under node) | v2 and v3; PVRTC parses, WebGPU has no format for it |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
-| `SPLATLoader` | Absent | — | — |  |
-| `SPZLoader` | Absent | — | — |  |
+| `SPLATLoader` | Present | SplatLoader (src/loaders/splat_loader.rs:22) | tests/loaders_exchange (splat.json) |  |
+| `SPZLoader` | Present | SpzLoader (src/loaders/spz_loader.rs:43) | tests/loaders_exchange (spz.json) |  |
 | `STLLoader` | Present | StlLoader (src/loaders/stl_loader.rs:51) | tests/loaders_models.rs (oracle against three under node) |  |
-| `SVGLoader` | Absent | — | — |  |
-| `TDSLoader` | Absent | — | — |  |
+| `SVGLoader` | Present | SvgLoader (src/loaders/svg/mod.rs:227) | tests/loaders_exchange (svg.json) |  |
+| `TDSLoader` | Present | TdsLoader (src/loaders/tds_loader.rs:195) | tests/loaders_exchange (tds.json) |  |
 | `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:49) | tests/loaders_images.rs (oracle against three's parse under node) |  |
 | `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:57) | tests/loaders_images.rs (oracle against three's parse under node) | camera raw, separate planes and JPEG strips without their own header, which three leaves blank or throws on, are errors |
 | `TTFLoader` | Absent | — | — | sdf-text reads TTF via ttf-parser but is not a TTFLoader |
-| `USDLoader` | Absent | — | — |  |
-| `USDZLoader` | Absent | — | — |  |
+| `USDLoader` | Partial | UsdLoader (src/loaders/usd/mod.rs:87) | tests/loaders_exchange (usd.json) | Pivots outside xformOpOrder folded into position, binary dictionaries skipped |
+| `USDZLoader` | Partial | UsdzLoader (src/loaders/usd/mod.rs:94) | tests/loaders_exchange (usd.json) | Deprecated alias of USDLoader with the same limits |
 | `UltraHDRLoader` | Present | UltraHdrLoader (src/loaders/ultra_hdr_loader.rs:190) | webgpu_loader_gltf, webgpu_custom_fog_background | ICC profile ignored (as upstream) |
-| `VOXLoader` | Absent | — | — |  |
+| `VOXLoader` | Present | VoxLoader (src/loaders/vox_loader.rs:65) | tests/loaders_exchange (vox.json) |  |
 | `VRMLLoader` | Absent | — | — |  |
 | `VTKLoader` | Absent | — | — |  |
 | `XYZLoader` | Present | XyzLoader (src/loaders/xyz_loader.rs:19) | tests/loaders_models.rs (oracle against three under node) |  |
-| `ColladaComposer` | Absent | — | — |  |
-| `ColladaParser` | Absent | — | — |  |
+| `ColladaComposer` | Partial | composer::Composer (src/loaders/collada/composer.rs:34) | tests/loaders_exchange (collada.json) | Internal composition through ColladaLoader |
+| `ColladaParser` | Partial | library::Library (src/loaders/collada/library.rs:71) | tests/loaders_exchange (collada.json) | Internal library only |
 | `IFFParser` | Absent | — | — |  |
 | `LWO2Parser` | Absent | — | — |  |
 | `LWO3Parser` | Absent | — | — |  |
@@ -716,9 +716,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MaterialXUtils` | Absent | — | — |  |
 | `MaterialXCompileRegistry` | Absent | — | — |  |
 | `MaterialXParser` | Absent | — | — |  |
-| `USDAParser` | Absent | — | — |  |
-| `USDCParser` | Absent | — | — |  |
-| `USDComposer` | Absent | — | — |  |
+| `USDAParser` | Partial | text::parse (src/loaders/usd/text.rs:657) | tests/loaders_exchange (usd.json) | Internal layer parser |
+| `USDCParser` | Partial | crate_file::parse (src/loaders/usd/crate_file.rs:222) | tests/loaders_exchange (usd.json) | Internal layer parser, dictionaries skipped |
+| `USDComposer` | Partial | composer::Composer (src/loaders/usd/composer.rs:19) | tests/loaders_exchange (usd.json) | Internal composition through UsdLoader |
 
 ## addons/postprocessing
 

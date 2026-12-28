@@ -1,0 +1,223 @@
+//! Port of `three.js/examples/jsm/loaders/ColladaLoader.js` with its
+//! `ColladaParser` and `ColladaComposer` — COLLADA files: meshes and lines with
+//! their materials, skins, cameras, lights, animations and kinematics.
+//!
+//! Differences from three.js:
+//!
+//! - what three returns next to the scene is in [`Collada`]. The parsed
+//!   `library`, an intermediate of three's, is not returned;
+//! - tracks name their node by its id where three's have its `uuid`;
+//! - `load()` is synchronous. A texture that cannot be read is reported and its
+//!   map left off, as three draws without one whose image fails;
+//! - a malformed file is an error, where three logs the parser's message and
+//!   returns null;
+//! - errors too: a primitive that ends before its last polygon, vertex data of
+//!   more than sixteen components, an input without an offset, and a skin that
+//!   names a joint or weight it does not have. three fills in NaNs.
+
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
+use std::path::Path;
+use std::rc::Rc;
+
+use crate::animation::AnimationClip;
+use crate::cameras::{OrthographicCamera, PerspectiveCamera};
+use crate::core::ObjectRef;
+use crate::error::Error;
+use crate::objects::Scene;
+use crate::textures::Texture;
+
+use super::js_text::{parse_float, parse_int_auto, split_whitespace_runs, trim};
+use super::xml::{self, XmlElement};
+
+mod animation;
+mod composer;
+mod geometry;
+mod kinematics;
+mod library;
+mod material;
+mod node;
+mod skin;
+mod tracks;
+
+pub(super) use composer::set_matrix;
+pub(super) use skin::row_major;
+
+pub use kinematics::{ColladaJoint, ColladaJointType, ColladaKinematics};
+
+const LOADER: &str = "ColladaLoader";
+
+/// What [`ColladaLoader`] returns.
+pub struct Collada {
+    /// The visual scene, turned to Y-up and scaled to meters.
+    pub scene: ObjectRef,
+    /// `scene.animations`: the file's clips, or one called `default`.
+    pub animations: Vec<AnimationClip>,
+    /// The perspective cameras; each one's `node` is in the scene.
+    pub cameras: Vec<PerspectiveCamera>,
+    /// The orthographic ones.
+    pub orthographic_cameras: Vec<OrthographicCamera>,
+    /// The joints that can be moved, if the file has any.
+    pub kinematics: Option<ColladaKinematics>,
+}
+
+type LoadTexture = Rc<dyn Fn(&str) -> Result<Texture, Error>>;
+
+/// three.js' `ColladaLoader`.
+#[derive(Clone, Default)]
+pub struct ColladaLoader {
+    base: LoaderBase,
+    load_texture: Option<LoadTexture>,
+}
+
+fn error(reason: impl Into<String>) -> Error {
+    Error::model(LOADER, reason)
+}
+
+/// `element.getAttribute( name )` as a property key: null is `"null"`.
+fn key<'a>(element: &'a XmlElement, name: &str) -> &'a str {
+    element.attribute(name).unwrap_or("null")
+}
+
+/// `element.getAttribute( name )`, which three goes on to use as a string.
+fn required<'a>(element: &'a XmlElement, name: &str) -> Result<&'a str, Error> {
+    let value = element.attribute(name);
+    value.ok_or_else(|| error(format!("<{}> has no {name}", element.name)))
+}
+
+/// `parseId( text )`: a reference less its `#`.
+fn parse_id(text: &str) -> &str {
+    let mut chars = text.chars();
+    chars.next();
+    chars.as_str()
+}
+
+/// `parseId( element.getAttribute( name ) )`.
+fn reference(element: &XmlElement, name: &str) -> Result<String, Error> {
+    required(element, name).map(|text| parse_id(text).to_string())
+}
+
+/// The first child element of a name.
+fn child<'a>(element: &'a XmlElement, name: &str) -> Option<&'a Rc<XmlElement>> {
+    element.elements().find(|child| child.name == name)
+}
+
+/// The child elements of a name.
+fn children<'a>(
+    element: &'a XmlElement,
+    name: &'a str,
+) -> impl Iterator<Item = &'a Rc<XmlElement>> {
+    element.elements().filter(move |child| child.name == name)
+}
+
+/// `parseStrings()`.
+fn strings(element: &XmlElement) -> Vec<String> {
+    let text = element.text_content();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let pieces = split_whitespace_runs(trim(&text));
+    pieces.into_iter().map(str::to_string).collect()
+}
+
+/// `parseFloats()`.
+fn floats(element: &XmlElement) -> Vec<f64> {
+    strings(element).iter().map(|s| parse_float(s)).collect()
+}
+
+/// `parseInts()`.
+fn ints(element: &XmlElement) -> Vec<f64> {
+    strings(element).iter().map(|s| parse_int_auto(s)).collect()
+}
+
+/// `parseFloat( element.textContent )`.
+fn float(element: &XmlElement) -> f64 {
+    parse_float(&element.text_content())
+}
+
+/// `parseInt( element.getAttribute( name ) )`.
+fn int_attribute(element: &XmlElement, name: &str) -> f64 {
+    element.attribute(name).map_or(f64::NAN, parse_int_auto)
+}
+
+/// `array[ index ]`; what is not there is undefined, and so NaN.
+fn at(array: &[f64], index: f64) -> f64 {
+    component(array, index).unwrap_or(f64::NAN)
+}
+
+fn component(array: &[f64], index: f64) -> Option<f64> {
+    let is_index = index >= 0.0 && index.fract() == 0.0;
+    is_index.then(|| array.get(index as usize).copied())?
+}
+
+/// The first `N` of `array`.
+fn first<const N: usize>(array: &[f64]) -> [f64; N] {
+    std::array::from_fn(|i| at(array, i as f64))
+}
+
+impl_loader!(ColladaLoader);
+
+impl ColladaLoader {
+    /// `new ColladaLoader()`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The loader for the materials' textures, given their URL. By default a
+    /// [`super::TextureLoader`].
+    pub fn set_texture_loader(
+        &mut self,
+        load: impl Fn(&str) -> Result<Texture, Error> + 'static,
+    ) -> &mut Self {
+        self.load_texture = Some(Rc::new(load));
+        self
+    }
+
+    fn texture(&self, url: &str) -> Result<Texture, Error> {
+        match &self.load_texture {
+            Some(load) => load(url),
+            None => self.base.manager.load_texture(url.as_ref()),
+        }
+    }
+
+    /// `loader.loadAsync( url )`, synchronously.
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<Collada, Error> {
+        let url = url.as_ref();
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(&decode_text(bytes), &self.base.scene_path(url))
+            })
+    }
+
+    /// `loader.parse( text, path )`: the file, and what its image files' names
+    /// are relative to.
+    pub fn parse(&self, text: &str, path: &str) -> Result<Collada, Error> {
+        if text.is_empty() {
+            return Ok(Collada {
+                scene: Scene::new().node,
+                animations: Vec::new(),
+                cameras: Vec::new(),
+                orthographic_cameras: Vec::new(),
+                kinematics: None,
+            });
+        }
+        let root = xml::parse(text).map_err(error)?;
+        if root.name != "COLLADA" {
+            return Err(error("no <COLLADA> found"));
+        }
+        let asset = child(&root, "asset").ok_or_else(|| error("no <asset> found"))?;
+        let library = library::Library::parse(&root)?;
+        let path = self.base.texture_path(path);
+        let load = |image: &str| self.texture(&format!("{path}{image}"));
+        let collada = composer::Composer::new(&library, &root, &load).compose()?;
+
+        let mut scene = collada.scene.borrow_mut();
+        if child(asset, "up_axis").is_some_and(|axis| axis.text_content() == "Z_UP") {
+            eprintln!("THREE.ColladaLoader: You are loading an asset with a Z-UP coordinate system. The loader just rotates the asset to transform it into Y-UP. The vertex data are not converted, see #24289.");
+            scene.set_rotation(-std::f64::consts::FRAC_PI_2, 0.0, 0.0);
+        }
+        let unit = child(asset, "unit").and_then(|unit| unit.attribute("meter"));
+        scene.scale.multiply_scalar(unit.map_or(1.0, parse_float));
+        drop(scene);
+        Ok(collada)
+    }
+}

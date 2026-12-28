@@ -149,6 +149,34 @@ pub(super) fn path_url(path: &Path) -> Cow<'_, str> {
     }
 }
 
+fn native_path(path: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        windows_path(path)
+    } else {
+        path
+    }
+}
+
+/// Windows verbatim paths from canonicalize require backslashes, including
+/// when a scene supplied a URL and the manager returned it unchanged.
+fn windows_path(path: PathBuf) -> PathBuf {
+    if let Some(url) = path
+        .to_str()
+        .filter(|url| url.starts_with("//?/") || (url.starts_with(r"\\?\") && url.contains('/')))
+    {
+        return PathBuf::from(url.replace('/', "\\"));
+    }
+    path
+}
+
+fn directory_url(path: &Path) -> String {
+    let mut url = path_url(path).into_owned();
+    if !url.ends_with('/') {
+        url.push('/');
+    }
+    url
+}
+
 /// Which URL `itemError` gets when a file was read but did not parse. three.js'
 /// loaders differ, by where each one catches the exception.
 #[derive(Clone, Copy)]
@@ -189,6 +217,26 @@ impl LoaderBase {
         }
     }
 
+    /// Directory for scene references before the manager rewrites the file URL.
+    pub(super) fn scene_path(&self, url: &Path) -> String {
+        if self.path.as_os_str().is_empty() {
+            let url = path_url(url);
+            return url
+                .rfind('/')
+                .map_or_else(|| "./".into(), |at| url[..=at].into());
+        }
+        directory_url(&self.path)
+    }
+
+    /// An explicit texture directory takes precedence over the scene directory.
+    pub(super) fn texture_path<'a>(&self, scene: &'a str) -> Cow<'a, str> {
+        if self.resource_path.as_os_str().is_empty() {
+            Cow::Borrowed(scene)
+        } else {
+            Cow::Owned(directory_url(&self.resource_path))
+        }
+    }
+
     /// The first half of `FileLoader.load()` or `ImageLoader.load()`: resolves
     /// the URL and calls `itemStart`.
     pub(super) fn start(&self, url: &Path) -> Request {
@@ -202,10 +250,6 @@ impl LoaderBase {
                 if resolved == url {
                     return joined.clone();
                 }
-                // Windows verbatim paths from canonicalize require backslashes.
-                if cfg!(windows) && resolved.starts_with("//?/") {
-                    return PathBuf::from(resolved.replace('/', "\\"));
-                }
                 PathBuf::from(resolved)
             } else {
                 PathBuf::from(self.manager.resolve_url(native))
@@ -216,12 +260,22 @@ impl LoaderBase {
             Some(resolved) => (resolved, None),
             None => (joined, None),
         };
+        self.start_resolved(url, resolved, unnormalized)
+    }
+
+    /// Start a request whose URL has already passed through the manager.
+    pub(super) fn start_resolved(
+        &self,
+        url: &Path,
+        resolved: PathBuf,
+        unnormalized: Option<PathBuf>,
+    ) -> Request {
         let request = Request {
             manager: self.manager.clone(),
             signal: self.manager.abort_controller().signal(),
             given: url.to_path_buf(),
-            unnormalized,
-            resolved,
+            unnormalized: unnormalized.map(native_path),
+            resolved: native_path(resolved),
         };
         request.manager.item_start(&request.url());
         request
@@ -367,6 +421,27 @@ impl Request {
                 crate::io::read(path)
             }
             (_, result) => result,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_path;
+
+    #[test]
+    fn verbatim_paths_accept_url_and_native_prefixes() {
+        for (input, expected) in [
+            ("//?/C:/dir/maps/image.png", r"\\?\C:\dir\maps\image.png"),
+            (r"\\?\C:\dir\maps/image.png", r"\\?\C:\dir\maps\image.png"),
+            (
+                r"\\?\UNC\host\share/maps/a.png",
+                r"\\?\UNC\host\share\maps\a.png",
+            ),
+            (r"\\?\C:\dir\file", r"\\?\C:\dir\file"),
+            ("maps/image.png", "maps/image.png"),
+        ] {
+            assert_eq!(windows_path(input.into()).to_str(), Some(expected));
         }
     }
 }

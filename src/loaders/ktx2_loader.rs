@@ -1136,6 +1136,28 @@ fn zstd_read(decoder: &mut impl ruzstd::io::Read, length: usize) -> Result<Vec<u
     Ok(out)
 }
 
+/// At most `limit` bytes out of a Zstandard stream, allocated as they arrive so
+/// that a false length cannot exhaust memory. The error is the reason alone.
+pub(super) fn zstd_read_up_to(compressed: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+    use ruzstd::io::Read;
+
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(compressed)
+        .map_err(|error| format!("zstd: {error}"))?;
+    let mut out = Vec::new();
+    let mut block = [0u8; 1 << 14];
+    while out.len() < limit {
+        let wanted = block.len().min(limit - out.len());
+        let read = decoder
+            .read(&mut block[..wanted])
+            .map_err(|error| format!("zstd: {error:?}"))?;
+        if read == 0 {
+            break;
+        }
+        out.extend_from_slice(&block[..read]);
+    }
+    Ok(out)
+}
+
 /// `parseColorSpace( container )`, from the first DFD block.
 fn parse_color_space(container: &ktx2::Reader<&[u8]>) -> Ktx2ColorSpace {
     let srgb = container.transfer_function() == Some(TransferFunction::SRGB);

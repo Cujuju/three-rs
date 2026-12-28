@@ -130,6 +130,13 @@ have their own sections after the release they ship with. The format follows [Ke
   `generate_uuid`, `rand_int`, `rand_float`, `rand_float_spread`,
   `seeded_random`, `set_quaternion_from_proper_euler`, `normalize` and
   `denormalize`. `testing::pin_random` pins the random ones.
+- **Scene and interchange loaders** (#79). Load FBX, SVG, COLLADA, KMZ,
+  USD and USDZ scenes, BVH, MDD and MD2 animation, standalone Draco, 3MF,
+  AMF, G-code, 3DS, VOX, PDB and NRRD data, and SPLAT, KSPLAT and SPZ
+  geometry. FBX supports displacement textures but skips equirectangular
+  reflection maps. USD skips binary dictionaries and folds pivots outside
+  the transform order into position. See `tests/loaders_exchange` for the
+  comparisons with three.js.
 - **`StlLoader`, `PlyLoader`, `PcdLoader`, `XyzLoader` and `MtlLoader`**
   (`loaders`) (#79): ASCII and binary STL, PLY and PCD (`binary_compressed`
   included), and Wavefront material libraries, checked against three's own

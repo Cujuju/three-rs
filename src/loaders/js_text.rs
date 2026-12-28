@@ -122,6 +122,12 @@ pub(super) fn parse_int_auto(s: &str) -> f64 {
     sign * value
 }
 
+/// A name that is a JavaScript array index: a canonical integer below 2³² − 1.
+pub(super) fn array_index(name: &str) -> Option<u32> {
+    let index: u32 = name.parse().ok()?;
+    (index != u32::MAX && index.to_string() == name).then_some(index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
