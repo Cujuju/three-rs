@@ -9,7 +9,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
 use three_rs::nodes::tsl::{
-    data_array_texture, float, int, join, texture_array, texture_load_array, vec2_join, vec4_join,
+    data_array_texture, float, int, join, texture_array, texture_load_array,
+    texture_load_array_level, vec2_join, vec4_join,
 };
 use three_rs::nodes::{NodeRef, Type};
 use three_rs::textures::{DataArrayTexture, Image, MinFilter, TextureFilter, Wrapping};
@@ -154,10 +155,13 @@ fn array_textures_sample_with_their_own_settings() {
     let color = vec4_join(vec![
         channel(data_array_texture(&unsigned, at(0.5, 0.5), int(1))),
         channel(data_array_texture(&signed, at(0.5, 0.5), int(0))).abs(),
-        channel(texture_load_array(&signed, texel, int(1))),
+        channel(texture_load_array(&signed, texel.clone(), int(1))),
         float(1.0),
     ]);
     assert_eq!(draw(renderer, color), [204, 51, 51]);
+    let value = texture_load_array_level(&unsigned, texel, int(1), int(0));
+    let color = vec4_join(vec![channel(value), float(0.0), float(0.0), float(1.0)]);
+    assert_eq!(draw(renderer, color), [204, 0, 0]);
 
     // -- 16-bit normalized: `textureLoad`, whatever the filters -------------
     let norm16 = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
