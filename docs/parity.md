@@ -569,7 +569,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs:1878), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:5318,5329) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
 | `ComputeBuiltinNode` | Present | Builtin::WorkgroupId/LocalId/GlobalId/NumWorkgroups/SubgroupSize (src/nodes/node.rs:1156) | tests/nodes_compute_wgsl.rs, tests/nodes_tsl_batch.rs |  |
 | `ComputeNode` | Present | compute_node (src/nodes/tsl.rs:3778) | webgpu_compute_points |  |
-| `SubgroupFunctionNode` | Present | Node::Subgroup (src/nodes/node.rs:2179), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | naga 30 is given four of the calls respelled (docs/nodes.md §84.4) |
+| `SubgroupFunctionNode` | Present | Node::Subgroup (src/nodes/node.rs:2187), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | naga 30 is given four of the calls respelled (docs/nodes.md §84.4) |
 | `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs:1656), workgroup_array (src/nodes/tsl.rs:3967) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:386,223) | webgpu_materials_toon |  |
 | `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:214) | webgpu_lights_phong |  |
@@ -1354,8 +1354,8 @@ Partial: `builtin`, `referenceBuffer`.
 | `cameraViewport` | Present | camera_viewport (src/nodes/tsl.rs:2647) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `vertexColor` | Present | vertex_color (src/nodes/tsl.rs:2020) | webgpu_loader_gltf_transmission (graded, COLOR_0 vec4) |  |
 | `instanceColor` | Present | instance_color (src/nodes/tsl.rs:4133) | examples/dump_wgsl.rs (manual WGSL diff) |  |
-| `instance` | Present | instance (src/nodes/tsl/instancing.rs:157) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs, tests/velocity_frames.rs | a statement for `block( … )`; uniform, attribute and storage matrices |
-| `instancedMesh` | Present | instanced_mesh (src/nodes/tsl/instancing.rs:185) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `instance` | Present | instance (src/nodes/tsl/instancing.rs:156) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs, tests/velocity_frames.rs | a statement for `block( … )`; uniform, attribute and storage matrices |
+| `instancedMesh` | Present | instanced_mesh (src/nodes/tsl/instancing.rs:184) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `batchColor` | Present | batch_color (src/nodes/batch.rs:36) | indirect: used by src/materials/node_material.rs |  |
 | `batchIndirectIndex` | Present | batch_indirect_index (src/nodes/batch.rs:43) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `batch` | Present | batch (src/nodes/batch.rs:63) | examples/dump_wgsl.rs (manual WGSL diff) |  |

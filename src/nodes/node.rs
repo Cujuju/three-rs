@@ -888,7 +888,15 @@ pub struct LiveAttribute(Rc<dyn Fn() -> InstanceData>);
 
 impl LiveAttribute {
     pub(crate) fn new(read: impl Fn() -> InstanceData + 'static) -> Self {
-        Self(Rc::new(read))
+        let item_size = read().item_size;
+        Self(Rc::new(move || {
+            let data = read();
+            assert_eq!(
+                data.item_size, item_size,
+                "three-rs: instance() replacement changed itemSize"
+            );
+            data
+        }))
     }
 
     /// The attribute now.

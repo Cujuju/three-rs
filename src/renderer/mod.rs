@@ -10883,7 +10883,7 @@ fn uploaded_matrices(previous: Option<&Rc<Vec<f32>>>, attribute: &InstanceData) 
 fn live_instances(attribute: &crate::nodes::node::LiveAttribute, count: usize) -> InstanceData {
     let data = attribute.read();
     assert!(
-        data.count().max(1) >= count,
+        data.count() >= count,
         "three-rs: instance() was built for {count} instances and its attribute now has {}",
         data.count()
     );
@@ -11148,6 +11148,39 @@ mod tests {
     use crate::lights::SpotLight;
     use crate::math::Vector3;
     use crate::nodes::{UniformMember, UniformSource};
+
+    fn bind_replacement(declared: usize, available: usize) {
+        let stride = Type::Mat4.components();
+        let replacement =
+            crate::objects::InstancedBufferAttribute::new(vec![0.0; stride * available], stride);
+        let live = crate::nodes::node::LiveAttribute::new(move || replacement.snapshot());
+        live_instances(&live, declared);
+    }
+
+    #[test]
+    #[should_panic(expected = "was built for 1 instances and its attribute now has 0")]
+    fn live_matrix_rejects_empty_replacement() {
+        bind_replacement(1, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "was built for 2 instances and its attribute now has 1")]
+    fn live_matrix_rejects_short_replacement() {
+        bind_replacement(2, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "replacement changed itemSize")]
+    fn live_matrix_rejects_replacement_with_a_short_stride() {
+        let stride = Type::Mat4.components();
+        let matrices = Rc::new(std::cell::RefCell::new(
+            crate::objects::InstancedBufferAttribute::new(vec![0.0; stride], stride),
+        ));
+        let handle = matrices.clone();
+        let live = crate::nodes::node::LiveAttribute::new(move || handle.borrow().snapshot());
+        matrices.borrow_mut().item_size = Type::Vec4.components();
+        live_instances(&live, 1);
+    }
 
     #[test]
     #[ignore = "requires a GPU"]

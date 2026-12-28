@@ -66,19 +66,18 @@ impl InstanceAttribute {
     }
 
     /// `createInstanceMatrixNode( builder, instanceMatrix )`.
-    fn matrix(&self) -> NodeRef {
+    fn matrix(&self, count: usize) -> NodeRef {
         match &self.0 {
             Source::Storage(attribute) => storage_element_of(attribute, Type::Mat4),
-            Source::Attribute(attribute) => instance_matrix_from(
-                BufferSource::InstancedAttribute(attribute.clone()),
-                attribute.read().count(),
-            ),
+            Source::Attribute(attribute) => {
+                instance_matrix_from(BufferSource::InstancedAttribute(attribute.clone()), count)
+            }
         }
     }
 
     /// `getPreviousInstance( … )`: last frame's matrices. three clones a
     /// storage attribute's CPU array, so what a kernel wrote is not in it.
-    fn previous_matrix(&self) -> NodeRef {
+    fn previous_matrix(&self, count: usize) -> NodeRef {
         match &self.0 {
             Source::Storage(attribute) => {
                 let array = attribute.data().clone();
@@ -90,7 +89,7 @@ impl InstanceAttribute {
             }
             Source::Attribute(attribute) => instance_matrix_from(
                 BufferSource::PreviousInstancedAttribute(attribute.clone()),
-                attribute.read().count(),
+                count,
             ),
         }
     }
@@ -218,7 +217,7 @@ pub fn instanced_mesh(mesh: &ObjectRef) -> NodeRef {
 struct InstanceNode {
     matrices: InstanceAttribute,
     colors: Option<InstanceAttribute>,
-    matrix: OnceCell<NodeRef>,
+    matrix: OnceCell<(NodeRef, usize)>,
     previous: OnceCell<NodeRef>,
     color: OnceCell<NodeRef>,
 }
@@ -233,10 +232,17 @@ impl CustomNode for InstanceNode {
     }
 
     fn setup(&self, builder: &crate::nodes::NodeBuilder) -> NodeRef {
-        let matrix = self.matrix.get_or_init(|| self.matrices.matrix());
+        // BufferAttribute.copy preserves the declaration even when its array grows.
+        let (matrix, count) = self.matrix.get_or_init(|| {
+            let count = match &self.matrices.0 {
+                Source::Attribute(attribute) => attribute.read().count(),
+                Source::Storage(attribute) => attribute.count(),
+            };
+            (self.matrices.matrix(count), count)
+        });
         let previous = builder.needs_previous_data().then(|| {
             self.previous
-                .get_or_init(|| self.matrices.previous_matrix())
+                .get_or_init(|| self.matrices.previous_matrix(*count))
         });
         let mut statements = instance_transform(matrix, previous, builder.geometry_has_normal());
         if let Some(colors) = &self.colors {

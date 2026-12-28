@@ -268,7 +268,26 @@ fn instances_placed_by_a_node(mut renderer: Renderer) -> Renderer {
         let scene = Scene::new();
         scene.add(&mesh);
         let mut rig = Rig::new(renderer, scene);
+        if count == 1 {
+            // Build the uniform layout before requesting velocity. Only the backing grows.
+            rig.renderer.render(&rig.scene, &mut rig.camera);
+            *matrices.borrow_mut() =
+                InstancedBufferAttribute::new(identity.repeat(MANY), identity.len());
+        }
         assert_near(rig.frame(), [0.0, 0.0], "instance()'s first frame");
+        if count == 1 {
+            // Edit matrix zero but upload only the second matrix.
+            matrices.borrow_mut().array_mut()[12] = 1.0;
+            matrices
+                .borrow()
+                .add_update_range(identity.len(), identity.len());
+            assert_near(rig.frame(), [0.0, 0.0], "pending motion");
+            assert_near(
+                rig.frame(),
+                [0.0, 0.0],
+                "pending motion stays out of history",
+            );
+        }
 
         for matrix in matrices.borrow_mut().array_mut().chunks_mut(16) {
             matrix[12] = 1.0;

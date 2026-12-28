@@ -10095,7 +10095,10 @@ statements are left out when the geometry has none.
 - **It takes a live handle.** An `Rc<RefCell<InstancedBufferAttribute>>` is
   read at every draw. The count is fixed when the node is first built, and an
   attribute that shrinks below it is an error. A larger replacement keeps
-  the original uniform binding size for current and previous matrices.
+  the original declaration for current and previous matrices, even when
+  velocity is first enabled after replacement (`BufferAttribute.copy` copies
+  `count` separately). Build a new `instance()` to declare more matrices.
+  Above the device's uniform limit it uses interleaved vertex attributes.
 - **`instancedMesh( mesh )` holds the mesh weakly**, so a mesh whose own
   material reads it does not leak. Whether it has colours is read at the call.
 

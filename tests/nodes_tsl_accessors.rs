@@ -17,7 +17,7 @@ use three_rs::geometries::plane_geometry;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Matrix4;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{BindingDesc, ComputeFlow, NodeBuilder, NodeProgram, NodeRef, Type};
 use three_rs::objects::{BatchedMesh, InstancedBufferAttribute, InstancedMesh};
 
 /// Matrices of 64 bytes past `maxUniformBufferBindingSize`.
@@ -289,6 +289,39 @@ fn instance_matches_three() {
     for wgsl in [&fixture("instance_storage.vertex"), &program.vertex_wgsl] {
         assert!(wgsl.contains("var<storage, read> NodeBuffer_"), "{wgsl}");
     }
+}
+
+#[test]
+fn instance_layout_follows_the_declaration_across_velocity_passes() {
+    let ctx = SetupContext::default();
+    let backing = matrices(1);
+    let material = || placed_by(instance(backing.clone(), None), vec4(1.0, 1.0, 1.0, 1.0));
+    let original = material();
+    let uniform_counts = |program: &NodeProgram| {
+        program
+            .groups
+            .iter()
+            .flatten()
+            .filter_map(|binding| match binding {
+                BindingDesc::Buffer {
+                    count,
+                    element_ty: Type::Mat4,
+                    ..
+                } => Some(*count),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(uniform_counts(&build(&original, &ctx)), [1]);
+    *backing.borrow_mut() = matrices(OVER_UNIFORM_LIMIT).borrow().clone();
+    let mut flow = setup(&original, &ctx, None);
+    flow.needs_previous_data = true;
+    assert_eq!(uniform_counts(&NodeBuilder::new().build(&flow)), [1, 1]);
+
+    // Building a new node declares the larger count and selects interleaved attributes.
+    let grown = build(&material(), &ctx);
+    assert!(uniform_counts(&grown).is_empty());
+    assert_instances("instance_attribute", &grown);
 }
 
 #[test]
