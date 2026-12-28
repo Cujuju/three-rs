@@ -1,0 +1,100 @@
+//! `retroPass()` of standard materials with an environment, drawn. The WGSL is
+//! gated in `tests/nodes_display_wgsl.rs`; that the equirectangular map is
+//! converted and bound, and that changes reach the cached retro materials, is
+//! checked here.
+//!
+//! A white plane facing the camera under a white light, in a red environment:
+//! metalness 0 leaves it white, metalness 1 makes it red.
+//!
+//! One `#[test]`: each `Renderer::new` builds its own device, and cargo runs
+//! test functions inside a binary concurrently.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use three_rs::geometries::plane_geometry;
+use three_rs::nodes::display::{retro_pass, RetroPassOptions};
+use three_rs::nodes::pmrem_node::PmremEnvironment;
+use three_rs::{
+    Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, RenderPipeline,
+    Renderer, RendererParameters, Scene, Texture,
+};
+
+const SIZE: u32 = 64;
+
+/// An equirectangular map of one colour.
+fn environment(rgb: [u8; 3]) -> PmremEnvironment {
+    let texel = [rgb[0], rgb[1], rgb[2], 255];
+    PmremEnvironment::from_equirectangular(&Texture::new(8, 4, Some(texel.repeat(32))))
+}
+
+#[test]
+fn retro_pass_reflects_the_environment() {
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(SIZE as f64, SIZE as f64);
+
+    let material = MeshBasicNodeMaterial::standard(Color::from_hex(0xffffff), 1.0, 0.0);
+    let mesh = Mesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), material);
+    let edit = |change: &dyn Fn(&mut MeshBasicNodeMaterial)| {
+        let mut object = mesh.borrow_mut();
+        change(object.mesh_mut().unwrap().material.as_mut().unwrap());
+    };
+
+    let mut scene = Scene::new();
+    scene.environment = Some(environment([255, 0, 0]).handle());
+    scene.add(&mesh);
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 2.0);
+    light.borrow_mut().position.set(0.0, 0.0, 1.0);
+    scene.add(&light);
+
+    let camera = PerspectiveCamera::new(90.0, 1.0, 0.1, 10.0);
+    camera.node.borrow_mut().position.z = 1.0;
+
+    let scene = Rc::new(RefCell::new(scene));
+    let retro = retro_pass(
+        scene.clone(),
+        Rc::new(RefCell::new(camera)),
+        RetroPassOptions::default(),
+    );
+    let mut pipeline = RenderPipeline::new();
+    pipeline.output_node = Some(retro.node());
+
+    // A pixel off the centre, clear of the light's specular highlight.
+    let mut pixel = |what: &str| {
+        pipeline.render(&mut renderer);
+        let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+        let i = ((20 * SIZE + 20) * 4) as usize;
+        let rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
+        println!("{what}: {rgb:?}");
+        rgb
+    };
+
+    let [r, g, b] = pixel("metalness 0");
+    assert!(r > 100 && g == r && b == r, "no reflection: {r} {g} {b}");
+
+    // A uniform, so no `needsUpdate`.
+    edit(&|material| material.metalness = 1.0);
+    let red = pixel("metalness 1, red scene.environment");
+    assert!(red[0] > 100 && red[1] < 40 && red[2] < 40, "{red:?}");
+
+    // The cached retro material follows the scene's new environment.
+    scene.borrow_mut().environment = Some(environment([0, 255, 0]).handle());
+    let green = pixel("green scene.environment");
+    assert!(
+        green[1] > 100 && green[0] < 40 && green[2] < 40,
+        "{green:?}"
+    );
+
+    // The material's own map wins over the scene's.
+    edit(&|material| {
+        material.pmrem_env = Some(environment([0, 0, 255]).handle());
+        material.set_needs_update();
+    });
+    let blue = pixel("blue envMap");
+    assert!(blue[2] > 100 && blue[0] < 40 && blue[1] < 40, "{blue:?}");
+
+    // `dispose()` drops the cache; the next frame makes it again.
+    retro.dispose();
+    assert_eq!(pixel("after dispose()"), blue);
+}

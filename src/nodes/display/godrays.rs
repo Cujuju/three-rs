@@ -1,11 +1,12 @@
 //! Port of `three.js/examples/jsm/tsl/display/GodraysNode.js` — volumetric
-//! light shafts ray-marched through a point light's shadow map.
+//! light shafts ray-marched through a point or directional light's shadow map.
 //!
 //! `godrays( depthNode, camera, light )` owns one render target at half the
 //! drawing buffer. Per pixel, its quad reconstructs the world position from the
 //! scene depth, clips the camera ray against the six planes of the shadow
-//! camera's reach (the `far`-sized box around the light), and marches between
-//! the two ends, sampling the cube shadow map at every step: a lit step adds
+//! camera's reach (the `far`-sized box around a point light, the shadow
+//! camera's frustum for a directional one), and marches between the two ends,
+//! sampling the shadow map at every step: a lit step adds
 //! `density`-scaled in-scattering, fading with distance from the light. The
 //! sum goes through `1 - exp( -illum )`, clamped to `maxDensity`, into the
 //! red, green and blue channels; alpha carries the scene depth.
@@ -20,13 +21,20 @@
 //! * The march count is `round( steps + ( steps / 8 + 2 ) · noise )`, with
 //!   `raymarchSteps` a `uint` uniform that three's WGSL declares `f32`.
 //!
+//! * A directional light's shadow camera is orthographic, but its depth goes
+//!   through `perspectiveDepthToViewZ` before it drives the attenuation.
+//! * `Frustum.setFromProjectionMatrix()` is called without a coordinate
+//!   system, so it takes WebGL's: the near plane of a WebGPU projection lands
+//!   one frustum depth in front of the shadow camera's.
+//!
 //! Divergences that do not reach the WGSL:
 //!
 //! * The input is the pass's depth texture, not a node; the camera is the
 //!   pass's. [`GodraysNode`] runs the pass's `updateBefore()` first, as
 //!   [`TraaNode`](super::TraaNode) does, so the depth it marches is this
 //!   frame's.
-//! * The shadow map is [`LightShadow::point_depth_texture`](crate::lights::LightShadow::point_depth_texture),
+//! * The shadow map is [`LightShadow::point_depth_texture`](crate::lights::LightShadow::point_depth_texture)
+//!   or [`LightShadow::depth_texture`](crate::lights::LightShadow::depth_texture),
 //!   which the renderer draws the light's shadow into. Three reads
 //!   `light.shadow.map.depthTexture` during `setup()`; `shadow.map` was
 //!   assigned by `ShadowNode.setupShadow()` when the first material the light
@@ -35,12 +43,9 @@
 //!   `Math.round( resolutionScale * size )` has no clamp, so a scale that
 //!   rounds to 0 asks for an empty target; `BilateralBlurNode` does clamp.
 //!
-//! Not ported: the `DirectionalLight` branch (a frustum from the shadow
-//! camera's matrices and a 2-D shadow-map compare) — the constructor panics
-//! on anything but a point light, where three throws for anything but a point
-//! or directional one — a logarithmic depth buffer, `dispose()`, and the
-//! shared `builder.getSharedContext()` the material is given, which the
-//! port's per-material builds have no use for.
+//! Not ported: a logarithmic depth buffer, `dispose()`, and the shared
+//! `builder.getSharedContext()` the material is given, which the port's
+//! per-material builds have no use for.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,14 +53,15 @@ use std::rc::Rc;
 use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::lights::LightKind;
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::{Color, Vector3};
+use crate::math::{Color, CoordinateSystem, Frustum, Matrix4, Vector3};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     block, boolean, cube_depth_texture_compare, distance, dot, exp, float, frag_coord,
     get_view_position, if_else, if_then, int, interleaved_gradient_noise, loop_n, max, mix,
-    pass_depth_texture_uv, round, texture_uv, to_const, to_var, uniform, uniform_array_live,
-    uniform_settable, uv, vec2_join, vec4, vec4_join, view_z_to_perspective_depth, UniformArray,
+    pass_depth_texture_uv, perspective_depth_to_view_z, round, shadow_map_compare, texture_uv,
+    to_const, to_var, uniform, uniform_array_live, uniform_settable, uv, vec2, vec2_join,
+    vec3_join, vec4, vec4_join, view_z_to_perspective_depth, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -75,7 +81,7 @@ const DIRECTIONS: [[f64; 3]; 6] = [
 /// `godrays( depthNode, camera, light )` — see the module docs.
 ///
 /// `depth` is the scene pass's depth attachment, `camera` the pass's camera
-/// and `light` a shadow-casting `PointLight`.
+/// and `light` a shadow-casting `PointLight` or `DirectionalLight`.
 pub fn godrays(
     depth: &DepthTexture,
     camera: Rc<RefCell<PerspectiveCamera>>,
@@ -124,16 +130,29 @@ pub(crate) struct GodraysState {
     distance_attenuation: SettableValue,
 }
 
+/// What `inShadow( worldPos )` samples, by light type.
+enum ShadowInput {
+    /// `isPointLight`: the cube map around `lightPosition( light )`.
+    Point {
+        map: CubeDepthTexture,
+        light_position: NodeRef,
+    },
+    /// `isDirectionalLight`: the map `lightShadowMatrix( light )` projects to.
+    Directional {
+        map: DepthTexture,
+        shadow_matrix: NodeRef,
+    },
+}
+
 /// The nodes the `godrays` `Fn` reads.
 struct Inputs<'a> {
     depth: &'a DepthTexture,
-    shadow_map: &'a CubeDepthTexture,
+    shadow: ShadowInput,
     camera_matrix_world: NodeRef,
     camera_projection_matrix_inverse: NodeRef,
     camera_position: NodeRef,
     shadow_camera_near: NodeRef,
     shadow_camera_far: NodeRef,
-    light_position: NodeRef,
     f_normals: UniformArray,
     f_constants: UniformArray,
     raymarch_steps: NodeRef,
@@ -185,6 +204,55 @@ fn light_position(light: &crate::core::ObjectRef) -> NodeRef {
     )
 }
 
+/// `lightShadowMatrix( light )` — `light.shadow.matrix`, a render-group
+/// uniform updated per render.
+fn light_shadow_matrix(light: &crate::core::ObjectRef) -> NodeRef {
+    let light = light.downgrade();
+    uniform(
+        UniformSource::Live(LiveValue::new(move || {
+            let light = light
+                .upgrade()
+                .expect("three-rs: a GodraysNode outlived its light");
+            let object = light.borrow();
+            object
+                .light()
+                .and_then(|light| light.shadow.as_ref())
+                .expect("three-rs: godrays() wants a shadow-casting light")
+                .matrix
+                .elements
+                .to_vec()
+        })),
+        Type::Mat4,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `light.shadow.map.depthTexture` and the uniform that leads into it.
+///
+/// Panics on any other light, as three's `setup()` throws "Unsupported light
+/// type.".
+fn shadow_input(light_ref: &crate::core::ObjectRef) -> ShadowInput {
+    let mut object = light_ref.borrow_mut();
+    let light = object
+        .light_mut()
+        .expect("three-rs: godrays() wants a light");
+    let kind = light.kind;
+    let shadow = light.shadow.as_mut();
+    let shadow = || shadow.expect("three-rs: godrays() wants a shadow-casting light");
+    match kind {
+        LightKind::Point => ShadowInput::Point {
+            map: shadow().point_depth_texture(),
+            light_position: light_position(light_ref),
+        },
+        LightKind::Directional => ShadowInput::Directional {
+            map: shadow().depth_texture(),
+            shadow_matrix: light_shadow_matrix(light_ref),
+        },
+        _ => panic!("three-rs: GodraysNode supports point and directional lights only"),
+    }
+}
+
 impl GodraysNode {
     /// `new GodraysNode( depthNode, camera, light )`, with the material
     /// `setup()` gives it.
@@ -193,21 +261,7 @@ impl GodraysNode {
         camera: Rc<RefCell<PerspectiveCamera>>,
         light: &crate::core::ObjectRef,
     ) -> Self {
-        let shadow_map = {
-            let mut object = light.borrow_mut();
-            let light = object
-                .light_mut()
-                .expect("three-rs: godrays() wants a light");
-            assert!(
-                light.kind == LightKind::Point,
-                "three-rs: GodraysNode supports point lights only (the directional branch is not ported)"
-            );
-            light
-                .shadow
-                .as_mut()
-                .expect("three-rs: godrays() wants a shadow-casting light")
-                .point_depth_texture()
-        };
+        let shadow = shadow_input(light);
 
         // `new RenderTarget( 1, 1, { depthBuffer: false } )`.
         let target = RenderTarget::new_with_options(
@@ -250,13 +304,12 @@ impl GodraysNode {
 
         let fragment = godrays_fragment(&Inputs {
             depth,
-            shadow_map: &shadow_map,
+            shadow,
             camera_matrix_world,
             camera_projection_matrix_inverse,
             camera_position,
             shadow_camera_near: shadow_camera_reference(light, false),
             shadow_camera_far: shadow_camera_reference(light, true),
-            light_position: light_position(light),
             f_normals,
             f_constants,
             raymarch_steps,
@@ -342,32 +395,62 @@ impl GodraysState {
         self.target.set_size(scale(width), scale(height));
     }
 
-    /// `GodraysNode._updateLightParams()`, point-light branch: plane `i` has
-    /// normal `_DIRECTIONS[ i ]` and passes through `light.position +
-    /// direction · shadow.camera.far` — the light's *local* position, as in
-    /// three.
+    /// `GodraysNode._updateLightParams()`: the six planes of the shadow
+    /// camera's reach, normals outward.
     fn update_light_params(&self) {
         let object = self.light.borrow();
-        let position = object.position;
-        let far = object
+        let light = object
             .light()
-            .and_then(|light| light.shadow.as_ref())
+            .expect("three-rs: godrays() wants a shadow-casting light");
+        let camera = &light
+            .shadow
+            .as_ref()
             .expect("three-rs: godrays() wants a shadow-casting light")
-            .camera
-            .far();
+            .camera;
+        let planes = if light.kind == LightKind::Point {
+            point_light_planes(object.position, camera.far())
+        } else {
+            directional_light_planes(camera.projection_matrix(), &camera.matrix_world_inverse())
+        };
+
         let mut normals = self.f_normals.borrow_mut();
         let mut constants = self.f_constants.borrow_mut();
-        for (i, d) in DIRECTIONS.iter().enumerate() {
-            let normal = Vector3::new(d[0], d[1], d[2]);
-            let mut point = position;
-            point.add_scaled_vector(&normal, far);
-            // `Plane.setFromNormalAndCoplanarPoint()`: `constant = - point ·
-            // normal`.
-            let constant = -point.dot(&normal);
-            normals[i * 4..i * 4 + 4].copy_from_slice(&[d[0], d[1], d[2], 0.0]);
+        for (i, (normal, constant)) in planes.into_iter().enumerate() {
+            normals[i * 4..i * 4 + 4].copy_from_slice(&[normal.x, normal.y, normal.z, 0.0]);
             constants[i * 4..i * 4 + 4].copy_from_slice(&[constant, 0.0, 0.0, 0.0]);
         }
     }
+}
+
+/// `_updateLightParams()`, point-light branch: plane `i` has normal
+/// `_DIRECTIONS[ i ]` and passes through `light.position + direction · far` —
+/// the light's *local* position, as in three.
+fn point_light_planes(position: Vector3, far: f64) -> [(Vector3, f64); 6] {
+    DIRECTIONS.map(|d| {
+        let normal = Vector3::new(d[0], d[1], d[2]);
+        let mut point = position;
+        point.add_scaled_vector(&normal, far);
+        // `Plane.setFromNormalAndCoplanarPoint()`: `constant = - point ·
+        // normal`.
+        (normal, -point.dot(&normal))
+    })
+}
+
+/// `_updateLightParams()`, directional-light branch: the shadow camera's
+/// frustum planes, negated to face outward. The coordinate system is three's
+/// default — see the module docs.
+fn directional_light_planes(
+    projection: Matrix4,
+    matrix_world_inverse: &Matrix4,
+) -> [(Vector3, f64); 6] {
+    let mut matrix = projection;
+    matrix.multiply(matrix_world_inverse);
+    let mut frustum = Frustum::default();
+    frustum.set_from_projection_matrix(&matrix, CoordinateSystem::WebGl, false);
+    frustum.planes.map(|plane| {
+        let n = plane.normal;
+        (Vector3::new(-n.x, -n.y, -n.z), -plane.constant)
+    })
 }
 
 impl NodeUpdate for GodraysState {
@@ -418,7 +501,67 @@ impl NodeUpdate for GodraysState {
     }
 }
 
-/// The `godrays` `Fn` of `GodraysNode.setup()`, point-light branch.
+/// `inShadow( worldPos )` — the statements to run and the `vec2( shadowed,
+/// distance )` they leave.
+fn in_shadow(inputs: &Inputs<'_>, world_pos: &NodeRef) -> (Vec<NodeRef>, NodeRef) {
+    let near = inputs.shadow_camera_near.clone();
+    let far = inputs.shadow_camera_far.clone();
+    match &inputs.shadow {
+        ShadowInput::Point {
+            map,
+            light_position,
+        } => {
+            let light_to_pos = to_const(None, world_pos.sub(light_position.clone()));
+            let shadow_position_abs = to_const(None, light_to_pos.abs());
+            let view_z = shadow_position_abs
+                .x()
+                .max(shadow_position_abs.y())
+                .max(shadow_position_abs.z())
+                .negate();
+            let depth = view_z_to_perspective_depth(view_z.clone(), near, far);
+            let result = cube_depth_texture_compare(map, light_to_pos, depth);
+            let info = vec2_join(vec![result.one_minus().add(float(0.005)), view_z.negate()]);
+            (Vec::new(), info)
+        }
+        ShadowInput::Directional { map, shadow_matrix } => {
+            // `computeShadowCoord( worldPos )`.
+            let shadow_position = shadow_matrix.clone().mul(world_pos.clone());
+            let projected = shadow_position.xyz().div(shadow_position.w());
+            let coord = to_const(
+                None,
+                vec3_join(vec![
+                    projected.x(),
+                    projected.y().one_minus(),
+                    projected.z(),
+                ]),
+            );
+            let within = |v: NodeRef| {
+                (
+                    v.clone().greater_than_equal(float(0.0)),
+                    v.less_than_equal(float(1.0)),
+                )
+            };
+            let (x0, x1) = within(coord.x());
+            let (y0, y1) = within(coord.y());
+            let (z0, z1) = within(coord.z());
+            let frustum_test = x0.and(x1).and(y0).and(y1).and(z0).and(z1);
+
+            // Fully shadowed outside the map, so no light is gathered there.
+            let info = to_var(None, vec2(1.0, 0.0));
+            let sample = if_then(
+                frustum_test.equal(boolean(true)),
+                vec![{
+                    let result = shadow_map_compare(map, coord.xy(), coord.z());
+                    let view_z = perspective_depth_to_view_z(coord.z(), near, far);
+                    info.assign(vec2_join(vec![result.one_minus(), view_z.negate()]))
+                }],
+            );
+            (vec![coord, info.clone(), sample], info)
+        }
+    }
+}
+
+/// The `godrays` `Fn` of `GodraysNode.setup()`.
 fn godrays_fragment(inputs: &Inputs<'_>) -> NodeRef {
     let uv_node = uv();
     let camera_position = inputs.camera_position.clone();
@@ -563,37 +706,26 @@ fn godrays_fragment(inputs: &Inputs<'_>) -> NodeRef {
                 i.to(Type::F32).div(samples_float.clone()),
             ),
         );
-        // `inShadow( samplePos )`, point-light branch.
-        let light_to_pos = to_const(None, sample_pos.sub(inputs.light_position.clone()));
-        let shadow_position_abs = to_const(None, light_to_pos.abs());
-        let view_z = shadow_position_abs
-            .x()
-            .max(shadow_position_abs.y())
-            .max(shadow_position_abs.z())
-            .negate();
-        let shadow_depth = view_z_to_perspective_depth(
-            view_z.clone(),
-            inputs.shadow_camera_near.clone(),
-            inputs.shadow_camera_far.clone(),
-        );
-        let result = cube_depth_texture_compare(inputs.shadow_map, light_to_pos, shadow_depth);
-        let shadow_info = vec2_join(vec![result.one_minus().add(float(0.005)), view_z.negate()]);
+        let (mut statements, shadow_info) = in_shadow(inputs, &sample_pos);
 
         let shadow_amount = to_const(None, shadow_info.x().one_minus());
-        vec![illum.add_assign(
-            shadow_amount
-                .mul(
-                    distance(start_position.clone(), world_position.clone())
-                        .mul(inputs.density.clone().div(float(100.0))),
-                )
-                .mul(
-                    shadow_info
-                        .y()
-                        .div(inputs.shadow_camera_far.clone())
-                        .one_minus()
-                        .pow(inputs.distance_attenuation.clone()),
-                ),
-        )]
+        statements.push(
+            illum.add_assign(
+                shadow_amount
+                    .mul(
+                        distance(start_position.clone(), world_position.clone())
+                            .mul(inputs.density.clone().div(float(100.0))),
+                    )
+                    .mul(
+                        shadow_info
+                            .y()
+                            .div(inputs.shadow_camera_far.clone())
+                            .one_minus()
+                            .pow(inputs.distance_attenuation.clone()),
+                    ),
+            ),
+        );
+        statements
     });
     let shade = if_then(
         is_early_out.equal(boolean(false)),

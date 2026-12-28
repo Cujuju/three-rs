@@ -773,6 +773,10 @@ impl NodeUpdate for PassState {
             let camera = camera.borrow();
             (camera.near(), camera.far())
         };
+        let function = self.render_object_function.borrow().clone();
+        if let Some(function) = function {
+            function.prepare(renderer, &scene.borrow());
+        }
         self.render_with(renderer, near, far, |renderer| {
             renderer.render(&scene.borrow(), &camera)
         });

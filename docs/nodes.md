@@ -7068,17 +7068,11 @@ against fixture `webgpu_postprocessing_sss_m12_ground.wgsl`.
 
 **Divergences.**
 
-- **No `RedFormat`.** The port has no one-channel render target, so the
-  target is `rgba8unorm` and the quad's `OutputStruct` member is a `vec4`
-  splat of three's `f32`. Consumers read `.x`, where three reads `.r`. The
-  gate's fingerprint does not see the output type.
 - **`getScreenPosition`** (`PostProcessingUtils.js`) is a private helper in
   `sss.rs` and not a public `tsl` function.
 
 ### 71.3 Not ported
 
-- An `OrthographicCamera`. The node takes a `PerspectiveCamera`, so
-  `getViewZ`'s orthographic branch never applies.
 - A logarithmic depth buffer (`sampleDepth`'s `logarithmicDepthToViewZ` →
   `viewZToPerspectiveDepth`).
 - `this._material.contextNode = context( builder.getSharedContext() )`. The
@@ -7308,10 +7302,13 @@ are byte-checked against three's own loaders by `tests/loaders_lut.rs`.
 buffer, and its texture node is `passTexture( this, target.texture )`.
 
 - **The march.** Per pixel, the quad rebuilds the world position from the
-  scene depth. It clips the camera ray against the six planes of a box of
-  half-size `shadow.camera.far` around the light, then marches between the
-  two ends. At each step it compares against the light's cube shadow map,
-  `light.shadow.map.depthTexture`. A lit step adds in-scattering, scaled by
+  scene depth. It clips the camera ray against six planes, then marches
+  between the two ends. For a point light the planes are a box of half-size
+  `shadow.camera.far` around the light. For a directional light they are the
+  shadow camera's frustum. At each step it compares against the light's
+  shadow map, `light.shadow.map.depthTexture`: a cube along the light's
+  direction, or a planar map through `lightShadowMatrix( light )`. A step
+  outside a planar map counts as shadowed. A lit step adds in-scattering, scaled by
   `density` and fading with distance from the light. The step count is
   `round( steps + ( steps / 8 + 2 ) · noise )`, jittered by interleaved
   gradient noise. The sum goes through `1 - exp( -illum )`, is clamped to
@@ -7333,6 +7330,9 @@ buffer, and its texture node is `passTexture( this, target.texture )`.
 `nodes::display::{godrays, bilateral_blur, depth_aware_blend}` build the same
 graphs. The march, the blur and the blend are each gated against three's dump
 of the page (`tests/nodes_display_wgsl.rs`, fixtures `m09`, `m11` and `m13`).
+The page's light is a point light, so `tools/dump-pages/godrays_directional.html`
+dumps the directional march (`godrays_directional_m05_godrays.wgsl`), and
+`tests/godrays_frames.rs` draws it.
 The two blur directions share fixture `m11`, because three compiles one
 program for both.
 
@@ -7343,6 +7343,8 @@ program for both.
   makes the light's `CubeDepthTexture` on first ask, and the renderer's point
   shadow draws into that same texture. `render_point_shadow` now keeps a
   cached cube target only while its depth texture is still the light's.
+  `LightShadow::depth_texture()` is the same for a directional or spot light.
+  A light nobody asked keeps drawing into the renderer's own texture.
 - **Order within a frame.** `GodraysNode` and `BilateralBlurNode` run their
   input's update-before first, through `frame::texture_update`, as `TraaNode`
   does (§63.2). The march then reads this frame's depth, and the blur's
@@ -7379,11 +7381,14 @@ Faithful quirks, kept because the WGSL is three's:
 - In `depthAwareBlend`, `pushDir.divAssign( count ).normalize()` discards the
   `normalize()`.
 - `edgeRadius`, an `int` on the page, is read as an `f32`.
+- The depth of a directional light's orthographic shadow camera goes through
+  `perspectiveDepthToViewZ` before it drives the attenuation.
+- `Frustum.setFromProjectionMatrix()` is called without a coordinate system.
+  It takes WebGL's, so the near plane lies one frustum depth in front of the
+  shadow camera's.
 
 ### 74.3 Not ported
 
-- `GodraysNode`'s `DirectionalLight` branch. The constructor panics on
-  anything but a point light.
 - A logarithmic depth buffer.
 - `dispose()` on all three.
 - The shared `builder.getSharedContext()` the godrays and blur materials are
@@ -7808,6 +7813,20 @@ pass's own frames on the GPU. The port needed these pieces:
   `doubleSided` and `alphaMode`, and nothing else
   (`tests/gltf_loader.rs`, `coffee_mug_unlit_material`).
 
+- **Reflections.** `scene.environment` and `pmrem_env` hold a generated PMREM,
+  not the map. `PmremHandle` now carries the map it is generated from. Before
+  the pass renders, `RenderObjectFunction::prepare` converts each
+  equirectangular one a classic standard material uses to a cube, once. The
+  colour is a deferred `Fn`, so its taps take the retro context. Three wraps
+  the map in a plain `texture()`, so for a map that is already a cube its WGSL
+  does not compile. The port samples that cube.
+  `tools/dump-pages/retro_environment.html` is the dump, and
+  `tests/retro_environment_frames.rs` draws it.
+- **The material cache.** `_materialCache` holds the retro nodes per source
+  material, on its `version`. The rest of the material is still copied every
+  draw, as three's property loop does. A changed `set_filter_textures` or
+  environment also rebuilds the entry, so neither needs `dispose()`.
+
 **One shader difference left.** The retro mug and smoke are Basic materials.
 Three's Basic flow emits its lighting terms
 (`indirectDiffuse = 1 · AO · diffuseColor`) and the port's Basic flow does
@@ -7818,17 +7837,14 @@ this machine. `docs/webgpu_postprocessing_retro-progress.md` has the scores.
 
 ### 79.3 Not ported
 
-- The `MeshStandardMaterial` + `envMap` / `scene.environment` branch, which
-  mixes a `CubeMapNode` reflection into `colorNode` by metalness. The page
-  takes it only for the Damaged Helmet, which is reachable only from the GUI.
-  A standard source is drawn as a Phong one without the reflection.
+- The Phong material's own environment. Three's property copy hands it a
+  standard source's own `envMap` as well as the reflection, and
+  `BasicEnvironmentNode` multiplies that in. The port sets `env_map`, but its
+  Phong flow does not read one yet and says so once on stderr. A source lit by
+  `scene.environment` has no such term.
 - `getUV`'s cube-texture case (`reflectVector`), and three's callback form of
   `replaceDefaultUV`. The port takes the uv itself, which is what
   `() => uv` amounts to.
-- The per-material cache and `dispose()`. The port derives the material per
-  draw (a clone) and keys its programs on the source's, so a changed source,
-  or a changed `set_filter_textures`, is picked up on the next frame without
-  one.
 - The background draw keeps its Basic material. Three's background is a
   plain `NodeMaterial`, so its retro material is a Phong one with
   `lights = false` and every node copied over. That draws the diffuse colour

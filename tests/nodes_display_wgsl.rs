@@ -542,6 +542,11 @@ fn sss_matches_three() {
     check("sss", Region::Body);
 }
 
+#[test]
+fn sss_under_an_orthographic_camera_matches_three() {
+    check("sss_orthographic", Region::Body);
+}
+
 /// The page's ground in the scene pass: a Phong floor under a hemisphere
 /// light and the shadow-casting directional light, in linear fog, with
 /// `builtinShadowContext( sss.r, dirLight )` multiplied into the directional
@@ -747,6 +752,11 @@ fn gtao_screen_position_from_clip_matches_three() {
 #[test]
 fn godrays_matches_three() {
     check("godrays", Region::Body);
+}
+
+#[test]
+fn godrays_of_a_directional_light_matches_three() {
+    check("godrays_directional", Region::Body);
 }
 
 #[test]
@@ -1366,6 +1376,92 @@ fn oit_accumulate_back_side_matches_three() {
 #[test]
 fn retro_barrel_matches_three() {
     check("retro_barrel", Region::Body);
+}
+
+/// The program `retroPass()` draws a classic grey `MeshStandardMaterial` with,
+/// as in `tools/dump-pages/retro_environment.html`.
+fn retro_environment_program(own: bool, metalness_map: bool) -> three_rs::nodes::NodeProgram {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use three_rs::nodes::display::{retro_pass, RetroPassOptions};
+    use three_rs::nodes::pmrem_node::PmremEnvironment;
+    use three_rs::nodes::tsl::uniform_settable;
+    use three_rs::nodes::Type;
+    use three_rs::textures::CubeTexture;
+    use three_rs::{Color, MeshBasicNodeMaterial, PerspectiveCamera, Scene, Texture, TextureType};
+
+    let retro = retro_pass(
+        Rc::new(RefCell::new(Scene::new())),
+        Rc::new(RefCell::new(PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0))),
+        RetroPassOptions::default().affine_distortion(uniform_settable(Type::F32, vec![0.0]).0),
+    );
+    // The cube stands for the one the equirectangular map is converted to.
+    let cube = CubeTexture::render_target(2, TextureType::UnsignedByte);
+    let environment = PmremEnvironment::new(&cube).handle();
+
+    let mut source = MeshBasicNodeMaterial::standard(Color::from_hex(0x888888), 1.0, 0.75);
+    if own {
+        source.pmrem_env = Some(environment.clone());
+    }
+    if metalness_map {
+        let map = Texture::new(1, 1, Some(vec![0, 0, 128, 255]));
+        map.set_min_filter(three_rs::textures::MinFilter::Nearest);
+        map.set_mag_filter(three_rs::textures::TextureFilter::Nearest);
+        source.metalness_map = Some(map);
+    }
+    let material = retro.retro_material(&source, Some(&environment));
+    let ctx = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    NodeBuilder::new().build(&setup(&material, &ctx, None))
+}
+
+/// A page's fixture with the cube tap's `uint( 0 )` level, which three casts as
+/// `f32( 0.0 )`, spelt as the port has it. The cast does nothing.
+fn retro_environment_fixture(name: &str) -> String {
+    fixture(name).replace(", f32( 0.0 ) );", ", 0.0 );")
+}
+
+#[test]
+fn retro_scene_environment_matches_three() {
+    let program = retro_environment_program(false, false);
+    assert_eq!(
+        fingerprint(&program.fragment_wgsl, Region::Body),
+        fingerprint(
+            &retro_environment_fixture("retro_environment_m08_scene.wgsl"),
+            Region::Body
+        ),
+        "\n{}",
+        program.fragment_wgsl
+    );
+}
+
+/// A material's own `envMap`, alone and with a `metalnessMap`: the colour the
+/// reflection is mixed into.
+#[test]
+fn retro_env_map_matches_three() {
+    for (metalness_map, name) in [
+        (false, "retro_environment_m04_plain.wgsl"),
+        (true, "retro_environment_m06_mapped.wgsl"),
+    ] {
+        let program = retro_environment_program(true, metalness_map);
+        for which in [
+            Region::Statement("DiffuseColor = "),
+            Region::Statement("= textureSampleLevel("),
+        ] {
+            assert_eq!(
+                fingerprint(&program.fragment_wgsl, which),
+                fingerprint(&retro_environment_fixture(name), which),
+                "{name}\n{}",
+                program.fragment_wgsl
+            );
+        }
+    }
 }
 
 #[test]

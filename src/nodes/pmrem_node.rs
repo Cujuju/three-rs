@@ -139,6 +139,7 @@ impl PmremEnvironment {
         PmremHandle {
             texture: self.texture.clone(),
             max_lod: self.max_lod.clone(),
+            source: self.source.clone(),
         }
     }
 

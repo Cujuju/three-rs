@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - retroPass() of standard materials with an environment map</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the MeshStandardMaterial + envMap branch of RetroPassNode.js can be
+			dumped and gated. webgpu_postprocessing_retro.html takes it only for the
+			Damaged Helmet, which its GUI has to select.
+
+			  plain    a classic MeshStandardMaterial, metalness 0.75, its own envMap
+			  mapped   the same with a metalnessMap
+			  scene    a classic MeshStandardMaterial lit by scene.environment
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { uniform } from 'three/tsl';
+			import { retroPass } from 'three/addons/tsl/display/RetroPassNode.js';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.z = 5;
+
+			const face = ( r, g, b ) => {
+
+				const texture = new THREE.DataTexture( new Uint8Array( [ r, g, b, 255 ] ), 1, 1 );
+				texture.needsUpdate = true;
+				return texture;
+
+			};
+
+			// Equirectangular on purpose: r187's branch wraps the map in a plain
+			// texture() node, which reads a CubeTexture with a vec2 and does not
+			// compile. CubeMapNode converts an equirectangular one to a cube.
+			const equirect = () => {
+
+				const texture = new THREE.DataTexture( new Uint8Array( [ 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255 ] ), 4, 2 );
+				texture.mapping = THREE.EquirectangularReflectionMapping;
+				texture.needsUpdate = true;
+				return texture;
+
+			};
+
+			const scene = new THREE.Scene();
+			scene.environment = equirect();
+
+			const light = new THREE.DirectionalLight( 0xffffff, 3 );
+			light.position.set( 1, 2, 3 );
+			scene.add( light );
+
+			const add = ( name, x, parameters ) => {
+
+				const material = new THREE.MeshStandardMaterial( { color: 0x888888, metalness: 0.75, ...parameters } );
+				material.name = name;
+				const mesh = new THREE.Mesh( new THREE.SphereGeometry( 0.7 ), material );
+				mesh.position.x = x;
+				scene.add( mesh );
+
+			};
+
+			add( 'plain', - 2, { envMap: equirect() } );
+			add( 'mapped', 0, { envMap: equirect(), metalnessMap: face( 0, 0, 128 ) } );
+			add( 'scene', 2, {} );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			const renderPipeline = new THREE.RenderPipeline( renderer );
+			renderPipeline.outputNode = retroPass( scene, camera, { affineDistortion: uniform( 0 ) } );
+
+			renderer.setAnimationLoop( () => renderPipeline.render() );
+
+		</script>
+	</body>
+</html>

@@ -348,15 +348,30 @@ impl Primitive {
 /// of its own render (see [`PassNode`]); the render loop asks it once per
 /// draw, where three calls the function.
 pub(crate) trait RenderObjectFunction {
-    /// The material to draw in place of `material`. `background` is the
-    /// skybox draw, whose material three builds as a plain `NodeMaterial`
-    /// (`Background.js`) where the port's is a basic one.
-    fn material(&self, material: &MeshBasicNodeMaterial, background: bool)
-        -> MeshBasicNodeMaterial;
+    /// Runs once before the pass that installs the function renders `scene`,
+    /// for work that needs the renderer. Three does such work from a node's
+    /// `setup()`, inside the draw.
+    fn prepare(&self, _renderer: &mut Renderer, _scene: &Scene) {}
+
+    /// The material to draw in place of `source`.
+    fn material(&self, source: &RenderObjectSource<'_>) -> MeshBasicNodeMaterial;
 
     /// What tags the derived material's cache key, so that its programs are
     /// told apart from the source material's own: the function's identity.
     fn variant(&self) -> u64;
+}
+
+/// What a [`RenderObjectFunction`] is told about a draw.
+pub(crate) struct RenderObjectSource<'a> {
+    /// The draw's own material — a snapshot, whose `id` is not the source's.
+    pub material: &'a MeshBasicNodeMaterial,
+    /// `material.id` of the material the snapshot was taken from.
+    pub material_id: usize,
+    /// `scene.environment`.
+    pub scene_environment: Option<&'a materials::environment::PmremHandle>,
+    /// The skybox draw, whose material three builds as a plain `NodeMaterial`
+    /// (`Background.js`) where the port's is a basic one.
+    pub background: bool,
 }
 
 /// One entry of the render list, already resolved to what the draw needs.
@@ -1460,7 +1475,9 @@ pub struct Renderer {
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
     /// once.
-    shadow_targets: HashMap<usize, RenderTarget>,
+    /// Beside each, the id of the light's own depth texture
+    /// (`LightShadow::depth_texture`) it draws into, if it does.
+    shadow_targets: HashMap<usize, (Option<usize>, RenderTarget)>,
     /// `PointShadowNode.setupRenderTarget()`'s cube render target: the
     /// `CubeDepthTexture` the shader samples plus the colour attachment the
     /// pass needs and nothing samples.
@@ -2450,7 +2467,12 @@ impl Renderer {
             // `Background.update()` unshifts the skybox into the render list,
             // so it goes through the render-object function like any draw.
             if let Some(function) = &self.render_object_function {
-                material = function.material(&material, true);
+                material = function.material(&RenderObjectSource {
+                    material: &material,
+                    material_id: key.id,
+                    scene_environment: scene.environment.as_ref(),
+                    background: true,
+                });
                 key = key.variant(hash_of(&(
                     VARIANT_RENDER_OBJECT_FUNCTION,
                     function.variant(),
@@ -2865,7 +2887,12 @@ impl Renderer {
             // a material of its own, keyed on the source's.
             let (material, key) = match &self.render_object_function {
                 Some(function) => (
-                    function.material(&material, false),
+                    function.material(&RenderObjectSource {
+                        material: &material,
+                        material_id: key.id,
+                        scene_environment: scene.environment.as_ref(),
+                        background: false,
+                    }),
                     key.variant(hash_of(&(
                         VARIANT_RENDER_OBJECT_FUNCTION,
                         function.variant(),
@@ -3320,12 +3347,14 @@ impl Renderer {
                             shadow.camera.projection_matrix(),
                             shadow.camera.matrix_world_inverse(),
                             shadow.camera.matrix_world(),
+                            // `clone()` drops the handle, so it travels apart.
+                            shadow.depth_texture.clone(),
                             shadow.clone(),
                         )
                     })
                 }
             };
-            let Some((map_size, projection, view, world, shadow)) = prepared else {
+            let Some((map_size, projection, view, world, light_depth, shadow)) = prepared else {
                 continue;
             };
             let vsm = shadow_type == ShadowMapType::Vsm;
@@ -3335,7 +3364,17 @@ impl Renderer {
             // caster's `castShadowNode` — plus the `depth24plus`
             // `ShadowDepthTexture` every `textureSampleCompare` reads.
             let (width, height) = (map_size.x as u32, map_size.y as u32);
-            let target = self
+            // A light whose map a display node reads names the texture to
+            // draw into. A target cached for this index with another is stale.
+            let light_depth_id = light_depth.as_ref().map(DepthTexture::id);
+            if self
+                .shadow_targets
+                .get(&index)
+                .is_some_and(|(id, _)| *id != light_depth_id)
+            {
+                self.shadow_targets.remove(&index);
+            }
+            let (_, target) = self
                 .shadow_targets
                 .entry(index)
                 .or_insert_with(|| {
@@ -3351,10 +3390,12 @@ impl Renderer {
                         },
                     )
                     .expect("three-rs: the shadow target is an UnsignedByte colour type");
-                    let depth = DepthTexture::new();
+                    let depth = light_depth.unwrap_or_default();
+                    // The light's texture may have the size of an older target.
+                    depth.inner().borrow_mut().gpu = None;
                     depth.set_filters(TextureFilter::Linear, TextureFilter::Linear);
                     target.set_depth_texture(depth);
-                    target
+                    (light_depth_id, target)
                 })
                 .clone();
             if mode == PassMode::Draw {

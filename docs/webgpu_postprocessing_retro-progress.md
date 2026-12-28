@@ -97,9 +97,6 @@ JPEGs with the same decoder has not been tried.
 
 - the GUI and the Damaged Helmet model it switches to, with
   `venice_sunset_1k.hdr`;
-- the retro material's standard + `envMap` reflection branch, which only
-  the helmet takes;
-- the per-material cache;
 - `bayer16`;
 - the CRT functions' parameter defaults.
 

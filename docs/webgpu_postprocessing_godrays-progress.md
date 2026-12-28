@@ -67,8 +67,6 @@ Only the mechanism differs: the port's nodes call the input's update through
 
 ## Left out
 
-- `GodraysNode`'s `DirectionalLight` branch. The constructor panics for any
-  light but a point light.
 - A logarithmic depth buffer.
 - `dispose()`.
 - An orthographic camera in `depthAwareBlend`.

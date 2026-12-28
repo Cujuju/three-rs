@@ -737,9 +737,9 @@ quad. The context reaches only the draws where `dir_light`'s shadow map
 applies: the light casts shadows, the object receives them, and
 `renderer.shadow_map_enabled` is on. Anywhere else the SSS has nothing to
 multiply into, as in three. `clear_context_shadow()` is the page's "Scene
-with Shadow Maps" mode. The target is `rgba8unorm`, not three's
-`RedFormat`, so the sample is read with `.x()`. `docs/nodes.md` §71 has the
-rest.
+with Shadow Maps" mode. The target is three's one-channel `RedFormat`, so
+the sample is read with `.x()`. The camera can be perspective or
+orthographic. `docs/nodes.md` §71 has the rest.
 
 **There is no rung.** three lists `webgpu_postprocessing_sss` in its e2e
 exception list ("Black screen"). The port is gated on the SSS quad and the
@@ -946,8 +946,12 @@ target `floor( size · 0.25 )`, at least one texel. It is on every
 `PassNode`, not just the retro one.
 
 `set_filter_textures( true )` keeps mipmaps on the next frame. Three's page
-follows it with `retro.dispose()` to drop its material cache. The port
-derives the material per draw and has no cache to drop.
+follows it with `retro.dispose()` to drop its material cache. The port's cache
+notices the change by itself.
+
+**Standard materials reflect.** A classic standard material with an
+environment, its own or `scene.environment`, mixes the unfiltered map into its
+colour by metalness.
 
 **There is no graded rung.** three.js itself misses its own reference
 screenshot for this page on this machine (1503 of 100 000 pixels against a
@@ -1039,7 +1043,8 @@ Three things are new here:
   positions from `scene_pass.depth_texture()`. It runs the pass's
   update-before first, so the depth it marches is this frame's.
 - **An effect reads a shadow map.** `godrays` samples the point light's cube
-  shadow through `LightShadow::point_depth_texture()`. The renderer draws the
+  shadow through `LightShadow::point_depth_texture()`, or a directional
+  light's map through `LightShadow::depth_texture()`. The renderer draws the
   shadow into that same texture.
 - **A hand-fired node sizes itself from its input.** The lens-flare page
   still calls `blur_pass.render()` itself, as `GaussianBlurNode` requires.

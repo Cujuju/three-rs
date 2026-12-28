@@ -44,9 +44,11 @@ use three_rs::core::ObjectRef;
 use three_rs::geometries::{box_geometry, plane_geometry};
 use three_rs::nodes::display::{sss, SssNode};
 use three_rs::nodes::tsl::screen_uv;
+use three_rs::renderer::CameraRef;
 use three_rs::{
-    pass, Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, MeshPhongNodeMaterial, PassNode,
-    PerspectiveCamera, RenderPipeline, Renderer, RendererParameters, Scene, Vector3,
+    pass, Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, MeshPhongNodeMaterial,
+    OrthographicCamera, PassNode, PerspectiveCamera, RenderPipeline, Renderer, RendererParameters,
+    Scene, Vector3,
 };
 
 const SIZE: u32 = 64;
@@ -125,14 +127,14 @@ fn box_on_floor(material: MeshBasicNodeMaterial) -> Setup {
 
 /// The page's depth pre-pass and the SSS node reading it.
 fn pre_pass_and_sss(setup: &Setup) -> (PassNode, SssNode) {
-    let mut pre_pass = pass(setup.scene.clone(), setup.camera.clone());
+    pre_pass_and_sss_through(setup, setup.camera.clone())
+}
+
+fn pre_pass_and_sss_through(setup: &Setup, camera: CameraRef) -> (PassNode, SssNode) {
+    let mut pre_pass = pass(setup.scene.clone(), camera.clone());
     pre_pass.set_transparent(false);
     let _ = pre_pass.texture_node("depth");
-    let sss_node = sss(
-        &pre_pass.depth_texture(),
-        setup.camera.clone(),
-        &setup.light,
-    );
+    let sss_node = sss(&pre_pass.depth_texture(), camera, &setup.light);
     sss_node.max_distance.set(vec![1.0]);
     sss_node.thickness.set(vec![0.1]);
     (pre_pass, sss_node)
@@ -368,4 +370,41 @@ fn sss_shadows_the_floor_in_front_of_the_box() {
         unreceived_with == unreceived_without,
         "without receiveShadow the context changes nothing"
     );
+}
+
+/// The same box through an orthographic camera, whose depth is linear in view
+/// z: the floor in front of the box is occluded and the open floor is not.
+#[test]
+fn sss_under_an_orthographic_camera() {
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(SIZE as f64, SIZE as f64);
+
+    let mut white = MeshBasicNodeMaterial::new();
+    white.color = Color::from_hex(0xffffff);
+    let setup = box_on_floor(white);
+    let mut camera = OrthographicCamera::new(-1.5, 1.5, 1.5, -1.5, 0.1, 20.0);
+    camera.node.borrow_mut().position = Vector3::new(0.0, 1.6, 2.6);
+    camera.look_at(&Vector3::new(0.0, 0.3, 0.0));
+    let (_pre_pass, sss_node) = pre_pass_and_sss_through(&setup, Rc::new(RefCell::new(camera)));
+
+    let mut pipeline = RenderPipeline::new();
+    pipeline.output_node = Some(sss_node.node());
+    let red = frame(&mut pipeline, &mut renderer);
+    let (contact, open) = contact_and_open(&red);
+    let (contact_sss, open_sss) = (
+        mean(&red, contact.0, contact.1, 1),
+        mean(&red, open.0, open.1, 4),
+    );
+    println!(
+        "orthographic: contact {contact_sss:.1} at row {}, open {open_sss:.1}",
+        contact.1
+    );
+    assert!(
+        contact.1 > SIZE / 2 + 8,
+        "the band is on the floor below the box (row {})",
+        contact.1
+    );
+    assert!(contact_sss < 64.0, "occluded ({contact_sss:.1})");
+    assert!(open_sss > 225.0, "unoccluded ({open_sss:.1})");
 }
