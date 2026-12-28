@@ -250,6 +250,14 @@ struct Generated {
     restored: OnceCell<BufferAttribute>,
 }
 
+impl Generated {
+    fn allocate(&self) -> BufferAttribute {
+        let mut attribute = BufferAttribute::new(vec![0.0; self.length], self.item_size);
+        attribute.usage = super::Usage::DynamicDraw;
+        attribute
+    }
+}
+
 #[derive(Debug)]
 struct AttributeSlot {
     attribute: Option<BufferAttribute>,
@@ -300,8 +308,7 @@ impl AttributeSlot {
             }
             attribute.set_needs_update();
         } else {
-            g.restored
-                .get_or_init(|| BufferAttribute::new(vec![0.0; g.length], g.item_size));
+            g.restored.get_or_init(|| g.allocate());
         }
     }
 
@@ -545,14 +552,16 @@ impl BufferGeometry {
     }
 
     /// Registers a procedural output at construction, before sharing the geometry.
-    pub(crate) fn add_generated_attribute(&mut self, name: &str, attribute: BufferAttribute) {
+    pub(crate) fn add_generated_attribute(&mut self, name: &str, count: usize, item_size: usize) {
         debug_assert!(!self.has_attribute(name));
-        let generated = Generated {
-            storage: Some(attribute.storage_identity()),
-            item_size: attribute.item_size,
-            length: attribute.array().len(),
+        let mut generated = Generated {
+            storage: None,
+            item_size,
+            length: count * item_size,
             restored: OnceCell::new(),
         };
+        let attribute = generated.allocate();
+        generated.storage = Some(attribute.storage_identity());
         self.attributes.push((
             name.to_owned(),
             AttributeSlot {
@@ -1204,13 +1213,17 @@ mod tests {
     #[test]
     fn generated_attributes_restore_across_shared_geometry_and_clone_only_visible_data() {
         let mut geometry = BufferGeometry::new();
-        geometry.add_generated_attribute("uv", BufferAttribute::new(vec![0.0; 2], 2));
-        geometry.add_generated_attribute("color", BufferAttribute::new(vec![0.0; 3], 3));
+        geometry.add_generated_attribute("uv", 1, 2);
+        geometry.add_generated_attribute("color", 1, 3);
         geometry.set_attribute("uv", BufferAttribute::uint8(vec![7; 2], 2, true));
         geometry.delete_attribute("color");
         assert_eq!(geometry.attribute_descs().len(), 1);
         assert_eq!(geometry.attributes().count(), 1);
+        geometry.name = "surface".into();
+        geometry.user_data.insert("sample".into(), true.into());
         let copy = geometry.clone();
+        assert_eq!(copy.name, geometry.name);
+        assert_eq!(copy.user_data, geometry.user_data);
         let shared = Rc::new(geometry);
         shared.restore_generated_attributes();
         assert_eq!(shared.attributes().count(), 2);

@@ -94,7 +94,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## math
 
-29 rows: 29 Present, 0 Partial, 0 Absent, 0 N.A.
+29 rows: 27 Present, 2 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -130,7 +130,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## core
 
-29 rows: 25 Present, 1 Partial, 0 Absent, 3 N.A.
+29 rows: 22 Present, 1 Partial, 3 Absent, 3 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -266,7 +266,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## objects
 
-14 rows: 12 Present, 1 Partial, 0 Absent, 1 N.A.
+14 rows: 11 Present, 1 Partial, 1 Absent, 1 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|

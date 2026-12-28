@@ -5,7 +5,7 @@ mod tables;
 use std::cell::RefMut;
 use std::rc::Rc;
 
-use crate::core::{BoundingSphere, BufferAttribute, BufferGeometry, ObjectRef};
+use crate::core::{BoundingSphere, BufferGeometry, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Vector3};
 use crate::objects::Mesh;
@@ -132,16 +132,14 @@ impl MarchingCubes {
         max_poly_count: usize,
     ) -> Self {
         let max_vertex_count = max_poly_count * 3;
-        let zeros =
-            |item_size| BufferAttribute::new(vec![0.0; max_vertex_count * item_size], item_size);
         let mut geometry = BufferGeometry::new();
-        geometry.add_generated_attribute("position", zeros(3));
-        geometry.add_generated_attribute("normal", zeros(3));
+        geometry.add_generated_attribute("position", max_vertex_count, 3);
+        geometry.add_generated_attribute("normal", max_vertex_count, 3);
         if enable_uvs {
-            geometry.add_generated_attribute("uv", zeros(2));
+            geometry.add_generated_attribute("uv", max_vertex_count, 2);
         }
         if enable_colors {
-            geometry.add_generated_attribute("color", zeros(3));
+            geometry.add_generated_attribute("color", max_vertex_count, 3);
         }
         geometry.bounding_sphere = Some(BoundingSphere {
             center: Vector3::ZERO,

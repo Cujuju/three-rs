@@ -10,7 +10,7 @@ use three_rs::addons::misc::{
     sky_geometry, trees_geometry, Gyroscope,
 };
 use three_rs::addons::objects::{GroundedSkybox, MarchingCubes, ShadowMesh};
-use three_rs::core::{BufferAttribute, TypedArray};
+use three_rs::core::{BufferAttribute, TypedArray, Usage};
 use three_rs::environments::{ColorEnvironment, DebugEnvironment};
 use three_rs::extras::CatmullRomCurve3;
 use three_rs::geometries::{box_geometry_default, plane_geometry};
@@ -231,6 +231,9 @@ fn assert_cubes(label: &str, cubes: &MarchingCubes, expected: &Value) {
     assert_eq!(cubes.count() as u64, expected["count"], "{label}: count");
     let node = cubes.node.borrow();
     let geometry = node.geometry().expect("a geometry");
+    assert!(geometry
+        .attributes()
+        .all(|(_, a)| a.usage == Usage::DynamicDraw));
     let range = geometry.draw_range.get();
     let range = [range.start, range.count.expect("a count")].map(|n| n as f64);
     assert_close(label, range, &expected["drawRange"], EXACT);
@@ -329,6 +332,7 @@ fn marching_cubes_respects_replaced_outputs_until_init() {
         for (name, size, _) in replacements() {
             let node = shadow.node.borrow();
             let attr = node.geometry().unwrap().get_attribute(name).unwrap();
+            assert_eq!(attr.usage, Usage::DynamicDraw);
             assert_eq!(attr.item_size, size);
             assert_eq!(*attr.array(), vec![0.0; TRIANGLES * 3 * size]);
         }
