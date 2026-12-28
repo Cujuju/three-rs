@@ -20,14 +20,14 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 8 | 8 | 0 | 2 | 50% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
-| renderers | 39 | 11 | 7 | 3 | 18 | 52% |
+| renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 20 | 6 | 55 | 23 | 25% |
-| **total** | **1319** | **933** | **102** | **164** | **120** | **78%** |
+| **total** | **1319** | **938** | **98** | **163** | **120** | **78%** |
 
 TSL by family:
 
@@ -450,7 +450,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs (all graded examples) | native backend fixed per target (Metal on Apple, Vulkan elsewhere), no backend/powerPreference choice (#48); browser requires WebGPU with no WebGL2 fallback (three.js falls back to WebGL2) |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_external_device.rs, tests/renderer_external_buffer.rs | no separate backend object; wgpu is the backend; `Texture::external`, `BufferAttribute::external`, and `InterleavedBuffer::external` cover caller-owned GPU resources |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; three.js falls back to it when WebGPU is unavailable, while this port requires WebGPU with no WebGL2 fallback |
-| `Renderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_*.rs, tests/renderer_compile.rs | `compile()` is synchronous (wgpu has no async variant, docs/api.md §15), omits `targetScene` and `onProgress`, skips render hooks, and does not precompile nested `update_before` passes, reflectors, compute nodes, `RenderPipeline`/`DirectRenderPipeline` passes, or lazy mip pipelines; no `copyFramebufferToTexture` |
+| `Renderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_*.rs, tests/renderer_compile.rs | `compile()` is synchronous (wgpu has no async variant, docs/api.md §15), omits `targetScene` and `onProgress`, skips render hooks, and does not precompile nested `update_before` passes, reflectors, compute nodes, `RenderPipeline`/`DirectRenderPipeline` passes, or lazy mip pipelines |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
 | `Lighting` | Partial | Renderer.lighting_enabled (src/renderer/mod.rs:714) | webgpu_deferred, webgpu_lights_selective | flag only; no swappable Lighting object (TiledLighting) |
@@ -460,16 +460,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RenderPipeline` | Present | RenderPipeline (src/renderer/render_pipeline.rs:31) | tests/renderer_pipeline_hooks.rs; webgpu_postprocessing_bloom |  |
 | `DirectRenderPipeline` | Present | DirectRenderPipeline (src/renderer/direct_render_pipeline.rs:36) | webgpu_postprocessing_direct |  |
 | `PostProcessing` | N.A. | — | — | deprecated alias; comment only: src/renderer/render_pipeline.rs |
-| `ReadbackBuffer` | Partial | Renderer::read_storage_buffer (src/renderer/mod.rs:3863) | tests/renderer_compute_points.rs | synchronous one-shot read; no reusable ReadbackBuffer object |
+| `ReadbackBuffer` | Present | ReadbackBuffer (src/renderer/readback.rs:36), Renderer::read_buffer, read_buffer_into | tests/renderer_readback_buffer.rs | blocking and `_async` forms; a plain `ArrayBuffer` target is `read_buffer`'s returned bytes |
 | `CubeRenderTarget` | Present | CubeRenderTarget (src/renderer/cube_render_target.rs:70) | webgpu_sky, webgpu_lightprobe_cubecamera (graded); tests/renderer_cube_camera.rs | layered cube target for CubeCamera plus from_equirectangular_texture |
 | `StorageTexture` | Present | Texture::storage (src/textures/texture.rs:225), tsl::storage_texture (src/nodes/tsl.rs:3169) | webgpu_compute_texture |  |
-| `Storage3DTexture` | Partial | Data3DTexture::storage (src/textures/data3d_texture.rs:103) | tests/nodes_texture_wgsl.rs (naga only) | no graded rung or oracle |
-| `StorageArrayTexture` | Absent | — | — | not ported |
+| `Storage3DTexture` | Present | Data3DTexture::storage (src/textures/data3d_texture.rs:110) | tests/renderer_storage_textures.rs, tests/nodes_texture_wgsl.rs | one mip level; three allocates the chain and never fills it |
+| `StorageArrayTexture` | Present | Texture::storage_array (src/textures/texture.rs:411), tsl::texture_store_layer | tests/renderer_storage_textures.rs |  |
 | `StorageBufferAttribute` | Present | StorageBufferAttribute (src/core/buffer_attribute.rs:1541) | tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs | a handle: `storage( &attribute, ty, count )` writes it, `.into()` makes it a geometry attribute |
-| `StorageInstancedBufferAttribute` | Partial | StorageBufferAttribute::new_instanced (src/core/buffer_attribute.rs:1568); StorageArray via tsl::instanced_array | webgpu_instance_points, webgpu_particles | a constructor, not a type; no test calls it (the graded pages use `instanced_array`) |
+| `StorageInstancedBufferAttribute` | Present | StorageBufferAttribute::new_instanced (src/core/buffer_attribute.rs:1568); StorageArray via tsl::instanced_array | tests/renderer_readback_buffer.rs; webgpu_instance_points, webgpu_particles | a constructor, not a type |
 | `IndirectStorageBufferAttribute` | Present | IndirectStorageBufferAttribute (src/core/indirect_storage_buffer_attribute.rs:22) | tests/renderer_compute_indirect.rs; webgpu_struct_drawindirect |  |
 | `InspectorBase` | Absent | — | — | not ported |
-| `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:228), Renderer::set_canvas_texture | tests/renderer_viewport.rs, tests/renderer_host_canvas.rs | one canvas per renderer, no setCanvasTarget; the host can supply its colour texture |
+| `CanvasTarget` | Present | CanvasTarget (src/renderer/canvas_target.rs:21), Renderer::set_canvas_target | tests/renderer_canvas_target.rs, tests/renderer_viewport.rs, tests/renderer_host_canvas.rs | `domElement` is a host-supplied `wgpu::Texture` (`set_texture`) or one the renderer makes |
 | `BlendMode` | Present | BlendMode (src/materials/blending.rs:141), MrtNode::set_blend_mode (src/nodes/mrt.rs:138) | tests/renderer_blending.rs, webgpu_oit (CustomBlending One/One and Zero/OneMinusSrcColor per MRT attachment) | copy()/clone() are Rust's Copy |
 | `GLSLNodeBuilder` | N.A. | — | — | WebGL-only |
 | `BasicNodeLibrary` | N.A. | — | — | static dispatch |
