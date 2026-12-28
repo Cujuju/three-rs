@@ -36,7 +36,7 @@ pub struct UniformBuffer {
 /// use three_rs::nodes::{tsl::*, Type};
 ///
 /// let palette = buffer(vec![1.0f32; 16], Type::Vec4, 4);
-/// let color = palette.element(int(uv().x().mul(4.0)));
+/// let color = palette.element(uv().x().mul(4.0).clamp(0.0, 3.0).to(Type::I32));
 /// // Later writes reach the next draw.
 /// palette.update(|array| array.set(0, 0.5));
 /// ```
