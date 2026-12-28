@@ -4533,7 +4533,12 @@ impl Renderer {
             if let Some(target) = &target {
                 // Per target even for shared depth: webgpu_deferred relies on
                 // the transparent target's first clear (docs/nodes.md §27).
-                clear.initialize_depth(&mut target.inner().borrow_mut().depth_initialized);
+                let mut inner = target.inner().borrow_mut();
+                clear.initialize_depth(&mut inner.depth_initialized);
+                // Either target can draw first after a shared depth texture is replaced.
+                if let Some(depth) = &inner.depth_texture {
+                    clear.initialize_depth(&mut depth.inner().borrow_mut().initialized);
+                }
             } else {
                 // The output blit can allocate canvas depth before a direct draw.
                 let canvas = self
@@ -4544,11 +4549,6 @@ impl Renderer {
             }
         }
 
-        // Either target can draw first after a shared depth texture is replaced.
-        let mut clear = clear;
-        if let Some(depth) = target.as_ref().and_then(RenderTarget::depth_texture) {
-            clear.depth |= std::mem::take(&mut depth.inner().borrow_mut().needs_clear);
-        }
         self.draw(items, camera_uniforms, &pass_target, clear, fallback_owner);
 
         if use_frame_buffer_target {
@@ -8262,14 +8262,15 @@ impl Renderer {
     /// whole depth texture, which WebGPU requires of a depth copy. Both must
     /// be [copyable](DepthTexture::set_copyable), single-sample and allocated.
     pub(crate) fn copy_depth_texture(&mut self, source: &DepthTexture, destination: &DepthTexture) {
-        let (source, destination) = (
+        let (source_gpu, destination_gpu) = (
             source.inner().borrow().gpu.clone(),
             destination.inner().borrow().gpu.clone(),
         );
-        let (Some(source), Some(destination)) = (source, destination) else {
+        let (Some(source_gpu), Some(destination_gpu)) = (source_gpu, destination_gpu) else {
             return;
         };
-        self.copy_whole_texture(&source, &destination, "three-rs depth copy");
+        self.copy_whole_texture(&source_gpu, &destination_gpu, "three-rs depth copy");
+        destination.inner().borrow_mut().initialized = true;
     }
 
     fn copy_whole_texture(
@@ -10247,7 +10248,7 @@ impl Renderer {
             if depth.gpu.is_none() {
                 depth.width = width;
                 depth.height = height;
-                depth.needs_clear = true;
+                depth.initialized = false;
                 depth.gpu = Some(self.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("three-rs depth texture"),
                     size: wgpu::Extent3d {
@@ -10882,6 +10883,31 @@ mod tests {
     use crate::lights::SpotLight;
     use crate::math::Vector3;
     use crate::nodes::{UniformMember, UniformSource};
+
+    #[test]
+    #[ignore = "requires a GPU"]
+    fn only_submitted_depth_copies_initialize_the_destination() {
+        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        let allocated = |renderer: &mut Renderer| {
+            let target = RenderTarget::new(1, 1);
+            let depth = DepthTexture::new();
+            depth.set_copyable();
+            target.set_depth_texture(depth.clone());
+            renderer.init_render_target(&target);
+            (target, depth)
+        };
+        let (target, source) = allocated(&mut renderer);
+        renderer.set_render_target(Some(target));
+        renderer.clear_depth();
+        let (_target, destination) = allocated(&mut renderer);
+        let missing = DepthTexture::new();
+        renderer.copy_depth_texture(&source, &missing);
+        assert!(!missing.inner().borrow().initialized);
+        renderer.copy_depth_texture(&missing, &destination);
+        assert!(!destination.inner().borrow().initialized);
+        renderer.copy_depth_texture(&source, &destination);
+        assert!(destination.inner().borrow().initialized);
+    }
 
     /// The `ShadowMatrix( 0 )` uniform's bytes for one gathered light.
     fn shadow_matrix_uniform(light: LightState) -> Vec<u8> {

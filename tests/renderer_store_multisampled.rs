@@ -148,6 +148,33 @@ fn attached_depth_after_resize(rig: &mut Rig) {
     assert_eq!(resized, [GREEN, GREEN], "fresh depth after resize");
 }
 
+fn copied_depth_on_warmed_target(rig: &mut Rig) {
+    let warmed = target(0);
+    rig.renderer.set_render_target(Some(warmed.clone()));
+    rig.renderer
+        .render(&quad(RED, -1.0, NEAR, |_| {}), &mut rig.camera);
+    let copied = DepthTexture::new();
+    rig.renderer
+        .copy_framebuffer_to_depth_texture(&copied)
+        .unwrap();
+    warmed.set_depth_texture(copied.clone());
+    rig.renderer.auto_clear = false;
+    rig.renderer
+        .render(&quad(GREEN, 0.0, FAR, |_| {}), &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    assert_eq!(rig.halves(&warmed), [RED, GREEN], "copied depth");
+
+    // A new target still takes its per-target first clear, as in webgpu_deferred.
+    let cold = target(0);
+    cold.set_depth_texture(copied);
+    rig.renderer.set_render_target(Some(cold.clone()));
+    rig.renderer
+        .render(&quad(GREEN, 0.0, FAR, |_| {}), &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    rig.renderer.auto_clear = true;
+    assert_eq!(rig.halves(&cold), [GREEN, GREEN], "first shared draw");
+}
+
 #[test]
 fn render_target_attachment_lifetimes() {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
@@ -158,6 +185,7 @@ fn render_target_attachment_lifetimes() {
         camera,
     };
 
+    copied_depth_on_warmed_target(&mut rig);
     attached_depth_after_resize(&mut rig);
 
     // Colour: the first pass fills everything, the second only the left half.

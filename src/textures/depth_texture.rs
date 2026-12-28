@@ -79,7 +79,8 @@ pub struct DepthTextureInner {
     pub(crate) gpu: Option<wgpu::Texture>,
     /// The first target to attach this texture owns its storage.
     pub(crate) owner: Weak<RefCell<crate::renderer::RenderTargetInner>>,
-    pub(crate) needs_clear: bool,
+    /// Whether a draw or copy initialized this GPU allocation, across all targets.
+    pub(crate) initialized: bool,
     /// `texture.isMultisampleRenderTargetTexture` — set when the owning render
     /// target's `samples` is raised above 1, which is what makes the node
     /// builder declare the binding `texture_depth_multisampled_2d` and the
@@ -128,7 +129,7 @@ impl DepthTexture {
                 height: 0,
                 gpu: None,
                 owner: Weak::new(),
-                needs_clear: false,
+                initialized: false,
                 multisample: false,
                 copyable: false,
             })),
