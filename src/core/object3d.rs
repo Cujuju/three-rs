@@ -93,9 +93,12 @@ pub struct Object3D {
     pub quaternion: Quaternion,
     /// `Object3D.scale`.
     pub scale: Vector3,
+    /// `Object3D.pivot` — the local point rotation and scale are applied
+    /// around. `None`, three.js' `null`, is the object's origin.
+    pub pivot: Option<Vector3>,
     /// `Object3D.up`.
     pub up: Vector3,
-    /// `Object3D.matrix`, composed from `position`/`quaternion`/`scale` by
+    /// `Object3D.matrix`, composed from `position`/`quaternion`/`scale`/`pivot` by
     /// [`update_matrix`](Self::update_matrix).
     pub matrix: Matrix4,
     /// `Object3D.matrixWorld`.
@@ -156,6 +159,7 @@ impl std::fmt::Debug for Object3D {
             .field("rotation", &self.rotation)
             .field("quaternion", &self.quaternion)
             .field("scale", &self.scale)
+            .field("pivot", &self.pivot)
             .field("up", &self.up)
             .field("matrix", &self.matrix)
             .field("matrix_world", &self.matrix_world)
@@ -199,6 +203,7 @@ impl Default for Object3D {
             rotation: Euler::default(),
             quaternion: Quaternion::default(),
             scale: Vector3::new(1.0, 1.0, 1.0),
+            pivot: None,
             // `Object3D.DEFAULT_UP`
             up: Vector3::new(0.0, 1.0, 0.0),
             matrix: Matrix4::identity(),
@@ -245,6 +250,7 @@ impl Clone for Object3D {
             rotation: self.rotation,
             quaternion: self.quaternion,
             scale: self.scale,
+            pivot: self.pivot,
             up: self.up,
             matrix: self.matrix,
             matrix_world: self.matrix_world,
@@ -639,6 +645,13 @@ impl Object3D {
     pub fn update_matrix(&mut self) {
         let (position, quaternion, scale) = (self.position, self.quaternion, self.scale);
         self.matrix.compose(&position, &quaternion, &scale);
+
+        if let Some(Vector3 { x, y, z }) = self.pivot {
+            let te = &mut self.matrix.elements;
+            te[12] += x - te[0] * x - te[4] * y - te[8] * z;
+            te[13] += y - te[1] * x - te[5] * y - te[9] * z;
+            te[14] += z - te[2] * x - te[6] * y - te[10] * z;
+        }
 
         self.matrix_world_needs_update = true;
     }

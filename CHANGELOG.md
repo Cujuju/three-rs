@@ -51,6 +51,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `texture_load_array_level`; `pass_texture`; and a public
   `negate_on_back_side`. `ColorSpace` gains `DisplayP3`, `LinearDisplayP3` and
   `LinearRec2020`, which convert colours but are not output spaces.
+- **`Object3D.pivot`** (#98) sets the local point an object rotates and scales
+  around. `clone()` copies it. `GltfLoader` restores it from `extras.pivot` on
+  a container and removes that key from `user_data`. Breaking for `Object3D`
+  struct literals without `..Default::default()`.
 - **glTF shared meshes, primitive modes, instancing and more** (#66):
   nodes naming one mesh are now clones that share its geometry, named
   `Mesh`, `Mesh_instance_1`, … as in three.js, and primitives with the same

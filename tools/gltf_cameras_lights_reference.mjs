@@ -1,7 +1,7 @@
 // Runs three.js' own `GLTFLoader` (and optionally `AnimationMixer`) under node
 // on a glTF JSON document read from stdin (or a file path) and prints every
 // camera in `gltf.cameras`, every camera/light/morph node in `gltf.scene`
-// (properties, names, `userData`, world matrices, target world positions,
+// (properties, names, `userData`, pivots, world matrices, target world positions,
 // WebGPU projection matrices, morph target influences), and root/scene
 // `userData`.
 //
@@ -252,6 +252,7 @@ function snapshotScene( root ) {
 			is_light: Boolean( obj.isLight ),
 			children_count: obj.children.length,
 			position: vec3( obj.position ),
+			pivot: obj.pivot ? vec3( obj.pivot ) : null,
 			matrix_world: mat( obj.matrixWorld ),
 			user_data: obj.userData,
 		} );

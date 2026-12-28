@@ -83,8 +83,9 @@ too because it exercises two skins and a split mesh.
    geometry, `primitive.mode` picks `Mesh`, `Line` or `Points`, and
    `EXT_mesh_gpu_instancing` makes `InstancedMesh`es. `tests/gltf_meshes.rs`
    compares the scenes with three's own, live.
-5. Not ported: `EXT_texture_avif`, `KHR_materials_dispersion`, the physical
-   maps no material field holds, and a node's `extras.pivot`.
+5. **Pivots** (#98) restore `Object3D.pivot` from a container's `extras.pivot`.
+   `EXT_texture_avif`, `KHR_materials_dispersion` and the remaining physical
+   maps are still missing.
 6. **meshopt** (`EXT_meshopt_compression`, issue #173, and
    `KHR_meshopt_compression`, whose v1 vertex codec and `COLOR` filter are
    ported from meshoptimizer 1.1): a compressed bufferView

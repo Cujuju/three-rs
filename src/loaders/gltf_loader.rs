@@ -48,6 +48,7 @@
 //! naming one mesh, camera or light are clones of it. A node with
 //! `EXT_mesh_gpu_instancing` holds [`InstancedMesh`]es, and
 //! `EXT_materials_bump` fills `bump_map` and `bump_scale`.
+//! `extras.pivot` restores the pivot of a `GLTFExporter` container.
 //!
 //! `SUPPORTED_EXTENSIONS` lists every extension above. A file that names any
 //! other in `extensionsRequired` is refused with
@@ -56,8 +57,7 @@
 //! scenes and nodes are stored in `user_data["gltfExtensions"]` as in three.
 //!
 //! Not ported: `KHR_materials_dispersion`, `EXT_texture_avif`, the sheen,
-//! iridescence, specular-intensity and diffuse-roughness maps, and a node's
-//! `pivot` extra.
+//! iridescence, specular-intensity and diffuse-roughness maps.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::hash_map::Entry;
@@ -1355,6 +1355,7 @@ impl GltfLoader {
             mesh_attachments: Vec::new(),
             nodes: vec![None; node_defs.len()],
             visit_state: vec![VisitState::Unvisited; node_defs.len()],
+            children_first: Vec::with_capacity(node_defs.len()),
         };
 
         // `GLTFParser.parse` reserves names in this order: each scene with its
@@ -1444,6 +1445,7 @@ impl GltfLoader {
             cameras: mut camera_cache,
             mut camera_instances,
             nodes,
+            children_first,
             ..
         } = pass;
         let nodes: Vec<ObjectRef> = nodes.into_iter().map(Option::unwrap).collect();
@@ -1466,6 +1468,28 @@ impl GltfLoader {
                     continue;
                 }
                 nodes[index].add(&nodes[child_idx]);
+            }
+        }
+
+        // `loadNode`'s pivot step. Children go first: a parent zeroes the
+        // position its child's own pivot has already adjusted.
+        for index in children_first {
+            // three.js loads these joints with `_loadNodeShallow` alone.
+            if referenced[index] && !loaded_tree[index] {
+                continue;
+            }
+            let first_child = node_defs[index]
+                .pointer("/children/0")
+                .map(|child| checked_index(child, nodes.len(), "node"))
+                .transpose()?;
+            if let Some(child) = first_child.map(|child| &nodes[child]) {
+                // The wiring above leaves out children loaded elsewhere.
+                if child
+                    .parent()
+                    .is_some_and(|parent| ObjectRef::ptr_eq(&parent, &nodes[index]))
+                {
+                    apply_node_pivot(&nodes[index], child);
+                }
             }
         }
 
@@ -1843,6 +1867,7 @@ impl GltfLoader {
         // Mark visited before skin joints so an ancestor bone referenced by a
         // descendant's skin is not mistaken for a `children` cycle.
         pass.visit_state[index] = VisitState::Visited;
+        pass.children_first.push(index);
 
         if let Some(skin_idx) = optional_index(node_defs[index].get("skin"), "skin")? {
             let skin_def = pass
@@ -3789,6 +3814,8 @@ struct NodePass<'a> {
     mesh_attachments: Vec<MeshAttachment>,
     nodes: Vec<Option<ObjectRef>>,
     visit_state: Vec<VisitState>,
+    /// Node indices in the order `loadNode` resolves: children before parents.
+    children_first: Vec<usize>,
 }
 
 /// `GLTFParser.loadMesh`'s result: what every node naming the mesh shares.
@@ -4368,6 +4395,29 @@ fn assign_extras_to_user_data(user_data: &mut serde_json::Map<String, Value>, de
             user_data.insert(key.clone(), value.clone());
         }
     }
+}
+
+/// `loadNode`'s pivot step: undoes the container `GLTFExporter` writes for an
+/// object with a pivot. The container is at `position + pivot` with the pivot
+/// in its `extras`, and `first_child` is at `-pivot`.
+///
+/// Divergence from three.js: an `extras.pivot` that doesn't start with three
+/// numbers stays in `user_data`. three.js throws on it or sets a `NaN` position.
+fn apply_node_pivot(node: &ObjectRef, first_child: &ObjectRef) {
+    let mut object = node.borrow_mut();
+    let Some(pivot) = object.user_data.get("pivot").and_then(json_vector3) else {
+        return;
+    };
+    object.pivot = Some(pivot);
+    object.position.sub(&pivot);
+    object.user_data.remove("pivot");
+    first_child.borrow_mut().position = Vector3::ZERO;
+}
+
+/// `new Vector3().fromArray( value )`, if `value` starts with three numbers.
+fn json_vector3(value: &Value) -> Option<Vector3> {
+    let component = |index: usize| value.get(index)?.as_f64();
+    Some(Vector3::new(component(0)?, component(1)?, component(2)?))
 }
 
 /// `addUnknownExtensionsToUserData`: records every extension on `def` not known
