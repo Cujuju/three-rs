@@ -245,7 +245,7 @@ impl MaterialLoader {
 
 const BASIC_DEPTH_PACKING: u32 = 3200;
 
-fn rotation(v: &Value) -> Option<Euler> {
+pub(in crate::loaders) fn rotation(v: &Value) -> Option<Euler> {
     let values = v.as_array()?;
     let order = match values.as_slice() {
         [_, _, _] => EulerOrder::XYZ,

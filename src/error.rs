@@ -21,6 +21,11 @@ use crate::animation::property_binding::ParseTrackNameError;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
+    /// Invalid or unsupported ObjectLoader JSON.
+    Object {
+        /// The offending field or resource.
+        reason: String,
+    },
     /// Invalid or unsupported material JSON.
     Material {
         /// The offending field or material type.
@@ -318,6 +323,7 @@ impl fmt::Display for Error {
         match self {
             Self::Io { path, source } => write!(f, "cannot read {}: {source}", path.display()),
             Self::Aborted { path } => write!(f, "loading {} was aborted", path.display()),
+            Self::Object { reason } => write!(f, "ObjectLoader: {reason}"),
             Self::Material { reason } => write!(f, "MaterialLoader: {reason}"),
             Self::Json {
                 path: Some(path),
