@@ -5,6 +5,8 @@ mod buffer_geometry_loader;
 pub mod cache;
 mod compressed_texture_loader;
 mod configured_loader;
+mod bvh_loader;
+mod byte_view;
 mod cube_texture_loader;
 mod data_texture_loader;
 mod data_view;
@@ -13,14 +15,15 @@ mod dds_loader;
 pub mod draco;
 mod exr;
 mod font_loader;
+mod gcode_loader;
 mod gif;
 mod gltf_loader;
 mod hdr_cube_texture_loader;
 mod hdr_loader;
 mod ies_loader;
-#[allow(dead_code)] // only the zlib half is used so far
 mod inflate;
 mod js_text;
+mod ksplat_loader;
 mod ktx2_loader;
 mod ktx_loader;
 mod loader;
@@ -30,26 +33,35 @@ mod lut_3dl_loader;
 mod lut_cube_loader;
 mod lut_image_loader;
 mod lut_text;
+mod md2_loader;
+mod mdd_loader;
 #[doc(hidden)]
 pub mod meshopt;
 mod mtl_loader;
 mod nfc;
 mod nfc_table;
+mod nrrd_loader;
 mod obj_loader;
 mod pcd_loader;
+mod pdb_loader;
 mod ply_loader;
 mod pvr_loader;
+mod splat_loader;
+mod spz_loader;
 mod stl_loader;
+mod tds_loader;
 pub(crate) mod texture_loader;
 mod tga_loader;
 mod tiff;
 mod ultra_hdr_loader;
+mod vox_loader;
 mod xyz_loader;
 
 pub use animation_loader::AnimationLoader;
 pub use buffer_geometry_loader::BufferGeometryLoader;
 pub use compressed_texture_loader::{CompressedTexData, CompressedTextureLoader};
 pub use configured_loader::{ConfigureLoader, ConfiguredLoader};
+pub use bvh_loader::{Bvh, BvhLoader};
 pub use cube_texture_loader::CubeTextureLoader;
 pub use data_texture_loader::{DataTextureLoader, TexData, TexelData};
 pub use dds_loader::DdsLoader;
@@ -58,12 +70,14 @@ pub use exr::{
     ExrPixelType, ExrTexData, ExrTiles,
 };
 pub use font_loader::{Font, FontLoader, TextDirection};
+pub use gcode_loader::GCodeLoader;
 pub use gltf_loader::{
     Gltf, GltfCamera, GltfImage, GltfLoader, GltfMaterial, GltfPrimitive, GltfTexture,
 };
 pub use hdr_cube_texture_loader::HdrCubeTextureLoader;
 pub use hdr_loader::{HdrData, HdrLoader, HdrTexData};
 pub use ies_loader::IesLoader;
+pub use ksplat_loader::KsplatLoader;
 pub use ktx2_loader::{
     EngineFormat, EngineType, Ktx2Class, Ktx2ColorSpace, Ktx2Loader, Ktx2Support, Ktx2Texture,
 };
@@ -75,16 +89,24 @@ pub use loading_manager::{
 pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
+pub use md2_loader::{Md2, Md2Loader};
+pub use mdd_loader::{Mdd, MddLoader};
 pub use mtl_loader::{MaterialCreator, MtlLoader, MtlMaterialOptions};
+pub use nrrd_loader::{Nrrd, NrrdHeader, NrrdLoader};
 pub use obj_loader::{Obj, ObjLoader, ObjMaterialsLoader};
 pub use pcd_loader::PcdLoader;
+pub use pdb_loader::{Pdb, PdbAtom, PdbLoader};
 pub use ply_loader::PlyLoader;
 pub use pvr_loader::PvrLoader;
+pub use splat_loader::SplatLoader;
+pub use spz_loader::SpzLoader;
 pub use stl_loader::{Stl, StlLoader};
+pub use tds_loader::TdsLoader;
 pub use texture_loader::TextureLoader;
 pub use tga_loader::{TgaLoader, TgaTexData};
 pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+pub use vox_loader::{build_data_3d_texture, build_mesh, Vox, VoxChunk, VoxLoader};
 pub use xyz_loader::XyzLoader;
 
 /// The most a decoded image may take: 16384x8192 texels of four floats, as wide
@@ -133,4 +155,18 @@ fn reserve_within<T>(out: &mut Vec<T>, count: usize, limit: usize) -> bool {
     // Doubling, but never past the limit.
     let capacity = out.capacity().saturating_mul(2).clamp(length, limit);
     out.try_reserve_exact(capacity - out.len()).is_ok()
+}
+
+use std::path::Path;
+
+use crate::error::Error;
+
+/// `FileLoader`'s `text` response: UTF-8 with replacement characters for what
+/// is not, less a byte order mark.
+fn read_text(path: &Path) -> Result<String, Error> {
+    let text = String::from_utf8_lossy(&crate::io::read(path)?).into_owned();
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
 }
