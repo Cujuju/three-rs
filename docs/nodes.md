@@ -968,8 +968,7 @@ The vertex stage is where the port and three genuinely disagree:
 
 ### The MaterialX library (#142)
 
-`src/nodes/materialx/` ports every export of `MaterialXNodes.js` except
-`mx_frame`, which reads `frameId`, a node the port does not have. Three's
+`src/nodes/materialx/` ports every export of `MaterialXNodes.js`. Three's
 unreachable internal overloads (`mx_hash_int_0/3/4`,
 `mx_cell_noise_float_0/3`, `mx_cell_noise_vec3_0/3`) are also not ported:
 no export resolves to them. `tests/nodes_mx_library.rs` compares every
@@ -2814,6 +2813,23 @@ for the duration of the build; `normal_view()`, `position_view()` and
 memo key for `normal_view()` was widened so the same material built with and
 without an override cannot share a cached node.
 
+Any other node is replaced at build time. [`OverrideNodes::with`],
+`override_nodes( [ … ], node )` and `override_node( target, value, node )` put
+a map in the build context, and the builder looks each node up in it before it
+analyses or generates it. This is `Node.build()`'s
+`builder.context.overrideNodes.has( this )`. Targets match by identity, a value
+may be a callback of the builder (`NodeOverride::new`), and a callback may read
+its own target: its result is built under a map with the target set to `null`,
+as three wraps it in `overrideNode( this, null )`. A nested map replaces the
+outer one instead of adding to it, which is three's shallow context merge.
+Cached variants of one accessor share its override identity across materials
+and sub-builds. Array camera overrides resolve before the viewport or matrix
+is indexed. A callback reading its own target still sees the indexed value.
+
+Gates: `override_node`, `override_nodes` and `override_context` in
+`tests/nodes_tsl_batch.rs`. A value of another type than its target is
+converted, because the port typed the readers when they were made.
+
 The resolve fragment matches three's `m14` statement for statement modulo the
 §8 classes — including the `nodeVar4.w` roughness read and the two
 `mix( singleScatteringDielectric, … , Metalness )` blends.
@@ -2936,9 +2952,6 @@ stage (`m13`) is byte-identical apart from the var number.
 
 * **`OrbitControls`.** Emulated as `camera.lookAt( 0, 0, -0.2 )`, as on every
   earlier rung.
-* **A general `overrideNodes()`.** The port takes the three overrides the page
-  uses as named fields rather than an arbitrary `[ node, node ]` list; an
-  arbitrary list would need node identity in the memo keys.
 * **`PassNode` options beyond `depthTexture` / `autoClearDepth` /
   `setLayers` / `opaque` / `transparent` / `lighting`.** Nothing else on the
   ladder sets one.
@@ -3714,7 +3727,7 @@ The builder now has three's shape instead. `NodeCache` (`NodeCache.js`) is a
 map with an optional parent: `get` falls through to the parent, and `set`
 writes only to the cache it is called on.
 
-* **What it holds.** The key is a `CacheKey` enum. `Node(key)` is a node's
+* **What it holds.** The key is a `CacheKey` enum. `Node(owner, key)` is a node's
   generated snippet: the var, `let`, `if` result or block result it left.
   `TextureDimensions(name)` is `generateTextureDimension()`'s
   `textureData.dimensionsSnippet` for one texture binding. The two can no
@@ -3728,10 +3741,18 @@ writes only to the cache it is called on.
   after it. A sibling arm builds its own. This is what the scope stack did
   before; the change is only in the shape.
 
-This is step (1) of #155's plan. `isolate( node )` will be a node that swaps
-in a child with or without a parent (`getCacheFromNode( node, parent )`),
-and `subBuild` layers will join the key. Neither is added here, because no
-rung needs them yet.
+This is step (1) of #155's plan. `isolate( node )` came later (§45.3), and so
+did its parentless form, `cache( node, false )`, which three deprecates: what
+the subgraph shares with its surroundings is built again inside it.
+
+**`StackNode`.** A body in the port is a `Vec<NodeRef>`. `stack()` is that list
+with `if_` / `else_if` / `else_` / `switch` / `case` / `default_case` and an
+optional output, and `stack_body( closure )` collects one from the nodes the
+closure adds with `to_stack()`, three's `currentStack`. **Divergence:** three's
+`Switch()` does not clear the stack's last conditional, so the first `Case`
+after an earlier `If` or `Switch` in the same body becomes that one's `else`,
+over the `Else` or `Default` it had. The port starts a new conditional.
+`assign()` and `to_var()` return their node and do not add it.
 
 Nothing generated changed. `dump_wgsl`'s output is byte-identical before and
 after, apart from one pointer printed in a `Debug` of an `ObjectUpdate`
@@ -4568,8 +4589,11 @@ That closes §24.3's shape divergence. An inlined call is transparent to
 ### 45.3 `isolate( node )`
 
 `IsolateNode.build()` swaps in `getCacheFromNode( this, parent )`: a
-`NodeCache` kept per isolate node, whose parent is the cache that was
-current when the isolate was first built. Its node is built against it, and
+`NodeCache` stored in the isolate's node data for that shader stage.
+An inherited lookup can reuse its parent's entry. Detached siblings each
+create their own entry. A speculative read in a detached cache therefore
+cannot take ownership of an intent initializer in the outer stack.
+The isolate builds its node against the resolved cache, and
 then the previous cache is restored. `NodeCache.getData()` falls through to
 the parent. `getDataFromNode()` creates a node's data in the current cache
 only when the lookup finds none anywhere. So the data of a node the isolate
@@ -4595,16 +4619,24 @@ per-node data in two places:
   This is three's rule exactly.
 * **Snippets** go into a child `NodeCache` that `generate` pushes around the
   isolate's node, like a block scope without the indent. The child's entries
-  are kept per isolate (and per stage and `fn` depth), so a second build of
-  the same isolate finds its vars again.
+  are kept per resolved isolate cache and `fn` depth. Closing the declaring
+  block expires the snippet (`nodeData.flowBlock`). The data owner stays
+  the same. On re-entry, a parent or sibling can have a newer value for
+  the same expression under a different owner. Using that value would
+  skip the isolate’s own computation and any writes it performs.
 
-**One divergence.** When three's lookup finds a node's data in the parent,
-it hands back the parent's object, and the snippet written into it later is
-visible outside. The port's snippet cache writes into the isolate's child.
-The two differ only for a node that was counted outside the isolate but
-first *generated* inside it. That would need `analyze` and `generate` to
-visit the graph in different orders, which neither does today.
-`cache( node, false )`, the deprecated parentless form, is not ported.
+A var, property, varying, attribute or code node is shared with the outside
+by both kinds of isolate, because three marks those `global` and keeps their
+data in `builder.globalCache`. Their counts live in cache `0`, and their
+snippets in the block around the isolate.
+
+When analysis finds a node in a parent cache, generation writes its snippet
+back to that cache within the same WGSL block. This matters for `bypass`,
+which analyzes the output first but emits the call first. An assignment in
+the call can change the value of a shared expression if it is computed twice.
+
+`cache( node, false )`, the deprecated parentless form, is
+`Node::IsolateRoot`. Its data cache has no parent.
 
 ### 45.4 Gates
 
@@ -5707,12 +5739,25 @@ function-scope `var nodeVarN : T = …;` written where the var is first built,
 with no entry in `// vars`. `SkyMesh`'s `Lin` is a `pow()` that the page then
 `mulAssign`s, so three's fragment has `var nodeVar0 : vec3<f32> = pow( … );`.
 
-The port decides at construction, not at build. `tsl::to_var_intent()`
-builds `Node::VarIntent`, which is always the assigned form. A caller uses
-it only where the JS assigns to the result of one of those functions.
-Everywhere else the plain node is already three's output. The var counts on
-the same `nodeVarN` counter as a hoisted var, as three's `_var` counter
-does.
+`to_var_intent()` adds its declaration to the current `stack_body`. In an
+explicit list, put the returned node in the statements at its declaration.
+Each shader stage tracks the assignments it reaches. Assigning to a swizzle,
+element or member marks its containing variable. An assignment left out of
+the graph, or reached only by a different build, has no effect.
+
+`VarNode.js` lines 201–209 at `5f610f5` also force a declaration when a
+later loop reads an uncacheable, non-deterministic value from an enclosing
+stack. A call with statements then runs once before the loop. A declaration
+inside the loop stays inside, and a cacheable expression can still be inlined.
+`StackNode.js` skips the other unassigned declarations.
+
+The `intent_*`, `isolate_siblings` and `isolate_reentry_*` fixtures use
+`src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
+`build/three.webgpu.js` and `build/three.tsl.js` pair instead emitted the
+call and the saved expression inside the loop. To regenerate these fixtures in
+`tests/fixtures/tsl_batch/probe.html`, map both `three` and `three/webgpu`
+to `../src/Three.WebGPU.js` and `three/tsl` to `../src/Three.TSL.js`.
+Keep the default import map for the other probes.
 
 ### 59.2 `showSunDisc` is a `bool`
 
@@ -6268,6 +6313,12 @@ white clear, the open floor is unoccluded, the foot of a box on the floor
 is dark, half resolution (the gather path) and a rebuilt sample count still
 put the contact dark, nothing is NaN, and the AO context darkens a Standard
 material's beauty at the contact and nowhere else.
+
+`PassNode::set_context_gi( ao, gi )` is `builtinGIContext( aoNode, giNode )`,
+the same context with a `getGI` beside `getAO`. The lighting models multiply
+all indirect diffuse light by the occlusion, so it holds `ao` above `1e-3`,
+adds `gi / ao` to `irradiance` after the occlusion, and skips transparent
+materials.
 
 ### 64.3 Not ported
 
@@ -7040,12 +7091,20 @@ The `on_*_update` hooks are a crate-private `EventNode` `CustomNode`.
   custom node (§57).
 
 Three's `createEvent()` calls `.toStack()`, which does nothing outside a
-`Fn()`. The port has no implicit stack, so a hook is attached with
-`.bypass( on_object_update( … ) )`.
+`Fn()`. The port's does the same: inside `stack_body()` (§36) the hook joins
+the body, and elsewhere it is attached with `.bypass( on_object_update( … ) )`.
 
 The callback receives the `Renderer`, what every port update hook receives.
-Three's receives the `NodeFrame`. The port's `NodeFrame` does not carry the
-current object and material, so the rows are Partial.
+Three's receives the `NodeFrame`, which is the renderer's `node_frame()`. Its
+`object()` and `material()` are those of the draw whose update is running, and
+`None` outside one. The material is the draw's copy with the source's `id`.
+
+`on_before_render_pipeline` and `on_after_render_pipeline` are collected while
+the pipeline's quad is built, into a list the pipeline replaces with its
+`output_node`. The build is inside the first render, after the before-callbacks
+would have run, so the first before-call is the second frame's. Three has the
+same order. `RenderPipeline::on_before_render` stays for effects that hold a
+pipeline and need the hook from the first frame.
 
 ### 70.4 `sample`
 
@@ -7055,12 +7114,12 @@ when the node is made, because the port types nodes eagerly. Three's
 `sample( callback, uv )` stores `uv` and never reads it, so the port drops the
 argument.
 
-Three's `convertToTexture( node )` returns a `SampleNode` unchanged. The
-port's `convert_to_texture` takes a `NodeRef` and returns an `RttNode`, so a
-`SampleNode` passed to it is drawn into a render target at `uv()` and
-sampled from there. That costs an extra pass and resolves the callback at the
-target's size. A caller holding a `SampleNode` can call its `sample( uv )`
-instead. The `sample` and `SampleNode` rows are Partial for this.
+Three's `convertToTexture( node )` returns a `SampleNode` unchanged, a pass's
+texture node for a pass, and an RTT for anything else. The port's
+`convert_to_texture` is generic over the argument (`ConvertToTexture`) and has
+the same three results: a `SampleNode`, a `NodeRef` and an `RttNode`. A
+`NodeRef` that is already a texture tap is drawn into an RTT, because its type
+does not say so; use it as it is.
 
 ## 71. `SSSNode` and `builtinShadowContext` (`webgpu_postprocessing_sss`)
 
@@ -7867,9 +7926,11 @@ pass's own frames on the GPU. The port needed these pieces:
   after it. `getTextureLevel` turns a filtered `Sample` into
   `Level( float( 0 ) )`. An unfilterable map keeps its `textureLoad`.
 - **`replace_default_uv( uv, node )`.** This is `replaceDefaultUV` as a
-  `context( node, { getUV: uv } )`. `RetroTextureNode` is a `CustomNode` that
-  reads `getUV` at build time, so the wrapper reaches it. A tap already made
-  keeps its own uv.
+  `context( node, { getUV: uv } )`, and `replace_default_uv_with` takes the
+  callback, which gets the tap's texture. A tap made without a uv, by
+  `texture()` or by a pass or an effect as its output, reads `getUV` when it
+  is built, so the wrapper reaches it wherever it was made. A tap given a uv
+  keeps it.
 - **`_clipSpaceRetro`.** Three makes it once, at module level. The port makes
   it once per thread, so every retro material shares the same two varyings.
 - **A deferred background `Fn`.** `background_node_color_node` sees an
@@ -10125,3 +10186,49 @@ so what a kernel wrote is not in them. The port keeps that.
 matrices (§40.3); its values are each sub-camera's `viewport` as it was set.
 Three writes the second of the two view frames without the `vec3<f32>( … )`
 around its scale; the port writes it in both.
+
+## 102. Uniform groups: `uniformGroup`, `sharedUniformGroup`, `frameGroup`
+
+`uniform_group( name, order, update_type )`, `shared_uniform_group( … )` and
+`frame_group()` make a `UniformGroupNode`, and `NodeRef::set_group( group )`
+puts a uniform in its block. The block takes the group's name in WGSL and is
+bound in the order of its `order`, as `NodeBuilder.getBindings()` sorts them.
+`tests/nodes_tsl_batch.rs` (`uniform_groups_are_blocks_in_order`) gates both
+against three's shader.
+
+**Update timing.** The port keys a uniform buffer by draw slot or compute
+program, group index and binding index. A new program, an intervening slot
+write (such as a clipping plane) or `needs_update()` invalidates the stamp. Otherwise `None` keeps the
+first upload, `Object` uploads every draw, `Render` uploads on a new render or
+dispatch, and `Frame` uploads on a new frame. The tests in
+`tests/renderer_uniform_groups.rs` cover changes across frames and dispatches.
+
+**Shared bindings (#94).** In r187, `NodeBuilder._getBindGroup()` reuses a
+shared group within a render context when the bindings use the same group
+node and the binding identities match. It sorts uniform members by node ID.
+`NodeBuilderState.createBindings()` clones ordinary groups and reuses shared
+ones. `NodeManager.updateGroup()` checks the version per group node and
+binding. A shared `frameGroup` therefore sees one snapshot per frame for that
+binding, unless explicitly invalidated.
+
+Here each `uniform_group()` or `shared_uniform_group()` call creates a distinct
+handle even for identical names. Within one program the builder combines
+matching names into the first group's block, including its update policy.
+`shared_uniform_group()` stores no shared flag.
+`frame_group()` returns the same handle on a thread, but two draws still get
+separate buffers. If a value changes between their first uses in one frame,
+the second draw can see the new value. Sharing the handle does not share the
+upload or the snapshot. The same limitation applies to shared render groups
+within a render. Shared ownership and non-uniform bindings remain open in #94.
+
+Other differences include the following.
+
+- **`set_group()` returns a new uniform.** Three sets `groupNode` on the one it
+  is called on. Keep the result, and call it before the uniform is shared.
+- **Equal orders.** three breaks a tie by first use, so its `frame` can come
+  before `render`. Here `render` comes first, then named groups by first use.
+  Only the `@group` number changes.
+- **Uniform values only.** Textures, samplers and storage buffers stay in the
+  `object` and `render` groups (#94).
+- **The device's limit applies.** Each group in use takes a bind group, and
+  WebGPU guarantees four (`maxBindGroups`).

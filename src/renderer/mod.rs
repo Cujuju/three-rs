@@ -197,6 +197,10 @@ struct SlotBuffer {
     buffer: Serial<wgpu::Buffer>,
     usage: wgpu::BufferUsages,
     last_used: u64,
+    /// For a named uniform group, the program and the
+    /// [`UniformGroupNode::stamp`](crate::nodes::node::UniformGroupNode::stamp)
+    /// its contents were written for.
+    group_stamp: Option<(u64, (u64, u64))>,
 }
 
 /// One cached texture view, with the texture it views: the entry is good for
@@ -1488,6 +1492,9 @@ pub struct Renderer {
     /// built while it is set carries it in its `SetupContext`. `None` outside
     /// such a pass.
     pub(crate) context_ao: Option<crate::nodes::NodeRef>,
+    /// `renderer.contextNode`'s `getGI`, set and carried as `context_ao` is
+    /// (`passNode.contextNode = builtinGIContext( ao, gi )`).
+    pub(crate) context_gi: Option<crate::nodes::NodeRef>,
     /// `renderer.setRenderObjectFunction()` as `ToonOutlinePassNode` sets it
     /// for the duration of its own render: the outline material every
     /// `MeshToonNodeMaterial` draw is preceded by. `None` is three's default
@@ -2059,6 +2066,7 @@ impl Renderer {
             lighting_enabled: true,
             context_shadow: None,
             context_ao: None,
+            context_gi: None,
             toon_outline: None,
             render_object_function: None,
             oit: None,
@@ -3313,6 +3321,10 @@ impl Renderer {
                         .context_ao
                         .clone()
                         .map(|node| materials::AoContext { node }),
+                    indirect_light: self
+                        .context_gi
+                        .clone()
+                        .map(|node| materials::AoContext { node }),
                     viewport_opaque_mip: item_opaque_frame,
                     // `InstanceNode.setup()` branches on
                     // `instanceMatrix.count * 16 * 4` against
@@ -3851,6 +3863,7 @@ impl Renderer {
                     // shadow material is never lit, so three's dead
                     // `AmbientOcclusion` assignment would change nothing.
                     ambient_occlusion: None,
+                    indirect_light: None,
                     // A `ClippingGroup` with `clipShadows` clips the
                     // shadow draw too; the walk left the others out.
                     clipping: item.clipping.clone(),
@@ -4300,6 +4313,7 @@ impl Renderer {
                         // shadow material is never lit, so three's dead
                         // `AmbientOcclusion` assignment would change nothing.
                         ambient_occlusion: None,
+                        indirect_light: None,
                         // A `ClippingGroup` with `clipShadows` clips the
                         // shadow draw too; the walk left the others out.
                         clipping: item.clipping.clone(),
@@ -4934,6 +4948,21 @@ impl Renderer {
             // render or dispatch is its own submit, so the GPU runs it before
             // this pass, which is submitted below. Then `nodes.updateForRender(
             // renderObject )`.
+            //
+            // `nodeFrame.object` / `.material` are this draw's for each phase.
+            let has_updates = !(node.update_before.is_empty()
+                && node.update.is_empty()
+                && node.update_after.is_empty());
+            let subject = has_updates.then(|| {
+                // The item holds a copy; the callback sees the source's id.
+                let mut material = item.material.clone();
+                material.id = materials::MaterialId::of(item.key.id);
+                Rc::new(crate::nodes::frame::FrameSubject {
+                    object: item.object.clone(),
+                    material,
+                })
+            });
+            let outer_subject = self.node_frame.enter_draw(subject.clone());
             for entry in &node.update_before {
                 self.update_before_node(entry);
             }
@@ -4947,6 +4976,7 @@ impl Renderer {
             for entry in &node.update {
                 self.update_node(entry);
             }
+            self.node_frame.enter_draw(outer_subject);
 
             // After the updates above, which place the shadow cameras.
             let mut slot_lights = slot_states(&node.light_reads, &camera_uniforms.camera_view);
@@ -5196,9 +5226,11 @@ impl Renderer {
             // `nodes.updateAfter( renderObject )`, once the draw is made. The
             // object's borrow ends first, so an update may touch it.
             drop(object);
+            let outer_subject = self.node_frame.enter_draw(subject);
             for entry in &node.update_after {
                 self.update_after_node(entry);
             }
+            self.node_frame.enter_draw(outer_subject);
         }
 
         // Every framebuffer copy, by the index of the draw it goes before:
@@ -5694,7 +5726,19 @@ impl Renderer {
         true
     }
 
+    /// One `compute()` call, under a render id of its own.
     fn compute_dispatch(
+        &mut self,
+        flow: &ComputeFlow,
+        indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
+    ) -> Result<(), Error> {
+        let previous_render_id = self.node_frame.enter_call();
+        let result = self.dispatch(flow, indirect);
+        self.node_frame.render_id = previous_render_id;
+        result
+    }
+
+    fn dispatch(
         &mut self,
         flow: &ComputeFlow,
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
@@ -5820,19 +5864,22 @@ impl Renderer {
             let mut resources = Vec::with_capacity(descs.len());
             for desc in descs {
                 resources.push(match desc {
-                    BindingDesc::Uniforms { members, size, .. } => {
-                        let bytes = uniforms.bytes(members, *size);
-                        Resource::Buffer(self.slot_buffer(
-                            SlotKey {
-                                owner: SlotOwner::Compute(program_key),
-                                group: group_index as u32,
-                                binding: resources.len() as u32,
-                            },
-                            "three-rs compute uniforms",
-                            &bytes,
-                            wgpu::BufferUsages::UNIFORM,
-                        ))
-                    }
+                    BindingDesc::Uniforms {
+                        group,
+                        members,
+                        size,
+                        ..
+                    } => Resource::Buffer(self.uniform_buffer(
+                        SlotKey {
+                            owner: SlotOwner::Compute(program_key),
+                            group: group_index as u32,
+                            binding: resources.len() as u32,
+                        },
+                        "three-rs compute uniforms",
+                        program_key,
+                        *group,
+                        || uniforms.bytes(members, *size),
+                    )),
                     BindingDesc::Buffer {
                         id,
                         count,
@@ -6611,15 +6658,18 @@ impl Renderer {
                     binding: resources.len() as u32,
                 };
                 resources.push(match desc {
-                    BindingDesc::Uniforms { members, size, .. } => {
-                        let bytes = uniforms.bytes(members, *size);
-                        Resource::Buffer(self.slot_buffer(
-                            slot,
-                            "three-rs uniforms",
-                            &bytes,
-                            wgpu::BufferUsages::UNIFORM,
-                        ))
-                    }
+                    BindingDesc::Uniforms {
+                        group,
+                        members,
+                        size,
+                        ..
+                    } => Resource::Buffer(self.uniform_buffer(
+                        slot,
+                        "three-rs uniforms",
+                        program_key,
+                        *group,
+                        || uniforms.bytes(members, *size),
+                    )),
                     BindingDesc::Buffer {
                         id,
                         source,
@@ -9652,6 +9702,7 @@ impl Renderer {
             if entry.usage == usage && entry.buffer.gpu.size() >= bytes.len() as u64 {
                 entry.last_used = frames;
                 self.queue.write_buffer(&entry.buffer.gpu, 0, &bytes);
+                entry.group_stamp = None;
                 return entry.buffer.clone();
             }
         }
@@ -9663,8 +9714,41 @@ impl Renderer {
                 buffer: buffer.clone(),
                 usage,
                 last_used: frames,
+                group_stamp: None,
             },
         );
+        buffer
+    }
+
+    /// The buffer of a uniform block: `Bindings._update()`, which writes a
+    /// block only when `nodes.updateGroup( binding )` says so.
+    fn uniform_buffer(
+        &mut self,
+        slot: SlotKey,
+        label: &str,
+        program_key: u64,
+        group: crate::nodes::UniformGroup,
+        contents: impl FnOnce() -> Vec<u8>,
+    ) -> Serial<wgpu::Buffer> {
+        let stamp = match group {
+            crate::nodes::UniformGroup::Named(group) => group
+                .stamp(self.node_frame.frame_id, self.node_frame.render_id)
+                .map(|stamp| (program_key, stamp)),
+            _ => None,
+        };
+        if stamp.is_some() {
+            let frames = self.node_frame.frame_id;
+            if let Some(entry) = self.slot_buffers.get_mut(&slot) {
+                if entry.group_stamp == stamp {
+                    entry.last_used = frames;
+                    return entry.buffer.clone();
+                }
+            }
+        }
+        let buffer = self.slot_buffer(slot, label, &contents(), wgpu::BufferUsages::UNIFORM);
+        if let Some(entry) = self.slot_buffers.get_mut(&slot) {
+            entry.group_stamp = stamp;
+        }
         buffer
     }
 

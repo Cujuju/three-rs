@@ -35,9 +35,9 @@ use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
     abs, block, cross, depth_texture_gather, discard, dot, float, get_screen_position_from_clip,
     get_view_position, if_then, int, interleaved_gradient_noise, loop_options, mat3_join, max, mix,
-    pass_depth_texture_uv, pi, rand, screen_coordinate, texture_sample, texture_size, texture_uv,
-    to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2_join, vec3, vec3_join,
-    vec4_join,
+    pass_depth_texture_uv, pi, rand, screen_coordinate, texture_default, texture_sample,
+    texture_size, texture_uv, to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv,
+    vec2_join, vec3, vec3_join, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -181,7 +181,7 @@ impl GtaoNode {
         let noise = generate_magic_square_noise(5);
         let samples = 16;
         let material = material(depth, normal, &noise, &uniforms, samples);
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
 
         let state = Rc::new(GtaoState {
             depth: depth.clone(),

@@ -59,7 +59,7 @@ use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSo
 use crate::nodes::tsl::{
     block, boolean, cube_depth_texture_compare, distance, dot, exp, float, frag_coord,
     get_view_position, if_else, if_then, int, interleaved_gradient_noise, loop_n, max, mix,
-    pass_depth_texture_uv, perspective_depth_to_view_z, round, shadow_map_compare, texture_uv,
+    pass_depth_texture_uv, perspective_depth_to_view_z, round, shadow_map_compare, texture_default,
     to_const, to_var, uniform, uniform_array_live, uniform_settable, uv, vec2, vec2_join,
     vec3_join, vec4, vec4_join, view_z_to_perspective_depth, UniformArray,
 };
@@ -322,7 +322,7 @@ impl GodraysNode {
         material.name = "Godrays".into();
         material.fragment_node = Some(fragment);
 
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
         let state = Rc::new(GodraysState {
             depth: depth.clone(),
             camera,

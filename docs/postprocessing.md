@@ -934,10 +934,9 @@ no node slots set (one `GltfLoader` made, say) is drawn with the retro vertex,
 colour and context nodes. A node material is drawn as itself, which is what
 three's property copy amounts to. `docs/nodes.md` §79 has the details.
 
-**`replace_default_uv` reaches only taps built later.** It puts `getUV` in
-the builder context. The retro pass's texture reads it at build time, so it
-is distorted. A tap that already has its uv, `pass( … )`'s for instance,
-keeps it. `color_bleeding` makes an `rtt()` of its input, so the barrel
+**`replace_default_uv` reaches every tap made without a uv.** It puts `getUV`
+in the builder context, and the output of a pass or an effect reads it at
+build time, so it is distorted. A tap given a uv keeps it. `color_bleeding` makes an `rtt()` of its input, so the barrel
 distortion is rendered once into that target and the three bleed taps read
 the result.
 

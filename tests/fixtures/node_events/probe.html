@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>node events probe</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import {
+				vec4, OnBeforeFrameUpdate, OnBeforeMaterialUpdate, OnBeforeObjectUpdate, OnFrameUpdate, OnMaterialUpdate, OnObjectUpdate, OnAfterObjectUpdate,
+				OnBeforeRenderPipeline, OnAfterRenderPipeline
+			} from 'three/tsl';
+
+			// Logs every `On*` event of two frames, each a render of two meshes into
+			// a target and one to the canvas, then of three pipeline renders. A line
+			// is `event object material`; `events.txt` is this page's log.
+			const log = [];
+			const note = ( name ) => ( { object, material } ) => log.push( `${ name } ${ object.name } ${ material.name }` );
+
+			const node = () => vec4( 1, 0.5, 0.25, 1 )
+				.bypass( OnBeforeFrameUpdate( note( 'before-frame' ) ) )
+				.bypass( OnBeforeMaterialUpdate( note( 'before-material' ) ) )
+				.bypass( OnBeforeObjectUpdate( note( 'before-object' ) ) )
+				.bypass( OnFrameUpdate( note( 'frame' ) ) )
+				.bypass( OnMaterialUpdate( note( 'material' ) ) )
+				.bypass( OnObjectUpdate( note( 'object' ) ) )
+				.bypass( OnAfterObjectUpdate( note( 'after-object' ) ) );
+
+			init();
+
+			async function init() {
+
+				const camera = new THREE.PerspectiveCamera( 50, 1, 0.1, 10 );
+				camera.position.z = 4;
+
+				const scene = new THREE.Scene();
+				const shared = node();
+
+				for ( const side of [ 'left', 'right' ] ) {
+
+					const material = new THREE.MeshBasicNodeMaterial();
+					material.name = side + '-material';
+					material.fragmentNode = shared;
+					const mesh = new THREE.Mesh( new THREE.BoxGeometry(), material );
+					mesh.name = side;
+					mesh.position.x = side === 'left' ? - 0.75 : 0.75;
+					scene.add( mesh );
+
+				}
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.setSize( 16, 16 );
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+
+				const target = new THREE.RenderTarget( 16, 16 );
+				const pipeline = new THREE.RenderPipeline( renderer );
+				pipeline.outputNode = vec4( 1, 0, 0, 1 )
+					.bypass( OnBeforeRenderPipeline( () => log.push( 'before-pipeline' ) ) )
+					.bypass( OnAfterRenderPipeline( () => log.push( 'after-pipeline' ) ) );
+
+				let frame = 0;
+				renderer.setAnimationLoop( () => {
+
+					frame ++;
+
+					if ( frame <= 2 ) {
+
+						log.push( '# frame' );
+						renderer.setRenderTarget( target );
+						renderer.render( scene, camera );
+						renderer.setRenderTarget( null );
+						renderer.render( scene, camera );
+
+					} else if ( frame <= 5 ) {
+
+						log.push( '# pipeline' );
+						pipeline.render();
+						if ( frame === 5 ) console.log( 'EVENTS\n' + log.join( '\n' ) + '\nEND' );
+
+					}
+
+				} );
+
+			}
+
+		</script>
+	</body>
+</html>

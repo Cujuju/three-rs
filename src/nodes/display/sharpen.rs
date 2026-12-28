@@ -29,8 +29,8 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, boolean, exp2, float, floor, int, ivec2, max, texture_load, texture_size,
-    texture_uv, to_const, to_var, uv, vec3, vec4_join,
+    abs, block, boolean, exp2, float, floor, int, ivec2, max, texture_default, texture_load,
+    texture_size, to_const, to_var, uv, vec3, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -100,7 +100,7 @@ impl SharpenNode {
         material.name = "Sharpen_RCAS".into();
         material.fragment_node = Some(rcas(map, sharpness, denoise, false));
 
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
 
         let state = Rc::new(SharpenState {
             _input: input,

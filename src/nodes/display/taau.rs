@@ -56,8 +56,8 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
     all, block, call, exp, float, int, ivec2, length, luminance, max, mix, output_struct, property,
-    smoothstep, struct_get, texture_load, texture_sample, texture_size, texture_uv, to_const,
-    to_var, uniform_settable, uv, vec2, vec4,
+    smoothstep, struct_get, texture_default, texture_load, texture_sample, texture_size,
+    texture_uv, to_const, to_var, uniform_settable, uv, vec2, vec4,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -226,7 +226,7 @@ impl TaauNode {
         });
         let seed_material = seed_material(beauty, color_output, lock_output);
 
-        let node = to_var(None, texture_uv(&resolve.texture(), uv()));
+        let node = to_var(None, texture_default(&resolve.texture()));
 
         let state = Rc::new(TaauState {
             beauty: beauty.clone(),

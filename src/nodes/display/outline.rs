@@ -60,7 +60,7 @@ use crate::math::Color;
 use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
     block, depth_texture_sample, exp, float, int, length, loop_options, min_of,
-    perspective_depth_to_view_z, position_view, screen_uv, texture, texture_size, texture_uv,
+    perspective_depth_to_view_z, position_view, screen_uv, texture, texture_default, texture_size,
     texture_with_uv, to_var, uniform_settable, uniform_value, uv, vec2, vec2_join, vec3, vec3_join,
     vec4, vec4_join,
 };
@@ -417,7 +417,7 @@ impl OutlineNode {
 
         // `passTexture( this, this._renderTargetComposite.texture )`: a
         // `PassTextureNode` turns its uv matrix off.
-        let node = texture_uv(&composite_buffer.texture(), uv());
+        let node = texture_default(&composite_buffer.texture());
 
         let outline = Self(Rc::new(OutlineState {
             scene,

@@ -56,8 +56,8 @@ use crate::nodes::tsl::{
     abs, bind_analytic_noise, block, boolean, call, cross, discard, dot, exp, float,
     get_screen_position, get_view_position, if_else, if_then, int, log, loop_range, luminance,
     mat2_join, max, mix, pass_depth_texture_uv, pi, property, reflect, shader_fn, smoothstep, sqrt,
-    texture_uv, to_const, to_var, transform_normal_by_inverse_view_matrix, uniform_settable,
-    unpack_rgb_to_normal, uv, vec2, vec2_join, vec3, vec3_join, vec4_join,
+    texture_default, texture_uv, to_const, to_var, transform_normal_by_inverse_view_matrix,
+    uniform_settable, unpack_rgb_to_normal, uv, vec2, vec2_join, vec3, vec3_join, vec4_join,
     ENV_RAY_LENGTH_THRESHOLD,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -299,7 +299,7 @@ impl RecurrentDenoiseNode {
 
         let alpha_source = DenoiseAlphaSource::default();
         let material = denoise_material(input, &options, alpha_source, &uniforms);
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
 
         let state = Rc::new(RecurrentDenoiseState {
             input: input.clone(),

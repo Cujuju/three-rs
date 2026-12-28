@@ -39,8 +39,8 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
-    abs, block, exp, float, luminance, max, texture_uv, to_const, to_var, uniform_settable, uv,
-    vec2,
+    abs, block, exp, float, luminance, max, texture_default, texture_uv, to_const, to_var,
+    uniform_settable, uv, vec2,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -156,7 +156,7 @@ impl BilateralBlurNode {
 
         // `passTexture( this, this._verticalRT.texture )` with the input's
         // `uvNode`, `uv()` for every texture the port takes.
-        let node = to_var(None, texture_uv(&vertical.texture(), uv()));
+        let node = to_var(None, texture_default(&vertical.texture()));
 
         let state = Rc::new(BilateralBlurState {
             map: map.clone(),

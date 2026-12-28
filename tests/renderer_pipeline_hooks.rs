@@ -2,7 +2,7 @@
 //! `OnBeforeRenderPipeline` / `OnAfterRenderPipeline` (issue #154 decision 2).
 //!
 //! Builds a `Renderer`, so it needs a GPU adapter and is not in CI's no-GPU
-//! list. One `#[test]`: each `Renderer::new` builds its own device.
+//! list.
 //!
 //! What is asserted is the order three's `RenderPipeline.render()` runs
 //! things in: every before-hook, in registration order, then the quad's one
@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::nodes::tsl::vec4;
+use three_rs::nodes::tsl::{on_after_render_pipeline, on_before_render_pipeline, vec4};
 use three_rs::{OrthographicCamera, RenderCamera, RenderPipeline, Renderer, RendererParameters};
 
 #[test]
@@ -91,4 +91,72 @@ fn hooks_run_in_order_around_the_draw() {
     );
     assert_eq!(*jittered.borrow(), vec![true, true]);
     assert_eq!(camera.borrow().projection_matrix(), unjittered);
+}
+
+/// `OnBeforeRenderPipeline` / `OnAfterRenderPipeline` as nodes of the output
+/// graph. The pipeline learns of them while its quad is built, inside the
+/// first render, so that render runs the after-hook only.
+#[test]
+fn event_nodes_run_around_the_draw() {
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(16.0, 16.0);
+    renderer.info_mut().auto_reset = false;
+    renderer.info_mut().reset();
+    let calls = renderer.info().render.calls;
+
+    let log: Rc<RefCell<Vec<(&'static str, u64)>>> = Rc::default();
+    let hook = |name: &'static str| {
+        let log = log.clone();
+        move |renderer: &mut Renderer| {
+            log.borrow_mut().push((name, renderer.info().render.calls));
+        }
+    };
+    let mut pipeline = RenderPipeline::new();
+    pipeline.output_node = Some(
+        vec4(1.0, 0.0, 0.0, 1.0)
+            .bypass(on_before_render_pipeline(hook("before")))
+            .bypass(on_after_render_pipeline(hook("after"))),
+    );
+    for _ in 0..3 {
+        pipeline.render(&mut renderer);
+    }
+    assert_eq!(
+        *log.borrow(),
+        vec![
+            ("after", calls + 1),
+            ("before", calls + 1),
+            ("after", calls + 2),
+            ("before", calls + 2),
+            ("after", calls + 3),
+        ]
+    );
+}
+
+/// A pipeline left undrawn long enough loses its program. The build that
+/// replaces it does not register the hooks a second time.
+#[test]
+fn a_rebuilt_pipeline_keeps_one_of_each_hook() {
+    /// More than the frames an unused program is kept for.
+    const IDLE_FRAMES: usize = 8;
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_size(16.0, 16.0);
+    let count = Rc::new(RefCell::new(0));
+    let counted = count.clone();
+    let mut hooked = RenderPipeline::new();
+    hooked.output_node = Some(vec4(1.0, 0.0, 0.0, 1.0).bypass(on_after_render_pipeline(
+        move |_: &mut Renderer| *counted.borrow_mut() += 1,
+    )));
+    let mut other = RenderPipeline::new();
+    other.output_node = Some(vec4(0.0, 1.0, 0.0, 1.0));
+
+    hooked.render(&mut renderer);
+    for _ in 0..IDLE_FRAMES {
+        other.render(&mut renderer);
+    }
+    hooked.render(&mut renderer);
+    hooked.render(&mut renderer);
+    assert_eq!(*count.borrow(), 3);
 }

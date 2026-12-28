@@ -24,6 +24,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use crate::core::ObjectRef;
+use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::NodeRef;
 use crate::renderer::Renderer;
 
@@ -249,6 +251,14 @@ pub(crate) struct Claim {
     previous: Stamp,
 }
 
+/// `NodeFrame.object` and `NodeFrame.material`, for one draw.
+#[derive(Clone, Debug)]
+pub(crate) struct FrameSubject {
+    /// `None` for a draw with no application object (a quad, the background).
+    pub(crate) object: Option<ObjectRef>,
+    pub(crate) material: MeshBasicNodeMaterial,
+}
+
 /// Three's `NodeFrame`, the renderer's half: the clock and the update maps.
 #[derive(Debug, Default)]
 pub struct NodeFrameState {
@@ -271,6 +281,8 @@ pub struct NodeFrameState {
     /// Whether a frame has been opened by a render and not yet closed by a
     /// render to the screen. See [`begin_render`](Self::begin_render).
     open: bool,
+    /// `object` and `material`: the draw whose nodes are being updated.
+    subject: Option<Rc<FrameSubject>>,
     /// `updateBeforeMap` / `updateMap` / `updateAfterMap`, keyed on the
     /// update reference.
     maps: HashMap<(UpdatePhase, UpdateReference), Stamp>,
@@ -282,6 +294,30 @@ pub struct NodeFrameState {
 }
 
 impl NodeFrameState {
+    /// `NodeFrame.object`: the object whose draw an update is running for.
+    /// `None` outside an update, and for a draw with no application object (a
+    /// fullscreen quad, the background). The object is not borrowed while an
+    /// update runs.
+    pub fn object(&self) -> Option<&ObjectRef> {
+        self.subject.as_ref()?.object.as_ref()
+    }
+
+    /// `NodeFrame.material`: the material being drawn, with its own `id`. It is
+    /// the draw's copy, so writing to it is not possible. `None` outside an
+    /// update.
+    pub fn material(&self) -> Option<&MeshBasicNodeMaterial> {
+        self.subject.as_ref().map(|subject| &subject.material)
+    }
+
+    /// Make `subject` the draw being updated, and return the one it replaces:
+    /// a pass's nested render runs inside another draw's update.
+    pub(crate) fn enter_draw(
+        &mut self,
+        subject: Option<Rc<FrameSubject>>,
+    ) -> Option<Rc<FrameSubject>> {
+        std::mem::replace(&mut self.subject, subject)
+    }
+
     /// `NodeFrame.update()`:
     ///
     /// ```js
@@ -307,6 +343,12 @@ impl NodeFrameState {
     /// to put back with [`end_render`](Self::end_render).
     pub(crate) fn begin_render(&mut self, now: f64) -> u64 {
         self.open(now);
+        self.enter_call()
+    }
+
+    /// `nodeFrame.renderId = this.info.calls` with a new call counted, as
+    /// `render()` and `compute()` both do. Returns the id it replaces.
+    pub(crate) fn enter_call(&mut self) -> u64 {
         self.renders += 1;
         std::mem::replace(&mut self.render_id, self.renders)
     }

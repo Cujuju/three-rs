@@ -51,9 +51,9 @@ use crate::math::Matrix4;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
-    all, block, call, float, int, ivec2, length, max, mix, shader_fn, struct_get, texture_load,
-    texture_load_offset, texture_sample, texture_size, texture_uv, to_var, uniform_settable, uv,
-    vec2,
+    all, block, call, float, int, ivec2, length, max, mix, shader_fn, struct_get, texture_default,
+    texture_load, texture_load_offset, texture_sample, texture_size, texture_uv, to_var,
+    uniform_settable, uv, vec2,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -183,7 +183,7 @@ impl TraaNode {
         };
         let material = resolve_material(beauty, depth, velocity, &history, &uniform_nodes, true);
 
-        let node = to_var(None, texture_uv(&resolve.texture(), uv()));
+        let node = to_var(None, texture_default(&resolve.texture()));
 
         let state = Rc::new(TraaState {
             beauty: beauty.clone(),

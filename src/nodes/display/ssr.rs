@@ -55,8 +55,8 @@ use crate::nodes::tsl::{
     dot, float, get_screen_position, get_specular_dominant_factor, get_view_position,
     ggx_reflection_sample, ggx_reflection_struct, if_else, if_then, int, length, loop_range,
     luminance, max, mix, pass_depth_texture_uv, perspective_depth_to_view_z, reflect, shader_fn,
-    struct_get, texture, texture_level, texture_sample, texture_uv, to_const, to_var,
-    uniform_settable, uv, vec2, vec2_join, vec3, vec4, vec4_join, ENV_RAY_LENGTH,
+    struct_get, texture, texture_default, texture_level, texture_sample, texture_uv, to_const,
+    to_var, uniform_settable, uv, vec2, vec2_join, vec3, vec4, vec4_join, ENV_RAY_LENGTH,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -382,7 +382,7 @@ impl SsrNode {
                 let lod = r.mul(r.clone()).mul(mips).clamp(0.0, mips);
                 texture_level(&blur_texture, uv(), lod)
             }
-            _ => texture_uv(&ssr_texture, uv()),
+            _ => texture_default(&ssr_texture),
         };
 
         let state = Rc::new(SsrState {

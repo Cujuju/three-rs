@@ -43,13 +43,14 @@
 				getScreenPosition, getNormalFromDepth, cameraProjectionMatrix, cameraProjectionMatrixInverse, viewportCoordinate, viewportUV, screenSize, depthPass,
 				materialNormal, materialClearcoatNormal, materialSpecularStrength, materialLightMap, materialAO, materialPointSize, pointWidth,
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
-				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
+				assign, bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
 				instancedArray, attributeArray, storageElement, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
 				subgroupMul, subgroupInclusiveMul, subgroupExclusiveMul, subgroupAnd, subgroupOr, subgroupXor, subgroupMin, subgroupMax, subgroupAll, subgroupAny,
 				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal,
-				materialAnisotropy, D_GGX_Anisotropic, V_GGX_SmithCorrelated_Anisotropic, Schlick_to_F0, LTC_Uv, LTC_Evaluate, LTC_Evaluate_Volume } = T;
+				materialAnisotropy, D_GGX_Anisotropic, V_GGX_SmithCorrelated_Anisotropic, Schlick_to_F0, LTC_Uv, LTC_Evaluate, LTC_Evaluate_Volume,
+				bitcast, Loop, Switch, stack, Stack, parameter, overloadingFn, cache, subBuild, overrideNode, overrideNodes, replaceDefaultUV, normalView, positionViewDirection, mx_frame, If, property, uniformGroup, sharedUniformGroup, frameGroup } = T;
 
 			const map = new THREE.DataTexture( new Uint8Array( 4 * 16 * 16 ), 16, 16 );
 			map.minFilter = THREE.LinearMipmapLinearFilter;
@@ -217,6 +218,189 @@
 			// `.toAttribute()`.
 			probe( 'subgroup_fragment', () => vec4( subgroupAdd( x() ), quadSwapX( y() ), quadSwapDiagonal( x() ), 1 ) );
 			probe( 'attribute_array', () => vec4( attributeArray( 4, 'vec3' ).toAttribute(), 1 ) );
+
+			// Flow, scope and context: the statement builders, a `Fn()`'s signature
+			// pieces, and the contexts that rebuild a graph with a node replaced.
+			probe( 'bitcast_forms', () => vec4( bitcast( x(), 'uint' ).toFloat(), bitcast( vec2( uv() ), 'ivec2' ).x.toFloat(), bitcast( int( 3 ), 'float' ), 1 ) );
+			probe( 'mat4_forms', () => mat4( vec4( x(), 0, 0, 0 ), vec4( 0, y(), 0, 0 ), vec4( 0, 0, 1, 0 ), vec4( 0, 0, 0, 1 ) )
+				.mul( mat4( new THREE.Matrix4().makeTranslation( 1, 2, 3 ) ) )
+				.mul( mat4( 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 ) ).mul( vec4( uv(), 0, 1 ) ) );
+			probe( 'switch_case', () => Fn( () => {
+				const c = vec3( 0 ).toVar( 'c' );
+				Switch( int( x().mul( 4 ) ) )
+					.Case( 0, () => { c.assign( vec3( 1, 0, 0 ) ); } )
+					.Case( 1, 2, () => { c.assign( vec3( 0, 1, 0 ) ); } )
+					.Default( () => { c.assign( vec3( 0, 0, 1 ) ); } );
+				return vec4( c, 1 );
+			} )() );
+			probe( 'else_if', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				If( x().lessThan( 0.25 ), () => { c.assign( 0.25 ); } )
+					.ElseIf( x().lessThan( 0.5 ), () => { c.assign( 0.5 ); } )
+					.Else( () => { c.assign( 1 ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'stack_node', () => {
+				const c = property( 'float', 'c' );
+				const s = stack();
+				s.assign( c, x() );
+				s.If( y().greaterThan( 0.5 ), () => { c.assign( 1 ); } );
+				s.outputNode = c;
+				return vec4( s, 0, 0, 1 );
+			} );
+			probe( 'to_stack', () => Fn( () => {
+				expression( 'let first = 1.0', 'void' ).toStack();
+				Stack( expression( 'let second = 2.0', 'void' ) );
+				return vec4( uv(), 0, 1 );
+			} )() );
+			probe( 'parameter', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				Loop( { start: int( 0 ), end: int( 4 ), name: 'k' }, () => { c.addAssign( float( parameter( 'int', 'k' ) ) ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'overloading_fn', () => {
+				const one = Fn( ( [ a ] ) => a.mul( 2 ) ).setLayout( { name: 'pick_float', type: 'float', inputs: [ { name: 'a', type: 'float' } ] } );
+				const two = Fn( ( [ a ] ) => a.x.add( a.y ) ).setLayout( { name: 'pick_vec2', type: 'float', inputs: [ { name: 'a', type: 'vec2' } ] } );
+				const both = Fn( ( [ a, b ] ) => a.add( b ) ).setLayout( { name: 'pick_both', type: 'float', inputs: [ { name: 'a', type: 'float' }, { name: 'b', type: 'float' } ] } );
+				const pick = overloadingFn( [ one, two, both ] );
+				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
+			} );
+			// Use src/Three.WebGPU.js and src/Three.TSL.js for intent_*, isolate_siblings and isolate_reentry_*.
+			// At 5f610f5 the bundled pair moves the captured call into the loop.
+			for ( const sibling of [ false, true ] ) for ( const effect of [ false, true ] ) {
+				const name = 'isolate_reentry_' + ( sibling ? 'sibling' : 'parent' ) + ( effect ? '_effect' : '' );
+				probe( name, () => Fn( () => {
+					const c = float( 1 ).toVar( 'c' );
+					const a = float( 0 ).toVar( 'a' );
+					const b = float( 0 ).toVar( 'b' );
+					const d = float( 0 ).toVar( 'd' );
+					const value = effect ? Fn( () => { c.addAssign( 1 ); return c; } )() : c;
+					const e = value.mul( 2 );
+					const shared = cache( e.add( e ), true );
+					If( x().greaterThan( 0.5 ), () => { a.assign( shared ); } );
+					const rest = () => {
+						c.assign( sibling ? 2.5 : 2 );
+						b.assign( e.add( e ) );
+						c.assign( 3 );
+						d.assign( shared );
+						return d;
+					};
+					const last = sibling ? cache( Fn( rest )(), true ) : rest();
+					return vec4( a, b, last, c );
+				} )() );
+			}
+			probe( 'intent_effect', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const twice = Fn( () => { c.addAssign( 1 ); return c; } )().mul( 2 );
+				const first = twice.toVar( 'first' );
+				c.assign( 3 );
+				const saved = cache( twice, true ).toVarIntent();
+				const read = cache( saved, false ).toVar( 'read' );
+				saved.assign( 4 );
+				return vec4( first, read, saved, 1 );
+			} )() );
+			probe( 'isolate_siblings', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				const shared = cache( Fn( () => { c.addAssign( 1 ); return c; } )().mul( 2 ), true );
+				const pair = () => shared.add( shared );
+				return vec4( pair(), cache( pair(), false ), cache( pair(), false ), cache( pair(), true ) );
+			} )() );
+			probe( 'intent_isolate', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const twice = c.mul( 2 );
+				const first = twice.toVar( 'first' );
+				c.assign( 3 );
+				const saved = cache( twice, true ).toVarIntent();
+				const read = cache( saved, false ).toVar( 'read' );
+				saved.assign( 4 );
+				return vec4( first, read, saved, 1 );
+			} )() );
+			probe( 'intent_nested', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = c.mul( 2 ).toVarIntent();
+				const fixed = float( 2 ).mul( 3 ).toVarIntent();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					c.addAssign( saved.add( fixed ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'intent_loop', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = expression( 'c', 'float' ).toVarIntent();
+				const live = c.mul( 2 );
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					const inside = expression( 'c', 'float' ).toVarIntent();
+					c.addAssign( saved.add( live ).add( inside ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'intent_discarded', () => Fn( () => {
+				const value = x().mul( 2 ).toVarIntent();
+				assign( value, float( 3 ) );
+				return vec4( value, 0, 0, 1 );
+			} )() );
+			probe( 'intent_call', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = Fn( () => {
+					c.addAssign( 1 );
+					return c.mul( 2 );
+				} )();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => { c.addAssign( saved ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'var_intent', () => Fn( () => {
+				const kept = x().mul( 2 ).toVarIntent();
+				const written = y().mul( 3 ).toVarIntent();
+				written.addAssign( 1 );
+				return vec4( kept, written, 0, 1 );
+			} )() );
+			probe( 'cache_no_parent', () => {
+				const shared = x().mul( 2 ).add( 1 ).toVar();
+				const plain = y().mul( 5 );
+				return vec4( shared.add( plain ).add( plain ), cache( shared.mul( plain ), false ), cache( shared.sub( plain ), true ), 1 );
+			} );
+			probe( 'isolate_global', Fn( () => {
+				const v = float( 0 ).toVar( 'v' );
+				cache( v.assign( 1 ), true ).toStack();
+				return vec4( v, 0, 0, 1 );
+			} ) );
+			probe( 'isolate_bypass', () => {
+				const v = float( 0 ).toVar( 'v' );
+				const e = v.add( 0.125 );
+				return vec4( e.add( e ).bypass( cache( assign( v, e ), true ) ), 0, 0, 1 );
+			} );
+			probe( 'isolate_in_arms', Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				const twice = x().mul( 2 ).add( 1 );
+				const shared = cache( twice.mul( twice ), true );
+				If( x().greaterThan( 0.5 ), () => {
+					c.assign( shared );
+				} ).Else( () => {
+					c.assign( shared.add( 1 ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} ) );
+			probe( 'sub_build', () => vec4( subBuild( x().mul( 2 ).toVar( 'inner' ), 'LAYER', 'float' ), x().toVar( 'outer' ), 0, 1 ) );
+			probe( 'override_node', () => {
+				const kept = x().mul( 2 );
+				return vec4( overrideNode( kept, y(), kept.add( 1 ) ), overrideNode( kept, () => kept.add( 5 ), kept.mul( 3 ) ), kept, 1 );
+			} );
+			probe( 'override_nodes', () => {
+				const a = x().mul( 2 ), b = y().mul( 3 );
+				return vec4( overrideNodes( [ [ a, b ], [ b, null ] ], a.add( b ) ), 0, 0, 1 );
+			} );
+			probe( 'override_context', () => vec4( normalView.add( positionViewDirection ), 1 ), null, ( m ) => {
+				m.contextNode = overrideNodes( [ [ normalView, vec3( uv(), 0 ) ], [ positionViewDirection, () => vec3( 0, uv() ) ] ] );
+			} );
+			probe( 'replace_default_uv', () => {
+				const made = texture( map );
+				return replaceDefaultUV( ( node ) => uv().mul( node.value.image.width ), made.add( texture( map, uv().add( 0.5 ) ) ) );
+			} );
+			probe( 'mx_frame', () => vec4( float( mx_frame() ), 0, 0, 1 ) );
+
+			probe( 'uniform_groups', () => vec4(
+				uniform( 1 ).setGroup( uniformGroup( 'late', 2 ) ), uniform( 2 ).setGroup( sharedUniformGroup( 'early', - 1 ) ),
+				uniform( 3 ).setGroup( frameGroup ).add( uniform( 4 ) ), uniform( 5 ).setGroup( uniformGroup( 'plain' ) ) ) );
 
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module

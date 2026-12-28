@@ -32,8 +32,8 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, Type};
 use crate::nodes::tsl::{
     array_var, call, float, int, loop_n, luminance, mix, shader_fn, smoothstep, texture,
-    texture_sample, texture_uv, to_var, uniform_array_vec3, uniform_settable, uniform_value, uv,
-    vec4, vec4_join,
+    texture_default, texture_sample, to_var, uniform_array_vec3, uniform_settable, uniform_value,
+    uv, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -283,7 +283,7 @@ impl BloomNode {
         composite_material.fragment_node =
             Some(Self::composite_node(&vertical, radius_node, strength_node));
 
-        let node = to_var(None, texture_uv(&horizontal[0].texture(), uv()));
+        let node = to_var(None, texture_default(&horizontal[0].texture()));
 
         let bloom = Self(Rc::new(BloomState {
             bright,

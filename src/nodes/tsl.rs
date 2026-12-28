@@ -14,11 +14,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::builder::{current_context, push_context};
+use super::builder::{current_context, push_context, GET_UV};
+use super::frame::NodeUpdateType;
 use super::node::{
     BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer, Lazy,
-    LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type, UniformGroup,
-    UniformNode, UniformSource, VarDef, VaryingDef,
+    LiveValue, Node, NodeOverride, NodeOverrides, NodeRef, Object3DScope, SampleMode,
+    SettableValue, Type, UniformGroup, UniformGroupNode, UniformNode, UniformSource, VarDef,
+    VaryingDef, SHARED_GROUP_ORDER,
 };
 use crate::materials::{MeshBasicNodeMaterial, NormalMapType, Side};
 use crate::math::{Color, Matrix3};
@@ -40,6 +42,7 @@ mod instancing;
 mod lighting;
 mod rnoise;
 mod specular_helpers;
+mod stack;
 mod uniform_texture;
 mod utils;
 mod wrappers;
@@ -53,6 +56,7 @@ pub use instancing::{instance, instanced_mesh, InstanceAttribute};
 pub use lighting::*;
 pub use rnoise::*;
 pub use specular_helpers::*;
+pub use stack::*;
 pub use uniform_texture::*;
 pub use utils::*;
 pub use wrappers::*;
@@ -95,6 +99,22 @@ pub struct OverrideNodes {
     pub position_view_direction: Option<NodeRef>,
     /// Replaces `normalView` for the material's whole setup.
     pub normal_view: Option<NodeRef>,
+    /// Every other node replaced; see [`with`](Self::with).
+    pub(crate) nodes: NodeOverrides,
+}
+
+impl OverrideNodes {
+    /// `material.contextNode = overrideNode( target, value )`: `target`
+    /// replaced throughout the material's graph. See [`override_nodes`].
+    pub fn with(mut self, target: impl Into<NodeRef>, value: impl Into<NodeOverride>) -> Self {
+        self.nodes.0.push((target.into(), Some(value.into())));
+        self
+    }
+
+    /// The nodes [`with`](Self::with) replaced, if any.
+    pub(crate) fn node_map(&self) -> Option<Rc<NodeOverrides>> {
+        (!self.nodes.0.is_empty()).then(|| Rc::new(self.nodes.clone()))
+    }
 }
 
 impl std::hash::Hash for OverrideNodes {
@@ -106,6 +126,9 @@ impl std::hash::Hash for OverrideNodes {
         ] {
             node.as_ref().map(|n| n.key()).hash(state);
         }
+        for (target, value) in &self.nodes.0 {
+            (target.key(), value.as_ref().map(NodeOverride::key)).hash(state);
+        }
     }
 }
 
@@ -116,13 +139,16 @@ pub(crate) fn with_override_nodes<R>(
     overrides: Option<&OverrideNodes>,
     f: impl FnOnce() -> R,
 ) -> R {
-    let _overrides = push_context(|cx| cx.override_nodes = overrides.cloned());
+    let _overrides = push_context(|cx| {
+        cx.override_nodes = overrides.cloned();
+        cx.node_overrides = overrides.and_then(OverrideNodes::node_map);
+    });
     f()
 }
 
 /// The override for one of the three accessors, or `None` outside an override
 /// context.
-fn override_node(pick: fn(&OverrideNodes) -> &Option<NodeRef>) -> Option<NodeRef> {
+fn accessor_override(pick: fn(&OverrideNodes) -> &Option<NodeRef>) -> Option<NodeRef> {
     current_context(|cx| cx.override_nodes.as_ref().and_then(|o| pick(o).clone()))
 }
 
@@ -148,14 +174,35 @@ thread_local! {
     /// process must not inherit the first one's node.
     static POSITION_VIEW: RefCell<HashMap<Option<usize>, (NodeRef, NodeRef)>> =
         RefCell::new(HashMap::new());
+    /// `positionViewDirection`, by whether the camera is orthographic.
+    static POSITION_VIEW_DIRECTION: RefCell<HashMap<bool, NodeRef>> =
+        RefCell::new(HashMap::new());
 }
 
-/// `NodeBuilder.getSubBuildProperty( name )`: inside a layer a var's name is
-/// prefixed with the layer's, which is where `NORMAL_normalView` comes from.
+thread_local! {
+    // The specialized graphs live in thread-local caches for the same lifetime.
+    static SHARED_ACCESSORS: RefCell<HashMap<usize, &'static str>> = RefCell::new(HashMap::new());
+}
+
+/// Give each specialization the identity of three's single accessor node.
+fn register_accessor(node: &NodeRef, name: &'static str) {
+    SHARED_ACCESSORS.with(|names| names.borrow_mut().insert(node.key(), name));
+}
+
+pub(crate) fn shared_accessor(node: &NodeRef) -> Option<&'static str> {
+    SHARED_ACCESSORS.with(|names| names.borrow().get(&node.key()).copied())
+}
+
+/// The layers three's accessors declare (`Fn( … ).once( [ 'NORMAL', … ] )`).
+const ACCESSOR_SUB_BUILDS: [&str; 3] = ["NORMAL", "POSITION", "VERTEX"];
+
+/// `NodeBuilder.getSubBuildProperty( name )`: a var an accessor declares for
+/// a layer has its name prefixed with the layer's, which is where
+/// `NORMAL_normalView` comes from. A layer no accessor declares names nothing.
 fn sub_build_name(name: &str) -> String {
     match current_context(|cx| cx.sub_build) {
-        Some(layer) => format!("{layer}_{name}"),
-        None => name.to_string(),
+        Some(layer) if ACCESSOR_SUB_BUILDS.contains(&layer) => format!("{layer}_{name}"),
+        _ => name.to_string(),
     }
 }
 
@@ -179,27 +226,95 @@ pub fn context(node: impl Into<NodeRef>, value: ContextValue) -> NodeRef {
 /// `getUV` in the context, so that every texture tap in it that has no uv of
 /// its own reads `uv` instead of `uv()`.
 ///
-/// The taps that honour it are the ones whose uv is decided when they are
-/// built, not when they are made: a [`CustomNode`] that asks
-/// `builder.context( "getUV" )` — the
-/// [`RetroPassNode`](crate::nodes::display::RetroPassNode)'s texture, which is
-/// what `webgpu_postprocessing_retro` wraps — and a [`texture`] call made
-/// inside one's `setup`. A tap already made, `pass( … )`'s among them, has its
-/// uv. Three's `callback` may be a function of the texture node; the port
-/// takes the uv itself, which is what `() => uv` amounts to. See
-/// `docs/nodes.md` §79.
+/// It applies to every [`texture`] tap `node` reaches, already made or made
+/// in a `setup`, to a pass's or an effect's texture node read as a value, and
+/// to a [`CustomNode`] that asks `builder.context( "getUV" )`. A tap given a
+/// uv keeps it. For three's callback of the texture node see
+/// [`replace_default_uv_with`]. See `docs/nodes.md` §79.
 pub fn replace_default_uv(uv: impl Into<NodeRef>, node: impl Into<NodeRef>) -> NodeRef {
-    context(node, ContextValue::new().set("getUV", uv))
+    context(node, ContextValue::new().set(GET_UV, uv))
+}
+
+/// [`replace_default_uv`] with three's callback: `callback` is handed the
+/// texture of each tap that has no uv of its own and returns the uv for it.
+/// The texture's uv matrix is still applied after it.
+pub fn replace_default_uv_with(
+    callback: impl Fn(&TextureSource) -> NodeRef + 'static,
+    node: impl Into<NodeRef>,
+) -> NodeRef {
+    let value = ContextValue {
+        get_uv: Some(super::node::UvCallback(Rc::new(callback))),
+        ..ContextValue::default()
+    };
+    context(node, value)
+}
+
+/// `overrideNodes( [ [ target, value ], … ], node )` —
+/// `OverrideContextNode.js`: `node` built with every `target` in it replaced.
+/// A value is a node or a [`NodeOverride`] callback given the builder, called
+/// once per target; `None`, three's `null`, leaves the target as it is.
+///
+/// Targets match by identity, as three's `Map` keys do: the accessor
+/// singletons (`positionView`), or a node the caller kept. A value may read
+/// its own target, which is then the original. A nested override replaces the
+/// whole map rather than adding to it, as three's context merge does. For a
+/// material's whole graph see [`OverrideNodes::with`].
+pub fn override_nodes(
+    overrides: Vec<(NodeRef, Option<NodeOverride>)>,
+    node: impl Into<NodeRef>,
+) -> NodeRef {
+    let value = ContextValue {
+        override_nodes: Some(Rc::new(NodeOverrides(overrides))),
+        ..ContextValue::default()
+    };
+    context(node, value)
+}
+
+/// `overrideNode( target, value, node )` — [`override_nodes`] for one target.
+pub fn override_node(
+    target: impl Into<NodeRef>,
+    value: impl Into<NodeOverride>,
+    node: impl Into<NodeRef>,
+) -> NodeRef {
+    override_nodes(vec![(target.into(), Some(value.into()))], node)
 }
 
 /// `isolate( node )` — `IsolateNode.js`: `node` is built in a `NodeCache` of
 /// its own whose parent is the current one. A node that the subgraph reaches
 /// for the first time is counted, set up and declared there, so the same node
 /// reached again outside is a stranger to it; a node already known outside
-/// is shared. `cache( node, false )`, the deprecated parentless form, is not
-/// ported.
+/// is shared.
 pub fn isolate(node: impl Into<NodeRef>) -> NodeRef {
     NodeRef::new(Node::Isolate { node: node.into() })
+}
+
+/// `cache( node, parent )` — deprecated in three (r181) for [`isolate`], which
+/// is `parent = true`. With `parent = false` the node's cache has no parent:
+/// nothing built outside is visible inside, so what the subgraph shares with
+/// its surroundings is built again, except vars, properties, varyings and
+/// attributes.
+#[deprecated(note = "three.js r181 renamed `cache()` to `isolate()`")]
+pub fn cache(node: impl Into<NodeRef>, parent: bool) -> NodeRef {
+    let node = node.into();
+    NodeRef::new(if parent {
+        Node::Isolate { node }
+    } else {
+        Node::IsolateRoot { node }
+    })
+}
+
+/// `subBuild( node, name )` — `SubBuildNode.js`: `node`'s graph built inside
+/// the sub-build layer `name`. The port's TSL is eager, so the graph is made
+/// by a closure: an accessor that declares the layer (`normalView` declares
+/// `NORMAL`) picks its form while it runs. In such a layer the port prefixes
+/// every var named in the closure, where three prefixes the accessor's only.
+pub fn sub_build(name: &'static str, node: impl FnOnce() -> NodeRef) -> NodeRef {
+    let node = in_sub_build(name, node);
+    let value = ContextValue {
+        sub_build: Some(name),
+        ..ContextValue::default()
+    };
+    context(node, value)
 }
 
 /// `new MyNode( … )` for a [`CustomNode`] defined outside the crate.
@@ -318,6 +433,8 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         camera_projection_matrix().mul(view.clone()),
     );
     let pair = (view, mvp);
+    register_accessor(&pair.0, "positionView");
+    register_accessor(&pair.1, "modelViewProjection");
     POSITION_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -529,6 +646,40 @@ pub fn uniform(
     })))
 }
 
+/// `uniformGroup( name, order, updateType )` — `UniformGroupNode.js`: a
+/// uniform block named `name` for the uniforms given it with
+/// [`NodeRef::set_group`]. Three's defaults are an `order` of 1 and no update
+/// type, [`NodeUpdateType::None`]: the block is written once, and again after
+/// each [`needs_update`](UniformGroupNode::needs_update).
+pub fn uniform_group(
+    name: &'static str,
+    order: i32,
+    update_type: NodeUpdateType,
+) -> UniformGroupNode {
+    UniformGroupNode::new(name, order, update_type)
+}
+
+/// `sharedUniformGroup( name, order, updateType )`: a [`uniform_group`] that
+/// three keeps in one buffer for every object that draws it, with a default
+/// `order` of 0. The port gives each draw a buffer, `renderGroup`'s included,
+/// so here the two differ by name only (`docs/nodes.md` §100, #94).
+pub fn shared_uniform_group(
+    name: &'static str,
+    order: i32,
+    update_type: NodeUpdateType,
+) -> UniformGroupNode {
+    UniformGroupNode::new(name, order, update_type)
+}
+
+/// `frameGroup` — `sharedUniformGroup( 'frame', 0, NodeUpdateType.FRAME )`:
+/// written once per frame per draw slot. Shared binding identity is tracked in #94.
+pub fn frame_group() -> UniformGroupNode {
+    thread_local! { static CELL: Lazy<UniformGroupNode> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| shared_uniform_group("frame", SHARED_GROUP_ORDER, NodeUpdateType::Frame))
+    })
+}
+
 /// `node.toVar( name )`. The name passes through `sub_build_name()`, so a var
 /// declared while a sub-build layer is open takes the layer's prefix.
 pub fn to_var(name: Option<&'static str>, value: NodeRef) -> NodeRef {
@@ -552,19 +703,17 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
     })))
 }
 
-/// `node.toVarIntent()` — what `pow()`, `mix()` and the other
-/// `nodeProxyIntent` functions wrap their result in — for a node that is then
-/// assigned to.
+/// `node.toVarIntent()`: use the expression directly unless this shader
+/// assigns to it or a later loop needs its value captured at declaration.
 ///
-/// Three's intent var is transparent until an `assign()` targets it: built as
-/// a value it is its inner node, and built as an assignment target it becomes
-/// a function-scope `var nodeVarN : T = …;` (`NodeVar.local`). The port
-/// decides at construction rather than at build, so this is the second form
-/// only, and a caller uses it where the JS goes on to `.mulAssign()` (or any
-/// other assign) the result of one of those functions — `SkyMesh`'s
-/// `Lin.mulAssign( … )` is the first. Everywhere else the plain node already
-/// is three's output.
+/// Adds the declaration to the active [`stack_body`]. In an explicit
+/// statement list, place the returned node before the loop or assignment.
 pub fn to_var_intent(value: NodeRef) -> NodeRef {
+    to_stack(var_intent_node(value))
+}
+
+/// Internal bodies place their own statements without touching a caller's stack.
+pub(crate) fn var_intent_node(value: NodeRef) -> NodeRef {
     let ty = value.ty();
     NodeRef::new(Node::VarIntent(Rc::new(VarDef {
         name: None,
@@ -2013,6 +2162,7 @@ pub fn tbn_view_matrix() -> NodeRef {
             vec![tangent_view(), bitangent_view(), normal_view()],
         ),
     );
+    register_accessor(&node, "TBNViewMatrix");
     CELL.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -2543,6 +2693,20 @@ impl NodeRef {
     /// `node.toVar( name )` — see [`to_var`].
     pub fn to_var(&self, name: &'static str) -> NodeRef {
         to_var(Some(name), self.clone())
+    }
+
+    /// `uniform.setGroup( group )`: the uniform in the block `group`. Three
+    /// moves the node itself; the port returns a new one over the same value,
+    /// so use what this returns.
+    ///
+    /// # Panics
+    ///
+    /// If the node is not a uniform.
+    pub fn set_group(&self, group: impl Into<UniformGroup>) -> NodeRef {
+        let Node::Uniform(u) = self.node() else {
+            panic!("three-rs: set_group() needs a uniform()");
+        };
+        uniform(u.source.clone(), u.ty, group.into(), u.name.get())
     }
 
     /// `node.context( { … } )` — see [`context`].
@@ -3570,7 +3734,7 @@ pub fn clip_space() -> NodeRef {
 /// `positionView` — `Position.js`' `Fn( builder =>
 /// builder.context.setupPositionView() ).once( [ 'POSITION', 'VERTEX' ] )`.
 pub fn position_view() -> NodeRef {
-    if let Some(node) = override_node(|o| &o.position_view) {
+    if let Some(node) = accessor_override(|o| &o.position_view) {
         return node;
     }
     position_view_pair().0
@@ -3622,32 +3786,24 @@ accessor!(
 /// so the first caller's layer (`reflect_view` in the `NORMAL` layer, say)
 /// does not prefix the var for every later one.
 pub fn position_view_direction() -> NodeRef {
-    if let Some(node) = override_node(|o| &o.position_view_direction) {
+    if let Some(node) = accessor_override(|o| &o.position_view_direction) {
         return node;
     }
-    thread_local! {
-        static PERSPECTIVE: Lazy<NodeRef> = const { Lazy::new() };
-        static ORTHOGRAPHIC: Lazy<NodeRef> = const { Lazy::new() };
+    let orthographic = current_context(|cx| cx.orthographic_camera);
+    if let Some(node) = POSITION_VIEW_DIRECTION.with(|m| m.borrow().get(&orthographic).cloned()) {
+        return node;
     }
-    if current_context(|cx| cx.orthographic_camera) {
-        ORTHOGRAPHIC.with(|c| {
-            c.get(|| {
-                outside_sub_build(|| to_var(Some("positionViewDirection"), vec3(0.0, 0.0, 1.0)))
-            })
-        })
-    } else {
-        PERSPECTIVE.with(|c| {
-            c.get(|| {
-                outside_sub_build(|| {
-                    to_var(
-                        Some("positionViewDirection"),
-                        to_varying(Some("v_positionViewDirection"), position_view().negate())
-                            .normalize(),
-                    )
-                })
-            })
-        })
-    }
+    let node = outside_sub_build(|| {
+        let value = if orthographic {
+            vec3(0.0, 0.0, 1.0)
+        } else {
+            to_varying(Some("v_positionViewDirection"), position_view().negate()).normalize()
+        };
+        to_var(Some("positionViewDirection"), value)
+    });
+    register_accessor(&node, "positionViewDirection");
+    POSITION_VIEW_DIRECTION.with(|m| m.borrow_mut().insert(orthographic, node.clone()));
+    node
 }
 accessor!(
     /// `normalFlat` — `positionView.dFdx().cross( positionView.dFdy() )
@@ -3685,6 +3841,7 @@ pub fn normal_view_geometry() -> NodeRef {
         .normalize()
     };
     let node = to_var(Some("normalViewGeometry"), value);
+    register_accessor(&node, "normalViewGeometry");
     NORMAL_VIEW_GEOMETRY.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -3714,7 +3871,7 @@ fn normal_key() -> NormalViewKey {
         // An `overrideNodes( [ [ normalView, … ] ] )` material reads a wholly
         // different `normalView`, so everything cached off it — `normalWorld`,
         // the tangent frame, the TBN matrix — has to be cached separately too.
-        override_node(|o| &o.normal_view).map(|n| n.key()),
+        accessor_override(|o| &o.normal_view).map(|n| n.key()),
     )
 }
 
@@ -3736,7 +3893,7 @@ pub fn normal_view() -> NodeRef {
     // is*, with no `toVar` of its own, which is why three's deferred resolve
     // shader inlines `nodeVar4.xyz` at every use instead of declaring a
     // `normalView` var.
-    if let Some(node) = override_node(|o| &o.normal_view) {
+    if let Some(node) = accessor_override(|o| &o.normal_view) {
         return node;
     }
     let key = normal_key();
@@ -3754,6 +3911,7 @@ pub fn normal_view() -> NodeRef {
             None => negated_on_back_side(normal_view_geometry()),
         },
     );
+    register_accessor(&node, "normalView");
     NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -3793,6 +3951,8 @@ fn view_frame() -> (NodeRef, NodeRef) {
         to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
         to_var_untagged("bitangentViewFrame", b.mul(scale)),
     );
+    register_accessor(&pair.0, "tangentViewFrame");
+    register_accessor(&pair.1, "bitangentViewFrame");
     VIEW_FRAME.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -3822,6 +3982,8 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
     // as zero on a geometry that has none.
     if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
         let pair = tangent_attribute_frame();
+        register_accessor(&pair.0, "tangentView");
+        register_accessor(&pair.1, "bitangentView");
         TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
         return pair;
     }
@@ -3840,6 +4002,8 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
         to_var(Some("tangentView"), frame(tangent)),
         to_var(Some("bitangentView"), frame(bitangent)),
     );
+    register_accessor(&pair.0, "tangentView");
+    register_accessor(&pair.1, "bitangentView");
     TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
 }
@@ -3939,6 +4103,7 @@ accessor!(
 /// the material's shading flags needs, so a second material in the process
 /// does not inherit the first one's node.
 fn keyed_by_normal(
+    name: &'static str,
     cell: &'static std::thread::LocalKey<RefCell<HashMap<NormalViewKey, NodeRef>>>,
     build: impl FnOnce() -> NodeRef,
 ) -> NodeRef {
@@ -3947,6 +4112,7 @@ fn keyed_by_normal(
         return node;
     }
     let node = build();
+    register_accessor(&node, name);
     cell.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -3958,6 +4124,7 @@ type ViewRayKey = (NormalViewKey, usize);
 /// [`keyed_by_normal`] for an accessor that also reads
 /// [`position_view_direction`].
 fn keyed_by_view_ray(
+    name: &'static str,
     cell: &'static std::thread::LocalKey<RefCell<HashMap<ViewRayKey, NodeRef>>>,
     build: impl FnOnce() -> NodeRef,
 ) -> NodeRef {
@@ -3966,6 +4133,7 @@ fn keyed_by_view_ray(
         return node;
     }
     let node = build();
+    register_accessor(&node, name);
     cell.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -3981,7 +4149,7 @@ pub fn tangent_world() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("tangentWorld", &CELL, || {
         let world = in_sub_build("VERTEX", || {
             transform_direction(camera_world_matrix(), tangent_view())
         });
@@ -4017,7 +4185,7 @@ pub fn bitangent_geometry() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentGeometry", &CELL, || {
         to_var(
             Some("bitangentGeometry"),
             get_bitangent(
@@ -4035,7 +4203,7 @@ pub fn bitangent_local() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentLocal", &CELL, || {
         to_var(
             Some("bitangentLocal"),
             get_bitangent(
@@ -4053,7 +4221,7 @@ pub fn bitangent_world() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<NormalViewKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_normal(&CELL, || {
+    keyed_by_normal("bitangentWorld", &CELL, || {
         to_var(
             Some("bitangentWorld"),
             get_bitangent(
@@ -4072,7 +4240,9 @@ pub fn parallax_direction() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || position_view_direction().mul(tbn_view_matrix()))
+    keyed_by_view_ray("parallaxDirection", &CELL, || {
+        position_view_direction().mul(tbn_view_matrix())
+    })
 }
 
 /// `parallaxUV( uv, scale )` — `uv.sub( parallaxDirection.mul( scale ) )`.
@@ -4107,6 +4277,7 @@ pub fn normal_world() -> NodeRef {
             .xyz()
             .normalize(),
     );
+    register_accessor(&node, "normalWorld");
     NORMAL_WORLD.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -4133,6 +4304,7 @@ pub fn normal_world_geometry() -> NodeRef {
         };
         to_var(Some("normalWorldGeometry"), normal.normalize())
     });
+    register_accessor(&node, "normalWorldGeometry");
     CELL.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -4147,7 +4319,7 @@ pub fn reflect_view() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("reflectView", &CELL, || {
         reflect(position_view_direction().negate(), normal_view())
     })
 }
@@ -4158,7 +4330,7 @@ pub fn refract_view() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("refractView", &CELL, || {
         refract(
             position_view_direction().negate(),
             normal_view(),
@@ -4173,7 +4345,7 @@ pub fn reflect_vector() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("reflectVector", &CELL, || {
         to_var(
             Some("reflectVector"),
             transform_direction(camera_world_matrix(), reflect_view()),
@@ -4186,7 +4358,7 @@ pub fn refract_vector() -> NodeRef {
     thread_local! {
         static CELL: RefCell<HashMap<ViewRayKey, NodeRef>> = RefCell::new(HashMap::new());
     }
-    keyed_by_view_ray(&CELL, || {
+    keyed_by_view_ray("refractVector", &CELL, || {
         to_var(
             Some("refractVector"),
             transform_direction(camera_world_matrix(), refract_view()),
@@ -4558,6 +4730,7 @@ pub fn clearcoat_normal_view() -> NodeRef {
         return node;
     }
     let node = to_var(Some("clearcoatNormalView"), value);
+    register_accessor(&node, "clearcoatNormalView");
     CLEARCOAT_NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -4647,6 +4820,18 @@ fn padded_matrix(matrix: &Matrix3) -> Vec<f64> {
         .collect()
 }
 
+/// A tap of a texture node made without a uv — `passNode.getTextureNode()`,
+/// an effect's output: `uv()`, or what
+/// [`replace_default_uv`] puts in its place. No uv matrix: three's
+/// `PassTextureNode` turns it off.
+pub(crate) fn texture_default(map: &Texture) -> NodeRef {
+    let uv = NodeRef::new(Node::DefaultUv {
+        texture: TextureSource::Texture2D(map.clone()),
+        uv: default_uv(map),
+    });
+    texture_uv(map, uv)
+}
+
 /// `TextureNode.getDefaultUV()` — `uv( texture.channel )`.
 fn default_uv(map: &Texture) -> NodeRef {
     match map.channel() {
@@ -4667,19 +4852,28 @@ fn default_uv(map: &Texture) -> NodeRef {
 /// during its setup, or a [`context`] around an inline body. An unfilterable
 /// map keeps its `textureLoad`, which already reads level 0.
 pub fn texture(map: &Texture) -> NodeRef {
-    let (get_uv, level) = current_context(|cx| {
+    let source = TextureSource::Texture2D(map.clone());
+    let (get_uv, callback, level) = current_context(|cx| {
         (
-            cx.extra.get("getUV").cloned(),
+            cx.extra.get(GET_UV).cloned(),
+            cx.get_uv.clone(),
             cx.extra.get("getTextureLevel").cloned(),
         )
     });
-    let uv = get_uv.unwrap_or_else(|| default_uv(map));
+    let uv = get_uv
+        .or_else(|| callback.map(|callback| (callback.0)(&source)))
+        .unwrap_or_else(|| {
+            NodeRef::new(Node::DefaultUv {
+                texture: source.clone(),
+                uv: default_uv(map),
+            })
+        });
     let mode = match (sample_mode_for(map), level) {
         (SampleMode::Sample, Some(level)) => SampleMode::Level(level),
         (mode, _) => mode,
     };
     texture_node(
-        TextureSource::Texture2D(map.clone()),
+        source,
         transformed_uv(uv, (0, map.id()), live_uv_matrix(map)),
         mode,
         texture_type_for(map),
@@ -5491,13 +5685,21 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     )
 }
 
+/// The default uv of a depth tap, which [`replace_default_uv`] can replace.
+fn depth_default_uv(map: &DepthTexture) -> NodeRef {
+    NodeRef::new(Node::DefaultUv {
+        texture: TextureSource::Depth(map.clone()),
+        uv: uv(),
+    })
+}
+
 /// `texture( depthTexture )` — a depth texture is not filterable, so three.js
 /// emits a `textureLoad` with no sampler binding at all.
 pub fn depth_texture(map: &DepthTexture) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
         transformed_uv(
-            uv(),
+            depth_default_uv(map),
             (1, map.id()),
             UniformSource::Value(padded_matrix(&Matrix3::identity())),
         ),
@@ -5539,7 +5741,7 @@ pub fn depth_texture_sample(map: &DepthTexture, coord: NodeRef) -> NodeRef {
 /// a `PassTextureNode` calls `setUpdateMatrix( false )`, so the pass's depth
 /// attachment carries no `mat3x3` in the object uniform block.
 pub fn pass_depth_texture(map: &DepthTexture) -> NodeRef {
-    pass_depth_texture_uv(map, uv())
+    pass_depth_texture_uv(map, depth_default_uv(map))
 }
 
 /// `passNode.getTextureNode( 'depth' ).sample( coord )` — the pass's depth
@@ -7130,7 +7332,7 @@ pub fn cdl(
     luminance_coefficients: NodeRef,
 ) -> NodeRef {
     let luma = color.rgb().dot(luminance_coefficients);
-    let v = to_var_intent(color.rgb().mul(slope).add(offset).max(float(0.0)));
+    let v = var_intent_node(color.rgb().mul(slope).add(offset).max(float(0.0)));
     // Three's `pv = v.pow( power )` is one node read in three `If` scopes, and
     // its builder re-emits it in each; a fresh `pow` per channel does the
     // same here, where one shared node would be promoted to a var per scope.
@@ -7342,7 +7544,11 @@ pub fn unpremultiply_alpha(color: NodeRef) -> NodeRef {
 /// A sequence of statements followed by the value they produce — what an
 /// inlined `Fn()` whose body uses `toVar()` / `assign()` amounts to.
 pub fn block(statements: Vec<NodeRef>, result: NodeRef) -> NodeRef {
-    NodeRef::new(Node::Block { statements, result })
+    NodeRef::new(Node::Block {
+        statements,
+        result,
+        bypass: false,
+    })
 }
 
 /// `Loop( count, ( { i } ) => { … } )`. `body` is called with the loop index.

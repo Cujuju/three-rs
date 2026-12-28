@@ -61,6 +61,12 @@ impl MaterialId {
         })
     }
 
+    /// The id a snapshot was taken from, for a copy that stands for the
+    /// original and is never drawn itself.
+    pub(crate) fn of(key: usize) -> Self {
+        MaterialId(key)
+    }
+
     /// The number itself, for keying on.
     pub fn get(&self) -> usize {
         self.0

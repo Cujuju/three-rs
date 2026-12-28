@@ -231,6 +231,7 @@ fn main() {
             array_cameras: 0,
             orthographic: false,
             ambient_occlusion: None,
+            indirect_light: None,
             clipping: None,
             float32_filterable: false,
             ..SetupContext::default()

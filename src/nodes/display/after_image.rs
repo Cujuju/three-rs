@@ -14,7 +14,9 @@
 //! order.
 
 use crate::materials::MeshBasicNodeMaterial;
-use crate::nodes::tsl::{block, float, max, sign, texture_uv, to_const, to_var, uv};
+use crate::nodes::tsl::{
+    block, float, max, sign, texture_default, texture_uv, to_const, to_var, uv,
+};
 use crate::nodes::NodeRef;
 use crate::objects::QuadMesh;
 use crate::renderer::{RenderTarget, RenderTargetOptions, Renderer, OUTPUT_ATTACHMENT};
@@ -84,7 +86,7 @@ impl AfterImageNode {
         material.name = "AfterImage".into();
         material.fragment_node = Some(fragment);
 
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
 
         Self {
             target,

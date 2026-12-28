@@ -38,8 +38,8 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
     abs, block, break_loop, discard, dot, float, if_else, if_then, int, loop_options, max, mix,
-    sign, sqrt, step, texture_uv, texture_with_uv, to_const, to_var, to_varying, uniform_settable,
-    uv, vec2, vec2_join, vec4, vec4_join,
+    sign, sqrt, step, texture_default, texture_uv, texture_with_uv, to_const, to_var, to_varying,
+    uniform_settable, uv, vec2, vec2_join, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -203,7 +203,7 @@ impl SmaaNode {
 
     /// `passTexture( this, this._renderTargetBlend.texture )` at `uv()`.
     pub fn node(&self) -> NodeRef {
-        texture_uv(&self.0.blend_target.texture(), uv())
+        texture_default(&self.0.blend_target.texture())
     }
 
     /// The edges pass's material, for the WGSL gate.
