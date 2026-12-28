@@ -3943,8 +3943,10 @@ A graph can hold a light (issue #89). `src/nodes/lighting.rs` has the nodes and
   does. `shadow( light, custom )` always has a slot and map of its own.
 * **Program key.** Most graphs read no light and are keyed as before. A program
   that does records which (`NodeProgram::light_reads`), and its material's
-  later lookups add those lights' kind, scene index, `castShadow`, filter and
-  the renderer's shadow state to the key.
+  later lookups add those lights' kind, scene index, `castShadow`, projected
+  maps, shadow nodes, filters and the renderer's shadow state to the key.
+  Each variant owns its reads. When the last graph and variant release a slot,
+  its cached matrix goes too.
 * **Names.** A nested context declares a second `directDiffuse`, `irradiance`
   and so on. A `toVar( name )` whose name another node has taken is renamed
   `name_1`, as in three.
@@ -4272,7 +4274,7 @@ Three pieces were missing from the port:
   PCF filter keeps its five vogel-disk taps inside it. The port is
   `ShadowMap::Transmitted { map, color }`, wrapping the planar or filtered
   map the light would have had. `phong::shadow_factor_transmitted` builds the
-  receiver side. `Renderer::render_shadows` wraps each spot or directional map
+  receiver side. `ShadowTargets::planar_map` wraps each spot or directional map
   in it when `shadow_map_transmitted` is set.
 * **`material.castShadowNode` and `material.castShadowPositionNode`.**
   `Renderer._getShadowNodes()` makes the override material's colour
@@ -6746,7 +6748,7 @@ for every light that has a shadow, whether or not a shader reads it. Spot
 lights first refresh the shadow camera's projection, as
 `SpotLightShadow.updateMatrices()` does. The two `src/renderer/mod.rs` unit
 tests pin the uniform's bytes for a moving light, and pin that a rendered
-shadow's matrix is left to `render_shadows()`.
+shadow's matrix is left to `render_scene_shadow()`.
 
 Two details differ:
 

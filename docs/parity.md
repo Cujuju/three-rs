@@ -1279,15 +1279,15 @@ Missing (Absent): `materialReference`.
 | `lightTargetPosition` | Present | light_target_position (src/nodes/tsl.rs:1091) | indirect: used by src/nodes/tsl.rs |  |
 | `lightViewPosition` | Present | light_view_position (src/nodes/tsl.rs:1059) | indirect: used by src/materials/phong.rs |  |
 | `lightTargetDirection` | Present | light_target_direction (src/nodes/tsl.rs:4926) | indirect: used by src/materials/phong.rs |  |
-| `lights` | Present | lights (src/nodes/tsl/lighting.rs:507) -> LightsNode (src/nodes/lighting.rs:324) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs, webgpu_lights_selective (graded) | takes lights or scene indices; for lights_node and lighting_context (docs/nodes.md §40.5) |
-| `lightingContext` | Present | lighting_context (src/nodes/tsl/lighting.rs:522), LightingContextNode (src/nodes/lighting.rs:369) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | takes its lighting model as an argument only, not from an enclosing context; the built-in models are not exposed as a LightingModel (docs/nodes.md §40.5) |
+| `lights` | Present | lights (src/nodes/tsl/lighting.rs:507) -> LightsNode (src/nodes/lighting.rs:335) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs, webgpu_lights_selective (graded) | takes lights or scene indices; for lights_node and lighting_context (docs/nodes.md §40.5) |
+| `lightingContext` | Present | lighting_context (src/nodes/tsl/lighting.rs:522), LightingContextNode (src/nodes/lighting.rs:380) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | takes its lighting model as an argument only, not from an enclosing context; the built-in models are not exposed as a LightingModel (docs/nodes.md §40.5) |
 | `shadowPositionWorld` | Present | shadow_position_world (src/nodes/tsl.rs:4908) | indirect: used by src/lights/point_shadow.rs |  |
 | `BasicPointShadowFilter` | Present | basic_point_shadow_filter (src/lights/point_shadow.rs:88) | indirect: used by src/lights/shadow_filter.rs |  |
 | `PointShadowFilter` | Present | point_shadow_filter (src/lights/point_shadow.rs:107) | indirect: used by src/lights/shadow_filter.rs |  |
 | `pointShadow` | Present | point_shadow (src/nodes/tsl/lighting.rs:566) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs, webgpu_shadowmap_pointlight (graded, the same map and filters) | docs/nodes.md §40.5 |
 | `directPointLight` | Present | direct_point_light (src/nodes/tsl.rs:1458) | tests/nodes_tsl_batch.rs (direct_point_light_matches) | returns the (lightDirection, lightColor) pair |
 | `getDistanceAttenuation` | Present | distance_attenuation (src/materials/phong.rs:29) | indirect: used by src/materials/phong.rs |  |
-| `shadow` | Present | shadow (src/nodes/tsl/lighting.rs:556), ShadowNode (src/nodes/lighting.rs:410) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | renders its own map per light node; a caster reads every shadow as 1 in a shadow pass, where three can fail WebGPU validation (docs/nodes.md §40.5) |
+| `shadow` | Present | shadow (src/nodes/tsl/lighting.rs:556), ShadowNode (src/nodes/lighting.rs:421) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | renders its own map per light node; a caster reads every shadow as 1 in a shadow pass, where three can fail WebGPU validation (docs/nodes.md §40.5) |
 | `BasicShadowFilter` | Present | basic_shadow_filter (src/lights/shadow_filter.rs:186) | indirect: used by src/lights/mod.rs |  |
 | `PCFShadowFilter` | Present | pcf_shadow_filter (src/lights/shadow_filter.rs:194) | indirect: used by src/lights/mod.rs |  |
 | `VSMShadowFilter` | Present | vsm_shadow_filter (src/lights/shadow_filter.rs:227) | indirect: used by src/lights/mod.rs |  |

@@ -24,6 +24,7 @@ const ROWS: usize = 2;
 /// The page's viewport, which its canvas does not fill.
 const FRAME_HEIGHT: usize = 500;
 const HALF_EXTENT: f64 = 4.0;
+const CACHE_GRACE_FRAMES: usize = 4;
 /// The e2e ladder's limits (`docs/parity.md`, "Pages"): a pixel differs above
 /// 2 of 255, and 0.1% of the frame may.
 const CHANNEL_TOLERANCE: u8 = 2;
@@ -134,7 +135,7 @@ fn lighting_nodes_match_three() {
 
     let mut different = vec![0usize; names.len()];
     let mut worst = 0;
-    for (i, (ours, theirs)) in pixels.chunks_exact(4).zip(expected).enumerate() {
+    for (i, (ours, theirs)) in pixels.as_chunks::<4>().0.iter().zip(expected).enumerate() {
         let (x, y) = (i % (TILE * COLUMNS), i / (TILE * COLUMNS));
         let delta = (0..3).map(|c| ours[c].abs_diff(theirs[c])).max().unwrap();
         worst = worst.max(delta);
@@ -250,13 +251,13 @@ fn shadow_nodes_follow_the_shadow_map_type() {
         ShadowMapType::Vsm,
         ShadowMapType::Basic,
     ] {
-        for (stage, shaded, clear) in [
-            (&mut parallel, PARALLEL_SHADOW, PARALLEL_LIT),
-            (&mut cube, POINT_SHADOW, POINT_LIT),
+        for (name, stage, shaded, clear) in [
+            ("directional", &mut parallel, PARALLEL_SHADOW, PARALLEL_LIT),
+            ("point", &mut cube, POINT_SHADOW, POINT_LIT),
         ] {
             stage.renderer.shadow_map_type = kind;
-            stage.assert_shadowed(shaded, &format!("{kind:?}"));
-            stage.assert_lit(clear, &format!("{kind:?}"));
+            stage.assert_shadowed(shaded, &format!("{name} {kind:?}"));
+            stage.assert_lit(clear, &format!("{name} {kind:?}"));
         }
     }
     parallel.renderer.shadow_map_enabled = false;
@@ -533,7 +534,6 @@ fn a_quad_reads_the_last_shadow_map() {
 #[test]
 fn compiled_vsm_passes_follow_the_graph_even_when_the_light_survives() {
     // Decision 13, then one sweep to retire the graph and one for its blur passes.
-    const CACHE_GRACE_FRAMES: usize = 4;
     const SWEEPS_AFTER_GRACE: usize = 2;
     let _gpu = gpu();
     let mut renderer = renderer(TILE, TILE);
@@ -569,6 +569,116 @@ fn compiled_vsm_passes_follow_the_graph_even_when_the_light_survives() {
         "the light alone retained programs"
     );
     drop(light);
+}
+
+#[test]
+fn replacing_a_custom_shadow_releases_its_nested_light() {
+    let _gpu = gpu();
+    let light = directional(1.0);
+    let mut stage = Stage::new(colored(diffuse([&light])));
+    let replace = |lamp: &ObjectRef| {
+        let mut object = light.borrow_mut();
+        let shadow_map = object.light_mut().unwrap().shadow.as_mut().unwrap();
+        shadow_map.shadow_node = Some(shadow(lamp, None));
+    };
+    let first = directional(1.0);
+    replace(&first);
+    stage.render();
+    let retired = first.downgrade();
+    drop(first);
+    assert!(retired.upgrade().is_some());
+    for _ in 0..=CACHE_GRACE_FRAMES {
+        replace(&directional(1.0));
+        stage.render();
+    }
+    assert!(
+        retired.upgrade().is_none(),
+        "replaced shadow retained its lamp"
+    );
+}
+
+#[test]
+fn a_later_shadow_pass_can_disable_an_earlier_scene_shadow() {
+    use three_rs::nodes::tsl::custom;
+    use three_rs::nodes::{CustomNode, NodeBuilder, NodeRef, NodeUpdateType, Type};
+
+    struct DisableShadow(ObjectRef);
+
+    impl CustomNode for DisableShadow {
+        fn type_name(&self) -> &'static str {
+            "DisableShadow"
+        }
+        fn node_type(&self) -> Type {
+            Type::Vec4
+        }
+        fn setup(&self, _: &NodeBuilder) -> NodeRef {
+            vec4(0.0, 0.0, 0.0, 1.0)
+        }
+        fn update_before_type(&self) -> NodeUpdateType {
+            NodeUpdateType::Render
+        }
+        fn update_before(&self, _: &mut Renderer) -> bool {
+            let mut object = self.0.borrow_mut();
+            object.cast_shadow = false;
+            object.light_mut().unwrap().shadow = None;
+            true
+        }
+    }
+
+    let _gpu = gpu();
+    let first = directional(1.0);
+    let second = directional(1.0);
+    let graph = shadow(&first, None);
+    {
+        let mut object = first.borrow_mut();
+        let map = object.light_mut().unwrap().shadow.as_mut().unwrap();
+        map.shadow_node = Some(graph);
+    }
+    let mut stage = Stage::new(colored(diffuse([&first])));
+    stage.scene.add(&first).add(&second);
+    stage
+        .caster
+        .borrow_mut()
+        .mesh_mut()
+        .unwrap()
+        .material
+        .as_mut()
+        .unwrap()
+        .cast_shadow_node = Some(custom(DisableShadow(first.clone())));
+
+    stage.assert_lit(PARALLEL_SHADOW, "first shadow disabled by the second pass");
+    assert!(first.borrow().light().unwrap().shadow.is_none());
+}
+
+#[test]
+fn disabling_a_scene_shadow_releases_its_nested_light() {
+    let _gpu = gpu();
+    let light = directional(1.0);
+    let mut stage = Stage::new(colored(diffuse([&light])));
+    stage.scene.add(&light);
+    let nested = directional(1.0);
+    let retired = nested.downgrade();
+    {
+        let mut object = light.borrow_mut();
+        let map = object.light_mut().unwrap().shadow.as_mut().unwrap();
+        map.shadow_node = Some(shadow(&nested, None));
+    }
+    drop(nested);
+    stage.render();
+    assert!(retired.upgrade().is_some());
+    {
+        let mut object = light.borrow_mut();
+        object.cast_shadow = false;
+        let map = object.light_mut().unwrap().shadow.as_mut().unwrap();
+        map.shadow_node = None;
+    }
+    for _ in 0..=CACHE_GRACE_FRAMES {
+        stage.render();
+    }
+    assert!(
+        retired.upgrade().is_none(),
+        "disabled scene shadow retained its lamp"
+    );
 }
 
 /// Graphs over lights that come and go leave no programs behind.

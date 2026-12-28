@@ -54,20 +54,21 @@ impl Hash for LightingInputs {
 
 impl LightingInputs {
     /// `lightsNode.getCacheKey()` and the renderer's shadow state, for a
-    /// program that reads `reads`.
-    pub(crate) fn key(&self, reads: &[LightRead]) -> u64 {
+    /// program that reads `reads`. A replaced graph can refer to a light the
+    /// caller is editing. Skip that candidate without borrowing it.
+    pub(crate) fn key(&self, reads: &[LightRead]) -> Option<u64> {
         let state = &mut DefaultHasher::new();
         self.receive_shadow.hash(state);
         self.shadow_map_enabled.hash(state);
         self.shadow_map_type.hash(state);
         self.shadow_map_transmitted.hash(state);
         for LightRead { slot, .. } in reads {
-            let object = slot.light.borrow();
+            let object = slot.light.try_borrow().ok()?;
             slot.index.hash(state);
             self.scene_index(object.id).hash(state);
             object.cast_shadow.hash(state);
             self.shadow_context(object.id).map(NodeRef::key).hash(state);
-            let light = object.light().expect("three-rs: a slot holds a light");
+            let light = object.light()?;
             light.kind.hash(state);
             if light.kind.is_spot() {
                 light.spot_maps(&slot.light).hash(state);
@@ -84,7 +85,7 @@ impl LightingInputs {
                     .hash(state)
             });
         }
-        state.finish()
+        Some(state.finish())
     }
 
     fn scene_index(&self, id: u32) -> Option<usize> {
@@ -110,7 +111,7 @@ pub(crate) struct LightRead {
 }
 
 /// Adds `read` to `reads`, one entry per slot.
-pub(crate) fn merge_read(reads: &mut Vec<LightRead>, read: &LightRead) {
+fn merge_read(reads: &mut Vec<LightRead>, read: &LightRead) {
     match reads.iter_mut().find(|r| Rc::ptr_eq(&r.slot, &read.slot)) {
         Some(known) => {
             known.own_index |= read.own_index;
@@ -228,6 +229,12 @@ impl std::fmt::Debug for LightSlot {
         f.debug_struct("LightSlot")
             .field("index", &self.index)
             .finish_non_exhaustive()
+    }
+}
+
+impl Drop for LightSlot {
+    fn drop(&mut self) {
+        super::tsl::forget_shadow_matrix(self.index);
     }
 }
 
@@ -491,8 +498,13 @@ fn shadow_targets_follow_the_last_graph_without_another_lookup() {
     let first = ShadowNode::new(&light, None);
     let second = ShadowNode::new(&light, None);
     let maps = Rc::downgrade(&targets.of(&first.slot));
+    let matrix = Rc::downgrade(super::tsl::shadow_matrix(first.slot.index).as_rc());
     drop(first);
     targets.sweep();
+    assert!(Rc::ptr_eq(
+        &matrix.upgrade().unwrap(),
+        super::tsl::shadow_matrix(second.slot.index).as_rc()
+    ));
     assert!(Rc::ptr_eq(
         &maps.upgrade().unwrap(),
         &targets.of(&second.slot)
@@ -500,4 +512,5 @@ fn shadow_targets_follow_the_last_graph_without_another_lookup() {
     drop(second);
     targets.sweep();
     assert!(maps.upgrade().is_none());
+    assert!(matrix.upgrade().is_none());
 }

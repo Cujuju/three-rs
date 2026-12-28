@@ -757,9 +757,11 @@ precompiled it. A state stays live while fresh or while any compile owner is
 alive; drawing an item removes only that item's own owner, leaving other scenes
 sharing a background, output quad, or VSM material pinned. A fresh material
 keeps every variant, so a pass or a light compiled for later stays warm while
-its scene renders without it. The exception is a variant built with a spot
-light's `map`, `color_node` or `ies_map`: once a light it names is dropped or
-holds different ones, the variant is evicted alone after the grace window.
+its scene renders without it. A variant can also hold a spot light's `map`,
+`color_node` or `ies_map`, or a shadow's `shadow_node` or `filter_node`.
+Scene lights with identical inputs can share a variant. When no light at
+that index still holds those inputs, the renderer evicts the variant after
+the grace window even if its compile owner is still alive.
 Renderer-owned materials shared across unrelated
 scenes (the background skybox, canvas output quad, and fallback default
 material) track `last_used` and compile owners per variant instead of across

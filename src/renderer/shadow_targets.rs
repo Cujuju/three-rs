@@ -414,14 +414,12 @@ pub(super) fn slot_states(reads: &[LightRead], camera_view: &Matrix4) -> Vec<(us
         .iter()
         .filter(|read| read.own_index)
         .map(|LightRead { slot, own_map, .. }| {
-            let mut own = slot.own_shadow.as_ref().map(RefCell::borrow_mut);
-            // A projected map needs the shadow matrix even without a shadow draw.
-            let state = light_state(
-                &mut slot.light.borrow_mut(),
-                own.as_deref_mut(),
-                camera_view,
-                *own_map,
-            );
+            let mut object = slot.light.borrow_mut();
+            // Only spot lights project without a shadow draw. Refreshing a
+            // point light here would overwrite the cube translation mid-pass.
+            let project = !own_map && object.light().is_some_and(|light| light.kind.is_spot());
+            let own = slot.own_shadow.as_ref().map(RefCell::borrow);
+            let state = light_state(&mut object, own.as_deref(), camera_view, project);
             (slot.index, state)
         })
         .collect()

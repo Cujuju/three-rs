@@ -16,7 +16,8 @@ use three_rs::geometries::plane_geometry;
 use three_rs::helpers::{Box3Helper, PlaneHelper, SkeletonHelper};
 use three_rs::lights::{IESSpotLight, LightKind, ProjectorLight, SpotLight, SpotLightColorNode};
 use three_rs::math::{Box3, Plane};
-use three_rs::nodes::tsl::vec3;
+use three_rs::nodes::tsl::{lights, vec3};
+use three_rs::nodes::LightsNode;
 use three_rs::objects::{Bone, Group};
 use three_rs::renderer::pass;
 use three_rs::textures::{MinFilter, Texture, TextureFilter};
@@ -26,6 +27,7 @@ use three_rs::{
 };
 
 const SIZE: u32 = 64;
+const CACHE_GRACE_FRAMES: usize = 4;
 /// Half the width of the square of world space the camera sees.
 const VIEW: f64 = 2.0;
 /// The light's height over the plane; its frame reaches `4 tan( 30° ) = 2.31`
@@ -50,11 +52,15 @@ fn renderer() -> Renderer {
     renderer
 }
 
-fn render(renderer: &mut Renderer, scene: &Scene) -> Vec<u8> {
+fn camera() -> OrthographicCamera {
     let mut camera = OrthographicCamera::new(-VIEW, VIEW, VIEW, -VIEW, 0.1, 20.0);
     camera.node.borrow_mut().position.z = 10.0;
     camera.update_matrix_world();
-    renderer.render(scene, &mut camera);
+    camera
+}
+
+fn render(renderer: &mut Renderer, scene: &Scene) -> Vec<u8> {
+    renderer.render(scene, &mut camera());
     renderer.read_canvas_pixels().unwrap().2
 }
 
@@ -70,14 +76,23 @@ const INTENSITY: f64 = 2.0 * PI;
 
 /// A white plane under `light`.
 fn lit_scene(light: &ObjectRef) -> Scene {
-    {
-        let mut object = light.borrow_mut();
-        object.position.set(0.0, 0.0, LIGHT_Z);
-        let light = object.light_mut().unwrap();
-        light.angle = FRAC_PI_6;
-        light.decay = 0.0;
-    }
+    let scene = lit_plane(light, None);
+    scene.add(light);
+    scene
+}
+
+fn aim_at_plane(light: &ObjectRef) {
+    let mut object = light.borrow_mut();
+    object.position.set(0.0, 0.0, LIGHT_Z);
+    let light = object.light_mut().unwrap();
+    light.angle = FRAC_PI_6;
+    light.decay = 0.0;
+}
+
+fn lit_plane(light: &ObjectRef, lights_node: Option<LightsNode>) -> Scene {
+    aim_at_plane(light);
     let mut material = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+    material.lights_node = lights_node;
     material.specular = Color::from_hex(0x000000);
     let mut scene = Scene::new();
     scene.set_background(Color::from_hex(0x000000));
@@ -85,7 +100,6 @@ fn lit_scene(light: &ObjectRef) -> Scene {
         Rc::new(plane_geometry(2.0 * VIEW, 2.0 * VIEW, 1, 1)),
         material,
     ));
-    scene.add(light);
     scene
 }
 
@@ -157,22 +171,142 @@ fn a_changed_filter_rebuilds_the_lit_program() {
 }
 
 #[test]
+fn a_projector_outside_the_scene_follows_its_map_without_casting_shadows() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let light = ProjectorLight::new(Color::default(), INTENSITY);
+    light.borrow_mut().light_mut().unwrap().penumbra = 1.0;
+    let scene = lit_plane(&light, Some(lights([&light])));
+    light.update_matrix_world(true);
+
+    light.borrow_mut().light_mut().unwrap().map = Some(four_colors());
+    let square = render(&mut renderer, &scene);
+    assert_eq!(at(&square, -0.5, -0.5), [255, 0, 0]);
+    // The projected frame narrows with the replacement texture.
+    light.borrow_mut().light_mut().unwrap().map = Some(Texture::data_rgba8(1, 2, vec![255; 8]));
+    let narrow = render(&mut renderer, &scene);
+    assert_eq!(at(&narrow, -0.5, -0.5), WHITE);
+    assert_eq!(at(&narrow, 1.5, 0.0), BLACK);
+    scene.add(&light);
+    assert_eq!(render(&mut renderer, &scene), narrow);
+}
+
+fn replace_color_shadow(spot: &ObjectRef) -> ObjectRef {
+    use three_rs::lights::{DirectionalLight, LightShadow};
+    use three_rs::nodes::tsl::shadow;
+
+    let lamp = DirectionalLight::new(Color::default(), 1.0);
+    let graph = shadow(&lamp, Some(LightShadow::directional()));
+    spot.borrow_mut().light_mut().unwrap().color_node =
+        Some(SpotLightColorNode::new(move |_| graph.clone()));
+    lamp
+}
+
+#[test]
+fn a_replaced_spot_graph_can_be_borrowed_during_a_draw() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    renderer.shadow_map_enabled = true;
+    let spot = SpotLight::new(Color::default(), INTENSITY);
+    let scene = lit_plane(&spot, Some(lights([&spot])));
+    let old = replace_color_shadow(&spot);
+    render(&mut renderer, &scene);
+    replace_color_shadow(&spot);
+    let _borrow = old.borrow_mut();
+    render(&mut renderer, &scene);
+    render(&mut renderer, &scene);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+}
+
+#[test]
+fn replaced_spot_color_nodes_release_their_shadow_graphs() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    renderer.shadow_map_enabled = true;
+    let spot = SpotLight::new(Color::default(), INTENSITY);
+    let scene = lit_scene(&spot);
+    let loading = Scene::new();
+    for compile in [true, false] {
+        let mut owners = Vec::new();
+        for _ in 0..CACHE_GRACE_FRAMES + 2 {
+            owners.push(replace_color_shadow(&spot).downgrade());
+            if compile {
+                renderer.compile(&scene, &mut camera());
+                render(&mut renderer, &loading);
+            } else {
+                render(&mut renderer, &scene);
+            }
+        }
+        assert!(
+            owners[0].upgrade().is_none(),
+            "oldest variant, compile={compile}"
+        );
+        assert!(owners.last().unwrap().upgrade().is_some(), "current graph");
+        if compile {
+            for _ in 0..=CACHE_GRACE_FRAMES {
+                render(&mut renderer, &loading);
+            }
+            render(&mut renderer, &scene);
+            assert_eq!(renderer.info().build.programs_compiled, 0);
+            assert_eq!(renderer.info().build.pipelines_built, 0);
+        }
+    }
+}
+
+#[test]
+fn either_light_can_keep_a_shared_color_node_warm() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let loading = Scene::new();
+    let projected = SpotLightColorNode::new(|_| vec3(1.0, 0.0, 0.0));
+    let spot = || {
+        let node = SpotLight::new(Color::default(), INTENSITY);
+        node.borrow_mut().light_mut().unwrap().color_node = Some(projected.clone());
+        node
+    };
+    for keep_first in [false, true] {
+        let first = spot();
+        let second = spot();
+        let scene = lit_plane(&first, None);
+        aim_at_plane(&second);
+        for light in [&first, &second] {
+            scene.add(light);
+            renderer.compile(&scene, &mut camera());
+            scene.remove(light);
+        }
+        scene.add(if keep_first { &first } else { &second });
+        drop((first, second));
+        for _ in 0..=CACHE_GRACE_FRAMES {
+            render(&mut renderer, &loading);
+        }
+        render(&mut renderer, &scene);
+        assert_eq!(
+            renderer.info().build.programs_compiled,
+            0,
+            "keep_first={keep_first}"
+        );
+        assert_eq!(renderer.info().build.pipelines_built, 0);
+    }
+}
+
+#[test]
 fn replaced_maps_are_released_while_the_material_stays_in_use() {
     let _gpu = gpu();
     let mut renderer = renderer();
     let light = SpotLight::new(Color::from_hex(0xffffff), INTENSITY);
-    let scene = lit_scene(&light);
-    // Longer than the renderer keeps an unused entry, twice over.
-    let mut held = Vec::new();
-    for _ in 0..24 {
-        light.borrow_mut().light_mut().unwrap().map = Some(four_colors());
-        render(&mut renderer, &scene);
-        held.push(renderer.texture_cache_lens().0);
+    for scene in [lit_scene(&light), lit_plane(&light, Some(lights([&light])))] {
+        // Longer than the renderer keeps an unused entry, twice over.
+        let mut held = Vec::new();
+        for _ in 0..24 {
+            light.borrow_mut().light_mut().unwrap().map = Some(four_colors());
+            render(&mut renderer, &scene);
+            held.push(renderer.texture_cache_lens().0);
+        }
+        assert_eq!(
+            held[11], held[23],
+            "textures held after each frame: {held:?}"
+        );
     }
-    assert_eq!(
-        held[11], held[23],
-        "textures held after each frame: {held:?}"
-    );
 }
 
 #[test]

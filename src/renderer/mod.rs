@@ -79,14 +79,15 @@ use crate::core::{
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, ShadowCamera, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowMapType,
+    CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
-use crate::materials::spot_light::{SpotLightMapIds, SpotLightMaps};
+use crate::materials::spot_light::SpotLightMapIds;
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
-use crate::nodes::lighting::{merge_read, LightRead, LightingInputs};
+use crate::nodes::lighting::{LightRead, LightingInputs};
 use crate::nodes::node::{BufferSource, TextureSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::StorageArray;
@@ -779,15 +780,14 @@ impl VariantOwner {
 /// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
 struct CachedProgram {
     program: Rc<NodeProgram>,
-    /// Its key in [`MaterialStates::light_reads`].
-    base_key: u64,
+    /// Lighting state at build time for just the slots this program reads.
+    light_key: Option<u64>,
     /// `Renderer::node_frame.frame_id` when this variant was last drawn.
-    /// Used when `MaterialStates::evict_per_variant` is set or `light_maps` is
+    /// Used when `MaterialStates::evict_per_variant` is set or `light_inputs` is
     /// not empty.
     last_used: u64,
-    /// The lights whose maps this variant holds. A light can replace them while
-    /// the material stays in use, and the variant is then evicted alone.
-    light_maps: Vec<(WeakObjectRef, SpotLightMapIds)>,
+    /// The light inputs that can be replaced while a material stays alive.
+    light_inputs: Vec<CachedLightInput>,
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
@@ -800,19 +800,133 @@ struct CachedProgram {
     holds_passes: bool,
 }
 
-impl CachedProgram {
-    /// Whether every light named still holds the maps this was built with. A
-    /// light the caller has borrowed counts as unchanged until a later sweep.
-    fn light_maps_are_current(&self) -> bool {
-        self.light_maps.iter().all(|(light, ids)| {
+/// Identities only. Keeping the shadow graph or filter here would pin its lights.
+#[derive(Default, PartialEq)]
+struct LightResourceIds {
+    spot: SpotLightMapIds,
+    shadow_node: Option<usize>,
+    filter_node: Option<usize>,
+}
+
+impl LightResourceIds {
+    fn of(node: &ObjectRef, light: &LightObject, shadow: Option<&LightShadow>) -> Self {
+        Self {
+            spot: light.spot_maps(node).ids(),
+            shadow_node: shadow
+                .and_then(|s| s.shadow_node.as_ref())
+                .map(|node| node.key()),
+            filter_node: shadow
+                .and_then(|s| s.filter_node.as_ref())
+                .map(|filter| filter.id()),
+        }
+    }
+
+    fn of_scene_light(light: &LightDesc) -> Self {
+        let mut ids = Self {
+            spot: light.spot.ids(),
+            ..Self::default()
+        };
+        let mut map = light.shadow_map.as_ref();
+        while let Some(
+            ShadowMap::Transmitted { map: inner, .. } | ShadowMap::Context { map: inner, .. },
+        ) = map
+        {
+            map = Some(inner.as_ref());
+        }
+        match map {
+            Some(ShadowMap::Node(node)) => ids.shadow_node = Some(node.key()),
+            Some(ShadowMap::Filtered {
+                filter: ShadowFilter::Custom(filter),
+                ..
+            }) => {
+                ids.filter_node = Some(filter.id());
+            }
+            _ => {}
+        }
+        ids
+    }
+
+    fn matches(&self, node: &ObjectRef, light: &LightObject) -> bool {
+        let current = Self::of(node, light, light.shadow.as_deref());
+        self.spot == current.spot
+            && (self.shadow_node.is_none() || self.shadow_node == current.shadow_node)
+            && (self.filter_node.is_none() || self.filter_node == current.filter_node)
+    }
+}
+
+/// Scene lights with the same inputs share a program at the same index.
+/// A graph slot names a particular light instead.
+struct CachedLightInput {
+    scene_index: Option<usize>,
+    ids: LightResourceIds,
+    owners: Vec<WeakObjectRef>,
+}
+
+impl CachedLightInput {
+    fn for_program(lights: &[LightDesc], reads: &[LightRead]) -> Vec<Self> {
+        let scene = lights.iter().enumerate().filter_map(|(index, light)| {
+            let ids = LightResourceIds::of_scene_light(light);
+            Self::new(light.spot.light.clone(), Some(index), ids)
+        });
+        let graph = reads
+            .iter()
+            .filter(|read| read.own_index)
+            .filter_map(|read| {
+                let source = &read.slot.light;
+                let object = source.borrow();
+                let light = object.light()?;
+                let shadow = light
+                    .shadow
+                    .as_deref()
+                    .filter(|_| read.slot.own_shadow.is_none());
+                Self::new(
+                    source.downgrade(),
+                    None,
+                    LightResourceIds::of(source, light, shadow),
+                )
+            });
+        scene.chain(graph).collect()
+    }
+
+    fn new(
+        owner: WeakObjectRef,
+        scene_index: Option<usize>,
+        ids: LightResourceIds,
+    ) -> Option<Self> {
+        (ids != LightResourceIds::default()).then(|| Self {
+            scene_index,
+            ids,
+            owners: vec![owner],
+        })
+    }
+
+    fn record_owner(&mut self, lights: &[LightDesc]) {
+        let Some(index) = self.scene_index else {
+            return;
+        };
+        let owner = &lights[index].spot.light;
+        if !self
+            .owners
+            .iter()
+            .any(|light| light.address() == owner.address())
+        {
+            self.owners.retain(WeakObjectRef::is_alive);
+            self.owners.push(owner.clone());
+        }
+    }
+
+    /// A borrowed light is checked again at the next sweep.
+    fn is_current(&mut self) -> bool {
+        self.owners.retain(|light| {
             light.upgrade().is_some_and(|node| {
                 node.try_borrow().map_or(true, |object| {
                     object
                         .light()
-                        .is_some_and(|light| light.spot_maps(&node).ids() == *ids)
+                        .is_some_and(|light| self.ids.matches(&node, light))
                 })
             })
-        })
+        });
+        !self.owners.is_empty()
     }
 }
 
@@ -848,11 +962,17 @@ struct MaterialStates {
     /// Keyed by the dynamic half of the cache key — the hash of the item's
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
     /// wrap modes.
-    by_dynamic_key: HashMap<u64, CachedProgram>,
-    /// The lights the programs built under a dynamic key name in their own
-    /// graph, by that key. Those programs are kept under a second hash, which
-    /// adds what [`LightingInputs::key`] says of those lights.
-    light_reads: HashMap<u64, Vec<LightRead>>,
+    /// Each variant owns its light reads, so evicting it releases its slots.
+    by_dynamic_key: HashMap<u64, Vec<CachedProgram>>,
+}
+
+impl MaterialStates {
+    fn retain_programs(&mut self, mut keep: impl FnMut(&mut CachedProgram) -> bool) {
+        self.by_dynamic_key.retain(|_, variants| {
+            variants.retain_mut(&mut keep);
+            !variants.is_empty()
+        });
+    }
 }
 
 /// Upload-compatibility key for [`Renderer::texture_2d_uploads`].
@@ -1630,10 +1750,6 @@ pub struct Renderer {
     /// each caster's `castShadowNode` was written, and tint the shadow by it.
     /// Point-light shadows ignore it (`docs/nodes.md` §43).
     pub shadow_map_transmitted: bool,
-    /// The depth texture of each shadow-casting light's shadow map, keyed by the
-    /// light's index in the render list — `light.shadow.map` in three.js. Filled
-    /// by the shadow pass, before any material setup reads it.
-    shadow_maps: HashMap<usize, ShadowMap>,
     /// `light.shadow.map` — what each scene light's shadow passes draw into,
     /// kept across frames because `ShadowNode` allocates it once.
     shadow_targets: HashMap<usize, Rc<ShadowTargets>>,
@@ -2011,7 +2127,6 @@ impl Renderer {
             shadow_map_enabled: false,
             shadow_map_type: ShadowMapType::default(),
             shadow_map_transmitted: false,
-            shadow_maps: HashMap::new(),
             shadow_targets: HashMap::new(),
             slot_targets: SlotTargets::default(),
             shadow_scene: None,
@@ -2515,10 +2630,8 @@ impl Renderer {
                 "compile",
                 |renderer, camera| {
                     let saved_build = renderer.info.build;
-                    let saved_shadow_maps = std::mem::take(&mut renderer.shadow_maps);
                     renderer.render_scene(scene, camera, PassMode::Compile);
                     renderer.info.build = saved_build;
-                    renderer.shadow_maps = saved_shadow_maps;
                 },
             );
         });
@@ -2751,36 +2864,52 @@ impl Renderer {
         // order, not the `RenderList.lightsArray` traversal order.
         render_list.lights.sort_by_key(|node| node.borrow().id);
 
-        // `ShadowNode.updateBefore()` — every shadow-casting light renders the
-        // scene from its own camera before the main pass builds any material,
-        // because `LightDesc.shadow_map` is what decides whether a Phong
-        // program carries the filter at all.
-        if self.outline_selection.is_none() {
-            self.render_shadows(&render_list, shadow_scene);
+        // A later caster's updateBefore can change an earlier light. Finish
+        // all shadow passes before reading the main pass's light descriptors.
+        let mut rendered_shadows = HashMap::new();
+        if self.shadow_map_enabled && self.outline_selection.is_none() {
+            for (index, node) in render_list.lights.iter().enumerate() {
+                if let Some(map) = self.render_scene_shadow(index, node, shadow_scene) {
+                    rendered_shadows.insert(index, map);
+                }
+            }
         }
 
-        // `LightsNode`'s list, as the materials see it: the kind decides which
-        // `AnalyticLightNode` subclass generates, and the shadow map (present
-        // only for a light that casts and an object that receives) decides
-        // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, SpotLightMaps, bool)> = render_list
+        let light_descs: Vec<LightDesc> = render_list
             .lights
             .iter()
-            .map(|node| {
+            .enumerate()
+            .map(|(index, node)| {
                 let object = node.borrow();
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (
-                    light.kind,
-                    light.spot_maps(node),
-                    object.cast_shadow && light.shadow.is_some(),
-                )
+                let shadow_map = light
+                    .shadow
+                    .as_deref()
+                    .filter(|_| {
+                        object.cast_shadow
+                            && self.shadow_map_enabled
+                            && self.outline_selection.is_none()
+                    })
+                    .and_then(|shadow| {
+                        shadow
+                            .shadow_node
+                            .clone()
+                            .map(ShadowMap::Node)
+                            .or_else(|| rendered_shadows.remove(&index))
+                    });
+                LightDesc {
+                    index,
+                    kind: light.kind,
+                    spot: light.spot_maps(node),
+                    shadow_map,
+                }
             })
             .collect();
         let rect_area_ltc_version = if light_descs
             .iter()
-            .any(|(kind, ..)| *kind == LightKind::RectArea)
+            .any(|light| light.kind == LightKind::RectArea)
         {
             crate::nodes::RectAreaLightNode::ltc_version()
         } else {
@@ -3189,21 +3318,20 @@ impl Renderer {
                     instance_color: instance_color.as_ref().map(|a| a.count()),
                     lights: light_descs
                         .iter()
-                        .enumerate()
-                        .map(|(index, (kind, spot, casts))| LightDesc {
-                            index,
-                            kind: *kind,
-                            spot: spot.clone(),
-                            shadow_map: (*casts
-                                && object.receive_shadow
-                                && self.shadow_map_enabled)
-                                .then(|| self.shadow_maps.get(&index).cloned())
-                                .flatten()
+                        .map(|desc| LightDesc {
+                            index: desc.index,
+                            kind: desc.kind,
+                            spot: desc.spot.clone(),
+                            shadow_map: desc
+                                .shadow_map
+                                .as_ref()
+                                .filter(|_| object.receive_shadow)
+                                .cloned()
                                 // `AnalyticLightNode.setupShadow()`'s
                                 // `builder.context.getShadow( this, builder )`,
                                 // which runs only where the shadow does.
                                 .map(|map| match &context_shadow {
-                                    Some((light, shadow)) if *light == index => {
+                                    Some((light, shadow)) if *light == desc.index => {
                                         ShadowMap::Context {
                                             map: Box::new(map),
                                             shadow: shadow.clone(),
@@ -3481,7 +3609,7 @@ impl Renderer {
         hook(self, scene, camera, target.as_ref());
     }
 
-    /// `ShadowNode.updateShadow()` for every shadow-casting light in the list:
+    /// `ShadowNode.updateShadow()` for one shadow-casting light in the list:
     /// `resetRendererAndSceneState`, `scene.overrideMaterial`, clear colour
     /// `( 0, 0, 0, 0 )`, `setRenderTarget( shadowMap )`, then
     /// `renderer.render( scene, shadow.camera )`.
@@ -3491,39 +3619,31 @@ impl Renderer {
     /// background item, no fog (`ShadowMaterial.fog = false`), no output pass
     /// and its own uniform context, so none of the state three.js has to put
     /// back is ever read.
-    fn render_shadows(&mut self, render_list: &RenderList, scene: &ShadowScene) {
-        if !self.shadow_map_enabled {
-            return;
-        }
-
-        for (index, node) in render_list.lights.iter().enumerate() {
-            let (cube_depth, targets) = {
-                let mut object = node.borrow_mut();
-                if !object.cast_shadow {
-                    continue;
-                }
-                let light = object
-                    .light_mut()
-                    .expect("three-rs: the light list only holds lights");
-                let Some(shadow) = light.shadow.as_mut() else {
-                    continue;
-                };
-                // A custom `shadowNode` supplies the whole factor without a map.
-                if let Some(shadow_node) = &shadow.shadow_node {
-                    self.shadow_maps
-                        .insert(index, ShadowMap::Node(shadow_node.clone()));
-                    continue;
-                }
-
-                // A display node may already hold the light's depth texture.
-                let cube_depth =
-                    (light.kind == LightKind::Point).then(|| shadow.point_depth_texture());
-                let targets = self.scene_shadow_targets(index, shadow.depth_texture.as_ref());
-                (cube_depth, targets)
-            };
-            let map = self.render_light_shadow(index, node, None, cube_depth, &targets, scene);
-            self.shadow_maps.insert(index, map);
-        }
+    fn render_scene_shadow(
+        &mut self,
+        index: usize,
+        node: &ObjectRef,
+        scene: &ShadowScene,
+    ) -> Option<ShadowMap> {
+        let (cube_depth, targets) = {
+            let mut object = node.borrow_mut();
+            if !object.cast_shadow {
+                return None;
+            }
+            let light = object
+                .light_mut()
+                .expect("three-rs: the light list only holds lights");
+            let shadow = light.shadow.as_mut()?;
+            if shadow.shadow_node.is_some() {
+                // A custom shadow supplies the factor directly in the main pass.
+                return None;
+            }
+            // A display node may already hold the light's depth texture.
+            let cube_depth = (light.kind == LightKind::Point).then(|| shadow.point_depth_texture());
+            let targets = self.scene_shadow_targets(index, shadow.depth_texture.as_ref());
+            (cube_depth, targets)
+        };
+        Some(self.render_light_shadow(index, node, None, cube_depth, &targets, scene))
     }
 
     /// `ShadowNode.updateShadow()` for the light named `index` in its uniforms:
@@ -6305,18 +6425,16 @@ impl Renderer {
                 depends_on_samples: false,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
-                light_reads: HashMap::new(),
             });
         if (states.version, states.source_version) != (item.key.version, source_version) {
             // The programs this state named start their grace window now;
             // see `ProgramEntry::last_named`.
-            for entry in states.by_dynamic_key.values() {
+            for entry in states.by_dynamic_key.values().flatten() {
                 if let Some(program) = self.programs.get_mut(&entry.program.cache_key) {
                     program.last_named = frames;
                 }
             }
             states.by_dynamic_key.clear();
-            states.light_reads.clear();
             states.compile_owners.clear();
             states.version = item.key.version;
             states.source_version = source_version;
@@ -6336,13 +6454,21 @@ impl Renderer {
                 }
             }
         }
-        let base_key = dynamic_key_for(multisampled && states.depends_on_samples);
-        let with_lights = |base_key: u64, reads: Option<&Vec<LightRead>>| match reads {
-            Some(reads) => hash_of(&(base_key, item.setup.lighting.key(reads))),
-            None => base_key,
-        };
-        let dynamic_key = with_lights(base_key, states.light_reads.get(&base_key));
-        if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+        let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
+        if let Some(entry) = states
+            .by_dynamic_key
+            .get_mut(&dynamic_key)
+            .and_then(|variants| {
+                variants.iter_mut().find(|entry| {
+                    entry.light_key.is_none_or(|key| {
+                        item.setup.lighting.key(&entry.program.light_reads) == Some(key)
+                    })
+                })
+            })
+        {
+            for input in &mut entry.light_inputs {
+                input.record_owner(&item.setup.lights);
+            }
             if mode == PassMode::Draw {
                 entry.last_used = frames;
             }
@@ -6411,45 +6537,25 @@ impl Renderer {
             }
         }
         states.depends_on_samples |= node.depends_on_samples;
-        let base_key = dynamic_key_for(multisampled && states.depends_on_samples);
-        if !node.light_reads.is_empty() {
-            let reads = states.light_reads.entry(base_key).or_default();
-            for read in &node.light_reads {
-                merge_read(reads, read);
-            }
-        }
-        states.by_dynamic_key.insert(
-            with_lights(base_key, states.light_reads.get(&base_key)),
-            CachedProgram {
+        let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
+        states
+            .by_dynamic_key
+            .entry(dynamic_key)
+            .or_default()
+            .push(CachedProgram {
                 program: node.clone(),
-                base_key,
+                light_key: (!node.light_reads.is_empty()).then(|| {
+                    item.setup
+                        .lighting
+                        .key(&node.light_reads)
+                        .expect("three-rs: a freshly built graph has readable lights")
+                }),
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 compile_owners,
                 variant_owner: item.variant_owner.clone(),
-                light_maps: item
-                    .setup
-                    .lights
-                    .iter()
-                    .map(|light| (light.spot.light.clone(), light.spot.ids()))
-                    .chain(
-                        node.light_reads
-                            .iter()
-                            .filter(|read| read.own_index)
-                            .filter_map(|read| {
-                                let source = &read.slot.light;
-                                let object = source.borrow();
-                                let light = object.light()?;
-                                light
-                                    .kind
-                                    .is_spot()
-                                    .then(|| (source.downgrade(), light.spot_maps(source).ids()))
-                            }),
-                    )
-                    .filter(|(_, ids)| *ids != SpotLightMapIds::default())
-                    .collect(),
+                light_inputs: CachedLightInput::for_program(&item.setup.lights, &node.light_reads),
                 holds_passes: mode == PassMode::Draw,
-            },
-        );
+            });
         self.count_programs();
         node
     }
@@ -9231,18 +9337,24 @@ impl Renderer {
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
         self.node_builder_states.retain(|_, states| {
-            states.by_dynamic_key.retain(|_, entry| {
+            states.retain_programs(|entry| {
+                // A compile pin keeps live inputs warm, never replaced graphs.
                 let owned = entry
                     .variant_owner
                     .as_ref()
-                    .is_none_or(VariantOwner::is_alive);
+                    .is_none_or(VariantOwner::is_alive)
+                    && (entry.last_used >= cutoff
+                        || entry
+                            .light_inputs
+                            .iter_mut()
+                            .all(CachedLightInput::is_current));
                 if !owned && std::mem::take(&mut entry.holds_passes) {
                     entry.program.release_registered_updates();
                 }
                 owned
             });
             if states.evict_per_variant {
-                states.by_dynamic_key.retain(|_, entry| {
+                states.retain_programs(|entry| {
                     if entry.last_used >= cutoff {
                         entry.compile_owners.retain(|_, owner| owner.is_alive());
                         return true;
@@ -9255,10 +9367,6 @@ impl Renderer {
                     entry.compile_owners.retain(|_, owner| owner.is_alive());
                     !entry.compile_owners.is_empty()
                 });
-                let programs = &states.by_dynamic_key;
-                states
-                    .light_reads
-                    .retain(|key, _| programs.values().any(|entry| entry.base_key == *key));
                 return !states.by_dynamic_key.is_empty();
             }
 
@@ -9268,18 +9376,11 @@ impl Renderer {
             }
             if states.last_used >= cutoff {
                 states.compile_owners.retain(|_, owner| owner.is_alive());
-                states.by_dynamic_key.retain(|_, entry| {
-                    let keep = entry.last_used >= cutoff || entry.light_maps_are_current();
-                    if !keep && std::mem::take(&mut entry.holds_passes) {
-                        entry.program.release_registered_updates();
-                    }
-                    keep
-                });
                 return true;
             }
             // A pass over an owner's own scene would keep that owner, and so
             // this state, alive for good.
-            for entry in states.by_dynamic_key.values_mut() {
+            for entry in states.by_dynamic_key.values_mut().flatten() {
                 if std::mem::take(&mut entry.holds_passes) {
                     entry.program.release_registered_updates();
                 }
@@ -9385,6 +9486,7 @@ impl Renderer {
                 states
                     .by_dynamic_key
                     .values()
+                    .flatten()
                     .map(|entry| entry.program.cache_key)
             })
             .collect();
@@ -10688,7 +10790,7 @@ fn compute_flow_key(flow: &ComputeFlow) -> u64 {
 /// `light.shadow.updateMatrices( light )`, so a
 /// [`light_projection_uv`](crate::nodes::tsl::light_projection_uv) on a light
 /// that casts nothing still projects through its current pose. A rendered
-/// shadow's matrices are already updated by `render_shadows()`. Three's
+/// shadow's matrices are already updated by `render_scene_shadow()`. Three's
 /// coordinate-system check has nothing to do: the port only has WebGPU's.
 /// Three's `PointLightShadow` has no `updateMatrices()` of its own, so a
 /// point light takes `LightShadow`'s (looking at the origin, where three
@@ -10699,16 +10801,16 @@ fn gather_light_state(
     shadow_map_enabled: bool,
 ) -> LightState {
     let shadow_rendered = object.cast_shadow && shadow_map_enabled;
-    light_state(object, None, camera_view, shadow_rendered)
+    light_state(object, None, camera_view, !shadow_rendered)
 }
 
 /// [`gather_light_state`] with the shadow a `ShadowNode` was given in place of
 /// the light's.
 fn light_state(
     object: &mut crate::core::Object3D,
-    mut own_shadow: Option<&mut LightShadow>,
+    own_shadow: Option<&LightShadow>,
     camera_view: &Matrix4,
-    shadow_rendered: bool,
+    refresh_projection: bool,
 ) -> LightState {
     let matrix_world = object.matrix_world;
     let world_position = LightObject::world_position(&matrix_world);
@@ -10716,10 +10818,10 @@ fn light_state(
         .light_mut()
         .expect("three-rs: the light list only holds lights");
 
-    if !shadow_rendered {
+    if refresh_projection {
         let target_position = light.target_world_position();
-        light.update_spot_projection(own_shadow.as_deref_mut());
-        if let Some(shadow) = own_shadow.as_deref_mut().or(light.shadow.as_deref_mut()) {
+        light.update_spot_projection(None);
+        if let Some(shadow) = light.shadow.as_deref_mut() {
             shadow.update_matrices(world_position, target_position);
         }
     }
@@ -10733,7 +10835,7 @@ fn light_state(
         (crate::math::Vector3::ZERO, crate::math::Vector3::ZERO)
     };
 
-    let shadow = own_shadow.as_deref().or(light.shadow.as_deref());
+    let shadow = own_shadow.or(light.shadow.as_deref());
     LightState {
         color: light.color_intensity(),
         view_position,
@@ -10984,7 +11086,7 @@ mod tests {
     }
 
     /// The same refresh when the light casts but `shadowMap.enabled` is off,
-    /// and none when the shadow is rendered: `render_shadows()` owns the
+    /// and none when the shadow is rendered: `render_scene_shadow()` owns the
     /// matrix then.
     #[test]
     fn shadow_matrix_refresh_depends_on_the_shadow_being_rendered() {
