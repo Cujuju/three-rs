@@ -25,6 +25,8 @@ With --headless or --screenshot
       --frames N     Render N frames (default 1) per scene or pinned time
       --time T       Pin the clock at T seconds
       --times T,U    Start fresh at each time (frame.png becomes frame_T.png)
+      --film DIR     Step the clock 1/60 s a frame from 0 and save every frame
+                     as DIR/frame_NNNN.png (implies --headless; see tools/film.mjs)
       --orbit DX DY  Drag by this many pixels using OrbitControls
       --pan DX DY    Pan by this many pixels using OrbitControls
       --zoom N       Zoom by N wheel notches using OrbitControls
@@ -41,6 +43,8 @@ pub(super) struct Options {
     pub size: (u32, u32),
     pub frames: u32,
     pub shot: Option<String>,
+    /// `--film DIR`: the directory every frame is saved to, on a stepped clock.
+    pub film: Option<String>,
     pub headless: bool,
     pub orbit: (f64, f64),
     pub zoom: f64,
@@ -90,6 +94,7 @@ pub(super) fn parse() -> Result<Option<Options>, String> {
     let mut size = (800, 500);
     let mut frames = 1;
     let mut shot = None;
+    let mut film = None;
     let mut headless = false;
     let mut orbit = (0.0, 0.0);
     let mut zoom = 0.0;
@@ -133,6 +138,10 @@ pub(super) fn parse() -> Result<Option<Options>, String> {
                 }
             }
             "--frames" => frames = positive(arg, next()?)?,
+            "--film" => {
+                film = Some(next()?.to_owned());
+                headless = true;
+            }
             "--orbit" => orbit = (number(arg, next()?)?, number(arg, next()?)?),
             "--pan" => pan = (number(arg, next()?)?, number(arg, next()?)?),
             "--zoom" => {
@@ -176,6 +185,9 @@ pub(super) fn parse() -> Result<Option<Options>, String> {
             }
         }
     }
+    if film.is_some() && !pinned.is_empty() {
+        return Err("--film steps the clock itself; drop --time or --times".into());
+    }
     if !headless {
         for flag in [
             "--frames", "--time", "--times", "--orbit", "--pan", "--zoom",
@@ -190,6 +202,7 @@ pub(super) fn parse() -> Result<Option<Options>, String> {
         size,
         frames,
         shot,
+        film,
         headless,
         orbit,
         zoom,
