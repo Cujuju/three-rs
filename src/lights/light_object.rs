@@ -294,9 +294,8 @@ impl LightObject {
         }
     }
 
-    /// `get power()` — luminous power in lumens (`intensity * width * height
-    /// * π` for `RectAreaLight`, `intensity * π` for `SpotLight`, `intensity *
-    /// 4π` for `PointLight`).
+    /// `get power()` — luminous power in lumens: the inverse of
+    /// [`set_power`](Self::set_power).
     pub fn power(&self) -> f64 {
         match self.kind {
             LightKind::RectArea => {
