@@ -529,10 +529,10 @@ impl BatchedMesh {
         let has_index = self.mesh.geometry.index.is_some();
         let vertex_start = info.vertex_start;
         let reserved_vertex_count = info.reserved_vertex_count;
-        let vertex_count = geometry
+        let position = geometry
             .position()
-            .expect("three-rs: an added geometry needs a position attribute")
-            .count();
+            .expect("three-rs: an added geometry needs a position attribute");
+        let vertex_count = position.count();
 
         let batch = &self.mesh.geometry;
         for (name, dst) in batch.attributes() {
@@ -574,7 +574,12 @@ impl BatchedMesh {
         }
         info.start = start;
         info.count = count;
-        info.bounding_box = None;
+        // Compression saves the object-space box before quantizing positions.
+        // Ordinary ranges compute their bounds lazily from the packed vertices.
+        info.bounding_box = position
+            .original_box
+            .as_deref()
+            .map(|bounds| Box3::new(bounds.min, bounds.max));
         // three.js clones `geometry.boundingSphere` when it is set; the port's
         // field is that same explicit sphere.
         info.bounding_sphere = geometry

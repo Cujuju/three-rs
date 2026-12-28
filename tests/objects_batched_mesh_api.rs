@@ -571,3 +571,80 @@ fn optimize_orders_equal_vertex_starts_by_index_start() {
         assert_eq!(index_values(b, 6..12), [0., 2., 1., 2., 3., 1.]);
     });
 }
+
+fn ordinary_triangle() -> BufferGeometry {
+    let mut ordinary = BufferGeometry::new();
+    ordinary.set_attribute(
+        "position",
+        BufferAttribute::new(vec![0., 0., 0., 2., 0., 0., 0., 2., 0.], 3),
+    );
+    ordinary
+}
+
+fn compressed_triangle() -> BufferGeometry {
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute(
+        "position",
+        BufferAttribute::new(vec![10., 20., -32., 14., 20., -32., 10., 26., -30.], 3),
+    );
+    three_rs::addons::geometry_compression_utils::compress_positions(&mut geometry).unwrap();
+    geometry
+}
+
+#[test]
+fn compressed_bounds_survive_packing_and_reset_on_ordinary_replacement() {
+    use three_rs::math::{Box3, Vector3};
+    with(&new_batch(), |b| {
+        let id = b.add_geometry(&compressed_triangle());
+        let sphere = b.bounding_sphere_at(id).unwrap();
+        assert_eq!(sphere.center, Vector3::new(12., 23., -31.));
+        assert_eq!(sphere.radius, 14_f64.sqrt());
+        assert_eq!(
+            b.bounding_box_at(id),
+            Some(Box3::new(
+                Vector3::new(10., 20., -32.),
+                Vector3::new(14., 26., -30.)
+            ))
+        );
+
+        b.set_geometry_at(id, &ordinary_triangle());
+        // The first bounds query must see the edit to the packed second vertex.
+        b.geometry().position().unwrap().data_mut().set(3, 4.);
+        assert_eq!(
+            b.bounding_box_at(id),
+            Some(Box3::new(Vector3::ZERO, Vector3::new(4., 2., 0.)))
+        );
+        assert_eq!(
+            b.bounding_sphere_at(id).unwrap().center,
+            Vector3::new(2., 1., 0.)
+        );
+    });
+}
+
+#[test]
+fn compressed_replacement_with_cleared_sphere_uses_original_center() {
+    use three_rs::math::{CoordinateSystem, Frustum, Vector3};
+    with(&new_batch(), |b| {
+        let mut geometry = compressed_triangle();
+        let id = b.add_geometry(&ordinary_triangle());
+        geometry.bounding_sphere = None;
+        b.set_geometry_at(id, &geometry);
+        // r187 centers the sphere on the saved box but measures packed vertices.
+        let sphere = b.bounding_sphere_at(id).unwrap();
+        assert_eq!(sphere.center, Vector3::new(12., 23., -31.));
+        assert_eq!(sphere.radius, 92686.15130643843);
+        let mut projection = Matrix4::identity();
+        projection.make_orthographic(
+            -80001.,
+            -79999.,
+            27.,
+            19.,
+            25.,
+            40.,
+            CoordinateSystem::WebGl,
+        );
+        let mut frustum = Frustum::default();
+        frustum.set_from_projection_matrix(&projection, CoordinateSystem::WebGl, false);
+        assert!(frustum.intersects_sphere(&sphere));
+    });
+}
