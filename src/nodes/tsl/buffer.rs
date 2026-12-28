@@ -47,7 +47,12 @@ pub struct UniformBuffer {
 /// 0, or `element_ty` has no 16-byte uniform stride.
 pub fn buffer(value: impl Into<TypedArray>, element_ty: Type, count: usize) -> UniformBuffer {
     assert!(count > 0, "three-rs: buffer() of no elements");
-    let value = BufferValue::new(value.into(), count * uniform_stride_words(element_ty));
+    let value = BufferValue::new(
+        value.into(),
+        count
+            .checked_mul(uniform_stride_words(element_ty))
+            .expect("three-rs: buffer() element count overflow"),
+    );
     UniformBuffer {
         node: Rc::new(BufferNode {
             id: crate::nodes::node::BufferId::next(),
@@ -89,5 +94,19 @@ impl UniformBuffer {
     /// `bufferNode.clearUpdateRanges()`.
     pub fn clear_update_ranges(&self) {
         self.value.update_ranges().borrow_mut().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_binding_stops_at_the_declared_extent() {
+        let words = uniform_stride_words(Type::Vec4);
+        let palette = buffer(vec![1.0f32; words * 2], Type::Vec4, 1);
+        assert_eq!(palette.value.bytes(), 1.0f32.to_le_bytes().repeat(words));
+        palette.update(|array| *array = vec![2.0f32; words * 3].into());
+        assert_eq!(palette.value.bytes(), 2.0f32.to_le_bytes().repeat(words));
     }
 }

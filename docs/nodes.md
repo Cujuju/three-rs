@@ -8491,9 +8491,9 @@ On an adapter without the feature, the test prints why and returns.
 
 ### 84.4 What naga 30 cannot take as three writes it
 
-The builder's WGSL for these calls matches three's dump. naga 30 refuses four
-of them, so `wgsl_source` respells them in the module a native device is given
-(`src/renderer/subgroups.rs`). The browser build is given three's text.
+The pinned kernels check election, broadcast and shuffle against three's WGSL.
+There is no three.js dump for `quadBroadcast` (§84.5). On native devices,
+`wgsl_source` rewrites four calls for naga 30 (`src/renderer/subgroups.rs`).
 
 - **`subgroupElect()`.** naga's WGSL front end lists it as a keyword
   (`naga-30.0.1/src/keywords/wgsl.rs:430`), but `lower/mod.rs` has no arm
@@ -8504,7 +8504,8 @@ of them, so `wgsl_source` respells them in the module a native device is given
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
   (`src/valid/function.rs:718`) accepts only `u32`, and three builds the id as
   an `int`, or at the input type. The id becomes `u32( id )`, which keeps a
-  constant one constant.
+  constant one constant. For vector gathers, the builder keeps integer
+  lane ids scalar because three's vector conversion produces invalid WGSL.
 
 The respelling reads calls, not text: it skips comments, matches brackets and
 does not take a template's commas for an argument's. It runs only on a module
@@ -8512,9 +8513,10 @@ with the `enable subgroups;` line.
 
 `tests/nodes_tsl_batch.rs` gates the builder's text.
 `elections_and_gathers_run_on_the_device` in
-`tests/renderer_compute_subgroups.rs` runs all four, with `int` ids and `vec2`
-values, against each invocation's own `subgroupIndex` and
-`invocationSubgroupIndex`.
+`tests/renderer_compute_subgroups.rs` runs all four with `int` and `uint`
+ids and `vec2` values against each invocation's own `subgroupIndex` and
+`invocationSubgroupIndex`. It skips the value checks for subgroups smaller
+than one quad (four invocations).
 
 ### 84.5 `quadBroadcast`'s arity
 
@@ -10069,10 +10071,10 @@ repeat ones Chrome dumped for §84, as a check on the stand-in.
 ### 101.1 `buffer( value, type, count )`
 
 `UniformBuffer` holds a typed array and its `BufferNode`; `element( i )` reads
-it. The array is uploaded as it is, as in three, so it must already have
-WGSL's uniform layout. Three hands the browser an array whose stride a uniform
-block cannot have, and the browser rejects it. The port panics when the node is
-made and names `uniformArray()`.
+it. Only the declared elements are uploaded, even if the backing array is
+larger. They must already have WGSL's uniform layout. If the stride is invalid,
+three hands the array to the browser, which rejects it. The port panics when
+the node is made and names `uniformArray()`.
 
 Changing `bufferNode.value` in place is `update( |array| … )`, which queues the
 upload. Three writes the whole array at every draw instead, so both show the
@@ -10092,7 +10094,8 @@ statements are left out when the geometry has none.
   `block( vec![ instance( … ) ], position_local() )`.
 - **It takes a live handle.** An `Rc<RefCell<InstancedBufferAttribute>>` is
   read at every draw. The count is fixed when the node is first built, and an
-  attribute that shrinks below it is an error.
+  attribute that shrinks below it is an error. A larger replacement keeps
+  the original uniform binding size for current and previous matrices.
 - **`instancedMesh( mesh )` holds the mesh weakly**, so a mesh whose own
   material reads it does not leak. Whether it has colours is read at the call.
 
@@ -10102,8 +10105,9 @@ When the MRT has a `velocity` output, `Instance.js` places `positionPrevious`
 with last frame's matrices. The port now does too, for an `InstancedMesh` and
 for `instance()`; before, an instance that moved wrote the velocity of a still
 one. `VelocityState::previous_instances` keeps the arrays by attribute and rolls
-them once per frame. It holds the `Rc` the attribute was uploaded from, so the
-next write copies the array and a still one costs nothing.
+them once per frame. Full uploads share the attribute's `Rc`. Partial uploads
+patch only the ranges written to the device, so pending CPU edits stay out of
+velocity history.
 
 Three's previous matrices for a storage attribute are a clone of its CPU array,
 so what a kernel wrote is not in them. The port keeps that.

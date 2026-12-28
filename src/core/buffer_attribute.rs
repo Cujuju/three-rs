@@ -829,7 +829,7 @@ impl TypedArray {
 
     /// Element `index` as little-endian bytes of `kind` — `kind` is this
     /// array's own kind or the 32-bit one [`ArrayKind::upload_kind`] gives.
-    fn push_bytes(&self, index: usize, kind: ArrayKind, out: &mut Vec<u8>) {
+    pub(crate) fn push_bytes(&self, index: usize, kind: ArrayKind, out: &mut Vec<u8>) {
         match (self, kind) {
             (TypedArray::F32(v), _) => out.extend_from_slice(&v[index].to_le_bytes()),
             (TypedArray::F64(v), ArrayKind::F32) => {

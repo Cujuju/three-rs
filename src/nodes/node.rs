@@ -972,7 +972,11 @@ impl BufferValue {
     /// The array's bytes, one 32-bit word per element.
     pub(crate) fn bytes(&self) -> Vec<u8> {
         let array = self.0.array.borrow();
-        array.to_bytes(array.kind(), 1, 1)
+        let mut bytes = Vec::with_capacity(self.0.min_len * std::mem::size_of::<u32>());
+        for index in 0..self.0.min_len {
+            array.push_bytes(index, array.kind(), &mut bytes);
+        }
+        bytes
     }
 }
 

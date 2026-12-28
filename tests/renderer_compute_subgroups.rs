@@ -107,7 +107,7 @@ fn elections_and_gathers_run_on_the_device() {
                 .assign(subgroup_elect().to(Type::U32)),
             broadcast
                 .element(index.clone())
-                .assign(subgroup_broadcast(value(), LANE as f64)),
+                .assign(subgroup_broadcast(value(), uint(LANE))),
             shuffled
                 .element(index.clone())
                 .assign(subgroup_shuffle(value(), neighbour)),
@@ -123,6 +123,11 @@ fn elections_and_gathers_run_on_the_device() {
         [subgroup, lane, size, elected].map(|a| renderer.read_storage_buffer_u32(&a).unwrap());
     let [broadcast, shuffled, quad] =
         [broadcast, shuffled, quad].map(|a| renderer.read_storage_buffer(&a).unwrap());
+    eprintln!(
+        "adapter {:?}, SUBGROUP enabled, subgroup size {}, quad size {QUAD}",
+        renderer.adapter_info(),
+        size[0]
+    );
     if size[0] < QUAD {
         eprintln!(
             "renderer_compute_subgroups: skipped, subgroups of {}",

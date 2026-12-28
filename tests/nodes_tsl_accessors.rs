@@ -382,7 +382,9 @@ fn compute_ids_and_storage_barrier_match_three() {
     ] {
         let mut flow = ComputeFlow::new(statements, 64);
         flow.name = Some(name.to_string());
-        let ours = NodeBuilder::new().build_compute(&flow).wgsl;
+        let program = NodeBuilder::new().build_compute(&flow);
+        assert!(!program.subgroups, "{name} must work without subgroups");
+        let ours = program.wgsl;
         let theirs = fixture(&format!("{name}.compute"));
         assert_eq!(
             canonical_kernel(&ours),

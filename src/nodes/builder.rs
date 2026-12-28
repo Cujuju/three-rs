@@ -2270,7 +2270,12 @@ impl NodeBuilder {
                     b.unwrap_or_else(|| panic!("three-rs: {method}() takes a lane id")),
                 );
                 params.push(self.format(&a, ty));
-                let b_ty = if b.ty() == Type::F32 { Type::I32 } else { ty };
+                // A lane is scalar even when the gathered value is a vector.
+                let b_ty = if b.ty() == Type::F32 {
+                    Type::I32
+                } else {
+                    b.ty()
+                };
                 params.push(self.format(&b, b_ty));
             }
             "subgroupShuffleXor" | "subgroupShuffleDown" | "subgroupShuffleUp" => {

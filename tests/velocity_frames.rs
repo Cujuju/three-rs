@@ -125,6 +125,7 @@ fn velocity_follows_the_motion() {
     let renderer = an_object_that_moves(Rig::new(renderer, Scene::new()));
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
     let renderer = an_instance_that_moves(renderer);
+    let renderer = partial_instance_upload(renderer);
     let renderer = instances_placed_by_a_node(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
@@ -208,6 +209,41 @@ fn an_instance_that_moves(renderer: Renderer) -> Renderer {
         "the frame after the instance moves",
     );
     assert_near(rig.frame(), [0.0, 0.0], "the instance at rest");
+    rig.renderer
+}
+
+/// Only the second plane covers the probe. Its CPU edit stays out of the upload.
+fn partial_instance_upload(renderer: Renderer) -> Renderer {
+    let mesh = InstancedMesh::new(plane(), MeshBasicNodeMaterial::new(), 2);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    let move_plane = |index, x| {
+        let mut matrix = Matrix4::identity();
+        matrix.make_translation(x, 0.0, 0.0);
+        mesh.borrow_mut()
+            .payload
+            .instanced_mesh_mut()
+            .unwrap()
+            .set_matrix_at(index, &matrix);
+    };
+    let outside_view = 30.0;
+    move_plane(0, outside_view);
+    assert_near(rig.frame(), [0.0, 0.0], "before partial upload");
+    move_plane(0, outside_view + 1.0);
+    move_plane(1, 1.0);
+    mesh.borrow()
+        .payload
+        .instanced_mesh()
+        .unwrap()
+        .instance_matrix
+        .add_update_range(0, Matrix4::identity().elements.len());
+    assert_near(rig.frame(), [0.0, 0.0], "only the offscreen plane moved");
+    assert_near(
+        rig.frame(),
+        [0.0, 0.0],
+        "unuploaded edit stays out of history",
+    );
     rig.renderer
 }
 

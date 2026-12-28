@@ -569,7 +569,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs:1878), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:5318,5329) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
 | `ComputeBuiltinNode` | Present | Builtin::WorkgroupId/LocalId/GlobalId/NumWorkgroups/SubgroupSize (src/nodes/node.rs:1156) | tests/nodes_compute_wgsl.rs, tests/nodes_tsl_batch.rs |  |
 | `ComputeNode` | Present | compute_node (src/nodes/tsl.rs:3778) | webgpu_compute_points |  |
-| `SubgroupFunctionNode` | Present | Node::Subgroup (src/nodes/node.rs:2175), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | naga 30 is given four of the calls respelled (docs/nodes.md §84.4) |
+| `SubgroupFunctionNode` | Present | Node::Subgroup (src/nodes/node.rs:2179), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | naga 30 is given four of the calls respelled (docs/nodes.md §84.4) |
 | `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs:1656), workgroup_array (src/nodes/tsl.rs:3967) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:386,223) | webgpu_materials_toon |  |
 | `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:214) | webgpu_lights_phong |  |
@@ -1525,7 +1525,7 @@ Partial: none.
 | `localId` | Present | local_id (src/nodes/tsl.rs:2741) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `subgroupSize` | Present | subgroup_size (src/nodes/tsl.rs:2439) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | declared only in a kernel that uses subgroups (docs/nodes.md §8, §84.2) |
 | `workgroupBarrier` | Present | workgroup_barrier (src/nodes/tsl.rs:3997) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `storageBarrier` | Present | storage_barrier (src/nodes/tsl.rs:6168) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `storageBarrier` | Present | storage_barrier (src/nodes/tsl.rs:6168) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs | WGSL and workgroup readback, no subgroup feature required |
 | `textureBarrier` | Present | texture_barrier (src/nodes/tsl.rs:5335) | tests/nodes_tsl_batch.rs |  |
 | `workgroupArray` | Present | workgroup_array (src/nodes/tsl.rs:3967) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `atomicFunc` | Present | atomic_func (src/nodes/tsl.rs:5242) | tests/nodes_tsl_batch.rs |  |

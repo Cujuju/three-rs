@@ -117,7 +117,11 @@ fn buffer_follows_its_array(renderer: &mut Renderer) {
 }
 
 fn buffer_binds_in_a_kernel(renderer: &mut Renderer) {
-    let table = buffer(vec![3u32, 0, 0, 0, 5, 0, 0, 0], Type::UVec4, 2);
+    // Only the two declared vectors may be bound, even with spare capacity.
+    let limit = wgpu::Limits::default().max_uniform_buffer_binding_size as usize;
+    let mut words = vec![3u32, 0, 0, 0, 5, 0, 0, 0];
+    words.resize(limit / std::mem::size_of::<u32>() + 1, 0);
+    let table = buffer(words, Type::UVec4, 2);
     let out = instanced_array(2, Type::U32);
     let flow = ComputeFlow::new(
         vec![out
@@ -228,6 +232,17 @@ fn instance_draws_what_an_instanced_mesh_draws(renderer: &mut Renderer) {
             .copy_from_slice(&matrix_array(&placements(0.1), count));
         let pixels = draw(renderer, &[&mesh], &mut square());
         assert!(pixels == moved, "instance() of {count}, rewritten");
+
+        if count == FEW {
+            // The shader still declares FEW matrices after replacing the handle's contents.
+            *matrices.borrow_mut() =
+                InstancedBufferAttribute::new(matrix_array(&placements(0.0), MANY), 16);
+            let pixels = draw(renderer, &[&mesh], &mut square());
+            assert!(
+                pixels == still,
+                "larger replacement retains the uniform layout"
+            );
+        }
     }
 
     let storage = |array: Vec<f32>, item_size| {
