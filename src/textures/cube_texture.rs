@@ -335,9 +335,9 @@ impl CubeTexture {
     pub fn gpu_format(&self) -> wgpu::TextureFormat {
         let compressed_format = self.0.borrow().compressed_format;
         if let Some(format) = compressed_format {
-            return match self.color_space() {
-                ColorSpace::Srgb => format.add_srgb_suffix(),
-                ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => format.remove_srgb_suffix(),
+            return match self.color_space().transfer() {
+                Transfer::Srgb => format.add_srgb_suffix(),
+                Transfer::Linear => format.remove_srgb_suffix(),
             };
         }
         match self.texture_type() {

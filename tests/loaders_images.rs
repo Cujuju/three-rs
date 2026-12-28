@@ -17,7 +17,7 @@ use three_rs::loaders::{
 };
 use three_rs::testing::three_js_dir;
 use three_rs::textures::{MinFilter, Mipmap, TextureFilter, Wrapping};
-use three_rs::{Error, TextureType};
+use three_rs::{ColorSpace, Error, TextureType};
 
 fn directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/image_loaders")
@@ -167,7 +167,13 @@ fn compressed_textures_convert() {
 fn compressed_textures_load() {
     let loader = DdsLoader::new();
     let cube = path("cube_dxt1_mip.dds");
-    assert!(loader.load_cubemap(&cube).is_ok());
+    let texture = loader.load_cubemap(&cube).unwrap();
+    texture.set_color_space(ColorSpace::DisplayP3);
+    assert_eq!(texture.gpu_format(), wgpu::TextureFormat::Bc1RgbaUnormSrgb);
+    for linear in [ColorSpace::LinearDisplayP3, ColorSpace::LinearRec2020] {
+        texture.set_color_space(linear);
+        assert_eq!(texture.gpu_format(), wgpu::TextureFormat::Bc1RgbaUnorm);
+    }
     assert!(loader.load(&cube).is_err());
     let flat = path("examples/textures/compressed/disturb_dxt1_mip.dds");
     assert!(loader.load(&flat).is_ok());
