@@ -19,7 +19,7 @@
 use std::rc::Rc;
 
 use three_rs::{
-    plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
+    plane_geometry, Color, ColorSpace, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
     RenderTarget, Renderer, RendererParameters, Scene,
 };
 
@@ -254,6 +254,40 @@ fn clear_depth_lets_a_further_quad_through() {
         [255, 0, 0],
         "clear_depth() lets the further quad draw",
     );
+}
+
+#[test]
+fn canvas_depth_starts_far_and_survives_later_draws() {
+    let near = Scene::new();
+    near.add(&quad(0xffffff, 0.0));
+    let far = Scene::new();
+    far.add(&quad(0xff0000, -5.0));
+
+    // sRGB draws through the output target. Linear sRGB draws directly.
+    for space in [ColorSpace::Srgb, ColorSpace::LinearSrgb] {
+        let mut renderer = renderer();
+        renderer.set_output_color_space(space);
+        for (height, auto_clear) in [(H, false), (H * 2, true)] {
+            renderer.set_size(W as f64, height as f64);
+            renderer.auto_clear = auto_clear;
+            renderer.auto_clear_depth = !auto_clear;
+            renderer.auto_clear_color = !auto_clear;
+            let case = format!("{space:?} {W}x{height}");
+            let (left, right, row) = (W / 4, 3 * W / 4, height / 2);
+
+            renderer.set_scissor_test(true);
+            renderer.set_scissor(0.0, 0.0, (W / 2) as f64, height as f64);
+            renderer.render(&near, &mut camera());
+            let (_, _, pixels) = renderer.read_canvas_pixels().expect("canvas readback");
+            assert_rgb(&pixels, left, row, [255; 3], &format!("{case} first draw"));
+
+            renderer.set_scissor_test(false);
+            renderer.render(&far, &mut camera());
+            let (_, _, pixels) = renderer.read_canvas_pixels().expect("canvas readback");
+            assert_rgb(&pixels, left, row, [255; 3], &format!("{case} occluded"));
+            assert_rgb(&pixels, right, row, [255, 0, 0], &format!("{case} exposed"));
+        }
+    }
 }
 
 /// `auto_clear = false` composites instead of clearing; with it on the second

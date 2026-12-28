@@ -361,6 +361,9 @@ have their own sections after the release they ship with. The format follows [Ke
   targets. As in three.js the sphere is cached: call
   `compute_bounding_sphere()` as the skin animates, or set
   `frustum_culled = false`.
+- Canvas draws initialize fresh depth buffers even with `auto_clear` or
+  `auto_clear_depth` disabled, including after a resize (#123).
+
 - **`BatchedMesh` is culled by its instances' bounds** (#71): adds
   `BatchedMesh::bounding_box`, `bounding_sphere`, `compute_bounding_box()` and
   `compute_bounding_sphere()`. The first cull computes a missing sphere, where
