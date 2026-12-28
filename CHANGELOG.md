@@ -8,6 +8,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Retroreflection, and anisotropic highlights under direct lights** (#80):
+  adds `retroreflectivity` and `retroreflectivity_node` to physical materials.
+  An anisotropic physical material now stretches the highlight of a direct
+  light, as in three.js, where it used to stretch only the environment.
+  (Breaking for `MeshBasicNodeMaterial` literals without `..`, and for callers
+  of `physical::Physical::start`, which takes a `PhysicalFeatures`.)
+- **GGX functions in TSL** (#80): `brdf_ggx` (with `BrdfGgx`), `d_ggx`,
+  `v_ggx_smith_correlated`, `dfg_lut` and `environment_brdf`, plus the
+  `retroreflectivity` and `material_retroreflectivity` nodes.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with

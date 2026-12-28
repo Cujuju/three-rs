@@ -2670,17 +2670,13 @@ the glow missing. §26.6 lists the pixel counts.
 ### 26.5 What the frame cannot check
 
 * **The anisotropic GGX.** `D_GGX_Anisotropic` / `V_GGX_SmithCorrelated_Anisotropic`
-  are behind `direct()`, and this scene has no lights. They are deliberately
-  left out of the lighting model rather than wired blind: nothing on this
-  ladder would grade them, and an unverified lobe in the lighting model is
-  worse than a missing one. The functions themselves now exist as standalone
-  TSL, with their WGSL gated against three's (§78.1). The rung that adds a
-  light to an anisotropic material wires them into `BRDF_GGX`.
+  are behind `direct()`, and this scene has no lights, so this page says
+  nothing about them. `BRDF_GGX` does use them; §97 has the lit gates.
 * **`anisotropyMap`'s rotation.** The barn lamp's anisotropy texture is read and
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+* **Dispersion, iridescence, sheen, retroreflection (§97).** Other flags of the same
   lighting model; none is in this glTF.
 
 ### 26.6 What the pixels found
@@ -3557,8 +3553,8 @@ this.clearcoatSpecularDirect.addAssign( ccIrradiance.mul( BRDF_GGX( { lightDirec
 
 with `clearcoatF0 = vec3( 0.04 )` and `clearcoatF90 = 1`. The port's
 `BRDF_GGX` used to read `roughness` and `normalView` directly; it is now
-`physical::brdf_ggx_on( L, f0, f90, roughness, normal )`, with `brdf_ggx` the
-default-argument call. `finish()` already blended `clearcoatSpecularDirect` in
+`tsl::brdf_ggx( BrdfGgx { .. } )` (§97.3), whose `normal_view` is `None` for
+three's default. `finish()` already blended `clearcoatSpecularDirect` in
 through `Fcc`; the accumulator had simply never been written.
 
 `irradiance` is a var (`nodeVar4` in `m10`) whenever clearcoat is on, as it is
@@ -7571,9 +7567,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `dispersion` and `retroreflectivity` are `PropertyNode`s, named
-  fragment vars that three's physical material assigns. In the port each would
-  be a var nothing assigns. (`iridescence`, `iridescenceIOR`,
+- `dispersion` is a `PropertyNode`, a named fragment var that three's physical
+  material assigns. In the port it would be a var nothing assigns. (`retroreflectivity`,
+  `iridescence`, `iridescenceIOR`,
   `iridescenceThickness`, `dashSize` and `gapSize` were in this list at sweep 5
   and have since been ported.)
 - The `material*` names read a material field that nothing renders.
@@ -7595,8 +7591,8 @@ The features they wait on:
   `useDash` branch.
 - **`dispersion` and `materialDispersion`.** They need a dispersion field and
   the dispersion loop in `getIBLVolumeRefraction`.
-- **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
-  and the retroreflective lobe in `PhysicalLightingModel.direct()`.
+- **`retroreflectivity` and `materialRetroreflectivity`.** Since ported, with
+  the field and the lobe (§97).
 
 ### 78.1 Standalone BRDF and LTC functions
 
@@ -9657,8 +9653,8 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Dispersion and retroreflection, the last
-two `PhysicalLightingModel` flags, are still off for every material.
+The port makes the same three calls. Of the `PhysicalLightingModel` flags only
+dispersion is still off for every material; retroreflection is §97.
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9785,3 +9781,35 @@ It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
 under a light is untested. So are dispersion and the multi-object
 `transparentDoublePass` order (§96.3).
+
+## 97. The direct physical lobes, and `BSDF/*.js` as TSL
+
+No graded example puts a light on an anisotropic, iridescent or
+retroreflective material, so `tools/dump-pages/physical_lobes.html` does: thirteen
+tiles, dumped from three 5f610f5.
+`tests/nodes_physical_lobes_wgsl.rs` compares the shaders and
+`tests/physical_lobes_frame.rs` the frame.
+
+### 97.1 Anisotropy under a light
+
+`BRDF_GGX` takes `USE_ANISOTROPY` as an argument. With it, `V` and `D` are the
+anisotropic pair, fed `AlphaT`, `Alpha²` and the dots of `L`, `V` and `H` with
+`anisotropyT` and `anisotropyB`. Only the base lobe passes it: the clearcoat
+stays isotropic, as in three.
+
+### 97.2 Retroreflection
+
+`retroreflectivity` (0 to 1) and `retroreflectivity_node` are
+`MeshPhysicalMaterial`'s. When the value is above 0, or the node is set,
+`direct()` evaluates the whole Fresnel and GGX lobe a second time with the view
+direction reflected about the normal, and mixes the two results by
+`clamp( Retroreflectivity )`. As in three, the value turns the lobe on when the
+program is built, and image-based light does not see it.
+
+### 97.3 The functions
+
+`v_ggx_smith_correlated`, `d_ggx`, `brdf_ggx`, `dfg_lut` and
+`environment_brdf` are public in `nodes::tsl` (`src/nodes/tsl/bsdf.rs`), and the
+physical flow calls the same definitions. `brdf_ggx` takes a `BrdfGgx` where
+three takes an object; `None` stands for three's default normal, view
+direction and absent iridescence.

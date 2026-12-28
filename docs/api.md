@@ -339,11 +339,11 @@ fail before its first frame. `unsupported_fields()` lists them all.
 
 The single source for what each kind reads is `MaterialKind::table()` in
 `src/materials/fields.rs`: an exhaustive `match` that gives every kind its
-fragment flow, the fields that flow reads, the fields it is loud about, and
-the rules only a draw can judge. `materials::setup()` picks the flow and gates
+fragment flow, the fields that flow reads and the fields it is loud about.
+`materials::setup()` picks the flow and gates
 the Basic environment map and the Physical extensions on it;
 `unsupported_fields()` is the loud list filtered by what the material sets;
-the renderer's warning adds the draw rules and the accessor-only maps under
+the renderer's warning adds the accessor-only maps under
 one registry. A no-GPU test in the same file builds every kind with each field
 set and checks that the program shows the field exactly when the table says
 the kind reads it. The tables below summarise it; where they disagree, the

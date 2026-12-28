@@ -28,6 +28,7 @@ use crate::textures::{
 
 pub use super::node::{Interpolation, TextureSource};
 
+mod bsdf;
 mod depth_aware_blur;
 mod gpgpu;
 mod lighting;
@@ -35,6 +36,7 @@ mod rnoise;
 mod specular_helpers;
 mod utils;
 mod wrappers;
+pub use bsdf::*;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
 pub use lighting::*;
@@ -1826,6 +1828,16 @@ pub fn material_anisotropy_vector() -> NodeRef {
     uniform(
         UniformSource::MaterialAnisotropyVector,
         Type::Vec2,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialRetroreflectivity` — `MaterialNode.RETROREFLECTIVITY`.
+pub fn material_retroreflectivity() -> NodeRef {
+    uniform(
+        UniformSource::MaterialRetroreflectivity,
+        Type::F32,
         UniformGroup::Object,
         None,
     )
@@ -4279,6 +4291,12 @@ prop!(
     anisotropy_b,
     "AnisotropyB",
     Type::Vec3
+);
+prop!(
+    /// `retroreflectivity` — the `Retroreflectivity` property.
+    retroreflectivity,
+    "Retroreflectivity",
+    Type::F32
 );
 prop!(
     /// `clearcoat` — the `Clearcoat` property.

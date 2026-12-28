@@ -5,8 +5,7 @@
 //! names the JS it ports; the WGSL the shader-emitting ones produce is pinned
 //! against three's own dump in `tests/nodes_tsl_batch.rs`.
 //!
-//! `BRDF_GGX`'s anisotropic branch is not wired (`src/materials/physical.rs`
-//! evaluates the isotropic lobe for every material); `ltc_uv` and
+//! `BRDF_GGX` and the isotropic GGX terms are in `bsdf.rs`; `ltc_uv` and
 //! `ltc_evaluate` are driven by `RectAreaLightNode` and
 //! `PhysicalLightingModel::direct_rect_area`.
 
