@@ -2,6 +2,7 @@
 //! three.js' loaders make through `FileLoader` and `ImageLoader`.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -137,6 +138,17 @@ macro_rules! impl_loader {
 }
 pub(super) use impl_loader;
 
+/// Manager events and cache keys use URL separators. A backslash is a
+/// filename character on Unix.
+pub(super) fn path_url(path: &Path) -> Cow<'_, str> {
+    let text = path.to_string_lossy();
+    if cfg!(windows) && text.contains('\\') {
+        Cow::Owned(text.replace('\\', "/"))
+    } else {
+        text
+    }
+}
+
 /// Which URL `itemError` gets when a file was read but did not parse. three.js'
 /// loaders differ, by where each one catches the exception.
 #[derive(Clone, Copy)]
@@ -182,13 +194,25 @@ impl LoaderBase {
     pub(super) fn start(&self, url: &Path) -> Request {
         let joined = self.path.join(url);
         // A path that is not UTF-8 is no URL, so no modifier sees it.
-        let resolved = joined
-            .to_str()
-            .map(|url| PathBuf::from(self.manager.resolve_url(url)));
-        let (resolved, unnormalized) = match resolved {
-            Some(resolved) if resolved != joined && !self.manager.has_url_modifier() => {
-                (resolved, Some(joined))
+        let modified = self.manager.has_url_modifier();
+        let resolved = joined.to_str().map(|native| {
+            if modified {
+                let url = path_url(&joined);
+                let resolved = self.manager.resolve_url(&url);
+                if resolved == url {
+                    return joined.clone();
+                }
+                // Windows verbatim paths from canonicalize require backslashes.
+                if cfg!(windows) && resolved.starts_with("//?/") {
+                    return PathBuf::from(resolved.replace('/', "\\"));
+                }
+                PathBuf::from(resolved)
+            } else {
+                PathBuf::from(self.manager.resolve_url(native))
             }
+        });
+        let (resolved, unnormalized) = match resolved {
+            Some(resolved) if resolved != joined && !modified => (resolved, Some(joined)),
             Some(resolved) => (resolved, None),
             None => (joined, None),
         };
@@ -248,7 +272,7 @@ pub(super) fn finish_all<T>(
 
 impl Request {
     fn url(&self) -> String {
-        self.resolved.to_string_lossy().into_owned()
+        path_url(&self.resolved).into_owned()
     }
 
     /// The second half of `FileLoader.load()`: the bytes, from the cache or
@@ -266,7 +290,7 @@ impl Request {
                     _ if parsed.is_ok() => {}
                     ParseFailure::Unreported => {}
                     ParseFailure::GivenUrl => {
-                        self.manager.item_error(&self.given.to_string_lossy());
+                        self.manager.item_error(&path_url(&self.given));
                     }
                     ParseFailure::ResolvedUrl => self.manager.item_error(&url),
                 }
@@ -296,7 +320,7 @@ impl Request {
         let url = self.url();
         let result = match self.image(&url) {
             Ok(image) => on_load(&image).inspect_err(|_| {
-                self.manager.item_error(&self.given.to_string_lossy());
+                self.manager.item_error(&path_url(&self.given));
             }),
             Err(error) => {
                 self.manager.item_error(&url);

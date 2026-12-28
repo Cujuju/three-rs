@@ -52,9 +52,15 @@ fn logging_manager(dir: &Path) -> (LoadingManager, Log) {
     (manager, log)
 }
 
+fn fixture_url(dir: &Path) -> String {
+    dir.to_str()
+        .unwrap()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 fn log_into(manager: &LoadingManager, dir: &Path) -> Log {
     let log = Log::default();
-    let dir = dir.to_str().unwrap().to_string();
+    let dir = fixture_url(dir);
     let name = move |url: &str| url.replace(&dir, "dir");
     let (sink, short) = (log.clone(), name.clone());
     manager.set_on_start(move |url, loaded, total| {
@@ -127,7 +133,7 @@ fn events_match_three() {
         }
         if options["abort"] == "start" {
             let (sink, aborted) = (log.clone(), Cell::new(false));
-            let (weak_dir, handle) = (dir.to_str().unwrap().to_string(), manager.clone());
+            let (weak_dir, handle) = (fixture_url(&dir), manager.clone());
             manager.set_on_start(move |url, loaded, total| {
                 let url = url.replace(&weak_dir, "dir");
                 sink.borrow_mut().push(json!(["start", url, loaded, total]));
@@ -181,6 +187,33 @@ fn a_cached_file_is_not_read_again() {
     cache::set_enabled(false);
     assert!(AnimationLoader::new().load(&clips).is_err());
     cache::clear();
+}
+
+#[test]
+fn native_files_use_url_separators_in_the_manager_and_cache() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("loaders_core_separators");
+    let nested = dir.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    let file = if cfg!(unix) { r"a\b.json" } else { "a.json" };
+    let dir = dir.canonicalize().unwrap();
+    std::fs::write(nested.join(file), "[]").unwrap();
+    let expected = format!("{}/nested/{file}", fixture_url(&dir));
+    let manager = LoadingManager::new();
+    let original = format!("{}/nested/alias.json", fixture_url(&dir));
+    manager.set_url_modifier(move |input| {
+        assert_eq!(input, original);
+        input.replace("alias.json", file)
+    });
+    let url = expected.clone();
+    manager.set_on_progress(move |input, _, _| assert_eq!(input, url));
+    cache::set_enabled(true);
+    AnimationLoader::new()
+        .with_manager(manager)
+        .load(dir.join("nested").join("alias.json"))
+        .unwrap();
+    assert!(cache::get::<Vec<u8>>(&format!("file:{expected}")).is_some());
+    cache::clear();
+    cache::set_enabled(false);
 }
 
 /// QUnit `Loaders/Cache`, and `isBlobURL()`.

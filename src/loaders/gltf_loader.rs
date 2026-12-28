@@ -67,7 +67,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::loader::{LoaderBase, ParseFailure};
+use super::loader::{path_url, LoaderBase, ParseFailure};
 use super::loader_utils::ignores_base;
 use crate::addons::buffer_geometry_utils::{to_triangles_draw_mode, DrawMode};
 use crate::addons::skeleton_utils::rebind_cloned_skins;
@@ -799,7 +799,7 @@ impl GltfLoader {
         ktx2_loader: &Ktx2Loader,
     ) -> Result<Gltf, Error> {
         let path = path.as_ref();
-        let url = path.to_string_lossy();
+        let url = path_url(path);
         loader.manager.item_start(&url);
         let result = Self::open(path, loader, true).and_then(|mut parser| {
             parser.ktx2_loader = ktx2_loader.clone();
