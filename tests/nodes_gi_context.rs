@@ -31,6 +31,7 @@ fn fragment(material: MeshBasicNodeMaterial) -> String {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Ambient,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ambient_occlusion: Some(AoContext { node: ao }),

@@ -3109,6 +3109,7 @@ fn an_accessor_override_reaches_a_normal_mapped_material() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Ambient,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
