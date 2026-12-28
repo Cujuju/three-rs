@@ -302,6 +302,7 @@ fn context(lit: bool) -> SetupContext {
             .then_some(LightDesc {
                 index: 0,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             })
             .into_iter()
@@ -665,6 +666,7 @@ fn displaced_caster() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
         }],
         ..SetupContext::default()

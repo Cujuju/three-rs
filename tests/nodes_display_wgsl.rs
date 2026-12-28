@@ -1481,6 +1481,7 @@ fn retro_environment_program(own: bool, metalness_map: bool) -> three_rs::nodes:
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
