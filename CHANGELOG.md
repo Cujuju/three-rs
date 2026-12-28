@@ -331,7 +331,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`Texture::external` uses `LinearMipmapLinearFilter`** (#82), three.js'
   default, so a source with several levels is filtered between them.
 - **Breaking** (#79): a material's `name` is a `Cow<'static, str>` (use
-  `.into()`); `Line` and `Points` have a `materials` field; `Error::Model`,
+  `.into()`); `Line` and `Points` have a `materials` field.
   `ArrayKind::F64` and `TypedArray::F64` are new variants.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
