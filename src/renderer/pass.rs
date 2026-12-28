@@ -150,6 +150,15 @@ pub fn pass(scene: SceneRef, camera: CameraRef) -> PassNode {
     node
 }
 
+/// `passTexture( pass, texture )` — `PassTextureNode`: `texture` sampled at
+/// `uv()`, with `pass` rendered before any material that reads it. `texture`
+/// is one the pass draws into: see
+/// [`PassNode::texture_named`].
+pub fn pass_texture(pass: &PassNode, texture: &crate::textures::Texture) -> NodeRef {
+    pass.link(texture.id());
+    texture_uv(texture, uv())
+}
+
 /// `depthPass( scene, camera )` — `new PassNode( PassNode.DEPTH, scene,
 /// camera )`: a pass whose [`node`](PassNode::node) is the scene's depth as
 /// `[0,1]` linear depth between the camera's clip planes
@@ -504,13 +513,7 @@ impl PassNode {
                 .insert(name.to_string(), node.clone());
             return node;
         }
-        let texture = if name == crate::renderer::OUTPUT_ATTACHMENT {
-            self.render_target.texture()
-        } else {
-            self.render_target.add_texture(name)
-        };
-        self.link(texture.id());
-        let node = texture_uv(&texture, uv());
+        let node = pass_texture(self, &self.texture_named(name));
         self.texture_nodes
             .borrow_mut()
             .insert(name.to_string(), node.clone());

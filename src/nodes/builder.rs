@@ -398,6 +398,9 @@ pub struct NodeProgram {
     /// history only for such a draw, so a frame with no `velocity` output does
     /// no previous-frame bookkeeping at all.
     pub(crate) reads_velocity: bool,
+    /// Whether the program was built differently for a multisampled target:
+    /// see [`NodeBuilder::multisampled_target`].
+    pub(crate) depends_on_samples: bool,
 }
 
 impl NodeProgram {
@@ -617,6 +620,9 @@ pub(crate) struct BuildContext {
     /// build time; the renderer pushes their conjunction around the build and
     /// keys the program on it.
     pub(crate) alpha_to_coverage_samples: bool,
+    /// `renderer.currentSamples > 1`. Read through
+    /// [`NodeBuilder::multisampled_target`], which keys the program on it.
+    pub(crate) multisampled: bool,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -645,6 +651,7 @@ impl Default for BuildContext {
             material_metalness: None,
             material_roughness: None,
             alpha_to_coverage_samples: false,
+            multisampled: false,
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,
@@ -880,6 +887,10 @@ pub struct NodeBuilder {
     /// compiled scene that samples its own pass is not kept alive by an `Rc`
     /// cycle if dropped undrawn.
     weak_texture_updates: bool,
+    /// The flow writes `output.depth`, so the output struct declares it.
+    writes_depth: bool,
+    /// [`multisampled_target`](Self::multisampled_target) was asked.
+    depends_on_samples: std::cell::Cell<bool>,
 }
 
 /// `Camera.js`' `ArrayCamera` arm: `uniformArray( matrices ).element(
@@ -979,6 +990,8 @@ impl NodeBuilder {
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             weak_texture_updates: false,
+            writes_depth: false,
+            depends_on_samples: std::cell::Cell::new(false),
         };
         for s in &mut b.stages {
             // Statements in `fn main` sit one tab in.
@@ -1107,6 +1120,14 @@ impl NodeBuilder {
         current_context(|cx| cx.extra.get(key).cloned())
     }
 
+    /// `builder.renderer.currentSamples > 1`: whether the pass that draws the
+    /// material is multisampled. Asking makes the renderer build the material
+    /// once for each answer it is drawn with.
+    pub(crate) fn multisampled_target(&self) -> bool {
+        self.depends_on_samples.set(true);
+        current_context(|cx| cx.multisampled)
+    }
+
     /// `builder.shaderStage === 'fragment'`.
     pub(crate) fn is_fragment_stage(&self) -> bool {
         self.stage == Stage::Fragment
@@ -1144,7 +1165,12 @@ impl NodeBuilder {
                     | SampleMode::Bias(l)
                     | SampleMode::LoadLayer(l)
                     | SampleMode::SampleLayer(l)
+                    | SampleMode::LoadTexelLevel(l)
                     | SampleMode::Compare(l) => v.push(l.clone()),
+                    SampleMode::LoadLayerLevel(layer, level) => {
+                        v.push(layer.clone());
+                        v.push(level.clone());
+                    }
                     SampleMode::Grad(x, y) => {
                         v.push(x.clone());
                         v.push(y.clone());
@@ -1267,7 +1293,9 @@ impl NodeBuilder {
     fn custom_output(&mut self, node: &NodeRef, custom: &Rc<dyn CustomNode>) -> NodeRef {
         let custom = custom.clone();
         self.add_update_node(UpdateNode::with_reference(
-            Rc::as_ptr(&custom) as *const u8 as usize,
+            custom
+                .update_reference()
+                .unwrap_or(Rc::as_ptr(&custom) as *const u8 as usize),
             Rc::new(crate::nodes::node::CustomUpdate(custom.clone())),
         ));
         self.output_of(node, |builder| custom.setup(builder))
@@ -1530,7 +1558,11 @@ impl NodeBuilder {
 
     fn texture_slots(&mut self, source: &Rc<TextureSource>) -> (String, TextureKind) {
         let stage = self.stage;
-        let (key, kind) = match &**source {
+        let value = source.slot_value();
+        let (_, kind) = match value.as_ref().unwrap_or(source) {
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => {
+                unreachable!("three-rs: a texture slot holds a texture, not a slot")
+            }
             TextureSource::Texture2D(t) => (
                 t.id(),
                 // `WGSLNodeBuilder.isUnfilterable()`: a `NearestFilter` /
@@ -1600,7 +1632,7 @@ impl NodeBuilder {
                 },
             ),
         };
-        let key = (key, source.is_storage_binding());
+        let key = (source.id(), source.is_storage_binding());
 
         if let Some((name, kind, slots)) = self.texture_names.get(&key).cloned() {
             let g = self.groups.entry(UniformGroup::Object).or_default();
@@ -2204,8 +2236,11 @@ impl NodeBuilder {
                 | SampleMode::Level(_)
                 | SampleMode::Bias(_)
                 | SampleMode::Load
-        ) && matches!(*texture, TextureSource::Texture2D(_));
+        );
         let (name, kind) = self.texture_slots(&texture);
+        // The binding is the slot's; how it is read depends on its texture.
+        let texture = texture.slot_value().map_or(texture, Rc::new);
+        let mode_is_color = mode_is_color && matches!(*texture, TextureSource::Texture2D(_));
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
         // `format()`s it to the node type: an RG map's `vec2` node
@@ -2215,7 +2250,7 @@ impl NodeBuilder {
             Type::F32 => format!("{s}.x"),
             _ => s,
         };
-        let snippet = match mode {
+        let snippet = match mode.clone() {
             // `_generateTextureSample()`: outside the fragment stage
             // there are no implicit derivatives, so a plain sample is
             // `generateTextureSampleLevel()` at a literal level `0`.
@@ -2291,8 +2326,9 @@ impl NodeBuilder {
             // `generateTextureLod()`: a `textureLoad` at the level, not a
             // `textureSampleLevel` through a sampler the map has none of.
             SampleMode::Level(level)
-                if kind == TextureKind::FloatData2D
-                    && matches!(*texture, TextureSource::Texture2D(_)) =>
+                if matches!(*texture, TextureSource::Depth(_))
+                    || (kind == TextureKind::FloatData2D
+                        && matches!(*texture, TextureSource::Texture2D(_))) =>
             {
                 self.generate_texture_lod(&texture, &name, kind, &suv, &level)
             }
@@ -2310,7 +2346,12 @@ impl NodeBuilder {
             }
             SampleMode::LoadLayer(layer) => {
                 let slayer = self.generate(&layer);
-                wgsl::texture_load_layer(&name, &suv, &slayer)
+                wgsl::texture_load_layer(&name, &suv, &slayer, wgsl::DEFAULT_LOAD_LEVEL)
+            }
+            SampleMode::LoadLayerLevel(layer, level) => {
+                let slayer = self.generate(&layer);
+                let slevel = self.format(&level, Type::F32);
+                wgsl::texture_load_layer(&name, &suv, &slayer, &slevel)
             }
             SampleMode::SampleLayer(layer) => {
                 let slayer = self.generate(&layer);
@@ -2332,10 +2373,16 @@ impl NodeBuilder {
             // neighbor ).r` is three's bare
             // `textureLoad( depth, vec2<i32>( n ), u32( 0u ) )`.
             SampleMode::LoadTexel if matches!(*texture, TextureSource::Depth(_)) => {
-                wgsl::texture_load_texel(&name, &suv)
+                wgsl::texture_load_texel(&name, &suv, wgsl::DEFAULT_LOAD_LEVEL)
             }
-            SampleMode::LoadTexel => {
-                let snippet = wgsl::texture_load_texel(&name, &suv);
+            SampleMode::LoadTexel | SampleMode::LoadTexelLevel(_) => {
+                // `levelNode.build( builder, 'float' )`: an `int` level is
+                // written as a float, as three writes it.
+                let slevel = match &mode {
+                    SampleMode::LoadTexelLevel(level) => self.format(level, Type::F32),
+                    _ => wgsl::DEFAULT_LOAD_LEVEL.to_string(),
+                };
+                let snippet = wgsl::texture_load_texel(&name, &suv, &slevel);
                 // `textureLoad( t, coord ).x` on the `r32uint`
                 // indirect table: Three splits the `uvec4` and caches
                 // the scalar, so the swizzle rides along with the
@@ -2694,6 +2741,14 @@ impl NodeBuilder {
         // `negateOnBackSide()` then multiplies by `f32( true ) * 2 - 1`.
         if *b == Builtin::FrontFacing && self.stage != Stage::Fragment {
             return "true".to_string();
+        }
+        if *b == Builtin::FragDepth {
+            assert!(
+                self.stage == Stage::Fragment,
+                "three-rs: the fragment depth is only writable in the fragment stage"
+            );
+            self.writes_depth = true;
+            return b.name().to_string();
         }
         if self.stage == Stage::Compute {
             return self.generate_compute_builtin(*b);
@@ -3791,6 +3846,11 @@ pub struct MaterialFlow {
     /// in [`vertex_statements`](Self::vertex_statements). See
     /// [`hardware_clipping`](crate::nodes::clipping::hardware_clipping).
     pub(crate) clip_distances: usize,
+    /// `builder.context` as the material's setup left it. Three builds a
+    /// material's nodes inside it, so [`NodeBuilder::build`] puts it back for
+    /// the nodes that are only set up there: [`CustomNode`]s and inline
+    /// `Fn()` bodies. `None` for a hand-made flow.
+    pub(crate) context: Option<BuildContext>,
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -3835,6 +3895,7 @@ impl MaterialFlow {
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
+            context: None,
         }
     }
 }
@@ -4024,7 +4085,10 @@ impl NodeBuilder {
     /// vertex, and assemble the vertex and fragment shader strings.
     pub fn build(mut self, flow: &MaterialFlow) -> NodeProgram {
         // `builder.context.clipSpace = vertexNode` — what `clipSpace` reads.
-        let _clip_space = push_context(|cx| {
+        let _material = push_context(|cx| {
+            if let Some(context) = &flow.context {
+                cx.clone_from(context);
+            }
             cx.extra.insert("clipSpace", flow.position.clone());
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
@@ -4088,6 +4152,7 @@ impl NodeBuilder {
             let node = node.clone();
             let snippet = self.format(&node, Type::F32);
             self.emit(format!("output.depth = {snippet};"));
+            self.writes_depth = true;
         }
         for stmt in &flow.fragment_statements {
             self.generate_statement(stmt);
@@ -4146,7 +4211,7 @@ impl NodeBuilder {
                 .as_ref()
                 .map(|members| members.iter().map(|(_, ty)| *ty).collect::<Vec<_>>())
                 .as_deref(),
-            flow.depth.is_some(),
+            self.writes_depth,
         );
         let vertex_wgsl = self.assemble(Stage::Vertex, &position);
 
@@ -4206,13 +4271,14 @@ impl NodeBuilder {
         // bare texture, so the link is looked up by the texture bound.
         for binding in groups.iter().flatten() {
             if let BindingDesc::Texture { source, .. } = binding {
+                let id = source
+                    .slot_value()
+                    .map_or_else(|| source.id(), |value| value.id());
                 if self.weak_texture_updates {
-                    if let Some((entry, types)) =
-                        crate::nodes::frame::texture_update_weak(source.id())
-                    {
+                    if let Some((entry, types)) = crate::nodes::frame::texture_update_weak(id) {
                         self.add_update_node_with_types(entry, types);
                     }
-                } else if let Some(entry) = crate::nodes::frame::texture_update(source.id()) {
+                } else if let Some(entry) = crate::nodes::frame::texture_update(id) {
                     self.add_update_node(entry);
                 }
             }
@@ -4246,6 +4312,7 @@ impl NodeBuilder {
             update,
             update_after,
             reads_velocity,
+            depends_on_samples: self.depends_on_samples.get(),
         }
     }
 
@@ -4635,6 +4702,9 @@ impl NodeBuilder {
                 Builtin::InstanceIndex => "instance_index",
                 Builtin::FragCoord => "position",
                 Builtin::FrontFacing => "front_facing",
+                Builtin::FragDepth => {
+                    unreachable!("three-rs: the fragment depth is an output, not a parameter")
+                }
                 Builtin::InvocationLocalIndex
                 | Builtin::WorkgroupId
                 | Builtin::LocalId

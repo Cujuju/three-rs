@@ -116,6 +116,9 @@ fn convert_color_to_linear(color: &mut Color, color_space: ColorSpace) {
             color.convert_srgb_to_linear();
         }
         ColorSpace::LinearSrgb | ColorSpace::NoColorSpace => {}
+        _ => eprintln!(
+            "three-rs: LightProbeGenerator: convertColorToLinear() encountered an unsupported color space"
+        ),
     }
 }
 

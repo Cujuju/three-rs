@@ -21,7 +21,7 @@ pub(crate) enum ParamKind {
     /// `texture_2d<f32>` and friends: the argument must be a texture node, and
     /// what is passed is the binding itself, not a sample of it.
     Texture,
-    /// `sampler`: the argument is again a texture node, and what is passed is
+    /// `sampler` or `sampler_comparison`: the argument is again a texture node, and what is passed is
     /// that binding's companion sampler.
     Sampler,
 }
@@ -228,7 +228,7 @@ fn parse_params(inputs_code: &str) -> Vec<(String, ParamKind)> {
 }
 
 fn param_kind(ty: &str) -> ParamKind {
-    if ty == "sampler" {
+    if ty == "sampler" || ty == "sampler_comparison" {
         ParamKind::Sampler
     } else if ty.starts_with("texture") {
         ParamKind::Texture

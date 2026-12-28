@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::TextureId;
 use super::{Image, TextureFilter};
-use crate::math::ColorSpace;
+use crate::math::{ColorSpace, Transfer};
 use crate::math::{Matrix3, Vector2};
 
 fn next_content_id() -> usize {
@@ -742,9 +742,9 @@ impl Texture {
     pub fn set_color_space(&self, color_space: ColorSpace) {
         let mut inner = self.0.borrow_mut();
         inner.color_space = color_space;
-        inner.format = match color_space {
-            ColorSpace::Srgb => inner.format.add_srgb_suffix(),
-            ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => inner.format.remove_srgb_suffix(),
+        inner.format = match color_space.transfer() {
+            Transfer::Srgb => inner.format.add_srgb_suffix(),
+            Transfer::Linear => inner.format.remove_srgb_suffix(),
         };
     }
 

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - colour space, viewport, depth and texture binding nodes</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a page for tools/dump-webgpu.mjs --html, so the
+			WGSL of ColorSpaceNode, ViewportTextureNode, ViewportDepthNode and the
+			TextureNode binding forms (uniformTexture, sampler, textureLoad) can be
+			gated in tests/nodes_display_nodes_wgsl.rs.
+
+			Each probe is one material whose fragmentNode is the node under test.
+			The dump names its modules after the material. Probes added with
+			`cameras( … )` are drawn twice, by a PerspectiveCamera and by an
+			OrthographicCamera, because ViewportDepthNode branches on the camera.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import {
+				Fn, uv, vec2, vec3, vec4, float, int, ivec2, wgslFn, normalLocal,
+				workingToColorSpace, colorSpaceToWorking, convertColorSpace, negateOnBackSide,
+				viewportTexture, viewportMipTexture, viewportOpaqueMipTexture, viewportDepthTexture, viewportLinearDepth,
+				depth, linearDepth, pass, passTexture,
+				texture, uniformTexture, cubeTexture, uniformCubeTexture, cubeTextureBase, textureLoad, sampler, samplerComparison
+			} from 'three/tsl';
+			import { DisplayP3ColorSpace, DisplayP3ColorSpaceImpl, LinearRec2020ColorSpace, LinearRec2020ColorSpaceImpl } from 'three/addons/math/ColorSpaces.js';
+			import { barrelMask } from 'three/addons/tsl/display/CRT.js';
+
+			THREE.ColorManagement.define( {
+				[ DisplayP3ColorSpace ]: DisplayP3ColorSpaceImpl,
+				[ LinearRec2020ColorSpace ]: LinearRec2020ColorSpaceImpl
+			} );
+
+			const map = new THREE.DataTexture( new Uint8Array( 4 * 16 * 16 ), 16, 16 );
+			map.minFilter = THREE.LinearMipmapLinearFilter;
+			map.magFilter = THREE.LinearFilter;
+			map.generateMipmaps = true;
+			map.needsUpdate = true;
+
+			const layers = new THREE.DataArrayTexture( new Uint8Array( 4 * 16 * 16 * 2 ), 16, 16, 2 );
+			layers.minFilter = THREE.LinearMipmapLinearFilter;
+			layers.generateMipmaps = true;
+			layers.needsUpdate = true;
+
+			const face = () => {
+
+				const canvas = document.createElement( 'canvas' );
+				canvas.width = canvas.height = 4;
+				canvas.getContext( '2d' ).fillRect( 0, 0, 4, 4 );
+				return canvas;
+
+			};
+
+			const cubeMap = new THREE.CubeTexture( [ face(), face(), face(), face(), face(), face() ] );
+			cubeMap.needsUpdate = true;
+
+			const compareMap = new THREE.DepthTexture( 16, 16 );
+			compareMap.compareFunction = THREE.LessEqualCompare;
+
+			const probes = [];
+			const probe = ( name, build, configure ) => probes.push( { name, build, configure, ortho: false } );
+			const cameras = ( name, build ) => {
+
+				probe( name, build );
+				probes.push( { name: name + '_ortho', build, ortho: true } );
+
+			};
+
+			const source = () => vec4( uv(), 0, 1 );
+
+			// ColorSpaceNode
+
+			probe( 'color_space_srgb_to_working', () => colorSpaceToWorking( source(), THREE.SRGBColorSpace ) );
+			probe( 'color_space_working_to_srgb', () => workingToColorSpace( source(), THREE.SRGBColorSpace ) );
+			probe( 'color_space_convert_same', () => convertColorSpace( source(), THREE.SRGBColorSpace, THREE.SRGBColorSpace ) );
+			probe( 'color_space_convert_none', () => convertColorSpace( source(), THREE.NoColorSpace, THREE.SRGBColorSpace ) );
+			probe( 'color_space_p3_to_srgb', () => convertColorSpace( source(), DisplayP3ColorSpace, THREE.SRGBColorSpace ) );
+			probe( 'color_space_working_to_rec2020', () => workingToColorSpace( source(), LinearRec2020ColorSpace ) );
+
+			// FrontFacingNode
+
+			for ( const [ suffix, side ] of [ [ 'front', THREE.FrontSide ], [ 'back', THREE.BackSide ], [ 'double', THREE.DoubleSide ] ] ) {
+
+				probe( 'negate_on_back_side_' + suffix, () => vec4( negateOnBackSide( normalLocal ), 1 ), ( material ) => ( material.side = side ) );
+
+			}
+
+			// ViewportTextureNode
+
+			probe( 'viewport_texture', () => viewportTexture() );
+			probe( 'viewport_texture_level', () => viewportTexture( uv(), float( 2 ) ) );
+			probe( 'viewport_mip_texture', () => viewportMipTexture( uv(), float( 2 ) ) );
+			probe( 'viewport_opaque_mip_texture', () => viewportOpaqueMipTexture( uv(), float( 2 ) ).add( viewportOpaqueMipTexture() ) );
+			probe( 'viewport_depth_texture', () => vec4( vec3( viewportDepthTexture() ), 1 ) );
+
+			// ViewportDepthNode
+
+			cameras( 'depth', () => vec4( vec3( depth ), 1 ) );
+			cameras( 'linear_depth', () => vec4( vec3( linearDepth() ), 1 ) );
+			cameras( 'linear_depth_value', () => vec4( vec3( linearDepth( uv().x ) ), 1 ) );
+			cameras( 'viewport_linear_depth', () => vec4( vec3( viewportLinearDepth ), 1 ) );
+			probe( 'depth_assign', () => Fn( () => {
+
+				depth.assign( uv().x ).toStack();
+				return vec4( uv(), 0, 1 );
+
+			} )() );
+
+			// PassTextureNode
+
+			const passScene = new THREE.Scene();
+			const passCamera = new THREE.PerspectiveCamera( 50, 1, 0.1, 100 );
+			probe( 'pass_texture', () => {
+
+				const scenePass = pass( passScene, passCamera );
+				return passTexture( scenePass, scenePass.renderTarget.texture );
+
+			} );
+
+			// TextureNode bindings
+
+			probe( 'texture_merged', () => texture( map ).add( texture( map, uv().mul( 2 ) ) ) );
+			probe( 'uniform_texture', () => {
+
+				const a = uniformTexture( map );
+				const b = uniformTexture( map );
+				return a.add( b.sample( uv().mul( 2 ) ) ).add( a.sample( uv().mul( 3 ) ) ).add( texture( map ) );
+
+			} );
+			probe( 'cube_texture_base', () => cubeTextureBase( cubeMap ) );
+			probe( 'uniform_cube_texture', () => {
+
+				const a = uniformCubeTexture( cubeMap );
+				const b = uniformCubeTexture( cubeMap );
+				return a.add( b ).add( cubeTexture( cubeMap, vec3( uv(), 1 ) ) );
+
+			} );
+			probe( 'barrel_mask', () => vec4( barrelMask( uv().mul( 2 ) ) ) );
+			probe( 'texture_load', () => textureLoad( map, ivec2( 1, 2 ) ) );
+			probe( 'texture_load_level', () => textureLoad( map, ivec2( 1, 2 ), int( 3 ) ) );
+			probe( 'texture_load_array_level', () => textureLoad( layers, ivec2( 1, 2 ), int( 1 ) ).depth( int( 1 ) ) );
+
+			const sampleFn = wgslFn( `
+				fn sampleWith( tex : texture_2d<f32>, tex_sampler : sampler, coord : vec2<f32> ) -> vec4<f32> {
+					return textureSample( tex, tex_sampler, coord );
+				}
+			` );
+			probe( 'sampler', () => sampleFn( { tex: texture( map ), tex_sampler: sampler( map ), coord: uv() } ) );
+
+			const compareFn = wgslFn( `
+				fn compareWith( tex : texture_depth_2d, tex_sampler : sampler_comparison, coord : vec2<f32>, z : f32 ) -> vec4<f32> {
+					return vec4<f32>( textureSampleCompare( tex, tex_sampler, coord, z ) );
+				}
+			` );
+			probe( 'sampler_comparison', () => {
+
+				const node = texture( compareMap );
+				return compareFn( { tex: node, tex_sampler: samplerComparison( node ), coord: uv(), z: uv().x } );
+
+			} );
+
+			const perspectiveCamera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			perspectiveCamera.position.z = 10;
+			const orthographicCamera = new THREE.OrthographicCamera( - 5, 5, 5, - 5, 0.1, 100 );
+			orthographicCamera.position.z = 10;
+
+			const scenes = { false: new THREE.Scene(), true: new THREE.Scene() };
+			const geometry = new THREE.PlaneGeometry( 0.5, 0.5 );
+
+			probes.forEach( ( { name, build, configure, ortho }, index ) => {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.name = name;
+				if ( configure ) configure( material );
+				material.fragmentNode = build();
+				const mesh = new THREE.Mesh( geometry, material );
+				mesh.position.set( ( index % 6 ) - 2.5, Math.floor( index / 6 ) - 2, 0 );
+				mesh.renderOrder = index;
+				mesh.frustumCulled = false;
+				scenes[ ortho ].add( mesh );
+
+			} );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			await renderer.init();
+
+			renderer.setAnimationLoop( () => {
+
+				renderer.render( scenes.false, perspectiveCamera );
+				renderer.render( scenes.true, orthographicCamera );
+
+			} );
+
+		</script>
+	</body>
+</html>

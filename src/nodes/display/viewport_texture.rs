@@ -10,7 +10,7 @@
 //! renderer's half — ending the pass, copying, and going on in a pass that
 //! loads — is `src/renderer/screen_reads.rs`.
 //!
-//! Three's three textures, and how they bind:
+//! Three's textures, and how they bind:
 //!
 //! * [`viewport_shared_texture`] — one `FramebufferTexture` shared by every
 //!   such node, `NearestFilter` both ways, so unfilterable: no sampler, and
@@ -19,34 +19,25 @@
 //!   spheres drawn before it.
 //! * [`viewport_texture`] — a `FramebufferTexture` of the node's own with
 //!   `minFilter = LinearMipmapLinearFilter`: a sampler and `textureSample`.
-//!   `generateMipmaps` stays false, so the copy has one level.
-//! * [`viewport_depth_texture`] — one `DepthTexture` shared by every such
-//!   node (`_sharedDepthbuffer`), bound `texture_depth_2d` and read with
-//!   `textureLoad`. Like the shared colour texture, each node copies on its
-//!   own guard.
+//!   One level, unless it is a [`viewport_mip_texture`], which gets a full
+//!   chain after every copy.
+//! * [`viewport_opaque_mip_texture`] — one `viewport_mip_texture` that every
+//!   call samples, so they share one copy a render, made before the first
+//!   object that reads any of them.
+//! * [`viewport_depth_texture`] — a `DepthTexture` of the node's own, read
+//!   with `textureLoad`. In a multisampled pass it is multisampled too, bound
+//!   `texture_depth_multisampled_2d`, and the read takes sample 0.
 //!
-//! **Divergence**: three keeps one texture per render target the node is
-//! drawn into (`getTextureForReference`); the port keeps one per node and
-//! resizes it to whichever pass copies into it. A node read in two passes of
-//! different sizes in one frame reallocates its texture twice a frame rather
-//! than holding two.
+//! The renderer keeps one copy per render target of each texture, as three's
+//! `getTextureForReference()` does (`src/renderer/screen_reads.rs`).
 
-use std::cell::RefCell;
+use std::rc::Rc;
 
-use crate::nodes::node::{CustomNode, SampleMode, TextureSource, Type};
+use crate::nodes::node::{CustomNode, Lazy, SampleMode, TextureSource, Type};
 use crate::nodes::tsl::{custom, linear_depth, linear_depth_of, screen_uv, texture_node};
 use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType};
 use crate::renderer::Renderer;
 use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter};
-
-thread_local! {
-    /// `_sharedFramebuffer` — `ViewportSharedTextureNode`'s module-level
-    /// `FramebufferTexture`, made by the first node that asks.
-    static SHARED_FRAMEBUFFER: RefCell<Option<Texture>> = const { RefCell::new(None) };
-    /// `_sharedDepthbuffer` — `ViewportDepthTextureNode`'s module-level
-    /// `DepthTexture`, made by the first node that asks.
-    static SHARED_DEPTHBUFFER: RefCell<Option<DepthTexture>> = const { RefCell::new(None) };
-}
 
 /// `new FramebufferTexture()`: no image, no mipmaps, `NearestFilter` both
 /// ways, and the renderer owns the GPU texture.
@@ -57,21 +48,45 @@ fn framebuffer_texture() -> Texture {
     texture
 }
 
-/// What a viewport node reads.
+/// What a viewport node reads, and its `updateBefore()` fills.
 enum Framebuffer {
     /// The shared colour texture, or a node's own.
-    Color(Texture),
-    /// A node's own depth texture.
-    Depth(DepthTexture),
+    Color {
+        texture: Texture,
+        generate_mipmaps: bool,
+    },
+    /// A node's own depth texture, for a single-sampled pass and for a
+    /// multisampled one: the two bind as different WGSL types.
+    Depth {
+        single: DepthTexture,
+        multisampled: DepthTexture,
+    },
 }
 
 /// `ViewportTextureNode` and its two subclasses: a texture tap at `uv`, and
 /// the `updateBefore()` that fills the texture.
 struct ViewportTextureNode {
     name: &'static str,
-    framebuffer: Framebuffer,
+    framebuffer: Rc<Framebuffer>,
     uv: NodeRef,
+    level: Option<NodeRef>,
 }
+
+impl ViewportTextureNode {
+    /// `new ViewportTextureNode( uvNode, levelNode )`.
+    fn new(framebuffer: &Rc<Framebuffer>, uv: NodeRef, level: Option<NodeRef>) -> NodeRef {
+        custom(Self {
+            name: VIEWPORT_TEXTURE_NODE,
+            framebuffer: framebuffer.clone(),
+            uv,
+            level,
+        })
+    }
+}
+
+const VIEWPORT_TEXTURE_NODE: &str = "ViewportTextureNode";
+const VIEWPORT_SHARED_TEXTURE_NODE: &str = "ViewportSharedTextureNode";
+const VIEWPORT_DEPTH_TEXTURE_NODE: &str = "ViewportDepthTextureNode";
 
 impl CustomNode for ViewportTextureNode {
     fn type_name(&self) -> &'static str {
@@ -79,36 +94,46 @@ impl CustomNode for ViewportTextureNode {
     }
 
     fn node_type(&self) -> Type {
-        match self.framebuffer {
-            Framebuffer::Color(_) => Type::Vec4,
-            Framebuffer::Depth(_) => Type::F32,
+        match *self.framebuffer {
+            Framebuffer::Color { .. } => Type::Vec4,
+            Framebuffer::Depth { .. } => Type::F32,
         }
     }
 
     /// `TextureNode.setup()`: the uv the node was given is not the default
     /// `uv()`, so `updateMatrix` is off and no uv-matrix uniform appears.
-    fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
-        match &self.framebuffer {
-            Framebuffer::Color(texture) => {
-                let mode = if texture.is_unfilterable() {
-                    SampleMode::Load
-                } else {
-                    SampleMode::Sample
-                };
-                texture_node(
-                    TextureSource::Texture2D(texture.clone()),
-                    self.uv.clone(),
-                    mode,
-                    Type::Vec4,
-                )
-            }
-            Framebuffer::Depth(depth) => texture_node(
-                TextureSource::Depth(depth.clone()),
-                self.uv.clone(),
-                SampleMode::Load,
-                Type::F32,
+    fn setup(&self, builder: &NodeBuilder) -> NodeRef {
+        let (source, unfilterable) = match &*self.framebuffer {
+            Framebuffer::Color { texture, .. } => (
+                TextureSource::Texture2D(texture.clone()),
+                texture.is_unfilterable(),
             ),
-        }
+            Framebuffer::Depth {
+                single,
+                multisampled,
+            } => {
+                let depth = if builder.multisampled_target() {
+                    multisampled
+                } else {
+                    single
+                };
+                (TextureSource::Depth(depth.clone()), true)
+            }
+        };
+        let mode = match &self.level {
+            Some(level) => SampleMode::Level(level.clone()),
+            None if unfilterable => SampleMode::Load,
+            None => SampleMode::Sample,
+        };
+        texture_node(source, self.uv.clone(), mode, self.node_type())
+    }
+
+    /// `ViewportTextureNode.updateReference()` answers the texture, so nodes
+    /// that sample one framebuffer copy it once a render.
+    /// `ViewportSharedTextureNode`'s answers the node.
+    fn update_reference(&self) -> Option<usize> {
+        (self.name != VIEWPORT_SHARED_TEXTURE_NODE)
+            .then_some(Rc::as_ptr(&self.framebuffer) as usize)
     }
 
     /// `this.updateBeforeType = NodeUpdateType.RENDER`.
@@ -119,9 +144,15 @@ impl CustomNode for ViewportTextureNode {
     /// `ViewportTextureNode.updateBefore()`: size the texture to the target
     /// and `renderer.copyFramebufferToTexture( framebufferTexture )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
-        match &self.framebuffer {
-            Framebuffer::Color(texture) => renderer.copy_framebuffer_to_texture(texture),
-            Framebuffer::Depth(depth) => renderer.copy_framebuffer_to_depth_texture(depth),
+        match &*self.framebuffer {
+            Framebuffer::Color {
+                texture,
+                generate_mipmaps,
+            } => renderer.copy_framebuffer_to_texture(texture, *generate_mipmaps),
+            Framebuffer::Depth {
+                single,
+                multisampled,
+            } => renderer.copy_framebuffer_to_depth_texture(single, multisampled),
         }
         true
     }
@@ -135,37 +166,93 @@ pub fn viewport_shared_texture() -> NodeRef {
 
 /// `viewportSharedTexture( uv )`.
 pub fn viewport_shared_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
-    let texture = SHARED_FRAMEBUFFER.with(|shared| {
-        shared
-            .borrow_mut()
-            .get_or_insert_with(framebuffer_texture)
-            .clone()
+    thread_local! { static CELL: Lazy<Rc<Framebuffer>> = const { Lazy::new() }; }
+    let framebuffer = CELL.with(|c| {
+        c.get(|| {
+            Rc::new(Framebuffer::Color {
+                texture: framebuffer_texture(),
+                generate_mipmaps: false,
+            })
+        })
     });
     custom(ViewportTextureNode {
-        name: "ViewportSharedTextureNode",
-        framebuffer: Framebuffer::Color(texture),
+        name: VIEWPORT_SHARED_TEXTURE_NODE,
+        framebuffer,
         uv: uv.into(),
+        level: None,
+    })
+}
+
+/// `new ViewportTextureNode()`'s framebuffer: `minFilter =
+/// LinearMipmapLinearFilter`, and the mag filter stays `NearestFilter`, so the
+/// texture is filterable and binds a sampler.
+fn viewport_framebuffer(generate_mipmaps: bool) -> Rc<Framebuffer> {
+    let texture = framebuffer_texture();
+    texture.set_min_filter(MinFilter::LinearMipmapLinear);
+    Rc::new(Framebuffer::Color {
+        texture,
+        generate_mipmaps,
     })
 }
 
 /// `viewportTexture()` — the pass so far, at `screenUV`, through a texture of
-/// this node's own, sampled bilinearly.
+/// this node's own.
 pub fn viewport_texture() -> NodeRef {
     viewport_texture_at(screen_uv())
 }
 
 /// `viewportTexture( uv )`.
 pub fn viewport_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
-    // `defaultFramebuffer.minFilter = LinearMipmapLinearFilter`; the mag
-    // filter stays `NearestFilter`, so the texture is filterable and binds a
-    // sampler.
-    let texture = framebuffer_texture();
-    texture.set_min_filter(MinFilter::LinearMipmapLinear);
-    custom(ViewportTextureNode {
-        name: "ViewportTextureNode",
-        framebuffer: Framebuffer::Color(texture),
-        uv: uv.into(),
-    })
+    ViewportTextureNode::new(&viewport_framebuffer(false), uv.into(), None)
+}
+
+/// `viewportTexture( uv, level )`. The copy has one level, so this is only
+/// useful to read it outside the fragment stage.
+pub fn viewport_texture_level(uv: impl Into<NodeRef>, level: impl Into<NodeRef>) -> NodeRef {
+    ViewportTextureNode::new(&viewport_framebuffer(false), uv.into(), Some(level.into()))
+}
+
+/// `viewportMipTexture()` — [`viewport_texture`] with a full mip chain, made
+/// after the copy.
+pub fn viewport_mip_texture() -> NodeRef {
+    viewport_mip_texture_at(screen_uv())
+}
+
+/// `viewportMipTexture( uv )`.
+pub fn viewport_mip_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
+    ViewportTextureNode::new(&viewport_framebuffer(true), uv.into(), None)
+}
+
+/// `viewportMipTexture( uv, level )` — the pass so far, blurred by `level`.
+pub fn viewport_mip_texture_level(uv: impl Into<NodeRef>, level: impl Into<NodeRef>) -> NodeRef {
+    ViewportTextureNode::new(&viewport_framebuffer(true), uv.into(), Some(level.into()))
+}
+
+/// The one framebuffer behind every [`viewport_opaque_mip_texture`]:
+/// `_singletonOpaqueViewportTextureNode`.
+fn opaque_framebuffer() -> Rc<Framebuffer> {
+    thread_local! { static CELL: Lazy<Rc<Framebuffer>> = const { Lazy::new() }; }
+    CELL.with(|c| c.get(|| viewport_framebuffer(true)))
+}
+
+/// `viewportOpaqueMipTexture()` — one mipped copy of the pass that every
+/// caller samples, made before the first object that reads it.
+pub fn viewport_opaque_mip_texture() -> NodeRef {
+    viewport_opaque_mip_texture_at(screen_uv())
+}
+
+/// `viewportOpaqueMipTexture( uv )`.
+pub fn viewport_opaque_mip_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
+    ViewportTextureNode::new(&opaque_framebuffer(), uv.into(), None)
+}
+
+/// `viewportOpaqueMipTexture( uv ).level( level )`. Three also declares a
+/// `level` argument, but its `sample( uv, level )` drops it.
+pub fn viewport_opaque_mip_texture_level(
+    uv: impl Into<NodeRef>,
+    level: impl Into<NodeRef>,
+) -> NodeRef {
+    ViewportTextureNode::new(&opaque_framebuffer(), uv.into(), Some(level.into()))
 }
 
 /// `viewportDepthTexture()` — the depth buffer so far, at `screenUV`: the raw
@@ -176,22 +263,25 @@ pub fn viewport_depth_texture() -> NodeRef {
 
 /// `viewportDepthTexture( uv )`.
 pub fn viewport_depth_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
+    let multisampled = DepthTexture::new();
+    multisampled.set_multisample(true);
     custom(ViewportTextureNode {
-        name: "ViewportDepthTextureNode",
-        framebuffer: Framebuffer::Depth(SHARED_DEPTHBUFFER.with(|shared| {
-            shared
-                .borrow_mut()
-                .get_or_insert_with(DepthTexture::new)
-                .clone()
-        })),
+        name: VIEWPORT_DEPTH_TEXTURE_NODE,
+        framebuffer: Rc::new(Framebuffer::Depth {
+            single: DepthTexture::new(),
+            multisampled,
+        }),
         uv: uv.into(),
+        level: None,
     })
 }
 
 /// `viewportLinearDepth` — `linearDepth( viewportDepthTexture() )`: the depth
-/// buffer behind the fragment, linear in `[0,1]` between the clip planes.
+/// buffer behind the fragment, linear in `[0,1]` between the clip planes. One
+/// node, so every reader shares its copy, made before the first of them.
 pub fn viewport_linear_depth() -> NodeRef {
-    linear_depth_of(viewport_depth_texture())
+    thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
+    CELL.with(|c| c.get(|| linear_depth_of(viewport_depth_texture())))
 }
 
 /// `viewportSafeUV( uv )` — `uv`, unless what the depth buffer holds there is

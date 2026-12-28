@@ -486,11 +486,14 @@ pub(crate) fn texture_load_level(
     )
 }
 
+/// `generateTextureLoad()`'s default `levelSnippet`, which its template still
+/// wraps in `u32( … )`.
+pub(crate) const DEFAULT_LOAD_LEVEL: &str = "0u";
+
 /// `WGSLNodeBuilder.generateTextureLoad()` with a `depthSnippet`: the array
-/// layer is a separate argument and the level defaults to the string `'0u'`,
-/// which the template then wraps in `u32( … )`.
-pub(crate) fn texture_load_layer(texture: &str, coord: &str, layer: &str) -> String {
-    format!("textureLoad( {texture}, {coord}, {layer}, u32( 0u ) )")
+/// layer is a separate argument.
+pub(crate) fn texture_load_layer(texture: &str, coord: &str, layer: &str, level: &str) -> String {
+    format!("textureLoad( {texture}, {coord}, {layer}, u32( {level} ) )")
 }
 
 /// `WGSLNodeBuilder.generateTextureDimension()`. A multisampled texture has
@@ -516,10 +519,9 @@ pub(crate) fn texture_dimensions_level(texture: &str, kind: TextureKind, level: 
 
 /// `WGSLNodeBuilder.generateTextureLoad()` with an explicit texel coordinate
 /// and no array layer — `textureLoad( t, ivec2( x, y ) )` in `Batch.js`. The
-/// level argument goes through the same `u32( … )` template as the layered
-/// form, so it reads `u32( 0u )`.
-pub(crate) fn texture_load_texel(texture: &str, coord: &str) -> String {
-    format!("textureLoad( {texture}, {coord}, u32( 0u ) )")
+/// level goes through the same `u32( … )` template as the layered form.
+pub(crate) fn texture_load_texel(texture: &str, coord: &str, level: &str) -> String {
+    format!("textureLoad( {texture}, {coord}, u32( {level} ) )")
 }
 
 /// `TextureSizeNode` — `textureDimensions( t, levelNode )` with the level a

@@ -33,7 +33,9 @@ pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
-pub use pass::{depth_pass, pass, CameraRef, PassNode, PassOptions, SceneRef, DEPTH_ATTACHMENT};
+pub use pass::{
+    depth_pass, pass, pass_texture, CameraRef, PassNode, PassOptions, SceneRef, DEPTH_ATTACHMENT,
+};
 pub use pmrem::PmremGenerator;
 pub(crate) use programs::RenderState;
 use programs::{
@@ -735,6 +737,9 @@ struct MaterialStates {
     /// `output_material`, `default_material`), so drawing one scene's variant
     /// does not keep another dropped scene's variant cached (issue #62).
     evict_per_variant: bool,
+    /// Whether any program of this material was built differently for a
+    /// multisampled pass, which puts the pass's sample count in the key.
+    depends_on_samples: bool,
     /// For material-level states (`!evict_per_variant`): the objects (or
     /// lights) whose [`Renderer::compile`] call precompiled this material and
     /// have not yet drawn it, by address. While one is alive,
@@ -4550,9 +4555,10 @@ impl Renderer {
         }
 
         // The copy requests this pass's draws make; see `screen_reads.rs`.
-        let outer_screen_reads = self
-            .screen_reads
-            .replace(screen_reads::ScreenReads::new(target));
+        let outer_screen_reads = self.screen_reads.replace(screen_reads::ScreenReads::new(
+            target,
+            self.render_target.as_ref(),
+        ));
 
         for item in items {
             if let Some(reads) = self.screen_reads.as_mut() {
@@ -6060,14 +6066,21 @@ impl Renderer {
         // The maps' filters and wrap modes: `getMaterialCacheKey()`'s
         // `isWebGPUBackend` clause, read off the textures every draw so a
         // change after the first draw rebuilds (issue #276).
-        let dynamic_key = hash_of(&(
-            item.key.variant,
-            &item.setup,
-            &item.fog,
-            output_components,
-            alpha_to_coverage_samples,
-            item.material.texture_sampler_key(),
-        ));
+        let multisampled = sample_count > 1;
+        let texture_sampler_key = item.material.texture_sampler_key();
+        // `multisampled` only counts for a material that asked for it
+        // (`NodeBuilder::multisampled_target`), so no other is built twice.
+        let dynamic_key_for = |multisampled: bool| {
+            hash_of(&(
+                item.key.variant,
+                &item.setup,
+                &item.fog,
+                output_components,
+                alpha_to_coverage_samples,
+                &texture_sampler_key,
+                multisampled,
+            ))
+        };
 
         let evict_per_variant = self.evicts_per_variant(item.key.id);
         let frames = self.node_frame.frame_id;
@@ -6078,6 +6091,7 @@ impl Renderer {
                 version: item.key.version,
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 evict_per_variant,
+                depends_on_samples: false,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
             });
@@ -6108,6 +6122,7 @@ impl Renderer {
                 }
             }
         }
+        let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
             if states.evict_per_variant {
                 match mode {
@@ -6142,6 +6157,7 @@ impl Renderer {
 
         let _samples = crate::nodes::builder::push_context(|cx| {
             cx.alpha_to_coverage_samples = alpha_to_coverage_samples;
+            cx.multisampled = multisampled;
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.
@@ -6173,8 +6189,9 @@ impl Renderer {
                 compile_owners.insert(owner.address(), owner.clone());
             }
         }
+        states.depends_on_samples |= node.depends_on_samples;
         states.by_dynamic_key.insert(
-            dynamic_key,
+            dynamic_key_for(multisampled && states.depends_on_samples),
             CachedProgram {
                 program: node.clone(),
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
@@ -6810,6 +6827,8 @@ impl Renderer {
         source: &TextureSource,
         kind: TextureKind,
     ) -> Serial<wgpu::TextureView> {
+        let slot = source.slot_value();
+        let source = slot.as_ref().unwrap_or(source);
         let overridden = self.texture_override(source);
         let source = overridden.as_ref().unwrap_or(source);
         // A storage binding views mip 0 alone — `WebGPUBindingUtils`
@@ -6891,6 +6910,9 @@ impl Renderer {
                     .expect("three-rs: the shadow map has not been rendered into yet");
                 (cube.id(), gpu, Some(wgpu::TextureViewDimension::Cube))
             }
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => {
+                unreachable!("three-rs: the slot's texture was taken above")
+            }
         };
 
         let frames = self.node_frame.frame_id;
@@ -6954,6 +6976,8 @@ impl Renderer {
     }
 
     fn texture_sampler(&mut self, source: &TextureSource) -> Serial<wgpu::Sampler> {
+        let slot = source.slot_value();
+        let source = slot.as_ref().unwrap_or(source);
         let overridden = self.texture_override(source);
         let source = overridden.as_ref().unwrap_or(source);
         let key = SamplerKey::of(source);
@@ -9253,7 +9277,18 @@ impl Renderer {
     /// `LinearSRGBColorSpace`, is what `webgpu_tsl_interoperability` does:
     /// `needsFrameBufferTarget` then answers false and the scene is drawn into
     /// the canvas with no colour-transform pass behind it.
+    ///
+    /// The canvas is only ever configured for sRGB, so any other space is
+    /// refused with a warning and the current one stays.
     pub fn set_output_color_space(&mut self, color_space: crate::math::ColorSpace) {
+        use crate::math::ColorSpace;
+        if !matches!(
+            color_space,
+            ColorSpace::Srgb | ColorSpace::LinearSrgb | ColorSpace::NoColorSpace
+        ) {
+            eprintln!("three-rs: Renderer: output colour space {color_space:?} is not supported");
+            return;
+        }
         self.output_color_space = color_space;
     }
 

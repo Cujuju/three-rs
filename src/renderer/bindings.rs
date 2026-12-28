@@ -239,6 +239,11 @@ impl SamplerKey {
             | TextureSource::Storage3D(..) => {
                 panic!("three-rs: this texture is read with textureLoad, not sampled")
             }
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => Self::of(
+                &source
+                    .slot_value()
+                    .expect("three-rs: a texture slot holds a texture"),
+            ),
         }
     }
 
