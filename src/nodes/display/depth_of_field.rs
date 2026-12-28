@@ -40,7 +40,7 @@ use crate::math::Color;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
     block, float, int, loop_n, max, mix, output_struct, property, smoothstep, step, texture,
-    texture_uv, texture_with_uv, to_var, to_var_intent, uniform_array_vec2, uniform_settable, uv,
+    texture_uv, texture_with_uv, to_var, uniform_array_vec2, uniform_settable, uv, var_intent_node,
     vec2, vec3, vec4, vec4_join, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -412,7 +412,7 @@ fn blur64_node(
     inv_size: NodeRef,
     bokeh_scale: NodeRef,
 ) -> NodeRef {
-    let acc = to_var_intent(vec3(0.0, 0.0, 0.0));
+    let acc = var_intent_node(vec3(0.0, 0.0, 0.0));
     let uv_node = uv();
     // `this._CoCTextureNode.sample( uvNode ).r` — a red map's node already
     // is the `float`.

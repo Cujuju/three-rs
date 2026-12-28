@@ -734,12 +734,17 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
 /// Adds the declaration to the active [`stack_body`]. In an explicit
 /// statement list, place the returned node before the loop or assignment.
 pub fn to_var_intent(value: NodeRef) -> NodeRef {
+    to_stack(var_intent_node(value))
+}
+
+/// Internal bodies place their own statements without touching a caller's stack.
+pub(crate) fn var_intent_node(value: NodeRef) -> NodeRef {
     let ty = value.ty();
-    to_stack(NodeRef::new(Node::VarIntent(Rc::new(VarDef {
+    NodeRef::new(Node::VarIntent(Rc::new(VarDef {
         name: None,
         value,
         ty,
-    }))))
+    })))
 }
 
 /// `toVar( name )` for a var that keeps its name inside a sub-build layer.
@@ -7333,7 +7338,7 @@ pub fn cdl(
     luminance_coefficients: NodeRef,
 ) -> NodeRef {
     let luma = color.rgb().dot(luminance_coefficients);
-    let v = to_var_intent(color.rgb().mul(slope).add(offset).max(float(0.0)));
+    let v = var_intent_node(color.rgb().mul(slope).add(offset).max(float(0.0)));
     // Three's `pv = v.pow( power )` is one node read in three `If` scopes, and
     // its builder re-emits it in each; a fresh `pow` per channel does the
     // same here, where one shared node would be promoted to a var per scope.

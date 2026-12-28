@@ -65,7 +65,7 @@ use crate::nodes::node::{CustomNode, SettableValue};
 use crate::nodes::reflector_node::{reflector, ReflectorNode, ReflectorParameters};
 use crate::nodes::tsl::{
     abs, block, camera_position, custom, dot, float, max, mix, position_world, screen_uv, texture,
-    texture_with_uv, to_const, to_var, to_var_intent, uniform_settable, uv, vec2_join, vec3_join,
+    texture_with_uv, to_const, to_var, uniform_settable, uv, var_intent_node, vec2_join, vec3_join,
     vec4_join,
 };
 use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType, Type};
@@ -310,8 +310,8 @@ fn water_output(
     // `mulAssign` below declares them as a function-scope var.
     let flow = match flow_map {
         // `this._USE_FLOW === true`
-        Some(flow_map) => to_var_intent(texture(flow_map).xy().mul(2.0).sub(1.0)),
-        None => to_var_intent(vec2_join(vec![u.flow_direction.x(), u.flow_direction.y()])),
+        Some(flow_map) => var_intent_node(texture(flow_map).xy().mul(2.0).sub(1.0)),
+        None => var_intent_node(vec2_join(vec![u.flow_direction.x(), u.flow_direction.y()])),
     };
 
     let flip = flow.x().mul_assign(-1.0);

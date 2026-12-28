@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use super::{
     block, call, custom, float, if_then, inverse_sqrt, join, length, mat3_join,
-    material_anisotropy_vector, max, shader_fn, texture, to_var, to_var_intent, vec2, vec2_join,
+    material_anisotropy_vector, max, shader_fn, texture, to_var, var_intent_node, vec2, vec2_join,
     vec3, vec3_join,
 };
 use crate::core::ObjectRef;
@@ -247,7 +247,7 @@ pub fn ltc_uv(
                     let dot_nv = n.dot(v).saturate();
                     // `uv.assign( … )` on the `vec2()` itself: three's intent
                     // var, declared with its first value.
-                    let uv = to_var_intent(vec2_join(vec![roughness, dot_nv.one_minus().sqrt()]));
+                    let uv = var_intent_node(vec2_join(vec![roughness, dot_nv.one_minus().sqrt()]));
                     block(vec![uv.assign(uv.clone().mul(LUT_SCALE).add(LUT_BIAS))], uv)
                 },
             )

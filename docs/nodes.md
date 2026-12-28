@@ -5748,8 +5748,10 @@ inside the loop stays inside, and a cacheable expression can still be inlined.
 The `intent_loop`, `intent_nested`, `intent_call` and `intent_discarded` fixtures use
 `src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
 `build/three.webgpu.js` and `build/three.tsl.js` pair instead emitted the
-call and the saved expression inside the loop. Use the source entry points
-for these probes.
+call and the saved expression inside the loop. To regenerate these four fixtures in
+`tests/fixtures/tsl_batch/probe.html`, map both `three` and `three/webgpu`
+to `../src/Three.WebGPU.js` and `three/tsl` to `../src/Three.TSL.js`.
+Keep the default import map for the other probes.
 
 ### 59.2 `showSunDisc` is a `bool`
 

@@ -908,13 +908,19 @@ pub(crate) fn current_context<R>(read: impl FnOnce(&BuildContext) -> R) -> R {
 }
 
 #[derive(Default)]
-struct StageState {
-    /// Intent vars assigned to or captured before a loop in this stage.
-    declared_intents: HashSet<usize>,
+struct IntentState {
+    declared: HashSet<usize>,
+    assigned: HashSet<usize>,
+    captured: HashSet<usize>,
     /// Intent declarations on active stacks, in statement order.
     active_intents: Vec<usize>,
     /// Prefix of `active_intents` declared outside the current loop.
     loop_boundary: usize,
+}
+
+#[derive(Default)]
+struct StageState {
+    intents: IntentState,
     lines: Vec<String>,
     indent: usize,
     decls: Vec<(String, String)>,
@@ -1201,10 +1207,45 @@ impl NodeBuilder {
 
     // -- analyze ---------------------------------------------------------
 
-    /// StackNode skips a declaration until a use requires a variable.
+    /// Resolve reachable assignments before loop captures. Each new declaration
+    /// moves its initializer to the declaring stack, which may expose more writes.
+    fn analyze_flow(&mut self, walk: impl Fn(&mut Self)) {
+        loop {
+            walk(self);
+            let assigned = self.stages.iter().any(|s| !s.intents.assigned.is_empty());
+            let mut changed = false;
+            for stage in &mut self.stages {
+                let intents = &mut stage.intents;
+                intents.active_intents.clear();
+                if assigned {
+                    intents.captured.clear();
+                    intents.declared.extend(intents.assigned.drain());
+                    changed = true;
+                } else if !intents.captured.is_empty() {
+                    intents.declared.extend(intents.captured.drain());
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+            // Keep setup outputs memoized. Only the final walk counts uses.
+            self.usage.clear();
+        }
+    }
+
+    fn transparent_intent(&self, node: &NodeRef) -> bool {
+        matches!(node.node(), Node::VarIntent(_))
+            && !self.stages[self.stage.index()]
+                .intents
+                .declared
+                .contains(&node.key())
+    }
+
     fn analyze_statement(&mut self, stmt: &NodeRef) {
-        if matches!(stmt.node(), Node::VarIntent(_)) {
+        if self.transparent_intent(stmt) {
             self.stages[self.stage.index()]
+                .intents
                 .active_intents
                 .push(stmt.key());
         } else {
@@ -1214,14 +1255,14 @@ impl NodeBuilder {
 
     fn analyze_stack(&mut self, statements: &[NodeRef], result: Option<&NodeRef>) {
         let stage = self.stage.index();
-        let start = self.stages[stage].active_intents.len();
+        let start = self.stages[stage].intents.active_intents.len();
         for stmt in statements {
             self.analyze_statement(stmt);
         }
         if let Some(result) = result {
             self.analyze(result);
         }
-        self.stages[stage].active_intents.truncate(start);
+        self.stages[stage].intents.active_intents.truncate(start);
     }
 
     /// VarNode.js: an uncacheable, non-deterministic value declared before
@@ -1230,7 +1271,11 @@ impl NodeBuilder {
         match value.node() {
             Node::Call { def, args } if !def.layout => {
                 let body = self.call_body(value, def, args);
-                matches!(body.node(), Node::Block { statements, .. } if !statements.is_empty())
+                match body.node() {
+                    Node::Block { statements, .. } => !statements.is_empty(),
+                    Node::Assign { .. } | Node::Atomic { .. } | Node::IfVar { .. } => true,
+                    _ => false,
+                }
             }
             Node::Custom(custom) => !custom.is_cacheable(),
             Node::Block { statements, .. } => !statements.is_empty(),
@@ -1258,21 +1303,18 @@ impl NodeBuilder {
             return;
         }
         if let Node::VarIntent(v) = node.node() {
-            let stage = &self.stages[self.stage.index()];
-            if stage.active_intents[..stage.loop_boundary].contains(&node.key())
+            let intents = &self.stages[self.stage.index()].intents;
+            if intents.active_intents[..intents.loop_boundary].contains(&node.key())
                 && self.capture_in_loop(&v.value)
             {
                 self.stages[self.stage.index()]
-                    .declared_intents
+                    .intents
+                    .captured
                     .insert(node.key());
+                return;
             }
         }
         if let Some(shared) = self.forwarded(node) {
-            // A later assignment can materialize this intent. Its initializer
-            // has already been visited through the transparent read.
-            if matches!(node.node(), Node::VarIntent(_)) {
-                self.increase_usage(node);
-            }
             self.analyze(&shared);
             return;
         }
@@ -1357,13 +1399,13 @@ impl NodeBuilder {
                 }
                 self.analyze(count);
                 let stage = &mut self.stages[self.stage.index()];
-                let outer = stage.loop_boundary;
-                stage.loop_boundary = stage.active_intents.len();
+                let outer = stage.intents.loop_boundary;
+                stage.intents.loop_boundary = stage.intents.active_intents.len();
                 if let Some(update) = update {
                     self.analyze(update);
                 }
                 self.analyze_stack(body, None);
-                self.stages[self.stage.index()].loop_boundary = outer;
+                self.stages[self.stage.index()].intents.loop_boundary = outer;
             }
             Node::If {
                 cond,
@@ -1376,7 +1418,10 @@ impl NodeBuilder {
             }
             Node::Assign { target, value } => {
                 if let Some(key) = intent_target(target) {
-                    self.stages[self.stage.index()].declared_intents.insert(key);
+                    let intents = &mut self.stages[self.stage.index()].intents;
+                    if !intents.declared.contains(&key) {
+                        intents.assigned.insert(key);
+                    }
                 }
                 self.analyze(value);
                 self.analyze(target);
@@ -1614,13 +1659,7 @@ impl NodeBuilder {
             return Some(self.override_output(node, &value));
         }
         match node.node() {
-            Node::VarIntent(v)
-                if !self.stages[self.stage.index()]
-                    .declared_intents
-                    .contains(&node.key()) =>
-            {
-                Some(v.value.clone())
-            }
+            Node::VarIntent(v) if self.transparent_intent(node) => Some(v.value.clone()),
             Node::DefaultUv { texture, uv } => {
                 let (callback, replacement) =
                     current_context(|cx| (cx.get_uv.clone(), cx.extra.get(GET_UV).cloned()));
@@ -2328,11 +2367,7 @@ impl NodeBuilder {
     /// parent the flow's statements share; [`Node::Atomic`] asks whether it is
     /// one, which is `AtomicFunctionNode`'s `parents[ 0 ].isStackNode`.
     fn generate_statement(&mut self, stmt: &NodeRef) -> String {
-        if matches!(stmt.node(), Node::VarIntent(_))
-            && !self.stages[self.stage.index()]
-                .declared_intents
-                .contains(&stmt.key())
-        {
+        if self.transparent_intent(stmt) {
             return String::new();
         }
         self.statement = Some(stmt.key());
@@ -4197,8 +4232,9 @@ impl NodeBuilder {
         // The body is analysed and generated in its own scope: its own var
         // numbering and its own local declarations.
         let saved_usage = std::mem::take(&mut self.usage);
+        let saved_intents = std::mem::take(&mut self.stages[self.stage.index()].intents);
         let body = (def.body)(&params);
-        self.analyze(&body);
+        self.analyze_flow(|builder| builder.analyze(&body));
 
         self.fn_scopes.push(FnScope {
             lines: Vec::new(),
@@ -4214,6 +4250,7 @@ impl NodeBuilder {
             .pop()
             .expect("three-rs: the fn scope pushed above is still on the stack");
         self.usage = saved_usage;
+        self.stages[self.stage.index()].intents = saved_intents;
 
         let mut src = String::new();
         let sig: Vec<String> = def
@@ -4441,9 +4478,7 @@ impl NodeBuilder {
         let count =
             u32::try_from(flow.count).expect("ComputeNode count must fit the WGSL u32 index");
         self.stage = Stage::Compute;
-        for stmt in &flow.statements {
-            self.analyze_statement(stmt);
-        }
+        self.analyze_flow(|builder| builder.analyze_stack(&flow.statements, None));
         for stmt in &flow.statements {
             self.generate_statement(stmt);
         }
@@ -4606,22 +4641,7 @@ impl NodeBuilder {
         self
     }
 
-    /// `NodeBuilder.build()`: analyse both stages, generate fragment then
-    /// vertex, and assemble the vertex and fragment shader strings.
-    pub fn build(mut self, flow: &MaterialFlow) -> NodeProgram {
-        // `builder.context.clipSpace = vertexNode` — what `clipSpace` reads.
-        let _material = push_context(|cx| {
-            if let Some(context) = &flow.context {
-                cx.clone_from(context);
-            }
-            cx.extra.insert("clipSpace", flow.position.clone());
-        });
-        self.geometry_has_tangent = flow.geometry_has_tangent;
-        self.geometry_has_normal = flow.geometry_has_normal;
-        self.needs_previous_data = flow.needs_previous_data;
-        self.geometry_attributes
-            .clone_from(&flow.geometry_attributes);
-        self.clip_distances = flow.clip_distances;
+    fn analyze_material(&mut self, flow: &MaterialFlow) {
         // Each stage's flow is analysed in that stage, as three's
         // `build()` sets the shader stage before every stage's pass: a
         // [`CustomNode`] that branches on the stage (`clip_space`) is set up
@@ -4665,6 +4685,25 @@ impl NodeBuilder {
         }
         self.analyze(&flow.position);
         self.analyze(&flow.position);
+    }
+
+    /// `NodeBuilder.build()`: analyse both stages, generate fragment then
+    /// vertex, and assemble the vertex and fragment shader strings.
+    pub fn build(mut self, flow: &MaterialFlow) -> NodeProgram {
+        // `builder.context.clipSpace = vertexNode` — what `clipSpace` reads.
+        let _material = push_context(|cx| {
+            if let Some(context) = &flow.context {
+                cx.clone_from(context);
+            }
+            cx.extra.insert("clipSpace", flow.position.clone());
+        });
+        self.geometry_has_tangent = flow.geometry_has_tangent;
+        self.geometry_has_normal = flow.geometry_has_normal;
+        self.needs_previous_data = flow.needs_previous_data;
+        self.geometry_attributes
+            .clone_from(&flow.geometry_attributes);
+        self.clip_distances = flow.clip_distances;
+        self.analyze_flow(|builder| builder.analyze_material(flow));
 
         self.stage = Stage::Vertex;
         for stmt in &flow.pre_vertex_statements {

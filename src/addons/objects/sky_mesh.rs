@@ -22,8 +22,8 @@ use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::nodes::node::SettableValue;
 use crate::nodes::tsl::{
     block, camera_position, dot, exp, float, floor, fract, if_then, loop_n, max, min_of, mix,
-    model_view_projection, position_world, smoothstep, time, to_const, to_var, to_var_intent,
-    uniform_settable, varying_property, vec2, vec3, vec3s, vec4_join,
+    model_view_projection, position_world, smoothstep, time, to_const, to_var, uniform_settable,
+    var_intent_node, varying_property, vec2, vec3, vec3s, vec4_join,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::objects::Mesh;
@@ -404,7 +404,7 @@ fn color_node(u: &Uniforms, v: &Varyings) -> NodeRef {
         )
     };
     // `pow()` is an intent var, and `Lin.mulAssign()` makes it a real one.
-    let lin = to_var_intent(
+    let lin = var_intent_node(
         scattering()
             .mul(float(1.0).sub(fex.clone()))
             .pow(vec3s(1.5)),

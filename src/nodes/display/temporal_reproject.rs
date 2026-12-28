@@ -61,7 +61,7 @@ use crate::nodes::tsl::{
     epsilon, exp, float, floor, fwidth, get_view_position, if_then, int, ivec2, length, luminance,
     max, mix, screen_coordinate, shader_fn, smoothstep, sqrt, struct_get, struct_new, struct_type,
     texture_default, texture_load, texture_load_transformed, texture_size, to_const, to_var,
-    to_var_intent, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec3, vec3_join, vec4_join,
+    uniform_settable, unpack_rgb_to_normal, uv, var_intent_node, vec2, vec3, vec3_join, vec4_join,
     ENV_RAY_LENGTH, ENV_RAY_LENGTH_THRESHOLD,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -690,7 +690,7 @@ fn resolve_node(inputs: &ResolveInputs) -> NodeRef {
         &neighborhood_layout,
     );
     if inputs.specular {
-        neighborhood = to_var_intent(neighborhood);
+        neighborhood = var_intent_node(neighborhood);
         statements.push(neighborhood.clone());
     }
     let world_normal = to_var(

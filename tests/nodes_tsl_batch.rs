@@ -3255,3 +3255,118 @@ fn convert_to_texture_keeps_a_sample_node() {
     assert_eq!(fragment(converted), direct);
     assert!(!direct.contains("textureSample"), "{direct}");
 }
+#[test]
+fn intent_initializer_uses_its_declaration_cache() {
+    for assign in [true, false] {
+        let step = inline_fn(0, Type::F32, |_| {
+            let inner = to_var_intent(x().mul(2.0));
+            block(vec![inner.clone(), inner.assign(5.0)], inner)
+        });
+        let a = to_var(Some("a"), float(0.0));
+        let saved = to_var_intent(call(&step, vec![]));
+        let last = if assign {
+            saved.assign(3.0)
+        } else {
+            loop_n("k", int(2), |_| vec![a.add_assign(&saved)])
+        };
+        let shader = fragment(block(
+            vec![a.clone(), saved.clone(), isolate(a.assign(&saved)), last],
+            vec4_join(vec![a, saved, float(0.0), float(1.0)]),
+        ));
+        assert!(!shader.contains(") = 5.0;"), "{shader}");
+        assert_eq!(shader.matches(" = 5.0;").count(), 1, "{shader}");
+    }
+}
+
+#[test]
+fn intent_pre_assignment_reads_share_one_initializer() {
+    let saved = to_var_intent(x().mul(2.0));
+    let a = to_var(Some("a"), saved.add(&saved));
+    let shader = fragment(block(
+        vec![saved.clone(), a.clone(), saved.assign(3.0)],
+        vec4_join(vec![a, saved, float(0.0), float(1.0)]),
+    ));
+    assert!(
+        body(&shader).contains("var nodeVar0 : f32 = ( nodeVarying.x * 2.0 );"),
+        "{shader}"
+    );
+}
+
+#[test]
+fn intent_cdl_stays_in_its_own_body() {
+    let c = to_var(Some("c"), vec4(0.0, 0.0, 0.0, 1.0));
+    let (statements, out) = stack_body(|| {
+        c.to_stack();
+        let graded = cdl(
+            c.clone(),
+            vec3(1.0, 1.0, 1.0),
+            vec3(0.0, 0.0, 0.0),
+            vec3(1.0, 1.0, 1.0),
+            1.0,
+            vec3(0.2126, 0.7152, 0.0722),
+        );
+        c.assign(vec4(1.0, 0.0, 0.0, 1.0)).to_stack();
+        graded
+    });
+    assert_eq!(statements.len(), 2);
+    let shader = fragment(block(statements, out));
+    assert!(
+        shader.rfind("c = vec4").unwrap() < shader.find(" = max(").unwrap(),
+        "{shader}"
+    );
+}
+
+#[test]
+fn intent_function_cannot_capture_a_callers_stack() {
+    let saved = to_var_intent(uniform_value(Type::F32, vec![1.0]));
+    let s = saved.clone();
+    let helper = shader_fn(
+        Some("helper"),
+        vec![("a", Type::F32)],
+        Type::F32,
+        move |args| {
+            let c = to_var(Some("c"), args[0].clone());
+            let body = loop_n("k", int(2), |_| vec![c.add_assign(&s)]);
+            block(vec![c.clone(), body], c)
+        },
+    );
+    let mut flow = three_rs::nodes::builder::MaterialFlow::new(
+        vec4_join(vec![
+            call(&helper, vec![x()]),
+            saved.clone(),
+            float(0.0),
+            float(1.0),
+        ]),
+        vec4(0.0, 0.0, 0.0, 1.0),
+    );
+    flow.fragment_statements = vec![saved];
+    let shader = NodeBuilder::new().build(&flow).fragment_wgsl;
+    assert!(!shader.contains("var nodeVar0 : f32 ="), "{shader}");
+}
+
+#[test]
+fn intent_bare_assignment_and_pure_call_in_nested_loop() {
+    let c = to_var(Some("c"), float(1.0));
+    let counter = c.clone();
+    let step = inline_fn(0, Type::F32, move |_| counter.add_assign(1.0));
+    let pure = inline_fn(0, Type::F32, |_| x().mul(2.0));
+    let saved = to_var_intent(call(&step, vec![]));
+    let live = to_var_intent(call(&pure, vec![]));
+    let sibling = to_var_intent(expression("c", Type::F32));
+    let first = if_then(x().greater_than(0.5), vec![sibling.clone()]);
+    let second = if_then(
+        x().less_than(0.5),
+        vec![loop_n("k", int(2), |_| {
+            vec![c.add_assign(saved.add(&live).add(&sibling))]
+        })],
+    );
+    let shader = fragment(block(
+        vec![c.clone(), saved, live, first, second],
+        vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+    ));
+    assert_eq!(shader.matches(" : f32 = ").count(), 1, "{shader}");
+    assert!(
+        shader.find("c = ( c + 1.0 )").unwrap() < shader.find("for (").unwrap(),
+        "{shader}"
+    );
+}
