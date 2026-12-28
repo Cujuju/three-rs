@@ -466,7 +466,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Storage3DTexture` | Partial | Data3DTexture::storage (src/textures/data3d_texture.rs:103) | tests/nodes_texture_wgsl.rs (naga only) | no graded rung or oracle |
 | `StorageArrayTexture` | Absent | — | — | not ported |
 | `StorageBufferAttribute` | Present | StorageBufferAttribute (src/core/buffer_attribute.rs:1541) | tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs | a handle: `storage( &attribute, ty, count )` writes it, `.into()` makes it a geometry attribute |
-| `StorageInstancedBufferAttribute` | Partial | StorageBufferAttribute::new_instanced (src/core/buffer_attribute.rs:1541); StorageArray via tsl::instanced_array | webgpu_instance_points, webgpu_particles | a constructor, not a type; no test calls it (the graded pages use `instanced_array`) |
+| `StorageInstancedBufferAttribute` | Partial | StorageBufferAttribute::new_instanced (src/core/buffer_attribute.rs:1568); StorageArray via tsl::instanced_array | webgpu_instance_points, webgpu_particles | a constructor, not a type; no test calls it (the graded pages use `instanced_array`) |
 | `IndirectStorageBufferAttribute` | Present | IndirectStorageBufferAttribute (src/core/indirect_storage_buffer_attribute.rs:22) | tests/renderer_compute_indirect.rs; webgpu_struct_drawindirect |  |
 | `InspectorBase` | Absent | — | — | not ported |
 | `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:228), Renderer::set_canvas_texture | tests/renderer_viewport.rs, tests/renderer_host_canvas.rs | one canvas per renderer, no setCanvasTarget; the host can supply its colour texture |
@@ -515,7 +515,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PropertyNode` | Present | Node::Property (src/nodes/node.rs:1389), property (src/nodes/tsl.rs:500) | all *_wgsl gates |  |
 | `StackNode` | Present | Node::Block (src/nodes/node.rs:1523) + builder stacks | all *_wgsl gates |  |
 | `StackTrace` | N.A. | — | — | JS diagnostics |
-| `StructNode` | Present | struct_new (src/nodes/tsl.rs:5710) | tests/nodes_display_wgsl.rs (specular_helpers_matches_three, temporal_reproject_resolve_matches_three) |  |
+| `StructNode` | Present | struct_new (src/nodes/tsl.rs:5710) | tests/nodes_display_wgsl.rs (specular_ggx_reflection_sample_matches_three, temporal_reproject_resolve_matches_three) |  |
 | `StructTypeNode` | Present | struct_type (src/nodes/tsl.rs:3837) | webgpu_struct_drawindirect |  |
 | `SubBuildNode` | Present | in_sub_build (src/nodes/tsl.rs:168) | webgpu_materials |  |
 | `TempNode` | Partial | increase_usage (src/nodes/builder.rs:845) | all *_wgsl gates | r187 let nodeConstN temp rule not followed #156 |
@@ -560,8 +560,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ScreenNode` | Present | screen_uv, viewport_size, viewport_coordinate, viewport_uv (src/nodes/tsl.rs) | webgpu_mrt, webgpu_tsl_halftone; tests/nodes_tsl_batch.rs (viewport_coords_match) |  |
 | `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1078) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
 | `ToonOutlinePassNode` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:40) | webgpu_materials_toon |  |
-| `ViewportDepthNode` | Partial | perspective_depth_to_view_z (src/nodes/tsl.rs:845) | webgpu_depth_texture | `linear_depth` and `viewport_linear_depth` are defined but untested; no assignable `depth` node |
-| `ViewportDepthTextureNode` | Partial | viewport_depth_texture (src/nodes/display/viewport_texture.rs:173) | tests/renderer_viewport_depth.rs | one render test; no WGSL gate or graded example reads it yet |
+| `ViewportDepthNode` | Partial | perspective_depth_to_view_z (src/nodes/tsl.rs:969) | webgpu_depth_texture, webgpu_backdrop (linear_depth via viewport_safe_uv) | no assignable `depth` node, `viewport_linear_depth` untested, `linear_depth_of` assumes perspective |
+| `ViewportDepthTextureNode` | Partial | viewport_depth_texture (src/nodes/display/viewport_texture.rs:173) | tests/renderer_viewport_depth.rs, tests/nodes_water_wgsl.rs (water2_fragment_matches_three), webgpu_backdrop (graded) | depth copy skipped under MSAA (src/renderer/screen_reads.rs) |
 | `ViewportSharedTextureNode` | Present | ViewportTextureNode, Framebuffer::Shared (src/nodes/display/viewport_texture.rs:70) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
 | `ViewportTextureNode` | Present | ViewportTextureNode (src/nodes/display/viewport_texture.rs:70) | webgpu_backdrop (graded) | one node type behind viewportTexture, viewportSharedTexture and viewportDepthTexture; transmission's viewportOpaqueMipTexture stays separate |
 | `RangeNode` | Present | instanced_range (src/materials/node_material.rs:1017) | tests/nodes_range_buffers.rs, webgpu_instance_mesh |  |
@@ -573,7 +573,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs:1656), workgroup_array (src/nodes/tsl.rs:3967) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:386,223) | webgpu_materials_toon |  |
 | `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:214) | webgpu_lights_phong |  |
-| `AONode` | Present | setup_ambient_occlusion (src/materials/node_material.rs:1694) | webgpu_loader_gltf; src/materials/fields.rs (every_kind_reads_what_its_table_declares) | `ao_map` is read by every lit kind |
+| `AONode` | Present | setup_ambient_occlusion, ao_lighting_node (src/materials/node_material.rs:1706,1734) | webgpu_loader_gltf; src/materials/fields.rs (every_kind_reads_what_its_table_declares) | Basic and all lit kinds read `ao_map` |
 | `BasicEnvironmentNode` | Partial | env_map on MeshBasic (src/materials/environment.rs) | webgpu_materials_envmaps | MeshBasic only; env_map loud on Phong/Lambert |
 | `BasicLightMapNode` | Absent | — | — | no lightMap |
 | `DirectionalLightNode` | Present | setup_light Directional arm (src/materials/phong.rs:280) | webgpu_shadowmap |  |
@@ -1172,7 +1172,7 @@ Partial: `textureLoad`.
 | `textureBicubic` | Present | texture_bicubic (src/nodes/tsl.rs:4502) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
 | `texture` | Present | texture (src/nodes/tsl.rs:3056) | tests/nodes_texture_wgsl.rs, webgpu_materials (graded) |  |
 | `uniformTexture` | Absent | — | — |  |
-| `textureLoad` | Partial | texture_load (src/nodes/tsl.rs:6353), texture_load_texel, texture_load_array, depth_texture_load | webgpu_mesh_batch (graded) | one function per 2D, depth, data and data-array texture; no 3D texture form |
+| `textureLoad` | Partial | texture_load (src/nodes/tsl.rs:6353), texture_load_texel, texture_load_array, depth_texture_load | webgpu_mesh_batch (graded) | separate functions by texture kind (see also `texture3DLoad`), explicit texel and array loads fixed at mip 0 |
 | `textureLevel` | Present | texture_level (src/nodes/tsl.rs:3422) | webgpu_equirectangular (graded) |  |
 | `sampler` | Absent | — | — | comment only: src/error.rs |
 | `samplerComparison` | Absent | — | — | comment only: src/nodes/builder.rs |
@@ -1481,7 +1481,7 @@ Partial: `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `viewport
 | `viewportMipTexture` | Absent | — | — | issue 169 |
 | `viewportOpaqueMipTexture` | Absent | — | — | issue 169; transmission uses two internal renderer textures, the opaque frame and a back-side copy, each copied at its first read (docs/nodes.md §96.3); comment only: src/materials/node_material.rs |
 | `viewportSharedTexture` | Present | viewport_shared_texture (src/nodes/display/viewport_texture.rs:132) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
-| `viewportDepthTexture` | Partial | viewport_depth_texture (src/nodes/display/viewport_texture.rs:173) | tests/renderer_viewport_depth.rs | one render test; no WGSL gate or graded example reads it yet |
+| `viewportDepthTexture` | Partial | viewport_depth_texture (src/nodes/display/viewport_texture.rs:173) | tests/renderer_viewport_depth.rs, tests/nodes_water_wgsl.rs (water2_fragment_matches_three), webgpu_backdrop (graded) | depth copy skipped under MSAA (src/renderer/screen_reads.rs) |
 | `viewZToOrthographicDepth` | Present | view_z_to_orthographic_depth (src/nodes/tsl.rs:1057) | tests/nodes_tsl_batch.rs (depth_pass_matches) | through PassNode::linear_depth_node |
 | `viewZToReversedOrthographicDepth` | Present | view_z_to_reversed_orthographic_depth (src/nodes/tsl.rs:1069) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
 | `orthographicDepthToViewZ` | Present | orthographic_depth_to_view_z (src/nodes/tsl.rs:1080) | tests/nodes_tsl_batch.rs (depth_conversions_match) |  |
@@ -1491,7 +1491,7 @@ Partial: `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `viewport
 | `viewZToLogarithmicDepth` | Present | view_z_to_logarithmic_depth (src/nodes/tsl.rs:1106) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
 | `logarithmicDepthToViewZ` | Present | logarithmic_depth_to_view_z (src/nodes/tsl.rs:1120) | tests/nodes_tsl_batch.rs (logarithmic_depth_matches) |  |
 | `depth` | Absent | — | — | comment only: src/error.rs |
-| `linearDepth` | Partial | linear_depth, linear_depth_of (src/nodes/tsl.rs:928,941) | — | defined; no gate or graded example renders it yet |
+| `linearDepth` | Partial | linear_depth, linear_depth_of (src/nodes/tsl.rs:1240,1253) | webgpu_backdrop (graded), tests/nodes_water_wgsl.rs (water2_fragment_matches_three) | `linear_depth_of` applies the perspective formula even for orthographic cameras |
 | `viewportLinearDepth` | Partial | viewport_linear_depth (src/nodes/display/viewport_texture.rs:193) | — | defined; no gate or graded example renders it yet |
 | `toonOutlinePass` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:40) | webgpu_materials_toon (graded) |  |
 | `pass` | Present | pass (src/renderer/pass.rs:117) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
