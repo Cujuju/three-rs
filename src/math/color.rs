@@ -3,14 +3,11 @@
 //! three.js' colour management is on by default: a hex literal is interpreted
 //! as sRGB and stored in the working colour space (linear-sRGB), which is what
 //! the renderer then uses as a clear value. The working space here is always
-//! `LinearSRGBColorSpace` and the only other space with a transfer function is
-//! `SRGBColorSpace`, so the `ColorManagement.convert()` machinery collapses to
-//! the two transfer functions below (the primaries never differ, and
-//! `NoColorSpace` converts nothing).
+//! `LinearSRGBColorSpace`, the default of [`ColorManagement`].
 
 use super::math_utils::{clamp, euclidean_modulo, js_max, js_min, lerp};
 use super::vector3::js_round;
-use super::{ColorSpace, Matrix3, Vector3};
+use super::{ColorManagement, ColorSpace, Matrix3, Vector3};
 
 /// The `{ h, s, l }` object `Color.getHSL()` fills in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -221,6 +218,17 @@ impl Color {
         )
     }
 
+    /// `Color.getStyle( colorSpace )` — [`get_style`](Self::get_style) for
+    /// sRGB, else a CSS `color()` with three decimals.
+    pub fn get_style_in(&self, color_space: ColorSpace) -> String {
+        if color_space == ColorSpace::Srgb {
+            return self.get_style();
+        }
+        let c = self.get_rgb(color_space);
+        let [r, g, b] = [c.r, c.g, c.b].map(js_to_fixed3);
+        format!("color({} {r} {g} {b})", color_space.name())
+    }
+
     /// `Color.offsetHSL()`.
     pub fn offset_hsl(&mut self, h: f64, s: f64, l: f64) -> &mut Self {
         let hsl = self.get_hsl(ColorSpace::LinearSrgb);
@@ -341,24 +349,15 @@ impl Color {
         [self.r, self.g, self.b]
     }
 
-    /// `ColorManagement.colorSpaceToWorking()`: the working space is
-    /// linear-sRGB, so only an sRGB source needs decoding.
+    /// `ColorManagement.colorSpaceToWorking()`.
     fn color_space_to_working(&mut self, source: ColorSpace) -> &mut Self {
-        if source == ColorSpace::Srgb {
-            self.r = srgb_to_linear(self.r);
-            self.g = srgb_to_linear(self.g);
-            self.b = srgb_to_linear(self.b);
-        }
+        ColorManagement::default().color_space_to_working(self, source);
         self
     }
 
     /// `ColorManagement.workingToColorSpace()`.
     fn working_to_color_space(&mut self, target: ColorSpace) -> &mut Self {
-        if target == ColorSpace::Srgb {
-            self.r = linear_to_srgb(self.r);
-            self.g = linear_to_srgb(self.g);
-            self.b = linear_to_srgb(self.b);
-        }
+        ColorManagement::default().working_to_color_space(self, target);
         self
     }
 }
@@ -394,6 +393,15 @@ pub(crate) fn srgb_to_linear(c: f64) -> f64 {
     } else {
         (c * 0.9478672986 + 0.0521327014).powf(2.4)
     }
+}
+
+/// `x.toFixed( 3 )`: a tie rounds away from zero, where Rust rounds to even.
+fn js_to_fixed3(x: f64) -> String {
+    // the ties are the odd sixteenths: 0.0625 ends in a 5 at the fourth place
+    let is_tie = ((x * 16.0) % 2.0).abs() == 1.0;
+    let nudge = if is_tie { 0.0001_f64.copysign(x) } else { 0.0 };
+    // adding zero drops the sign of -0
+    format!("{:.3}", x + nudge + 0.0)
 }
 
 /// `ColorManagement.LinearToSRGB()`.

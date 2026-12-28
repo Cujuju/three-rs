@@ -813,6 +813,9 @@ impl BufferGeometry {
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) for when the
     /// cache is recomputed.
     pub fn compute_bounding_box(&self) -> Option<BoundingBox> {
+        if let Some(bounds) = self.position()?.original_box.as_deref() {
+            return Some(*bounds);
+        }
         self.cached_bounds().map(|(bounding_box, _)| bounding_box)
     }
 

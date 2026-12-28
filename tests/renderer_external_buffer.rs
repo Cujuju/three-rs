@@ -8,8 +8,12 @@ use std::panic::AssertUnwindSafe;
 use std::rc::Rc;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use three_rs::addons::buffer_geometry_utils::{merge_attributes, merge_geometries, merge_vertices};
+use three_rs::addons::buffer_geometry_utils::{
+    compute_mikktspace_tangents, merge_attributes, merge_geometries, merge_vertices,
+    to_creased_normals, to_triangles_draw_mode, DrawMode,
+};
 use three_rs::addons::lines::{LineSegments2, LineSegmentsGeometry};
+use three_rs::addons::modifiers::TessellateModifier;
 use three_rs::core::{
     ArrayKind, BoundingSphere, BufferAttribute, BufferGeometry, InterleavedBuffer, ObjectRef,
     StorageBufferAttribute,
@@ -1087,6 +1091,25 @@ fn merge_geometries_attributes_and_vertices_reject_external() {
         merge_geometries(&[&g_morph], false),
         Err(Error::MergeGeometry { .. })
     ));
+
+    to_triangles_draw_mode(&mut g_idx, DrawMode::TriangleStrip);
+    assert!(g_idx.index.as_ref().unwrap().is_external());
+    g1.set_index(&[0, 1, 2]);
+    g_morph.set_index(&[0, 1, 2]);
+    for geometry in [&mut g1, &mut g_idx, &mut g_morph] {
+        assert!(matches!(
+            compute_mikktspace_tangents(geometry, true),
+            Err(Error::InvalidGeometry { .. })
+        ));
+        assert!(matches!(
+            to_creased_normals(geometry, 1.0),
+            Err(Error::InvalidGeometry { .. })
+        ));
+        assert!(matches!(
+            TessellateModifier::default().modify(geometry),
+            Err(Error::InvalidGeometry { .. })
+        ));
+    }
 
     // merge_vertices rejects external attribute, index, and morph attribute.
     assert!(matches!(

@@ -1,8 +1,6 @@
-//! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` (at 5f610f5):
-//! [`merge_geometries`], [`merge_attributes`], [`merge_vertices`],
-//! [`to_triangles_draw_mode`] and [`merge_groups`].
+//! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` (at 5f610f5).
 //!
-//! Where three.js logs with `console.error` and returns `null`, or throws on
+//! Where the merge functions of three.js log with `console.error` and return `null`, or throw on
 //! missing required attributes, the port returns
 //! [`Err(Error::MergeGeometry)`](Error::MergeGeometry) (see decision 5 of
 //! `docs/api.md`).
@@ -24,6 +22,13 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+pub use super::buffer_geometry_convert::{
+    compute_mikktspace_tangents, deep_clone_attribute, deinterleave_attribute,
+    deinterleave_geometry, estimate_bytes_used, interleave_attributes,
+};
+pub use super::buffer_geometry_surface::{
+    compute_morphed_attributes, to_creased_normals, MorphedAttributes, DEFAULT_CREASE_ANGLE,
+};
 use crate::core::{ArrayKind, BufferAttribute, BufferGeometry, InterleavedBuffer, TypedArray};
 use crate::math::math_utils::js_max;
 use crate::Error;
@@ -37,7 +42,7 @@ fn merge_err(reason: impl Into<String>) -> Error {
     }
 }
 
-fn has_external_data(geometry: &BufferGeometry) -> bool {
+pub(super) fn has_external_data(geometry: &BufferGeometry) -> bool {
     geometry
         .index
         .as_ref()
@@ -633,7 +638,11 @@ fn attr_count(attribute: &BufferAttribute) -> usize {
     }
 }
 
-fn component_slot(attribute: &BufferAttribute, index: usize, component: usize) -> Option<usize> {
+pub(super) fn component_slot(
+    attribute: &BufferAttribute,
+    index: usize,
+    component: usize,
+) -> Option<usize> {
     let (stride, offset) = match attribute.data_buffer() {
         Some(data) => (data.stride(), attribute.offset()),
         None => (attribute.item_size, 0),
@@ -648,7 +657,7 @@ fn component_slot(attribute: &BufferAttribute, index: usize, component: usize) -
 /// JS-faithful `attribute.getComponent( index, component )`: an out-of-range
 /// typed-array read yields `undefined`, which `fromHalfFloat` maps to `0.0`
 /// and float/integer conversions treat as `NaN` (`0` when stored into integers).
-fn get_component_js(attribute: &BufferAttribute, index: usize, component: usize) -> f64 {
+pub(super) fn get_component_js(attribute: &BufferAttribute, index: usize, component: usize) -> f64 {
     if component_slot(attribute, index, component).is_some() {
         attribute.get_component(index, component)
     } else if attribute.kind() == ArrayKind::F16 {
@@ -775,11 +784,12 @@ pub enum DrawMode {
 /// the index of a strip or fan as a triangle list, in place, and drops the
 /// groups. Every second triangle of a strip is reversed to keep its winding.
 ///
-/// A geometry with neither an index nor a `position` is left as it is.
+/// An external index or a missing index and position leaves the geometry unchanged.
 /// three.js' `TrianglesDrawMode` argument, a warning and a no-op, has no
 /// [`DrawMode`].
 pub fn to_triangles_draw_mode(geometry: &mut BufferGeometry, draw_mode: DrawMode) {
     let index: Vec<u32> = match (&geometry.index, geometry.get_attribute("position")) {
+        (Some(index), _) if index.is_external() => return,
         (Some(index), _) => (0..index.count()).map(|i| index.get_x(i) as u32).collect(),
         (None, Some(position)) => (0..position.count() as u32).collect(),
         (None, None) => return,

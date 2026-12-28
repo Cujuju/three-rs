@@ -545,6 +545,31 @@ fn to_non_indexed() {
 }
 
 #[test]
+fn to_non_indexed_keeps_partial_items_and_converts_missing_components() {
+    let mut geometry = BufferGeometry::new();
+    geometry.set_index(&[1, 3, 0]);
+    for (name, data) in [
+        ("float", TypedArray::F64(vec![1.0, 2.0, 3.0])),
+        ("integer", TypedArray::U16(vec![1, 2, 3])),
+    ] {
+        geometry.set_attribute(name, BufferAttribute::from_typed(data, 2, false));
+    }
+
+    let expanded = geometry.to_non_indexed();
+    let floats = expanded.get_attribute("float").unwrap().data();
+    let TypedArray::F64(values) = &*floats else {
+        panic!("expected Float64Array");
+    };
+    assert_eq!(values[0], 3.0);
+    assert!(values[1..4].iter().all(|value| value.is_nan()));
+    assert_eq!(&values[4..], &[1.0, 2.0]);
+    assert_eq!(
+        *expanded.get_attribute("integer").unwrap().data(),
+        TypedArray::U16(vec![3, 0, 0, 0, 1, 2])
+    );
+}
+
+#[test]
 fn to_non_indexed_carries_groups_and_morphs() {
     let mut geometry = position_geometry(vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     geometry.set_index(&[0, 1, 0]);

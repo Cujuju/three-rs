@@ -332,6 +332,18 @@ have their own sections after the release they ship with. The format follows [Ke
 - **Display-node gaps** (#100): `godrays()` takes a `DirectionalLight`, through
   the new `LightShadow::depth_texture()`. `retro_pass()` reflects the
   environment map on standard materials and has a `dispose()`.
+- **Geometry addons** (#84): `addons::geometries` (`convex_geometry`,
+  `decal_geometry`, `loft_geometry`, `parametric_geometry` and the
+  `parametric_functions`), `addons::math` (`Capsule`, `ColorConverter`,
+  `ConvexHull`, `Lut`, `MeshSurfaceSampler`, `Obb`, `Octree`),
+  `addons::modifiers` (`EdgeSplitModifier`, `SimplifyModifier`,
+  `TessellateModifier`), `addons::geometry_compression_utils`,
+  `ConvexObjectBreaker`, `OctreeHelper`, `hilbert_2d`, `gosper`, and the remaining
+  `BufferGeometryUtils` exports. The MikkTSpace and meshoptimizer
+  algorithms behind them are Rust ports, without new dependencies.
+- **`ColorSpace::ExtendedSrgb` and `Color::get_style_in`** (#84). `Color`
+  now converts to and from every `ColorSpace`; it ignored Display P3 and
+  linear Rec. 2020. (Breaking for exhaustive matches on `ColorSpace`.)
 
 ### Changed
 

@@ -1,4 +1,8 @@
-//! Light probe, area light, vertex normal and tangent helpers from three.js.
+//! Light probe, area light, octree, vertex normal and tangent helpers from three.js.
+
+mod octree_helper;
+
+pub use octree_helper::OctreeHelper;
 
 mod vertex_helpers;
 

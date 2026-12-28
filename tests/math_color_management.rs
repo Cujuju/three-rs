@@ -82,3 +82,42 @@ fn convert_between_every_space() {
         assert!(near, "{source:?} to {target:?}: got {c:?}, want {want:?}");
     }
 }
+
+/// Port of `three.js/test/unit/addons/math/ColorSpaces.tests.js`. The numbers
+/// are from <https://apps.colorjs.io/convert/>.
+#[test]
+fn addon_color_spaces() {
+    use three_rs::math::{Color, ColorSpace};
+
+    let cases = [
+        (
+            ColorSpace::DisplayP3,
+            ["0.614", "0.731", "0.843"],
+            ["1.177", "0.181", "-0.036"],
+            "color(display-p3 1.000 0.500 0.010)",
+        ),
+        (
+            ColorSpace::LinearDisplayP3,
+            ["0.336", "0.493", "0.679"],
+            ["1.112", "0.479", "-0.048"],
+            "color(display-p3-linear 1.000 0.500 0.010)",
+        ),
+        (
+            ColorSpace::LinearRec2020,
+            ["0.383", "0.488", "0.676"],
+            ["1.366", "0.442", "-0.057"],
+            "color(rec2020-linear 1.000 0.500 0.010)",
+        ),
+    ];
+    for (space, in_gamut, out_of_gamut, style) in cases {
+        let digits = |c: &Color| c.to_array().map(|channel| format!("{channel:.3}"));
+
+        let mut color = Color::new(0.3, 0.5, 0.7);
+        ColorManagement::default().convert(&mut color, ColorSpace::LinearSrgb, space);
+        assert_eq!(digits(&color), in_gamut, "{space:?}, in gamut");
+
+        color.set_rgb(1.0, 0.5, 0.01, space);
+        assert_eq!(digits(&color), out_of_gamut, "srgb-linear from {space:?}");
+        assert_eq!(color.get_style_in(space), style);
+    }
+}

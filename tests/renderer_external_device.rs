@@ -90,9 +90,14 @@ fn assert_rgb(pixels: &[u8], column: u32, row: u32, expected: [u8; 4], what: &st
     );
 }
 
-/// An `rgba8unorm` 2×2 texture on the test's own device, filled with four
+/// A 2×2 texture on the test's own device, filled with four
 /// texels: the first two on row 0, the others on row 1.
-fn filled_2x2(device: &wgpu::Device, queue: &wgpu::Queue, colors: [[u8; 4]; 4]) -> wgpu::Texture {
+fn filled_2x2(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    colors: [[u8; 4]; 4],
+) -> wgpu::Texture {
     let gpu = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("the compositor's imported dmabuf"),
         size: wgpu::Extent3d {
@@ -103,7 +108,7 @@ fn filled_2x2(device: &wgpu::Device, queue: &wgpu::Queue, colors: [[u8; 4]; 4]) 
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
+        format,
         usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
@@ -183,8 +188,21 @@ fn adopted_device_external_texture_and_in_place_update() {
 
     // -- the external texture --------------------------------------------
 
+    for space in [ColorSpace::DisplayP3, ColorSpace::ExtendedSrgb] {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let gpu = filled_2x2(&device, &queue, format, [WHITE; 4]);
+        let texture = Texture::external(gpu.clone(), space);
+        texture.set_source_texture(gpu);
+        assert_eq!(texture.format(), format);
+    }
+
     let external = Texture::external(
-        filled_2x2(&device, &queue, [RED, GREEN, BLUE, WHITE]),
+        filled_2x2(
+            &device,
+            &queue,
+            wgpu::TextureFormat::Rgba8Unorm,
+            [RED, GREEN, BLUE, WHITE],
+        ),
         ColorSpace::NoColorSpace,
     );
     assert_eq!(external.size(), (2, 2), "size comes off the wgpu texture");
@@ -214,7 +232,12 @@ fn adopted_device_external_texture_and_in_place_update() {
 
     // `texture.sourceTexture = next`: only this texture moves to it, and the
     // material already drawn with it follows.
-    external.set_source_texture(filled_2x2(&device, &queue, [WHITE, BLUE, GREEN, RED]));
+    external.set_source_texture(filled_2x2(
+        &device,
+        &queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        [WHITE, BLUE, GREEN, RED],
+    ));
     renderer.render(&scene, &mut camera);
     let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
     assert_rgb(&pixels, 2, H - 3, WHITE, "new source, texel (0, 0)");
