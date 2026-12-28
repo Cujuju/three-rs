@@ -20,6 +20,15 @@ use crate::nodes::lighting::{LightRead, LightSlot, LightingInputs};
 use crate::objects::Scene;
 use crate::textures::{CubeDepthTexture, DepthTexture, TextureFilter, TextureType};
 
+/// Only PCF uses bilinear hardware comparisons.
+pub(super) fn depth_filter(shadow_type: ShadowMapType) -> TextureFilter {
+    if shadow_type == ShadowMapType::Pcf {
+        TextureFilter::Linear
+    } else {
+        TextureFilter::Nearest
+    }
+}
+
 /// `ShadowNode`'s VSM state for one light: the two `RGFormat` /
 /// `HalfFloatType` blur targets and the quad materials that fill them. Built
 /// once, like three's, so the materials keep their ids and the programs stay
@@ -81,8 +90,9 @@ pub(crate) struct ShadowTargets {
     cube_depth: RefCell<Option<CubeDepthTexture>>,
     /// The cube last given GPU textures, with its colour attachment.
     pub(super) cube: RefCell<Option<(CubeDepthTexture, wgpu::Texture)>>,
-    /// A slot's map has been drawn, so a draw with no scene can read it.
-    drawn: Cell<bool>,
+    /// The last planar draw, including a quad's deferred VSM blur.
+    /// Compiling a program can allocate targets without drawing them.
+    pub(super) planar_draw: Cell<Option<ShadowMapType>>,
 }
 
 impl ShadowTargets {
@@ -240,20 +250,23 @@ impl std::fmt::Debug for SlotTargets {
 }
 
 impl SlotTargets {
-    /// The slot's, made on first ask, which is also when dropped slots' go.
+    /// A renderer keeps one set of targets per live slot.
     pub(crate) fn of(&self, slot: &LightSlot) -> Rc<ShadowTargets> {
-        let mut entries = self.0.borrow_mut();
-        if let Some(entry) = entries.get(&slot.index) {
-            return entry.targets.clone();
-        }
-        entries.retain(|_, entry| entry.slot.strong_count() > 0);
-        let targets = Rc::<ShadowTargets>::default();
-        let entry = SlotEntry {
-            slot: Rc::downgrade(&slot.alive),
-            targets: targets.clone(),
-        };
-        entries.insert(slot.index, entry);
-        targets
+        self.0
+            .borrow_mut()
+            .entry(slot.index)
+            .or_insert_with(|| SlotEntry {
+                slot: Rc::downgrade(&slot.alive),
+                targets: Rc::default(),
+            })
+            .targets
+            .clone()
+    }
+
+    pub(crate) fn sweep(&self) {
+        self.0
+            .borrow_mut()
+            .retain(|_, entry| entry.slot.strong_count() > 0);
     }
 }
 
@@ -312,19 +325,19 @@ impl Renderer {
     pub(crate) fn render_slot_shadow(&mut self, slot: &LightSlot) {
         let targets = self.slot_targets.of(slot);
         let scene = self.shadow_scene.clone();
-        if scene.is_none() && targets.drawn.get() {
-            return;
-        }
-        let scene = scene.unwrap_or_else(|| ShadowScene::empty().into());
         let cube_depth = {
             let object = slot.light.borrow();
             let light = object.light().expect("three-rs: a slot holds a light");
-            let own = slot.own_shadow.as_ref().map(RefCell::borrow);
-            let shadow = own.as_deref().or(light.shadow.as_deref());
-            shadow
-                .filter(|_| light.kind == LightKind::Point)
-                .map(|shadow| targets.cube_depth(shadow.map_size))
+            slot.with_shadow(light.shadow.as_deref(), |shadow| {
+                shadow
+                    .filter(|_| light.kind == LightKind::Point)
+                    .map(|shadow| targets.cube_depth(shadow.map_size))
+            })
         };
+        if scene.is_none() && self.reuse_slot_depth(slot, &targets, cube_depth.as_ref()) {
+            return;
+        }
+        let scene = scene.unwrap_or_else(|| ShadowScene::empty().into());
         self.render_light_shadow(
             slot.index,
             &slot.light,
@@ -333,9 +346,52 @@ impl Renderer {
             &targets,
             &scene,
         );
-        if scene.mode == PassMode::Draw {
-            targets.drawn.set(true);
+    }
+
+    /// A quad can switch filters without a scene draw. Its VSM passes must
+    /// then blur the last depth image, even if an older pair of moments exists.
+    fn reuse_slot_depth(
+        &mut self,
+        slot: &LightSlot,
+        targets: &ShadowTargets,
+        cube: Option<&CubeDepthTexture>,
+    ) -> bool {
+        let shadow_type = self.shadow_map_type.resolved();
+        let filter = depth_filter(shadow_type);
+        if let Some(depth) = cube {
+            depth.set_filters(filter, filter);
+            return targets.cube.borrow().is_some();
         }
+        let Some(previous) = targets.planar_draw.get() else {
+            return false;
+        };
+        let target = targets
+            .planar
+            .borrow()
+            .clone()
+            .expect("a drawn shadow has a target");
+        let depth = target.depth_texture().expect("a planar shadow has depth");
+        depth.set_filters(filter, filter);
+        if shadow_type == ShadowMapType::Vsm && previous != ShadowMapType::Vsm {
+            let mut shadow = {
+                let object = slot.light.borrow();
+                let light = object.light().expect("three-rs: a slot holds a light");
+                slot.with_shadow(light.shadow.as_deref(), |shadow| shadow.cloned())
+                    .expect("three-rs: a shadow slot has a shadow")
+            };
+            let (width, height) = target.size();
+            shadow.map_size.set(f64::from(width), f64::from(height));
+            self.render_vsm_passes(
+                slot.index,
+                &slot.light,
+                &depth,
+                &shadow,
+                targets,
+                PassMode::Draw,
+            );
+            targets.planar_draw.set(Some(shadow_type));
+        }
+        true
     }
 
     /// [`compile`](Self::compile)'s half: the casters' programs for every map

@@ -102,8 +102,6 @@ fn lighting_nodes_match_three() {
     let _gpu = gpu();
     let mut renderer = renderer(TILE * COLUMNS, TILE * ROWS);
     renderer.auto_clear = false;
-    // Three clears the depth of its canvas target on first use by itself.
-    renderer.clear(true, true);
     let mut camera = camera();
     let tiles = page::tiles();
     let names: Vec<_> = tiles.iter().map(|tile| tile.name).collect();
@@ -126,12 +124,17 @@ fn lighting_nodes_match_three() {
         );
         renderer.render(scene, &mut camera);
     }
-    let (width, _, pixels) = renderer.read_canvas_pixels().unwrap();
-    assert_eq!(width as usize, TILE * COLUMNS);
+    let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(
+        (width as usize, height as usize),
+        (TILE * COLUMNS, TILE * ROWS)
+    );
+    let expected = reference();
+    assert_eq!(pixels.len(), expected.len() * 4);
 
     let mut different = vec![0usize; names.len()];
     let mut worst = 0;
-    for (i, (ours, theirs)) in pixels.chunks(4).zip(reference()).enumerate() {
+    for (i, (ours, theirs)) in pixels.chunks_exact(4).zip(expected).enumerate() {
         let (x, y) = (i % (TILE * COLUMNS), i / (TILE * COLUMNS));
         let delta = (0..3).map(|c| ours[c].abs_diff(theirs[c])).max().unwrap();
         worst = worst.max(delta);
@@ -388,6 +391,35 @@ fn compile_covers_a_graphs_lights() {
     assert_eq!(stage.renderer.info().build.programs_compiled, 0);
 }
 
+/// Different programs reading one slot share its update guard. A different
+/// slot must draw the caster again, even in the same render.
+#[test]
+fn shadow_updates_are_shared_by_light_per_render() {
+    let _gpu = gpu();
+    let light = directional(1.0);
+    let mut stage = Stage::new(colored(shadow(&light, None)));
+    stage.render();
+    let first = stage.renderer.info().render.calls;
+
+    let second = Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        colored(diffuse([&light])),
+    );
+    second.borrow_mut().receive_shadow = true;
+    stage.scene.add(&second);
+    stage.render();
+    let shared = stage.renderer.info().render.calls;
+    assert_eq!(shared, first + 1, "only the second receiver adds a draw");
+
+    second.borrow_mut().mesh_mut().unwrap().material = Some(colored(diffuse([&directional(1.0)])));
+    stage.render();
+    assert_eq!(
+        stage.renderer.info().render.calls,
+        shared + 1,
+        "one more caster draw"
+    );
+}
+
 /// Two renderers draw one graph's light, each into maps on its own device.
 #[test]
 fn renderers_share_a_light() {
@@ -453,6 +485,7 @@ fn a_quad_reads_the_last_shadow_map() {
     // A quad's geometry has no normal for the shadow's normal bias.
     let mut material = MeshBasicNodeMaterial::lambert(Color::from_hex(0x000000));
     material.normal_node = Some(vec3(0.0, 0.0, 1.0));
+    material.received_shadow_position_node = Some(vec3(PARALLEL_SHADOW.0, PARALLEL_SHADOW.1, 0.0));
     material.emissive_node = Some(graph.clone());
     let quad = QuadMesh::new(material);
     let mut stage = Stage::new(colored(graph));
@@ -461,7 +494,26 @@ fn a_quad_reads_the_last_shadow_map() {
     assert!(stage.at(centre) >= LIT_MIN);
     stage.assert_shadowed(PARALLEL_SHADOW, "the scene");
     stage.renderer.render_quad(&quad);
-    stage.assert_shadowed(PARALLEL_SHADOW, "the scene after the quad");
+    assert!(
+        stage.at(centre) <= SHADOW_MAX,
+        "quad reads the scene's depth"
+    );
+
+    // First use of VSM is on the quad, with no scene to redraw.
+    stage.renderer.shadow_map_type = ShadowMapType::Vsm;
+    stage.renderer.render_quad(&quad);
+    assert!(
+        stage.at(centre) <= SHADOW_MAX,
+        "quad blurs the retained depth"
+    );
+
+    // A later PCF draw replaces the depth underneath the cached moments.
+    stage.renderer.shadow_map_type = ShadowMapType::Pcf;
+    stage.caster.borrow_mut().cast_shadow = false;
+    stage.assert_lit(PARALLEL_SHADOW, "the scene after the quad");
+    stage.renderer.shadow_map_type = ShadowMapType::Vsm;
+    stage.renderer.render_quad(&quad);
+    assert!(stage.at(centre) >= LIT_MIN, "quad refreshes stale moments");
 }
 
 /// Graphs over lights that come and go leave no programs behind.

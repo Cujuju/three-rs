@@ -264,7 +264,7 @@ impl LightSlot {
         })
     }
 
-    fn with_shadow<R>(
+    pub(crate) fn with_shadow<R>(
         &self,
         of_light: Option<&LightShadow>,
         f: impl FnOnce(Option<&LightShadow>) -> R,
@@ -479,4 +479,25 @@ impl CustomNode for ShadowNode {
             },
         )
     }
+}
+
+#[test]
+fn shadow_targets_follow_the_last_graph_without_another_lookup() {
+    use crate::lights::DirectionalLight;
+    use crate::math::Color;
+
+    let light = DirectionalLight::new(Color::default(), 1.0);
+    let targets = SlotTargets::default();
+    let first = ShadowNode::new(&light, None);
+    let second = ShadowNode::new(&light, None);
+    let maps = Rc::downgrade(&targets.of(&first.slot));
+    drop(first);
+    targets.sweep();
+    assert!(Rc::ptr_eq(
+        &maps.upgrade().unwrap(),
+        &targets.of(&second.slot)
+    ));
+    drop(second);
+    targets.sweep();
+    assert!(maps.upgrade().is_none());
 }

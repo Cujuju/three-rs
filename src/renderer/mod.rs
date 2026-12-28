@@ -3573,15 +3573,7 @@ impl Renderer {
         if mode == PassMode::Draw {
             target.set_size(width, height);
         }
-        // `ShadowNode.setupShadow()`: `LinearFilter` only for
-        // `PCFShadowMap` (the comparison sampler then gives four
-        // bilinear-weighted comparisons per tap), `NearestFilter`
-        // otherwise.
-        let depth_filter = if shadow_type == ShadowMapType::Pcf {
-            TextureFilter::Linear
-        } else {
-            TextureFilter::Nearest
-        };
+        let depth_filter = shadow_targets::depth_filter(shadow_type);
         target
             .depth_texture()
             .expect("three-rs: the shadow target has a depth texture")
@@ -3821,6 +3813,9 @@ impl Renderer {
                 .expect("three-rs: the shadow target has a depth texture");
             self.render_vsm_passes(index, node, &depth, &shadow, targets, mode);
         }
+        if mode == PassMode::Draw {
+            targets.planar_draw.set(Some(shadow_type));
+        }
         targets.planar_map(
             index,
             map_size,
@@ -4041,13 +4036,7 @@ impl Renderer {
             PassMode::Compile => (light_depth_texture, None),
         };
         let size = depth_texture.size();
-        // `ShadowNode.setupShadow()`, which `PointShadowNode` inherits:
-        // `LinearFilter` for `PCFShadowMap`, `NearestFilter` otherwise.
-        let cube_filter = if shadow_type == ShadowMapType::Pcf {
-            TextureFilter::Linear
-        } else {
-            TextureFilter::Nearest
-        };
+        let cube_filter = shadow_targets::depth_filter(shadow_type);
         depth_texture.set_filters(cube_filter, cube_filter);
         let face_format = PassFormat {
             color_format: wgpu::TextureFormat::Rgba8Unorm,
@@ -9288,6 +9277,8 @@ impl Renderer {
             states.compile_owners.retain(|_, owner| owner.is_alive());
             !states.compile_owners.is_empty()
         });
+        // A program evicted above may have held the last graph using a light.
+        self.slot_targets.sweep();
         self.buffers.retain(|_, entry| entry.last_used >= cutoff);
         self.attribute_buffers
             .retain(|_, entry| entry.last_used >= cutoff);

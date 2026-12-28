@@ -497,7 +497,7 @@ pub fn ltc_evaluate_volume(
 /// use three_rs::math::Color;
 /// use three_rs::nodes::tsl::lights;
 ///
-/// let mut material = MeshBasicNodeMaterial::phong();
+/// let mut material = MeshBasicNodeMaterial::phong(Color::default());
 /// // Lit by the first and third lights of the scene only.
 /// material.lights_node = Some(lights([0, 2]));
 /// // Lit by this light, whatever the scene holds.
