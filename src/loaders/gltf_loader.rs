@@ -1474,22 +1474,16 @@ impl GltfLoader {
         // `loadNode`'s pivot step. Children go first: a parent zeroes the
         // position its child's own pivot has already adjusted.
         for index in children_first {
-            // three.js loads these joints with `_loadNodeShallow` alone.
-            if referenced[index] && !loaded_tree[index] {
+            // three.js never runs `loadNode` on the others.
+            if !loaded_tree[index] {
                 continue;
             }
             let first_child = node_defs[index]
                 .pointer("/children/0")
                 .map(|child| checked_index(child, nodes.len(), "node"))
                 .transpose()?;
-            if let Some(child) = first_child.map(|child| &nodes[child]) {
-                // The wiring above leaves out children loaded elsewhere.
-                if child
-                    .parent()
-                    .is_some_and(|parent| ObjectRef::ptr_eq(&parent, &nodes[index]))
-                {
-                    apply_node_pivot(&nodes[index], child);
-                }
+            if let Some(child) = first_child {
+                apply_node_pivot(&nodes[index], &nodes[child]);
             }
         }
 

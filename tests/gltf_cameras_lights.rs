@@ -2302,8 +2302,7 @@ fn extras_pivot_that_is_not_a_vector_is_left_alone() {
 }
 
 /// three.js loads a joint outside the scene with `_loadNodeShallow`, which has
-/// no pivot step, and never loads a node nothing refers to. The latter must
-/// not move a first child that the scene owns.
+/// no pivot step, and never loads a node nothing refers to.
 #[test]
 fn extras_pivot_outside_the_scene_leaves_scene_nodes_alone() {
     let doc = json!({
@@ -2313,13 +2312,15 @@ fn extras_pivot_outside_the_scene_leaves_scene_nodes_alone() {
             { "name": "Body", "skin": 0, "translation": [4.0, 5.0, 6.0] },
             { "name": "Joint", "translation": [1.0, 2.0, 3.0], "extras": { "pivot": [1, 1, 1] }, "children": [3] },
             { "name": "Unused", "translation": [1.0, 2.0, 3.0], "extras": { "pivot": [1, 1, 1] }, "children": [0] },
-            { "name": "JointChild", "translation": [-1.0, -1.0, -1.0] }
+            { "name": "JointChild", "translation": [-1.0, -1.0, -1.0] },
+            { "name": "UnusedTree", "translation": [1.0, 2.0, 3.0], "extras": { "pivot": [1, 1, 1] }, "children": [5] },
+            { "name": "UnusedChild", "translation": [-1.0, -1.0, -1.0] }
         ],
         "scenes": [{ "nodes": [0] }]
     });
     let gltf = GltfLoader::parse(&serde_json::to_vec(&doc).unwrap(), Default::default()).unwrap();
     assert_eq!(gltf.nodes[0].borrow().position, Vector3::new(4.0, 5.0, 6.0));
-    for index in [1, 2] {
+    for index in [1, 2, 4] {
         let node = gltf.nodes[index].borrow();
         assert_eq!(node.pivot, None, "{}", node.name);
         assert_eq!(node.position, Vector3::new(1.0, 2.0, 3.0), "{}", node.name);
