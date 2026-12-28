@@ -3370,3 +3370,83 @@ fn intent_bare_assignment_and_pure_call_in_nested_loop() {
         "{shader}"
     );
 }
+
+/// A speculative read in a detached cache must not reparent the isolate
+/// that initializes the intent. The shared calculation reads c before it changes.
+#[test]
+#[allow(deprecated)]
+fn intent_initializer_isolate_inherits_the_declaration_cache() {
+    for stateful in [true, false] {
+        let c = to_var(Some("c"), float(1.0));
+        let twice = if stateful {
+            let counter = c.clone();
+            let step = inline_fn(0, Type::F32, move |_| {
+                block(vec![counter.add_assign(1.0)], counter.clone())
+            });
+            call(&step, vec![]).mul(2.0)
+        } else {
+            c.mul(2.0)
+        };
+        let first = to_var(Some("first"), twice.clone());
+        let saved = to_var_intent(isolate(twice));
+        let read = to_var(Some("read"), cache(saved.clone(), false));
+        let shader = fragment(block(
+            vec![
+                c.clone(),
+                first.clone(),
+                c.assign(3.0),
+                saved.clone(),
+                read.clone(),
+                saved.assign(4.0),
+            ],
+            vec4_join(vec![first, read, saved, float(1.0)]),
+        ));
+        if stateful {
+            assert_eq!(shader.matches("c = ( c + 1.0 )").count(), 1, "{shader}");
+        }
+        let name = if stateful {
+            "intent_effect"
+        } else {
+            "intent_isolate"
+        };
+        assert_eq!(
+            body(&shader),
+            const_as_var(
+                &body(&fixture(name)).replace("nodeVar0", "nodeVar1"),
+                "nodeVar0"
+            )
+        );
+    }
+}
+
+/// Each detached sibling computes its own value. Returning to the parent
+/// restores the original value for both direct and inherited reads.
+#[test]
+#[allow(deprecated)]
+fn isolate_siblings_restore_the_parent_cache() {
+    let c = to_var(Some("c"), float(0.0));
+    let counter = c.clone();
+    let step = inline_fn(0, Type::F32, move |_| {
+        block(vec![counter.add_assign(1.0)], counter.clone())
+    });
+    let shared = isolate(call(&step, vec![]).mul(2.0));
+    let pair = || shared.add(&shared);
+    let shader = fragment(block(
+        vec![c],
+        vec4_join(vec![
+            pair(),
+            cache(pair(), false),
+            cache(pair(), false),
+            isolate(pair()),
+        ]),
+    ));
+    assert_eq!(shader.matches("c = ( c + 1.0 )").count(), 3, "{shader}");
+    assert_eq!(shader.matches("c * 2.0").count(), 3, "{shader}");
+    let mut expected = body(&fixture("isolate_siblings"));
+    for index in 0..3 {
+        expected = expected
+            .replace(&format!("let nodeConst{index}"), &format!("nodeVar{index}"))
+            .replace(&format!("nodeConst{index}"), &format!("nodeVar{index}"));
+    }
+    assert_eq!(body(&shader), expected);
+}

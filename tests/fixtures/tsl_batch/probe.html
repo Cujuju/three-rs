@@ -265,8 +265,34 @@
 				const pick = overloadingFn( [ one, two, both ] );
 				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
 			} );
-			// These intent fixtures use src/Three.WebGPU.js and src/Three.TSL.js.
+			// Use src/Three.WebGPU.js and src/Three.TSL.js for intent_* and isolate_siblings.
 			// At 5f610f5 the bundled pair moves the captured call into the loop.
+			probe( 'intent_effect', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const twice = Fn( () => { c.addAssign( 1 ); return c; } )().mul( 2 );
+				const first = twice.toVar( 'first' );
+				c.assign( 3 );
+				const saved = cache( twice, true ).toVarIntent();
+				const read = cache( saved, false ).toVar( 'read' );
+				saved.assign( 4 );
+				return vec4( first, read, saved, 1 );
+			} )() );
+			probe( 'isolate_siblings', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				const shared = cache( Fn( () => { c.addAssign( 1 ); return c; } )().mul( 2 ), true );
+				const pair = () => shared.add( shared );
+				return vec4( pair(), cache( pair(), false ), cache( pair(), false ), cache( pair(), true ) );
+			} )() );
+			probe( 'intent_isolate', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const twice = c.mul( 2 );
+				const first = twice.toVar( 'first' );
+				c.assign( 3 );
+				const saved = cache( twice, true ).toVarIntent();
+				const read = cache( saved, false ).toVar( 'read' );
+				saved.assign( 4 );
+				return vec4( first, read, saved, 1 );
+			} )() );
 			probe( 'intent_nested', () => Fn( () => {
 				const c = float( 1 ).toVar( 'c' );
 				const saved = c.mul( 2 ).toVarIntent();

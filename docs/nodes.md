@@ -4588,8 +4588,11 @@ That closes §24.3's shape divergence. An inlined call is transparent to
 ### 45.3 `isolate( node )`
 
 `IsolateNode.build()` swaps in `getCacheFromNode( this, parent )`: a
-`NodeCache` kept per isolate node, whose parent is the cache that was
-current when the isolate was first built. Its node is built against it, and
+`NodeCache` stored in the isolate's node data for that shader stage.
+An inherited lookup can reuse its parent's entry. Detached siblings each
+create their own entry. A speculative read in a detached cache therefore
+cannot take ownership of an intent initializer in the outer stack.
+The isolate builds its node against the resolved cache, and
 then the previous cache is restored. `NodeCache.getData()` falls through to
 the parent. `getDataFromNode()` creates a node's data in the current cache
 only when the lookup finds none anywhere. So the data of a node the isolate
@@ -5745,10 +5748,10 @@ stack. A call with statements then runs once before the loop. A declaration
 inside the loop stays inside, and a cacheable expression can still be inlined.
 `StackNode.js` skips the other unassigned declarations.
 
-The `intent_loop`, `intent_nested`, `intent_call` and `intent_discarded` fixtures use
+The `intent_*` and `isolate_siblings` fixtures use
 `src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
 `build/three.webgpu.js` and `build/three.tsl.js` pair instead emitted the
-call and the saved expression inside the loop. To regenerate these four fixtures in
+call and the saved expression inside the loop. To regenerate these fixtures in
 `tests/fixtures/tsl_batch/probe.html`, map both `three` and `three/webgpu`
 to `../src/Three.WebGPU.js` and `three/tsl` to `../src/Three.TSL.js`.
 Keep the default import map for the other probes.

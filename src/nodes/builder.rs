@@ -1018,19 +1018,17 @@ pub struct NodeBuilder {
     override_outputs: HashMap<(usize, usize, Stage), NodeRef>,
     /// The half of three's `NodeCache` that `analyze` and `setup` write: the
     /// cache a node's usage count and output live in. `0` is the build's own
-    /// cache; each [`Node::Isolate`] gets one more, whose parent is whichever
-    /// was current where the isolate was first built. A lookup walks the
-    /// parents; a first write lands in the current one. The generated
+    /// cache. An isolate inherits the current cache unless detached.
+    /// A lookup walks the parents. A first write lands in the current cache.
+    /// Generated
     /// snippets are the other half, in [`NodeCache`]. See `docs/nodes.md` §45.
     data_cache: usize,
     data_parents: Vec<Option<usize>>,
     /// `getCacheFromNode( isolateNode )`: each isolate's data cache, and the
     /// node itself, held for the reason `outputs` holds its nodes.
-    isolate_caches: HashMap<usize, (NodeRef, usize)>,
-    /// The snippets an isolate's subgraph generated, per isolate, stage and
-    /// `fn` depth, so a second build of the same isolate finds them again as
-    /// three's persistent child cache does.
-    isolate_snippets: HashMap<(usize, usize, usize), Snippets>,
+    isolate_caches: HashMap<(usize, usize, Stage), (NodeRef, usize)>,
+    /// Generated snippets per resolved isolate cache and `fn` depth.
+    isolate_snippets: HashMap<(usize, usize), Snippets>,
     /// Three's `updateBeforeNodes` / `updateNodes` / `updateAfterNodes`, in
     /// first-use order. See [`NodeProgram::update_before`].
     update_nodes: [Vec<UpdateNode>; 3],
@@ -1464,20 +1462,21 @@ impl NodeBuilder {
         None
     }
 
-    /// Make `isolate`'s data cache current, creating it as a child of the
-    /// current one the first time (`getCacheFromNode( node, true )`), and
-    /// return the one it replaced.
+    /// `getCacheFromNode` stores the child in the isolate's visible node data.
+    /// Detached reads and sibling caches can see different data for the same node.
     fn enter_isolate(&mut self, isolate: &NodeRef) -> usize {
-        let id = match self.isolate_caches.get(&isolate.key()) {
-            Some((_, id)) => *id,
-            None => {
-                let id = self.data_parents.len();
-                let parent = matches!(isolate.node(), Node::Isolate { .. });
-                self.data_parents.push(parent.then_some(self.data_cache));
-                self.isolate_caches
-                    .insert(isolate.key(), (isolate.clone(), id));
-                id
-            }
+        let key = isolate.key();
+        let stage = self.stage;
+        let owner = self.data_owner(|b, id| b.isolate_caches.contains_key(&(id, key, stage)));
+        let id = if let Some(owner) = owner {
+            self.isolate_caches[&(owner, key, stage)].1
+        } else {
+            let id = self.data_parents.len();
+            let parent = matches!(isolate.node(), Node::Isolate { .. });
+            self.data_parents.push(parent.then_some(self.data_cache));
+            self.isolate_caches
+                .insert((self.data_cache, key, stage), (isolate.clone(), id));
+            id
         };
         std::mem::replace(&mut self.data_cache, id)
     }
@@ -4116,7 +4115,7 @@ impl NodeBuilder {
             Node::Isolate { node: inner } | Node::IsolateRoot { node: inner } => {
                 let inner = inner.clone();
                 let outer = self.enter_isolate(node);
-                let slot = (node.key(), self.stage.index(), self.fn_scopes.len());
+                let slot = (self.data_cache, self.fn_scopes.len());
                 let scope = match node.node() {
                     Node::IsolateRoot { .. } => CacheScope::Detached,
                     _ => CacheScope::Isolate(self.data_cache),
