@@ -321,9 +321,10 @@ impl Payload {
     ///
     /// three.js' `intersectsObject` reads `object.boundingSphere` when the
     /// object has one and falls back to `geometry.boundingSphere` otherwise;
-    /// [`InstancedMesh::bounding_sphere`] and [`BatchedMesh::bounding_sphere`]
-    /// are that field, and it is the only way a draw whose instances are spread
-    /// out is not culled as a point at its own origin. Callers that cull run
+    /// [`InstancedMesh::bounding_sphere`], [`BatchedMesh::bounding_sphere`] and
+    /// [`SkinnedMesh::bounding_sphere`] are that field, and it is the only way
+    /// spread-out instances or a posed skin are not culled as the geometry at
+    /// the object's own origin. Callers that cull run
     /// [`compute_missing_bounding_sphere`](Self::compute_missing_bounding_sphere)
     /// first.
     pub(crate) fn bounding_sphere_in(&self, matrix_world: &Matrix4) -> Option<Sphere> {
@@ -364,11 +365,12 @@ impl Payload {
         }
     }
 
-    /// Whether this is an instanced or batched mesh whose own bounding sphere
-    /// has not been computed — `object.boundingSphere === null`.
+    /// Whether this is an instanced, batched or skinned mesh whose own bounding
+    /// sphere has not been computed — `object.boundingSphere === null`.
     pub(crate) fn lacks_bounding_sphere(&self) -> bool {
         match self {
             Payload::InstancedMesh(instanced) => instanced.bounding_sphere.is_none(),
+            Payload::SkinnedMesh(skin) => skin.bounding_sphere.is_none(),
             Payload::BatchedMesh(batched) => batched.bounding_sphere.is_none(),
             _ => false,
         }
@@ -376,13 +378,14 @@ impl Payload {
 
     /// `if ( object.boundingSphere === null ) object.computeBoundingSphere()`,
     /// the first step of `Frustum.intersectsObject()`. Cached from then on, as
-    /// in three.js: a later `setMatrixAt()` does not invalidate it.
+    /// in three.js: a later `setMatrixAt()` or bone move does not invalidate it.
     pub(crate) fn compute_missing_bounding_sphere(&mut self) {
         if !self.lacks_bounding_sphere() {
             return;
         }
         match self {
             Payload::InstancedMesh(instanced) => instanced.compute_bounding_sphere(),
+            Payload::SkinnedMesh(skin) => skin.compute_bounding_sphere(),
             Payload::BatchedMesh(batched) => batched.compute_bounding_sphere(),
             _ => {}
         }

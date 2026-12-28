@@ -2407,6 +2407,9 @@ impl Renderer {
     /// render callbacks, and renderer settings (including the current render
     /// target) are untouched. [`Info::memory`]'s `programs` count reflects the
     /// compiled programs now resident in the cache.
+    ///
+    /// As with a first render, culling computes and caches a missing
+    /// `bounding_sphere` on an instanced, batched or skinned mesh.
     pub fn compile<'a>(&mut self, scene: &Scene, camera: impl IntoSceneCamera<'a>) {
         self.compile_with_camera(scene, camera.into_scene_camera());
     }

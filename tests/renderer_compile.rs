@@ -1613,3 +1613,44 @@ fn compile_preserves_existing_framebuffer_target_and_nested_borrowed_camera() {
         );
     }
 }
+
+/// Issue #88: the bind pose sits outside the camera and the bone brings the
+/// skin into view. The first cull must use the posed bounds, so `compile()`
+/// warms the pipeline and the first frame draws.
+#[test]
+fn skin_posed_into_view_is_compiled_and_drawn() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 64.0);
+    renderer.set_output_color_space(ColorSpace::LinearSrgb);
+
+    let mut geometry = plane_geometry(64.0, 64.0, 1, 1);
+    geometry.translate(532.0, 32.0, 0.0);
+    geometry.set_attribute("skinIndex", BufferAttribute::new(vec![0.0; 16], 4));
+    geometry.set_attribute(
+        "skinWeight",
+        BufferAttribute::new([1.0, 0.0, 0.0, 0.0].repeat(4), 4),
+    );
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color = Color::from_hex(0xff2020);
+    let skinned = SkinnedMesh::new(Rc::new(geometry), material);
+    let bone = Bone::new();
+    skinned.add(&bone);
+    let skeleton = Rc::new(RefCell::new(Skeleton::new(vec![bone.clone()], None)));
+    SkinnedMesh::bind(&skinned, skeleton, None);
+    bone.borrow_mut().position.x = -500.0;
+
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_hex(0x0000ff));
+    scene.add(&skinned);
+    let mut camera = OrthographicCamera::new(0.0, 64.0, 64.0, 0.0, 0.1, 100.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+
+    renderer.compile(&scene, &mut camera);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+    assert_eq!(renderer.info().render.calls, 1);
+    let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+    let centre = centre_rgb(w, h, &pixels);
+    assert!(centre[0] > 200 && centre[2] < 50, "got {centre:?}");
+}

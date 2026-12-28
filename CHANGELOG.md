@@ -331,6 +331,13 @@ have their own sections after the release they ship with. The format follows [Ke
 - **A transmissive `DoubleSide` material** draws its back faces ahead of the
   transparent objects even when it is not `transparent`, and **changing `side`**
   updates the back-face normal without `set_needs_update()` (#80).
+- **`SkinnedMesh` is culled by its posed bounds** (#88): the first cull computes
+  a missing `bounding_sphere` from the bones, where it used to test the
+  bind-pose geometry, so a skin posed into view is now drawn and precompiled.
+  `compute_bounding_box()` and `compute_bounding_sphere()` now apply morph
+  targets. As in three.js the sphere is cached: call
+  `compute_bounding_sphere()` as the skin animates, or set
+  `frustum_culled = false`.
 - **`BatchedMesh` is culled by its instances' bounds** (#71): adds
   `BatchedMesh::bounding_box`, `bounding_sphere`, `compute_bounding_box()` and
   `compute_bounding_sphere()`. The first cull computes a missing sphere, where

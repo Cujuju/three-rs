@@ -334,10 +334,10 @@ fn project_drawable(
     clipping: &Option<Rc<ClippingContext>>,
 ) {
     // `Frustum.intersectsObject( object )` fills `object.boundingSphere` the
-    // first time it is asked for it. Without this an instanced or batched draw
-    // is culled against its geometry's sphere at the object's origin rather
-    // than the spread of its instances, and a `RoomEnvironment` loses all six
-    // boxes from four of the six PMREM faces.
+    // first time it is asked for it. Without this an instanced, batched or
+    // skinned draw is culled against its geometry's sphere at the object's
+    // origin rather than its instances or posed skin, and a `RoomEnvironment`
+    // loses all six boxes from four of the six PMREM faces.
     let needs_sphere = {
         let o = object.borrow();
         o.frustum_culled && o.payload.lacks_bounding_sphere()
