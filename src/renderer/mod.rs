@@ -1998,7 +1998,8 @@ impl Renderer {
     /// Makes the canvas draw into `texture` instead of one the renderer
     /// allocates. `None` goes back.
     ///
-    /// This is [`CanvasTarget::set_texture`] on the current canvas target. The texture must be `Rgba8Unorm`, 2D, single-sample,
+    /// This is [`CanvasTarget::set_texture`] on the current canvas target. The
+    /// texture must be `Rgba8Unorm`, 2D, single-sample,
     /// single-mip, single-layer, match the drawing buffer's size, and include
     /// `RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`.
     ///
