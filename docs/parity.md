@@ -432,7 +432,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## renderers
 
-39 rows: 11 Present, 7 Partial, 3 Absent, 18 N.A.
+39 rows: 16 Present, 3 Partial, 2 Absent, 18 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|

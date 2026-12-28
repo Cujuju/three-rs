@@ -4540,7 +4540,7 @@ impl Renderer {
                 None => (name0 != OUTPUT_ATTACHMENT).then_some(None),
             });
         let depth_format = if let Some(depth_texture) = &inner.depth_texture {
-            Some(depth_texture.gpu_format())
+            Some(depth_texture.attachment_format())
         } else if inner.depth_buffer {
             Some(depth_buffer_format(inner.stencil_buffer))
         } else {

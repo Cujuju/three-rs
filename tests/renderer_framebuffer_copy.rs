@@ -158,7 +158,14 @@ fn a_mip_chain_follows_the_copy() {
 #[test]
 fn a_depth_buffer_is_copied_whole() {
     let mut rig = Rig::new();
+    for stencil in [false, true] {
+        depth_copy(&mut rig, stencil);
+    }
+}
+
+fn depth_copy(rig: &mut Rig, stencil: bool) {
     let target = RenderTarget::new(SIZE, SIZE);
+    target.set_stencil_buffer(stencil);
     rig.renderer.set_render_target(Some(target));
     // The right half stays at the far plane, a depth of 1.
     rig.render(&quads(&[(RED, -1.0, 0.0)]));

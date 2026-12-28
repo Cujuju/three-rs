@@ -16,7 +16,8 @@ use three_rs::materials::{StencilFunc, StencilOp};
 use three_rs::nodes::display::viewport_texture;
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::{
-    Color, Mesh, MeshBasicNodeMaterial, OrthographicCamera, Renderer, RendererParameters, Scene,
+    Color, DepthTexture, Mesh, MeshBasicNodeMaterial, OrthographicCamera, Renderer,
+    RendererParameters, Scene,
 };
 
 const SIZE: u32 = 16;
@@ -177,6 +178,18 @@ fn multisampled_attachments_follow_their_store_flags() {
     rig.renderer.auto_clear = true;
     rig.renderer.set_render_target(None);
     assert_eq!(rig.halves(&changed), [GREEN, RED]);
+
+    // An attached depth texture is not reallocated for a stencil buffer.
+    let attached = target(4);
+    attached.set_depth_texture(DepthTexture::new());
+    rig.twice(&attached, &fill, &fill);
+    attached.set_stencil_buffer(true);
+    rig.renderer.set_render_target(Some(attached.clone()));
+    rig.renderer.auto_clear = false;
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.auto_clear = true;
+    rig.renderer.set_render_target(None);
+    assert_eq!(rig.halves(&attached), [RED, RED]);
 
     // `resolveColorBuffer = false`: the sampleable texture keeps what the last
     // resolving pass put there.
