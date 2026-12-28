@@ -30,13 +30,6 @@
 //! Time is pinned to 0, so the water's `time` uniform is 0 and the cube sits
 //! at `y = 5` with no rotation.
 //!
-//! The graded frame is the first, and on it the water is dark: upstream adds
-//! the mirror's target to the water inside the material's `Fn()`, during the
-//! first render and after the scene's world matrices were updated, so that
-//! frame's mirror is the plane `z = 0` rather than the water. The port keeps
-//! that timing ([`WaterMesh`]'s docs); from the second frame on, the water
-//! reflects the sunset and the cube.
-//!
 //! `renderer.inspector = new Inspector()` and its parameters panel draw
 //! nothing into the canvas and are not ported.
 
@@ -202,9 +195,8 @@ pub fn init() -> App {
     sky.mesh.borrow_mut().scale.set_scalar(10000.0);
     scene.borrow().add(&sky.mesh);
 
-    sky.turbidity.set(vec![10.0]);
     sky.rayleigh.set(vec![2.0]);
-    sky.mie_coefficient.set(vec![0.005]);
+    sky.mie_coefficient.set(vec![0.025]);
     sky.mie_directional_g.set(vec![0.8]);
     sky.cloud_coverage.set(vec![0.4]);
     sky.cloud_density.set(vec![0.5]);

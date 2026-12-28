@@ -24,16 +24,16 @@
 //! What the value holds and what it leaves out:
 //!
 //! * Three's `saveRendererState()` list, as far as the port has the field:
-//!   `toneMapping`, `toneMappingExposure`, `outputColorSpace`, the render
-//!   target and its active mipmap level, the render-object function, the
-//!   pixel ratio, the MRT, the clear colour and alpha, `autoClear` and the
-//!   scissor test. The port has no active cube face: a cube capture draws
-//!   each face into a 2-D face target and copies it into its layer.
-//! * `PassNode.updateBefore()`'s extra fields: `autoClearColor`,
-//!   `autoClearDepth`, `opaque`, `transparent`, `lighting` (the port's
+//!   `toneMapping`, `toneMappingExposure`, `dithering`, `outputColorSpace`, the render
+//!   target with its active mipmap level and depth slice, the render-object function, the
+//!   pixel ratio, the MRT, the clear colour and alpha, `autoClear`,
+//!   `autoClearColor`, `autoClearDepth`, `opaque`, `transparent` and the
+//!   scissor test. The port has no `autoClearStencil`, and no active cube
+//!   face: a cube capture draws each face into a 2-D face target and copies
+//!   it into its layer.
+//! * `PassNode.updateBefore()`'s extra fields: `lighting` (the port's
 //!   [`Renderer::lighting_enabled`] flag), the camera's layer mask, and the
 //!   renderer's context node (the port's `getShadow` and `getAO` hooks).
-//!   The port has no `autoClearStencil`.
 //! * Not the scene's state (`saveSceneState()`): the port's scene background
 //!   and override material belong to the scene, and the sites that clear
 //!   them do it on the scene.
@@ -83,6 +83,7 @@ pub(crate) struct RenderObjects {
 pub(crate) struct RendererState {
     render_target: Option<RenderTarget>,
     active_mipmap_level: u32,
+    active_cube_face: u32,
     mrt: Option<MrtNode>,
     clear_color: [f64; 4],
     auto_clear: bool,
@@ -94,23 +95,31 @@ pub(crate) struct RendererState {
     camera_layers: Option<Layers>,
     context_shadow: Option<ShadowContext>,
     context_ao: Option<NodeRef>,
+    context_indirect_diffuse: Option<NodeRef>,
+    context_indirect_specular: Option<NodeRef>,
     render_objects: RenderObjects,
     tone_mapping: ToneMapping,
     tone_mapping_exposure: f64,
+    dithering: bool,
     output_color_space: ColorSpace,
     pixel_ratio: f64,
     scissor_test: bool,
 }
 
 impl RendererState {
-    /// The four lines `resetRendererState()` adds to the save:
-    /// `setMRT( null )`, `setRenderObjectFunction( null )`,
-    /// `setClearColor( 0x000000, 1 )` and `autoClear = true`.
+    /// The lines `resetRendererState()` adds to the save: `setMRT( null )`,
+    /// `setRenderObjectFunction( null )`, `setClearColor( 0x000000, 1 )`,
+    /// and `true` for `autoClear`, `autoClearColor`, `autoClearDepth`,
+    /// `opaque` and `transparent`.
     fn reset(&mut self) {
         self.mrt = None;
         self.render_objects = RenderObjects::default();
         self.clear_color = [0.0, 0.0, 0.0, 1.0];
         self.auto_clear = true;
+        self.auto_clear_color = true;
+        self.auto_clear_depth = true;
+        self.opaque = true;
+        self.transparent = true;
     }
 }
 
@@ -129,6 +138,7 @@ impl HoldsRendererState for Renderer {
         RendererState {
             render_target: self.render_target.clone(),
             active_mipmap_level: self.active_mipmap_level,
+            active_cube_face: self.active_cube_face,
             mrt: self.mrt.clone(),
             clear_color: self.clear_color,
             auto_clear: self.auto_clear,
@@ -140,6 +150,8 @@ impl HoldsRendererState for Renderer {
             camera_layers: self.camera_layers,
             context_shadow: self.context_shadow.clone(),
             context_ao: self.context_ao.clone(),
+            context_indirect_diffuse: self.context_indirect_diffuse.clone(),
+            context_indirect_specular: self.context_indirect_specular.clone(),
             render_objects: RenderObjects {
                 toon_outline: self.toon_outline.clone(),
                 function: self.render_object_function.clone(),
@@ -148,6 +160,7 @@ impl HoldsRendererState for Renderer {
             },
             tone_mapping: self.tone_mapping,
             tone_mapping_exposure: self.tone_mapping_exposure,
+            dithering: self.dithering,
             output_color_space: self.output_color_space,
             pixel_ratio: self.pixel_ratio,
             scissor_test: self.scissor_test,
@@ -158,6 +171,7 @@ impl HoldsRendererState for Renderer {
         // `setRenderTarget( state.renderTarget, state.activeCubeFace,
         // state.activeMipmapLevel )`.
         self.set_render_target_level(state.render_target, state.active_mipmap_level);
+        self.active_cube_face = state.active_cube_face;
         self.mrt = state.mrt;
         self.clear_color = state.clear_color;
         self.auto_clear = state.auto_clear;
@@ -169,12 +183,15 @@ impl HoldsRendererState for Renderer {
         self.camera_layers = state.camera_layers;
         self.context_shadow = state.context_shadow;
         self.context_ao = state.context_ao;
+        self.context_indirect_diffuse = state.context_indirect_diffuse;
+        self.context_indirect_specular = state.context_indirect_specular;
         self.toon_outline = state.render_objects.toon_outline;
         self.render_object_function = state.render_objects.function;
         self.oit = state.render_objects.oit;
         self.outline_selection = state.render_objects.outline_selection;
         self.tone_mapping = state.tone_mapping;
         self.tone_mapping_exposure = state.tone_mapping_exposure;
+        self.dithering = state.dithering;
         self.output_color_space = state.output_color_space;
         // `setPixelRatio()` also drops the canvas target, so it is only
         // called when the ratio really changed inside the scope.
@@ -207,8 +224,8 @@ impl<'a, T: HoldsRendererState> RendererStateScope<'a, T> {
     }
 
     /// `resetRendererState( holder )`, restored on drop: save, then no MRT,
-    /// no render-object function, an opaque black clear colour and
-    /// `autoClear` on.
+    /// no render-object function, an opaque black clear colour, every
+    /// `autoClear*` flag on and both the opaque and transparent lists drawn.
     pub(crate) fn reset(holder: &'a mut T) -> Self {
         let scope = Self::save(holder);
         let mut reset = scope
@@ -298,6 +315,7 @@ mod tests {
         RendererState {
             render_target: None,
             active_mipmap_level: 0,
+            active_cube_face: 0,
             mrt: None,
             clear_color: [0.0, 0.0, 0.0, 0.0],
             auto_clear: true,
@@ -309,9 +327,12 @@ mod tests {
             camera_layers: None,
             context_shadow: None,
             context_ao: None,
+            context_indirect_diffuse: None,
+            context_indirect_specular: None,
             render_objects: RenderObjects::default(),
             tone_mapping: ToneMapping::None,
             tone_mapping_exposure: 1.0,
+            dithering: false,
             output_color_space: ColorSpace::Srgb,
             pixel_ratio: 1.0,
             scissor_test: false,
@@ -325,6 +346,7 @@ mod tests {
         RendererState {
             render_target: Some(RenderTarget::new(4, 4)),
             active_mipmap_level: 2,
+            active_cube_face: 3,
             mrt: Some(MrtNode::default()),
             clear_color: [0.25, 0.5, 0.75, 0.5],
             auto_clear: false,
@@ -336,12 +358,15 @@ mod tests {
             camera_layers: Some(Layers::default()),
             context_shadow: None,
             context_ao: Some(crate::nodes::tsl::float(1.0)),
+            context_indirect_diffuse: Some(crate::nodes::tsl::float(0.25)),
+            context_indirect_specular: Some(crate::nodes::tsl::float(0.5)),
             render_objects: RenderObjects {
                 oit: Some(OitRenderObjects::Accumulate),
                 ..RenderObjects::default()
             },
             tone_mapping: ToneMapping::AcesFilmic,
             tone_mapping_exposure: 2.0,
+            dithering: true,
             output_color_space: ColorSpace::LinearSrgb,
             pixel_ratio: 2.0,
             scissor_test: true,
@@ -353,6 +378,7 @@ mod tests {
         let target = |s: &RendererState| s.render_target.as_ref().map(|t| t.texture().id());
         assert_eq!(target(a), target(b), "render target");
         assert_eq!(a.active_mipmap_level, b.active_mipmap_level);
+        assert_eq!(a.active_cube_face, b.active_cube_face);
         assert_eq!(a.mrt.is_some(), b.mrt.is_some(), "mrt");
         assert_eq!(a.clear_color, b.clear_color);
         assert_eq!(a.auto_clear, b.auto_clear);
@@ -367,6 +393,16 @@ mod tests {
             a.context_ao.as_ref().map(NodeRef::key),
             b.context_ao.as_ref().map(NodeRef::key),
             "context ao"
+        );
+        assert_eq!(
+            a.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            b.context_indirect_diffuse.as_ref().map(NodeRef::key),
+            "context indirect diffuse"
+        );
+        assert_eq!(
+            a.context_indirect_specular.as_ref().map(NodeRef::key),
+            b.context_indirect_specular.as_ref().map(NodeRef::key),
+            "context indirect specular"
         );
         assert_eq!(a.render_objects.oit, b.render_objects.oit);
         assert_eq!(
@@ -383,6 +419,7 @@ mod tests {
         );
         assert_eq!(a.tone_mapping, b.tone_mapping);
         assert_eq!(a.tone_mapping_exposure, b.tone_mapping_exposure);
+        assert_eq!(a.dithering, b.dithering);
         assert_eq!(a.output_color_space, b.output_color_space);
         assert_eq!(a.pixel_ratio, b.pixel_ratio);
         assert_eq!(a.scissor_test, b.scissor_test);
@@ -402,11 +439,11 @@ mod tests {
         assert_same(&holder.0, &start);
     }
 
-    /// `resetRendererState()` changes exactly its four fields and keeps the
+    /// `resetRendererState()` changes exactly its own fields and keeps the
     /// rest of the outer state, the render target included; the drop puts
-    /// the four back.
+    /// them back.
     #[test]
-    fn reset_changes_its_four_fields_and_restores_them() {
+    fn reset_changes_its_own_fields_and_restores_them() {
         let start = outer();
         let mut holder = Holder(start.clone());
         {
@@ -416,6 +453,10 @@ mod tests {
             expected.render_objects = RenderObjects::default();
             expected.clear_color = [0.0, 0.0, 0.0, 1.0];
             expected.auto_clear = true;
+            expected.auto_clear_color = true;
+            expected.auto_clear_depth = true;
+            expected.opaque = true;
+            expected.transparent = true;
             assert_same(&scope.0, &expected);
         }
         assert_same(&holder.0, &start);

@@ -259,7 +259,11 @@ fn mvp_line(world_units: bool) -> (Vec<NodeRef>, NodeRef) {
         let clip_pose = to_var(None, vec3(0.0, 0.0, 0.0));
         statements.push(clip_pose.clone());
         statements.push(clip_pose.assign(below_half().select(ndc_start, ndc_end)));
-        statements.push(clip.z().assign(clip_pose.z().mul(clip.w())));
+        // A corner behind the camera has no meaningful ndc depth to borrow.
+        statements.push(if_then(
+            clip.w().greater_than(float(0.0)),
+            vec![clip.z().assign(clip_pose.z().mul(clip.w()))],
+        ));
 
         return (statements, clip);
     }
@@ -314,9 +318,11 @@ fn mvp_line(world_units: bool) -> (Vec<NodeRef>, NodeRef) {
 /// **back** into local space so that the ordinary MVP tail can re-do it:
 ///
 /// ```ignore
+/// // perform the perspective divide in view space to avoid precision loss in world space
+/// const viewPosition = cameraProjectionMatrixInverse.mul( mvpLine );
 /// const localPosition = modelWorldMatrixInverse
-///     .mul( cameraWorldMatrix ).mul( cameraProjectionMatrixInverse ).mul( mvpLine );
-/// positionLocal.assign( localPosition.xyz.div( localPosition.w ) );
+///     .mul( cameraWorldMatrix ).mul( vec4( viewPosition.xyz.div( viewPosition.w ), 1.0 ) );
+/// positionLocal.assign( localPosition.xyz );
 /// ```
 ///
 /// The round trip is **not** algebraically the identity in `f32`, and it is the
@@ -325,14 +331,11 @@ fn mvp_line(world_units: bool) -> (Vec<NodeRef>, NodeRef) {
 /// it in three's dump, and so do they here.
 pub(crate) fn setup_position(world_units: bool) -> NodeRef {
     let (statements, clip) = mvp_line(world_units);
-    let local = to_var(
-        None,
-        model_world_matrix_inverse()
-            .mul(camera_world_matrix())
-            .mul(camera_projection_matrix_inverse())
-            .mul(clip),
-    );
-    position_local().assign(block(statements, local.xyz().div(local.w())))
+    let view = to_var(None, camera_projection_matrix_inverse().mul(clip));
+    let local = model_world_matrix_inverse()
+        .mul(camera_world_matrix())
+        .mul(vec4_join(vec![view.xyz().div(view.w()), float(1.0)]));
+    position_local().assign(block(statements, local.xyz()))
 }
 
 /// `alphaLine` — the coverage of a fat line: the distance to the segment for

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -59,7 +59,7 @@ fn tsl_inverse_mat3( m : mat3x3<f32> ) -> mat3x3<f32> {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -67,7 +67,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( ( ( normalize( ( transpose( tsl_inverse_mat3( mat3x3<f32>( object.nodeUniform0[ 0 ].xyz, object.nodeUniform0[ 1 ].xyz, object.nodeUniform0[ 2 ].xyz ) ) ) * vec3<f32>( nodeVarying4, 1.0 ) ) ) + normalize( ( transpose( tsl_inverse_mat3( mat3x3<f32>( render.cameraViewMatrix[ 0 ].xyz, render.cameraViewMatrix[ 1 ].xyz, render.cameraViewMatrix[ 2 ].xyz ) ) ) * vec3<f32>( nodeVarying4.y, nodeVarying4.x, 1.0 ) ) ) ) + normalize( ( transpose( tsl_inverse_mat3( object.nodeUniform2 ) ) * vec3<f32>( nodeVarying4.x, 1.0, nodeVarying4.y ) ) ) ), 1.0 );
+	output.color = vec4<f32>( ( ( normalize( ( transpose( tsl_inverse_mat3( mat3x3<f32>( object.nodeUniform0[ 0 ].xyz, object.nodeUniform0[ 1 ].xyz, object.nodeUniform0[ 2 ].xyz ) ) ) * vec3<f32>( nodeVarying3, 1.0 ) ) ) + normalize( ( transpose( tsl_inverse_mat3( mat3x3<f32>( render.cameraViewMatrix[ 0 ].xyz, render.cameraViewMatrix[ 1 ].xyz, render.cameraViewMatrix[ 2 ].xyz ) ) ) * vec3<f32>( nodeVarying3.y, nodeVarying3.x, 1.0 ) ) ) ) + normalize( ( transpose( tsl_inverse_mat3( object.nodeUniform2 ) ) * vec3<f32>( nodeVarying3.x, 1.0, nodeVarying3.y ) ) ) ), 1.0 );
 
 	return output;
 

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -17,14 +17,16 @@ var<private> output : OutputStruct;
 // uniforms
 @binding( 0 ) @group( 1 ) var nodeUniform3_sampler : sampler;
 @binding( 1 ) @group( 1 ) var nodeUniform3 : texture_2d<f32>;
+@binding( 3 ) @group( 1 ) var nodeUniform6_sampler : sampler;
+@binding( 4 ) @group( 1 ) var nodeUniform6 : texture_2d<f32>;
 
 struct objectStruct {
 	nodeUniform1 : mat4x4<f32>,
 	nodeUniform2 : mat3x3<f32>,
 	nodeUniform4 : mat3x3<f32>,
 	nodeUniform5 : vec2<f32>,
-	nodeUniform6 : mat3x3<f32>,
-	nodeUniform7 : vec2<f32>
+	nodeUniform7 : mat3x3<f32>,
+	nodeUniform8 : vec2<f32>
 };
 @binding( 2 ) @group( 1 )
 var<uniform> object : objectStruct;
@@ -47,7 +49,7 @@ var<private> nodeVar2 : vec4<f32>;
 @fragment
 fn main( @location( 0 ) v_positionView : vec3<f32>,
 	@location( 1 ) v_normalViewGeometry : vec3<f32>,
-	@location( 2 ) nodeVarying5 : vec2<f32> ) -> OutputStruct {
+	@location( 2 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -55,9 +57,9 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 	normalViewGeometry = normalize( v_normalViewGeometry );
 	normalView = normalViewGeometry;
 	let nodeConst0 = cross( - dpdy( v_positionView ), normalView );
-	let nodeConst1 = dpdx( nodeVarying5 );
+	let nodeConst1 = dpdx( nodeVarying4 );
 	let nodeConst2 = cross( normalView, dpdx( v_positionView ) );
-	let nodeConst3 = - dpdy( nodeVarying5 );
+	let nodeConst3 = - dpdy( nodeVarying4 );
 	let nodeConst4 = ( ( nodeConst0 * vec3<f32>( nodeConst1.x ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.x ) ) );
 	let nodeConst5 = ( ( nodeConst0 * vec3<f32>( nodeConst1.y ) ) + ( nodeConst2 * vec3<f32>( nodeConst3.y ) ) );
 	let nodeConst6 = max( dot( nodeConst4, nodeConst4 ), dot( nodeConst5, nodeConst5 ) );
@@ -74,17 +76,17 @@ fn main( @location( 0 ) v_positionView : vec3<f32>,
 
 	tangentViewFrame = ( nodeConst4 * vec3<f32>( nodeVar0 ) );
 	tangentView = tangentViewFrame;
-	bitangentViewFrame = ( nodeConst5 * nodeVar0 );
+	bitangentViewFrame = ( nodeConst5 * vec3<f32>( nodeVar0 ) );
 	bitangentView = bitangentViewFrame;
 	TBNViewMatrix = mat3x3<f32>( tangentView, bitangentView, normalView );
-	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying5, 1.0 ) ).xy );
+	nodeVar1 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform4 * vec3<f32>( nodeVarying4, 1.0 ) ).xy );
 	let nodeConst7 = ( ( nodeVar1 * vec4<f32>( 2.0 ) ) - vec4<f32>( 1.0 ) );
-	nodeVar2 = textureSample( nodeUniform3, nodeUniform3_sampler, ( object.nodeUniform6 * vec3<f32>( nodeVarying5, 1.0 ) ).xy );
+	nodeVar2 = textureSample( nodeUniform6, nodeUniform6_sampler, ( object.nodeUniform7 * vec3<f32>( nodeVarying4, 1.0 ) ).xy );
 	let nodeConst8 = ( ( nodeVar2 * vec4<f32>( 2.0 ) ) - vec4<f32>( 1.0 ) );
 
 	// result
 
-	output.color = vec4<f32>( ( normalize( ( TBNViewMatrix * vec3<f32>( ( nodeConst7.xy * object.nodeUniform5 ), nodeConst7.z ) ) ) + normalize( ( TBNViewMatrix * vec3<f32>( ( nodeConst8.xy * object.nodeUniform7 ), nodeConst8.z ) ) ) ), 1.0 );
+	output.color = vec4<f32>( ( normalize( ( TBNViewMatrix * vec3<f32>( ( nodeConst7.xy * object.nodeUniform5 ), nodeConst7.z ) ) ) + normalize( ( TBNViewMatrix * vec3<f32>( ( nodeConst8.xy * object.nodeUniform8 ), nodeConst8.z ) ) ) ), 1.0 );
 
 	return output;
 

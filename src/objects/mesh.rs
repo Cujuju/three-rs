@@ -2,9 +2,11 @@
 
 use std::rc::Rc;
 
-use crate::core::{BufferGeometry, Face, Intersection, Object3D, ObjectRef, Raycaster};
+use crate::core::{
+    BufferAttribute, BufferGeometry, Face, Intersection, Object3D, ObjectRef, Raycaster,
+};
 use crate::materials::{MeshBasicNodeMaterial, Side};
-use crate::math::{Box3, Matrix4, Ray, Sphere, Triangle, Vector2, Vector3};
+use crate::math::{Box3, Matrix4, Ray, Sphere, Triangle, Vector2, Vector3, Vector4};
 use crate::objects::Payload;
 
 /// The state `Mesh` adds to `Object3D`. It lives in a node's
@@ -48,6 +50,11 @@ pub struct Mesh {
     /// `undefined`. [`Points::count`](crate::objects::Points) is the same
     /// thing on `Points`.
     pub count: Option<usize>,
+    /// `mesh.isSkyMesh`, which only
+    /// [`SkyMesh`](crate::addons::objects::SkyMesh) sets: a sky is not
+    /// geometry, so neither [`VxgiVolume`](crate::addons::vxgi::VxgiVolume) nor
+    /// the light probe grids' voxel baker voxelizes it.
+    pub is_sky_mesh: bool,
 }
 
 impl Mesh {
@@ -82,6 +89,7 @@ impl Mesh {
             morph_target_influences,
             line_segments: None,
             count: None,
+            is_sky_mesh: false,
         });
         object.into_node()
     }
@@ -119,6 +127,7 @@ impl Mesh {
             morph_target_influences,
             line_segments: None,
             count: None,
+            is_sky_mesh: false,
         }
     }
 
@@ -136,7 +145,20 @@ impl Mesh {
     /// the morph targets applied, as the vertex shader would place it before
     /// skinning.
     pub fn get_vertex_position(&self, index: usize) -> Vector3 {
-        vertex_position(&self.geometry, &self.morph_target_influences, index)
+        position_of(self.get_vertex_attribute("position", index))
+    }
+
+    /// `Mesh.getVertexAttribute( name, index, target )` — vertex `index` of
+    /// the attribute called `name` in local space, with the morph targets of
+    /// the same name applied.
+    ///
+    /// three.js reads as many components as its `Vector2` / `Vector3` /
+    /// `Vector4` target has; the port returns the attribute's first
+    /// `min( itemSize, 4 )` components, the rest 0, as
+    /// [`Triangle::static_get_interpolated_attribute`] does. `None` where
+    /// three.js throws, on an attribute the geometry does not have.
+    pub fn get_vertex_attribute(&self, name: &str, index: usize) -> Option<Vector4> {
+        vertex_attribute(&self.geometry, &self.morph_target_influences, name, index)
     }
 
     /// `Mesh.raycast( raycaster, intersects )`, for the node `object` whose
@@ -163,7 +185,7 @@ impl Mesh {
             matrix_world: *matrix_world,
             draw_start: self.geometry.draw_range.start,
             draw_count: self.geometry.draw_range.count,
-            vertex_position: &|index| self.get_vertex_position(index),
+            vertex_attribute: &|name, index| self.get_vertex_attribute(name, index),
         };
         // `geometry.boundingBox` is `null` unless the app computed it, and
         // `computeBoundingSphere()` does not; the port's geometry cache always
@@ -173,30 +195,28 @@ impl Mesh {
     }
 }
 
-/// `Mesh.getVertexPosition()` over any geometry and morph weights — shared by
+/// `Mesh.getVertexAttribute()` over any geometry and morph weights — shared by
 /// `Mesh`, and by `SkinnedMesh` before it applies the bones.
 ///
 /// Zero weights are skipped, as three.js does, so an unused target costs
 /// nothing and cannot inject a `NaN`.
-pub(crate) fn vertex_position(
+pub(crate) fn vertex_attribute(
     geometry: &BufferGeometry,
     morph_target_influences: &[f64],
+    name: &str,
     index: usize,
-) -> Vector3 {
-    let Some(position) = geometry.position() else {
-        return Vector3::ZERO;
-    };
-    let mut target = position.get_vector3(index);
+) -> Option<Vector4> {
+    let mut target = read_vector4(geometry.get_attribute(name)?, index);
 
-    if let Some(morph_position) = geometry.get_morph_attribute("position") {
+    if let Some(morph_attribute) = geometry.get_morph_attribute(name) {
         if !morph_target_influences.is_empty() {
-            let mut morph = Vector3::ZERO;
-            for (morph_attribute, &influence) in morph_position.iter().zip(morph_target_influences)
+            let mut morph = Vector4::new(0.0, 0.0, 0.0, 0.0);
+            for (morph_attribute, &influence) in morph_attribute.iter().zip(morph_target_influences)
             {
                 if influence == 0.0 {
                     continue;
                 }
-                let mut temp = morph_attribute.get_vector3(index);
+                let mut temp = read_vector4(morph_attribute, index);
                 if geometry.morph_targets_relative {
                     morph.add_scaled_vector(&temp, influence);
                 } else {
@@ -207,14 +227,31 @@ pub(crate) fn vertex_position(
             target.add(&morph);
         }
     }
+
+    Some(target)
+}
+
+/// `Vector4.fromBufferAttribute()` limited to the components the attribute
+/// has; the rest are 0.
+fn read_vector4(attribute: &BufferAttribute, index: usize) -> Vector4 {
+    let mut target = Vector4::new(0.0, 0.0, 0.0, 0.0);
+    for component in 0..attribute.item_size.min(4) {
+        target.set_component(component, attribute.get_component(index, component));
+    }
     target
+}
+
+/// The `Vector3` a `position` attribute's value is; the origin for a geometry
+/// without one.
+pub(crate) fn position_of(value: Option<Vector4>) -> Vector3 {
+    value.map_or(Vector3::ZERO, |v| Vector3::new(v.x, v.y, v.z))
 }
 
 /// What `Mesh.raycast()` and `_computeIntersections()` read off `this`, pulled
 /// out so the subclasses that raycast *as* a mesh can supply their own:
 /// `InstancedMesh` and `BatchedMesh` a per-instance world matrix (three.js
 /// points a scratch `_mesh` at it), `BatchedMesh` a per-geometry draw range,
-/// `SkinnedMesh` a bone-aware vertex position.
+/// `SkinnedMesh` bone-aware vertex attributes.
 pub(crate) struct MeshRaycast<'a> {
     pub geometry: &'a BufferGeometry,
     /// `material.side`. Raycasting reads only the single `material`, so
@@ -229,8 +266,8 @@ pub(crate) struct MeshRaycast<'a> {
     pub draw_start: usize,
     /// `geometry.drawRange.count`, `None` for `Infinity`.
     pub draw_count: Option<usize>,
-    /// `this.getVertexPosition( index, target )`.
-    pub vertex_position: &'a dyn Fn(usize) -> Vector3,
+    /// `this.getVertexAttribute( name, index, target )`.
+    pub vertex_attribute: &'a dyn Fn(&str, usize) -> Option<Vector4>,
 }
 
 impl MeshRaycast<'_> {
@@ -334,9 +371,9 @@ impl MeshRaycast<'_> {
         c: usize,
         object: &ObjectRef,
     ) -> Option<Intersection> {
-        let v_a = (self.vertex_position)(a);
-        let v_b = (self.vertex_position)(b);
-        let v_c = (self.vertex_position)(c);
+        let v_a = position_of((self.vertex_attribute)("position", a));
+        let v_b = position_of((self.vertex_attribute)("position", b));
+        let v_c = position_of((self.vertex_attribute)("position", c));
 
         // `checkIntersection( object, material, raycaster, ray, pA, pB, pC, point )`.
         let point = match self.side {
@@ -355,11 +392,17 @@ impl MeshRaycast<'_> {
         // degenerate triangle, which the ray cannot have hit anyway.
         let barycoord =
             Triangle::static_get_barycoord(&point, &v_a, &v_b, &v_c).unwrap_or(Vector3::ZERO);
-        let geometry = self.geometry;
+        // The attributes as the surface was hit: morphed and skinned.
         let interpolate = |name: &str| {
-            geometry.get_attribute(name).map(|attribute| {
-                Triangle::static_get_interpolated_attribute(attribute, a, b, c, &barycoord)
-            })
+            let value_a = (self.vertex_attribute)(name, a)?;
+            let value_b = (self.vertex_attribute)(name, b)?;
+            let value_c = (self.vertex_attribute)(name, c)?;
+            let mut target = Vector4::new(0.0, 0.0, 0.0, 0.0);
+            target
+                .add_scaled_vector(&value_a, barycoord.x)
+                .add_scaled_vector(&value_b, barycoord.y)
+                .add_scaled_vector(&value_c, barycoord.z);
+            Some(target)
         };
         intersection.uv = interpolate("uv").map(|v| Vector2::new(v.x, v.y));
         intersection.uv1 = interpolate("uv1").map(|v| Vector2::new(v.x, v.y));

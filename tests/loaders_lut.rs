@@ -237,16 +237,21 @@ fn cube_quirks_match_three() {
             expected["size"].as_u64().unwrap(),
             "{label}: size"
         );
-        assert_eq!(
-            [lut.domain_max.x, lut.domain_max.y, lut.domain_max.z].to_vec(),
-            expected["domainMax"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_f64().unwrap())
-                .collect::<Vec<_>>(),
-            "{label}: domainMax"
-        );
+        for (key, domain) in [
+            ("domainMin", &lut.domain_min),
+            ("domainMax", &lut.domain_max),
+        ] {
+            assert_eq!(
+                [domain.x, domain.y, domain.z].to_vec(),
+                expected[key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect::<Vec<_>>(),
+                "{label}: {key}"
+            );
+        }
         assert_eq!(
             data(&lut.texture_3d),
             bytes(&expected["data"]),
@@ -261,10 +266,10 @@ fn cube_quirks_match_three() {
     }
 }
 
-// In the all-zero table, 0 / 0 in RGB can give the default quiet NaN
-// either sign. Match lut/gen.mjs without changing alpha or parsed NaNs.
+// In the all-NaN table the default quiet NaN in RGB can have either sign.
+// Match lut/gen.mjs without changing alpha or any other table.
 fn three_dl_bits(name: &str, index: usize, bits: u32) -> u32 {
-    if name == "zeros" && index % 4 != 3 && bits == 0xffc0_0000 {
+    if name == "nan" && index % 4 != 3 && bits == 0xffc0_0000 {
         0x7fc0_0000
     } else {
         bits
@@ -272,11 +277,11 @@ fn three_dl_bits(name: &str, index: usize, bits: u32) -> u32 {
 }
 
 #[test]
-fn only_the_zero_table_rgb_nan_sign_is_portable() {
+fn only_the_nan_table_rgb_nan_sign_is_portable() {
     let nan = 0xffc0_0000;
-    assert_eq!(three_dl_bits("zeros", 0, nan), 0x7fc0_0000);
-    assert_eq!(three_dl_bits("zeros", 3, nan), nan);
-    assert_eq!(three_dl_bits("nan", 0, nan), nan);
+    assert_eq!(three_dl_bits("nan", 0, nan), 0x7fc0_0000);
+    assert_eq!(three_dl_bits("nan", 3, nan), nan);
+    assert_eq!(three_dl_bits("zeros", 0, nan), nan);
     for bits in [
         0x8000_0000,
         0xbf80_0000,
@@ -284,7 +289,7 @@ fn only_the_zero_table_rgb_nan_sign_is_portable() {
         0xffc0_0001,
         0xff80_0001,
     ] {
-        assert_eq!(three_dl_bits("zeros", 0, bits), bits);
+        assert_eq!(three_dl_bits("nan", 0, bits), bits);
     }
 }
 

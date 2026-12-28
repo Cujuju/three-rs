@@ -25,7 +25,7 @@ use crate::cameras::RenderCamera;
 use crate::core::{Layers, ObjectRef};
 use crate::nodes::node::SettableValue;
 use crate::nodes::tsl::{
-    pass_depth_texture, perspective_depth_to_view_z, texture_uv, to_var, uniform_settable, uv,
+    depth_to_view_z_deferred, pass_depth_texture, texture_uv, to_var, uniform_settable, uv,
     view_z_to_orthographic_depth,
 };
 use crate::nodes::{MrtNode, NodeRef, NodeUpdate, NodeUpdateType, Type};
@@ -102,7 +102,8 @@ pub struct PassState {
     auto_clear_depth: bool,
     /// `PassNode.options.samples` — `None` follows `renderer.samples`.
     samples: Option<u32>,
-    /// Whether the depth attachment is this pass's own. A pass handed another
+    /// Whether the depth attachment is this pass's own; `false` too for a pass
+    /// that has none. A pass handed another
     /// pass's depth texture must not resize it — the owner already did, and
     /// `set_size` on a shared handle would drop the contents this pass exists
     /// to read.
@@ -128,6 +129,13 @@ pub struct PassState {
     context_shadow: RefCell<Option<ShadowContext>>,
     /// `PassNode.contextNode`'s `getAO`, from `builtinAOContext( ao )`.
     context_ao: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `indirectDiffuse`, from
+    /// `builtinIndirectDiffuseContext( node )`.
+    context_indirect_diffuse: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `getIndirectSpecular`, from
+    /// `builtinIndirectSpecularContext( node )`.
+    context_indirect_specular: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `indirectDiffuse`, from
     /// `this.scene` / `this.camera`.
     scene: RefCell<Option<(SceneRef, CameraRef)>>,
 }
@@ -181,6 +189,12 @@ pub struct PassOptions {
     pub min_filter: TextureFilter,
     /// `options.magFilter` — the pass's colour texture's magnification filter.
     pub mag_filter: TextureFilter,
+    /// `options.depthBuffer` — `false` gives the pass no depth attachment, so
+    /// nothing it draws is depth-tested, and no `'depth'` texture. For a pass
+    /// that tests against another pass's depth in its materials, as
+    /// `webgpu_volume_lighting`'s does. [`depth_texture`](Self::depth_texture)
+    /// is not used then.
+    pub depth_buffer: bool,
     /// `options.depthTexture` — `depthTexture = options.depthTexture || new
     /// DepthTexture()`. A pass given another pass's depth attachment renders
     /// *into* it, which is how `webgpu_deferred`'s transparent pass depth-tests
@@ -214,6 +228,7 @@ impl Default for PassOptions {
         Self {
             min_filter: TextureFilter::Linear,
             mag_filter: TextureFilter::Linear,
+            depth_buffer: true,
             depth_texture: None,
             auto_clear_depth: true,
             samples: None,
@@ -254,14 +269,17 @@ impl PassNode {
                 // A `None` pass is single-sampled until its first build or
                 // render reads the renderer's count (`sync_samples`).
                 samples: pass_sample_count(options.samples.unwrap_or(0)),
-                depth_buffer: true,
+                depth_buffer: options.depth_buffer,
                 min_filter: options.min_filter,
                 mag_filter: options.mag_filter,
             },
         )
         .expect("three-rs: PassNode's render target is a HalfFloat colour type");
-        let owns_depth_texture =
-            render_target.attach_depth_texture(options.depth_texture.unwrap_or_default());
+        // `renderTarget.texture.name = 'output'`.
+        render_target.set_texture_name(0, OUTPUT_ATTACHMENT);
+        // `if ( this.scope === PassNode.DEPTH || options.depthBuffer !== false )`
+        let owns_depth_texture = options.depth_buffer
+            && render_target.attach_depth_texture(options.depth_texture.unwrap_or_default());
 
         // `getTextureNode()`'s node — the `PassTextureNode` — and the
         // `PassNode` that wraps it. Both are `TempNode`s, which is why a pass
@@ -298,6 +316,8 @@ impl PassNode {
             lighting_enabled: Cell::new(true),
             context_shadow: RefCell::new(None),
             context_ao: RefCell::new(None),
+            context_indirect_diffuse: RefCell::new(None),
+            context_indirect_specular: RefCell::new(None),
             scene: RefCell::new(None),
         }));
         // `PassTextureNode.passNode`: a draw that binds one of the pass's
@@ -434,24 +454,79 @@ impl PassNode {
         *self.0.context_ao.borrow_mut() = Some(ao);
     }
 
+    /// `passNode.contextNode = builtinIndirectDiffuseContext( node )` — the
+    /// indirect diffuse light every non-transparent Lambert, Phong, Toon,
+    /// standard and physical material this pass draws lays over its own.
+    ///
+    /// `node` is a `vec4`: irradiance in RGB, added as is and not occluded,
+    /// and coverage in alpha. A material takes `irradiance * ao * ( 1 - a ) +
+    /// rgb` and shades the sum with its diffuse BRDF. The screen-space global
+    /// illumination of [`ssgi`](crate::nodes::display::ssgi()) and the voxel
+    /// cone tracing of [`vxgi`](crate::addons::vxgi) are the sources it exists
+    /// for:
+    ///
+    /// ```js
+    /// beautyPass.contextNode = builtinIndirectDiffuseContext( vec4(
+    ///     gi.sample( screenUV ).rgb.mul( Math.PI ), ao.sample( screenUV ).r.oneMinus() ) );
+    /// ```
+    ///
+    /// The node is part of each material's program key, so replacing it
+    /// builds new programs; keep one node for the pass's lifetime.
+    pub fn set_context_indirect_diffuse(&self, node: NodeRef) {
+        *self.0.context_indirect_diffuse.borrow_mut() = Some(node);
+    }
+
+    /// `passNode.contextNode = null`, for the indirect diffuse alone.
+    pub fn clear_context_indirect_diffuse(&self) {
+        *self.0.context_indirect_diffuse.borrow_mut() = None;
+    }
+
+    /// `passNode.contextNode = builtinIndirectSpecularContext( node )` — the
+    /// indirect specular every non-transparent standard and physical material
+    /// this pass draws lays over its environment's.
+    ///
+    /// `node` is a `vec4`: incoming radiance premultiplied by coverage, and
+    /// the coverage. A material takes `radiance * ( 1 - a ) + rgb`, *then*
+    /// applies its own scattering, so where the source found nothing the
+    /// environment shows through. The screen-space reflections of
+    /// `ssr` are the source it exists for:
+    ///
+    /// ```js
+    /// beautyPass.contextNode = builtinIndirectSpecularContext( ssrNode.sample( screenUV ) );
+    /// ```
+    ///
+    /// The node is part of each material's program key, so replacing it
+    /// builds new programs; keep one node for the pass's lifetime and blend
+    /// sources through uniforms.
+    pub fn set_context_indirect_specular(&self, node: NodeRef) {
+        *self.0.context_indirect_specular.borrow_mut() = Some(node);
+    }
+
+    /// `passNode.contextNode = null`, for the indirect specular alone.
+    pub fn clear_context_indirect_specular(&self) {
+        *self.0.context_indirect_specular.borrow_mut() = None;
+    }
+
     /// `passNode.getTexture( 'depth' )` — the pass's own depth attachment.
     ///
     /// Three seeds `_textures[ 'depth' ]` in the constructor when the target
     /// has a depth buffer and throws from `getTexture()` for any other pass;
-    /// here the target always has one, so this is infallible.
+    /// here only a pass made with [`PassOptions::depth_buffer`] `false` has
+    /// none, and this panics for it.
     pub fn depth_texture(&self) -> DepthTexture {
         self.render_target
             .depth_texture()
-            .expect("three-rs: a PassNode's render target always carries a DepthTexture")
+            .expect("three-rs: a pass made with `depth_buffer: false` has no depth texture")
     }
 
     /// `passNode.getViewZNode( name )` — the depth attachment read back as a
     /// view-space z.
     ///
-    /// `perspectiveDepthToViewZ( getTextureNode( name ), cameraNear,
-    /// cameraFar )`. Only `'depth'` exists as a name here: a custom depth
-    /// output would be an extra colour attachment, which no ported page asks
-    /// for.
+    /// `depthToViewZ( getTextureNode( name ), cameraNear, cameraFar, camera )`,
+    /// by the kind of the pass's own camera, read when the first material that
+    /// uses the node is built: [`set_scene`](Self::set_scene) may come after
+    /// this. Only `'depth'` exists as a name here: a custom depth output would
+    /// be an extra colour attachment, which no ported page asks for.
     pub fn view_z_node(&self, name: &str) -> NodeRef {
         if let Some(node) = self.view_z_nodes.borrow().get(name) {
             return node.clone();
@@ -460,10 +535,19 @@ impl PassNode {
             name, DEPTH_ATTACHMENT,
             "three-rs: PassNode::view_z_node only knows the 'depth' output"
         );
-        let node = perspective_depth_to_view_z(
+        let pass = Rc::downgrade(&self.0);
+        let node = depth_to_view_z_deferred(
             pass_depth_texture(&self.depth_texture()),
             self.camera_near.0.clone(),
             self.camera_far.0.clone(),
+            move || {
+                pass.upgrade().is_some_and(|pass| {
+                    pass.scene
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|(_, camera)| camera.borrow().is_orthographic_camera())
+                })
+            },
         );
         self.view_z_nodes
             .borrow_mut()
@@ -560,6 +644,10 @@ impl PassNode {
     /// so its `|previous − current|` is `|0 − current|` and the whole image is
     /// a saturated version of the box. Rendering the previous buffer, or
     /// swapping in the other order, is a different picture.
+    ///
+    /// `'depth'` gives the previous frame's depth attachment, a depth tap like
+    /// `getTextureNode( 'depth' )`'s. Panics for a pass that borrows another
+    /// pass's depth texture.
     pub fn previous_texture_node(&self, name: &str) -> NodeRef {
         if let Some(node) = self.previous_texture_nodes.borrow().get(name) {
             return node.clone();
@@ -567,13 +655,49 @@ impl PassNode {
         // `if ( this._textureNodes[ name ] === undefined ) this.getTextureNode(
         // name );` — the attachment has to exist before its shadow does.
         let _ = self.texture_node(name);
-        let texture = self.render_target.add_previous_texture(name);
-        self.link(texture.id());
-        let node = texture_uv(&texture, uv());
+        let node = if name == DEPTH_ATTACHMENT {
+            // The toggle swaps the GPU textures behind the two handles
+            // (`RenderTarget::add_previous_texture()`), which would move the
+            // depth under the pass this one borrows it from.
+            assert!(
+                self.owns_depth_texture,
+                "three-rs: a pass rendering into another pass's depth texture has no previous depth"
+            );
+            let texture = self.render_target.add_previous_depth_texture();
+            self.link(texture.id());
+            pass_depth_texture(&texture)
+        } else {
+            let texture = self.render_target.add_previous_texture(name);
+            self.link(texture.id());
+            texture_uv(&texture, uv())
+        };
         self.previous_texture_nodes
             .borrow_mut()
             .insert(name.to_string(), node.clone());
         node
+    }
+
+    /// `passNode.getPreviousTexture( 'depth' )` — the depth texture behind
+    /// [`previous_texture_node`](Self::previous_texture_node)`( "depth" )`,
+    /// for the nodes that take a [`DepthTexture`] rather than a node.
+    ///
+    /// Like the previous colour, it exists only for a pass that is asked for
+    /// it, and the pass then alternates between two depth textures.
+    pub fn previous_depth_texture(&self) -> DepthTexture {
+        let previous = self.render_target.add_previous_depth_texture();
+        self.link(previous.id());
+        // `toggleTexture()` runs for the names in this map.
+        self.previous_texture_nodes
+            .borrow_mut()
+            .entry(DEPTH_ATTACHMENT.to_string())
+            .or_insert_with(|| pass_depth_texture(&previous));
+        previous
+    }
+
+    /// `passNode.camera`, or `None` before [`set_scene`](Self::set_scene) gives one.
+    pub(crate) fn camera(&self) -> Option<CameraRef> {
+        let scene = self.scene.borrow();
+        scene.as_ref().map(|(_, camera)| camera.clone())
     }
 
     /// `passNode.getTexture( name )`.
@@ -738,6 +862,15 @@ impl PassState {
         };
         self.render_target
             .set_size_keeping_depth(width, height, !self.owns_depth_texture);
+        // `PassNode._setupRenderTarget()`: `if ( renderer.reversedDepthBuffer
+        // === true ) depthTexture.type = FloatType`.
+        if renderer.reversed_depth_buffer {
+            if let Some(depth) = self.render_target.depth_texture() {
+                depth
+                    .set_type(TextureType::Float)
+                    .expect("three-rs: FloatType is a depth type");
+            }
+        }
         self.sync_samples(renderer.samples());
         self.check_shared_depth();
 
@@ -764,13 +897,19 @@ impl PassState {
         renderer.lighting_enabled = self.lighting_enabled.get();
         // `renderer.contextNode = context( { ...renderer.contextNode
         // .getFlowContextData(), ...this.contextNode.getFlowContextData() } )`
-        // — the pass's `getShadow` and `getAO` each win over an outer one,
+        // — the pass's hooks each win over an outer one of the same name,
         // and an outer one survives a pass that sets none.
         if let Some(shadow) = self.context_shadow.borrow().clone() {
             renderer.context_shadow = Some(shadow);
         }
         if let Some(ao) = self.context_ao.borrow().clone() {
             renderer.context_ao = Some(ao);
+        }
+        if let Some(node) = self.context_indirect_diffuse.borrow().clone() {
+            renderer.context_indirect_diffuse = Some(node);
+        }
+        if let Some(node) = self.context_indirect_specular.borrow().clone() {
+            renderer.context_indirect_specular = Some(node);
         }
         renderer.camera_layers = *self.layers.borrow();
         if let Some(function) = self.render_object_function.borrow().clone() {
@@ -854,6 +993,45 @@ mod tests {
         assert!(!attachments.contains(&shadow.id()));
     }
 
+    /// `getPreviousTextureNode( 'depth' )`: `toggleTexture()` alternates
+    /// `renderTarget.depthTexture` with the previous one. In the port the two
+    /// handles stay put and their GPU textures alternate, so what is checked
+    /// here is that the pair is distinct, is one descriptor, and adds no
+    /// colour attachment. `tests/renderer_depth_textures.rs` reads the pixels.
+    #[test]
+    fn the_previous_depth_texture_follows_the_depth_attachment() {
+        let pass = PassNode::new();
+        let previous = pass.previous_texture_node(DEPTH_ATTACHMENT);
+        assert_ne!(pass.texture_node(DEPTH_ATTACHMENT).key(), previous.key());
+        assert_eq!(
+            previous.key(),
+            pass.previous_texture_node(DEPTH_ATTACHMENT).key()
+        );
+        assert_eq!(pass.render_target().textures().len(), 1);
+
+        let current = pass.depth_texture();
+        let shadow = pass.render_target().add_previous_depth_texture();
+        assert_ne!(current.id(), shadow.id());
+        assert!(crate::nodes::frame::texture_update(shadow.id()).is_some());
+
+        pass.0.sync_before_build(4);
+        assert!(current.is_multisample() && shadow.is_multisample());
+
+        current
+            .set_type(crate::textures::TextureType::Float)
+            .unwrap();
+        pass.render_target().toggle_texture(DEPTH_ATTACHMENT);
+        assert_eq!(shadow.texture_type(), current.texture_type());
+        assert_eq!(pass.depth_texture().id(), current.id());
+    }
+
+    #[test]
+    #[should_panic(expected = "has no previous depth")]
+    fn a_borrowed_depth_texture_has_no_previous() {
+        let owner = PassNode::new();
+        borrowing(&owner, None).previous_texture_node(DEPTH_ATTACHMENT);
+    }
+
     /// `options.samples === undefined ? renderer.samples : options.samples`,
     /// through `WebGPUUtils.getSampleCount()`: what the target and its depth
     /// texture's binding flag hold after the build-time sync. No GPU.
@@ -888,6 +1066,25 @@ mod tests {
         pass.0.sync_before_build(4);
         assert!(depth.is_multisample());
         assert!(crate::nodes::frame::texture_update(depth.id()).is_some());
+    }
+
+    /// `options.depthBuffer: false`: no depth attachment, given or fresh, and
+    /// neither the build-time sync nor the shared-depth check trips over it.
+    #[test]
+    fn a_pass_without_a_depth_buffer_has_no_depth_texture() {
+        let given = DepthTexture::new();
+        for depth_texture in [None, Some(given.clone())] {
+            let pass = PassNode::new_with_options(PassOptions {
+                depth_buffer: false,
+                depth_texture,
+                ..PassOptions::default()
+            });
+            pass.0.sync_before_build(4);
+            pass.0.check_shared_depth();
+            assert!(!pass.render_target().depth_buffer());
+            assert!(pass.render_target().depth_texture().is_none());
+        }
+        assert!(crate::nodes::frame::texture_update(given.id()).is_none());
     }
 
     /// A pass given `owner`'s depth texture, synced against a 4× renderer.

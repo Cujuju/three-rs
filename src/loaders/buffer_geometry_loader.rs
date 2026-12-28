@@ -1,8 +1,9 @@
 //! Port of `three.js/src/loaders/BufferGeometryLoader.js`: `data.index`,
 //! `data.attributes` and `data.morphAttributes` (plain, instanced and
 //! interleaved, of any typed-array kind but `Float64Array`), and
-//! `data.morphTargetsRelative`. Not ported: `groups`, `boundingSphere`,
-//! `name`, `userData`, `usage`, `gpuType`, `isInstancedBufferGeometry`.
+//! `data.morphTargetsRelative`; `data.groups`; and `instanceCount`, which is
+//! what makes a [`BufferGeometry`] an `InstancedBufferGeometry` here. Not
+//! ported: `boundingSphere`, `name`, `userData`, `usage`, `gpuType`.
 //!
 //! `load()` reads from the filesystem instead of the examples web server; the
 //! JSON it parses is byte-identical to what the page fetches.
@@ -48,6 +49,12 @@ impl BufferGeometryLoader {
     pub fn parse(&self, json: &serde_json::Value) -> Result<BufferGeometry, Error> {
         let mut geometry = BufferGeometry::new();
 
+        // the default instance count is Infinity which is serialized as null;
+        // `instance_count` has no infinity, so that one stays `None`
+        if json["isInstancedBufferGeometry"].as_bool() == Some(true) {
+            geometry.instance_count = json["instanceCount"].as_f64().map(|n| n as usize);
+        }
+
         let data = &json["data"];
 
         if let Some(index) = data.get("index") {
@@ -92,6 +99,26 @@ impl BufferGeometryLoader {
             geometry.morph_targets_relative = true;
         }
 
+        // `data.groups || data.drawcalls || data.offsets`, the last two being
+        // what older exporters called them
+        let groups = ["groups", "drawcalls", "offsets"]
+            .iter()
+            .find_map(|key| data[key].as_array());
+        for group in groups.into_iter().flatten() {
+            // An open-ended group's `count: Infinity` is serialized as null.
+            // The renderer clamps every group to the buffer, so the largest
+            // index a buffer can have stands for it.
+            let count = match &group["count"] {
+                serde_json::Value::Null => u32::MAX as usize,
+                _ => usize_field(group, "count")?,
+            };
+            let material_index = match &group["materialIndex"] {
+                serde_json::Value::Null => 0,
+                _ => usize_field(group, "materialIndex")?,
+            };
+            geometry.add_group(usize_field(group, "start")?, count, material_index);
+        }
+
         Ok(geometry)
     }
 }
@@ -122,7 +149,9 @@ fn parse_attribute(
     let array = TypedArray::from_f64(kind, &number_array(&attribute["array"])?);
     Ok(
         if attribute["isInstancedBufferAttribute"].as_bool() == Some(true) {
-            BufferAttribute::from_typed_instanced(array, item_size, normalized)
+            let mut instanced = BufferAttribute::from_typed_instanced(array, item_size, normalized);
+            instanced.set_mesh_per_attribute(mesh_per_attribute(attribute)?);
+            instanced
         } else {
             BufferAttribute::from_typed(array, item_size, normalized)
         },
@@ -158,9 +187,25 @@ fn interleaved_buffer(
     };
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let array = TypedArray::from_le_bytes(array_kind(&json["type"])?, &bytes);
-    let buffer = Rc::new(InterleavedBuffer::new(array, usize_field(json, "stride")?));
+    let stride = usize_field(json, "stride")?;
+    let buffer = Rc::new(
+        if json["isInstancedInterleavedBuffer"].as_bool() == Some(true) {
+            InterleavedBuffer::new_instanced(array, stride, mesh_per_attribute(json)?)
+        } else {
+            InterleavedBuffer::new(array, stride)
+        },
+    );
     interleaved.insert(uuid.to_string(), buffer.clone());
     Ok(buffer)
+}
+
+/// `json.meshPerAttribute`, 1 when it is absent, as the constructors' default
+/// parameter has it.
+fn mesh_per_attribute(json: &serde_json::Value) -> Result<usize, Error> {
+    match json.get("meshPerAttribute") {
+        None => Ok(1),
+        Some(_) => usize_field(json, "meshPerAttribute"),
+    }
 }
 
 /// `TYPED_ARRAYS[ type ]` from three's `utils.js`, less `Float64Array`,
@@ -168,6 +213,7 @@ fn interleaved_buffer(
 fn array_kind(value: &serde_json::Value) -> Result<ArrayKind, Error> {
     Ok(match value.as_str() {
         Some("Float32Array") => ArrayKind::F32,
+        Some("Float16Array") => ArrayKind::F16,
         Some("Int8Array") => ArrayKind::I8,
         Some("Uint8Array") => ArrayKind::U8,
         Some("Uint8ClampedArray") => ArrayKind::U8Clamped,

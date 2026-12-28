@@ -1,5 +1,5 @@
 //! `sharpen()`, over frames. Its one page, `webgpu_postprocessing_ssr_denoise`,
-//! is not graded yet; the RCAS shader is gated against three's dump in
+//! is gone from three.js r188; the RCAS shader is gated against three's dump in
 //! `tests/nodes_display_wgsl.rs`, and what the frames do is checked here.
 //!
 //! The input is a soft vertical edge, grey 0.25 on the left rising to 0.75 on

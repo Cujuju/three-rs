@@ -12,14 +12,15 @@
 //! the counts settle rather than climb, and that whatever survives or is
 //! rebuilt still draws or computes the right thing.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Mutex;
 
-use three_rs::nodes::tsl::{instanced_array, uint, vec3, StorageArray};
+use three_rs::nodes::tsl::{instanced_array, material_reference, uint, vec3, StorageArray};
 use three_rs::nodes::{ComputeFlow, NodeRef, Type};
 use three_rs::{
-    plane_geometry, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera, Renderer,
-    RendererParameters, Scene,
+    plane_geometry, Color, Mesh, MeshBasicNodeMaterial, NodeMaterialInstance, ObjectRef,
+    OrthographicCamera, Renderer, RendererParameters, Scene,
 };
 
 /// `CACHE_GRACE_FRAMES`: how many frames an unnamed program survives.
@@ -340,5 +341,86 @@ fn compute_without_render_does_not_grow_the_compute_cache() {
     assert_eq!(
         renderer.read_storage_buffer_u32(&out).unwrap(),
         vec![KERNELS as u32]
+    );
+}
+
+/// `NodeMaterialInstance`: instances of one node material are one build and one
+/// program, each draws its own `materialReference()` value, a new value builds
+/// nothing, and `needsUpdate` on the node material rebuilds for all of them.
+#[test]
+fn node_material_instances_share_one_program() {
+    const COLORS: [(f64, f64, f64); 4] = [
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        (1.0, 1.0, 0.0),
+    ];
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let mut camera = camera();
+
+    let mut node_material = MeshBasicNodeMaterial::new();
+    node_material.color_node = Some(material_reference("myColor", Type::Vec3));
+    let node_material = Rc::new(RefCell::new(node_material));
+
+    // Four strips across the canvas.
+    let geometry = Rc::new(plane_geometry(0.5, 2.0, 1, 1));
+    let scene = Scene::new();
+    let meshes: Vec<ObjectRef> = COLORS
+        .iter()
+        .enumerate()
+        .map(|(i, &(r, g, b))| {
+            let mut material = NodeMaterialInstance::instance(&node_material);
+            material
+                .properties
+                .insert("myColor".into(), Color::new(r, g, b).into());
+            let mesh = Mesh::new(geometry.clone(), material);
+            mesh.borrow_mut().position.x = -0.75 + 0.5 * i as f64;
+            scene.add(&mesh);
+            mesh
+        })
+        .collect();
+    let strips = |renderer: &mut Renderer| -> Vec<[u8; 3]> {
+        let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
+        (0..COLORS.len())
+            .map(|i| {
+                let x = w as usize * (2 * i + 1) / (2 * COLORS.len());
+                let at = (h as usize / 2 * w as usize + x) * 4;
+                [pixels[at], pixels[at + 1], pixels[at + 2]]
+            })
+            .collect()
+    };
+
+    // The renderer's own output pass, so that what is left is the strips'.
+    renderer.render(&Scene::new(), &mut camera);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 1);
+    assert_eq!(
+        strips(&mut renderer),
+        [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]]
+    );
+
+    // A value is not a build.
+    if let Some(material) = meshes[1].borrow_mut().payload.material_mut() {
+        material
+            .properties
+            .insert("myColor".into(), Color::new(1.0, 1.0, 1.0).into());
+    }
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(strips(&mut renderer)[1], [255, 255, 255]);
+
+    // `nodeMaterial.needsUpdate = true` reaches every instance.
+    {
+        let mut node_material = node_material.borrow_mut();
+        node_material.color_node =
+            Some(vec3(1.0, 1.0, 1.0).sub(material_reference("myColor", Type::Vec3)));
+        node_material.set_needs_update();
+    }
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 1);
+    assert_eq!(
+        strips(&mut renderer),
+        [[0, 255, 255], [0, 0, 0], [255, 255, 0], [0, 0, 255]]
     );
 }

@@ -2,12 +2,12 @@
 // `AnaglyphPassNode` under node and prints what they do to their cameras, so
 // that `tests/cameras_stereo_camera.rs` can assert the Rust ports do the same
 // thing to the same inputs. Its output is committed as
-// `tests/fixtures/stereo_camera/three_r187dev.json`:
+// `tests/fixtures/stereo_camera/three_r188.json`:
 //
 //   node tools/stereo_camera_reference.mjs <three.js checkout> \
-//     > tests/fixtures/stereo_camera/three_r187dev.json
+//     > tests/fixtures/stereo_camera/three_r188.json
 //
-// It refuses to run against any checkout but r187dev, the revision the port
+// It refuses to run against any checkout but r188, the revision the port
 // follows, so the fixture cannot silently drift to another one.
 //
 // It prints one JSON object with four keys:
@@ -50,9 +50,9 @@ const webgpuUrl = pathToFileURL( path.join( threeDir, 'build/three.webgpu.js' ) 
 const tslUrl = pathToFileURL( path.join( threeDir, 'build/three.tsl.js' ) ).href;
 const THREE = await import( webgpuUrl );
 
-if ( THREE.REVISION !== '187dev' ) {
+if ( THREE.REVISION !== '188' ) {
 
-	console.error( `stereo_camera_reference.mjs: three.js REVISION is '${ THREE.REVISION }', the port follows '187dev'` );
+	console.error( `stereo_camera_reference.mjs: three.js REVISION is '${ THREE.REVISION }', the port follows '188'` );
 	process.exit( 1 );
 
 }

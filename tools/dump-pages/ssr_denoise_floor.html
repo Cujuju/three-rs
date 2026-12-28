@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+	<!--
+		The `Floor_Stone` material of webgpu_postprocessing_ssr_denoise, a page
+		three.js removed before r188: a MeshStandardMaterial with one ORM texture
+		behind its ao, metalness and roughness maps, under a directional light's
+		PCF shadow and a PMREM environment whose specular radiance the page
+		zeroes, drawn into the page's four-member MRT.
+	-->
+	<head>
+		<title>three.js webgpu - ssr denoise floor</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { pass, mrt, output, normalView, materialMetalness, materialRoughness, packNormalToRGB, velocity, diffuseColor, vec3, vec4 } from 'three/tsl';
+
+			// The page's patch: SSR provides the specular reflections instead of
+			// the environment.
+			const _indirectSpecular = THREE.PhysicalLightingModel.prototype.indirectSpecular;
+			THREE.PhysicalLightingModel.prototype.indirectSpecular = function ( builder ) {
+
+				builder.context.radiance = vec3( 0 );
+
+				_indirectSpecular.call( this, builder );
+
+			};
+
+			const camera = new THREE.PerspectiveCamera( 35, window.innerWidth / window.innerHeight, 0.1, 8 );
+			camera.position.z = 3;
+
+			const environment = new THREE.DataTexture( new Float32Array( 64 * 32 * 4 ).fill( 0.5 ), 64, 32, THREE.RGBAFormat, THREE.FloatType );
+			environment.mapping = THREE.EquirectangularReflectionMapping;
+			environment.needsUpdate = true;
+
+			const scene = new THREE.Scene();
+			scene.environment = environment;
+
+			const orm = new THREE.DataTexture( new Uint8Array( 16 ).fill( 255 ), 2, 2 );
+			orm.magFilter = orm.minFilter = THREE.LinearFilter;
+			orm.needsUpdate = true;
+
+			const floor = new THREE.Mesh( new THREE.PlaneGeometry( 1, 1 ), new THREE.MeshStandardMaterial( {
+				name: 'Floor_Stone',
+				roughness: 0.3,
+				metalness: 1,
+				aoMap: orm,
+				metalnessMap: orm,
+				roughnessMap: orm,
+				side: THREE.DoubleSide
+			} ) );
+			floor.castShadow = true;
+			floor.receiveShadow = true;
+			scene.add( floor );
+
+			const directionalLight = new THREE.DirectionalLight( '#ffffff', 20 );
+			directionalLight.position.set( 0, 0, 5 );
+			directionalLight.castShadow = true;
+			scene.add( directionalLight );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.shadowMap.enabled = true;
+			document.body.appendChild( renderer.domElement );
+
+			const scenePass = pass( scene, camera );
+			scenePass.setMRT( mrt( {
+				output: output,
+				diffuseColor: vec4( diffuseColor.rgb, materialMetalness ),
+				normal: vec4( packNormalToRGB( normalView ).rgb, materialRoughness ),
+				velocity: velocity
+			} ) );
+
+			// A member no texture is asked for gets no attachment.
+			for ( const name of [ 'normal', 'velocity', 'diffuseColor' ] ) scenePass.getTexture( name );
+
+			const renderPipeline = new THREE.RenderPipeline( renderer );
+			renderPipeline.outputNode = scenePass.getTextureNode( 'output' );
+
+			renderer.setAnimationLoop( () => renderPipeline.render() );
+
+		</script>
+	</body>
+</html>

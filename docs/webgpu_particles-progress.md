@@ -19,13 +19,15 @@ life     = lifeTime / lifeRange                   = 1
 for every `lifeRange` in `[ 0.1, 1 )`. All 3000 sprites are drawn with an
 alpha of 0, and the frame is the `GridHelper` on the `0x333333` background.
 three's dump shows the same frame. The sprites are still drawn, and
-`renderer.info()` counts them (6001 triangles), but the image cannot see them.
+`renderer.info()` counts the smoke's (4001 triangles, one of them the output
+pass's; the fire is an indirect draw, which `info` leaves out), but the image
+cannot see them.
 
 So the rung is also gated on:
 
 | gate | what it checks |
 | --- | --- |
-| `tests/nodes_compute_indirect_wgsl.rs` `smoke_sprite_matches_three_spelling` | the smoke sprite against three's `m03` / `m04`: `range()`'s `array< vec4<f32>, 2000 >` uniform buffers read by `instanceIndex` in the vertex stage and a flat varying in the fragment stage, `mod( 1 )` as `tsl_mod_float`, `rotateUV()` as `RotateNode`'s `mat2x2`, the opacity multiply, and the varying `positionLocal` carrying `positionNode`'s value |
+| `tests/nodes_compute_indirect_wgsl.rs` `smoke_sprite_matches_three_spelling` | the smoke sprite against three's `m03` / `m04`: each `range()`'s four `hash()`es of `instanceIndex` in the vertex stage and a flat varying in the fragment stage, `mod( 1 )` as `tsl_mod_float`, `rotateUV()` as `RotateNode`'s `mat2x2`, the opacity multiply, and the varying `positionLocal` carrying `positionNode`'s value |
 | `tests/renderer_compute_indirect.rs` `the_particles_draw_through_the_indirect_buffer` | the fire's buffer reads back `[ 6, 1000, 0, 0, 0 ]`; the time-0 frame has no fire-coloured pixel; at 1.5 s the sprites change more than a tenth of the frame and the fire lights more than 1000 pixels |
 
 ## What was added
@@ -60,10 +62,6 @@ stage.
 
 Listed in `docs/nodes.md` §8:
 
-* **One flat `instanceIndex` varying per `range()`, not one in all.** Every
-  `tsl::instanced_range` wraps its index in its own varying (§9), so the smoke
-  sprite has two flat `u32` varyings holding the same value where three has
-  one. Same values, one extra interpolant.
 * **`varyings.positionLocal = positionLocal`**, not three's
   `varyings.positionLocal = position` followed by `varyings.positionLocal =
   nodeConst1`. Same final value.
@@ -72,10 +70,8 @@ Listed in `docs/nodes.md` §8:
 
 ## Notes
 
-* **Each `range()` is sized by the object it is first set up on.** `lifeRange`
-  and `scaleRange` are shared by both materials. The smoke mesh is drawn
-  first, with `count = 2000`, so both buffers hold 2000 values and the fire
-  reads the first 1000 of them. The port passes the smoke count to every
-  shared range for the same reason.
-* **`new Inspector()`** is ported only as its five `Math.random()` draws, as
-  in `webgpu_tsl_galaxy`.
+* **Each `range()` is seeded by the object that draws it.** `lifeRange` and
+  `scaleRange` are shared by both materials, and the smoke and fire meshes get
+  different values from them: `docs/nodes.md` §9.3.
+* **`new Inspector()`** is not ported. Nothing on the page reads
+  `Math.random()` since r188's `range()` stopped filling buffers from it.

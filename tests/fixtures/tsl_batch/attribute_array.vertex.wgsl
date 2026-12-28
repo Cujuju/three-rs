@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // directives
 
@@ -24,17 +24,16 @@ var<uniform> object : objectStruct;
 // varyings
 
 struct VaryingsStruct {
-	@location( 0 ) nodeVarying4 : vec3<f32>,
+	@location( 0 ) nodeVarying3 : vec3<f32>,
 	@builtin( position ) builtinClipSpace : vec4<f32>
 };
 var<private> varyings : VaryingsStruct;
 
 // vars
 var<private> modelViewMatrix : mat4x4<f32>;
-var<private> v_modelViewProjection : vec4<f32>;
+var<private> VERTEX_v_modelViewProjection : vec4<f32>;
 var<private> v_positionView : vec3<f32>;
 var<private> positionLocal : vec3<f32>;
-var<private> VERTEX_v_modelViewProjection : vec4<f32>;
 
 // codes
 
@@ -46,12 +45,11 @@ fn main( @location( 0 ) position : vec3<f32>,
 	// flow
 	// code
 
-	varyings.nodeVarying4 = nodeAttribute0;
+	varyings.nodeVarying3 = nodeAttribute0;
 	modelViewMatrix = ( render.cameraViewMatrix * object.nodeUniform3 );
 	positionLocal = position;
 	v_positionView = ( modelViewMatrix * vec4<f32>( positionLocal, 1.0 ) ).xyz;
-	let VERTEX_nodeConst0 = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
-	VERTEX_v_modelViewProjection = VERTEX_nodeConst0;
+	VERTEX_v_modelViewProjection = ( render.cameraProjectionMatrix * vec4<f32>( v_positionView, 1.0 ) );
 
 	// result
 

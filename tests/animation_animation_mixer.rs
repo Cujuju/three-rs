@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use three_rs::animation::property_binding::ParsedTrackName;
+use three_rs::animation::InterpolationMode;
 use three_rs::animation::KeyframeTrack;
 use three_rs::animation::LoopMode;
 use three_rs::animation::{AnimationBlendMode, AnimationClip};
@@ -409,25 +410,102 @@ fn clip_action_with_optional_root() {
     );
 }
 
-/// `setTime` rewinds everything and re-runs one step.
+/// `QUnit.test( 'setTime' )`.
 #[test]
 fn set_time() {
-    let obj = stub_object3d();
-    let mut mixer = AnimationMixer::new(Box::new(obj.clone()));
-    let clips = get_clips(ZERO3, ONE3, TWO3, ONE3, 1.0);
+    let clip = get_clips(ZERO3, ONE3, ONE3, ONE3, 1.0).swap_remove(1);
 
-    let action = mixer.clip_action(&clips[1], None, None);
-    mixer.play(action);
-    mixer.update(0.75);
+    type Case = (&'static str, LoopMode, f64, &'static [[f64; 2]]);
+    let cases: [Case; 3] = [
+        (
+            "LoopRepeat",
+            LoopMode::Repeat,
+            f64::INFINITY,
+            &[[2.5, 0.5], [0.25, 0.25], [1.75, 0.75], [0.0, 0.0]],
+        ),
+        (
+            "LoopRepeat x2",
+            LoopMode::Repeat,
+            2.0,
+            &[[1.5, 0.5], [1.5, 0.5], [0.25, 0.25]],
+        ),
+        (
+            "LoopPingPong",
+            LoopMode::PingPong,
+            f64::INFINITY,
+            &[[1.5, 0.5], [0.25, 0.25], [3.75, 0.25], [0.0, 0.0]],
+        ),
+    ];
 
-    mixer.set_time(0.25);
+    let playing = |clip: &AnimationClip, mode: LoopMode, repetitions: f64| {
+        let obj = stub_object3d();
+        let mut mixer = AnimationMixer::new(Box::new(obj.clone()));
+        let action = mixer.clip_action(clip, None, None);
+        mixer.set_loop(action, mode, repetitions);
+        mixer.play(action);
+        (obj, mixer)
+    };
 
-    assert_eq!(mixer.time, 0.25, "mixer time is exactly the time set");
-    let position = obj.values("position");
-    assert!(
-        (position[0] - 0.25).abs() <= EPS,
-        "and the bound value matches it, not the earlier update"
+    for (name, mode, repetitions, poses) in cases {
+        let (obj, mut mixer) = playing(&clip, mode, repetitions);
+
+        for &[time, x] in poses {
+            mixer.set_time(time);
+            assert_eq!(mixer.time, time, "{name}: mixer time is {time}");
+            assert_eq!(
+                obj.values("position")[0],
+                x,
+                "{name}: pose at {time} is {x}"
+            );
+        }
+    }
+
+    let (obj, mut mixer) = playing(&clip, LoopMode::Repeat, f64::INFINITY);
+    mixer.time_scale = 0.5;
+    mixer.set_time(1.5);
+    assert_eq!(mixer.time, 0.75, "Mixer time is scaled by timeScale");
+    assert_eq!(
+        obj.values("position")[0],
+        0.75,
+        "Pose is evaluated at the scaled time"
     );
+
+    let times = [0.1, 1.1, 1.9, 0.9, 1.6, 0.4, 1.2];
+
+    for interpolation in [
+        InterpolationMode::Discrete,
+        InterpolationMode::Linear,
+        InterpolationMode::Smooth,
+    ] {
+        let track = KeyframeTrack::vector(
+            ".position",
+            vec![0.0, 0.25, 0.5, 0.75, 1.0],
+            vec![
+                0.0, 0.0, 0.0, 1.0, 2.0, 3.0, -1.0, 0.0, 1.0, 2.0, -2.0, 0.0, 0.0, 0.0, 0.0,
+            ],
+            Some(interpolation),
+        )
+        .unwrap();
+        let history_clip =
+            AnimationClip::new("position", 1.0, vec![track], AnimationBlendMode::Normal);
+
+        for (name, mode, repetitions, _) in cases {
+            let (obj, mut mixer) = playing(&history_clip, mode, repetitions);
+
+            for time in times {
+                let (ref_obj, mut ref_mixer) = playing(&history_clip, mode, repetitions);
+                ref_mixer.set_time(time);
+
+                mixer.set_time(time);
+
+                assert_eq!(
+                    obj.values("position"),
+                    ref_obj.values("position"),
+                    "{interpolation:?}, {name}: pose at {time} does not depend on previous calls"
+                );
+            }
+        }
+    }
 }
 
 // ADDED: the `'loop'` / `'finished'` events, which Three's mixer suite does not

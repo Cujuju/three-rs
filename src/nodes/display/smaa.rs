@@ -1,6 +1,5 @@
 //! Port of `three.js/examples/jsm/tsl/display/SMAANode.js` — SMAA 1x Medium
-//! with colour edge detection (iryoku's SMAA v2.8), the anti-aliasing pass
-//! `webgpu_postprocessing_ssr` ends on.
+//! with colour edge detection (iryoku's SMAA v2.8).
 //!
 //! Three's node is a `Node` with `updateBeforeType = FRAME` that draws three
 //! quads every frame, each into a half-float target the size of the drawing
@@ -38,7 +37,7 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
     abs, block, break_loop, discard, dot, float, if_else, if_then, int, loop_options, max, mix,
-    sign, sqrt, step, texture_uv, texture_with_uv, to_const, to_var, to_varying, uniform_settable,
+    sign, sqrt, step, texture_level, texture_uv, to_const, to_var, to_varying, uniform_settable,
     uv, vec2, vec2_join, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
@@ -139,14 +138,27 @@ impl Taps {
         texture_uv(&self.input, coord)
     }
 
+    /// `this.textureNode.sample( coord ).level( 0 )`: the blend pass reads the
+    /// input inside a branch, where an implicit derivative is undefined. An explicit
+    /// uv takes no uv matrix.
+    fn input_level_0(&self, coord: NodeRef) -> NodeRef {
+        texture_level(&self.input, coord, float(0.0))
+    }
+
+    /// `this._edgesTextureUniform.sample( coord ).level( 0 )`, for the same
+    /// reason: the searches read it from loops and branches.
+    fn edges_level_0(&self, coord: NodeRef) -> NodeRef {
+        texture_level(&self.edges, coord, float(0.0))
+    }
+
     /// `this._edgesTextureUniform.sample( coord )`.
     fn edges(&self, coord: NodeRef) -> NodeRef {
-        texture_with_uv(&self.edges, coord)
+        texture_uv(&self.edges, coord)
     }
 
     /// `this._weightsTextureUniform.sample( coord )`.
     fn weights(&self, coord: NodeRef) -> NodeRef {
-        texture_with_uv(&self.weights, coord)
+        texture_uv(&self.weights, coord)
     }
 
     /// `vec4( v.xy, v.xy )`.
@@ -384,7 +396,7 @@ fn search_length(taps: &Taps, e: NodeRef, bias: f64, scale: f64) -> NodeRef {
         vec![coord.clone(), set],
         float(255.0)
             .to(Type::Vec4)
-            .mul(texture_with_uv(&taps.search, coord))
+            .mul(texture_level(&taps.search, coord, float(0.0)))
             .x(),
     )
 }
@@ -424,7 +436,7 @@ fn search(taps: &Taps, which: Search, texcoord: NodeRef, end: NodeRef) -> NodeRe
         "<",
         |_| {
             vec![
-                e.assign(taps.edges(coord.clone()).xy()),
+                e.assign(taps.edges_level_0(coord.clone()).xy()),
                 step,
                 if_then(stop, vec![break_loop()]),
             ]
@@ -482,7 +494,7 @@ fn area(taps: &Taps, dist: NodeRef, e1: NodeRef, e2: NodeRef, offset: NodeRef) -
         .add_assign(float(AREATEX_SUBTEX_SIZE).mul(offset));
     block(
         vec![texcoord.clone(), shift],
-        texture_with_uv(&taps.area, texcoord).xy(),
+        texture_level(&taps.area, texcoord, float(0.0)).xy(),
     )
 }
 
@@ -534,7 +546,7 @@ fn weights_direction(taps: &Taps, dir: &Direction) -> Vec<NodeRef> {
     statements.push(d.x().assign(searched(&coords_first)));
 
     // The crossing edges there, two at a time through bilinear filtering.
-    let e1 = to_var(None, edge(taps.edges(coords_first)));
+    let e1 = to_var(None, edge(taps.edges_level_0(coords_first)));
     statements.push(e1.clone());
 
     // The distance to the right (bottom).
@@ -561,7 +573,7 @@ fn weights_direction(taps: &Taps, dir: &Direction) -> Vec<NodeRef> {
     };
     let e2 = to_var(
         None,
-        edge(taps.edges(coords_second.add(neighbour.mul(inv)))),
+        edge(taps.edges_level_0(coords_second.add(neighbour.mul(inv)))),
     );
     statements.push(e2.clone());
 
@@ -655,9 +667,9 @@ fn blend(taps: &Taps) -> NodeRef {
     // direction, then go the way with the larger weight.
     let offset = to_var(None, vec2(0.0, 0.0));
     let horizontal = || offset.x().abs().greater_than(offset.y().abs());
-    let c = to_var(None, taps.input(uv()));
+    let c = to_var(None, taps.input_level_0(uv()));
     let texcoord = to_var(None, uv());
-    let c_op = to_var(None, taps.input(texcoord.clone()));
+    let c_op = to_var(None, taps.input_level_0(texcoord.clone()));
     let s = to_var(
         None,
         horizontal().select(offset.x().abs(), offset.y().abs()),
@@ -685,7 +697,7 @@ fn blend(taps: &Taps) -> NodeRef {
 
     statements.push(if_else(
         dot(a.clone(), vec4(1.0, 1.0, 1.0, 1.0)).less_than(float(1e-5)),
-        vec![result.assign(taps.input(uv()))],
+        vec![result.assign(taps.input_level_0(uv()))],
         blended,
     ));
     block(statements, result)

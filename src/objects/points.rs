@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use crate::core::{BufferGeometry, Intersection, Object3D, ObjectRef, Raycaster};
 use crate::materials::MeshBasicNodeMaterial;
-use crate::math::{Matrix4, Sphere, Vector3};
+use crate::math::{Matrix4, Sphere};
 use crate::objects::Payload;
 
 /// The state `Points` adds to `Object3D`: `geometry` and `material`, plus the
@@ -60,12 +60,10 @@ impl Points {
     }
 
     /// `Points.raycast( raycaster, intersects )` — every point within
-    /// `raycaster.params.points.threshold` of the ray. `scale` is the node's
-    /// local `scale`, which three.js divides the threshold by.
+    /// `raycaster.params.points.threshold`, in world units, of the ray.
     pub fn raycast(
         &self,
         matrix_world: &Matrix4,
-        scale: &Vector3,
         object: &ObjectRef,
         raycaster: &Raycaster,
         intersects: &mut Vec<Intersection>,
@@ -88,7 +86,7 @@ impl Points {
         let mut ray = raycaster.ray;
         ray.apply_matrix4(&inverse_matrix);
 
-        let local_threshold = threshold / ((scale.x + scale.y + scale.z) / 3.0);
+        let local_threshold = threshold / matrix_world.get_max_scale_on_axis();
         let local_threshold_sq = local_threshold * local_threshold;
 
         let Some(position) = geometry.position() else {

@@ -8,11 +8,10 @@
 //! `( 0.005, 0.01, 0 )`.
 //!
 //! `Math.random` is the harness's seeded sequence
-//! ([`three_rs::testing::DeterministicRandom`]). `renderer.inspector = new
-//! Inspector()` runs at the top of `init()`, before the sphere loop, so its
-//! five draws come first; the loop then draws eight per mesh, in the order
-//! the JS evaluates them: the three position components, the radius, the
-//! three rotation angles and the scale.
+//! ([`three_rs::testing::DeterministicRandom`]). The sphere loop is the only
+//! thing that reads it (`new Inspector()`, built first, draws none); it draws
+//! eight per mesh, in the order the JS evaluates them: the three position
+//! components, the radius, the three rotation angles and the scale.
 //!
 //! The page's output is `rgbShift( dotScreen( scenePassColor, 1.57, 0.3 ),
 //! 0.001 )`. `RGBShiftNode` calls `convertToTexture()` on its input, so the
@@ -37,10 +36,6 @@ pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
 
-/// `Math.random()` draws `new Inspector()` makes — five, from the `List`
-/// constructors of the inspector's tabs (see `webgpu_clearcoat`).
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 pub struct App {
     pub renderer: Renderer,
     /// Shared with `scene_pass`, which renders it from `updateBefore()`.
@@ -60,9 +55,7 @@ pub fn init() -> App {
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
 
-    // `renderer.inspector = new Inspector()`.
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     //
 

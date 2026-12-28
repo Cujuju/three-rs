@@ -39,10 +39,10 @@ compare with no pixel over its threshold.
 
 - **The two FSR shaders**, against three's dump of the page, in
   `tests/nodes_display_wgsl.rs`:
-  - `fsr1_easu_matches_three` (`m36`, `FSR1_EASU`): the 12-tap footprint,
+  - `fsr1_easu_matches_three` (`m35`, `FSR1_EASU`): the 12-tap footprint,
     the four quadrants' edge direction and length, the kernel shaping and
     the twelve Lanczos2 accumulations, clamped to the nearest four texels.
-  - `fsr1_rcas_matches_three` (`m38`, `FSR1_RCAS`): `SharpenNode`'s RCAS
+  - `fsr1_rcas_matches_three` (`m36`, `FSR1_RCAS`): `SharpenNode`'s RCAS
     over the EASU target, with the `vec2( textureSize() )` lookup.
 
   The fingerprint is the multiset of calls and float literals plus the

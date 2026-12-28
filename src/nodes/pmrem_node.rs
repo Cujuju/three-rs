@@ -20,8 +20,8 @@
 //! renderer, so a node cannot start a nested render of its own; and the
 //! renderer takes `&mut self`, so it cannot be handed to a node mid-build.
 //!
-//! `update` is idempotent and cheap after the first call, so "call it before
-//! you render" is the whole rule, and it keeps three's guarantee that the
+//! `update` does nothing until the source's `pmremVersion` moves, so "call it
+//! before you render" is the whole rule, and it keeps three's guarantee that the
 //! PMREM chain completes and submits before the scene pass. Listed in
 //! `docs/nodes.md` §8.
 
@@ -29,8 +29,9 @@ use crate::materials::environment::PmremHandle;
 use crate::nodes::node::Type;
 use crate::nodes::tsl::uniform_value;
 use crate::nodes::NodeRef;
+use crate::renderer::cube_map_generator::CubeMapSource;
 use crate::renderer::pmrem::{
-    allocate_target, cube_size_for, max_lod_for, PmremGenerator, PmremSource, SCENE_SIZE,
+    allocate_target, cube_size_for, max_lod_for, PmremGenerator, SCENE_SIZE,
 };
 use crate::renderer::Renderer;
 use crate::textures::{CubeTexture, Texture};
@@ -49,27 +50,29 @@ pub struct PmremEnvironment {
     /// The texture this environment is generated from, or `None` when it came
     /// from a scene — `fromScene` has no source texture to re-read, and it is
     /// generated eagerly, so [`update`](Self::update) has nothing left to do.
-    source: Option<PmremSource>,
+    source: Option<CubeMapSource>,
     generator: PmremGenerator,
     /// `this._texture.value` — the PMREM cube render target.
     texture: CubeTexture,
     /// `this._maxLod` — `mipmaps.length - 1`.
     max_lod: NodeRef,
-    built: bool,
+    /// `this._pmrem.pmremVersion` — the source's version the PMREM was made
+    /// from.
+    built: Option<u32>,
 }
 
 impl PmremEnvironment {
     /// `pmremTexture( cubeTexture )` — an environment that has not been built
     /// yet. Nothing is rendered until [`update`](Self::update).
     pub fn new(source: &CubeTexture) -> Self {
-        Self::from_source(PmremSource::Cube(source.clone()))
+        Self::from_source(CubeMapSource::Cube(source.clone()))
     }
 
     /// The same, from an equirectangular 2-D map — `scene.environment =
     /// hdrTexture`, which three funnels into
     /// `PMREMGenerator.fromEquirectangular`.
     pub fn from_equirectangular(source: &Texture) -> Self {
-        Self::from_source(PmremSource::Equirectangular(source.clone()))
+        Self::from_source(CubeMapSource::Equirectangular(source.clone()))
     }
 
     /// `radianceMap = pmremGenerator.fromScene( envScene ).texture` — the
@@ -89,46 +92,67 @@ impl PmremEnvironment {
         sigma: f64,
     ) -> Result<Self, crate::error::Error> {
         let mut environment = Self::with_size(None, cube_size_for(SCENE_SIZE));
-        let texture = environment.texture.clone();
-        environment
-            .generator
-            .from_scene(renderer, scene, sigma, Some(texture))?;
-        environment.built = true;
+        environment.rebuild_from_scene(renderer, scene, sigma)?;
         Ok(environment)
     }
 
-    fn from_source(source: PmremSource) -> Self {
+    /// `pmremGenerator.fromScene( envScene, sigma, near, far, { renderTarget }
+    /// )` with the target an earlier `fromScene` returned: the PMREM is drawn
+    /// again into the texture this environment already holds, so a
+    /// [`handle`](Self::handle) taken before stays valid and no program is
+    /// rebuilt.
+    ///
+    /// Only for an environment made by [`from_scene`](Self::from_scene): the
+    /// target of a texture's PMREM is sized for that texture.
+    pub fn rebuild_from_scene(
+        &mut self,
+        renderer: &mut Renderer,
+        scene: &mut crate::objects::Scene,
+        sigma: f64,
+    ) -> Result<(), crate::error::Error> {
+        let texture = self.texture.clone();
+        self.generator
+            .from_scene(renderer, scene, sigma, Some(texture))?;
+        self.built = Some(0);
+        Ok(())
+    }
+
+    fn from_source(source: CubeMapSource) -> Self {
         let size = cube_size_for(source.requested_size());
         Self::with_size(Some(source), size)
     }
 
-    fn with_size(source: Option<PmremSource>, size: u32) -> Self {
+    fn with_size(source: Option<CubeMapSource>, size: u32) -> Self {
         let texture = allocate_target(size);
         Self {
             source,
             generator: PmremGenerator::new(),
             texture,
             max_lod: uniform_value(Type::F32, vec![max_lod_for(size) as f64]),
-            built: false,
+            built: None,
         }
     }
 
     /// `PMREMNode.updateBefore( frame )` — build the PMREM if it is not there
-    /// yet.
+    /// yet, or if the source's `pmremVersion` has moved since.
     ///
-    /// Idempotent: three re-runs only when `texture.pmremVersion` moves, and
-    /// this port's environments are immutable once loaded, so the second call
-    /// is a no-op.
+    /// The PMREM is filtered into the same render target each time, so the
+    /// handles a material holds stay good. [`CubeCamera::update`] moves the
+    /// version of its target; for any other cube it is
+    /// [`CubeTexture::set_needs_pmrem_update`].
+    ///
+    /// [`CubeCamera::update`]: crate::CubeCamera::update
     pub fn update(&mut self, renderer: &mut Renderer) -> Result<(), crate::error::Error> {
-        if self.built {
-            return Ok(());
-        }
         let Some(source) = self.source.clone() else {
             return Ok(());
         };
+        let version = source.version();
+        if self.built == Some(version) {
+            return Ok(());
+        }
         self.generator
             .from_texture(renderer, &source, Some(self.texture.clone()))?;
-        self.built = true;
+        self.built = Some(version);
         Ok(())
     }
 

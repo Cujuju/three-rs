@@ -95,14 +95,12 @@ impl Line {
     }
 
     /// `Line.raycast( raycaster, intersects )` — every segment that passes
-    /// within `raycaster.params.line.threshold` of the ray. `scale` is the
-    /// node's local `scale`, which three.js divides the threshold by.
+    /// within `raycaster.params.line.threshold`, in world units, of the ray.
     ///
     /// `LineSegments` walks the vertices two at a time, `Line` one at a time.
     pub fn raycast(
         &self,
         matrix_world: &Matrix4,
-        scale: &Vector3,
         object: &ObjectRef,
         raycaster: &Raycaster,
         intersects: &mut Vec<Intersection>,
@@ -125,7 +123,7 @@ impl Line {
         let mut ray = raycaster.ray;
         ray.apply_matrix4(&inverse_matrix);
 
-        let local_threshold = threshold / ((scale.x + scale.y + scale.z) / 3.0);
+        let local_threshold = threshold / matrix_world.get_max_scale_on_axis();
         let local_threshold_sq = local_threshold * local_threshold;
 
         let step = if self.is_line_segments { 2 } else { 1 };

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -43,13 +43,13 @@ fn tsl_coord_clampS_clampT_2d( coord : vec2f ) -> vec2f {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
 	nodeVar1 = textureDimensions( nodeUniform2, u32( 0 ) );
-	nodeVar0 = textureLoad( nodeUniform2, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVarying4 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
+	nodeVar0 = textureLoad( nodeUniform2, vec2<u32>( clamp( floor( tsl_coord_clampS_clampT_2d( nodeVarying3 ) * vec2<f32>( nodeVar1 ) ), vec2<f32>( 0 ), vec2<f32>( nodeVar1 - vec2<u32>( 1, 1 ) ) ) ), u32( 0 ) );
 
 	// result
 

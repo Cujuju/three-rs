@@ -1,6 +1,8 @@
 # `webgpu_shadowmap_opacity`
 
-Status: **green.** 9 of 100000 pixels against three.js 5f610f5's own
+Status: **green.** 0 of 100000 pixels against r188, with
+its lighting model ported (2124 before), and 9
+against three.js 5f610f5's own
 `test/e2e/image.js`, threshold 0.1%. Intel Iris Xe, Mesa 25.3.6, wgpu on
 Vulkan. Steady frame 6.0 ms (release, `viewer --headless --frames 40`),
 6 draw calls, 408644 triangles. Frames 2 and 3 build nothing.

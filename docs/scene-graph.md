@@ -193,7 +193,7 @@ what lets one generated program serve an opaque and a blended draw.
 Everything a draw binds — bind groups, and now vertex buffers — is resolved from
 the `NodeProgram` built for *that material*, never from the compiled `Program`.
 The program cache is keyed on the generated WGSL, so two materials with
-identical shaders and different textures or `range()` buffers hash to one
+identical shaders and different textures or `uniformArray()` buffers hash to one
 entry; reading resources off the cached entry would quietly hand the second
 draw the first's data, which is why `Program` holds the shader modules, the
 bind-group layouts and the vertex layout *shape* and not a single binding
@@ -250,7 +250,7 @@ neither.
 ### Identity and eviction
 
 Every per-draw cache the renderer keeps — uploaded geometry, a material's built
-programs, a `range()` buffer's one-and-only fill, a geometry's morph texture,
+programs, a `uniformArray()` buffer, a geometry's morph texture,
 an uploaded texture — is keyed on an **id from a never-reused counter**:
 `BufferGeometry.id`, `Material.id`, `BufferId`, `TextureId`, each three.js'
 `_id ++` on the matching class. None is keyed on an address.
@@ -272,7 +272,7 @@ correct form for each kind of key. It happens once, at the top of `render()`:
 | morph textures | `BufferGeometry.id` | the same `Weak`, swept on the next `get_entry()` |
 | `textures_2d`, `cube_textures` | `TextureId` | a `Weak` on the texture handle beside the entry, as for geometries (issue #158) |
 | `node_builder_states` | `material.id` | unused for `CACHE_GRACE_FRAMES` (4) frames; see `docs/api.md` decision 13 |
-| `buffers` (`range()`) | `BufferId` | unused for `CACHE_GRACE_FRAMES` frames |
+| `buffers` (`uniformArray()`) | `BufferId` | unused for `CACHE_GRACE_FRAMES` frames |
 | `attribute_buffers` (`instanceMatrix`, `instanceColor`) | attribute id + buffer usage; rewritten when the attribute's version moves | unused for `CACHE_GRACE_FRAMES` frames |
 | `slot_buffers` (a draw's uniform groups, bone matrices, morph influences) | `DrawKey` (`Object3D.id`, `BufferGeometry.id`, `material.id`, variant, occurrence in the pass) + group + binding | unused for `CACHE_GRACE_FRAMES` frames |
 | `views` | `TextureId` + view dimension, one entry per `wgpu::Texture` behind the id | a `Weak` on the texture handle, of any texture class; otherwise unused for `CACHE_GRACE_FRAMES` frames |
@@ -480,11 +480,12 @@ shadows for the point, spot and directional kinds. A `ClippingGroup`
 context its descendants are drawn with, as `_projectObject` does through
 `ClippingContext`; `clip_shadows` carries it into the shadow passes.
 `material.clippingPlanes` is `WebGLRenderer`-only in three, so it is not
-ported.
+ported. A `BundleGroup` (`Payload::BundleGroup`) gets a list of its own, walked
+again only when its version changes; see `src/renderer/bundles.rs` for what is
+recorded and what is still looked at.
 
 Still missing:
 
-- No `LOD` or `BundleGroup` arm in `project_object`.
 - No multi-material meshes: a mesh holds one material, so the
   `geometry.groups` arm that picks `material[ group.materialIndex ]` is absent.
 - Sprite fog reads the mesh `positionView` rather than the sprite's billboarded

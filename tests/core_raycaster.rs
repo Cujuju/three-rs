@@ -1,13 +1,13 @@
 //! Port of `three.js/test/unit/src/core/Raycaster.tests.js`.
 //!
-//! The two `reversed depth` cases are not ported: the port's cameras have no
-//! `_reversedDepth`. The two `WebGPU coordinate system` cases run on the
-//! cameras' default, which is already `WebGPUCoordinateSystem`.
+//! The two `reversed depth` cases reverse the camera as a renderer with
+//! `reversed_depth_buffer` does. The two `WebGPU coordinate system` cases run
+//! on the cameras' default, which is already `WebGPUCoordinateSystem`.
 
 use std::rc::Rc;
 
-use three_rs::cameras::{OrthographicCamera, PerspectiveCamera};
-use three_rs::core::{BufferGeometry, ObjectRef, Raycaster};
+use three_rs::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
+use three_rs::core::{BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::sphere_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::math::{Vector2, Vector3};
@@ -246,6 +246,50 @@ fn intersect_object_orthographic_webgpu_coordinate_system() {
 }
 
 #[test]
+fn intersect_object_perspective_reversed_depth() {
+    let mut camera = PerspectiveCamera::new(90.0, 1.0, 0.1, 100.0);
+    camera.use_reversed_depth();
+
+    let (front, behind) = front_and_behind();
+
+    let mut raycaster = Raycaster::default();
+    raycaster.set_from_camera(&Vector2::new(0.0, 0.0), &camera);
+
+    assert_eq!(
+        raycaster.intersect_object(&front, true).len(),
+        1,
+        "Sphere in front of the perspective camera is intersected with reversed depth."
+    );
+    assert_eq!(
+        raycaster.intersect_object(&behind, true).len(),
+        0,
+        "Sphere behind the perspective camera is not intersected with reversed depth."
+    );
+}
+
+#[test]
+fn intersect_object_orthographic_reversed_depth() {
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    camera.use_reversed_depth();
+
+    let (front, behind) = front_and_behind();
+
+    let mut raycaster = Raycaster::default();
+    raycaster.set_from_camera(&Vector2::new(0.0, 0.0), &camera);
+
+    assert_eq!(
+        raycaster.intersect_object(&front, true).len(),
+        1,
+        "Sphere in front of the orthographic camera is intersected with reversed depth."
+    );
+    assert_eq!(
+        raycaster.intersect_object(&behind, true).len(),
+        0,
+        "Sphere behind the orthographic camera is not intersected with reversed depth."
+    );
+}
+
+#[test]
 fn line_intersection_threshold() {
     let mut raycaster = get_raycaster();
     let points = [
@@ -293,6 +337,52 @@ fn points_intersection_threshold() {
         1,
         "successful Points intersection with a large-enough threshold"
     );
+}
+
+// Not in three's suite: the threshold is in world units, whichever node of the
+// chain carries the scale, and a non-uniform scale counts by its largest axis.
+#[test]
+fn thresholds_are_in_world_units() {
+    for (parent_scale, scale) in [
+        (Vector3::new(4.0, 4.0, 4.0), Vector3::new(0.5, 0.5, 0.5)),
+        (Vector3::new(2.0, 2.0, 2.0), Vector3::new(1.0, 1.0, 1.0)),
+        (Vector3::new(1.0, 1.0, 1.0), Vector3::new(2.0, 1.0, 1.0)),
+    ] {
+        // World positions two units off the ray, in local coordinates.
+        let world = |x: f64, y: f64, z: f64| {
+            Vector3::new(
+                x / (parent_scale.x * scale.x),
+                y / (parent_scale.y * scale.y),
+                z / (parent_scale.z * scale.z),
+            )
+        };
+        let mut line_geometry = BufferGeometry::new();
+        line_geometry.set_from_points(&[world(-2.0, -10.0, -5.0), world(-2.0, 10.0, -5.0)]);
+        let line = Line::new(Rc::new(line_geometry), MeshBasicNodeMaterial::default());
+        let mut points_geometry = BufferGeometry::new();
+        points_geometry.set_from_points(&[world(-2.0, 0.0, -5.0)]);
+        let points = Points::new(Rc::new(points_geometry), MeshBasicNodeMaterial::default());
+
+        for object in [line, points] {
+            let parent = Object3D::new_node();
+            parent.borrow_mut().scale = parent_scale;
+            object.borrow_mut().scale = scale;
+            parent.add(&object);
+            parent.update_matrix_world(true);
+
+            let mut raycaster = get_raycaster();
+            for (threshold, hits) in [(1.999, 0), (2.001, 1)] {
+                raycaster.params.line.threshold = threshold;
+                raycaster.params.points.threshold = threshold;
+                assert_eq!(
+                    raycaster.intersect_object(&object, false).len(),
+                    hits,
+                    "{} at threshold {threshold}, scale {scale:?} under {parent_scale:?}",
+                    object.borrow().object_type
+                );
+            }
+        }
+    }
 }
 
 // Not in three's suite: `Raycaster.layers` gates the object's own test but not

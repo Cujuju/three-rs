@@ -3,10 +3,10 @@
 //!
 //! Every frame the node draws one full-screen quad into its own target: for
 //! each pixel it unprojects the scene depth to a view position and marches
-//! a short ray from it towards the main light, in screen space, one pixel
-//! step at a time (scaled by `quality`). The first step whose depth-buffer
-//! surface sits just in front of the ray — closer to the camera by less than
-//! `thickness` — marks the pixel occluded, at `shadowIntensity`. The result
+//! a short ray from it towards the main light, in screen space, one sample a
+//! pixel (scaled by `quality`). The first sample where the ray is behind the
+//! depth buffer, by less than `thickness` in view units, marks the pixel
+//! occluded, at `shadowIntensity`. The result
 //! is `1 - occlusion`: white where lit, darker in the contact shadows that
 //! a shadow map is too coarse to resolve. The pixels with nothing behind
 //! them (depth 1) discard and keep the white clear.
@@ -26,7 +26,8 @@
 //! filtering), and the `Fn()` body that reads it runs when the quad
 //! material is built, which is after that assignment. So three's
 //! `rand( uv.add( this._frameId ) )` is `rand( uv + vec2( N ) )` for the
-//! frame the material was last built on (`2.0` in the page's dump).
+//! frame the material was last built on (`2.0` in the page's dump, whose first frame has that id: see
+//! [`NodeFrameState::default`](crate::nodes::NodeFrameState::default)).
 //!
 //! Three rebuilds that material more often than the port does. `setup()`
 //! runs again in every builder that sets up a material reading the SSS
@@ -62,15 +63,12 @@
 //! `after_image.rs`: [`Renderer::render_quad`] never goes through the
 //! render-object function.
 //!
-//! Divergences: three's target is `RedFormat`; the port has no one-channel
-//! render target, so the quad writes its float into an `rgba8unorm` target
-//! (so the `OutputStruct` member is a `vec4` splat of three's `f32`) and the
-//! consumer reads `.x`. `getScreenPosition` (`PostProcessingUtils.js`) is a
-//! private helper here.
+//! The march itself is [`trace_linear`], as three's is `traceLinear`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use super::trace_linear::{trace_linear, TraceLinearOptions};
 use crate::cameras::PerspectiveCamera;
 use crate::core::ObjectRef;
 use crate::lights::LightObject;
@@ -79,10 +77,10 @@ use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
-    abs, block, break_loop, discard, float, fract, get_view_position, if_then,
-    interleaved_gradient_noise, loop_n, max, mix, pass_depth_texture_uv,
+    abs, block, discard, float, fract, get_screen_position_and_depth, get_view_position, if_then,
+    interleaved_gradient_noise, is_background_depth, max, mix, pass_depth_texture_uv,
     perspective_depth_to_view_z, rand, screen_coordinate, texture_uv, to_const, to_var,
-    transform_direction, uniform, uniform_settable, uv, vec2_join, vec4_join,
+    transform_direction, uniform, uniform_settable, uv, vec3_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -203,7 +201,7 @@ impl SssNode {
         main_light: &ObjectRef,
     ) -> Self {
         // `new RenderTarget( 1, 1, { depthBuffer: false, format: RedFormat,
-        // type: UnsignedByteType } )`, minus the `RedFormat`.
+        // type: UnsignedByteType } )`.
         let target = RenderTarget::new_with_options(
             1,
             1,
@@ -216,6 +214,8 @@ impl SssNode {
             },
         )
         .expect("three-rs: the SSS target is a colour type");
+        // Before any texture node reads it: it is what makes them `float`s.
+        target.set_red_format();
 
         let (max_distance, max_distance_value) = uniform_settable(Type::F32, vec![0.1]);
         let (thickness, thickness_value) = uniform_settable(Type::F32, vec![0.01]);
@@ -335,35 +335,13 @@ fn material(depth: &DepthTexture, uniforms: &Uniforms, frame_id: u64) -> MeshBas
     material
 }
 
-/// `getScreenPosition( viewPosition, projectionMatrix )` —
-/// `PostProcessingUtils.js`: the screen uv a view-space position projects
-/// to, y down.
-fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> NodeRef {
-    let sample_clip_pos = projection_matrix.mul(vec4_join(vec![view_position, float(1.0)]));
-    let sample_uv = to_var(
-        None,
-        sample_clip_pos
-            .xy()
-            .div(sample_clip_pos.w())
-            .mul(0.5)
-            .add(0.5),
-    );
-    vec2_join(vec![sample_uv.x(), sample_uv.y().one_minus()])
-}
-
 /// `SSSNode.setup()`'s `sss` `Fn()`.
 fn sss_node(depth: &DepthTexture, u: &Uniforms, frame_id: u64) -> NodeRef {
     let uv_node = uv();
 
     // `sampleDepth` — `this.depthNode.sample( uv ).r`; no logarithmic depth.
-    let sample_depth = |coord: NodeRef| pass_depth_texture_uv(depth, coord);
-    // `getViewZ` — the perspective branch; see the module docs.
-    let get_view_z = |depth: NodeRef| {
-        perspective_depth_to_view_z(depth, u.camera_near.clone(), u.camera_far.clone())
-    };
-
-    let depth_value = to_var(None, sample_depth(uv_node.clone()));
-    let discard_far = if_then(depth_value.greater_than_equal(1.0), vec![discard()]);
+    let depth_value = to_var(None, pass_depth_texture_uv(depth, uv_node.clone()));
+    let discard_background = if_then(is_background_depth(depth_value.clone()), vec![discard()]);
 
     // compute ray position and direction (in view-space)
 
@@ -387,35 +365,22 @@ fn sss_node(depth: &DepthTexture, u: &Uniforms, frame_id: u64) -> NodeRef {
         ray_start_position.add(ray_direction.mul(u.max_distance.clone())),
     );
 
-    // d0 and d1 are the start and maximum points of the ray in screen space
-    let d0 = to_var(None, screen_coordinate());
-    let d1 = to_var(
+    // the ray in screen space, it is linear in UV and projected depth
+    let origin = to_const(None, vec3_join(vec![uv_node.clone(), depth_value.clone()]));
+    let end = to_const(
         None,
-        get_screen_position(ray_end_position.clone(), u.camera_projection_matrix.clone())
-            .mul(u.resolution.clone()),
+        get_screen_position_and_depth(ray_end_position.clone(), u.camera_projection_matrix.clone()),
     );
 
-    // below variables are used to control the raymarching process
-
-    // total length of the ray
-    let total_len = to_var(None, d1.sub(d0.clone()).length());
-
-    // offset in x and y direction
-    let x_len = to_var(None, d1.x().sub(d0.x()));
-    let y_len = to_var(None, d1.y().sub(d0.y()));
-
-    // determine the larger delta: it decides how far to travel in x and y
-    // each iteration and how many iterations cover the whole ray
-    let total_step = to_const(
-        None,
-        max(abs(x_len.clone()), abs(y_len.clone()))
-            .mul(u.quality.clamp(0.0, 1.0))
-            .to_int(),
-    );
-
-    // step sizes in the x and y directions
-    let x_span = to_var(None, x_len.div(total_step.to_float()));
-    let y_span = to_var(None, y_len.div(total_step.to_float()));
+    // the view z of the ray at a parameter
+    let ray_z = |s: &NodeRef| {
+        get_view_position(
+            mix(origin.xy(), end.xy(), s.clone()),
+            mix(origin.z(), end.z(), s.clone()),
+            u.camera_projection_matrix_inverse.clone(),
+        )
+        .z()
+    };
 
     // compute noise based ray offset; `this._frameId` is the plain number
     // `updateBefore()` stored — see the module docs.
@@ -425,88 +390,51 @@ fn sss_node(depth: &DepthTexture, u: &Uniforms, frame_id: u64) -> NodeRef {
         fract(noise.add(u.temporal_offset.clone())).add(rand(uv_node.add(float(frame_id as f64)))),
     );
 
-    let occlusion = to_var(None, float(0.0));
+    // one sample per pixel along the longer axis, scaled by the quality
+    let pixels = abs(end.xy().sub(uv_node).mul(u.resolution.clone()));
+    let steps = to_const(
+        None,
+        max(pixels.x(), pixels.y())
+            .mul(u.quality.clamp(0.0, 1.0))
+            .to_int(),
+    );
 
-    let march = loop_n("i", total_step.clone(), |i| {
-        // advance on the ray by computing a new position in screen
-        // coordinates
-        // `float( i ).add( offset )` is built twice, as three writes it.
-        let step = || i.to_float().add(offset.clone());
-        let xy = to_var(
-            None,
-            vec2_join(vec![
-                d0.x().add(x_span.mul(step())),
-                d0.y().add(y_span.mul(step())),
-            ]),
-        );
+    let result = trace_linear(
+        depth,
+        &origin,
+        &end,
+        &TraceLinearOptions {
+            steps: steps.clone(),
+            parameter: &|i| i.add(offset.clone()).div(steps.to_float()),
+            // a surface further in front of the ray than the thickness is
+            // passed behind; `depthToViewZ` is the perspective branch
+            accept_hit: &|sample| {
+                perspective_depth_to_view_z(
+                    sample.depth,
+                    u.camera_near.clone(),
+                    u.camera_far.clone(),
+                )
+                .sub(ray_z(&sample.parameter))
+                .less_than(u.thickness.clone())
+            },
+            refine: None,
+        },
+    );
 
-        // stop processing if the new position lies outside of the screen
-        let off_screen = if_then(
-            xy.x()
-                .less_than(0.0)
-                .or(xy.x().greater_than(u.resolution.x()))
-                .or(xy.y().less_than(0.0))
-                .or(xy.y().greater_than(u.resolution.y())),
-            vec![break_loop()],
-        );
+    let occlusion = result.hit.select(u.shadow_intensity.clone(), float(0.0));
 
-        // compute new uv, depth and viewZ for the next fragment
-        let uv_node = xy.div(u.resolution.clone());
-        let fragment_depth = to_const(None, sample_depth(uv_node));
-        let fragment_view_z = to_const(Some("fragmentViewZ"), get_view_z(fragment_depth.clone()));
-
-        let s = to_var(None, xy.sub(d0.clone()).length().div(total_len.clone()));
-        let ray_position = mix(
-            ray_start_position.clone(),
-            ray_end_position.clone(),
-            s.clone(),
-        );
-
-        // viewZ values are negative in three
-        let depth_delta = to_const(None, ray_position.z().sub(fragment_view_z.clone()).negate());
-
-        // check if the camera can't "see" the ray (ray depth must be larger
-        // than the camera depth, so a positive depth delta)
-        let occluded = if_then(
-            depth_delta
-                .greater_than(0.0)
-                .and(depth_delta.less_than(u.thickness.clone())),
-            vec![
-                // mark as occluded
-                occlusion.assign(u.shadow_intensity.clone()),
-                break_loop(),
-            ],
-        );
-
-        vec![
-            xy,
-            off_screen,
-            fragment_depth,
-            fragment_view_z,
-            s,
-            depth_delta,
-            occluded,
-        ]
-    });
-
-    let statements = vec![
+    let mut statements = vec![
         depth_value,
-        discard_far,
+        discard_background,
         ray_start_position,
         ray_direction,
         ray_end_position,
-        d0,
-        d1,
-        total_len,
-        x_len,
-        y_len,
-        total_step,
-        x_span,
-        y_span,
+        origin,
+        end,
         offset,
-        occlusion.clone(),
-        march,
+        steps,
     ];
+    statements.extend(result.statements);
     block(statements, occlusion.one_minus())
 }
 
@@ -531,6 +459,8 @@ impl NodeUpdate for SssState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
             let mut renderer = renderer.save_state();
             renderer.context_shadow = None;
+            renderer.context_indirect_specular = None;
+            renderer.context_indirect_diffuse = None;
             renderer.update_before_node(&pass);
         }
 

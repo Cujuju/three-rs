@@ -9,9 +9,10 @@
 //! probes whose vertex stage the port shapes itself (`tangentWorld`'s varying,
 //! `clipSpace`).
 //!
-//! The comparison normalises the one thing that legitimately differs between
+//! The comparison normalises the two things that legitimately differ between
 //! the two builders — the varying's number, which depends on how many
-//! varyings the vertex stage allocated first. Where the port writes a shared
+//! varyings the vertex stage allocated first, and the number in a generated
+//! function name. Where the port writes a shared
 //! intermediate as a `var<private> nodeVarN` and three as a `let nodeConstN`
 //! (the general §8 divergence in `docs/nodes.md`), the test pins the
 //! expression three emits rather than the whole body, and says so.
@@ -22,7 +23,7 @@ use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Matrix2;
 use three_rs::nodes::builder::VertexBufferSource;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, ComputeProgram, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{ComputeFlow, ComputeProgram, Node, NodeBuilder, NodeProgram, NodeRef, Type};
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -69,8 +70,41 @@ fn normalise(wgsl: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Every generated function name, `fnN`, renamed by the order the functions
+/// are defined in. Three numbers a layout when its module is evaluated, from
+/// one counter for the whole library, so the numbers in a dump say only which
+/// file was imported first; the port numbers the ones a program uses.
+fn renumber_functions(wgsl: &str) -> String {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let names: Vec<&str> = wgsl
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|line| line.split([' ', '(']).next())
+        .filter(|name| {
+            name.strip_prefix("fn")
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        })
+        .collect();
+    let mut out = String::with_capacity(wgsl.len());
+    let mut rest = wgsl;
+    while !rest.is_empty() {
+        let end = match rest.find(|c| !is_word(c)) {
+            Some(0) => rest.chars().next().unwrap().len_utf8(),
+            Some(at) => at,
+            None => rest.len(),
+        };
+        match names.iter().position(|name| *name == &rest[..end]) {
+            Some(index) => out.push_str(&format!("fn{index}")),
+            None => out.push_str(&rest[..end]),
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
 /// The statements of `main` from `// flow` to `return output;`, normalised.
 fn body(wgsl: &str) -> String {
+    let wgsl = &renumber_functions(wgsl);
     let start = wgsl.find("// flow").expect("no // flow");
     let end = wgsl[start..].find("return output;").expect("no return") + start;
     normalise(&wgsl[start..end])
@@ -81,6 +115,7 @@ fn body(wgsl: &str) -> String {
 
 /// The `// codes` section, normalised.
 fn codes(wgsl: &str) -> String {
+    let wgsl = &renumber_functions(wgsl);
     let start = wgsl.find("// codes").expect("no // codes");
     let end = wgsl[start..].find("@fragment").expect("no @fragment") + start;
     normalise(&wgsl[start..end])
@@ -116,25 +151,11 @@ fn assert_body_of(name: &str, ours: String) {
         body(&theirs),
         "{name}: main differs\n--- port ---\n{ours}"
     );
-}
-
-/// Asserts each of three's expressions appears in the port's `main`.
-fn assert_contains(name: &str, node: NodeRef, expressions: &[&str]) -> String {
-    let ours = fragment(node);
-    let theirs = body(&fixture(name));
-    let got = body(&ours);
-    for e in expressions {
-        let e = normalise(e);
-        assert!(
-            theirs.contains(&e),
-            "{name}: the test's expectation is not in three's dump: {e}"
-        );
-        assert!(
-            got.contains(&e),
-            "{name}: missing `{e}`\n--- port ---\n{ours}"
-        );
-    }
-    ours
+    assert_eq!(
+        canonical_codes(&ours),
+        canonical_codes(&theirs),
+        "{name}: functions differ\n--- port ---\n{ours}"
+    );
 }
 
 fn x() -> NodeRef {
@@ -369,19 +390,29 @@ fn increment_decrement() {
 
 #[test]
 fn hash_and_rand() {
-    let ours = assert_contains(
-        "hash_rand",
-        vec4_join(vec![hash(x().mul(100.0)), rand(uv()), float(0.0), float(1.0)]),
-        &["fract( ( sin( tsl_mod_float( dot( nodeVarying, vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) )"],
-    );
-    // three's `state` / `word` are `let nodeConst0/1`; here `nodeVar0/1`.
-    let got = body(&ours);
+    let ours = fragment(vec4_join(vec![
+        hash(x().mul(100.0)),
+        rand(uv()),
+        float(0.0),
+        float(1.0),
+    ]));
+    let theirs = fixture("hash_rand");
+    // Each is a layout `Fn`, so a function of its own that `main` calls. Three
+    // spells `state` / `word` as `let`s; here they are assigned `var`s.
+    assert_eq!(body(&ours), body(&theirs), "--- port ---\n{ours}");
+
+    let (got, want) = (codes(&ours), codes(&theirs));
     for e in [
-        "nodeVar0 = ( ( u32( ( nodeVarying.x * 100.0 ) ) * 747796405u ) + 2891336453u );",
-        "nodeVar1 = ( ( ( nodeVar0 >> ( ( nodeVar0 >> 28u ) + 4u ) ) ^ nodeVar0 ) * 277803737u );",
-        "( f32( ( ( nodeVar1 >> 22u ) ^ nodeVar1 ) ) * 2.3283064365386963e-10 )",
+        "( seed : u32 ) -> f32 {",
+        "nodeConst0 = ( ( seed * 747796405u ) + 2891336453u );",
+        "nodeConst1 = ( ( ( nodeConst0 >> ( ( nodeConst0 >> 28u ) + 4u ) ) ^ nodeConst0 ) * 277803737u );",
+        "return ( f32( ( ( nodeConst1 >> 22u ) ^ nodeConst1 ) ) * 2.3283064365386963e-10 );",
+        "( uv : vec2<f32> ) -> f32 {",
+        "return fract( ( sin( tsl_mod_float( dot( uv, vec2<f32>( 12.9898, 78.233 ) ), 3.141592653589793 ) ) * 43758.5453 ) );",
     ] {
-        assert!(got.contains(e), "missing `{e}`\n{ours}");
+        assert!(want.contains(e), "not in three's dump: {e}");
+        let e = e.replace("nodeConst", "nodeVar");
+        assert!(got.contains(&e), "missing `{e}`\n{ours}");
     }
 }
 
@@ -411,16 +442,12 @@ fn oscillators() {
 
 #[test]
 fn uv_utils() {
-    let ours = fragment(vec4_join(vec![
-        rotate_uv(uv(), time()),
-        spherize_uv(uv(), 10.0),
-    ]));
     // `rotate()`'s cos / sin and `spherizeUV`'s delta / delta² are `let
     // nodeConstN` in three and `nodeVarN` here (docs/nodes.md §8).
-    let theirs = body(&fixture("uv_utils"))
-        .replace("let nodeConst", "nodeVar")
-        .replace("nodeConst", "nodeVar");
-    assert_eq!(body(&ours), theirs, "--- port ---\n{ours}");
+    assert_canonical(
+        "uv_utils",
+        vec4_join(vec![rotate_uv(uv(), time()), spherize_uv(uv(), 10.0)]),
+    );
 }
 
 #[test]
@@ -597,7 +624,12 @@ fn deprecated_aliases() {
 /// `var`s and numbers them together, so the names differ while the
 /// statements, their order and every expression match.
 fn canonical(wgsl: &str) -> String {
-    rename_locals(&body(wgsl).replace("let nodeConst", "nodeConst"), "v")
+    // Three's `const` is a `let` whose value is deterministic
+    // (`NodeBuilder.isDeterministic()`).
+    let text = body(wgsl)
+        .replace("let nodeConst", "nodeConst")
+        .replace("const nodeConst", "nodeConst");
+    rename_locals(&text, "v")
 }
 
 /// Every `nodeConstN` / `nodeVarN` in `text` renamed `{prefix}K` in order of
@@ -636,6 +668,37 @@ fn rename_locals(text: &str, prefix: &str) -> String {
     out
 }
 
+/// Every `let nodeConstN` given a number of its own, and the uses after it
+/// with it. Three's sibling branches each have their `let nodeConst1`, which
+/// are two values; the port's `var`s for them are two names.
+fn fresh_lets(text: &str) -> String {
+    let mut text = text.to_string();
+    let mut at = 0;
+    let mut fresh = 90_000;
+    while let Some(found) = text[at..].find("let nodeConst") {
+        let name_at = at + found + "let ".len();
+        let end = text[name_at..].find(' ').expect("a name") + name_at;
+        let name = text[name_at..end].to_string();
+        let mut rest = String::new();
+        let mut tail = &text[name_at..];
+        while let Some(use_at) = tail.find(&name) {
+            let after = &tail[use_at + name.len()..];
+            rest.push_str(&tail[..use_at]);
+            if after.starts_with(|c: char| c.is_ascii_digit()) {
+                rest.push_str(&name);
+            } else {
+                rest.push_str(&format!("nodeConst{fresh}"));
+            }
+            tail = after;
+        }
+        rest.push_str(tail);
+        text.replace_range(name_at.., &rest);
+        fresh += 1;
+        at = name_at;
+    }
+    text
+}
+
 /// [`codes`] up to the §8 let-vs-var divergence, function by function: each
 /// `let nodeConstN = X;` becomes `nodeConstN = X;`, each hoisted `var nodeVarN :
 /// T;` declaration is dropped, and the locals of each `fn` are renamed as
@@ -644,7 +707,7 @@ fn rename_locals(text: &str, prefix: &str) -> String {
 /// the names and declarations differ while the statements, their order and
 /// every expression match.
 fn canonical_codes(wgsl: &str) -> String {
-    let text = codes(wgsl).replace("let nodeConst", "nodeConst");
+    let text = fresh_lets(&codes(wgsl)).replace("let nodeConst", "nodeConst");
     let mut kept = Vec::new();
     for statement in text.split_inclusive("; ") {
         let declaration = statement
@@ -666,13 +729,19 @@ fn canonical_codes(wgsl: &str) -> String {
         .join(" fn ")
 }
 
-/// Asserts the port's `main` equals three's up to [`canonical`].
+/// Asserts the port's `main` equals three's up to [`canonical`], and the
+/// functions it calls up to [`canonical_codes`].
 fn assert_canonical(name: &str, node: NodeRef) {
-    let ours = fragment(node);
+    let (ours, theirs) = (fragment(node), fixture(name));
     assert_eq!(
         canonical(&ours),
-        canonical(&fixture(name)),
+        canonical(&theirs),
         "{name}: main differs\n--- port ---\n{ours}"
+    );
+    assert_eq!(
+        canonical_codes(&ours),
+        canonical_codes(&theirs),
+        "{name}: functions differ\n--- port ---\n{ours}"
     );
 }
 
@@ -1136,6 +1205,55 @@ fn depth_conversions_match() {
     );
 }
 
+/// `depthToViewZ( depth, near, far, camera )` takes the conversion of the
+/// camera it is given, and `linearDepth( value )` that of the camera the
+/// material is built for (`ViewportDepthNode.js`).
+#[test]
+fn depth_to_view_z_follows_the_camera() {
+    let perspective = three_rs::cameras::PerspectiveCamera::new(50.0, 1.0, 0.1, 10.0);
+    let orthographic = three_rs::cameras::OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    let shader = |node: NodeRef, orthographic: bool| {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.fragment_node = Some(vec4_join(vec![node, float(0.0), float(0.0), float(1.0)]));
+        let ctx = SetupContext {
+            orthographic,
+            ..SetupContext::default()
+        };
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        body(&program.fragment_wgsl)
+    };
+    let by_perspective = || perspective_depth_to_view_z(x(), camera_near(), camera_far());
+    let by_orthographic = || orthographic_depth_to_view_z(x(), camera_near(), camera_far());
+
+    assert_eq!(
+        shader(
+            depth_to_view_z(x(), camera_near(), camera_far(), &perspective),
+            false
+        ),
+        shader(by_perspective(), false)
+    );
+    assert_eq!(
+        shader(
+            depth_to_view_z(x(), camera_near(), camera_far(), &orthographic),
+            false
+        ),
+        shader(by_orthographic(), false)
+    );
+
+    let linear = |view_z| view_z_to_orthographic_depth(view_z, camera_near(), camera_far());
+    assert_eq!(
+        shader(linear_depth_of(x()), false),
+        shader(linear(by_perspective()), false)
+    );
+    assert_eq!(
+        shader(linear_depth_of(x()), true),
+        shader(linear(by_orthographic()), true)
+    );
+    // The same node serves both cameras.
+    let shared = linear_depth_of(x());
+    assert_ne!(shader(shared.clone(), false), shader(shared, true));
+}
+
 #[test]
 fn logarithmic_depth_matches() {
     assert_canonical(
@@ -1233,10 +1351,7 @@ fn cineon_tone_mapping_node_matches() {
     ));
     let theirs = fixture("cineon_tone_mapping");
     // Only the call is pinned in `main`: `docs/nodes.md` §68.8.
-    assert!(
-        body(&ours).contains("cineonToneMapping( "),
-        "--- port ---\n{ours}"
-    );
+    assert!(body(&ours).contains("fn0( "), "--- port ---\n{ours}");
     // `fn`-local `var` read back as three's `let`: `docs/nodes.md` §8.
     assert_eq!(codes_as_lets(&ours), codes(&theirs), "--- port ---\n{ours}");
 }
@@ -1296,6 +1411,75 @@ fn screen_position_matches() {
             float(0.0),
             float(1.0),
         ]),
+    );
+}
+
+#[test]
+fn safe_half_float_matches() {
+    assert_canonical(
+        "safe_half_float",
+        safe_half_float(vec4_join(vec![uv().mul(1e5), uv().sub(0.5)])),
+    );
+}
+
+#[test]
+fn screen_position_and_depth_matches() {
+    assert_canonical(
+        "screen_position_and_depth",
+        vec4_join(vec![
+            get_screen_position_and_depth(position_view(), camera_projection_matrix()),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn depth_tests_match() {
+    assert_canonical(
+        "depth_tests",
+        vec4_join(vec![
+            is_background_depth(x()).to(Type::F32),
+            is_depth_in_front(x(), y()).to(Type::F32),
+            float(0.0),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn orthonormal_basis_matches() {
+    let normal = vec3_join(vec![uv(), float(1.0)]).normalize();
+    assert_canonical(
+        "orthonormal_basis",
+        vec4_join(vec![
+            orthonormal_basis(normal).mul(vec3_join(vec![uv(), float(0.5)])),
+            float(1.0),
+        ]),
+    );
+}
+
+#[test]
+fn r_sequence_matches() {
+    let index = to_const(None, uv().x().mul(1000.0).to(Type::I32));
+    assert_canonical(
+        "r_sequence",
+        r_sequence(index.clone(), 4)
+            .add(vec4_join(vec![
+                r_sequence(index.clone(), 3),
+                r_sequence(index.clone(), 1),
+            ]))
+            .add(r_sequence(index, 2).swizzle("xyxy")),
+    );
+}
+
+#[test]
+fn analytic_noise_matches() {
+    let resolution = uniform_value(Type::Vec2, vec![800.0, 500.0]);
+    let noise = bind_analytic_noise(resolution, 47);
+    assert_renumbered(
+        "analytic_noise",
+        noise(uv(), int(3)),
+        &fixture("analytic_noise"),
     );
 }
 
@@ -1441,14 +1625,7 @@ fn material_maps_match() {
                 material_ao(m).add(material_specular_strength(m)),
             ])
         },
-        // Three gives each `texture( map )` its own `uniform( map.matrix )`;
-        // the port shares one per map (`transformed_uv`). Same value.
-        // `docs/nodes.md` §41, "One uv-matrix uniform per texture".
-        |theirs| {
-            theirs
-                .replace("object.nodeUniform3 *", "object.nodeUniform1 *")
-                .replace("object.nodeUniform5 *", "object.nodeUniform1 *")
-        },
+        |theirs| theirs,
     );
 }
 
@@ -1468,18 +1645,7 @@ fn material_normal_maps_match() {
                 float(1.0),
             ])
         },
-        // The shared uv matrix, as in `material_maps_match` (`docs/nodes.md`
-        // §41, "One uv-matrix uniform per texture"), and the splat
-        // `parallax_matches` describes (`vec3 * f32` against `vec3 * vec3( f32 )`,
-        // `docs/nodes.md` §68.8).
-        |theirs| {
-            theirs
-                .replace("object.nodeUniform6 *", "object.nodeUniform4 *")
-                .replace(
-                    "bitangentViewFrame = ( nodeConst5 * nodeVar0 );",
-                    "bitangentViewFrame = ( nodeConst5 * vec3<f32>( nodeVar0 ) );",
-                )
-        },
+        |theirs| theirs,
     );
 }
 
@@ -1545,9 +1711,9 @@ fn material_normal_flat_matches() {
     );
 }
 
-/// The two maps only an accessor reads are warned about, not failed on.
+/// Neither map is loud: the kinds that have them apply them.
 #[test]
-fn accessor_only_maps_pass_check_supported() {
+fn light_and_specular_maps_pass_check_supported() {
     let map = filterable_map();
     let mut material = MeshBasicNodeMaterial::new();
     material.light_map = Some(map.clone());
@@ -1607,17 +1773,6 @@ fn depth_pass_matches() {
         ]),
         &fixture("depth_pass"),
     );
-}
-
-#[test]
-fn get_texture_index_finds_attachments() {
-    // `getTextureIndex()` is a CPU helper: no shader to compare. Three's
-    // `textures` are `[ output, normal, emissive ]` named as below.
-    use three_rs::nodes::get_texture_index;
-    let names = ["output", "normal", "emissive"];
-    assert_eq!(get_texture_index(&names, "output"), Some(0));
-    assert_eq!(get_texture_index(&names, "emissive"), Some(2));
-    assert_eq!(get_texture_index(&names, "depth"), None);
 }
 
 /// The statements of a vertex `main`, from `// flow` to its `return`,
@@ -2117,17 +2272,42 @@ fn compute_fixture(name: &str) -> String {
     fixture(&format!("{name}.compute"))
 }
 
+/// r188 names a storage buffer `nodeUniformN`, from the counter the uniforms
+/// use; r187's dumps and the port write
+/// `NodeBuffer_N`. Rewriting those to a
+/// `nodeUniform` number no uniform has lets [`canonical_compute`] compare the
+/// two; on a module that is already three's this does nothing.
+fn buffers_as_uniforms(wgsl: &str) -> String {
+    wgsl.replace("NodeBuffer_", "nodeUniform90000")
+}
+
 /// The only differences between a kernel of the port's and three's dump of
 /// it, each a divergence in `docs/nodes.md` §8 / §84: the banner, the numbers
 /// of names that come from counters three ran for the whole page, and — for a
 /// kernel with no subgroup node — the `enable subgroups;` line and
 /// `@builtin( subgroup_size )` parameter three writes into every kernel on a
-/// device that has the feature (`strip_subgroups`).
+/// device that has the feature (`strip_subgroups`). A fixture dumped from r188
+/// and the port name a storage buffer `nodeUniformN` where r187 wrote
+/// `NodeBuffer_N`.
 fn canonical_compute(wgsl: &str, strip_subgroups: bool) -> String {
-    let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
-        "// three-rs - Node System",
-    );
+    let mut out = wgsl
+        .replace(
+            "// Three.js r187dev - Node System",
+            "// three-rs - Node System",
+        )
+        .replace(
+            "// Three.js r188 - Node System",
+            "// three-rs - Node System",
+        );
+    for line in wgsl.lines().filter(|l| l.starts_with("var<storage")) {
+        let name = line.split_whitespace().rev().nth(2).unwrap_or("");
+        if let Some(n) = name.strip_prefix("nodeUniform") {
+            out = out
+                .replace(&format!("{name}Struct"), &format!("NodeBuffer_{n}Struct"))
+                .replace(&format!("{name} :"), &format!("NodeBuffer_{n} :"))
+                .replace(&format!("{name}."), &format!("NodeBuffer_{n}."));
+        }
+    }
     if strip_subgroups {
         out = out.replace("enable subgroups;\n", "");
         out = out.replace(
@@ -2207,8 +2387,8 @@ fn assert_kernel(name: &str, statements: Vec<NodeRef>, subgroups: bool) -> Compu
 fn assert_kernel_text(name: &str, statements: Vec<NodeRef>, subgroups: bool) -> ComputeProgram {
     let program = kernel(name, statements);
     assert_eq!(program.subgroups, subgroups, "{name}: subgroups");
-    let ours = canonical_compute(&program.wgsl, false);
-    let theirs = canonical_compute(&compute_fixture(name), !subgroups);
+    let ours = canonical_compute(&buffers_as_uniforms(&program.wgsl), false);
+    let theirs = canonical_compute(&buffers_as_uniforms(&compute_fixture(name)), !subgroups);
     if ours != theirs {
         let mut report = String::new();
         for (i, (left, right)) in ours.lines().zip(theirs.lines()).enumerate() {
@@ -2311,10 +2491,9 @@ fn subgroup_bits_matches_three() {
     );
 }
 
-/// The broadcasts and shuffles: a JS-number lane id is built as an `int`,
-/// `subgroupShuffle`'s type is its id's on a tie (`getInputType()` prefers
-/// `b`), so the `float` value goes in as `i32( … )`, and the masks and deltas
-/// are `uint`s.
+/// The broadcasts and shuffles: a JS-number lane id is built as an `int`, the
+/// value keeps its own type whatever the id's (`getInputType()`), and the
+/// masks and deltas are `uint`s.
 ///
 /// WGSL takes an `i32` or a `u32` lane id; naga 30's validator only a `u32`
 /// (`naga-30.0.1/src/valid/function.rs` `validate_subgroup_gather`), so
@@ -2322,48 +2501,80 @@ fn subgroup_bits_matches_three() {
 /// `uint` ids.
 #[test]
 fn subgroup_shuffle_matches_three() {
-    let with_uint_ids = instanced_array(64, Type::F32);
-    let program = kernel(
-        "subgroup_shuffle",
-        vec![
-            workgroup_barrier(),
-            with_uint_ids.element(instance_index()).assign(
-                subgroup_broadcast_first(v())
-                    .add(subgroup_broadcast(v(), uint(3)).to(Type::F32))
-                    .add(subgroup_shuffle(v(), instance_index().bit_xor(uint(1))).to(Type::F32))
-                    .add(subgroup_shuffle_xor(v(), 2.0))
-                    .add(subgroup_shuffle_up(v(), 1.0))
-                    .add(subgroup_shuffle_down(v(), 1.0)),
-            ),
-        ],
-    );
-    assert!(
-        program
-            .wgsl
-            .contains("subgroupBroadcast( u32( f32( instanceIndex ) ), 3u )"),
-        "{}",
-        program.wgsl
-    );
-    validate(&program.wgsl, "subgroup_shuffle with uint ids");
-    let out = instanced_array(64, Type::F32);
-    assert_kernel_text(
-        "subgroup_shuffle",
+    let statements = |broadcast_id: NodeRef, shuffle_id: NodeRef| {
+        let out = instanced_array(64, Type::F32);
         vec![
             workgroup_barrier(),
             out.element(instance_index()).assign(
                 subgroup_broadcast_first(v())
-                    .add(subgroup_broadcast(v(), 3.0))
-                    .add(subgroup_shuffle(
-                        v(),
-                        instance_index().bit_xor(1.0).to(Type::I32),
-                    ))
+                    .add(subgroup_broadcast(v(), broadcast_id))
+                    .add(subgroup_shuffle(v(), shuffle_id))
                     .add(subgroup_shuffle_xor(v(), 2.0))
                     .add(subgroup_shuffle_up(v(), 1.0))
                     .add(subgroup_shuffle_down(v(), 1.0)),
             ),
+        ]
+    };
+    let mask = || instance_index().bit_xor(uint(1));
+    assert_kernel_text(
+        "subgroup_shuffle",
+        statements(float(3.0), mask().to(Type::I32)),
+        true,
+    );
+    let program = kernel("subgroup_shuffle", statements(uint(3), mask()));
+    validate(&program.wgsl, "subgroup_shuffle with uint ids");
+}
+
+/// A `vec4` value with a `uint` lane id: neither is converted to the other's
+/// type. naga accepts this one as three writes it.
+#[test]
+fn subgroup_vector_id_matches_three() {
+    let out = instanced_array(64, Type::Vec4);
+    let value = || v().to(Type::Vec4);
+    assert_kernel(
+        "subgroup_vector_id",
+        vec![
+            workgroup_barrier(),
+            out.element(instance_index()).assign(
+                subgroup_shuffle(value(), instance_index().bit_xor(uint(1)))
+                    .add(subgroup_broadcast(value(), uint(3))),
+            ),
         ],
         true,
     );
+}
+
+/// `quadBroadcast( e, id )`, with a JS-number id (an `int`, which naga 30
+/// refuses, see [`subgroup_shuffle_matches_three`]) and a `uint` one.
+#[test]
+fn quad_broadcast_matches_three() {
+    let statements = |first: NodeRef| {
+        let out = instanced_array(64, Type::F32);
+        vec![
+            workgroup_barrier(),
+            out.element(instance_index())
+                .assign(quad_broadcast(v(), first).add(quad_broadcast(v(), uint(1)))),
+        ]
+    };
+    assert_kernel_text("quad_broadcast", statements(float(2.0)), true);
+    let program = kernel("quad_broadcast", statements(uint(2)));
+    validate(&program.wgsl, "quad_broadcast with uint ids");
+}
+
+/// With no barrier, a subgroup function still drops the bounds check and its
+/// count uniform (`SubgroupFunctionNode.setup()` turns `allowEarlyReturns`
+/// off), but the vars stay `var<private>`s: `allowGlobalVariables` is the
+/// barrier's alone.
+#[test]
+fn subgroup_no_barrier_matches_three() {
+    let out = instanced_array(64, Type::F32);
+    let sum = to_var(None, subgroup_add(v()));
+    let program = assert_kernel(
+        "subgroup_no_barrier",
+        vec![out.element(instance_index()).assign(sum.clone().mul(sum))],
+        true,
+    );
+    assert!(!program.wgsl.contains("return;"), "{}", program.wgsl);
 }
 
 /// `quadSwapX` / `quadSwapY` / `quadSwapDiagonal` in a kernel.
@@ -2403,10 +2614,17 @@ fn subgroup_builtins_matches_three() {
     );
 }
 
-/// `storageElement( buffer, index )` is `buffer.element( index )`.
+/// `buffer.element( index )`, and the deprecated `storageElement( buffer,
+/// index )` over it, which three.js r188 removed.
 #[test]
+#[allow(deprecated)]
 fn storage_element_matches_three() {
     let out = instanced_array(64, Type::F32);
+    assert_kernel(
+        "storage_element",
+        vec![out.element(instance_index()).assign(v().mul(2.0))],
+        false,
+    );
     assert_kernel(
         "storage_element",
         vec![storage_element(&out, instance_index()).assign(v().mul(2.0))],
@@ -2432,14 +2650,37 @@ fn atomic_func_matches_three() {
     );
 }
 
+/// `atomicExchange( pointer, value )`: the old value, held in a `let`, and
+/// the bare statement when nothing reads it. Three's call puts itself on the
+/// `Fn()`'s stack, ahead of the `assign` that reads it, so it is a statement
+/// here too.
+#[test]
+fn atomic_exchange_matches_three() {
+    let slot = instanced_array(1, Type::U32).to_atomic();
+    let out = instanced_array(64, Type::U32);
+    let old = atomic_exchange(slot.element(uint(0)), instance_index());
+    assert_kernel(
+        "atomic_exchange",
+        vec![
+            old.clone(),
+            out.element(instance_index()).assign(old),
+            atomic_exchange(slot.element(uint(0)), v()),
+        ],
+        false,
+    );
+}
+
 /// The page's `Storage3DTexture( 4, 4, 4 )` store coordinate.
 fn volume_coord() -> NodeRef {
     let i = instance_index;
-    vec3_join(vec![
-        i().modulo(uint(4)),
-        i().div(uint(4)).modulo(uint(4)),
-        i().div(uint(16)),
-    ])
+    join(
+        Type::UVec3,
+        vec![
+            i().modulo(uint(4)),
+            i().div(uint(4)).modulo(uint(4)),
+            i().div(uint(16)),
+        ],
+    )
 }
 
 /// `textureBarrier()` after a `textureStore`: like every barrier it turns
@@ -2559,48 +2800,6 @@ fn subgroup_fragment_matches_three() {
     validate(&ours, "subgroup_fragment");
 }
 
-/// `quadBroadcast( e, id )` has no probe: three declares it with
-/// `setParameterLength( 1 )`, so the lane id is dropped with a warning and
-/// `generate()` then throws reading the missing input — three cannot build
-/// it. The port takes both arguments and builds them as `subgroupBroadcast`
-/// does: a JS-number id as an `int` (which naga 30 refuses, see
-/// [`subgroup_shuffle_matches_three`]), a `uint` id as the value's type.
-#[test]
-fn quad_broadcast_validates() {
-    let out = instanced_array(64, Type::F32);
-    let program = kernel(
-        "quad_broadcast",
-        vec![
-            workgroup_barrier(),
-            out.element(instance_index())
-                .assign(quad_broadcast(v(), 1.0)),
-        ],
-    );
-    assert!(program.subgroups);
-    assert!(
-        program
-            .wgsl
-            .contains("quadBroadcast( f32( instanceIndex ), 1 )"),
-        "{}",
-        program.wgsl
-    );
-    let out = instanced_array(64, Type::U32);
-    let program = kernel(
-        "quad_broadcast",
-        vec![
-            workgroup_barrier(),
-            out.element(instance_index())
-                .assign(quad_broadcast(instance_index(), uint(1))),
-        ],
-    );
-    assert!(
-        program.wgsl.contains("quadBroadcast( instanceIndex, 1u )"),
-        "{}",
-        program.wgsl
-    );
-    validate(&program.wgsl, "quad_broadcast");
-}
-
 /// A kernel without subgroup nodes has neither the directive nor the
 /// parameter, so it runs on an adapter without the feature.
 #[test]
@@ -2623,4 +2822,208 @@ fn subgroup_size_outside_compute_is_zero() {
     ]));
     assert!(ours.contains("f32( 0u )"), "{ours}");
     assert!(!ours.contains("enable subgroups;"), "{ours}");
+}
+
+/// What each operator and math method makes of operands whose component types
+/// differ, statement by statement (`docs/nodes.md` §97).
+///
+/// The fixture is r188's kernel for `tools/dump-pages/type_promotion.html`
+/// (`node tools/dump-webgpu.mjs type_promotion --html
+/// tools/dump-pages/type_promotion.html`): one `out[ i ] += probe` per probe,
+/// in the order below. Uniform and buffer names are set aside, and `iv`, which
+/// three hoists into a `let`, is compared by the expression it stands for.
+#[test]
+fn mixed_component_types_match_three() {
+    let f = uniform_value(Type::F32, vec![1.5]);
+    let i = uniform_value(Type::I32, vec![3.0]);
+    let v = uniform_value(Type::Vec3, vec![1.0, 2.0, 3.0]);
+    let m = uniform_value(
+        Type::Mat3,
+        vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    );
+    let u = instance_index;
+    let iv = || ivec3(&i, 2.0, 3.0);
+
+    // `int( x )` / `uint( x )` of a number the port's typed `int()` cannot take.
+    let constant = |ty, value| {
+        NodeRef::new(Node::Const {
+            ty,
+            values: vec![value],
+            weak: false,
+        })
+    };
+
+    let probes: Vec<(&str, NodeRef)> = vec![
+        ("u * 2", u().mul(2.0)),
+        ("u * 2.7", u().mul(2.7)),
+        ("u * float( 2.7 )", u().mul(float(2.7))),
+        ("u - -1", u().sub(-1.0)),
+        ("i + 3e9", i.add(3e9)),
+        ("i + u", i.add(u())),
+        ("i * f", i.mul(&f)),
+        ("f * i", f.mul(&i)),
+        ("iv * f", iv().mul(&f)),
+        ("v * i", v.mul(&i)),
+        ("v + iv", v.add(iv())),
+        ("u % 4", u().modulo(4.0)),
+        ("i % u", i.modulo(u())),
+        ("i % f", i.modulo(&f)),
+        ("v % 2", v.modulo(2.0)),
+        ("u << i", u().shift_left(&i)),
+        ("i >> 2", i.shift_right(2.0)),
+        ("i & 7", i.bit_and(7.0)),
+        ("u ^ i", u().bit_xor(&i)),
+        ("~i", i.bit_not()),
+        ("m * i * v", m.mul(&i).mul(&v)),
+        ("i * m * v", i.mul(&m).mul(&v)),
+        ("m * v", m.mul(&v)),
+        ("v * m", v.mul(&m)),
+        ("u < 4", u().less_than(4.0)),
+        ("i > u", i.greater_than(u())),
+        ("u == f", u().equal(&f)),
+        (
+            "u > 0 && i < 2",
+            u().greater_than(0.0).and(i.less_than(2.0)),
+        ),
+        ("oneMinus( u )", u().one_minus()),
+        ("-i", i.negate()),
+        ("!i", i.not()),
+        ("max( i, f )", max(&i, &f)),
+        ("min( u, i )", u().min(&i)),
+        ("max( u, 1 )", u().max(1.0)),
+        ("clamp( i, 0, 10 )", i.clamp(0.0, 10.0)),
+        ("saturate( i )", i.saturate()),
+        ("saturate( v )", v.saturate()),
+        ("abs( i )", i.abs()),
+        ("sin( i )", i.sin()),
+        ("floor( iv )", iv().floor()),
+        ("sqrt( u )", u().sqrt()),
+        ("pow( u, 2 )", u().pow(2.0)),
+        ("pow( f, i )", f.pow(&i)),
+        ("mix( u, i, 0.5 )", mix(u(), &i, 0.5)),
+        ("mix( v, vec3( 1 ), i )", mix(&v, vec3(1.0, 1.0, 1.0), &i)),
+        ("step( i, u )", step(&i, u())),
+        ("smoothstep( 0, 10, i )", smoothstep(0.0, 10.0, &i)),
+        ("dot( iv, v )", dot(iv(), &v)),
+        ("cross( iv, v )", cross(iv(), &v)),
+        ("reciprocal( i )", i.reciprocal()),
+        ("difference( i, u )", i.difference(u())),
+        ("max( iv, 2 )", iv().max(2.0)),
+        ("refract( v, v, i )", refract(&v, &v, &i)),
+        ("int( 2.7 )", constant(Type::I32, 2.7)),
+        ("int( -2.7 )", constant(Type::I32, -2.7)),
+        ("uint( -1 )", constant(Type::U32, -1.0)),
+        ("uint( 2.7 )", constant(Type::U32, 2.7)),
+        ("ivec2( 1, 2 )", ivec2(1.0, 2.0)),
+        (
+            "vec3( i, 1, 2 )",
+            vec3_join(vec![i.clone(), float(1.0), float(2.0)]),
+        ),
+        ("ivec3( f, 1, 2 )", ivec3(&f, 1.0, 2.0)),
+        ("f.xyz", f.xyz()),
+        ("f.xy", f.xy()),
+        ("i.xyz", i.xyz()),
+        ("f.xyz.x", f.xyz().x()),
+        ("f.xxy.yz", f.swizzle("xxy").yz()),
+    ];
+
+    /// The right-hand side of every `out[ i ] = ( out[ i ] + … );`.
+    fn addends(wgsl: &str) -> Vec<String> {
+        wgsl.lines()
+            .filter_map(|line| line.trim().split_once("[ instanceIndex ] + "))
+            .map(|(_, addend)| addend.to_string())
+            .collect()
+    }
+
+    let theirs = compute_fixture("type_promotion")
+        .replace(
+            "nodeConst0",
+            "vec3<i32>( object.nodeUniform1, i32( 2.0 ), i32( 3.0 ) )",
+        )
+        .replace("object.nodeUniform1", "i")
+        .replace("object.nodeUniform2", "f")
+        .replace("object.nodeUniform3", "v")
+        .replace("object.nodeUniform4", "m");
+    let theirs = addends(&theirs);
+    assert_eq!(theirs.len(), probes.len(), "one statement per probe");
+
+    let out = instanced_array(64, Type::Vec4);
+    let mut report = String::new();
+    for ((name, probe), theirs) in probes.into_iter().zip(theirs) {
+        let program = kernel(
+            "type_promotion",
+            vec![out.element(instance_index()).add_assign(probe)],
+        );
+        validate(&program.wgsl, name);
+        let mut wgsl = program.wgsl.clone();
+        for member in program.wgsl.lines().map(str::trim) {
+            let Some((uniform, ty)) = member.trim_end_matches(',').split_once(" : ") else {
+                continue;
+            };
+            let short = match ty {
+                "i32" => "i",
+                "f32" => "f",
+                "vec3<f32>" => "v",
+                "mat3x3<f32>" => "m",
+                _ => continue,
+            };
+            wgsl = wgsl.replace(&format!("object.{uniform}"), short);
+        }
+        let ours = addends(&wgsl);
+        if ours != [theirs.clone()] {
+            report.push_str(&format!("{name}\n  port : {ours:?}\n  three: {theirs:?}\n"));
+        }
+    }
+    assert!(report.is_empty(), "\n{report}");
+}
+
+/// `traceLinear`'s bisection (`refine`), which `SSSNode`'s gate leaves out:
+/// the refined march is valid WGSL, asks `acceptHit` again of the refined hit
+/// with no last parameter, and only it carries the eight-step loop.
+#[test]
+fn trace_linear_refine_is_valid() {
+    use std::cell::RefCell;
+    use three_rs::nodes::display::{trace_linear, TraceLinearOptions};
+
+    let march = |refine: bool| {
+        let depth = three_rs::DepthTexture::new();
+        let origin = to_const(None, vec3_join(vec![uv(), float(0.1)]));
+        let end = to_const(None, vec3(1.0, 1.0, 0.9));
+        let asked = RefCell::new(Vec::new());
+        let refine_hit = |sample: three_rs::nodes::display::TraceSample| {
+            assert!(sample.last_parameter.is_none());
+            sample.parameter.greater_than(0.25)
+        };
+        let result = trace_linear(
+            &depth,
+            &origin,
+            &end,
+            &TraceLinearOptions {
+                steps: int(16),
+                parameter: &|i| i.add(1.0).div(16.0),
+                accept_hit: &|sample| {
+                    asked.borrow_mut().push(sample.last_parameter.is_some());
+                    sample.depth.less_than(0.75)
+                },
+                refine: refine.then_some(&refine_hit as &dyn Fn(_) -> _),
+            },
+        );
+        let asked = asked.into_inner();
+        let hit_uv = result.uv.clone();
+        let mut statements = vec![origin.clone(), end.clone()];
+        statements.extend(result.statements);
+        let hit = result.hit.select(float(1.0), float(0.0));
+        let wgsl = fragment(block(statements, vec4_join(vec![hit_uv, hit, float(1.0)])));
+        (wgsl, asked)
+    };
+
+    let (plain, asked) = march(false);
+    assert_eq!(asked, [false]);
+    validate(&plain, "traceLinear");
+    assert_eq!(plain.matches("for (").count(), 1, "{plain}");
+
+    let (refined, asked) = march(true);
+    assert_eq!(asked, [true, false]);
+    validate(&refined, "traceLinear, refined");
+    assert_eq!(refined.matches("for (").count(), 2, "{refined}");
 }

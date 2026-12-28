@@ -14,9 +14,8 @@ env:
   # The default `src/testing.rs::vendor_dir` location, so tests that read it
   # need no env var of their own.
   THREE_JS_DIR: ${{ github.workspace }}/vendor/three.js
-  # The three.js commit the port is graded against: past r186, for the cube
-  # PMREM of 2f80402 (#146). It becomes the r187 tag once upstream tags it.
-  THREE_JS_REV: 5f610f516730eb11e0166d9fc21dfc34538dcdeb
+  # The three.js commit the port is graded against: the r188 tag.
+  THREE_JS_REV: ef8cc6431ec0caea30aa9326dcf5d55d83f77391
 
 jobs:
   fmt:

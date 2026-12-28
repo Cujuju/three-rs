@@ -9,7 +9,7 @@ use std::cell::Ref;
 
 use super::texture::MinFilter;
 use super::{TextureFilter, TextureId, TextureType};
-use crate::math::ColorSpace;
+use crate::math::{ColorSpace, Transfer};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -101,6 +101,10 @@ pub struct CubeTextureInner {
     pub mag_filter: TextureFilter,
     /// `texture.minFilter`.
     pub min_filter: MinFilter,
+    /// `Texture.pmremVersion` — "indicates whether a texture should be
+    /// processed by PMREMGenerator or not": how many times
+    /// `needsPMREMUpdate` was set.
+    pub pmrem_version: u32,
     pub(crate) gpu: Option<wgpu::Texture>,
 }
 
@@ -141,6 +145,7 @@ impl CubeTexture {
                 anisotropy: 1,
                 mag_filter: TextureFilter::Linear,
                 min_filter: MinFilter::LinearMipmapLinear,
+                pmrem_version: 0,
                 gpu: None,
             })),
             TextureId::next(),
@@ -150,10 +155,8 @@ impl CubeTexture {
     /// `new CubeRenderTarget( size ).texture` — six faces of the right shape
     /// and no pixels, to be rendered into rather than uploaded.
     ///
-    /// `generateMipmaps` is false and both filters are `LinearFilter`, which is
-    /// what `fromEquirectangularTexture` copies off an `HDRLoader` texture, and
-    /// what three's own dump of `webgpu_postprocessing_bloom_emissive` shows:
-    /// the 512² cube it converts the 1024×512 HDR into has `mipLevelCount: 1`.
+    /// `generateMipmaps` is false and both filters are `LinearFilter`,
+    /// `RenderTarget`'s defaults; `fromEquirectangularTexture` sets its own.
     pub fn render_target(size: u32, texture_type: TextureType) -> Self {
         let face = Image {
             width: size,
@@ -225,7 +228,10 @@ impl CubeTexture {
     /// `texture.type = HalfFloatType`, with the filters and mip policy
     /// `HDRCubeTextureLoader` sets alongside it left to the caller.
     pub fn set_texture_type(&self, texture_type: TextureType) -> Result<(), crate::error::Error> {
-        if !texture_type.is_color() {
+        if !matches!(
+            texture_type,
+            TextureType::UnsignedByte | TextureType::HalfFloat
+        ) {
             return Err(crate::error::Error::UnsupportedTextureType {
                 what: "colour",
                 texture_type,
@@ -238,6 +244,22 @@ impl CubeTexture {
     /// `texture.type`.
     pub fn texture_type(&self) -> TextureType {
         self.0.borrow().texture_type
+    }
+
+    /// `texture.needsPMREMUpdate = true` — the texels moved, so what is
+    /// prefiltered from them (a [`PmremEnvironment`], a blurred background)
+    /// has to be made again. [`CubeCamera::update`] sets it for its target.
+    ///
+    /// [`PmremEnvironment`]: crate::nodes::pmrem_node::PmremEnvironment
+    /// [`CubeCamera::update`]: crate::CubeCamera::update
+    pub fn set_needs_pmrem_update(&self) {
+        let mut inner = self.0.borrow_mut();
+        inner.pmrem_version = inner.pmrem_version.wrapping_add(1);
+    }
+
+    /// `texture.pmremVersion`.
+    pub fn pmrem_version(&self) -> u32 {
+        self.0.borrow().pmrem_version
     }
 
     /// `texture.generateMipmaps = value`.
@@ -277,6 +299,8 @@ impl CubeTexture {
                 anisotropy: inner.anisotropy,
                 mag_filter: inner.mag_filter,
                 min_filter: inner.min_filter,
+                // `Texture.copy()` leaves `pmremVersion` at 0.
+                pmrem_version: 0,
                 gpu: None,
             })),
             TextureId::next(),
@@ -300,11 +324,9 @@ impl CubeTexture {
     pub fn gpu_format(&self) -> wgpu::TextureFormat {
         match self.texture_type() {
             TextureType::HalfFloat => wgpu::TextureFormat::Rgba16Float,
-            _ => match self.color_space() {
-                ColorSpace::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
-                ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => {
-                    wgpu::TextureFormat::Rgba8Unorm
-                }
+            _ => match self.color_space().transfer() {
+                Transfer::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+                Transfer::Linear => wgpu::TextureFormat::Rgba8Unorm,
             },
         }
     }

@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -17,15 +17,8 @@ var<private> output : OutputStruct;
 // uniforms
 @binding( 0 ) @group( 0 ) var nodeUniform0_sampler : sampler;
 @binding( 1 ) @group( 0 ) var nodeUniform0 : texture_2d<f32>;
-@binding( 3 ) @group( 0 ) var nodeUniform2_sampler : sampler;
-@binding( 4 ) @group( 0 ) var nodeUniform2 : texture_2d<f32>;
-
-struct objectStruct {
-	nodeUniform1 : mat3x3<f32>,
-	nodeUniform3 : mat3x3<f32>
-};
-@binding( 2 ) @group( 0 )
-var<uniform> object : objectStruct;
+@binding( 2 ) @group( 0 ) var nodeUniform1_sampler : sampler;
+@binding( 3 ) @group( 0 ) var nodeUniform1 : texture_2d<f32>;
 
 // vars
 var<private> nodeVar0 : vec4<f32>;
@@ -47,13 +40,13 @@ fn main( @location( 0 ) nodeVarying0 : vec2<f32>,
 
 	if ( ( tsl_mod_float( fragCoord.xy.y, 2.0 ) > 1.0 ) ) {
 
-		nodeVar1 = textureSample( nodeUniform0, nodeUniform0_sampler, ( object.nodeUniform1 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
+		nodeVar1 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0 );
 		nodeVar0 = nodeVar1;
 		
 
 	} else {
 
-		nodeVar2 = textureSample( nodeUniform2, nodeUniform2_sampler, ( object.nodeUniform3 * vec3<f32>( nodeVarying0, 1.0 ) ).xy );
+		nodeVar2 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVarying0 );
 		nodeVar0 = nodeVar2;
 		
 

@@ -19,8 +19,8 @@ use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Matrix4, Sphere};
 use crate::objects::{
-    BatchedMesh, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Mesh, Points,
-    SkinnedMesh, Sprite,
+    BatchedMesh, BundleGroup, ClippingGroup, InstancedBufferAttribute, InstancedMesh, Line, Lod,
+    Mesh, Points, SkinnedMesh, Sprite,
 };
 
 /// The subclass state of one [`crate::core::Object3D`].
@@ -64,6 +64,12 @@ pub enum Payload {
     /// `ClippingGroup extends Group` — the planes `_projectObject()` folds
     /// into the clipping context of everything below it.
     ClippingGroup(ClippingGroup),
+    /// `LOD extends Object3D` — the levels, which are children too. Boxed as
+    /// the rarest of the variants.
+    Lod(Box<Lod>),
+    /// `BundleGroup extends Group` — the version of what the renderer has
+    /// recorded for everything below it.
+    BundleGroup(BundleGroup),
 }
 
 impl fmt::Debug for Payload {
@@ -87,6 +93,8 @@ impl fmt::Debug for Payload {
             Payload::Sprite(_) => "Sprite",
             Payload::Light(_) => "Light",
             Payload::ClippingGroup(_) => "ClippingGroup",
+            Payload::Lod(_) => "LOD",
+            Payload::BundleGroup(_) => "BundleGroup",
         };
         f.write_str(name)
     }
@@ -126,9 +134,15 @@ impl Payload {
         }
     }
 
-    /// `object.isInstancedMesh`.
+    /// `object.isInstancedMesh` — true for a [`SkinnedMesh`] with an
+    /// [`instance_matrix`](SkinnedMesh::instance_matrix) too, which is what a
+    /// three.js page sets the flag by hand for.
     pub fn is_instanced_mesh(&self) -> bool {
-        matches!(self, Payload::InstancedMesh(_))
+        match self {
+            Payload::InstancedMesh(_) => true,
+            Payload::SkinnedMesh(skin) => skin.instance_matrix.is_some(),
+            _ => false,
+        }
     }
 
     /// `object.isLine` — true for a `LineSegments` too, exactly as in three.js
@@ -169,6 +183,43 @@ impl Payload {
     pub fn clipping_group_mut(&mut self) -> Option<&mut ClippingGroup> {
         match self {
             Payload::ClippingGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// The `LOD` this node is, if it is one — `object.isLOD`.
+    pub fn lod(&self) -> Option<&Lod> {
+        match self {
+            Payload::Lod(lod) => Some(lod),
+            _ => None,
+        }
+    }
+
+    /// `object.isBundleGroup`.
+    pub fn is_bundle_group(&self) -> bool {
+        matches!(self, Payload::BundleGroup(_))
+    }
+
+    /// The `BundleGroup` this node is, if it is one.
+    pub fn bundle_group(&self) -> Option<&BundleGroup> {
+        match self {
+            Payload::BundleGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// The `LOD` this node is, mutably, if it is one.
+    pub fn lod_mut(&mut self) -> Option<&mut Lod> {
+        match self {
+            Payload::Lod(lod) => Some(lod),
+            _ => None,
+        }
+    }
+
+    /// The `BundleGroup` this node is, mutably, if it is one.
+    pub fn bundle_group_mut(&mut self) -> Option<&mut BundleGroup> {
+        match self {
+            Payload::BundleGroup(group) => Some(group),
             _ => None,
         }
     }
@@ -416,14 +467,17 @@ impl Payload {
             // An instanced geometry's `instanceCount` (a `LineSegments2`'s
             // segment count) wins over this; the renderer reads it first.
             Payload::Mesh(mesh) => mesh.count.unwrap_or(1) as u32,
+            Payload::SkinnedMesh(skin) => skin.mesh.count.unwrap_or(1) as u32,
             _ => 1,
         }
     }
 
-    /// `InstancedMesh.instanceMatrix`, `None` for a plain mesh.
+    /// `InstancedMesh.instanceMatrix`, or the one set on a `SkinnedMesh`;
+    /// `None` for a plain mesh.
     pub fn instance_matrix(&self) -> Option<&InstancedBufferAttribute> {
         match self {
             Payload::InstancedMesh(instanced) => Some(&instanced.instance_matrix),
+            Payload::SkinnedMesh(skin) => skin.instance_matrix.as_ref(),
             _ => None,
         }
     }

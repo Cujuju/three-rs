@@ -30,7 +30,10 @@
 //!
 //! The scene renders reach the renderer through
 //! `Renderer.outline_selection`, the port's spelling of the two
-//! `setRenderObjectFunction()` callbacks (see `docs/nodes.md` §72).
+//! `setRenderObjectFunction()` callbacks (see `docs/nodes.md` §72). An object
+//! whose own material has a `positionNode` is drawn with that node on the
+//! pass's material, so its outline goes round where it is displaced to
+//! (`_getPassMaterial()`).
 //!
 //! Differences from three.js, none of which changes a pixel:
 //!
@@ -59,10 +62,9 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::math::Color;
 use crate::nodes::node::{SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
-    block, depth_texture_sample, exp, float, int, length, loop_options, min_of,
-    perspective_depth_to_view_z, position_view, screen_uv, texture, texture_size, texture_uv,
-    texture_with_uv, to_var, uniform_settable, uniform_value, uv, vec2, vec2_join, vec3, vec3_join,
-    vec4, vec4_join,
+    block, depth_to_view_z, exp, float, int, length, loop_options, min_of, pass_depth_texture_uv,
+    position_view, screen_uv, texture, texture_size, texture_uv, to_var, uniform_settable,
+    uniform_value, uv, vec2, vec2_join, vec3, vec3_join, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -152,12 +154,6 @@ pub struct OutlineState {
     node: NodeRef,
 }
 
-/// `ViewportDepthNode.js`' `orthographicDepthToViewZ( depth, near, far )`:
-/// `( near - far ) * depth - near`.
-fn orthographic_depth_to_view_z(depth: NodeRef, near: NodeRef, far: NodeRef) -> NodeRef {
-    near.clone().sub(far).mul(depth).sub(near)
-}
-
 /// `gaussianPdf( x, sigma )`: `0.39894 * exp( -0.5 * x * x / ( sigma * sigma
 /// ) ) / sigma`. A layout-less `Fn()`, so it is inlined at each call.
 fn gaussian_pdf(x: NodeRef, sigma: NodeRef) -> NodeRef {
@@ -186,7 +182,7 @@ fn edge_detection(mask_down_sample: &Texture) -> NodeRef {
     let uv_offset =
         vec4(1.0, 0.0, 0.0, 1.0).mul(vec4_join(vec![inv_size.clone(), inv_size.clone()]));
     let uv_node = uv();
-    let tap = |coord: NodeRef| to_var(None, texture_with_uv(mask_down_sample, coord));
+    let tap = |coord: NodeRef| to_var(None, texture_uv(mask_down_sample, coord));
     let c1 = tap(uv_node.clone().add(uv_offset.xy()));
     let c2 = tap(uv_node.clone().sub(uv_offset.xy()));
     let c3 = tap(uv_node.clone().add(uv_offset.swizzle("yw")));
@@ -221,7 +217,7 @@ fn separable_blur(
     let weight_sum = to_var(None, gaussian_pdf(float(0.0), sigma.clone()));
     let diffuse_sum = to_var(
         None,
-        texture_with_uv(color, uv_node.clone()).mul(weight_sum.clone()),
+        texture_uv(color, uv_node.clone()).mul(weight_sum.clone()),
     );
     // `this._blurDirection`, whose value three copies in before each draw.
     let blur_direction = uniform_value(Type::Vec2, direction.to_vec());
@@ -245,8 +241,8 @@ fn separable_blur(
         move |i: &NodeRef| {
             let x = kernel_radius.mul(i.to(Type::F32)).div(float(MAX_RADIUS));
             let w = gaussian_pdf(x, sigma.clone());
-            let sample1 = texture_with_uv(color, uv_node.clone().add(uv_offset.clone()));
-            let sample2 = texture_with_uv(color, uv_node.sub(uv_offset.clone()));
+            let sample1 = texture_uv(color, uv_node.clone().add(uv_offset.clone()));
+            let sample2 = texture_uv(color, uv_node.sub(uv_offset.clone()));
             vec![
                 diffuse_sum.add_assign(sample1.add(sample2).mul(w.clone())),
                 weight_sum.add_assign(w.mul(float(2.0))),
@@ -317,9 +313,9 @@ impl OutlineNode {
         let composite_buffer = colour_target(false);
 
         // uniforms
-        let (is_perspective, near, far) = {
+        let (near, far) = {
             let camera = camera.borrow();
-            (camera.is_perspective_camera(), camera.near(), camera.far())
+            (camera.near(), camera.far())
         };
         let (camera_near_node, camera_near) = uniform_settable(Type::F32, vec![near]);
         let (camera_far_node, camera_far) = uniform_settable(Type::F32, vec![far]);
@@ -337,20 +333,13 @@ impl OutlineNode {
 
         // prepare mask material
         let prepare_mask = || {
-            let depth = depth_texture_sample(&depth_texture, screen_uv());
-            let view_z = if is_perspective {
-                perspective_depth_to_view_z(
-                    depth,
-                    camera_near_node.clone(),
-                    camera_far_node.clone(),
-                )
-            } else {
-                orthographic_depth_to_view_z(
-                    depth,
-                    camera_near_node.clone(),
-                    camera_far_node.clone(),
-                )
-            };
+            let depth = pass_depth_texture_uv(&depth_texture, screen_uv());
+            let view_z = depth_to_view_z(
+                depth,
+                camera_near_node.clone(),
+                camera_far_node.clone(),
+                &*camera.borrow(),
+            );
             let depth_test = position_view()
                 .z()
                 .less_than_equal(view_z)

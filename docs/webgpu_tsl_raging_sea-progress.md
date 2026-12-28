@@ -59,8 +59,7 @@ three's dump found each one before the first render.
 
 ## Scope
 
-- No `INSPECTOR_RANDOM_DRAWS`: nothing on this page reads `Math.random` after
-  `new Inspector()` does.
+- Nothing on this page draws from `Math.random`.
 - The GUI and `OrbitControls` input are ported as in every other rung and do
   nothing to the graded frame. `controls.target.y = -0.25` and the damping are
   applied by the first `controls.update()`.

@@ -5,10 +5,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::core::{BufferAttribute, Object3D, Raycaster};
+use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::plane_geometry;
-use three_rs::math::Vector3;
-use three_rs::objects::{BindMode, Bone, Skeleton, SkinnedMesh};
+use three_rs::math::{Vector3, Vector4};
+use three_rs::objects::{BindMode, Bone, InstancedBufferAttribute, Skeleton, SkinnedMesh};
 
 fn skinned() -> three_rs::core::ObjectRef {
     SkinnedMesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), None)
@@ -97,4 +97,180 @@ fn raycast_follows_the_bones() {
         at_rest.intersect_object(&mesh, false).is_empty(),
         "nothing is left at rest"
     );
+}
+
+/// A one-triangle mesh whose vertices are split between two bones, away from
+/// the origin and scaled, so that no matrix of the chain is the identity. The
+/// second bone has been moved and turned since the bind.
+fn two_bones(mut geometry: BufferGeometry) -> ObjectRef {
+    geometry.set_attribute(
+        "skinIndex",
+        BufferAttribute::new([0.0, 1.0, 0.0, 0.0].repeat(3), 4),
+    );
+    geometry.set_attribute(
+        "skinWeight",
+        BufferAttribute::new([0.25, 0.75, 0.0, 0.0].repeat(3), 4),
+    );
+    let mesh = SkinnedMesh::new(Rc::new(geometry), None);
+    mesh.borrow_mut().position.set(1.0, 2.0, 3.0);
+    mesh.borrow_mut().scale.set(2.0, 2.0, 2.0);
+    let bones = vec![Bone::new(), Bone::new()];
+    bones[1].borrow_mut().position.set(0.0, 1.0, 0.0);
+    mesh.add(&bones[0]);
+    bones[0].add(&bones[1]);
+    let skeleton = Rc::new(RefCell::new(Skeleton::new(bones.clone(), None)));
+    SkinnedMesh::bind(&mesh, skeleton, None);
+
+    bones[1].borrow_mut().position.set(0.0, 1.5, 0.5);
+    bones[1].borrow_mut().set_rotation(0.0, 0.0, 0.5);
+    mesh.update_matrix_world(true);
+    mesh
+}
+
+fn assert_close<const N: usize>(got: [f64; N], expected: [f64; N], what: &str) {
+    for (got, expected) in got.into_iter().zip(expected) {
+        assert!(
+            (got - expected).abs() < 1e-12,
+            "{what}: {got} != {expected}"
+        );
+    }
+}
+
+/// Not in three's suite: `applyBoneTransform()` with a `Vector3`, and with a
+/// `Vector4` position and direction. The expected values are three.js' own,
+/// run under node over the same scene.
+#[test]
+fn apply_bone_transform() {
+    let mesh = two_bones(triangle());
+    let object = mesh.borrow();
+    let skin = object.skinned_mesh().unwrap();
+
+    let mut position = Vector3::new(1.0, 0.0, 0.0);
+    skin.apply_bone_transform(1, &mut position);
+    let expected = [1.2677560753709318, 0.8263822325353727, 0.375];
+    assert_close(position.to_array(), expected, "Vector3");
+
+    let mut position = Vector4::new(1.0, 0.0, 0.0, 1.0);
+    skin.apply_bone_transform_vector4(1, &mut position);
+    assert_close(
+        [position.x, position.y, position.z, position.w],
+        [expected[0], expected[1], expected[2], 1.0],
+        "Vector4 position",
+    );
+
+    let mut direction = Vector4::new(1.0, 0.0, 0.0, 0.0);
+    skin.apply_bone_transform_vector4(1, &mut direction);
+    assert_close(
+        [direction.x, direction.y, direction.z, direction.w],
+        [0.9081869214177796, 0.35956915395315225, 0.0, 0.0],
+        "Vector4 direction",
+    );
+}
+
+/// The geometry [`two_bones`] is given.
+fn triangle() -> BufferGeometry {
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute(
+        "position",
+        BufferAttribute::new(vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 3),
+    );
+    geometry
+}
+
+/// Not in three's suite: `getVertexAttribute()` morphs and then skins, the
+/// normal and the tangent as directions, and a hit interpolates the results.
+/// The expected values are three.js' own, run under node over the same scene.
+#[test]
+fn get_vertex_attribute() {
+    let mut geometry = triangle();
+    geometry.set_attribute("normal", BufferAttribute::new([0.0, 0.0, 1.0].repeat(3), 3));
+    geometry.set_attribute(
+        "tangent",
+        BufferAttribute::new([1.0, 0.0, 0.0, -1.0].repeat(3), 4),
+    );
+    geometry.set_attribute(
+        "uv",
+        BufferAttribute::new(vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0], 2),
+    );
+    geometry.morph_targets_relative = true;
+    geometry.set_morph_attribute(
+        "position",
+        vec![BufferAttribute::new(
+            vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            3,
+        )],
+    );
+    geometry.set_morph_attribute(
+        "normal",
+        vec![BufferAttribute::new([1.0, 0.0, 0.0].repeat(3), 3)],
+    );
+    geometry.set_morph_attribute("uv", vec![BufferAttribute::new([0.5, 0.25].repeat(3), 2)]);
+
+    let mesh = two_bones(geometry);
+    {
+        let object = mesh.borrow();
+        let skin = object.skinned_mesh().unwrap();
+        *skin.morph_target_influences.borrow_mut() = vec![0.5];
+
+        for (name, expected) in [
+            (
+                "position",
+                [1.2677560753709318, 0.8263822325353727, 0.875, 0.0],
+            ),
+            (
+                "normal",
+                [0.4540934607088898, 0.17978457697657613, 1.0, 0.0],
+            ),
+            (
+                "tangent",
+                [0.9081869214177796, 0.35956915395315225, 0.0, -1.0],
+            ),
+            ("uv", [1.25, 0.125, 0.0, 0.0]),
+        ] {
+            let v = skin.get_vertex_attribute(name, 1).unwrap();
+            assert_close([v.x, v.y, v.z, v.w], expected, name);
+        }
+        assert!(skin.get_vertex_attribute("uv1", 1).is_none());
+    }
+
+    let raycaster = Raycaster::new(
+        Vector3::new(2.084883486216056, 3.7787968740783953, 20.0),
+        Vector3::new(0.0, 0.0, -1.0),
+        0.0,
+        f64::INFINITY,
+    );
+    let hits = raycaster.intersect_object(&mesh, false);
+    assert_eq!(hits.len(), 1);
+    assert_close([hits[0].distance], [15.91666666666667], "distance");
+    let uv = hits[0].uv.unwrap();
+    assert_close([uv.x, uv.y], [7.0 / 12.0, 11.0 / 24.0], "uv");
+    assert_close(
+        hits[0].normal.unwrap().to_array(),
+        [0.4540934607088898, 0.17978457697657613, 1.0],
+        "normal",
+    );
+}
+
+/// `skin.isInstancedMesh = true; skin.instanceMatrix = …; skin.count = n;`,
+/// which is how `webgpu_skinning_instancing` makes one skin many: the renderer
+/// asks a `SkinnedMesh` for its matrices as an `InstancedMesh`.
+#[test]
+fn instance_matrix_makes_a_skin_an_instanced_mesh() {
+    let object = skinned();
+    {
+        let node = object.borrow();
+        assert!(!node.payload.is_instanced_mesh());
+        assert!(node.payload.instance_matrix().is_none());
+    }
+
+    {
+        let mut node = object.borrow_mut();
+        let skin = node.payload.skinned_mesh_mut().unwrap();
+        skin.instance_matrix = Some(InstancedBufferAttribute::new(vec![0.0; 3 * 16], 16));
+        skin.mesh.count = Some(3);
+    }
+    let node = object.borrow();
+    assert!(node.is_skinned_mesh(), "it is still a skin");
+    assert!(node.payload.is_instanced_mesh());
+    assert_eq!(node.payload.instance_matrix().unwrap().count(), 3);
 }

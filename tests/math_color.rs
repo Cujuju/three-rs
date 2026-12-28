@@ -299,6 +299,30 @@ fn lerp_colors() {
 }
 
 #[test]
+fn lerp_hsl() {
+    let hex = |c: &Color| c.get_hex(ColorSpace::LinearSrgb);
+
+    let mut c = Color::new(1.0, 0.0, 0.0);
+    c.lerp_hsl(&Color::new(0.0, 1.0, 0.0), 0.5);
+    assert_eq!(hex(&c), 0xffff00, "Red to green passes through yellow");
+
+    let mut white = Color::new(1.0, 1.0, 1.0);
+    white.lerp_hsl(&Color::new(0.0, 0.0, 1.0), 0.5);
+    assert_eq!(hex(&white), 0x9f9fdf, "White to blue keeps the hue of blue");
+
+    let mut blue = Color::new(0.0, 0.0, 1.0);
+    blue.lerp_hsl(&Color::new(0.5, 0.5, 0.5), 0.5);
+    assert_eq!(hex(&blue), 0x4040bf, "Blue to gray keeps the hue of blue");
+
+    let mut gray = Color::new(0.2, 0.2, 0.2);
+    gray.lerp_hsl(&Color::new(0.6, 0.6, 0.6), 0.5);
+    assert!(
+        gray.r == gray.g && gray.g == gray.b,
+        "Gray to gray stays gray"
+    );
+}
+
+#[test]
 fn equals() {
     let mut a = Color::new(0.5, 0.0, 1.0);
     let b = Color::new(0.5, 1.0, 0.0);

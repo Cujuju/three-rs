@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -9,10 +9,12 @@ diagnostic( off, derivative_uniformity );
 
 // structs
 
-struct OutputStruct {
-	@location( 0 ) color: vec4<f32>
+struct OutputType {
+	@location( 0 ) m0 : vec4<f32>,
+	@location( 1 ) m1 : f32,
+	
 };
-var<private> output : OutputStruct;
+var<private> output : OutputType;
 
 // uniforms
 @binding( 0 ) @group( 0 ) var nodeUniform0_sampler : sampler;
@@ -28,7 +30,7 @@ var<uniform> object : objectStruct;
 var<private> nodeVar0 : vec4<f32>;
 
 // codes
-fn beautyTexelFromScreen ( screenTexel : vec2<i32>, beautySize : vec2<f32>, resolveSize : vec2<f32> ) -> vec2<i32> {
+fn fn144 ( screenTexel : vec2<i32>, beautySize : vec2<f32>, resolveSize : vec2<f32> ) -> vec2<i32> {
 
 	
 
@@ -38,19 +40,32 @@ fn beautyTexelFromScreen ( screenTexel : vec2<i32>, beautySize : vec2<f32>, reso
 }
 
 
+fn fn34 ( color : vec4<f32> ) -> vec4<f32> {
+
+	var nodeVar0 : vec4<f32>;
+
+
+	nodeVar0 = select( vec4<f32>( 0.0 ), min( color, vec4<f32>( 65504.0 ) ), ( color > vec4<f32>( 0.0 ) ) );
+
+
+	return nodeVar0;
+
+}
+
+
 
 
 @fragment
-fn main( @builtin( position ) fragCoord : vec4<f32> ) -> OutputStruct {
+fn main( @builtin( position ) fragCoord : vec4<f32> ) -> OutputType {
 
 	// flow
 	// code
 
-	nodeVar0 = textureLoad( nodeUniform0, beautyTexelFromScreen( vec2<i32>( floor( ( fragCoord.xy - vec2<f32>( 0.5 ) ) ) ), vec2<f32>( textureDimensions( nodeUniform0, 0 ) ), object.nodeUniform1 ), u32( 0u ) );
+	nodeVar0 = textureLoad( nodeUniform0, fn144( vec2<i32>( floor( ( fragCoord.xy - vec2<f32>( 0.5 ) ) ) ), vec2<f32>( textureDimensions( nodeUniform0, 0 ) ), object.nodeUniform1 ), u32( 0u ) );
+	output.m0 = fn34( nodeVar0 );
+	output.m1 = 1.0;
 
 	// result
-
-	output.color = max( nodeVar0, vec4<f32>( 0.0 ) );
 
 	return output;
 

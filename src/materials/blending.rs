@@ -116,6 +116,35 @@ pub(crate) fn blend_operation(equation: BlendEquation) -> wgpu::BlendOperation {
     }
 }
 
+/// `WebGPUPipelineUtils._getBlendComponent( blendSrc, blendDst, blendEquation )`.
+///
+/// WebGPU requires both factors to be `one` for the `min` and `max`
+/// operations. WebGL ignores the factors for these, so they are set to `one`.
+fn blend_component(
+    src: BlendFactor,
+    dst: BlendFactor,
+    equation: BlendEquation,
+) -> wgpu::BlendComponent {
+    let operation = blend_operation(equation);
+    let ignore_factors = matches!(
+        operation,
+        wgpu::BlendOperation::Min | wgpu::BlendOperation::Max
+    );
+    let factor = |factor| {
+        if ignore_factors {
+            wgpu::BlendFactor::One
+        } else {
+            blend_factor(factor)
+        }
+    };
+
+    wgpu::BlendComponent {
+        src_factor: factor(src),
+        dst_factor: factor(dst),
+        operation,
+    }
+}
+
 /// `BlendMode` (`three.js/src/renderers/common/BlendMode.js`) — the blending
 /// fields `_getBlending()` reads, as one value.
 ///
@@ -239,16 +268,8 @@ pub(crate) fn blending(mode: &BlendMode) -> Option<wgpu::BlendState> {
             let equation_alpha = mode.blend_equation_alpha.unwrap_or(mode.blend_equation);
 
             Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: blend_factor(mode.blend_src),
-                    dst_factor: blend_factor(mode.blend_dst),
-                    operation: blend_operation(mode.blend_equation),
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: blend_factor(src_alpha),
-                    dst_factor: blend_factor(dst_alpha),
-                    operation: blend_operation(equation_alpha),
-                },
+                color: blend_component(mode.blend_src, mode.blend_dst, mode.blend_equation),
+                alpha: blend_component(src_alpha, dst_alpha, equation_alpha),
             })
         }
         Blending::No => None,
@@ -382,8 +403,15 @@ mod tests {
             rows(&mode),
             Some((
                 (F::SrcAlpha, F::OneMinusSrcAlpha, Op::ReverseSubtract),
-                (F::One, F::Zero, Op::Max)
+                (F::One, F::One, Op::Max)
             ))
+        );
+
+        // `min` and `max` ignore the factors, and WebGPU only accepts `one`.
+        mode.blend_equation = BlendEquation::Min;
+        assert_eq!(
+            rows(&mode),
+            Some(((F::One, F::One, Op::Min), (F::One, F::One, Op::Max)))
         );
     }
 

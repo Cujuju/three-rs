@@ -352,6 +352,10 @@ fn intersects_sphere() {
 
     b.translate(&Vector3::new(2.0, 2.0, 2.0));
     assert!(!a.intersects_sphere(&b));
+
+    // `new Sphere( center )` is empty: the default radius is -1.
+    let c = Sphere::new(Vector3::new(0.5, 0.5, 0.5), -1.0);
+    assert!(!a.intersects_sphere(&c), "Empty sphere does not intersect.");
 }
 
 #[test]
@@ -694,4 +698,34 @@ fn set_from_object_precise_is_tighter() {
         compare_box(&conservative, &expected, None),
         "conservative: {conservative:?}"
     );
+}
+
+// `Box3.expandByObject()` on a `BatchedMesh`: the object's own `boundingBox`,
+// over its instances where they are, precise or not. The packed geometry's box
+// would be one unit cube at the origin.
+#[test]
+fn a_batched_mesh_uses_its_own_box() {
+    use three_rs::geometries::box_geometry;
+    use three_rs::materials::MeshBasicNodeMaterial;
+    use three_rs::objects::BatchedMesh;
+
+    let mesh = BatchedMesh::new(2, 100, 100, MeshBasicNodeMaterial::default());
+    {
+        let mut object = mesh.borrow_mut();
+        object.position.set(0.0, 10.0, 0.0);
+        let batched = object.payload.batched_mesh_mut().unwrap();
+        let cube = batched.add_geometry(&box_geometry(1.0, 1.0, 1.0, 1, 1, 1));
+        for x in [-3.0, 5.0] {
+            let id = batched.add_instance(cube);
+            let mut matrix = Matrix4::identity();
+            matrix.make_translation(x, 0.0, 0.0);
+            batched.set_matrix_at(id, &matrix);
+        }
+    }
+    let expected = Box3::new(Vector3::new(-3.5, 9.5, -0.5), Vector3::new(5.5, 10.5, 0.5));
+    for precise in [false, true] {
+        let mut box_ = Box3::default();
+        box_.set_from_object(&mesh, precise);
+        assert!(compare_box(&box_, &expected, None), "{precise}: {box_:?}");
+    }
 }

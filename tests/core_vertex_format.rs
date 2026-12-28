@@ -1,7 +1,7 @@
 //! `ArrayKind::vertex_format` row by row: every element kind × item size 1..4
 //! × `normalized` × interleaved.
 //!
-//! The expected column is derived from three r187 by hand, not from the port:
+//! The expected column is derived from three r188 by hand, not from the port:
 //! `WebGPUAttributeUtils.createAttribute()` first widens a non-normalized,
 //! non-interleaved `Int8`/`Int16` array to `Int32Array` and `Uint8`/`Uint16`
 //! to `Uint32Array`; `_getVertexFormat()` then maps item size 1 through
@@ -11,10 +11,8 @@
 //! size padded to a 4-byte stride. A missing entry is three's "Vertex format
 //! not supported yet" — a panic here. `Uint8ClampedArray` is in neither map.
 //!
-//! `F16` is `Float16BufferAttribute`, whose prefix list is `[ 'float16' ]`.
-//! three also widens its `Uint16Array` to `Uint32Array` before the lookup
-//! (so a three `float16x3` request comes out as an invalid `float16x3`); the
-//! port keeps the halves, which is the format three means.
+//! `F16` is `Float16Array`, whose prefix list is `[ 'float16' ]` and which
+//! nothing widens.
 
 use three_rs::core::ArrayKind;
 use wgpu::VertexFormat;

@@ -1,17 +1,18 @@
 //! Port of `three.js/examples/jsm/tsl/display/FXAANode.js`.
 //!
-//! The JS builds one `Fn` with a layout, `FxaaPixelShader( uv, texSize )`,
-//! out of a handful of helper arrow functions and layout-less `Fn`s
-//! (`Sample`, `SampleLuminance`, `SampleLuminanceOffset`) that inline at
-//! their call sites. The port keeps the same helpers as Rust closures and
-//! functions, in the same order, so the statements land in the same order
-//! as in three's dump (`webgpu_postprocessing_fxaa`, `m05`).
+//! The JS builds `ApplyFXAA( uv, texSize )` out of a handful of helper arrow
+//! functions and `Fn`s (`Sample`, `SampleLuminance`,
+//! `SampleLuminanceOffset`). None of them has a layout (`ApplyFXAA` lost its
+//! own in r188), so all of it is inlined in the fragment `main()`. The port
+//! keeps the same helpers as Rust closures and functions, in the same order,
+//! so the statements land in the same order as in three's dump
+//! (`webgpu_postprocessing_fxaa`, `m04`).
 
 use std::rc::Rc;
 
 use crate::nodes::node::{FnDef, SettableValue, Type};
 use crate::nodes::tsl::{
-    block, boolean, break_loop, call, float, if_else, if_then, int, loop_range, shader_fn,
+    block, boolean, break_loop, call, float, if_else, if_then, inline_fn, int, loop_range,
     smoothstep, texture_bias, to_var, uint, uniform_array_f32, uniform_settable, uv, vec2,
     vec2_join, vec3, UniformArray,
 };
@@ -64,10 +65,10 @@ impl FxaaNode {
     pub fn new(map: &Texture) -> Self {
         let (inv_size_node, inv_size) = uniform_settable(Type::Vec2, vec![0.0, 0.0]);
 
-        let def = fxaa_pixel_shader(map);
+        let apply_fxaa = apply_fxaa(map);
         // `fxaa = Fn( () => ApplyFXAA( uvNode, this._invSize ) )`, with
         // `uvNode` the RTT texture node's own `uv()`.
-        let node = call(&def, vec![uv(), inv_size_node]);
+        let node = call(&apply_fxaa, vec![uv(), inv_size_node]);
 
         Self {
             map: map.clone(),
@@ -90,99 +91,88 @@ impl FxaaNode {
     }
 }
 
-/// `ApplyFXAA`, the `Fn` whose layout names it `FxaaPixelShader`.
-fn fxaa_pixel_shader(map: &Texture) -> Rc<FnDef> {
+/// `ApplyFXAA( uv, texSize )`, an `Fn` without a layout.
+fn apply_fxaa(map: &Texture) -> Rc<FnDef> {
     let map = map.clone();
-    shader_fn(
-        Some("FxaaPixelShader"),
-        vec![("uv", Type::Vec2), ("texSize", Type::Vec2)],
-        Type::Vec4,
-        move |args| {
-            let (uv, tex_size) = (args[0].clone(), args[1].clone());
+    inline_fn(2, Type::Vec4, move |args| {
+        let (uv, tex_size) = (args[0].clone(), args[1].clone());
 
-            // `EDGE_STEP_COUNT = float( 6 )`: three writes a `Loop` bound as
-            // the constant's value in the index type, so the header reads
-            // `i < 6` — the port hands `loop_range` the `int` directly.
-            let edge_steps = uniform_array_f32(&[1.0, 1.5, 2.0, 2.0, 2.0, 4.0]);
+        // `EDGE_STEP_COUNT = float( 6 )`: three writes a `Loop` bound as
+        // the constant's value in the index type, so the header reads
+        // `i < 6` — the port hands `loop_range` the `int` directly.
+        let edge_steps = uniform_array_f32(&[1.0, 1.5, 2.0, 2.0, 2.0, 4.0]);
 
-            // `textureNode.bias( - 100 ).sample( uv )`.
-            let sample = |uv: NodeRef| texture_bias(&map, uv, float(-100.0));
-            let sample_luminance = |uv: NodeRef| sample(uv).rgb().dot(vec3(0.3, 0.59, 0.11));
-            let sample_luminance_offset = |uv: &NodeRef, u: f64, v: f64| {
-                let shifted_uv = uv.add(tex_size.mul(vec2(u, v)));
-                sample_luminance(shifted_uv)
-            };
+        // `textureNode.bias( - 100 ).sample( uv )`.
+        let sample = |uv: NodeRef| texture_bias(&map, uv, float(-100.0));
+        let sample_luminance = |uv: NodeRef| sample(uv).rgb().dot(vec3(0.3, 0.59, 0.11));
+        let sample_luminance_offset = |uv: &NodeRef, u: f64, v: f64| {
+            let shifted_uv = uv.add(tex_size.mul(vec2(u, v)));
+            sample_luminance(shifted_uv)
+        };
 
-            let l = {
-                let m = sample_luminance(uv.clone());
+        let l = {
+            let m = sample_luminance(uv.clone());
 
-                let n = sample_luminance_offset(&uv, 0.0, -1.0);
-                let e = sample_luminance_offset(&uv, 1.0, 0.0);
-                let s = sample_luminance_offset(&uv, 0.0, 1.0);
-                let w = sample_luminance_offset(&uv, -1.0, 0.0);
+            let n = sample_luminance_offset(&uv, 0.0, -1.0);
+            let e = sample_luminance_offset(&uv, 1.0, 0.0);
+            let s = sample_luminance_offset(&uv, 0.0, 1.0);
+            let w = sample_luminance_offset(&uv, -1.0, 0.0);
 
-                let ne = sample_luminance_offset(&uv, 1.0, -1.0);
-                let nw = sample_luminance_offset(&uv, -1.0, -1.0);
-                let se = sample_luminance_offset(&uv, 1.0, 1.0);
-                let sw = sample_luminance_offset(&uv, -1.0, 1.0);
+            let ne = sample_luminance_offset(&uv, 1.0, -1.0);
+            let nw = sample_luminance_offset(&uv, -1.0, -1.0);
+            let se = sample_luminance_offset(&uv, 1.0, 1.0);
+            let sw = sample_luminance_offset(&uv, -1.0, 1.0);
 
-                // `max( s, e, n, w, m )` folds left.
-                let highest = s.max(&e).max(&n).max(&w).max(&m);
-                let lowest = s.min(&e).min(&n).min(&w).min(&m);
-                let contrast = highest.sub(&lowest);
+            // `max( s, e, n, w, m )` folds left.
+            let highest = s.max(&e).max(&n).max(&w).max(&m);
+            let lowest = s.min(&e).min(&n).min(&w).min(&m);
+            let contrast = highest.sub(&lowest);
 
-                Luminance {
-                    m,
-                    n,
-                    e,
-                    s,
-                    w,
-                    ne,
-                    nw,
-                    se,
-                    sw,
-                    highest,
-                    contrast,
-                }
-            };
+            Luminance {
+                m,
+                n,
+                e,
+                s,
+                w,
+                ne,
+                nw,
+                se,
+                sw,
+                highest,
+                contrast,
+            }
+        };
 
-            let final_uv = to_var(None, uv.clone());
+        let final_uv = to_var(None, uv.clone());
 
-            // `ShouldSkipPixel( l )`.
-            let threshold = float(0.0312).max(float(0.063).mul(&l.highest));
-            let should_skip = l.contrast.less_than(threshold);
+        // `ShouldSkipPixel( l )`.
+        let threshold = float(0.0312).max(float(0.063).mul(&l.highest));
+        let should_skip = l.contrast.less_than(threshold);
 
-            let pixel_blend = determine_pixel_blend_factor(&l);
-            let (edge, mut edge_statements) = determine_edge(&tex_size, &l);
-            let (edge_blend, edge_blend_statements) = determine_edge_blend_factor(
-                &tex_size,
-                &l,
-                &edge,
-                &uv,
-                &edge_steps,
-                &sample_luminance,
-            );
-            edge_statements.extend(edge_blend_statements);
+        let pixel_blend = determine_pixel_blend_factor(&l);
+        let (edge, mut edge_statements) = determine_edge(&tex_size, &l);
+        let (edge_blend, edge_blend_statements) =
+            determine_edge_blend_factor(&tex_size, &l, &edge, &uv, &edge_steps, &sample_luminance);
+        edge_statements.extend(edge_blend_statements);
 
-            let final_blend = pixel_blend.max(&edge_blend);
+        let final_blend = pixel_blend.max(&edge_blend);
 
-            edge_statements.push(if_else(
-                edge.is_horizontal.clone(),
-                vec![final_uv
-                    .y()
-                    .add_assign(edge.pixel_step.mul(final_blend.clone()))],
-                vec![final_uv.x().add_assign(edge.pixel_step.mul(final_blend))],
-            ));
+        edge_statements.push(if_else(
+            edge.is_horizontal.clone(),
+            vec![final_uv
+                .y()
+                .add_assign(edge.pixel_step.mul(final_blend.clone()))],
+            vec![final_uv.x().add_assign(edge.pixel_step.mul(final_blend))],
+        ));
 
-            block(
-                vec![
-                    final_uv.clone(),
-                    if_then(should_skip.not(), edge_statements),
-                ],
-                sample(final_uv),
-            )
-        },
-    )
+        block(
+            vec![
+                final_uv.clone(),
+                if_then(should_skip.not(), edge_statements),
+            ],
+            sample(final_uv),
+        )
+    })
 }
 
 /// `DeterminePixelBlendFactor( l )`.

@@ -36,7 +36,7 @@ So the rung is gated on what the image cannot see:
 | --- | --- |
 | `src/core/indirect_storage_buffer_attribute.rs` | `IndirectStorageBufferAttribute`: a `u32` array with a `BufferId`, one GPU buffer that is both `STORAGE` and `INDIRECT` |
 | `src/core/buffer_geometry.rs` | `BufferGeometry::set_indirect()` / `indirect()` / `instance_count`; `BufferAttribute::new_instanced()` (`InstancedBufferAttribute`) |
-| `src/nodes/node.rs`, `src/nodes/tsl.rs` | `struct_type()` / `storage_struct()` (`struct()` and `storage( attr, structType )`), `.get( member )`; `atomic_store` and the other atomic functions |
+| `src/nodes/node.rs`, `src/nodes/tsl.rs` | `struct_type()` / `storage_struct()` (`struct()` and `storageStruct( attr, structType )`), `.get( member )`; `atomic_store` and the other atomic functions |
 | `src/nodes/builder.rs` | the `// structs` declaration, the struct storage binding, `atomic< u32 >` members, and the storage buffers declared before the uniform structs (three's order) |
 | `src/renderer/mod.rs` | `drawIndirect` / `drawIndexedIndirect` from the geometry's attribute; `read_indirect_buffer()`; `compute_indirect()`; the compute stage now sees `time` |
 | `src/materials/mod.rs` | `force_single_pass`, which keeps a transparent `DoubleSide` material in one draw as three does |

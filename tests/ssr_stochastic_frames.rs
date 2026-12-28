@@ -1,20 +1,19 @@
-//! `ssr()` with `stochastic: true`, over frames. The page that uses it,
-//! `webgpu_postprocessing_ssr_denoise`, is not ported yet, so there is no
-//! rung; the SSR shader is gated against three's dump in
-//! `tests/nodes_display_wgsl.rs`, and what it renders is checked here.
+//! `ssr()` with `stochastic: true`, over frames. The SSR shader is gated
+//! against three's dump in `tests/nodes_display_wgsl.rs`; what it renders is
+//! checked here.
 //!
 //! A white unlit box standing on a black floor, in front of a black
-//! background, with every pixel a mirror (`metalness 1`, `roughness 0`) and
-//! no environment, so the only light SSR can find is the box's:
+//! background, with every pixel perfectly smooth (`roughness 0`), so the only
+//! light SSR can find is the box's:
 //!
 //! * the floor shows the box where its mirror image lands, and nothing
 //!   anywhere else: the box's own faces reflect the black floor or miss, and a
-//!   miss with no environment is black;
-//! * `intensity = 0` zeroes the colour;
+//!   miss leaves the pixel empty for the material's environment to fill;
+//! * `intensity = 0` zeroes the colour and its coverage;
 //! * each frame advances the noise index, so two consecutive frames differ,
 //!   but they are two samples of one reflection, so their means agree;
-//! * nothing is NaN, and alpha carries the hit's ray length, which is
-//!   positive.
+//! * nothing is NaN, and alpha is the hit's coverage: in `(0, 1]`, and never
+//!   less than the radiance premultiplied by it.
 //!
 //! The SSR target is read back as half floats, before any tone mapping or
 //! colour-space conversion.
@@ -26,9 +25,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use three_rs::geometries::{box_geometry, plane_geometry};
-use three_rs::nodes::display::{ssr, SampleFn, SsrNode, SsrOptions};
+use three_rs::nodes::display::{ssr, SsrNode, SsrOptions};
 use three_rs::nodes::mrt;
-use three_rs::nodes::tsl::{float, normal_view, output_property, pack_normal_to_rgb, texture_uv};
+use three_rs::nodes::tsl::{
+    float, normal_view, output_property, pack_normal_to_rgb, sample, texture_uv,
+};
 use three_rs::{
     pass, Color, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, RenderPipeline, Renderer,
     RendererParameters, Scene, Vector3,
@@ -161,13 +162,16 @@ fn ssr_stochastic_reflects_the_box_in_the_floor() {
     let _ = scene_pass.texture_node("normal");
 
     let normal_texture = scene_pass.texture_named("normal");
-    let normal: SampleFn =
-        Rc::new(move |coord| texture_uv(&normal_texture, coord).mul(2.0).sub(1.0));
+    let normal = sample(move |coord| texture_uv(&normal_texture, coord).mul(2.0).sub(1.0));
+    let color_texture = scene_pass.texture();
+    let color = sample(move |coord| texture_uv(&color_texture, coord));
     let ssr_node = ssr(
-        &scene_pass.texture(),
+        &color,
         &scene_pass.depth_texture(),
-        normal,
-        SsrOptions::new(float(1.0), Some(float(0.0))).with_stochastic(true),
+        &normal,
+        SsrOptions::new()
+            .with_stochastic(true)
+            .with_roughness(float(0.0)),
         camera,
     );
     assert!(ssr_node.stochastic());
@@ -214,14 +218,14 @@ fn ssr_stochastic_reflects_the_box_in_the_floor() {
         "the mirror image is lit ({image_lit} of {} pixels)",
         image.len()
     );
-    // A hit carries its ray length in alpha.
+    // A hit carries its coverage in alpha, and white light premultiplied by it.
     for &i in &lit {
         assert!(
-            first[i][3] > 0.0 && first[i][3] < 5.0,
-            "pixel ({}, {}) is a hit with ray length {}",
+            first[i][3] >= brightness(&first[i]) - 1e-3 && first[i][3] <= 1.0,
+            "pixel ({}, {}) = {:?} is a hit with coverage outside its range",
             i as u32 % SIZE,
             i as u32 / SIZE,
-            first[i][3]
+            first[i]
         );
     }
 
@@ -246,12 +250,11 @@ fn ssr_stochastic_reflects_the_box_in_the_floor() {
         "the two frames' means agree within a few levels ({m1} vs {m2})"
     );
 
-    // `intensity = 0` zeroes the colour.
+    // `intensity = 0` zeroes the colour and the coverage.
     ssr_node.intensity().set(vec![0.0]);
     let dark = frame(&mut pipeline, &mut renderer, &ssr_node);
     assert!(
-        dark.iter()
-            .all(|t| t[0] == 0.0 && t[1] == 0.0 && t[2] == 0.0),
-        "intensity 0 leaves no colour"
+        dark.iter().flatten().all(|&v| v == 0.0),
+        "intensity 0 leaves nothing"
     );
 }

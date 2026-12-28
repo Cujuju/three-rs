@@ -83,9 +83,9 @@ pub fn capsule_geometry(
         let mut u_offset = 0.0;
 
         if iy == 0 {
-            u_offset = 0.5 / radial_segments as f64;
-        } else if iy == num_vertical_segments {
             u_offset = -0.5 / radial_segments as f64;
+        } else if iy == num_vertical_segments {
+            u_offset = 0.5 / radial_segments as f64;
         }
 
         for ix in 0..=radial_segments {

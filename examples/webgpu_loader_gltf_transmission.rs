@@ -111,13 +111,13 @@ pub fn init() -> App {
         .unwrap();
 
     // `texture.mapping = THREE.EquirectangularReflectionMapping`, then
-    // `scene.background` / `scene.environment` off the one PMREM, with
-    // `backgroundBlurriness = 0.35` making the skybox a cubeUV read of it
-    // rather than the sharp cube.
+    // `scene.background = scene.environment = texture`: the environment is
+    // PMREM-filtered, the background, with `backgroundBlurriness = 0.35`, is
+    // blurred by the renderer.
     let mut environment = PmremEnvironment::from_equirectangular(&texture);
     environment.update(&mut renderer).unwrap();
 
-    scene.background = Some(Background::Pmrem(environment.handle()));
+    scene.background = Some(Background::Equirectangular(texture));
     scene.background_blurriness = 0.35;
     scene.environment = Some(environment.handle());
 

@@ -39,9 +39,6 @@ pub const DPR: f64 = 1.0;
 /// `new THREE.InstancedMesh( geometry, material, 120 )`.
 const COUNT: usize = 120;
 
-/// `Math.random()` draws `new Inspector()` makes before the instance loop.
-const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 pub struct App {
     pub renderer: Renderer,
     pub scene: Scene,
@@ -107,11 +104,6 @@ pub fn init() -> App {
     let mut dummy = Object3D::default();
     let mut color = Color::new(1.0, 1.0, 1.0);
     let mut random = DeterministicRandom::new();
-    // `renderer.inspector = new Inspector()` runs before this loop and each of
-    // the inspector's five `List`s draws one `Math.random()` for its DOM id
-    // (`examples/jsm/inspector/ui/List.js:11`), so the instance loop starts
-    // five draws in — the same skip `webgpu_tsl_galaxy` makes.
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     for i in 0..COUNT {
         dummy.position.x = random.next() * 4.0 - 2.0;

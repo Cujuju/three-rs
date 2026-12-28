@@ -10,7 +10,8 @@
 
 use super::math_utils::{clamp, euclidean_modulo, js_max, js_min, lerp};
 use super::vector3::js_round;
-use super::{ColorSpace, Matrix3, Vector3};
+
+use super::{ColorSpace, Matrix3, Transfer, Vector3};
 
 /// The `{ h, s, l }` object `Color.getHSL()` fills in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -293,8 +294,17 @@ impl Color {
 
     /// `Color.lerpHSL()`.
     pub fn lerp_hsl(&mut self, color: &Self, alpha: f64) -> &mut Self {
-        let a = self.get_hsl(ColorSpace::LinearSrgb);
-        let b = color.get_hsl(ColorSpace::LinearSrgb);
+        let mut a = self.get_hsl(ColorSpace::LinearSrgb);
+        let mut b = color.get_hsl(ColorSpace::LinearSrgb);
+
+        // Hue is undefined for gray: take it from the other color.
+
+        if a.s == 0.0 {
+            a.h = b.h;
+        }
+        if b.s == 0.0 {
+            b.h = a.h;
+        }
 
         let h = lerp(a.h, b.h, alpha);
         let s = lerp(a.s, b.s, alpha);
@@ -344,7 +354,7 @@ impl Color {
     /// `ColorManagement.colorSpaceToWorking()`: the working space is
     /// linear-sRGB, so only an sRGB source needs decoding.
     fn color_space_to_working(&mut self, source: ColorSpace) -> &mut Self {
-        if source == ColorSpace::Srgb {
+        if source.transfer() == Transfer::Srgb {
             self.r = srgb_to_linear(self.r);
             self.g = srgb_to_linear(self.g);
             self.b = srgb_to_linear(self.b);
@@ -354,7 +364,7 @@ impl Color {
 
     /// `ColorManagement.workingToColorSpace()`.
     fn working_to_color_space(&mut self, target: ColorSpace) -> &mut Self {
-        if target == ColorSpace::Srgb {
+        if target.transfer() == Transfer::Srgb {
             self.r = linear_to_srgb(self.r);
             self.g = linear_to_srgb(self.g);
             self.b = linear_to_srgb(self.b);

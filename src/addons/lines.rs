@@ -75,6 +75,9 @@ impl LineSegmentsGeometry {
     /// one vertex buffer of stride 24; `instanceCount` becomes the buffer's
     /// count, one instance per segment.
     ///
+    /// Setting as many segments as there already are refills that buffer
+    /// instead of making a new one, so per-frame updates do not leak buffers.
+    ///
     /// It also recomputes the bounding volumes, because the quad's own
     /// `position` says nothing about where the line is.
     pub fn set_positions(&mut self, array: impl Into<Vec<f32>>) -> &mut Self {
@@ -84,22 +87,20 @@ impl LineSegmentsGeometry {
             "three-rs: LineSegmentsGeometry::set_positions wants xyz xyz per segment, got {} floats",
             array.len()
         );
-        let instance_buffer = Rc::new(InterleavedBuffer::new_instanced(array, 6, 1));
-        let count = instance_buffer.count();
-        self.geometry.set_attribute(
-            "instanceStart",
-            BufferAttribute::interleaved(instance_buffer.clone(), 3, 0, false),
-        );
-        self.geometry.set_attribute(
-            "instanceEnd",
-            BufferAttribute::interleaved(instance_buffer, 3, 3, false),
+        let count = array.len() / 6;
+        set_instance_pair(
+            &mut self.geometry,
+            ["instanceStart", "instanceEnd"],
+            array,
+            3,
         );
         self.geometry.instance_count = Some(count);
         self.geometry.bounding_sphere = self.compute_bounding_sphere();
         self
     }
 
-    /// `setColors( array )` — `rgb rgb` per segment.
+    /// `setColors( array )` — `rgb rgb` per segment, into the buffer already
+    /// there when the count is unchanged, as [`set_positions`](Self::set_positions).
     pub fn set_colors(&mut self, array: impl Into<Vec<f32>>) -> &mut Self {
         let array: Vec<f32> = array.into();
         assert!(
@@ -107,14 +108,11 @@ impl LineSegmentsGeometry {
             "three-rs: LineSegmentsGeometry::set_colors wants rgb rgb per segment, got {} floats",
             array.len()
         );
-        let instance_color_buffer = Rc::new(InterleavedBuffer::new_instanced(array, 6, 1));
-        self.geometry.set_attribute(
-            "instanceColorStart",
-            BufferAttribute::interleaved(instance_color_buffer.clone(), 3, 0, false),
-        );
-        self.geometry.set_attribute(
-            "instanceColorEnd",
-            BufferAttribute::interleaved(instance_color_buffer, 3, 3, false),
+        set_instance_pair(
+            &mut self.geometry,
+            ["instanceColorStart", "instanceColorEnd"],
+            array,
+            3,
         );
         self
     }
@@ -335,6 +333,37 @@ impl Wireframe {
     }
 }
 
+/// Sets a start / end attribute pair over one `InstancedInterleavedBuffer`,
+/// `item_size` elements each. A pair already holding as many instances keeps
+/// its buffer, which takes the new array and is marked for upload.
+fn set_instance_pair(
+    geometry: &mut BufferGeometry,
+    [start, end]: [&str; 2],
+    array: Vec<f32>,
+    item_size: usize,
+) {
+    let stride = 2 * item_size;
+    let existing = geometry
+        .get_attribute(start)
+        .filter(|attribute| attribute.count() == array.len() / stride)
+        .and_then(BufferAttribute::data_buffer);
+
+    if let Some(buffer) = existing {
+        *buffer.data_mut() = array.into();
+        buffer.set_needs_update();
+    } else {
+        let buffer = Rc::new(InterleavedBuffer::new_instanced(array, stride, 1));
+        geometry.set_attribute(
+            start,
+            BufferAttribute::interleaved(buffer.clone(), item_size, 0, false),
+        );
+        geometry.set_attribute(
+            end,
+            BufferAttribute::interleaved(buffer, item_size, item_size, false),
+        );
+    }
+}
+
 /// `new LineSegments2( geometry, material )` — `extends Mesh`.
 pub struct LineSegments2;
 
@@ -374,15 +403,11 @@ impl LineSegments2 {
             distance = (distance as f64 + length) as f32;
             distances.push(distance);
         }
-        let buffer = Rc::new(InterleavedBuffer::new_instanced(distances, 2, 1));
-        let geometry = Rc::make_mut(&mut mesh.geometry);
-        geometry.set_attribute(
-            "instanceDistanceStart",
-            BufferAttribute::interleaved(buffer.clone(), 1, 0, false),
-        );
-        geometry.set_attribute(
-            "instanceDistanceEnd",
-            BufferAttribute::interleaved(buffer, 1, 1, false),
+        set_instance_pair(
+            Rc::make_mut(&mut mesh.geometry),
+            ["instanceDistanceStart", "instanceDistanceEnd"],
+            distances,
+            1,
         );
         object
     }
@@ -403,6 +428,7 @@ impl LineSegments2 {
             morph_target_influences: Vec::new(),
             line_segments: Some(LineSegments2State::default()),
             count: None,
+            is_sky_mesh: false,
         });
         object.into_node()
     }

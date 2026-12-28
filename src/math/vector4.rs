@@ -226,9 +226,11 @@ impl Vector4 {
     pub fn set_axis_angle_from_quaternion(&mut self, q: &Quaternion) -> &mut Self {
         // http://www.euclideanspace.com/maths/geometry/rotations/conversions/quaternionToAngle/index.htm
         // q is assumed to be normalized
-        self.w = 2.0 * q.w.acos();
+        let qw = clamp(q.w, -1.0, 1.0);
 
-        let s = (1.0 - q.w * q.w).sqrt();
+        self.w = 2.0 * qw.acos();
+
+        let s = (1.0 - qw * qw).sqrt();
 
         if s < 0.0001 {
             self.x = 1.0;

@@ -10,8 +10,7 @@
 //!
 //! The `Inspector` UI and its two `scaleVector` sliders are hidden by
 //! `clean-page.js` and touch nothing but the uniform's default, so they are not
-//! ported. Unlike `webgpu_tsl_galaxy`, this page's `Inspector` draws no
-//! `Math.random`, because nothing in the scene is a `range()`.
+//! ported. Nothing on the page draws from `Math.random`.
 
 use std::rc::Rc;
 
@@ -46,7 +45,7 @@ pub struct Particles {
     pub particle: StorageArray,
     /// `const velocityArray = instancedArray( particleCount, 'vec2' );`
     pub velocity: StorageArray,
-    /// `computeNode` — `Update Particles`, run every frame, carrying
+    /// `computeNode` — `Points / Update`, run every frame, carrying
     /// `precomputeShaderNode` as its `onInit`.
     pub update: ComputeFlow,
 }
@@ -70,13 +69,15 @@ pub fn particles() -> Particles {
         let angle = instance_index().to(Type::F32).mul(0.005).mul(two_pi());
         let angle = to_var(None, angle);
         let speed = to_var(None, instance_index().to(Type::F32).mul(1e-8).add(1e-7));
-        ComputeFlow::new(
+        let mut precompute = ComputeFlow::new(
             vec![velocity.element(instance_index()).assign(vec2_join(vec![
                 angle.sin().mul(speed.clone()),
                 angle.cos().mul(speed),
             ]))],
             PARTICLE_COUNT,
-        )
+        );
+        precompute.name = Some("Points / Initialize Positions".to_string());
+        precompute
     };
 
     // ```js
@@ -85,7 +86,7 @@ pub fn particles() -> Particles {
     //     const velocity = velocityArray.element( instanceIndex );
     //     ...
     // } )().compute( particleCount );
-    // computeUpdate.setName( 'Update Particles' );
+    // computeUpdate.setName( 'Points / Update' );
     // ```
     let update = {
         // `uniform( scaleVector )` and `uniform( pointerVector )`. Neither is
@@ -129,7 +130,7 @@ pub fn particles() -> Particles {
             ],
             PARTICLE_COUNT,
         );
-        update.name = Some("Update Particles".to_string());
+        update.name = Some("Points / Update".to_string());
         update.on_init = Some(Box::new(precompute));
         update
     };

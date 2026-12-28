@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>type promotion</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{ "imports": { "three/webgpu": "../build/three.webgpu.js", "three/tsl": "../build/three.tsl.js" } }
+		</script>
+		<script type="module">
+
+			// One kernel whose every statement mixes component types: what an operator
+			// or a math method promotes its operands to, and where a bare number
+			// follows them instead (`NodeBuilder.getPromotedComponentType()`).
+
+			import * as THREE from 'three/webgpu';
+			import { Fn, instancedArray, instanceIndex, uniform, float, int, uint, bool, vec3, ivec2, ivec3, mat3, mix, max, min, pow, step, clamp, dot, cross, smoothstep, refract } from 'three/tsl';
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			await renderer.init();
+
+			const out = instancedArray( 64, 'vec4' );
+			const f = uniform( 1.5, 'float' );
+			const i = uniform( 3, 'int' );
+			const v = uniform( new THREE.Vector3( 1, 2, 3 ), 'vec3' );
+			const m = uniform( new THREE.Matrix3(), 'mat3' );
+			const u = instanceIndex;
+			const iv = ivec3( i, 2, 3 );
+
+			const probes = [
+				// operators
+				() => u.mul( 2 ), () => u.mul( 2.7 ), () => u.mul( float( 2.7 ) ), () => u.sub( - 1 ), () => i.add( 3e9 ),
+				() => i.add( u ), () => i.mul( f ), () => f.mul( i ), () => iv.mul( f ), () => v.mul( i ), () => v.add( iv ),
+				() => u.mod( 4 ), () => i.mod( u ), () => i.mod( f ), () => v.mod( 2 ),
+				() => u.shiftLeft( i ), () => i.shiftRight( 2 ), () => i.bitAnd( 7 ), () => u.bitXor( i ), () => i.bitNot(),
+				() => m.mul( i ).mul( v ), () => i.mul( m ).mul( v ), () => m.mul( v ), () => v.mul( m ),
+				() => u.lessThan( 4 ), () => i.greaterThan( u ), () => u.equal( f ), () => u.greaterThan( 0 ).and( i.lessThan( 2 ) ),
+				() => u.oneMinus(), () => i.negate(), () => i.not(),
+				// math methods
+				() => max( i, f ), () => min( u, i ), () => u.max( 1 ), () => i.clamp( 0, 10 ), () => i.saturate(), () => v.saturate(),
+				() => i.abs(), () => i.sin(), () => iv.floor(), () => u.sqrt(), () => u.pow( 2 ), () => pow( f, i ),
+				() => mix( u, i, 0.5 ), () => mix( v, vec3( 1 ), i ), () => step( i, u ), () => smoothstep( 0, 10, i ), () => dot( iv, v ), () => cross( iv, v ),
+				() => i.reciprocal(), () => i.difference( u ), () => iv.max( 2 ), () => refract( v, v, i ),
+				// constants and constructors
+				() => int( 2.7 ), () => int( - 2.7 ), () => uint( - 1 ), () => uint( 2.7 ), () => ivec2( 1, 2 ), () => vec3( i, 1, 2 ), () => ivec3( f, 1, 2 ),
+				// a scalar's components
+				() => f.xyz, () => f.xy, () => i.xyz, () => f.xyz.x, () => f.xxy.yz
+			];
+
+			renderer.compute( Fn( () => {
+
+				for ( const probe of probes ) out.element( instanceIndex ).addAssign( probe() );
+
+			} )().compute( 64 ).setName( 'type_promotion' ) );
+
+			renderer.setAnimationLoop( () => renderer.render( new THREE.Scene(), new THREE.PerspectiveCamera() ) );
+
+		</script>
+	</body>
+</html>

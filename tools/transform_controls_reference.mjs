@@ -61,9 +61,9 @@ const fixture = process.argv[ 3 ] || path.join( here, '../tests/fixtures/transfo
 const buildUrl = pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href;
 const THREE = await import( buildUrl );
 
-// The fixture is three.js at the pinned commit (5f610f5); another revision's
-// output is not a fixture.
-if ( THREE.REVISION !== '187dev' ) throw new Error( `expected three.js r187dev, ${ threeDir } is r${ THREE.REVISION }` );
+// The fixture is three.js r188, the pinned release; another revision's output
+// is not a fixture.
+if ( THREE.REVISION !== '188' ) throw new Error( `expected three.js r188, ${ threeDir } is r${ THREE.REVISION }` );
 
 const source = fs
 	.readFileSync( path.join( threeDir, 'examples/jsm/controls/TransformControls.js' ), 'utf8' )

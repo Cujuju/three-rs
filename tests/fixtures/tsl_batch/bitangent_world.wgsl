@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -37,7 +37,7 @@ var<private> bitangentWorld : vec3<f32>;
 @fragment
 fn main( @location( 0 ) v_normalViewGeometry : vec3<f32>,
 	@location( 1 ) v_tangentWorld : vec3<f32>,
-	@location( 2 ) nodeVarying7 : vec4<f32> ) -> OutputStruct {
+	@location( 2 ) nodeVarying6 : vec4<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -46,7 +46,7 @@ fn main( @location( 0 ) v_normalViewGeometry : vec3<f32>,
 	normalView = normalViewGeometry;
 	normalWorld = normalize( ( vec4<f32>( normalView, 0.0 ) * render.cameraViewMatrix ).xyz );
 	tangentWorld = normalize( v_tangentWorld );
-	bitangentWorld = normalize( ( cross( normalWorld, tangentWorld ) * vec3<f32>( nodeVarying7.w ) ) );
+	bitangentWorld = normalize( ( cross( normalWorld, tangentWorld ) * vec3<f32>( nodeVarying6.w ) ) );
 
 	// result
 

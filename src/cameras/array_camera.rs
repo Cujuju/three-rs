@@ -24,6 +24,14 @@ pub struct ArrayCamera {
     pub camera: PerspectiveCamera,
     /// `camera.cameras`.
     pub cameras: Vec<PerspectiveCamera>,
+    /// `camera.perCameraFrustumCulled`, `false` by default: whether an object
+    /// that at least one sub-camera sees is also culled from the viewports of
+    /// the sub-cameras that do not see it.
+    ///
+    /// It costs one more frustum test per sub-camera, so it pays only when the
+    /// sub-cameras' frustums barely overlap. The sub-cameras' `layers` are
+    /// tested whether or not it is set.
+    pub per_camera_frustum_culled: bool,
 }
 
 impl ArrayCamera {
@@ -33,6 +41,7 @@ impl ArrayCamera {
         Self {
             camera: PerspectiveCamera::new(50.0, 1.0, 0.1, 2000.0),
             cameras,
+            per_camera_frustum_culled: false,
         }
     }
 }
@@ -51,6 +60,9 @@ impl DerefMut for ArrayCamera {
 }
 
 impl RenderCamera for ArrayCamera {
+    fn zoom(&self) -> f64 {
+        self.camera.zoom
+    }
     fn far(&self) -> f64 {
         self.camera.far
     }
@@ -93,6 +105,18 @@ impl RenderCamera for ArrayCamera {
     fn coordinate_system(&self) -> CoordinateSystem {
         self.camera.coordinate_system
     }
+    fn reversed_depth(&self) -> bool {
+        self.camera.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.camera.reversed_depth {
+            self.camera.use_reversed_depth();
+            for camera in &mut self.cameras {
+                camera.reversed_depth = true;
+                camera.update_projection_matrix();
+            }
+        }
+    }
     fn matrix_world(&self) -> Matrix4 {
         self.camera.node.borrow().matrix_world
     }
@@ -104,5 +128,8 @@ impl RenderCamera for ArrayCamera {
     }
     fn sub_cameras(&self) -> &[PerspectiveCamera] {
         &self.cameras
+    }
+    fn per_camera_frustum_culled(&self) -> bool {
+        self.per_camera_frustum_culled
     }
 }

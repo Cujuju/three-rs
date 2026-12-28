@@ -198,6 +198,17 @@ fn contains_point() {
     a.set(&ZERO3, 0.0);
     let center = a.center;
     assert!(a.contains_point(&center));
+
+    a.make_empty();
+    let center = a.center;
+    assert!(
+        !a.contains_point(&center),
+        "Empty sphere contains no points"
+    );
+    assert!(
+        !a.contains_point(&Vector3::new(0.5, 0.0, 0.0)),
+        "Empty sphere contains no points"
+    );
 }
 
 #[test]
@@ -216,6 +227,11 @@ fn intersects_sphere() {
 
     assert!(a.intersects_sphere(&b));
     assert!(!a.intersects_sphere(&c));
+
+    let d = Sphere::new(ZERO3, 3.0);
+    let e = Sphere::new(Vector3::new(1.0, 0.0, 0.0), -1.0);
+    assert!(!d.intersects_sphere(&e), "Empty sphere intersects nothing");
+    assert!(!e.intersects_sphere(&d), "Empty sphere intersects nothing");
 }
 
 #[test]

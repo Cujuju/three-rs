@@ -25,10 +25,9 @@
 //! # The random sequence
 //!
 //! `FlakesTexture` draws 20000 values from `Math.random()` — five per flake —
-//! and is the only thing on the page that does apart from `new Inspector()`,
-//! whose five draws come first: the inspector is built in `init()`, and the
-//! flakes only in the HDR loader's callback, after `init()` has returned.
-//! [`FlakesTexture`] takes the harness' seeded sequence past those five.
+//! and is the only thing on the page that does (`new Inspector()` draws
+//! none), so [`FlakesTexture`] takes the harness' seeded sequence from its
+//! start.
 
 use three_rs::addons::controls::OrbitControls;
 use three_rs::addons::textures::FlakesTexture;
@@ -52,11 +51,6 @@ pub const INNER_WIDTH: f64 = 800.0;
 pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
-
-/// `Math.random()` draws `new Inspector()` makes — the same five
-/// `webgpu_mesh_batch` documents, from the `List` constructors of the
-/// inspector's tabs.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 fn examples_dir() -> std::path::PathBuf {
     three_rs::testing::three_js_dir().join("examples")
@@ -95,9 +89,7 @@ pub fn init() -> App {
     renderer.tone_mapping = ToneMapping::AcesFilmic;
     renderer.tone_mapping_exposure = 1.25;
 
-    // `renderer.inspector = new Inspector()`.
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     // `new HDRCubeTextureLoader().setPath( 'textures/cube/pisaHDR/' ).load(
     // … )`, synchronous here, so the callback's body follows inline.

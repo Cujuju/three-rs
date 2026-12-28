@@ -1,4 +1,4 @@
-// Three.js r186 - Node System
+// Three.js r188 - Node System
 
 // directives
 enable subgroups;
@@ -14,11 +14,11 @@ var<private> instanceIndex : u32;
 
 // uniforms
 
-struct NodeBuffer_993Struct {
+struct nodeUniform0Struct {
 	value : array< vec2<f32> >
 };
 @binding( 0 ) @group( 0 )
-var<storage, read_write> NodeBuffer_993 : NodeBuffer_993Struct;
+var<storage, read_write> nodeUniform0 : nodeUniform0Struct;
 
 struct objectStruct {
 	nodeUniform1 : u32
@@ -27,8 +27,7 @@ struct objectStruct {
 var<uniform> object : objectStruct;
 
 // vars
-var<private> nodeVar0 : f32;
-var<private> nodeVar1 : f32;
+
 
 // codes
 
@@ -51,11 +50,14 @@ fn main( @builtin( global_invocation_id ) globalId : vec3<u32>,
 	// flow
 	// code
 
+
+	// flow -> Points / Initialize Positions
 	if ( instanceIndex >= object.nodeUniform1 ) { return; }
 
-	nodeVar0 = ( ( f32( instanceIndex ) * 0.005 ) * 6.283185307179586 );
-	nodeVar1 = ( ( f32( instanceIndex ) * 1e-8 ) + 1e-7 );
-	NodeBuffer_993.value[ instanceIndex ] = vec2<f32>( ( sin( nodeVar0 ) * nodeVar1 ), ( cos( nodeVar0 ) * nodeVar1 ) );
+	let nodeConst0 = f32( instanceIndex );
+	let nodeConst1 = ( ( nodeConst0 * 0.005 ) * 6.283185307179586 );
+	let nodeConst2 = ( ( nodeConst0 * 1e-8 ) + 1e-7 );
+	nodeUniform0.value[ instanceIndex ] = vec2<f32>( ( sin( nodeConst1 ) * nodeConst2 ), ( cos( nodeConst1 ) * nodeConst2 ) );
 
 	
 

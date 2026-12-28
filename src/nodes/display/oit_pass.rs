@@ -15,8 +15,9 @@
 //!    `OneMinusSrcColor`) the product of `1 − alpha`.
 //!
 //! The node's value is the composite of the two:
-//! `vec4( mix( accum.rgb / max( accum.a, 1e-5 ), beauty.rgb, revealage ),
-//! beauty.a )`. Neither blend equation depends on the order the fragments
+//! `mix( vec4( accum.rgb / max( accum.a, 1e-5 ), 1 ), beauty, revealage )` —
+//! the alpha is mixed too, so an OIT object over a transparent background is
+//! as opaque as it hides. Neither blend equation depends on the order the fragments
 //! arrive in, so neither does the picture.
 //!
 //! Three subclasses `PassNode` and swaps the renderer's render-object function
@@ -58,6 +59,12 @@ use crate::nodes::{
     mrt, CustomNode, MrtNode, NodeBuilder, NodeRef, NodeUpdate, NodeUpdateType, Type,
 };
 use crate::renderer::{CameraRef, PassNode, RenderTarget, Renderer, SceneRef};
+
+/// `accumTexture.name` — the attachment's name, and so its key in the OIT
+/// pass's MRT.
+const ACCUM_NAME: &str = "OIT / Accumulation";
+/// `revealageTexture.name`.
+const REVEALAGE_NAME: &str = "OIT / Revealage";
 
 /// Which half of the scene the renderer draws while an [`OitPassNode`]
 /// renders — the two render-object functions three's `OITPassNode` installs.
@@ -139,12 +146,13 @@ impl OitPassNode {
         oit_render_target.set_depth_texture(pass.depth_texture());
 
         let textures = oit_render_target.textures();
-        // `accumTexture.name = 'accum'; accumTexture.type = HalfFloatType;`
-        oit_render_target.set_texture_name(0, "accum");
+        // `accumTexture.name = 'OIT / Accumulation'; accumTexture.type =
+        // HalfFloatType;`
+        oit_render_target.set_texture_name(0, ACCUM_NAME);
         textures[0].set_format(wgpu::TextureFormat::Rgba16Float);
-        // `revealageTexture.name = 'revealage'; .format = RedFormat; .type =
-        // UnsignedByteType;`
-        oit_render_target.set_texture_name(1, "revealage");
+        // `revealageTexture.name = 'OIT / Revealage'; .format = RedFormat;
+        // .type = UnsignedByteType;`
+        oit_render_target.set_texture_name(1, REVEALAGE_NAME);
         textures[1].set_format(wgpu::TextureFormat::R8Unorm);
 
         // `setup()`'s TSL.
@@ -154,10 +162,11 @@ impl OitPassNode {
 
         let accum_color = accum_node.rgb().div(accum_node.a().max(float(1e-5)));
 
-        let composite = vec4_join(vec![
-            mix(accum_color, beauty_node.rgb(), revealage_node),
-            beauty_node.a(),
-        ]);
+        let composite = mix(
+            vec4_join(vec![accum_color, float(1.0)]),
+            beauty_node,
+            revealage_node,
+        );
         let node = custom(Composite(composite));
 
         let state = Rc::new(OitState {
@@ -218,7 +227,7 @@ impl OitPassNode {
     /// [`MrtContext::for_target`]: crate::materials::MrtContext::for_target
     #[doc(hidden)]
     pub fn mrt_context(&self) -> crate::materials::MrtContext {
-        crate::materials::MrtContext::for_target(self.mrt_node(), &self.0.oit_render_target)
+        crate::materials::MrtContext::for_target(Some(self.mrt_node()), &self.0.oit_render_target)
     }
 
     /// `renderTarget.textures` of the accumulation target — `accum`, then
@@ -293,19 +302,19 @@ impl OitState {
 
         let mut node = mrt(vec![
             (
-                "accum",
+                ACCUM_NAME,
                 vec4_join(vec![
                     output_property().rgb().mul(alpha.clone()),
                     alpha.clone(),
                 ])
                 .mul(weight),
             ),
-            ("revealage", alpha),
+            (REVEALAGE_NAME, alpha),
         ]);
-        node.set_blend_mode("accum", accum_blending)
-            .set_blend_mode("revealage", revealage_blending)
-            .set_clear_color("accum", Color::from_hex(0x000000), 0.0)
-            .set_clear_color("revealage", Color::from_hex(0xffffff), 1.0);
+        node.set_blend_mode(ACCUM_NAME, accum_blending)
+            .set_blend_mode(REVEALAGE_NAME, revealage_blending)
+            .set_clear_color(ACCUM_NAME, Color::from_hex(0x000000), 0.0)
+            .set_clear_color(REVEALAGE_NAME, Color::from_hex(0xffffff), 1.0);
 
         *self.oit_mrt_node.borrow_mut() = Some(node.clone());
         node

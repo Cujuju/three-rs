@@ -95,8 +95,8 @@ async function main() {
 	if (process.platform !== 'darwin') throw new Error('Requires an Apple Silicon Mac');
 	const git = (...args) => execFileSync('git', ['-C', three, ...args], { encoding: 'utf8' }).trim();
 	const revision = git('rev-parse', 'HEAD');
-	if (revision !== '5f610f516730eb11e0166d9fc21dfc34538dcdeb') {
-		throw new Error('Expected three.js at 5f610f5, got ' + revision);
+	if (revision !== 'ef8cc6431ec0caea30aa9326dcf5d55d83f77391') {
+		throw new Error('Expected three.js at r188 (ef8cc643), got ' + revision);
 	}
 	if (git('status', '--porcelain')) {
 		throw new Error('Use a clean three.js checkout at ' + three);

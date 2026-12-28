@@ -42,7 +42,7 @@ short version:
 
 ```sh
 git clone https://github.com/mrdoob/three.js ~/src/vendor/three.js
-git -C ~/src/vendor/three.js checkout 5f610f5   # the r187 tag, once upstream tags it
+git -C ~/src/vendor/three.js checkout r188
 (cd ~/src/vendor/three.js && npm ci)
 export THREE_JS_DIR=~/src/vendor/three.js   # this is the default location
 cargo test -p sdf-text --lib                # sdf-text unit tests; no GPU

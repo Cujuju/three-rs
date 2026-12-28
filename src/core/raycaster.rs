@@ -287,7 +287,7 @@ fn sort(intersects: &mut [Intersection]) {
 ///
 /// The layer test gates the object's own `raycast()` only: its children are
 /// visited either way. three's `propagate` flag, which a `raycast()` that
-/// returns `false` clears, exists for `LOD`, which is not ported.
+/// returns `false` clears, has no user upstream or here.
 fn intersect(
     object: &ObjectRef,
     raycaster: &Raycaster,
@@ -313,14 +313,23 @@ impl ObjectRef {
     pub fn raycast(&self, raycaster: &Raycaster, intersects: &mut Vec<Intersection>) {
         use crate::objects::Payload;
 
+        // `LOD.raycast()` calls one of its levels' `raycast()`, so nothing may
+        // be borrowed from here on.
+        if self.borrow().payload.lod().is_some() {
+            return crate::objects::Lod::raycast(self, raycaster, intersects);
+        }
+
         // `BatchedMesh.raycast()` lazily computes per-geometry bounds, and
         // `InstancedMesh` / `SkinnedMesh` their own bounding volumes, so the
         // borrow is mutable.
         let mut object = self.borrow_mut();
         let matrix_world = object.matrix_world;
-        let scale = object.scale;
         match &mut object.payload {
-            Payload::None | Payload::Light(_) | Payload::ClippingGroup(_) => {}
+            Payload::None
+            | Payload::Light(_)
+            | Payload::ClippingGroup(_)
+            | Payload::BundleGroup(_)
+            | Payload::Lod(_) => {}
             Payload::Mesh(mesh) => {
                 if mesh.line_segments.is_some() {
                     crate::addons::lines::raycast(mesh, &matrix_world, self, raycaster, intersects);
@@ -337,10 +346,8 @@ impl ObjectRef {
             Payload::BatchedMesh(batched) => {
                 batched.raycast(&matrix_world, self, raycaster, intersects)
             }
-            Payload::Line(line) => line.raycast(&matrix_world, &scale, self, raycaster, intersects),
-            Payload::Points(points) => {
-                points.raycast(&matrix_world, &scale, self, raycaster, intersects)
-            }
+            Payload::Line(line) => line.raycast(&matrix_world, self, raycaster, intersects),
+            Payload::Points(points) => points.raycast(&matrix_world, self, raycaster, intersects),
             Payload::Sprite(sprite) => sprite.raycast(&matrix_world, self, raycaster, intersects),
         }
     }

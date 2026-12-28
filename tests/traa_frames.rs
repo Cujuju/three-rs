@@ -4,10 +4,11 @@
 //! `tests/nodes_display_wgsl.rs`, and what the frames do is checked here.
 //!
 //! A white box, turned so its silhouette has slanted edges, in front of a
-//! black background, with no MSAA. Each frame the camera is jittered by a
-//! sub-pixel Halton offset and the frame is blended into the history, so:
+//! black background, with no MSAA. Each frame after the first the camera is
+//! jittered by a sub-pixel Halton offset and the frame is blended into the
+//! history, so:
 //!
-//! * the first frame is the jittered beauty, copied into the history as is,
+//! * the first frame is the unjittered beauty, copied into the history as is,
 //!   so almost every pixel is either the box or the background. Not every:
 //!   variance clipping pulls even an identical history into the mean and
 //!   spread of its 3×3 neighbourhood, and at a one-pixel tip of the
@@ -111,31 +112,28 @@ fn traa_anti_aliases_over_frames() {
     assert!(!pipeline.claim_view_offset());
     pipeline.output_node = Some(traa_node.node());
 
+    let projection_matrix = camera.borrow().projection_matrix;
     let (width, height, first) = frame(&mut pipeline, &mut renderer);
     assert_eq!((width, height), (SIZE, SIZE));
     let first_blended = in_between(&first);
     assert!(
         first_blended <= 4,
-        "the first frame is the jittered beauty, nearly unblended ({first_blended} pixels in between)"
+        "the first frame is the unjittered beauty, nearly unblended ({first_blended} pixels in between)"
     );
     assert_on_silhouette(&first, &first, SIZE);
     let centre = (SIZE / 2 * SIZE + SIZE / 2) as usize;
     assert!(first[centre] > 247, "the box covers the centre");
     assert!(first[0] < 8, "the corner is background");
 
-    // The camera's view offset is cleared after every frame.
-    assert!(
-        camera
-            .borrow()
-            .view
-            .as_ref()
-            .is_some_and(|view| !view.enabled),
-        "the jitter was set, and is cleared"
-    );
-
     let mut last = first.clone();
     for _ in 0..15 {
         last = frame(&mut pipeline, &mut renderer).2;
+        // The jitter is out of the projection matrix after every frame.
+        assert_eq!(
+            camera.borrow().projection_matrix.elements,
+            projection_matrix.elements,
+            "the camera is left as it was"
+        );
     }
     let edge = in_between(&last);
     assert!(

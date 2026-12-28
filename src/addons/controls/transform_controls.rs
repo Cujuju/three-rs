@@ -1097,7 +1097,9 @@ fn set_property<T: PartialEq>(
 /// camera's matrices, cancels the helper's parent transform, places, shows
 /// and highlights the current mode's handles, aligns the plane, and updates
 /// the helper's matrices. The pointer methods raycast against the matrices
-/// the last `update` left, as three's raycast against the last render's.
+/// the last `update` left, as three's raycast against the last render's. The
+/// exception is the drag plane, which a pointer down aligns to the axis just
+/// picked before it is hit (r188).
 ///
 /// # The camera is an argument
 ///
@@ -1737,6 +1739,12 @@ impl TransformControls {
             self.raycaster
                 .set_from_camera(&Vector2::new(pointer.x, pointer.y), &*camera);
         }
+
+        // the plane is only updated during rendering but pointer_hover() might
+        // have just changed the axis (see three.js #31280)
+        self.update_plane();
+        self.plane.update_matrix_world(false);
+
         if let Some(hit) = intersect_object_with_ray(&self.plane, &self.raycaster, true) {
             object.update_matrix_world(false);
             if let Some(parent) = object.parent() {

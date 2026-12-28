@@ -8,10 +8,12 @@
 
 use std::rc::Rc;
 
+use crate::nodes::builder::current_context;
 use crate::nodes::tsl::{
     block, depth_texture_sample, float, frag_coord, if_then, int, interleaved_gradient_noise,
-    loop_n, max, shadow_blur_samples, shadow_map_compare, shadow_map_size, shadow_radius, sqrt,
-    step, texture_sample, to_var, vec2, vec2_join, vogel_disk_sample,
+    loop_n, max, shadow_blur_samples, shadow_map_compare, shadow_map_compare_layer,
+    shadow_map_size, shadow_radius, sqrt, step, texture_level, to_var, vec2, vec2_join,
+    vogel_disk_sample,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::textures::{CubeDepthTexture, DepthTexture, Texture};
@@ -96,6 +98,24 @@ pub struct ShadowFilterInputs {
     /// `dp`, the biased perspective depth a point filter compares against.
     /// `None` for a planar shadow.
     pub dp: Option<NodeRef>,
+    /// `distance`, the distance from a point light to the fragment, from which
+    /// a filter with taps of its own works out the depth of each. `None` for a
+    /// planar shadow.
+    pub distance: Option<NodeRef>,
+    /// `depthLayer`, the layer of a depth array texture the shadow is in.
+    /// `None` for a map of its own.
+    pub depth_layer: Option<NodeRef>,
+}
+
+impl ShadowFilterInputs {
+    /// The filters' `depthCompare( uv, compare )`: one comparison against the
+    /// map, on the shadow's own layer when the map is an array.
+    fn depth_compare(&self, map: &DepthTexture, uv: NodeRef, compare: NodeRef) -> NodeRef {
+        match &self.depth_layer {
+            Some(layer) => shadow_map_compare_layer(map, uv, layer.clone(), compare),
+            None => shadow_map_compare(map, uv, compare),
+        }
+    }
 }
 
 /// `shadow.filterNode` — a user shadow filter, used in place of the one
@@ -186,7 +206,7 @@ fn depth_map(inputs: &ShadowFilterInputs, filter: &str) -> DepthTexture {
 pub fn basic_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
     let map = depth_map(inputs, "BasicShadowFilter");
     let coord = inputs.shadow_coord.clone();
-    shadow_map_compare(&map, coord.clone().xy(), coord.z())
+    inputs.depth_compare(&map, coord.clone().xy(), coord.z())
 }
 
 /// `PCFShadowFilter` — five Vogel-disk taps rotated by interleaved gradient
@@ -195,7 +215,7 @@ pub fn pcf_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
     let map = depth_map(inputs, "PCFShadowFilter");
     let (index, coord) = (inputs.index, inputs.shadow_coord.clone());
     let texel_size = vec2(1.0, 1.0).div(shadow_map_size(index));
-    let radius_scaled = shadow_radius(index).mul(texel_size.x());
+    let radius_scaled = shadow_radius(index).mul(texel_size);
     // `6.28318530718` mirrors three.js's `PCFShadowFilter` literal (an approximation
     // of `TAU`, not the exact constant); keeping the same literal keeps this
     // pixel-identical to three.js's output.
@@ -205,7 +225,7 @@ pub fn pcf_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
     let mut sum: Option<NodeRef> = None;
     for i in 0..5 {
         let offset = vogel_disk_sample(int(i), int(5), phi.clone()).mul(radius_scaled.clone());
-        let tap = shadow_map_compare(&map, coord.clone().xy().add(offset), coord.clone().z());
+        let tap = inputs.depth_compare(&map, coord.clone().xy().add(offset), coord.clone().z());
         sum = Some(match sum {
             Some(acc) => acc.add(tap),
             None => tap,
@@ -233,15 +253,18 @@ pub fn vsm_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
 
     // The moments target is `RGFormat`, so the tap is already a `vec2` node
     // and `.rg` collapses into it (`NodeUtils.getTextureType`).
-    let distribution = texture_sample(&moments, coord.clone().xy()).xy();
+    let distribution = texture_level(&moments, coord.clone().xy(), float(0.0)).xy();
     let mean = distribution.clone().x();
     let variance = max(
         float(0.0000001),
         distribution.clone().y().mul(distribution.y()),
     );
 
-    // `renderer.reversedDepthBuffer` is off: `step( shadowCoord.z, mean )`.
-    let hard_shadow = step(coord.clone().z(), mean.clone());
+    let hard_shadow = if current_context(|cx| cx.reversed_depth_buffer) {
+        step(mean.clone(), coord.clone().z())
+    } else {
+        step(coord.clone().z(), mean.clone())
+    };
 
     let output = to_var(None, float(1.0));
 
@@ -290,7 +313,7 @@ pub fn vsm_pass_horizontal(index: usize, vertical: &Texture) -> NodeRef {
             .div(shadow_map_size(index));
         // An `RGFormat` texture is a `vec2` node in three
         // (`NodeUtils.getTextureType`), so the tap's own var is a `vec2`.
-        let distribution = texture_sample(vertical, uv).xy();
+        let distribution = texture_level(vertical, uv, float(0.0)).xy();
         (
             distribution.clone().x(),
             distribution

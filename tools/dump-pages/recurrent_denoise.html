@@ -8,30 +8,28 @@
 		<!--
 			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
 			so the WGSL of RecurrentDenoiseNode.js can be dumped and gated in
-			tests/nodes_display_wgsl.rs. The only webgpu_* example that calls
-			recurrentDenoise() is webgpu_postprocessing_ssr_denoise.html, which
-			uses it once, in specular mode, behind stochastic SSR and a temporal
-			reprojection; this page isolates both kernels over a plain scene pass
-			with that page's MRT layout (albedo + metalness, packed view normal +
-			roughness).
+			tests/nodes_display_wgsl.rs. This page isolates both kernels over a
+			plain scene pass whose MRT carries albedo + metalness, packed view
+			normal + roughness, and a hit distance.
 
-			recurrentDenoise() renders its own quad into a half-float target and
-			hands the graph passTexture( this, target.texture ), so chaining two
-			gives one module per configuration, the second reading the first's
-			texture (and scheduling its updateBefore, as the page's denoiser does
-			for the temporal reprojection it reads), plus the RenderPipeline's
-			copy of the second:
+			recurrentDenoise() renders its own quad into a two-attachment target
+			and hands the graph passTexture( this, target.textures[ 0 ] ), so
+			chaining two gives one module per configuration, the second reading
+			the first's texture (and scheduling its updateBefore), plus the
+			RenderPipeline's copy of the second:
 
 			  recurrentDenoise( scenePassColor, camera, { depth, normal, raw } ),
 			    alphaSource = 'ao'                          -> diffuse quad
 			  recurrentDenoise( diffuse, camera, { depth, normal, raw,
-			    metalRoughness, diffuse, mode: 'specular', accumulate: true } ),
-			    alphaSource = 'raylength'                   -> specular quad
+			    hitDistance, metalRoughness, diffuse, mode: 'specular',
+			    accumulate: true } )                        -> specular quad
 			  RenderPipeline output                         -> copy quad
 
-			The diffuse quad needs `raw` too: setup() builds getNeighborhoodStats
-			for the adaptiveTrust branch whatever the alpha source, and that reads
-			texture( rawNode ), which throws when rawNode is null.
+			The specular node finds its frame weight on the input's pass node, by
+			getFrameWeightNode(), which of three's nodes only
+			TemporalReprojectNode has. The page gives the diffuse denoiser one
+			over its own second attachment, so the specular quad reads a bound
+			frame weight; the diffuse quad covers the unbound case.
 
 			In the first frame the specular denoiser draws the diffuse one before
 			anything has built the diffuse one's material, so that draw is an
@@ -52,7 +50,7 @@
 		<script type="module">
 
 			import * as THREE from 'three/webgpu';
-			import { pass, mrt, output, normalView, materialMetalness, materialRoughness, diffuseColor, packNormalToRGB, sample, vec2, vec4 } from 'three/tsl';
+			import { pass, mrt, output, normalView, materialMetalness, materialRoughness, diffuseColor, packNormalToRGB, passTexture, sample, unpackRGBToNormal, vec2, vec4 } from 'three/tsl';
 			import { recurrentDenoise } from 'three/addons/tsl/display/RecurrentDenoiseNode.js';
 
 			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
@@ -82,13 +80,17 @@
 			scenePass.setMRT( mrt( {
 				output: output,
 				diffuseColor: vec4( diffuseColor.rgb, materialMetalness ),
-				normal: vec4( packNormalToRGB( normalView ).rgb, materialRoughness )
+				normal: vec4( packNormalToRGB( normalView ).rgb, materialRoughness ),
+				hitDistance: vec4( normalView.z )
 			} ) );
 
 			const scenePassColor = scenePass.getTextureNode( 'output' );
 			const scenePassNormal = scenePass.getTextureNode( 'normal' );
 			const scenePassDepth = scenePass.getTextureNode( 'depth' );
 			const scenePassDiffuseColor = scenePass.getTextureNode( 'diffuseColor' );
+
+			const scenePassHitDistance = scenePass.getTextureNode( 'hitDistance' );
+			const sceneNormal = sample( ( uv ) => unpackRGBToNormal( scenePassNormal.sample( uv ).rgb ) );
 
 			scenePass.getTexture( 'normal' ).type = THREE.UnsignedByteType;
 			scenePass.getTexture( 'diffuseColor' ).type = THREE.UnsignedByteType;
@@ -100,21 +102,24 @@
 
 			const diffuseDenoise = recurrentDenoise( scenePassColor, camera, {
 				depth: scenePassDepth,
-				normal: scenePassNormal,
+				normal: sceneNormal,
 				raw: scenePassColor
 			} );
 			diffuseDenoise.alphaSource = 'ao';
 
+			const diffuseFrameWeight = passTexture( diffuseDenoise, diffuseDenoise.getRenderTarget().textures[ 1 ] );
+			diffuseDenoise.getFrameWeightNode = () => diffuseFrameWeight;
+
 			const specularDenoise = recurrentDenoise( diffuseDenoise, camera, {
 				depth: scenePassDepth,
-				normal: scenePassNormal,
+				normal: sceneNormal,
 				raw: scenePassColor,
+				hitDistance: scenePassHitDistance,
 				metalRoughness: scenePassMetalRough,
 				diffuse: scenePassDiffuseColor,
 				mode: 'specular',
 				accumulate: true
 			} );
-			specularDenoise.alphaSource = 'raylength';
 
 			const renderPipeline = new THREE.RenderPipeline( renderer );
 			renderPipeline.outputNode = specularDenoise;

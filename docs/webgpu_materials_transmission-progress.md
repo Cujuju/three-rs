@@ -91,4 +91,3 @@ With both fixed, the page scores **16**.
 - `RenderList.transparentDoublePass`'s order: all back faces before any front
   face, for every transmissive `DoubleSide` material, transparent or not
   (§96.3). With one object it is the same order as the port's.
-- Dispersion (`KHR_materials_dispersion`), dead code here as for the barn lamp.

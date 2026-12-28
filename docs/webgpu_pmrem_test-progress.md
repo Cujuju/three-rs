@@ -1,5 +1,9 @@
 # webgpu_pmrem_test — done
 
+At r188 the unported lighting model scored 184. With `PhysicalLightingModel`
+ported (the environment's multiple scattering is part of the radiance term, not
+of the irradiance) it scores 0 of 100000 pixels.
+
 2026-09-25: regraded against three.js 5f610f5 (the cube PMREM of 2f80402, #146): 0 of 100000 pixels (was 27).
 
 **27 different pixels of 100000** against three's own `test/e2e/image.js` at

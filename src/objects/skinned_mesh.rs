@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::core::{BufferGeometry, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Box3, Matrix4, Sphere, Vector3, Vector4};
-use crate::objects::{Mesh, Payload, Skeleton};
+use crate::objects::{InstancedBufferAttribute, Mesh, Payload, Skeleton};
 
 /// `AttachedBindMode` / `DetachedBindMode` from `src/constants.js`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -29,6 +29,16 @@ pub enum BindMode {
 pub struct SkinnedMesh {
     /// The `Mesh` it extends: `geometry` and `material`.
     pub mesh: Mesh,
+    /// `skinnedMesh.instanceMatrix`, 16 floats an instance: three.js' way to
+    /// draw one skinned mesh many times, every copy in the same pose.
+    /// `SkinnedMesh` has no such field in three.js; a page sets it next to
+    /// `isInstancedMesh = true` and `count` on the object it already has
+    /// (`webgpu_skinning_instancing`, "TODO: Resolve this hack"). `Some` is
+    /// both of the first two here, and [`Mesh::count`] is the third.
+    ///
+    /// The matrices are applied after the skin, in the mesh's own space. The
+    /// bounding sphere stays that of the one posed skin, as in three.js.
+    pub instance_matrix: Option<InstancedBufferAttribute>,
     /// `SkinnedMesh.skeleton`.
     pub skeleton: Option<Rc<RefCell<Skeleton>>>,
     /// `SkinnedMesh.bindMode`.
@@ -82,7 +92,9 @@ impl SkinnedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
+            instance_matrix: None,
             skeleton: None,
             bind_mode: BindMode::Attached,
             bind_matrix: Matrix4::identity(),
@@ -186,56 +198,58 @@ impl SkinnedMesh {
         self.mesh.geometry = Rc::new(geometry);
     }
 
-    /// `SkinnedMesh.applyBoneTransform( index, vector )`.
-    pub fn apply_bone_transform(&self, index: usize, vector: &mut Vector3) {
-        let Some(skeleton) = &self.skeleton else {
-            return;
-        };
-        let skeleton = skeleton.borrow();
+    /// `SkinnedMesh.applyBoneTransform( index, target )` for a position: the
+    /// four bones of vertex `index` applied to `target` in place, in local
+    /// space.
+    pub fn apply_bone_transform(&self, index: usize, target: &mut Vector3) {
+        let base = Vector4::new(target.x, target.y, target.z, 1.0);
+        if let Some((blended, _)) = self.blend_bones(index, base) {
+            target
+                .copy(&blended)
+                .apply_matrix4(&self.bind_matrix_inverse);
+        }
+    }
 
-        let (Some(skin_index), Some(skin_weight)) = (
-            self.mesh.geometry.get_attribute("skinIndex"),
-            self.mesh.geometry.get_attribute("skinWeight"),
-        ) else {
-            return;
-        };
+    /// `SkinnedMesh.applyBoneTransform( index, target )` for a `Vector4`,
+    /// which three.js tells apart by `target.isVector4`. `target.w` is 1 for a
+    /// position and 0 for a direction (a normal or a tangent), which the
+    /// bones' translations then leave alone.
+    pub fn apply_bone_transform_vector4(&self, index: usize, target: &mut Vector4) {
+        if let Some((blended, w)) = self.blend_bones(index, *target) {
+            target.set(blended.x, blended.y, blended.z, w);
+            target.apply_matrix4(&self.bind_matrix_inverse);
+        }
+    }
 
-        let mut base_position = *vector;
-        base_position.apply_matrix4(&self.bind_matrix);
+    /// The part `applyBoneTransform()` shares between its two targets: the
+    /// weighted sum of `base`, bound, under each bone, and the bound vector's
+    /// `w`, both still to be taken back through `bindMatrixInverse`. `None`
+    /// without a skeleton or skinning attributes.
+    fn blend_bones(&self, index: usize, mut base: Vector4) -> Option<(Vector3, f64)> {
+        let skeleton = self.skeleton.as_ref()?.borrow();
+        let skin_index = self.mesh.geometry.get_attribute("skinIndex")?;
+        let skin_weight = self.mesh.geometry.get_attribute("skinWeight")?;
 
-        vector.set(0.0, 0.0, 0.0);
+        base.apply_matrix4(&self.bind_matrix);
+
+        let mut target = Vector3::ZERO;
 
         for i in 0..4 {
-            let weight = match i {
-                0 => skin_weight.get_x(index),
-                1 => skin_weight.get_y(index),
-                2 => skin_weight.get_z(index),
-                _ => skin_weight.get_w(index),
-            };
+            let weight = skin_weight.get_component(index, i);
 
-            if weight == 0.0 {
-                continue;
+            if weight != 0.0 {
+                let bone_index = skin_index.get_component(index, i) as usize;
+
+                let mut vector = base;
+                vector
+                    .apply_matrix4(&skeleton.bone_inverses[bone_index])
+                    .apply_matrix4(&skeleton.bones[bone_index].borrow().matrix_world);
+
+                target.add_scaled_vector(&Vector3::new(vector.x, vector.y, vector.z), weight);
             }
-
-            let bone_index = match i {
-                0 => skin_index.get_x(index),
-                1 => skin_index.get_y(index),
-                2 => skin_index.get_z(index),
-                _ => skin_index.get_w(index),
-            } as usize;
-
-            let mut offset_matrix = Matrix4::identity();
-            offset_matrix.multiply_matrices(
-                &skeleton.bones[bone_index].borrow().matrix_world,
-                &skeleton.bone_inverses[bone_index],
-            );
-
-            let mut temp = base_position;
-            temp.apply_matrix4(&offset_matrix);
-            vector.add_scaled_vector(&temp, weight);
         }
 
-        vector.apply_matrix4(&self.bind_matrix_inverse);
+        Some((target, base.w))
     }
 
     /// `SkinnedMesh.computeBoundingBox()`.
@@ -279,13 +293,38 @@ impl SkinnedMesh {
     /// `SkinnedMesh.getVertexPosition( index, target )` — `Mesh`'s morphed
     /// position, then `applyBoneTransform()`.
     pub fn get_vertex_position(&self, index: usize) -> Vector3 {
-        let mut target = crate::objects::mesh::vertex_position(
+        crate::objects::mesh::position_of(self.get_vertex_attribute("position", index))
+    }
+
+    /// `SkinnedMesh.getVertexAttribute( name, index, target )` — `Mesh`'s
+    /// morphed value, then the bones for the attributes they move: `position`,
+    /// and `normal` and `tangent` as directions, whose `w` stays as it is. See
+    /// [`Mesh::get_vertex_attribute`] for the value's shape.
+    pub fn get_vertex_attribute(&self, name: &str, index: usize) -> Option<Vector4> {
+        // fetch the mesh data with morph targets applied
+        let mut target = crate::objects::mesh::vertex_attribute(
             &self.mesh.geometry,
             &self.morph_target_influences.borrow(),
+            name,
             index,
-        );
-        self.apply_bone_transform(index, &mut target);
-        target
+        )?;
+
+        // apply skinning for relevant attributes
+        match name {
+            "position" => {
+                let mut position = Vector3::new(target.x, target.y, target.z);
+                self.apply_bone_transform(index, &mut position);
+                target.set(position.x, position.y, position.z, target.w);
+            }
+            "normal" | "tangent" => {
+                let mut direction = Vector4::new(target.x, target.y, target.z, 0.0);
+                self.apply_bone_transform_vector4(index, &mut direction);
+                target.set(direction.x, direction.y, direction.z, target.w);
+            }
+            _ => {}
+        }
+
+        Some(target)
     }
 
     /// `SkinnedMesh.raycast( raycaster, intersects )` — `Mesh.raycast()` over
@@ -337,7 +376,7 @@ impl SkinnedMesh {
             matrix_world: *matrix_world,
             draw_start: this.mesh.geometry.draw_range.start,
             draw_count: this.mesh.geometry.draw_range.count,
-            vertex_position: &|index| this.get_vertex_position(index),
+            vertex_attribute: &|name, index| this.get_vertex_attribute(name, index),
         };
         target.compute_intersections(raycaster, &ray, object, intersects);
     }

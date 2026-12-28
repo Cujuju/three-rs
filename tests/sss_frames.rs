@@ -1,7 +1,6 @@
-//! `sss()`, over frames. three lists `webgpu_postprocessing_sss` in its e2e
-//! exception list, so there is no reference screenshot and no rung; the SSS
-//! shader is gated against three's dump in `tests/nodes_display_wgsl.rs`,
-//! and what the frames do is checked here.
+//! `sss()`, over frames. `webgpu_postprocessing_sss`'s rung grades the page's
+//! first frame, and `tests/nodes_display_wgsl.rs` gates the SSS shader against
+//! three's dump; what the settings do from frame to frame is checked here.
 //!
 //! A unit box standing on a floor, seen from above and in front, with a
 //! directional light behind the box, so the rays from the floor in front of
@@ -14,7 +13,7 @@
 //!   (black at 1, mid-grey at 0.5), and the floor out in the open is not,
 //!   but for the odd pixel whose first step lands in its own texel, as in
 //!   three;
-//! * nothing is NaN (a NaN reads back as 0 in `rgba8unorm`, so with
+//! * nothing is NaN (a NaN reads back as 0 in `r8unorm`, so with
 //!   `shadowIntensity` 0.5 no pixel may be below mid-grey);
 //! * a `maxDistance` shorter than a pixel marches no step at all, so
 //!   nothing is occluded;

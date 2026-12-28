@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+	<!--
+		The grading quad of webgpu_postprocessing_ssr_denoise, a page three.js
+		removed before r188: AgX, contrast, saturation() and gamma behind
+		convertToTexture(), over stand-ins for the scene pass, the denoiser and
+		the raw SSR.
+	-->
+	<head>
+		<title>three.js webgpu - ssr denoise grading</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { texture, uv, vec4, uniform, float, renderOutput, saturation, convertToTexture } from 'three/tsl';
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			const input = () => texture( new THREE.RenderTarget( 4, 4 ).texture, uv() );
+
+			const color = input(), denoised = input(), reflected = input();
+
+			const contrast = uniform( 1.31 ), saturationAmount = uniform( 1 ), gamma = uniform( 0.89 );
+
+			const blend = vec4( denoised.rgb, reflected.a.greaterThan( 0 ).toVar() );
+			const combined = vec4( color.rgb.add( blend.rgb ), 1 );
+
+			let rgb = renderOutput( vec4( combined.rgb, 1 ), THREE.AgXToneMapping, THREE.SRGBColorSpace ).rgb;
+			rgb = rgb.sub( 0.5 ).mul( contrast ).add( 0.5 );
+			rgb = saturation( rgb, saturationAmount );
+			rgb = rgb.max( 0 ).pow( float( 1 ).div( gamma ) );
+
+			const renderPipeline = new THREE.RenderPipeline( renderer );
+			renderPipeline.outputColorTransform = false;
+			renderPipeline.outputNode = convertToTexture( vec4( rgb, 1 ) );
+
+			renderer.setAnimationLoop( () => renderPipeline.render() );
+
+		</script>
+	</body>
+</html>

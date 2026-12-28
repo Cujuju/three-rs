@@ -1,11 +1,11 @@
 //! The WGSL gate for `webgpu_materials_transmission`: what the node system
 //! generates for the page's `transmission: 1` sphere against three.js' own
-//! dumps at 5f610f5, verbatim output of `tools/dump-webgpu.mjs`:
+//! dumps at r188, verbatim output of `tools/dump-webgpu.mjs`:
 //!
 //! - `tests/fixtures/webgpu_materials_transmission/sphere_back.fragment.wgsl`
 //!   — `m12`, the `BackSide` half of the transparent `DoubleSide` split;
 //! - `tests/fixtures/webgpu_materials_transmission/sphere_front.fragment.wgsl`
-//!   — `m14`, the `FrontSide` half.
+//!   — `m13`, the `FrontSide` half.
 //!
 //! The two are one material: they differ only in the back half's flipped
 //! normal and in the order of two `render` uniform members. Which viewport
@@ -35,7 +35,9 @@
 //! - `textureBicubicLevel`'s shape: eight `textureSampleLevel` taps of the
 //!   viewport texture, four at `floor( lod )` and four at `ceil( lod )`, mixed
 //!   by `fract( lod )` ([`bicubic_taps_match_three`]);
-//! - the back half's normal flip ([`back_side_flips_the_normal`]).
+//! - the back half's normal flip ([`back_side_flips_the_normal`]);
+//! - `webgpu_loader_gltf_dispersion`'s loop over three indices of refraction,
+//!   against `m16` of that page ([`dispersion_loop_matches_three`]).
 
 use std::collections::HashMap;
 
@@ -51,8 +53,13 @@ const THREE_BACK: &str =
 const THREE_FRONT: &str =
     include_str!("fixtures/webgpu_materials_transmission/sphere_front.fragment.wgsl");
 
+const THREE_DISPERSION: &str =
+    include_str!("fixtures/webgpu_loader_gltf_dispersion/glass.fragment.wgsl");
+
 /// Blank lines and the empty `// directives` block dropped; the numbered node
-/// names renumbered by order of first appearance.
+/// names, and the module's own functions, renumbered by order of first
+/// appearance. Since r188 a `Fn()` layout carries no name, so three's helpers
+/// are all `fnN` where the port says `getVolumeTransmissionRay`.
 fn canonical(wgsl: &str) -> String {
     let mut out: String = wgsl
         .lines()
@@ -60,6 +67,18 @@ fn canonical(wgsl: &str) -> String {
         .filter(|line| *line != "// directives")
         .collect::<Vec<_>>()
         .join("\n");
+
+    let declared: Vec<String> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .filter_map(|rest| rest.split(' ').next())
+        .filter(|name| *name != "main")
+        .map(str::to_string)
+        .collect();
+    for (n, name) in declared.iter().enumerate() {
+        out = out.replace(&format!("fn {name} ("), &format!("fn helper{n} ("));
+        out = out.replace(&format!(" {name}( "), &format!(" helper{n}( "));
+    }
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
     for prefix in ["nodeUniform", "nodeVarying", "nodeVar", "nodeConst"] {
@@ -100,6 +119,11 @@ fn sphere_fragment(side: Side) -> String {
     material.pmrem_env = Some(env.handle());
     material.side = side;
     material.transparent = true;
+    fragment(&material)
+}
+
+/// `material` in a transmission pass with an opaque copy.
+fn fragment(material: &MeshBasicNodeMaterial) -> String {
     let ctx = SetupContext {
         viewport_opaque_mip: Some(OpaqueFrame {
             texture: Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float),
@@ -107,7 +131,7 @@ fn sphere_fragment(side: Side) -> String {
         ..SetupContext::default()
     };
     NodeBuilder::new()
-        .build(&setup(&material, &ctx, None))
+        .build(&setup(material, &ctx, None))
         .fragment_wgsl
 }
 
@@ -138,6 +162,21 @@ fn rhs(line: &str) -> String {
     canonical(&value.replace("nodeConst", "nodeVar0"))
 }
 
+/// `codes` with a repeated read's temp spelled one way: three's
+/// `let nodeConstN = …` and the port's `nodeVarN = …` under a hoisted
+/// declaration (§8, "Usage-promoted temps").
+fn without_temps(codes: &str) -> String {
+    codes
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("var nodeVar"))
+        .map(|line| {
+            line.replace("let nodeConst", "nodeConst")
+                .replace("nodeConst", "nodeVar0")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The left-hand name of an assignment, without `let `.
 fn lhs(line: &str) -> &str {
     let (name, _) = line.trim_start().split_once(" = ").expect("an assignment");
@@ -147,15 +186,43 @@ fn lhs(line: &str) -> &str {
 #[test]
 fn helper_functions_match_three() {
     for (side, port, three) in halves() {
-        assert!(codes(three).contains("fn applyIorToRoughness"), "{side}");
+        assert!(
+            codes(three).contains("( roughness : f32, ior : f32 )"),
+            "{side}"
+        );
         assert_eq!(
-            canonical(codes(&port)),
-            canonical(codes(three)),
+            canonical(&without_temps(codes(&port))),
+            canonical(&without_temps(codes(three))),
             "{side}: port:\n{}\nthree:\n{}",
             codes(&port),
             codes(three)
         );
     }
+}
+
+/// `wgsl` with its calls of `getVolumeTransmissionRay`, `applyIorToRoughness`
+/// and `volumeAttenuation` under those names: their layouts have none since
+/// r188, so each is found by its parameters.
+fn with_named_calls(wgsl: &str) -> String {
+    let mut named = wgsl.to_string();
+    for (parameters, name) in [
+        (
+            "( n : vec3<f32>, v : vec3<f32>, thickness : f32",
+            "getVolumeTransmissionRay",
+        ),
+        ("( roughness : f32, ior : f32 )", "applyIorToRoughness"),
+        ("( transmissionDistance : f32", "volumeAttenuation"),
+    ] {
+        let declared = wgsl
+            .lines()
+            .filter_map(|line| line.strip_prefix("fn "))
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, rest)| rest.starts_with(parameters))
+            .map(|(declared, _)| declared)
+            .unwrap_or_else(|| panic!("no {name}"));
+        named = named.replace(&format!(" {declared}( "), &format!(" {name}( "));
+    }
+    named
 }
 
 #[test]
@@ -180,7 +247,10 @@ fn feature_lines_match_three() {
                 .map(rhs)
                 .collect()
         };
-        let (port_lines, three_lines) = (pick(&port), pick(three));
+        let (port_lines, three_lines) = (
+            pick(&with_named_calls(&port)),
+            pick(&with_named_calls(three)),
+        );
         assert_eq!(three_lines.len(), 10, "{side}: {three_lines:#?}");
         assert_eq!(port_lines, three_lines, "{side}");
 
@@ -244,4 +314,111 @@ fn back_side_flips_the_normal() {
     assert!(flips(THREE_BACK) && !flips(THREE_FRONT));
     assert!(flips(&sphere_fragment(Side::Back)));
     assert!(!flips(&sphere_fragment(Side::Front)));
+}
+
+/// A prism of `webgpu_loader_gltf_dispersion` with a dispersion.
+fn dispersive_material() -> MeshBasicNodeMaterial {
+    let mut material = MeshBasicNodeMaterial::physical(Color::new(0.85, 0.85, 0.85), 0.0, 0.0);
+    material.ior = 1.0;
+    material.transmission = 1.0;
+    material.thickness = 0.018;
+    material.dispersion = 0.5;
+    let env = PmremEnvironment::from_equirectangular(&Texture::new(4, 2, Some(vec![0; 32])));
+    material.pmrem_env = Some(env.handle());
+    material
+}
+
+fn dispersive_fragment() -> String {
+    fragment(&dispersive_material())
+}
+
+/// The dispersion loop and what follows it, up to the `vec4` it ends in, less
+/// `textureBicubicLevel`'s own lines, as one renumbered text.
+fn dispersion_lines(wgsl: &str) -> String {
+    let named = with_named_calls(wgsl);
+    let lines: Vec<&str> = named.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with("for ("))
+        .expect("a loop");
+    let end = start
+        + lines[start..]
+            .iter()
+            .position(|l| l.trim_start().starts_with("}"))
+            .expect("the loop's end");
+    // The var is the one written on the line after the projection.
+    let projection = lines
+        .iter()
+        .position(|l| l.contains("render.cameraProjectionMatrix * "))
+        .expect("the projection");
+    let coords = format!("{} = ", lhs(lines[projection + 1]));
+
+    let picked: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take_while(|(_, l)| !l.trim_start().starts_with("DiffuseColor.w = "))
+        .filter(|(at, l)| {
+            let l = l.trim();
+            if *at > end {
+                return l.ends_with(" / 3.0 );") || l.contains("SpecularF90");
+            }
+            l.starts_with("for (")
+                || l.starts_with('}')
+                || l.starts_with(&coords)
+                || l.contains("[ i ] = ")
+                || [
+                    "cameraPosition",
+                    "Dispersion",
+                    "getVolumeTransmissionRay(",
+                    "cameraProjectionMatrix",
+                    "cameraViewport.zw",
+                    "log2( cameraViewport.z )",
+                    ".w = ",
+                ]
+                .iter()
+                .any(|part| l.contains(part))
+        })
+        .map(|(_, l)| {
+            l.trim()
+                .replace("let nodeConst", "nodeConst")
+                .replace("nodeConst", "nodeVar0")
+        })
+        .collect();
+
+    // Three keeps the varying in a var, the port reads it.
+    let position = lines.iter().find_map(|l| {
+        let (name, value) = l.trim().strip_prefix("var ")?.split_once(" : ")?;
+        value.ends_with(" = v_positionWorld;").then_some(name)
+    });
+    let text = picked.join("\n");
+    canonical(&match position {
+        Some(var) => text
+            .replace(&format!("{var} "), "v_positionWorld ")
+            .replace(&format!("{var})"), "v_positionWorld)"),
+        None => text,
+    })
+}
+
+/// `getIBLVolumeRefraction()`'s `Loop`, one refraction per channel.
+#[test]
+fn dispersion_loop_matches_three() {
+    let port = dispersive_fragment();
+    let three = dispersion_lines(THREE_DISPERSION);
+    assert_eq!(three.lines().count(), 17, "{three}");
+    assert_eq!(dispersion_lines(&port), three);
+    assert!(port.contains("Dispersion = object.nodeUniform"));
+    // Without a dispersion there is one refraction and no loop.
+    assert!(!sphere_fragment(Side::Front).contains("for ("));
+}
+
+/// `dispersionNode` turns dispersion on by itself and replaces the uniform.
+#[test]
+fn a_dispersion_node_replaces_the_uniform() {
+    let mut material = dispersive_material();
+    material.dispersion = 0.0;
+    material.dispersion_node = Some(three_rs::nodes::tsl::float(3.0));
+    let wgsl = fragment(&material);
+    assert!(wgsl.contains("Dispersion = 3.0;"), "{wgsl}");
+    assert_eq!(dispersion_lines(&wgsl), dispersion_lines(THREE_DISPERSION));
 }

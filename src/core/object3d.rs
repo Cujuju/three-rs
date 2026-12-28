@@ -10,17 +10,34 @@ use crate::core::{Layers, ObjectRenderHook, SceneEventListeners};
 use crate::math::{Euler, Matrix4, Quaternion, Vector3};
 use crate::objects::{InstancedBufferAttribute, Mesh, Payload};
 
-/// three.js' module-level `let _object3DId = 0`.
-fn next_id() -> u32 {
-    thread_local! {
-        static OBJECT3D_ID: Cell<u32> = const { Cell::new(0) };
-    }
+/// The `Object3D`s three.js r188's own modules construct while they load, each
+/// at module scope and each taking an id before the page's first line runs:
+/// `BufferGeometry._obj`, `BatchedMesh._mesh`, `InstancedMesh._mesh`,
+/// `CameraHelper._camera`, `QuadMesh._camera`, `ShadowNode._quadMesh` and
+/// `Renderer._scene`. The port has none of them, but `range()` hashes the id
+/// into its values, so a page's first object has to be number 7 here too.
+///
+/// An addon module that a page imports can add more (each of the
+/// post-processing nodes has a `_quadMesh`); those are not counted.
+const MODULE_OBJECTS: u32 = 7;
 
+thread_local! {
+    /// three.js' module-level `let _object3DId = 0`, as a page finds it.
+    static OBJECT3D_ID: Cell<u32> = const { Cell::new(MODULE_OBJECTS) };
+}
+
+fn next_id() -> u32 {
     OBJECT3D_ID.with(|id| {
         let value = id.get();
         id.set(value + 1);
         value
     })
+}
+
+/// Restart `_object3DId`, as loading a new page does — see
+/// [`crate::testing::reset_page`].
+pub(crate) fn reset_ids() {
+    OBJECT3D_ID.with(|id| id.set(MODULE_OBJECTS));
 }
 
 /// three.js' `Object3D`: the transform and the drawable state every scene node
@@ -73,6 +90,16 @@ pub struct Object3D {
     /// shadow maps, which makes it a different program from the same material
     /// on a non-receiving object.
     pub receive_shadow: bool,
+    /// `Object3D.static` (a keyword in Rust): the object never changes once it
+    /// has been drawn, its transform, geometry and material settings
+    /// included, so the renderer need not look at them again. A change made
+    /// anyway is not drawn. Set it back to `false` to have the object
+    /// refreshed on every draw.
+    ///
+    /// A static object is refreshed regardless when its material has a node
+    /// of its own, when it is a skinned mesh, and in a pass that writes
+    /// velocity.
+    pub is_static: bool,
     /// `object.occlusionTest` — not a declared `Object3D` property in three
     /// but an ad-hoc one the renderer reads (`RenderList.push()`,
     /// `WebGPUBackend.draw()`): when `true` the object's draws are wrapped in
@@ -145,6 +172,7 @@ impl std::fmt::Debug for Object3D {
             .field("is_light", &self.is_light)
             .field("cast_shadow", &self.cast_shadow)
             .field("receive_shadow", &self.receive_shadow)
+            .field("is_static", &self.is_static)
             .field("occlusion_test", &self.occlusion_test)
             .field("is_group", &self.is_group)
             .field("is_scene", &self.is_scene)
@@ -184,6 +212,7 @@ impl Default for Object3D {
             is_light: false,
             cast_shadow: false,
             receive_shadow: false,
+            is_static: false,
             occlusion_test: false,
             is_group: false,
             is_scene: false,
@@ -229,6 +258,7 @@ impl Clone for Object3D {
             is_light: self.is_light,
             cast_shadow: self.cast_shadow,
             receive_shadow: self.receive_shadow,
+            is_static: self.is_static,
             occlusion_test: false,
             is_group: self.is_group,
             is_scene: self.is_scene,

@@ -1,14 +1,16 @@
 //! Port of `three.js/src/objects/BatchedMesh.js` — the subset
 //! `webgpu_mesh_batch` exercises: geometry ranges packed into one
 //! `BufferGeometry`, per-instance matrices and colours in `DataTexture`s, the
-//! per-instance frustum cull and the sorted draw list `onBeforeRender()` builds.
+//! per-instance frustum cull and the sorted draw list `_updateDrawParameters()`
+//! builds.
 //!
 //! Under `WebGPURenderer` there is no multi-draw and no indirect draw: the
-//! backend walks `_multiDrawStarts` / `_multiDrawCounts` and issues one
-//! ordinary `drawIndexed( count, 1, start / bytesPerElement, 0, i )` per
-//! range, with `firstInstance = i` — the *draw ordinal*, which is what
-//! `@builtin(instance_index)` reads and what `_indirectTexture` maps back to an
-//! instance id. See `docs/rung11-progress.md`.
+//! backend walks the merged draws and issues one ordinary `drawIndexed( count,
+//! instanceCount, start / bytesPerElement, 0, firstInstance )` per *run* of
+//! consecutive instances that draw the same range, with `firstInstance` the sum
+//! of the instance counts before it. `@builtin(instance_index)` is therefore
+//! the draw ordinal, which `_indirectTexture` maps back to an instance id. See
+//! `docs/rung11-progress.md`.
 
 use std::rc::Rc;
 
@@ -82,18 +84,29 @@ pub struct SortContext {
 /// `BatchedMesh.customSort`.
 pub type CustomSort = Rc<dyn Fn(&mut Vec<MultiDrawItem>, &SortContext)>;
 
-/// One `drawIndexed()` the backend issues for this batch.
-#[derive(Clone, Copy, Debug)]
+/// One draw the backend issues for this batch: a run of consecutive entries of
+/// the draw list that share a range, one entry of `_mergedDrawStarts` /
+/// `_mergedDrawCounts` / `_mergedDrawInstanceCounts`.
+///
+/// three.js keeps the start in bytes, because the same arrays feed WebGL's
+/// `multiDrawElements()`, and its WebGPU backend divides them back; the port
+/// has the one backend and keeps the first index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[doc(hidden)]
 pub struct SubDraw {
+    /// `starts[ i ] / bytesPerElement`; the first vertex of a batch with no
+    /// index.
     pub first_index: u32,
     pub index_count: u32,
-    /// `firstInstance` — the draw ordinal, not the instance id.
+    /// How many instances the run merged.
+    pub instance_count: u32,
+    /// `firstInstance` — the draw ordinal of the run's first instance, not its
+    /// instance id.
     pub first_instance: u32,
 }
 
-/// The camera state `onBeforeRender()` needs.
-#[derive(Clone, Copy, Debug)]
+/// The camera state [`BatchedMesh::update_draw_parameters`] needs.
+#[derive(Clone, Debug)]
 pub struct BatchCamera {
     /// `camera.projectionMatrix`.
     pub projection_matrix: Matrix4,
@@ -103,12 +116,17 @@ pub struct BatchCamera {
     pub matrix_world: Matrix4,
     /// `camera.coordinateSystem`.
     pub coordinate_system: CoordinateSystem,
+    /// `camera.reversedDepth`.
+    pub reversed_depth: bool,
     /// `camera.far`.
     pub far: f64,
+    /// `camera.cameras` of an `ArrayCamera`: the `projectionMatrix *
+    /// matrixWorldInverse` of each. An instance any of them sees is drawn.
+    /// Empty for every other camera, which culls with its own matrices.
+    pub sub_cameras: Vec<Matrix4>,
 }
 
 /// `BatchedMesh extends Mesh`.
-#[derive(Clone)]
 pub struct BatchedMesh {
     /// The `Mesh` half: geometry, material and morph state.
     pub mesh: Mesh,
@@ -119,6 +137,9 @@ pub struct BatchedMesh {
     pub sort_objects: bool,
     /// `customSort`, set by [`set_custom_sort`](Self::set_custom_sort).
     pub custom_sort: Option<CustomSort>,
+    /// `boundingBox` — the object's own bounds, over every active instance.
+    /// `None` until [`compute_bounding_box`](Self::compute_bounding_box).
+    pub bounding_box: Option<Box3>,
 
     instance_info: Vec<InstanceInfo>,
     geometry_info: Vec<GeometryInfo>,
@@ -134,22 +155,52 @@ pub struct BatchedMesh {
     max_vertex_count: usize,
     max_index_count: usize,
 
-    /// `_multiDrawStarts` — in *bytes*, as three.js keeps them.
-    multi_draw_starts: Vec<i32>,
-    multi_draw_counts: Vec<i32>,
+    /// `_multiDrawCount` — the instances in the draw list.
     multi_draw_count: usize,
-    multi_draw_bytes_per_element: usize,
-
-    /// three.js' module-level `_vector`, reproduced as state because
-    /// `getBoundingBoxAt()` / `getBoundingSphereAt()` overwrite it while they
-    /// lazily compute a geometry's bounds, and `onBeforeRender()`'s sort reads
-    /// it afterwards as if it still held the camera position. See
-    /// `docs/rung11-progress.md`.
-    shared_vector: Vector3,
+    /// `_mergedDraw*` — the runs they were merged into.
+    merged_draws: Vec<SubDraw>,
 
     matrices_texture: DataTexture,
+    /// `_indirectTexture` — the table of the outermost render.
     indirect_texture: DataTexture,
+    /// `_indirectTextures` — the tables of the renders nested in it, the one
+    /// at call depth `n` at index `n - 1`.
+    indirect_textures: Vec<Option<DataTexture>>,
     colors_texture: Option<DataTexture>,
+}
+
+/// `BatchedMesh.copy( source )`, on top of what `Mesh.copy()` does: the packed
+/// geometry and the matrix, indirect and colour data are the copy's own, so
+/// neither batch can write through the other. The renderer's nested indirect
+/// tables are not copied; the copy makes its own when it needs them.
+impl Clone for BatchedMesh {
+    fn clone(&self) -> Self {
+        let mut mesh = self.mesh.clone();
+        mesh.geometry = Rc::new((*self.mesh.geometry).clone());
+        Self {
+            mesh,
+            per_object_frustum_culled: self.per_object_frustum_culled,
+            sort_objects: self.sort_objects,
+            custom_sort: self.custom_sort.clone(),
+            bounding_box: self.bounding_box,
+            instance_info: self.instance_info.clone(),
+            geometry_info: self.geometry_info.clone(),
+            next_index_start: self.next_index_start,
+            next_vertex_start: self.next_vertex_start,
+            geometry_count: self.geometry_count,
+            visibility_changed: true,
+            geometry_initialized: self.geometry_initialized,
+            max_instance_count: self.max_instance_count,
+            max_vertex_count: self.max_vertex_count,
+            max_index_count: self.max_index_count,
+            multi_draw_count: self.multi_draw_count,
+            merged_draws: self.merged_draws.clone(),
+            matrices_texture: self.matrices_texture.deep_clone(),
+            indirect_texture: self.indirect_texture.deep_clone(),
+            indirect_textures: Vec::new(),
+            colors_texture: self.colors_texture.as_ref().map(DataTexture::deep_clone),
+        }
+    }
 }
 
 impl BatchedMesh {
@@ -174,10 +225,12 @@ impl BatchedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
             per_object_frustum_culled: true,
             sort_objects: true,
             custom_sort: None,
+            bounding_box: None,
             instance_info: Vec::new(),
             geometry_info: Vec::new(),
             next_index_start: 0,
@@ -188,13 +241,11 @@ impl BatchedMesh {
             max_instance_count,
             max_vertex_count,
             max_index_count,
-            multi_draw_starts: vec![0; max_instance_count],
-            multi_draw_counts: vec![0; max_instance_count],
             multi_draw_count: 0,
-            multi_draw_bytes_per_element: 1,
-            shared_vector: Vector3::ZERO,
+            merged_draws: Vec::new(),
             matrices_texture: init_matrices_texture(max_instance_count),
-            indirect_texture: init_indirect_texture(max_instance_count),
+            indirect_texture: create_indirect_texture(max_instance_count),
+            indirect_textures: Vec::new(),
             colors_texture: None,
         }));
         object.into_node()
@@ -223,29 +274,46 @@ impl BatchedMesh {
             .filter(|info| info.active)
     }
 
-    /// The three textures the node system binds.
+    /// The three textures the node system binds for a render at `call_depth`,
+    /// `Batch.js`' `getIndirectTexture( batchMesh, callDepth )` choosing the
+    /// indirect one.
+    ///
+    /// three.js swaps the texture node's value per draw; the port's texture
+    /// nodes hold their texture, so a nested render builds the batch's program
+    /// against its own table instead. The WGSL is the same text either way.
     #[doc(hidden)]
-    pub fn batch_entry(&self) -> BatchEntry {
+    pub fn batch_entry(&mut self, call_depth: u32) -> BatchEntry {
         BatchEntry {
-            indirect: self.indirect_texture.clone(),
+            indirect: self.indirect_texture_for(call_depth),
             matrices: self.matrices_texture.clone(),
             colors: self.colors_texture.clone(),
         }
     }
 
-    /// `_multiDrawCount` sub-ranges as `(firstIndex, indexCount, firstInstance)`
-    /// — `WebGPUBackend.draw()`'s `object.isBatchedMesh` arm, which divides the
-    /// byte start back out by `bytesPerElement`.
+    /// `getIndirectTexture( batchMesh, callDepth )` and `_getIndirectTexture(
+    /// callDepth )`: the outermost render, at depth 0, writes
+    /// `_indirectTexture`, and each nested one a table of its own, because the
+    /// outer render's draws are only executed when its pass is submitted, after
+    /// the nested render has written its order. With neither culling nor
+    /// sorting the order is every camera's, and they share the one table.
+    fn indirect_texture_for(&mut self, call_depth: u32) -> DataTexture {
+        if call_depth == 0 || (!self.per_object_frustum_culled && !self.sort_objects) {
+            return self.indirect_texture.clone();
+        }
+        let index = call_depth as usize - 1;
+        if self.indirect_textures.len() <= index {
+            self.indirect_textures.resize(index + 1, None);
+        }
+        self.indirect_textures[index]
+            .get_or_insert_with(|| create_indirect_texture(self.max_instance_count))
+            .clone()
+    }
+
+    /// The merged draws of the last [`update_draw_parameters`](Self::update_draw_parameters),
+    /// which `WebGPUBackend.draw()`'s `object.isBatchedMesh` arm issues.
     #[doc(hidden)]
     pub fn sub_draws(&self) -> Vec<SubDraw> {
-        let bpe = self.multi_draw_bytes_per_element.max(1) as i32;
-        (0..self.multi_draw_count)
-            .map(|i| SubDraw {
-                first_index: (self.multi_draw_starts[i] / bpe) as u32,
-                index_count: self.multi_draw_counts[i] as u32,
-                first_instance: i as u32,
-            })
-            .collect()
+        self.merged_draws.clone()
     }
 
     /// `setCustomSort( func )`.
@@ -326,9 +394,10 @@ impl BatchedMesh {
                      All geometries must have consistent attributes."
                 )
             });
-            assert_eq!(
-                src.item_size, dst.item_size,
-                "THREE.BatchedMesh: All attributes must have a consistent itemSize."
+            assert!(
+                src.item_size == dst.item_size && src.normalized == dst.normalized,
+                "THREE.BatchedMesh: Added geometry attribute \"{name}\" has an \
+                 inconsistent itemSize or normalized value."
             );
         }
     }
@@ -559,14 +628,10 @@ impl BatchedMesh {
             let geometry = &self.mesh.geometry;
             let position = geometry.position()?;
             let mut box3 = Box3::default();
-            let mut scratch = Vector3::ZERO;
             for i in info.start..info.start + info.count {
                 let iv = index_at(geometry, i);
-                // `box.expandByPoint( _vector.fromBufferAttribute( position, iv ) )`
-                scratch = position.get_vector3(iv);
-                box3.expand_by_point(&scratch);
+                box3.expand_by_point(&position.get_vector3(iv));
             }
-            self.shared_vector = scratch;
             self.geometry_info[geometry_id].bounding_box = Some(box3);
         }
         self.geometry_info[geometry_id].bounding_box
@@ -584,18 +649,33 @@ impl BatchedMesh {
             let geometry = &self.mesh.geometry;
             let position = geometry.position()?;
             let mut max_radius_sq: f64 = 0.0;
-            let mut scratch = Vector3::ZERO;
             for i in info.start..info.start + info.count {
                 let iv = index_at(geometry, i);
-                // `_vector.fromBufferAttribute( position, iv )`
-                scratch = position.get_vector3(iv);
-                max_radius_sq = max_radius_sq.max(center.distance_to_squared(&scratch));
+                max_radius_sq =
+                    max_radius_sq.max(center.distance_to_squared(&position.get_vector3(iv)));
             }
-            self.shared_vector = scratch;
             self.geometry_info[geometry_id].bounding_sphere =
                 Some(Sphere::new(center, max_radius_sq.sqrt()));
         }
         self.geometry_info[geometry_id].bounding_sphere
+    }
+
+    /// `computeBoundingBox()` — the union of every active instance's box, which
+    /// [`Box3::expand_by_object`] reads. Call it again when instances change.
+    pub fn compute_bounding_box(&mut self) {
+        let mut bounding_box = Box3::default();
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if !info.active {
+                continue;
+            }
+            let Some(mut box3) = self.bounding_box_at(info.geometry_index) else {
+                continue;
+            };
+            box3.apply_matrix4(&self.matrix_at(i));
+            bounding_box.union(&box3);
+        }
+        self.bounding_box = Some(bounding_box);
     }
 
     /// `BatchedMesh.raycast( raycaster, intersects )` — `Mesh.raycast()` once
@@ -646,8 +726,8 @@ impl BatchedMesh {
                 matrix_world: instance_world_matrix,
                 draw_start: geometry_info.start,
                 draw_count: Some(geometry_info.count),
-                vertex_position: &|index| {
-                    crate::objects::mesh::vertex_position(geometry, &[], index)
+                vertex_attribute: &|name, index| {
+                    crate::objects::mesh::vertex_attribute(geometry, &[], name, index)
                 },
             };
             target.raycast(
@@ -666,7 +746,8 @@ impl BatchedMesh {
         }
     }
 
-    /// `_multiDrawCount` after the last `onBeforeRender()`.
+    /// `_multiDrawCount` after the last [`update_draw_parameters`](Self::update_draw_parameters):
+    /// the instances drawn, before merging.
     #[doc(hidden)]
     pub fn multi_draw_count(&self) -> usize {
         self.multi_draw_count
@@ -679,156 +760,145 @@ impl BatchedMesh {
         self.indirect_texture.with_u32(|data| data[..n].to_vec())
     }
 
-    /// `onBeforeRender( renderer, scene, camera, geometry, material )`.
-    pub fn on_before_render(&mut self, matrix_world: &Matrix4, camera: &BatchCamera) {
+    /// `_updateDrawParameters( camera, geometry, material, 'merged',
+    /// indirectTexture )`, which `batch()`'s `OnObjectUpdate` runs for every
+    /// draw of the batch with that draw's camera — a shadow pass's included.
+    ///
+    /// `transparent` and `wireframe` are the drawn material's, which a
+    /// `scene.overrideMaterial` makes another than the batch's own. `call_depth`
+    /// is `renderer._callDepth`: 0 for the outermost render.
+    #[doc(hidden)]
+    pub fn update_draw_parameters(
+        &mut self,
+        matrix_world: &Matrix4,
+        camera: &BatchCamera,
+        transparent: bool,
+        wireframe: bool,
+        call_depth: u32,
+    ) {
+        // If visibility has not changed and frustum culling and object sorting
+        // is not required then skip iterating over all items.
         if !self.visibility_changed && !self.per_object_frustum_culled && !self.sort_objects {
             return;
         }
 
-        // The indexed multi-draw start offset is in bytes.
-        let bytes_per_element = match &self.mesh.geometry.index {
-            Some(Index::U16(_)) => 2,
-            Some(Index::U32(_)) => 4,
-            None => 1,
-        };
+        // The wireframe index has a line per triangle edge, twice the vertices
+        // to draw.
+        let multi_draw_multiplier = if wireframe { 2 } else { 1 };
 
-        let mut frustum = Frustum::default();
+        // Prepare the frustum in the local frame.
+        let mut frustums: Vec<Frustum> = Vec::new();
         if self.per_object_frustum_culled {
-            let mut m = Matrix4::identity();
-            m.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
-            m.multiply(matrix_world);
-            frustum.set_from_projection_matrix(&m, camera.coordinate_system, false);
+            let mut own = Matrix4::identity();
+            own.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+            let cameras = match camera.sub_cameras.as_slice() {
+                [] => std::slice::from_ref(&own),
+                sub_cameras => sub_cameras,
+            };
+            frustums.extend(cameras.iter().map(|m| {
+                let mut m = *m;
+                m.multiply(matrix_world);
+                let mut frustum = Frustum::default();
+                frustum.set_from_projection_matrix(
+                    &m,
+                    camera.coordinate_system,
+                    camera.reversed_depth,
+                );
+                frustum
+            }));
         }
 
-        let mut multi_draw_count = 0usize;
+        let mut list: Vec<MultiDrawItem> = Vec::new();
 
+        // The camera position and forward axis in the batch's local frame.
+        let mut camera_position = Vector3::ZERO;
+        let mut forward = Vector3::new(0.0, 0.0, -1.0);
         if self.sort_objects {
-            // The camera position and forward axis in the batch's local frame.
             let mut inverse = *matrix_world;
             inverse.invert();
-            let mut camera_pos = Vector3::ZERO;
-            camera_pos.set_from_matrix_position(&camera.matrix_world);
-            camera_pos.apply_matrix4(&inverse);
-            self.shared_vector = camera_pos;
-            let mut forward = Vector3::new(0.0, 0.0, -1.0);
+            camera_position.set_from_matrix_position(&camera.matrix_world);
+            camera_position.apply_matrix4(&inverse);
             forward.transform_direction(&camera.matrix_world);
             forward.transform_direction(&inverse);
+        }
 
-            let mut list: Vec<MultiDrawItem> = Vec::new();
-            for i in 0..self.instance_info.len() {
-                let info = self.instance_info[i];
-                if !(info.visible && info.active) {
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if !(info.visible && info.active) {
+                continue;
+            }
+            let geometry_id = info.geometry_index;
+            let mut z = 0.0;
+            if self.sort_objects || self.per_object_frustum_culled {
+                // The bounds in the batch's frame.
+                let Some(mut sphere) = self.bounding_sphere_at(geometry_id) else {
                     continue;
-                }
-                let geometry_id = info.geometry_index;
-                let matrix = self.matrix_at(i);
-                let mut sphere = match self.bounding_sphere_at(geometry_id) {
-                    Some(sphere) => sphere,
-                    None => continue,
                 };
-                sphere.apply_matrix4(&matrix);
+                sphere.apply_matrix4(&self.matrix_at(i));
 
-                let culled = self.per_object_frustum_culled && !frustum.intersects_sphere(&sphere);
-                if culled {
+                if self.per_object_frustum_culled
+                    && !frustums.iter().any(|f| f.intersects_sphere(&sphere))
+                {
                     continue;
                 }
-                let range = &self.geometry_info[geometry_id];
-                // `_temp.subVectors( _sphere.center, _vector ).dot( _forward )`
-                // — deliberately `_vector`, not the camera position: the
-                // `getBoundingSphereAt()` above overwrites it the first time a
-                // geometry's bounds are computed, so on the frame that fills
-                // the cache the depths are measured from the last vertex of the
-                // last geometry visited. Three does this; the graded frame is
-                // that first frame, so the port does it too.
+                // The distance from the camera, used for sorting.
                 let mut temp = Vector3::ZERO;
-                temp.sub_vectors(&sphere.center, &self.shared_vector);
-                let z = temp.dot(&forward);
-                list.push(MultiDrawItem {
-                    start: range.start,
-                    count: range.count,
-                    z,
-                    index: i,
-                });
+                temp.sub_vectors(&sphere.center, &camera_position);
+                z = temp.dot(&forward);
             }
-
-            let transparent = self
-                .mesh
-                .material
-                .as_ref()
-                .map(|m| m.transparent)
-                .unwrap_or(false);
-            match &self.custom_sort {
-                None => {
-                    // `list.sort( material.transparent ? sortTransparent : sortOpaque )`.
-                    if transparent {
-                        list.sort_by(|a, b| b.z.total_cmp(&a.z));
-                    } else {
-                        list.sort_by(|a, b| a.z.total_cmp(&b.z));
-                    }
-                }
-                Some(sort) => {
-                    let sort = sort.clone();
-                    sort(
-                        &mut list,
-                        &SortContext {
-                            camera_far: camera.far,
-                            transparent,
-                            max_instance_count: self.max_instance_count,
-                        },
-                    );
-                }
-            }
-
-            let mut indirect = Vec::with_capacity(list.len());
-            for item in &list {
-                self.multi_draw_starts[multi_draw_count] = (item.start * bytes_per_element) as i32;
-                self.multi_draw_counts[multi_draw_count] = item.count as i32;
-                indirect.push(item.index as u32);
-                multi_draw_count += 1;
-            }
-            self.indirect_texture.with_u32_mut(|data| {
-                for (i, value) in indirect.iter().enumerate() {
-                    data[i] = *value;
-                }
-            });
-        } else {
-            let mut indirect = Vec::new();
-            for i in 0..self.instance_info.len() {
-                let info = self.instance_info[i];
-                if !(info.visible && info.active) {
-                    continue;
-                }
-                let geometry_id = info.geometry_index;
-                let culled = if self.per_object_frustum_culled {
-                    let matrix = self.matrix_at(i);
-                    match self.bounding_sphere_at(geometry_id) {
-                        Some(mut sphere) => {
-                            sphere.apply_matrix4(&matrix);
-                            !frustum.intersects_sphere(&sphere)
-                        }
-                        None => false,
-                    }
-                } else {
-                    false
-                };
-                if culled {
-                    continue;
-                }
-                let range = &self.geometry_info[geometry_id];
-                self.multi_draw_starts[multi_draw_count] = (range.start * bytes_per_element) as i32;
-                self.multi_draw_counts[multi_draw_count] = range.count as i32;
-                indirect.push(i as u32);
-                multi_draw_count += 1;
-            }
-            self.indirect_texture.with_u32_mut(|data| {
-                for (i, value) in indirect.iter().enumerate() {
-                    data[i] = *value;
-                }
+            let range = &self.geometry_info[geometry_id];
+            list.push(MultiDrawItem {
+                start: range.start,
+                count: range.count,
+                z,
+                index: i,
             });
         }
 
-        self.multi_draw_count = multi_draw_count;
-        self.multi_draw_bytes_per_element = bytes_per_element;
+        // Sort the draw ranges and prep for rendering.
+        if self.sort_objects {
+            match self.custom_sort.clone() {
+                // `list.sort( material.transparent ? sortTransparent : sortOpaque )`.
+                None if transparent => list.sort_by(|a, b| b.z.total_cmp(&a.z)),
+                None => list.sort_by(|a, b| a.z.total_cmp(&b.z)),
+                Some(sort) => {
+                    let context = SortContext {
+                        camera_far: camera.far,
+                        // `this.material`, whichever material is drawn.
+                        transparent: self.mesh.material.as_ref().is_some_and(|m| m.transparent),
+                        max_instance_count: self.max_instance_count,
+                    };
+                    sort(&mut list, &context);
+                }
+            }
+        }
+
+        self.merged_draws.clear();
+        for (i, item) in list.iter().enumerate() {
+            let first_index = (item.start * multi_draw_multiplier) as u32;
+            let index_count = (item.count * multi_draw_multiplier) as u32;
+            match self.merged_draws.last_mut() {
+                Some(last)
+                    if last.first_index == first_index && last.index_count == index_count =>
+                {
+                    last.instance_count += 1;
+                }
+                _ => self.merged_draws.push(SubDraw {
+                    first_index,
+                    index_count,
+                    instance_count: 1,
+                    first_instance: i as u32,
+                }),
+            }
+        }
+
+        self.indirect_texture_for(call_depth).with_u32_mut(|data| {
+            for (entry, item) in data.iter_mut().zip(&list) {
+                *entry = item.index as u32;
+            }
+        });
+
+        self.multi_draw_count = list.len();
         self.visibility_changed = false;
     }
 }
@@ -851,8 +921,8 @@ fn init_matrices_texture(max_instance_count: usize) -> DataTexture {
     DataTexture::new_f32(vec![0.0; (size * size * 4) as usize], size, size)
 }
 
-/// `_initIndirectTexture()`.
-fn init_indirect_texture(max_instance_count: usize) -> DataTexture {
+/// `_createIndirectTexture()`.
+fn create_indirect_texture(max_instance_count: usize) -> DataTexture {
     let size = (max_instance_count as f64).sqrt().ceil().max(1.0) as u32;
     DataTexture::new_u32(vec![0; (size * size) as usize], size, size)
 }
@@ -861,14 +931,6 @@ fn init_indirect_texture(max_instance_count: usize) -> DataTexture {
 /// `BatchedMesh.js`'s utils: a straight typed-array copy when both arrays are
 /// the same kind and `src` is not interleaved, otherwise through the
 /// component getters and setters (which denormalize and renormalize).
-///
-/// "Same kind" is stricter than three's `src.array.constructor !==
-/// target.array.constructor` in one pair: a `Float16BufferAttribute` keeps its
-/// binary16 bits in a `Uint16Array`, so three block-copies an `F16` source
-/// into a `U16` target (and back) bit for bit, where the port's [`ArrayKind`]
-/// tells them apart and copies the decoded values through the getters.
-///
-/// [`ArrayKind`]: crate::core::ArrayKind
 fn copy_attribute_data(src: &BufferAttribute, target: &mut BufferAttribute, target_offset: usize) {
     let item_size = target.item_size;
     if src.is_interleaved() || src.kind() != target.kind() {

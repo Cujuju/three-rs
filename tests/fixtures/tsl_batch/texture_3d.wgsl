@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -26,13 +26,13 @@ var<private> nodeVar1 : f32;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
 
-	nodeVar0 = textureLoad( nodeUniform0, vec3<i32>( i32( ( nodeVarying4.x * 8.0 ) ), i32( ( nodeVarying4.y * 8.0 ) ), i32( 2.0 ) ), u32( 0u ) ).x;
-	let nodeConst0 = vec3<f32>( nodeVarying4, 0.5 );
+	nodeVar0 = textureLoad( nodeUniform0, vec3<i32>( i32( ( nodeVarying3.x * 8.0 ) ), i32( ( nodeVarying3.y * 8.0 ) ), i32( 2.0 ) ), u32( 0u ) ).x;
+	let nodeConst0 = vec3<f32>( nodeVarying3, 0.5 );
 	nodeVar1 = textureSampleLevel( nodeUniform0, nodeUniform0_sampler, nodeConst0, 1.0 ).x;
 
 	// result

@@ -12,7 +12,8 @@
 use std::rc::Rc;
 
 use super::{
-    binary, block, call, constant, float, join, math, rotate, shader_fn, to_const, to_var,
+    binary, block, call, constant, float, join, math, math_node, rotate, shader_fn, to_const,
+    to_var,
 };
 use super::{
     camera_position, camera_projection_matrix, camera_view_matrix, model_world_matrix,
@@ -25,39 +26,9 @@ use crate::nodes::node::{FnDef, Lazy, Node, NodeRef, Type, UniformGroup, Uniform
 // type helpers
 // ---------------------------------------------------------------------------
 
-/// `MathNode.getInputType()`: the widest operand, matrices counting as
-/// width 0, with `a` winning ties.
-fn input_type(args: &[&NodeRef]) -> Type {
-    let len = |n: Option<&&NodeRef>| match n {
-        Some(n) if !n.ty().is_matrix() => n.ty().components(),
-        _ => 0,
-    };
-    let (a, b, c) = (args.first(), args.get(1), args.get(2));
-    let (la, lb, lc) = (len(a), len(b), len(c));
-    if la > lb && la > lc {
-        a.unwrap().ty()
-    } else if lb > lc {
-        b.unwrap().ty()
-    } else if lc > la {
-        c.unwrap().ty()
-    } else {
-        a.unwrap().ty()
-    }
-}
-
-/// `NodeBuilder.getIntegerType()`: an integer type keeps itself, anything
-/// else becomes the `i32` vector of its width.
-fn integer_type(ty: Type) -> Type {
-    match ty.component_type() {
-        Type::I32 | Type::U32 => ty,
-        _ => Type::vector_of(Type::I32, ty.components()),
-    }
-}
-
 /// A one-operand `MathNode`, typed by its operand.
 fn unary(name: &'static str, x: NodeRef) -> NodeRef {
-    let ty = x.ty();
-    math(name, vec![x], ty)
+    math_node(name, vec![x])
 }
 
 /// `ConvertType( type, ...params )` from `TSLCore.js`: what `uvec3( … )`,
@@ -70,19 +41,18 @@ fn unary(name: &'static str, x: NodeRef) -> NodeRef {
 ///   already has the type.
 /// - Several nodes: a `JoinNode`.
 ///
-/// Rust has no JS-number/node distinction at the call site, so a scalar
-/// `Node::Const` stands in for a JS number. Three would join a `float( 1 )`
-/// *node* rather than fold it; nothing ported passes one, and folding is the
-/// literal three emits for the number form every example uses.
-fn convert_type(ty: Type, params: Vec<NodeRef>) -> NodeRef {
+/// A JS number is a weak constant here, and a `bool` constant is a JS boolean.
+/// A single explicit constant folds too: converting it prints the same literal.
+pub(super) fn convert_type(ty: Type, params: Vec<NodeRef>) -> NodeRef {
     let n = ty.components();
     if params.is_empty() {
         return constant(ty, vec![0.0; n]);
     }
     let all_const = params
         .iter()
-        .all(|p| matches!(p.node(), Node::Const { .. }));
-    if all_const {
+        .all(|p| matches!(p.node(), Node::Const { ty, weak, .. } if *weak || *ty == Type::Bool));
+    let folds = all_const || params.len() == 1 && matches!(params[0].node(), Node::Const { .. });
+    if folds {
         let mut values: Vec<f64> = params
             .iter()
             .flat_map(|p| match p.node() {
@@ -373,7 +343,7 @@ unary_math!(
 
 /// `determinant( m )` — `MathNode.DETERMINANT`, a `float` out of a matrix.
 pub fn determinant(m: impl Into<NodeRef>) -> NodeRef {
-    math("determinant", vec![m.into()], Type::F32)
+    math_node("determinant", vec![m.into()])
 }
 
 /// `inverse( m )` — `MathNode.INVERSE`. WGSL has no `inverse`, so
@@ -396,8 +366,7 @@ pub fn inverse(m: impl Into<NodeRef>) -> NodeRef {
 
 /// `pow( a, b )` typed by `MathNode.getInputType()`.
 fn pow_of(a: NodeRef, b: NodeRef) -> NodeRef {
-    let ty = input_type(&[&a, &b]);
-    math("pow", vec![a, b], ty)
+    math_node("pow", vec![a, b])
 }
 
 /// `pow2( x )` — `MathNode.js`: `mul( x, x )`.
@@ -441,46 +410,147 @@ pub fn face_forward(
     i: impl Into<NodeRef>,
     nref: impl Into<NodeRef>,
 ) -> NodeRef {
-    let (n, i, nref) = (n.into(), i.into(), nref.into());
-    let ty = input_type(&[&n, &i, &nref]);
-    math("faceForward", vec![n, i, nref], ty)
+    math_node("faceForward", vec![n.into(), i.into(), nref.into()])
 }
 
 /// `parabola( x, k )` — `MathUtils.js`:
-/// `pow( mul( 4.0, x.mul( sub( 1.0, x ) ) ), k )`.
+/// `pow( mul( 4.0, x.mul( sub( 1.0, x ) ) ), k )`. This and the rest of
+/// `MathUtils.js` are `Fn()`s with a layout, so WGSL functions.
 pub fn parabola(x: impl Into<NodeRef>, k: impl Into<NodeRef>) -> NodeRef {
-    let x = x.into();
-    pow_of(float(4.0).mul(x.mul(float(1.0).sub(x.clone()))), k.into())
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("x", Type::F32), ("k", Type::F32)],
+                Type::F32,
+                |args| {
+                    let (x, k) = (args[0].clone(), args[1].clone());
+                    pow_of(float(4.0).mul(x.mul(float(1.0).sub(x.clone()))), k)
+                },
+            )
+        })
+    });
+    call(&def, vec![x.into(), k.into()])
 }
 
 /// `gain( x, k )` — `MathUtils.js`: `select( x.lessThan( 0.5 ), pow( mul(
 /// 2.0, x ), k ).mul( 0.5 ), sub( 1.0, pow( mul( 2.0, sub( 1.0, x ) ), k
 /// ).mul( 0.5 ) ) )`, which generates as an `if`/`else` over a result var.
 pub fn gain(x: impl Into<NodeRef>, k: impl Into<NodeRef>) -> NodeRef {
-    let (x, k) = (x.into(), k.into());
-    let low = pow_of(float(2.0).mul(x.clone()), k.clone()).mul(0.5);
-    let high = float(1.0).sub(pow_of(float(2.0).mul(float(1.0).sub(x.clone())), k).mul(0.5));
-    x.less_than(0.5).select(low, high)
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("x", Type::F32), ("k", Type::F32)],
+                Type::F32,
+                |args| {
+                    let (x, k) = (args[0].clone(), args[1].clone());
+                    let low = pow_of(float(2.0).mul(x.clone()), k.clone()).mul(0.5);
+                    let high = float(1.0)
+                        .sub(pow_of(float(2.0).mul(float(1.0).sub(x.clone())), k).mul(0.5));
+                    x.less_than(0.5).select(low, high)
+                },
+            )
+        })
+    });
+    call(&def, vec![x.into(), k.into()])
 }
 
 /// `pcurve( x, a, b )` — `MathUtils.js`: `pow( div( pow( x, a ), add( pow(
 /// x, a ), pow( sub( 1.0, x ), b ) ) ), div( 1.0, a ) )`. The two `pow( x, a
 /// )` are two nodes in three, so they are two expressions here too.
 pub fn pcurve(x: impl Into<NodeRef>, a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let (x, a, b) = (x.into(), a.into(), b.into());
-    let num = pow_of(x.clone(), a.clone());
-    let den = pow_of(x.clone(), a.clone()).add(pow_of(float(1.0).sub(x), b));
-    pow_of(num.div(den), float(1.0).div(a))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("x", Type::F32), ("a", Type::F32), ("b", Type::F32)],
+                Type::F32,
+                |args| {
+                    let (x, a, b) = (args[0].clone(), args[1].clone(), args[2].clone());
+                    let num = pow_of(x.clone(), a.clone());
+                    let den = pow_of(x.clone(), a.clone()).add(pow_of(float(1.0).sub(x), b));
+                    pow_of(num.div(den), float(1.0).div(a))
+                },
+            )
+        })
+    });
+    call(&def, vec![x.into(), a.into(), b.into()])
 }
 
 /// `sinc( x, k )` — `MathUtils.js`: `arg = abs( PI.mul( k.mul( x ).sub( 1.0
-/// ) ) ).max( 1e-6 ).toConst()`, then `sin( arg ).div( arg )`. Three calls
-/// `k.mul()`, so `k` must be a node there; here anything `Into<NodeRef>` is.
+/// ) ) ).max( EPSILON ).toConst()`, then `sin( arg ).div( arg )`.
 pub fn sinc(x: impl Into<NodeRef>, k: impl Into<NodeRef>) -> NodeRef {
-    let (x, k) = (x.into(), k.into());
-    let arg = unary("abs", pi().mul(k.mul(x).sub(1.0))).max(1e-6);
-    let arg = to_const(None, arg);
-    arg.sin().div(arg)
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("x", Type::F32), ("k", Type::F32)],
+                Type::F32,
+                |args| {
+                    let (x, k) = (args[0].clone(), args[1].clone());
+                    let arg = unary("abs", pi().mul(k.mul(x).sub(1.0))).max(1e-6);
+                    let arg = to_const(None, arg);
+                    arg.sin().div(arg)
+                },
+            )
+        })
+    });
+    call(&def, vec![x.into(), k.into()])
+}
+
+/// `orthonormalBasis( normal )` — `MathUtils.js`: a right-handed frame around
+/// a unit `vec3`, the tangent, the bitangent and the normal as a `mat3`'s
+/// columns (Duff et al. 2017, listing 3). A `Fn()` with a layout, so it is a
+/// WGSL function.
+pub fn orthonormal_basis(normal: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("normal", Type::Vec3)], Type::Mat3, |args| {
+                let n = args[0].clone();
+                let sign_z = to_const(
+                    None,
+                    n.z()
+                        .greater_than_equal(float(0.0))
+                        .select(float(1.0), float(-1.0)),
+                );
+                let a = to_const(None, float(-1.0).div(sign_z.add(n.z())));
+                let b = to_const(None, n.x().mul(n.y()).mul(a.clone()));
+                let tangent = to_const(
+                    None,
+                    join(
+                        Type::Vec3,
+                        vec![
+                            n.x().mul(n.x()).mul(a.clone()).mul(sign_z.clone()).add(1.0),
+                            b.mul(sign_z.clone()),
+                            n.x().mul(sign_z.clone()).negate(),
+                        ],
+                    ),
+                );
+                let bitangent = to_const(
+                    None,
+                    join(
+                        Type::Vec3,
+                        vec![
+                            b.clone(),
+                            n.y().mul(n.y()).mul(a.clone()).add(sign_z.clone()),
+                            n.y().negate(),
+                        ],
+                    ),
+                );
+                block(
+                    vec![sign_z, a, b, tangent.clone(), bitangent.clone()],
+                    mat3_join(vec![tangent, bitangent, n]),
+                )
+            })
+        })
+    });
+    call(&def, vec![normal.into()])
 }
 
 /// `faceforward( N, I, Nref )` — `MathNode.js`' `faceforward = faceForward`,
@@ -504,7 +574,7 @@ pub fn inversesqrt(x: impl Into<NodeRef>) -> NodeRef {
 /// `any( x )` — `MathNode.ANY`: whether any component of a boolean vector is
 /// true. The `all` counterpart is [`super::all`].
 pub fn any(x: impl Into<NodeRef>) -> NodeRef {
-    math("any", vec![x.into()], Type::Bool)
+    math_node("any", vec![x.into()])
 }
 
 /// `transformNormalByViewMatrix( normal, viewMatrix )` — `MathNode.js`:
@@ -711,7 +781,7 @@ pub fn xor(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
 /// `bitNot( a )` — `OperatorNode( '~' )`, typed `getIntegerType( typeA )`.
 pub fn bit_not(a: impl Into<NodeRef>) -> NodeRef {
     let node = a.into();
-    let ty = integer_type(node.ty());
+    let ty = node.ty().integer();
     NodeRef::new(Node::BitNot { node, ty })
 }
 
@@ -787,62 +857,68 @@ pub fn decrement_before(a: &NodeRef) -> NodeRef {
 /// `b` widened to the input type (`uv.mod( 0.5 )` is `tsl_mod_vec2( uv,
 /// vec2<f32>( 0.5 ) )`). `mod` is a Rust keyword, hence the trailing `_`.
 pub fn mod_(a: impl Into<NodeRef>, b: impl Into<NodeRef>) -> NodeRef {
-    let (a, b) = (a.into(), b.into());
-    let ty = input_type(&[&a, &b]);
-    if matches!(ty.component_type(), Type::I32 | Type::U32) {
-        return binary("%", a, b);
-    }
-    let name = match ty {
-        Type::F32 => "tsl_mod_float",
-        Type::Vec2 => "tsl_mod_vec2",
-        Type::Vec3 => "tsl_mod_vec3",
-        Type::Vec4 => "tsl_mod_vec4",
-        other => panic!("three-rs: mod() of a {other:?}"),
-    };
-    math(name, vec![a, b], ty)
+    binary("%", a.into(), b.into())
 }
 
 // ---------------------------------------------------------------------------
 // noise and hashing (`math/Hash.js`, `math/MathNode.js`, `math/TriNoise3D.js`)
 // ---------------------------------------------------------------------------
 
-/// `hash( seed )` — `Hash.js`, the PCG hash from shadertoy XlGcRh, inlined:
+/// `hash( seed )` — `Hash.js`, the PCG hash from shadertoy XlGcRh, a layout
+/// `Fn` (`{ seed: 'uint', return: 'float' }`), so a WGSL function of its own:
 ///
 /// ```ignore
 /// state = seed.toUint().mul( 747796405 ).add( 2891336453 )
 /// word = state.shiftRight( state.shiftRight( 28 ).add( 4 ) ).bitXor( state ).mul( 277803737 )
 /// return word.shiftRight( 22 ).bitXor( word ).toFloat().mul( 1 / 2 ** 32 )
 /// ```
+///
+/// The seed is converted to `uint`, which discards a float seed's fraction.
 pub fn hash(seed: impl Into<NodeRef>) -> NodeRef {
-    let state = seed.into().to_uint().mul(747796405u32).add(2891336453u32);
-    let word = state
-        .shift_right(state.shift_right(28u32).add(4u32))
-        .bit_xor(state.clone())
-        .mul(277803737u32);
-    word.shift_right(22u32)
-        .bit_xor(word)
-        .to_float()
-        .mul(1.0 / 4294967296.0)
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("seed", Type::U32)], Type::F32, |args| {
+                let state = args[0].to_uint().mul(747796405u32).add(2891336453u32);
+                let word = state
+                    .shift_right(state.shift_right(28u32).add(4u32))
+                    .bit_xor(state.clone())
+                    .mul(277803737u32);
+                word.shift_right(22u32)
+                    .bit_xor(word)
+                    .to_float()
+                    .mul(1.0 / 4294967296.0)
+            })
+        })
+    });
+    call(&def, vec![seed.into()])
 }
 
 /// `rand( uv )` — `MathNode.js`: `fract( sin( mod( dot( uv.xy, vec2(
-/// 12.9898, 78.233 ) ), PI ) ).mul( 43758.5453 ) )`, inlined.
+/// 12.9898, 78.233 ) ), PI ) ).mul( 43758.5453 ) )`, a layout `Fn` (`{ uv:
+/// 'vec2', return: 'float' }`), so a WGSL function of its own.
 pub fn rand(uv: impl Into<NodeRef>) -> NodeRef {
-    let uv = uv.into();
-    // `uv.xy` of a `vec2` is `SplitNode` over the whole vector, which three
-    // generates as the vector itself.
-    let uv = if uv.ty() == Type::Vec2 { uv } else { uv.xy() };
-    let dt = super::dot(uv, constant(Type::Vec2, vec![12.9898, 78.233]));
-    let sn = mod_(dt, pi());
-    unary("fract", sn.sin().mul(43758.5453))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(None, vec![("uv", Type::Vec2)], Type::F32, |args| {
+                // `uv.xy` of a `vec2` is `SplitNode` over the whole vector,
+                // which three generates as the vector itself.
+                let dt = super::dot(args[0].clone(), constant(Type::Vec2, vec![12.9898, 78.233]));
+                let sn = mod_(dt, pi());
+                unary("fract", sn.sin().mul(43758.5453))
+            })
+        })
+    });
+    call(&def, vec![uv.into()])
 }
 
-/// `tri( x )` — `TriNoise3D.js`, a layout `Fn` (`fn tri`).
+/// `tri( x )` — `TriNoise3D.js`, a layout `Fn`.
 fn tri_def() -> Rc<FnDef> {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     CELL.with(|c| {
         c.get(|| {
-            shader_fn(Some("tri"), vec![("x", Type::F32)], Type::F32, |args| {
+            shader_fn(None, vec![("x", Type::F32)], Type::F32, |args| {
                 args[0].fract().sub(0.5).abs()
             })
         })
@@ -853,12 +929,12 @@ fn tri(x: NodeRef) -> NodeRef {
     call(&tri_def(), vec![x])
 }
 
-/// `tri3( p )` — `TriNoise3D.js`, a layout `Fn` (`fn tri3`).
+/// `tri3( p )` — `TriNoise3D.js`, a layout `Fn`.
 fn tri3(p: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
         c.get(|| {
-            shader_fn(Some("tri3"), vec![("p", Type::Vec3)], Type::Vec3, |args| {
+            shader_fn(None, vec![("p", Type::Vec3)], Type::Vec3, |args| {
                 let p = &args[0];
                 join(
                     Type::Vec3,
@@ -875,8 +951,7 @@ fn tri3(p: NodeRef) -> NodeRef {
 }
 
 /// `triNoise3D( position, speed, time )` — `TriNoise3D.js`
-/// (cabbibo's glsl-tri-noise-3d), a layout `Fn` emitted as `fn triNoise3D`
-/// with its float `Loop( { start: 0, end: 3, type: 'float', condition: '<='
+/// (cabbibo's glsl-tri-noise-3d), a layout `Fn` with its float `Loop( { start: 0, end: 3, type: 'float', condition: '<='
 /// } )`.
 pub fn tri_noise_3d(
     position: impl Into<NodeRef>,
@@ -887,7 +962,7 @@ pub fn tri_noise_3d(
     let def = CELL.with(|c| {
         c.get(|| {
             shader_fn(
-                Some("triNoise3D"),
+                None,
                 vec![
                     ("position", Type::Vec3),
                     ("speed", Type::F32),
@@ -923,6 +998,7 @@ pub fn tri_noise_3d(
                         condition: "<=",
                         update: None,
                         body,
+                        opened: 0,
                     });
                     block(vec![p, z, rz.clone(), bp, looped], rz)
                 },
@@ -957,7 +1033,8 @@ pub fn osc_sawtooth(t: impl Into<NodeRef>) -> NodeRef {
 }
 
 /// `rotateUV( uv, rotation, center = vec2( 0.5 ) )` — `UVUtils.js`:
-/// `rotate( uv.sub( center ), rotation ).add( center )`.
+/// `rotate( uv.sub( center ), rotation ).add( center )`. A `Fn()` with a
+/// layout, so it is a WGSL function, the default centre an argument.
 pub fn rotate_uv(uv: impl Into<NodeRef>, rotation: impl Into<NodeRef>) -> NodeRef {
     rotate_uv_about(uv, rotation, constant(Type::Vec2, vec![0.5, 0.5]))
 }
@@ -968,13 +1045,31 @@ pub fn rotate_uv_about(
     rotation: impl Into<NodeRef>,
     center: impl Into<NodeRef>,
 ) -> NodeRef {
-    let center = center.into();
-    rotate(uv.into().sub(center.clone()), rotation).add(center)
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("uv", Type::Vec2),
+                    ("rotation", Type::F32),
+                    ("center", Type::Vec2),
+                ],
+                Type::Vec2,
+                |args| {
+                    let (uv, rotation, center) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+                    rotate(uv.sub(center.clone()), rotation).add(center)
+                },
+            )
+        })
+    });
+    call(&def, vec![uv.into(), rotation.into(), center.into()])
 }
 
 /// `spherizeUV( uv, strength, center = vec2( 0.5 ) )` — `UVUtils.js`:
 /// `delta = uv - center; delta4 = dot( delta, delta )²; uv + delta *
-/// delta4 * strength`.
+/// delta4 * strength`. A `Fn()` with a layout, so it is a WGSL function.
 pub fn spherize_uv(uv: impl Into<NodeRef>, strength: impl Into<NodeRef>) -> NodeRef {
     spherize_uv_about(uv, strength, constant(Type::Vec2, vec![0.5, 0.5]))
 }
@@ -985,12 +1080,30 @@ pub fn spherize_uv_about(
     strength: impl Into<NodeRef>,
     center: impl Into<NodeRef>,
 ) -> NodeRef {
-    let uv = uv.into();
-    let delta = uv.sub(center);
-    let delta2 = delta.dot(delta.clone());
-    let delta4 = delta2.mul(delta2.clone());
-    let offset = delta4.mul(strength);
-    uv.add(delta.mul(offset))
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("uv", Type::Vec2),
+                    ("strength", Type::F32),
+                    ("center", Type::Vec2),
+                ],
+                Type::Vec2,
+                |args| {
+                    let (uv, strength, center) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+                    let delta = uv.sub(center);
+                    let delta2 = delta.dot(delta.clone());
+                    let delta4 = delta2.mul(delta2.clone());
+                    let offset = delta4.mul(strength);
+                    uv.add(delta.mul(offset))
+                },
+            )
+        })
+    });
+    call(&def, vec![uv.into(), strength.into(), center.into()])
 }
 
 /// `remap( node, inLow, inHigh, outLow = 0, outHigh = 1 )` — `Remap.js`:
@@ -1451,9 +1564,4 @@ impl NodeRef {
     pub fn step(&self, edge: impl Into<NodeRef>) -> NodeRef {
         super::step(edge, self)
     }
-}
-
-/// `MathNode.getInputType()` for callers elsewhere in `tsl`.
-pub(super) fn math_input_type(args: &[&NodeRef]) -> Type {
-    input_type(args)
 }

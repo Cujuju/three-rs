@@ -1,0 +1,159 @@
+// Three.js r188 - Node System
+
+// global
+diagnostic( off, derivative_uniformity );
+
+
+// directives
+
+
+// structs
+
+struct OutputStruct {
+	@location( 0 ) color: vec4<f32>
+};
+var<private> output : OutputStruct;
+
+// uniforms
+@binding( 0 ) @group( 1 ) var nodeUniform0_sampler : sampler;
+@binding( 1 ) @group( 1 ) var nodeUniform0 : texture_2d<f32>;
+@binding( 2 ) @group( 1 ) var nodeUniform1_sampler : sampler;
+@binding( 3 ) @group( 1 ) var nodeUniform1 : texture_2d<f32>;
+@binding( 4 ) @group( 1 ) var nodeUniform2_sampler : sampler;
+@binding( 5 ) @group( 1 ) var nodeUniform2 : texture_2d<f32>;
+
+struct renderStruct {
+	nodeUniform3 : f32
+};
+@binding( 0 ) @group( 0 )
+var<uniform> render : renderStruct;
+
+struct objectStruct {
+	nodeUniform4 : f32,
+	nodeUniform5 : f32,
+	nodeUniform6 : f32
+};
+@binding( 6 ) @group( 1 )
+var<uniform> object : objectStruct;
+
+// vars
+var<private> nodeVar0 : vec4<f32>;
+var<private> nodeVar1 : vec4<f32>;
+var<private> nodeVar2 : vec4<f32>;
+var<private> nodeVar3 : bool;
+var<private> workingLuminanceCoefficients : vec3<f32>;
+
+// codes
+fn fn4 ( color : vec4<f32> ) -> vec4<f32> {
+
+	var nodeVar0 : vec4<f32>;
+
+
+	if ( ( color.w == 0.0 ) ) {
+
+		nodeVar0 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );
+
+	} else {
+
+		nodeVar0 = vec4<f32>( ( color.xyz / vec3<f32>( color.w ) ), color.w );
+
+	}
+
+
+	return nodeVar0;
+
+}
+
+
+fn fn51 ( x : vec3<f32> ) -> vec3<f32> {
+
+	var nodeVar0 : vec3<f32>;
+	var nodeVar1 : vec3<f32>;
+	var nodeVar2 : vec3<f32>;
+
+	nodeVar0 = x;
+	nodeVar1 = ( nodeVar0 * nodeVar0 );
+	nodeVar2 = ( nodeVar1 * nodeVar1 );
+
+	return ( ( ( vec3<f32>( 15.5 ) * ( nodeVar2 * nodeVar1 ) ) - ( vec3<f32>( 40.14 ) * ( nodeVar2 * nodeVar0 ) ) ) + ( ( ( vec3<f32>( 31.96 ) * nodeVar2 ) - ( vec3<f32>( 6.868 ) * ( nodeVar1 * nodeVar0 ) ) ) + ( ( vec3<f32>( 0.4298 ) * nodeVar1 ) + ( ( vec3<f32>( 0.1191 ) * nodeVar0 ) - vec3<f32>( 0.00232 ) ) ) ) );
+
+}
+
+
+fn fn52 ( color : vec3<f32>, exposure : f32 ) -> vec3<f32> {
+
+	var nodeVar0 : vec3<f32>;
+
+	nodeVar0 = color;
+	nodeVar0 = ( nodeVar0 * vec3<f32>( exposure ) );
+	nodeVar0 = ( mat3x3<f32>( vec3<f32>( 0.6274, 0.0691, 0.0164 ), vec3<f32>( 0.3293, 0.9195, 0.088 ), vec3<f32>( 0.0433, 0.0113, 0.8956 ) ) * nodeVar0 );
+	nodeVar0 = ( mat3x3<f32>( vec3<f32>( 0.856627153315983, 0.137318972929847, 0.11189821299995 ), vec3<f32>( 0.0951212405381588, 0.761241990602591, 0.0767994186031903 ), vec3<f32>( 0.0482516061458583, 0.101439036467562, 0.811302368396859 ) ) * nodeVar0 );
+	nodeVar0 = max( nodeVar0, vec3<f32>( 1e-10 ) );
+	nodeVar0 = log2( nodeVar0 );
+	nodeVar0 = ( ( nodeVar0 - vec3<f32>( -12.47393 ) ) / vec3<f32>( ( 4.026069 - -12.47393 ) ) );
+	nodeVar0 = clamp( nodeVar0, vec3<f32>( 0.0 ), vec3<f32>( 1.0 ) );
+	nodeVar0 = fn51( nodeVar0 );
+	nodeVar0 = ( mat3x3<f32>( vec3<f32>( 1.1271005818144368, -0.1413297634984383, -0.14132976349843826 ), vec3<f32>( -0.11060664309660323, 1.157823702216272, -0.11060664309660294 ), vec3<f32>( -0.016493938717834573, -0.016493938717834257, 1.2519364065950405 ) ) * nodeVar0 );
+	nodeVar0 = pow( max( vec3<f32>( 0.0, 0.0, 0.0 ), nodeVar0 ), vec3<f32>( 2.2, 2.2, 2.2 ) );
+	nodeVar0 = ( mat3x3<f32>( vec3<f32>( 1.6605, -0.1246, -0.0182 ), vec3<f32>( -0.5876, 1.1329, -0.1006 ), vec3<f32>( -0.0728, -0.0083, 1.1187 ) ) * nodeVar0 );
+	nodeVar0 = clamp( nodeVar0, vec3<f32>( 0.0 ), vec3<f32>( 1.0 ) );
+
+	return nodeVar0;
+
+}
+
+
+fn fn2 ( color : vec3<f32> ) -> vec3<f32> {
+
+	
+
+
+	return mix( ( ( pow( color, vec3<f32>( 0.41666 ) ) * vec3<f32>( 1.055 ) ) - vec3<f32>( 0.055 ) ), ( color * vec3<f32>( 12.92 ) ), vec3<f32>( ( color <= vec3<f32>( 0.0031308 ) ) ) );
+
+}
+
+
+fn fn3 ( color : vec4<f32> ) -> vec4<f32> {
+
+	
+
+
+	return vec4<f32>( ( color.xyz * vec3<f32>( color.w ) ), color.w );
+
+}
+
+
+fn fn42 ( color : vec3<f32>, adjustment : f32, luminanceCoefficients : vec3<f32> ) -> vec3<f32> {
+
+	
+
+
+	return max( mix( vec3<f32>( dot( color, luminanceCoefficients ) ), color, adjustment ), vec3<f32>( 0.0 ) );
+
+}
+
+
+
+
+@fragment
+fn main( @location( 0 ) nodeVarying0 : vec2<f32> ) -> OutputStruct {
+
+	// flow
+	// code
+
+	nodeVar0 = textureSample( nodeUniform0, nodeUniform0_sampler, nodeVarying0 );
+	nodeVar1 = textureSample( nodeUniform1, nodeUniform1_sampler, nodeVarying0 );
+	nodeVar2 = textureSample( nodeUniform2, nodeUniform2_sampler, nodeVarying0 );
+	nodeVar3 = ( nodeVar2.w > 0.0 );
+	let nodeConst0 = vec4<f32>( vec4<f32>( ( nodeVar0.xyz + vec4<f32>( nodeVar1.xyz, f32( nodeVar3 ) ).xyz ), 1.0 ).xyz, 1.0 );
+	let nodeConst1 = fn4( vec4<f32>( nodeConst0.xyz, clamp( nodeConst0.w, 0.0, 1.0 ) ) );
+	let nodeConst2 = vec4<f32>( fn52( nodeConst1.xyz, render.nodeUniform3 ), nodeConst1.w );
+	workingLuminanceCoefficients = vec3<f32>( 0.2126, 0.7152, 0.0722 );
+
+	// result
+
+	output.color = vec4<f32>( pow( max( fn42( ( ( ( fn3( vec4<f32>( fn2( nodeConst2.xyz ), nodeConst2.w ) ).xyz - vec3<f32>( 0.5 ) ) * vec3<f32>( object.nodeUniform4 ) ) + vec3<f32>( 0.5 ) ), object.nodeUniform5, workingLuminanceCoefficients ), vec3<f32>( 0.0 ) ), vec3<f32>( ( 1.0 / object.nodeUniform6 ) ) ), 1.0 );
+
+	return output;
+
+}

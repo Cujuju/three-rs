@@ -15,13 +15,13 @@
 
 use std::collections::HashSet;
 
-use crate::cameras::{PerspectiveCamera, RenderCamera};
+use crate::cameras::RenderCamera;
 use crate::core::ObjectRef;
 use crate::math::{CoordinateSystem, Matrix4, Plane, Vector3, Vector4};
-use crate::nodes::reflector_node::{self, Reflector};
+use crate::nodes::reflector_node::{self, clone_camera, Reflector};
 use crate::nodes::{BindingDesc, TextureSource};
 use crate::objects::Scene;
-use crate::textures::TextureType;
+use crate::textures::{DepthTexture, MinFilter, TextureType};
 
 use super::{RenderTarget, RenderTargetOptions, Renderable, Renderer};
 
@@ -39,8 +39,21 @@ impl Renderer {
         let output_components = self.scene_pass_color_format().components();
         // ... and its sample count, `builder.renderer.currentSamples`.
         let sample_count = self.current_samples().max(1);
+        // ... and whether it has a depth buffer.
+        let depth_buffer = self
+            .render_target
+            .as_ref()
+            .is_none_or(|target| target.depth_buffer());
 
         // `nodeUpdateBeforeMap.renderId !== this.renderId`: once per render.
+        // Three keys the map on `updateReference()`, which for a reflector is
+        // the virtual camera, so each camera drawn under one render id gets
+        // its own reflection. The set here belongs to this one
+        // `renderer.render()` of this one camera, which is the same thing:
+        // it never carries over to another camera's render. It also covers
+        // `updateBefore()` returning `false` (a non-bouncing reflector inside
+        // another's render), which in three takes the mark back so that the
+        // enclosing render still updates the reflector.
         let mut updated: HashSet<usize> = HashSet::new();
 
         for item in items.iter_mut() {
@@ -48,15 +61,16 @@ impl Renderer {
                 continue;
             };
 
-            let program = self.node_builder_state(item, output_components, sample_count);
+            let program =
+                self.node_builder_state(item, output_components, sample_count, depth_buffer);
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {
-                    source: TextureSource::Texture2D(texture),
+                    source: source @ (TextureSource::Texture2D(_) | TextureSource::Depth(_)),
                     ..
                 } = desc
                 {
-                    if let Some(reflector) = reflector_node::lookup(texture.id()) {
+                    if let Some(reflector) = reflector_node::lookup(source.id()) {
                         if !reflectors.iter().any(|r| r.key() == reflector.key()) {
                             reflectors.push(reflector);
                         }
@@ -68,13 +82,6 @@ impl Renderer {
             }
 
             for reflector in &reflectors {
-                // A target added from the material's own `Fn()`, which three
-                // runs as the material is built (`add_target_on_setup`).
-                let add_target_to = reflector.borrow_mut().add_target_to.take();
-                if let Some(parent) = add_target_to.and_then(|parent| parent.upgrade()) {
-                    let target = reflector.borrow().target.clone();
-                    parent.add(&target);
-                }
                 // `ReflectorBaseNode.setup()`: `this._updateResolution(
                 // _defaultRT, builder.renderer )`. The default target is what
                 // the node samples until the reflector has rendered, so it
@@ -88,10 +95,7 @@ impl Renderer {
                 }
             }
 
-            item.texture_overrides = reflectors
-                .iter()
-                .map(|reflector| (reflector.default_texture_id(), reflector.value()))
-                .collect();
+            item.texture_overrides = reflectors.iter().flat_map(Reflector::overrides).collect();
         }
     }
 
@@ -103,7 +107,7 @@ impl Renderer {
             None if self.needs_frame_buffer_target() => {
                 self.frame_buffer_target().texture().format()
             }
-            None => super::CANVAS_FORMAT,
+            None => self.canvas_format,
         }
     }
 
@@ -128,8 +132,20 @@ impl Renderer {
         camera: &dyn RenderCamera,
         object: &ObjectRef,
     ) {
-        if !reflector.borrow().bounces && self.in_reflector {
-            return;
+        if !reflector.borrow().bounces {
+            if self.in_reflector {
+                return;
+            }
+            // `updateBeforeType` is `FRAME` without bounces: once per camera
+            // and frame, however many renders the frame has.
+            let frame = self.node_frame.frame_id;
+            let previous = reflector
+                .borrow_mut()
+                .updated_frames
+                .insert(camera_id(camera), frame);
+            if previous == Some(frame) {
+                return;
+            }
         }
 
         self.in_reflector = true;
@@ -160,11 +176,12 @@ impl Renderer {
         let virtual_camera_id = virtual_camera.node.borrow().id;
         let render_target = {
             let mut base = reflector.borrow_mut();
-            let samples = base.samples;
+            let (samples, generate_mipmaps, depth) =
+                (base.samples, base.generate_mipmaps, base.depth);
             base.render_targets
                 .entry(virtual_camera_id)
                 .or_insert_with(|| {
-                    RenderTarget::new_with_options(
+                    let render_target = RenderTarget::new_with_options(
                         1,
                         1,
                         RenderTargetOptions {
@@ -173,7 +190,17 @@ impl Renderer {
                             ..RenderTargetOptions::default()
                         },
                     )
-                    .expect("three-rs: HalfFloatType is a colour type")
+                    .expect("three-rs: HalfFloatType is a colour type");
+                    if generate_mipmaps {
+                        render_target
+                            .texture()
+                            .set_min_filter(MinFilter::LinearMipmapLinear);
+                        render_target.set_generate_mipmaps(true);
+                    }
+                    if depth {
+                        render_target.set_depth_texture(DepthTexture::new());
+                    }
+                    render_target
                 })
                 .clone()
         };
@@ -249,6 +276,10 @@ impl Renderer {
         virtual_camera.update_matrix_world();
         virtual_camera.projection_matrix = camera.projection_matrix();
 
+        // The reflection is mirrored horizontally, so the view offset must be mirrored as well.
+        virtual_camera.projection_matrix.elements[8] *= -1.0;
+        virtual_camera.projection_matrix.elements[12] *= -1.0;
+
         // Now update projection matrix with new clip plane, implementing code from: http://www.terathon.com/code/oblique.html
         // Paper explaining this technique: http://www.terathon.com/lengyel/Lengyel-Oblique.pdf
         let mut reflector_plane = Plane::default();
@@ -287,18 +318,24 @@ impl Renderer {
 
         //
 
-        reflector.borrow_mut().value = render_target.texture();
+        {
+            let mut base = reflector.borrow_mut();
+            base.value = render_target.texture();
+            if base.depth {
+                base.depth_value = render_target.depth_texture();
+            }
+        }
 
         set_material_visible(object, false);
 
-        // `currentRenderTarget`, `currentMRT` and `currentAutoClear`, put back
-        // when the scope ends.
+        // `resetRendererState( renderer, this._rendererState )`, with the
+        // clear colour and alpha kept; `restoreRendererState()` when the scope
+        // ends.
         {
-            let mut renderer = self.save_state();
-
-            renderer.set_mrt(None);
+            let clear_color = self.clear_color;
+            let mut renderer = self.reset_state();
+            renderer.clear_color = clear_color;
             renderer.set_render_target(Some(render_target));
-            renderer.auto_clear = true;
 
             if needs_clear {
                 renderer.clear(true, true);
@@ -333,17 +370,6 @@ fn js_sign(x: f64) -> f64 {
 /// The key `virtualCameras` is a `WeakMap` on: the camera's object id.
 fn camera_id(camera: &dyn RenderCamera) -> u32 {
     camera.id()
-}
-
-/// `camera.clone()`, as far as the virtual camera reads it: everything that
-/// `updateBefore()` does not overwrite on every call is the layers and the
-/// projection matrix's inverse.
-fn clone_camera(camera: &dyn RenderCamera) -> PerspectiveCamera {
-    let mut virtual_camera = PerspectiveCamera::new(50.0, 1.0, camera.near(), camera.far());
-    virtual_camera.node.borrow_mut().layers = camera.layers();
-    virtual_camera.projection_matrix = camera.projection_matrix();
-    virtual_camera.projection_matrix_inverse = camera.projection_matrix_inverse();
-    virtual_camera
 }
 
 /// `material.visible = …` on the object whose material carries the

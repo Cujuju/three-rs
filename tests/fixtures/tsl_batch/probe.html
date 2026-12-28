@@ -20,6 +20,7 @@
 
 			import * as THREE from 'three/webgpu';
 			import * as T from 'three/tsl';
+			import { bindAnalyticNoise, rSequence } from 'three/addons/tsl/utils/RNoise.js';
 			const { Fn, uv, vec2, vec3, vec4, float, int, uint, bool, color, mat2, mat3, mat4, uvec2, uvec3, uvec4, ivec3, ivec4, bvec2, bvec3, bvec4,
 				PI, PI2, HALF_PI, EPSILON, INFINITY, TWO_PI,
 				atan, acos, asin, tan, round, trunc, degrees, radians, sinh, cosh, tanh, asinh, acosh, atanh,
@@ -45,10 +46,10 @@
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
 				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
-				instancedArray, attributeArray, storageElement, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
+				instancedArray, attributeArray, atomicFunc, atomicExchange, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
 				subgroupMul, subgroupInclusiveMul, subgroupExclusiveMul, subgroupAnd, subgroupOr, subgroupXor, subgroupMin, subgroupMax, subgroupAll, subgroupAny,
-				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal,
+				subgroupBroadcastFirst, subgroupBroadcast, subgroupShuffle, subgroupShuffleXor, subgroupShuffleUp, subgroupShuffleDown, quadSwapX, quadSwapY, quadSwapDiagonal, quadBroadcast,
 				materialAnisotropy, D_GGX_Anisotropic, V_GGX_SmithCorrelated_Anisotropic, Schlick_to_F0, LTC_Uv, LTC_Evaluate, LTC_Evaluate_Volume } = T;
 
 			const map = new THREE.DataTexture( new Uint8Array( 4 * 16 * 16 ), 16, 16 );
@@ -218,6 +219,21 @@
 			probe( 'subgroup_fragment', () => vec4( subgroupAdd( x() ), quadSwapX( y() ), quadSwapDiagonal( x() ), 1 ) );
 			probe( 'attribute_array', () => vec4( attributeArray( 4, 'vec3' ).toAttribute(), 1 ) );
 
+			// Shared post-processing helpers and the tangent frame, r188's.
+			probe( 'safe_half_float', () => T.safeHalfFloat( vec4( uv().mul( 1e5 ), uv().sub( 0.5 ) ) ) );
+			probe( 'screen_position_and_depth', () => vec4( T.getScreenPositionAndDepth( positionView, cameraProjectionMatrix ), 1 ) );
+			probe( 'depth_tests', () => vec4( float( T.isBackgroundDepth( x() ) ), float( T.isDepthInFront( x(), y() ) ), 0, 1 ) );
+			probe( 'orthonormal_basis', () => vec4( T.orthonormalBasis( vec3( uv(), 1 ).normalize() ).mul( vec3( uv(), 0.5 ) ), 1 ) );
+
+			// `examples/jsm/tsl/utils/RNoise.js`.
+			probe( 'r_sequence', () => {
+
+				const index = int( uv().x.mul( 1000 ) ).toConst();
+				return rSequence( index, 4 ).add( vec4( rSequence( index, 3 ), rSequence( index, 1 ) ) ).add( rSequence( index, 2 ).xyxy );
+
+			} );
+			probe( 'analytic_noise', () => bindAnalyticNoise( uniform( new THREE.Vector2( 800, 500 ) ), 47 )( uv(), int( 3 ) ) );
+
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module
 			// `compute_<name>`. The subgroup kernels open with a barrier, as
@@ -265,12 +281,33 @@
 			} );
 			computeProbe( 'storage_element', () => {
 				const out = instancedArray( 64, 'float' );
-				storageElement( out, instanceIndex ).assign( v().mul( 2 ) );
+				out.element( instanceIndex ).assign( v().mul( 2 ) );
 			} );
 			computeProbe( 'atomic_func', () => {
 				const counters = instancedArray( 2, 'uint' ).toAtomic();
 				atomicFunc( 'atomicAdd', counters.element( 0 ), uint( 1 ) );
 				atomicFunc( 'atomicMax', counters.element( 1 ), instanceIndex );
+			} );
+			computeProbe( 'atomic_exchange', () => {
+				const slot = instancedArray( 1, 'uint' ).toAtomic();
+				const out = instancedArray( 64, 'uint' );
+				out.element( instanceIndex ).assign( atomicExchange( slot.element( 0 ), instanceIndex ) );
+				atomicExchange( slot.element( 0 ), v() );
+			} );
+			computeProbe( 'quad_broadcast', () => {
+				workgroupBarrier();
+				const out = instancedArray( 64, 'float' );
+				out.element( instanceIndex ).assign( quadBroadcast( v(), 2 ).add( quadBroadcast( v(), uint( 1 ) ) ) );
+			} );
+			computeProbe( 'subgroup_no_barrier', () => {
+				const out = instancedArray( 64, 'float' );
+				const sum = subgroupAdd( v() ).toVar();
+				out.element( instanceIndex ).assign( sum.mul( sum ) );
+			} );
+			computeProbe( 'subgroup_vector_id', () => {
+				workgroupBarrier();
+				const out = instancedArray( 64, 'vec4' );
+				out.element( instanceIndex ).assign( subgroupShuffle( vec4( v() ), instanceIndex.bitXor( uint( 1 ) ) ).add( subgroupBroadcast( vec4( v() ), uint( 3 ) ) ) );
 			} );
 			computeProbe( 'texture_barrier', () => {
 				textureStore( storageTexture3D( volume3D ), uvec3( instanceIndex.mod( 4 ), instanceIndex.div( 4 ).mod( 4 ), instanceIndex.div( 16 ) ), vec4( 1, 0, 0, 1 ) );

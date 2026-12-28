@@ -7,6 +7,8 @@
 //! * the inversion maps every colour `c` to `1 - c`: with the half-texel
 //!   pull-in, a two-texel table is sampled exactly between its texel
 //!   centres, so the trilinear blend is the linear map itself;
+//! * a `FloatType` table is blended the same way, not read at its nearest
+//!   texel;
 //! * the identity gives back the input, and intensity 0 gives back the input
 //!   whatever the table;
 //! * intensity as a `uniform()` written between frames, as the page's GUI
@@ -23,7 +25,7 @@ use three_rs::loaders::LutCubeLoader;
 use three_rs::nodes::display::lut_3d;
 use three_rs::nodes::tsl::{float, texture_3d_sampled, uniform_settable, uv, vec4_join};
 use three_rs::nodes::{NodeRef, Type};
-use three_rs::textures::Data3DTexture;
+use three_rs::textures::{Data3DTexture, TextureType};
 use three_rs::{RenderPipeline, Renderer, RendererParameters};
 
 const SIZE: u32 = 32;
@@ -31,6 +33,11 @@ const SIZE: u32 = 32;
 /// A `size = 2` `.cube` table whose texel at `( r, g, b )` is `f( r, g, b )`,
 /// rows red fastest as the format specifies.
 fn table(f: impl Fn(u32, u32, u32) -> [u32; 3]) -> Data3DTexture {
+    table_of(TextureType::UnsignedByte, f)
+}
+
+/// [`table`], after `setType( type )`.
+fn table_of(texture_type: TextureType, f: impl Fn(u32, u32, u32) -> [u32; 3]) -> Data3DTexture {
     let mut text = String::from("TITLE \"test\"\nLUT_3D_SIZE 2\n");
     for b in 0..2 {
         for g in 0..2 {
@@ -40,7 +47,11 @@ fn table(f: impl Fn(u32, u32, u32) -> [u32; 3]) -> Data3DTexture {
             }
         }
     }
-    let lut = LutCubeLoader::new().parse(&text).unwrap();
+    let lut = LutCubeLoader::new()
+        .set_type(texture_type)
+        .unwrap()
+        .parse(&text)
+        .unwrap();
     assert_eq!(lut.size, 2);
     lut.texture_3d
 }
@@ -105,6 +116,12 @@ fn lut_3d_maps_swaps_and_blends() {
 
     let inverted = frame(&mut pipeline, &mut renderer, through(&inversion, 1.0));
     assert_close(&inverted, &plain_inverted, "inversion table");
+
+    // The same as an `rgba32float` table, which is filtered like any other: a
+    // point tap on two texels a side would be a flat black or white.
+    let float_inversion = table_of(TextureType::Float, |r, g, b| [1 - r, 1 - g, 1 - b]);
+    let inverted_float = frame(&mut pipeline, &mut renderer, through(&float_inversion, 1.0));
+    assert_close(&inverted_float, &plain_inverted, "float inversion table");
 
     // A new node over another table, on the same pipeline.
     let identical = frame(&mut pipeline, &mut renderer, through(&identity, 1.0));

@@ -14,9 +14,9 @@
 use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
-use three_rs::materials::{instanced_range, MeshBasicNodeMaterial};
+use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::nodes::tsl::{
-    float, length, mix, time, two_pi, uniform_value, uv, vec3_join, vec4_join,
+    float, length, mix, range, time, two_pi, uniform_value, uv, vec3_join, vec4_join,
 };
 use three_rs::nodes::Type;
 use three_rs::{
@@ -35,22 +35,6 @@ pub const COUNT: usize = 20000;
 /// `const branches = 3;`
 const BRANCHES: f64 = 3.0;
 
-/// `Math.random()` draws the page makes during `init()` *after* the material's
-/// `range()` nodes are built but *before* the graded frame, which is when
-/// `RangeNode.setup()` fills them. `new Inspector()` is the only thing in the
-/// page that touches `Math.random`: its tabs each build a
-/// `List`, whose constructor ends with
-///
-/// ```js
-/// this.id = `list-${Math.random().toString( 36 ).slice( 2, 11 )}`;
-/// ```
-///
-/// (`examples/jsm/inspector/ui/List.js:11`). three.js' own `generateUUID()`
-/// does not count — the harness rewrites it to the unseeded `Math._random`.
-/// The count is pinned by `tests/nodes_range_buffers.rs` against the four range
-/// buffers three.js actually uploads for this page.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 pub struct App {
     pub renderer: Renderer,
     pub scene: Scene,
@@ -61,7 +45,7 @@ pub struct App {
 
 /// The page's material graph, from `const material = new
 /// THREE.SpriteNodeMaterial( … )` down to `material.colorNode = …`. Split out so
-/// `examples/dump_wgsl.rs` and `tests/nodes_range_buffers.rs` build the same
+/// `examples/dump_wgsl.rs` and `tests/nodes_range.rs` build the same
 /// graph the graded frame does.
 pub fn galaxy_material() -> MeshBasicNodeMaterial {
     // galaxy
@@ -77,17 +61,17 @@ pub fn galaxy_material() -> MeshBasicNodeMaterial {
     //   const size = uniform( 0.08 );
     //   material.scaleNode = range( 0, 1 ).mul( size );
     let size = uniform_value(Type::F32, vec![0.08]);
-    material.scale_node = Some(instanced_range(0.0, 1.0, COUNT).mul(size));
+    material.scale_node = Some(range(0.0, 1.0).mul(size));
 
     //   const radiusRatio = range( 0, 1 );
     //   const radius = radiusRatio.pow( 1.5 ).mul( 5 ).toVar();
-    let radius_ratio = instanced_range(0.0, 1.0, COUNT);
+    let radius_ratio = range(0.0, 1.0);
     let radius = radius_ratio.pow(float(1.5)).mul(float(5.0));
     let radius = three_rs::nodes::tsl::to_var(None, radius);
 
     //   const branchAngle = range( 0, branches ).floor().mul( TWO_PI.div( branches ) );
     //   const angle = branchAngle.add( time.mul( radiusRatio.oneMinus() ) );
-    let branch_angle = instanced_range(0.0, BRANCHES, COUNT)
+    let branch_angle = range(0.0, BRANCHES)
         .floor()
         .mul(two_pi().div(float(BRANCHES)));
     let angle = branch_angle.add(time().mul(radius_ratio.one_minus()));
@@ -97,14 +81,10 @@ pub fn galaxy_material() -> MeshBasicNodeMaterial {
 
     //   const randomOffset = range( vec3( - 1 ), vec3( 1 ) ).pow3()
     //       .mul( radiusRatio ).add( 0.2 );
-    let random_offset = instanced_range(
-        Vector3::new(-1.0, -1.0, -1.0),
-        Vector3::new(1.0, 1.0, 1.0),
-        COUNT,
-    )
-    .pow3()
-    .mul(radius_ratio.clone())
-    .add(float(0.2));
+    let random_offset = range(Vector3::new(-1.0, -1.0, -1.0), Vector3::new(1.0, 1.0, 1.0))
+        .pow3()
+        .mul(radius_ratio.clone())
+        .add(float(0.2));
 
     //   material.positionNode = position.add( randomOffset );
     material.position_node = Some(position.add(random_offset));
@@ -152,10 +132,6 @@ pub fn init() -> App {
     let mut renderer = Renderer::new(parameters).unwrap();
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
-
-    // `renderer.inspector = new Inspector()` — the only effect it has on the
-    // graded frame is the shared `Math.random` sequence it advances.
-    renderer.skip_random_draws(INSPECTOR_RANDOM_DRAWS);
 
     // `controls = new OrbitControls( camera, renderer.domElement );` — with the
     // default `target` of ( 0, 0, 0 ), the `update()` its constructor ends with

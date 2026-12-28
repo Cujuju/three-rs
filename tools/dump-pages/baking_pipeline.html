@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - LightMapper, SeamStitchGenerator and GutterFillGenerator</title>
+		<meta charset="utf-8">
+		<style>
+			body {
+				margin: 0;
+				overflow: hidden;
+			}
+		</style>
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a page for tools/dump-webgpu.mjs --html, for
+			the three add-ons of webgpu_baking_lightmap.html that need no ray
+			tracing. The page itself needs three-mesh-bvh from a CDN; this one
+			has its Cornell box, its atlas options and its order of passes, with
+			an irradiance that is a formula in place of the traced one. Two more
+			differences reach what the page's defaults do not:
+
+			- the atlas has 200 texels a side, so that levels of odd sizes occur
+			  (200, 100, 50, 25, 12, 6, 3, 1), and the front wall is the back
+			  side of its plane;
+			- the light mapper bakes its variance and guides, and a second one
+			  bakes direct lights.
+
+			The canvas shows the maps texel by texel, 200 pixels a tile:
+
+			  light map   stitched    filled      lit light map
+			  variance    position    normal      the box with the filled map
+			  the alphas of the first four, 100 x 100 texels of each
+			  and level 1 of the filled map, 100 x 100 texels
+
+			It is run by tests/baking_pipeline.rs, which has the same scene.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { Fn, If, float, fract, int, ivec2, screenCoordinate, texture, textureLoad, vec3, vec4 } from 'three/tsl';
+			import { LightMapper } from 'three/addons/lighting/LightMapper.js';
+			import { unwrapUVs } from 'three/addons/utils/unwrapUVs.js';
+			import { SeamStitchGenerator } from 'three/addons/utils/SeamStitchGenerator.js';
+			import { GutterFillGenerator } from 'three/addons/utils/GutterFillGenerator.js';
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+
+			await renderer.init();
+
+			// webgpu_baking_lightmap's createCornellBox()
+
+			const scene = new THREE.Scene();
+			scene.background = new THREE.Color( 0x111111 );
+			const room = new THREE.Group();
+			scene.add( room );
+
+			const wallMaterial = new THREE.MeshStandardNodeMaterial( { color: 0xcccccc } );
+			const frontMaterial = new THREE.MeshStandardNodeMaterial( { color: 0xcccccc, side: THREE.BackSide } );
+			const redMaterial = new THREE.MeshStandardNodeMaterial( { color: 0xff0000 } );
+			const greenMaterial = new THREE.MeshStandardNodeMaterial( { color: 0x00ff00 } );
+			const objectMaterial = new THREE.MeshStandardNodeMaterial( { color: 0xeeeeee } );
+			const sphereMaterial = new THREE.MeshStandardNodeMaterial( { color: 0x0044ff, roughness: 0.15 } );
+
+			const meshes = [];
+
+			function add( geometry, material, position, rotation = [ 0, 0, 0 ] ) {
+
+				const mesh = new THREE.Mesh( geometry, material );
+				mesh.position.set( ...position );
+				mesh.rotation.set( ...rotation );
+				room.add( mesh );
+				meshes.push( mesh );
+
+			}
+
+			add( new THREE.PlaneGeometry( 6, 6 ), wallMaterial, [ 0, 0, 0 ], [ - Math.PI / 2, 0, 0 ] );
+			add( new THREE.PlaneGeometry( 6, 6 ), wallMaterial, [ 0, 5, 0 ], [ Math.PI / 2, 0, 0 ] );
+			add( new THREE.PlaneGeometry( 6, 5 ), wallMaterial, [ 0, 2.5, - 3 ] );
+			add( new THREE.PlaneGeometry( 6, 5 ), frontMaterial, [ 0, 2.5, 3 ] );
+			add( new THREE.PlaneGeometry( 6, 5 ), redMaterial, [ - 3, 2.5, 0 ], [ 0, Math.PI / 2, 0 ] );
+			add( new THREE.PlaneGeometry( 6, 5 ), greenMaterial, [ 3, 2.5, 0 ], [ 0, - Math.PI / 2, 0 ] );
+			add( new THREE.BoxGeometry( 1.2, 2.5, 1.2 ), objectMaterial, [ - 0.8, 1.25, - 0.8 ], [ 0, Math.PI / 8, 0 ] );
+			add( new THREE.SphereGeometry( 0.65, 32, 32 ), sphereMaterial, [ 1, 0.65, 0.5 ] );
+
+			const size = 200;
+			unwrapUVs( room, { resolution: size, padding: 3 } );
+
+			// a point light at the panel and a tint of the walls, a different share of it in every sample
+
+			const irradiance = ( position, normal, sample ) => {
+
+				const toLight = vec3( 0, 4.5, 0 ).sub( position ).toVar();
+				const lambert = toLight.normalize().dot( normal ).max( 0 );
+				const direct = lambert.mul( 24 ).div( toLight.dot( toLight ).add( 1 ) );
+				const tint = vec3( position.x.mul( - 0.1 ).add( 0.4 ), 0.4, position.x.mul( 0.1 ).add( 0.4 ) );
+
+				return tint.add( direct ).mul( fract( sample.mul( 0.618 ) ).add( 0.5 ) );
+
+			};
+
+			const lightMapper = new LightMapper( renderer, size, irradiance, { variance: true, guides: true } );
+			lightMapper.addObjects( meshes );
+			lightMapper.update( 6 );
+			lightMapper.update( 10 );
+
+			const sun = new THREE.DirectionalLight( 0xffeecc, 2 );
+			sun.position.set( 1, 2, 3 );
+			const lamp = new THREE.PointLight( 0x88aaff, 30 );
+			lamp.position.set( 1, 3, 1 );
+
+			// they are in no scene that would do it
+
+			sun.updateMatrixWorld();
+			lamp.updateMatrixWorld();
+
+			const litMapper = new LightMapper( renderer, size, irradiance, { lights: [ sun, lamp ] } );
+			litMapper.addObjects( meshes );
+			litMapper.update( 4 );
+
+			const seamStitch = new SeamStitchGenerator( renderer );
+			seamStitch.setGeometry( room );
+			const stitched = seamStitch.generate( lightMapper.texture );
+
+			const gutterFill = new GutterFillGenerator( renderer );
+			const filled = gutterFill.generate( stitched.texture, new THREE.RenderTarget( 1, 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter } ) );
+
+			for ( const mesh of meshes ) mesh.material.lightMapNode = texture( filled.texture );
+
+			// the box from the page's camera
+
+			const camera = new THREE.PerspectiveCamera( 50, 1, 0.1, 100 );
+			camera.position.set( 0, 2.5, 8 );
+			camera.lookAt( 0, 2.5, 0 );
+
+			const view = new THREE.RenderTarget( size, size, { type: THREE.HalfFloatType } );
+
+			// the maps, texel by texel
+
+			const tiles = [
+				[ 0, 0, size, ( coord ) => textureLoad( lightMapper.texture, coord ).rgb.mul( 0.1 ) ],
+				[ 200, 0, size, ( coord ) => textureLoad( stitched.texture, coord ).rgb.mul( 0.1 ) ],
+				[ 400, 0, size, ( coord ) => textureLoad( filled.texture, coord ).rgb.mul( 0.1 ) ],
+				[ 600, 0, size, ( coord ) => textureLoad( litMapper.texture, coord ).rgb.mul( 0.02 ) ],
+				[ 0, 200, size, ( coord ) => vec3( textureLoad( lightMapper.varianceTexture, coord ).r.mul( 4 ).add( 0.25 ) ) ],
+				[ 200, 200, size, ( coord ) => {
+
+					const value = textureLoad( lightMapper.positionTexture, coord );
+					return value.rgb.mul( 0.1 ).add( 0.4 ).mul( fract( value.a.mul( 0.13 ) ) );
+
+				} ],
+				[ 400, 200, size, ( coord ) => textureLoad( lightMapper.normalTexture, coord ).rgb.mul( 0.5 ).add( 0.5 ) ],
+				[ 600, 200, size, ( coord ) => textureLoad( view.texture, coord ).rgb ],
+				[ 0, 400, 100, ( coord ) => vec3( textureLoad( lightMapper.texture, coord ).a ) ],
+				[ 100, 400, 100, ( coord ) => vec3( textureLoad( stitched.texture, coord ).a ) ],
+				[ 200, 400, 100, ( coord ) => vec3( textureLoad( filled.texture, coord ).a ) ],
+				[ 300, 400, 100, ( coord ) => vec3( textureLoad( litMapper.texture, coord ).a ) ],
+				[ 400, 400, 100, ( coord ) => textureLoad( filled.texture, coord, int( 1 ) ).rgb.mul( 0.1 ) ]
+			];
+
+			const display = Fn( () => {
+
+				const pixel = ivec2( screenCoordinate.xy ).toVar();
+				const color = vec3( 0 ).toVar();
+
+				for ( const [ x, y, side, tile ] of tiles ) {
+
+					const coord = pixel.sub( ivec2( x, y ) ).toVar();
+
+					If( coord.x.greaterThanEqual( 0 ).and( coord.y.greaterThanEqual( 0 ) ).and( coord.x.lessThan( side ) ).and( coord.y.lessThan( side ) ), () => {
+
+						color.assign( tile( coord ) );
+
+					} );
+
+				}
+
+				return vec4( color, float( 1 ) );
+
+			} );
+
+			const material = new THREE.MeshBasicNodeMaterial();
+			material.name = 'Tiles';
+			material.colorNode = display();
+
+			const quad = new THREE.QuadMesh( material );
+
+			renderer.setAnimationLoop( () => {
+
+				renderer.setRenderTarget( view );
+				renderer.render( scene, camera );
+				renderer.setRenderTarget( null );
+				quad.render( renderer );
+
+			} );
+
+		</script>
+	</body>
+</html>

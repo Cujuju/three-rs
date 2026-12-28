@@ -4,12 +4,13 @@
 //! writes for them.
 //!
 //! The two fixtures in `tests/fixtures/webgpu_struct_drawindirect/` are three's
-//! modules verbatim (`tools/dump-webgpu.mjs`, three.js at 5f610f5). As in
+//! modules verbatim (`tools/dump-webgpu.mjs`, three.js r188). As in
 //! `tests/nodes_compute_wgsl.rs`, [`canonical`] is the only thing between them
 //! and the port's output, and each rule is a divergence in `docs/nodes.md` §8:
 //! the banner, three's `enable subgroups;` / `subgroup_size` parameter, and the
 //! numbers of names that come from counters three has been running for the
-//! whole page.
+//! whole page. The dumps also predate r188, which names an unnamed buffer
+//! `nodeUniformN` where they say `NodeBuffer_N`.
 //!
 //! `webgpu_compute_reduce` is not a rung (see
 //! `docs/webgpu_struct_drawindirect-progress.md`): every one of its kernels
@@ -31,13 +32,24 @@ use three_rs::nodes::{BindingDesc, ComputeFlow, NodeBuilder, Type};
 #[allow(dead_code)]
 mod example;
 
+/// r188 names a storage buffer `nodeUniformN`, from the counter the uniforms
+/// use; the port still writes `NodeBuffer_N`. Rewriting the port's to a
+/// `nodeUniform` number no uniform has lets the renumbering below compare the
+/// two; on a module that is already three's this does nothing.
+fn buffers_as_uniforms(wgsl: &str) -> String {
+    wgsl.replace("NodeBuffer_", "nodeUniform90000")
+}
+
 /// Renumber `prefix<digits>` by order of first appearance and drop three's
 /// subgroup scaffolding. See the module comment.
 fn canonical(wgsl: &str) -> String {
     let mut out = wgsl.replace(
-        "// Three.js r187dev - Node System",
+        "// Three.js r188 - Node System",
         "// three-rs - Node System",
     );
+    // Numbers no `nodeUniformN` of a dump has; the renumbering below evens
+    // them out.
+    out = out.replace("NodeBuffer_", "nodeUniform90000");
     out = out.replace("enable subgroups;\n", "");
     out = out.replace(
         ",\n\t@builtin( subgroup_size ) subgroupSize : u32 ) {",
@@ -46,7 +58,6 @@ fn canonical(wgsl: &str) -> String {
 
     // Longest prefix first: `nodeVarying` must not be renumbered as `nodeVar`.
     for prefix in [
-        "NodeBuffer_",
         "WorkgroupArray_",
         "nodeUniform",
         "nodeVarying",
@@ -78,7 +89,7 @@ fn canonical(wgsl: &str) -> String {
 
 #[track_caller]
 fn assert_same(generated: &str, three: &str, what: &str) {
-    let (a, b) = (canonical(generated), canonical(three));
+    let (a, b) = (canonical(&buffers_as_uniforms(generated)), canonical(three));
     if a == b {
         return;
     }
@@ -102,7 +113,7 @@ fn assert_same(generated: &str, three: &str, what: &str) {
 }
 
 /// `computeInitDrawBuffer` — the struct declared under `// structs`, the
-/// storage binding on one line, a plain member store and an `atomicStore`.
+/// storage binding with no wrapper struct, a plain member store and an `atomicStore`.
 #[test]
 fn init_draw_buffer_matches_three() {
     let kernels = example::draw_kernels();
@@ -268,11 +279,11 @@ fn workgroup_memory_matches_three_spelling() {
         "{wgsl}"
     );
     assert!(
-        wgsl.contains("\tWorkgroupArray_0[ invocationLocalIndex ] = NodeBuffer_0.value[ instanceIndex ];\n\tworkgroupBarrier();\n"),
+        wgsl.contains("\tWorkgroupArray_0[ invocationLocalIndex ] = nodeUniform0.value[ instanceIndex ];\n\tworkgroupBarrier();\n"),
         "{wgsl}"
     );
     assert!(
-        wgsl.contains("\tNodeBuffer_1.value[ workgroupId.x ] = WorkgroupArray_0[ 0u ];\n"),
+        wgsl.contains("\tnodeUniform1.value[ workgroupId.x ] = WorkgroupArray_0[ 0u ];\n"),
         "{wgsl}"
     );
 }
@@ -296,12 +307,12 @@ fn atomic_array_matches_three_spelling() {
     let wgsl = NodeBuilder::new().build_compute(&flow).wgsl;
     assert!(wgsl.contains("\tvalue : array< atomic<u32> >\n"), "{wgsl}");
     assert!(
-        wgsl.contains("\tatomicAdd( &NodeBuffer_0.value[ 0u ], 1u );\n"),
+        wgsl.contains("\tatomicAdd( &nodeUniform0.value[ 0u ], 1u );\n"),
         "{wgsl}"
     );
     assert!(
         wgsl.contains(
-            "\tlet nodeConst0 = atomicLoad( &NodeBuffer_0.value[ 0u ] );\n\tNodeBuffer_1.value[ instanceIndex ] = ( nodeConst0 + 0u );\n"
+            "\tlet nodeConst0 = atomicLoad( &nodeUniform0.value[ 0u ] );\n\tnodeUniform1.value[ instanceIndex ] = ( nodeConst0 + 0u );\n"
         ),
         "{wgsl}"
     );
@@ -314,13 +325,14 @@ mod particles;
 /// `webgpu_particles`' smoke sprite, against three's dump of the same page
 /// (its `m03` / `m04`). Structural, for the reasons
 /// [`render_material_reads_the_instanced_attributes`] gives; what is checked
-/// is what the rung adds: the `range()` buffers are uniform arrays of 2000
-/// `vec4`s read by `instanceIndex` in the vertex stage and by the flat
-/// varying in the fragment stage, `lifeTime`'s `mod( 1 )` is the
-/// `tsl_mod_float` helper, and `rotateUV()` is `rotate( uv - center ) +
-/// center` with `RotateNode`'s `mat2x2`.
+/// is what the rung adds: `range()` hashes `instanceIndex` in the vertex stage
+/// and the flat varying in the fragment stage, `lifeTime`'s `mod( 1 )` is the
+/// `tsl_mod_float` helper, and `rotateUV()` is a function returning
+/// `rotate( uv - center ) + center` with `RotateNode`'s `mat2x2`, called with
+/// its default centre.
 #[test]
 fn smoke_sprite_matches_three_spelling() {
+    three_rs::testing::reset_page();
     let (smoke, _) = particles::materials(&three_rs::textures::Texture::new(1, 1, None));
     let ctx = SetupContext::default();
     let program = NodeBuilder::new().build(&setup(&smoke, &ctx, None));
@@ -333,16 +345,14 @@ fn smoke_sprite_matches_three_spelling() {
             ),
             "{wgsl}"
         );
-        assert!(
-            wgsl.contains("\tvalue : array< vec4<f32>, 2000 >\n"),
-            "{wgsl}"
-        );
+        assert!(!wgsl.contains("NodeBuffer"), "{wgsl}");
     }
-    // Three writes `positionNode`'s value into the varying the fragment
-    // stage's colour reads; the port writes the var that holds it.
+    // `positionNode`'s value goes straight into `positionLocal`, which the
+    // sprite's position view and the fragment stage's varying both read. Three
+    // has one property for the two (`varyings.positionLocal`).
     let moved = vertex
-        .find("\tpositionLocal = nodeVar")
-        .expect("positionNode is assigned to positionLocal");
+        .find("\tpositionLocal = ( mix( vec4<f32>( -2.0, 3.0, -2.0, 0.0 ), ")
+        .unwrap_or_else(|| panic!("positionNode is assigned to positionLocal\n{vertex}"));
     let written = vertex
         .find("\tvaryings.positionLocal = positionLocal;\n")
         .unwrap_or_else(|| panic!("the varying carries the moved position\n{vertex}"));
@@ -352,25 +362,44 @@ fn smoke_sprite_matches_three_spelling() {
         "{vertex}"
     );
     assert!(
-        vertex.contains(
-            "( mat2x2<f32>( nodeVar6, nodeVar7, ( - nodeVar7 ), nodeVar6 ) * ( position.xy * "
-        ),
+        vertex.contains("vec4<f32>( positionLocal, 1.0 )")
+            && vertex.contains(
+                "( mat2x2<f32>( nodeVar5, nodeVar6, ( - nodeVar6 ), nodeVar5 ) * ( position.xy * "
+            ),
         "{vertex}"
     );
+    // `lifeRange`, the page's first `range()`, so its salt is 0.
     assert!(
-        fragment.contains("NodeBuffer_0.value[ nodeVarying0 ].x"),
+        fragment.contains("( ( nodeVarying0 * 4u ) + ( object.nodeUniform2 ^ 0u ) )"),
         "{fragment}"
     );
     assert!(
         fragment.contains(
-            " * ( nodeVarying2 - vec2<f32>( 0.5, 0.5 ) ) ) + vec2<f32>( 0.5, 0.5 ) ) );\n"
+            "\treturn ( ( mat2x2<f32>( nodeVar6, nodeVar7, ( - nodeVar7 ), nodeVar6 ) * ( uv - center ) ) + center );\n"
+        ) && fragment.contains(
+            "textureSample( nodeUniform0, nodeUniform0_sampler, fn1( nodeVarying1, ( nodeVar0 * "
+        ) && fragment.contains(
+            " ).x ), vec2<f32>( 0.5, 0.5 ) ) );\n"
         ),
         "{fragment}"
     );
     assert!(
         fragment.contains(
-            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar6.w * ( 1.0 - nodeVar2 ) ) );\n"
+            "\tDiffuseColor.w = ( DiffuseColor.w * ( nodeVar5.w * ( 1.0 - nodeVar3 ) ) );\n"
         ),
         "{fragment}"
     );
+}
+
+/// `ComputeNode.generate()` writes the bounds check only for a count, so a
+/// `computeKernel()` has neither the line nor its uniform.
+#[test]
+fn a_kernel_without_a_count_has_no_bounds_check() {
+    let out = instanced_array(64, Type::U32);
+    let step = || vec![out.element(instance_index()).assign(uint(1))];
+    let counted = NodeBuilder::new().build_compute(&ComputeFlow::new(step(), 64));
+    let kernel = NodeBuilder::new().build_compute(&ComputeFlow::kernel(step()));
+    assert!(counted.wgsl.contains("{ return; }"), "{}", counted.wgsl);
+    assert!(!kernel.wgsl.contains("{ return; }"), "{}", kernel.wgsl);
+    assert!(!kernel.wgsl.contains("var<uniform>"), "{}", kernel.wgsl);
 }

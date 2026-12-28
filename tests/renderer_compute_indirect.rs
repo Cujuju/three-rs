@@ -66,6 +66,11 @@ fn the_kernels_write_the_draw_arguments_the_next_frame_draws() {
         lit > 800 * 500 / 10,
         "frame two drew {lit} pixels from the kernels' arguments"
     );
+
+    // `info.update()` runs for a direct draw only: what is counted is the
+    // output pass's one triangle, not the indirect draw.
+    let render = app.renderer.info().render;
+    assert_eq!((render.calls, render.triangles), (1, 1));
 }
 
 #[test]
@@ -167,18 +172,29 @@ fn atomics_workgroup_memory_and_indirect_dispatch() {
         (0..4).map(group_sum).collect::<Vec<_>>()
     );
 
-    // `renderer.compute( node, indirectAttribute )`: the same 256-invocation
-    // kernel dispatched with `[ 2, 1, 1 ]` workgroups read from the GPU runs
-    // 128 invocations, not the `ceil( 256 / 64 ) = 4` workgroups a direct
-    // dispatch would.
+    // `renderer.compute( node, indirectAttribute )`: a `computeKernel()`
+    // dispatched with `[ 2, 1, 1 ]` workgroups of 64 read from the GPU runs
+    // 128 invocations.
     let dispatch = IndirectStorageBufferAttribute::new(vec![2, 1, 1], 3);
     let tally = instanced_array(1, Type::U32).to_atomic();
     renderer
         .compute_indirect(
-            &kernel(vec![atomic_add(tally.element(uint(0)), uint(1))], 256),
+            &ComputeFlow::kernel(vec![atomic_add(tally.element(uint(0)), uint(1))]),
             &dispatch,
         )
         .unwrap();
+    assert_eq!(read(&mut renderer, &tally), vec![128]);
+
+    // Exactly one of the count and the dispatch size: three.js b0ff5d0783.
+    let step = || vec![atomic_add(tally.element(uint(0)), uint(1))];
+    assert!(matches!(
+        renderer.compute_indirect(&kernel(step(), 256), &dispatch),
+        Err(three_rs::Error::ComputeDispatchSize { count: Some(256) })
+    ));
+    assert!(matches!(
+        renderer.compute(&ComputeFlow::kernel(step())),
+        Err(three_rs::Error::ComputeDispatchSize { count: None })
+    ));
     assert_eq!(read(&mut renderer, &tally), vec![128]);
 }
 
@@ -203,6 +219,38 @@ fn a_kernel_built_where_a_dropped_one_was_runs_its_own_program() {
             "kernel {i}"
         );
     }
+}
+
+/// `renderer.compute( kernel, [ x, y, z ] )` runs those workgroups and no
+/// more, with 1 for a missing `y` or `z`, and refuses what three or WebGPU
+/// would.
+#[test]
+fn a_kernel_runs_the_workgroups_it_is_given() {
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    for (workgroups, run) in [([2, 0, 0], 8), ([3, 2, 1], 24), ([0, 1, 1], 0)] {
+        let out = instanced_array(32, Type::U32);
+        let mut flow = ComputeFlow::kernel(vec![out.element(instance_index()).assign(uint(1))]);
+        flow.workgroup_size = [4, 1, 1];
+        renderer.compute_workgroups(&flow, workgroups).unwrap();
+        let mut expected = vec![0; 32];
+        expected[..run].fill(1);
+        assert_eq!(
+            renderer.read_storage_buffer_u32(&out).unwrap(),
+            expected,
+            "{workgroups:?}"
+        );
+    }
+
+    let out = instanced_array(1, Type::U32);
+    let statements = vec![out.element(instance_index()).assign(uint(1))];
+    assert!(matches!(
+        renderer.compute_workgroups(&kernel(statements.clone(), 1), [1, 1, 1]),
+        Err(three_rs::Error::ComputeDispatchSize { count: Some(1) })
+    ));
+    assert!(matches!(
+        renderer.compute_workgroups(&ComputeFlow::kernel(statements), [1, u32::MAX, 1]),
+        Err(three_rs::Error::ComputeDispatch { .. })
+    ));
 }
 
 #[path = "../examples/webgpu_particles.rs"]

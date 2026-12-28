@@ -41,7 +41,7 @@ Against `scouts/scouts/webgpu_postprocessing_radial_blur/dump/`:
 * **scene fragment** (`m01`) — the §8 "named lighting temps", "hoisted
   accumulator zeros" and "inlined `faceDirection`" divergences, i.e. the port
   inlines what Three names. The line this rung cares about,
-  `DiffuseColor = vec4<f32>( ( vInstanceColor * object.nodeUniformN ), 1.0 );`,
+  `DiffuseColor = vec4<f32>( ( object.nodeUniformN * vInstanceColor ), 1.0 );`,
   matches.
 
 Every pre-existing `dump_wgsl` section is **byte-identical** before and after
@@ -89,8 +89,8 @@ than by looking at pixels:
   sharing one material cannot alias each other's colours.
 * **The 700-draw random sequence.** Seven draws per instance in page order
   (x, y, z, scale, rot.x, rot.y, rot.z) with the centre guard mutating x and y
-  between draws 3 and 4. Nothing touches `Math.random` before the loop, so no
-  `skip_random_draws` is needed; a wrong order would move every tetrahedron and
+  between draws 3 and 4. Nothing touches `Math.random` before the loop, so the
+  sequence starts at its first value; a wrong order would move every tetrahedron and
   the grader would be nowhere near 7 pixels.
 
 ## Frame structure

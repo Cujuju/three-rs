@@ -2,11 +2,13 @@
 
 mod batched_mesh;
 mod bone;
+mod bundle_group;
 mod clipping_group;
 mod fog;
 mod group;
 mod instanced_mesh;
 mod line;
+mod lod;
 mod mesh;
 mod payload;
 mod points;
@@ -20,12 +22,14 @@ pub use batched_mesh::{
     BatchCamera, BatchedMesh, CustomSort, GeometryInfo, MultiDrawItem, SortContext, SubDraw,
 };
 pub use bone::{is_bone, Bone};
+pub use bundle_group::BundleGroup;
 pub use clipping_group::ClippingGroup;
 pub use fog::{Fog, FogExp2, SceneFog};
 pub use group::Group;
 pub(crate) use instanced_mesh::InstanceData;
 pub use instanced_mesh::{InstancedBufferAttribute, InstancedMesh};
 pub use line::{Line, LineSegments};
+pub use lod::{Lod, LodLevel};
 pub use mesh::Mesh;
 pub use payload::Payload;
 pub use points::Points;

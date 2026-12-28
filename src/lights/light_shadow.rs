@@ -2,12 +2,16 @@
 //! `DirectionalLightShadow.js` and `PointLightShadow.js`' defaults (its
 //! six-face `updateMatrices` lives in the renderer's shadow pass).
 
+use std::rc::Rc;
+
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::math::{Matrix4, Vector2, Vector3, RAD2DEG};
 use crate::nodes::NodeRef;
-use crate::textures::CubeDepthTexture;
+use crate::textures::{CubeDepthTexture, DepthTexture, TextureType};
 
+use super::shadow_base_node::ShadowBaseNode;
 use super::shadow_filter::ShadowFilterFn;
+use super::SunCascades;
 
 /// `LightShadow.camera` — a `PerspectiveCamera` for `SpotLightShadow`, an
 /// `OrthographicCamera` for `DirectionalLightShadow`.
@@ -108,6 +112,15 @@ impl ShadowCamera {
         }
     }
 
+    /// `shadow.camera._reversedDepth = …`, which the projection takes on at
+    /// its next update.
+    pub(crate) fn set_reversed_depth(&mut self, reversed_depth: bool) {
+        match self {
+            ShadowCamera::Perspective(c) => c.reversed_depth = reversed_depth,
+            ShadowCamera::Orthographic(c) => c.reversed_depth = reversed_depth,
+        }
+    }
+
     /// `shadowCamera.position.copy( lightPositionWorld )`, `lookAt( target )`,
     /// `updateMatrixWorld()`.
     fn place(&mut self, position: Vector3, target: &Vector3) {
@@ -130,6 +143,15 @@ impl ShadowCamera {
 /// fields (`focus`, `aspect`) — the two subclasses differ only in their camera
 /// and in `updateMatrices`, so one struct with a camera enum covers both.
 pub struct LightShadow {
+    /// `this.autoUpdate` — whether the shadow map is rendered again for every
+    /// camera the scene is rendered with. `true` by default; with `false` it
+    /// is rendered only when [`needs_update`](Self::needs_update) asks, and
+    /// [`matrix`](Self::matrix) keeps its last state with it.
+    pub auto_update: bool,
+    /// `this.needsUpdate` — renders the shadow map in the next render even
+    /// when [`auto_update`](Self::auto_update) is `false`, which sets this
+    /// back to `false`.
+    pub needs_update: bool,
     /// `this.camera` — a perspective camera for a spot or point light, an
     /// orthographic one for a directional light.
     pub camera: ShadowCamera,
@@ -145,6 +167,13 @@ pub struct LightShadow {
     pub blur_samples: usize,
     /// `this.mapSize`.
     pub map_size: Vector2,
+    /// `this.mapType` — the data type of the colour target the casters'
+    /// `cast_shadow_node`s are drawn into under
+    /// [`shadow_map_transmitted`](crate::renderer::Renderer::shadow_map_transmitted).
+    /// `UnsignedByte` by default; `HalfFloat` keeps a colour over 1, as a
+    /// caustic has. Read when the renderer makes the light's shadow map, so
+    /// set it before the first render. A depth-only type panics there.
+    pub map_type: TextureType,
     /// `this.matrix` — the bias matrix composed with
     /// `projectionMatrix * matrixWorldInverse`.
     pub matrix: Matrix4,
@@ -158,21 +187,38 @@ pub struct LightShadow {
     /// `this.shadowNode` — a node used as the light's whole shadow factor
     /// instead of a `ShadowNode`; no shadow map is rendered for the light.
     pub shadow_node: Option<NodeRef>,
+    /// `this.shadowNode` when it is a `ShadowBaseNode` subclass such as
+    /// [`CsmShadowNode`](crate::addons::csm::CsmShadowNode), which renders
+    /// maps of its own. Read only where `shadow_node` is `None`; three has one
+    /// property for both.
+    pub shadow_base_node: Option<Rc<dyn ShadowBaseNode>>,
     /// `this.map.depthTexture` of a point light's shadow — the
     /// `CubeDepthTexture` the renderer draws the six faces into. Made on first
     /// ask, by [`LightShadow::point_depth_texture`] or by the renderer's first
     /// shadow render, whichever comes first, so a node built before the first
     /// frame (`GodraysNode`) and the renderer name the same texture.
     pub(crate) point_depth_texture: Option<CubeDepthTexture>,
+    /// `this.map.depthTexture` of a spot or directional light's shadow, set by
+    /// the renderer each time it draws the map. `None`, three's null `map`,
+    /// until then. `VXGIVolume` samples it when it injects the light.
+    pub(crate) map: Option<DepthTexture>,
+    /// What `SunLightShadow` adds — its cameras, matrices and depth ranges.
+    /// `None` on every other light's shadow (`shadow.isSunLightShadow`).
+    pub cascades: Option<SunCascades>,
 }
 
-/// Field for field, except the point light's cube depth texture, which the
-/// clone starts without. Three's `LightShadow.copy()` never copies `map`, so a
+/// Field for field, except the shadow's depth textures, which the clone starts
+/// without. Three's `LightShadow.copy()` never copies `map`, so a
 /// copied shadow renders into a map of its own; a derived `Clone` would share
 /// the `CubeDepthTexture` handle and have two lights draw into one texture.
+///
+/// `shadow_base_node` is left out too, as three's `copy()` leaves out
+/// `shadowNode`: it belongs to the light it was made for.
 impl Clone for LightShadow {
     fn clone(&self) -> Self {
         Self {
+            auto_update: self.auto_update,
+            needs_update: self.needs_update,
             camera: self.camera.clone(),
             intensity: self.intensity,
             bias: self.bias,
@@ -180,12 +226,16 @@ impl Clone for LightShadow {
             radius: self.radius,
             blur_samples: self.blur_samples,
             map_size: self.map_size,
+            map_type: self.map_type,
             matrix: self.matrix,
             focus: self.focus,
             aspect: self.aspect,
             filter_node: self.filter_node.clone(),
             shadow_node: self.shadow_node.clone(),
+            shadow_base_node: None,
             point_depth_texture: None,
+            map: None,
+            cascades: self.cascades.clone(),
         }
     }
 }
@@ -215,6 +265,8 @@ impl LightShadow {
 
     fn new(camera: ShadowCamera) -> Self {
         Self {
+            auto_update: true,
+            needs_update: false,
             camera,
             intensity: 1.0,
             bias: 0.0,
@@ -222,13 +274,27 @@ impl LightShadow {
             radius: 1.0,
             blur_samples: 8,
             map_size: Vector2::new(512.0, 512.0),
+            map_type: TextureType::UnsignedByte,
             matrix: Matrix4::identity(),
             focus: 1.0,
             aspect: 1.0,
             filter_node: None,
             shadow_node: None,
+            shadow_base_node: None,
             point_depth_texture: None,
+            map: None,
+            cascades: None,
         }
+    }
+
+    /// The size of the texture this shadow is rendered into: `mapSize`, times
+    /// a `SunLightShadow`'s `getFrameExtents()`.
+    pub(crate) fn atlas_size(&self) -> Vector2 {
+        let mut size = self.map_size;
+        if self.cascades.is_some() {
+            size.multiply(&SunCascades::frame_extents());
+        }
+        size
     }
 
     /// `light.shadow.map.depthTexture` for a point light: the cube depth

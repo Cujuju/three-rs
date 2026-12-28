@@ -20,6 +20,7 @@ mod bloom;
 mod box_blur;
 mod chromatic_aberration;
 mod crt;
+mod curl_noise;
 mod denoise;
 mod depth_aware_blend;
 mod depth_of_field;
@@ -31,7 +32,6 @@ mod gaussian_blur;
 mod godrays;
 mod gtao;
 mod hash_blur;
-mod importance_sampled_environment;
 mod lensflare;
 mod lut_3d;
 mod motion_blur;
@@ -41,6 +41,8 @@ mod parallax_barrier_pass;
 mod pixelation_pass;
 mod radial_blur;
 mod recurrent_denoise;
+mod reprojected_beauty;
+mod reprojection;
 mod retro_pass;
 mod rgb_shift;
 mod rtt;
@@ -60,21 +62,26 @@ mod taau;
 mod temporal_reproject;
 mod toon_outline_pass;
 mod traa;
+mod trace_linear;
 mod transition;
 mod viewport_texture;
+pub(crate) use viewport_texture::framebuffer_texture;
 
 pub use after_image::{after_image, AfterImageNode};
 pub use anaglyph_pass::{
     anaglyph_matrices, anaglyph_pass, AnaglyphAlgorithm, AnaglyphColorMode, AnaglyphPassNode,
 };
-pub use bayer::bayer_dither;
+pub use bayer::{bayer16, bayer_dither};
 pub use bilateral_blur::{bilateral_blur, BilateralBlurNode};
 pub use bleach_bypass::bleach;
 pub use bloom::{bloom, luminosity_high_pass, BloomNode, HighPassInput};
 pub use box_blur::{box_blur, BoxBlurOptions};
 pub use chromatic_aberration::chromatic_aberration;
 pub use crt::{barrel_mask, barrel_uv, color_bleeding, scanlines, vignette};
-pub use denoise::{denoise, DenoiseNode};
+pub use curl_noise::{curl_noise, permute, snoise, snoise_vec3};
+pub use denoise::{
+    denoise, temporal_denoise, DenoiseNode, DenoiseNormal, DenoiseOptions, DenoiseQuality,
+};
 pub use depth_aware_blend::{depth_aware_blend, DepthAwareBlendOptions};
 pub use depth_of_field::{dof, DepthOfFieldNode};
 pub use dot_screen::dot_screen;
@@ -85,9 +92,6 @@ pub use gaussian_blur::{gaussian_blur, GaussianBlurNode, GaussianBlurOptions};
 pub use godrays::{godrays, GodraysNode};
 pub use gtao::{ao, GtaoNode};
 pub use hash_blur::{hash_blur, hash_blur_with, HashBlurOptions};
-pub use importance_sampled_environment::{
-    EnvMapCdfGenerator, EnvironmentLobe, ImportanceSampledEnvironment,
-};
 pub use lensflare::{lensflare, LensflareNode, LensflareParams};
 pub use lut_3d::{lut_3d, Lut3DNode};
 pub use motion_blur::motion_blur;
@@ -100,9 +104,11 @@ pub use recurrent_denoise::{
     recurrent_denoise, DenoiseAlphaSource, DenoiseMode, RecurrentDenoiseNode,
     RecurrentDenoiseOptions,
 };
+pub use reprojected_beauty::reprojected_beauty;
 pub use retro_pass::{retro_pass, RetroPassNode, RetroPassOptions};
 pub use rgb_shift::rgb_shift;
-pub use rtt::{convert_to_texture, rtt, RttNode};
+pub(crate) use rtt::owned_by;
+pub use rtt::{convert_to_texture, rtt, RttNode, RttOptions};
 pub use sepia::sepia;
 pub use shape::circle;
 pub use sharpen::{sharpen, SharpenNode};
@@ -115,10 +121,12 @@ pub use sss::{sss, SssNode};
 pub use stereo_pass::{stereo_pass, StereoPassNode};
 pub use taau::{taau, TaauNode};
 pub use temporal_reproject::{
-    temporal_reproject, TemporalReprojectMode, TemporalReprojectNode, TemporalReprojectOptions,
+    temporal_reproject, NormalDecode, TemporalReprojectMode, TemporalReprojectNode,
+    TemporalReprojectOptions,
 };
 pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};
+pub use trace_linear::{trace_linear, TraceLinear, TraceLinearOptions, TraceSample};
 pub use transition::transition;
 pub use viewport_texture::{
     viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_safe_uv,

@@ -1,10 +1,10 @@
 //! Port of `three.js/examples/webgpu_water.html`, calling the three-rs API in
 //! the same order the page's `init()` does.
 //!
-//! The page is in three.js' e2e exception list (`'webgpu_water', // 1 min`),
-//! so it has no rung: it is gated by `tests/nodes_water_wgsl.rs` (the water's
-//! WGSL against three's own) and `tests/water2_frames.rs` (frames on the GPU).
-//! The constants below are still the harness's: `400 * 2` x `250 * 2` with no
+//! Graded by the e2e ladder since r188, which took the page off three.js' own
+//! e2e exception list. `tests/nodes_water_wgsl.rs` gates the water's WGSL
+//! against three's, and `tests/water2_frames.rs` steps its flow on the GPU.
+//! The constants below are the harness's: `400 * 2` x `250 * 2` with no
 //! `deviceScaleFactor`, so `window.innerWidth` / `innerHeight` /
 //! `devicePixelRatio` are 800, 500 and 1. The page draws from `Math.random()`
 //! not at all.
@@ -28,18 +28,17 @@
 //! The page starts `UltraHDRLoader.load()` without awaiting it, then awaits
 //! the glTF and both normal maps. In the browser the HDR has landed before the
 //! first frame (three's own screenshot has the sky), so the port loads it
-//! synchronously at the same place in `init()`: the background is the cube
-//! `CubeMapNode` converts the equirectangular texture into, the environment
-//! its PMREM, as in `webgpu_tsl_angular_slicing`.
+//! synchronously at the same place in `init()`. The background is the
+//! equirectangular texture itself, which the renderer converts into a cube
+//! once (`CubeMapNode`), and the environment is its PMREM, as in
+//! `webgpu_deferred`.
 //!
 //! The renderer is created first rather than after the floors because the
-//! environment conversions take it.
+//! environment conversion takes it.
 //!
-//! The water's mirror target is added to the water during the first render
-//! ([`Water2Mesh`]'s docs), as upstream adds it inside the material's
-//! `setup()`. The water's `flowConfig` advances by the frame's delta time,
-//! which is 0 on the first frame, so the first frame shows `flowConfig =
-//! (0, halfCycle, halfCycle)`.
+//! The water's `flowConfig` advances by the frame's delta time, which is 0 on
+//! the first frame, so the first frame shows `flowConfig = (0, halfCycle,
+//! halfCycle)`.
 //!
 //! # Not ported
 //!
@@ -62,7 +61,6 @@ use three_rs::nodes::mrt;
 use three_rs::nodes::pmrem_node::PmremEnvironment;
 use three_rs::nodes::tsl::{emissive_color, output_property};
 use three_rs::objects::{Background, Mesh};
-use three_rs::renderer::cube_render_target;
 use three_rs::textures::Wrapping;
 use three_rs::{
     pass, Color, MeshStandardNodeMaterial, PassNode, PerspectiveCamera, RenderPipeline, Renderer,
@@ -133,9 +131,7 @@ pub fn init() -> App {
     let texture = UltraHdrLoader::new()
         .load(examples_dir().join("textures/equirectangular/moonless_golf_2k.hdr.jpg"))
         .expect("moonless_golf_2k.hdr.jpg");
-    let background = cube_render_target::from_equirectangular_texture(&mut renderer, &texture)
-        .expect("the equirectangular background converts to a cube");
-    scene.background = Some(Background::CubeTexture(background));
+    scene.background = Some(Background::Equirectangular(texture.clone()));
 
     let mut environment = PmremEnvironment::from_equirectangular(&texture);
     environment.update(&mut renderer).unwrap();

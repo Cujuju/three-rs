@@ -15,9 +15,9 @@ use std::path::Path;
 use std::process::Command;
 
 use three_rs::addons::controls::{
-    Key, KeyEvent, MouseButton, OrbitControls, PointerEvent, WheelDelta, WheelEvent,
+    Key, KeyEvent, MouseButton, OrbitCamera, OrbitControls, PointerEvent, WheelDelta, WheelEvent,
 };
-use three_rs::cameras::PerspectiveCamera;
+use three_rs::cameras::{OrthographicCamera, PerspectiveCamera};
 
 /// The element the reference script stubs, and the frame the ladder grades.
 const ELEMENT_WIDTH: f64 = 800.0;
@@ -37,6 +37,7 @@ struct Step {
     distance: f64,
     polar: f64,
     azimuth: f64,
+    zoom: f64,
     changed: Option<bool>,
 }
 
@@ -44,6 +45,21 @@ impl Step {
     /// What the port's state reads as, in the reference's shape.
     fn of(controls: &OrbitControls, camera: &PerspectiveCamera, changed: Option<bool>) -> Self {
         let object = camera.node.borrow();
+        Self::from_object(controls, camera, &object, camera.zoom, changed)
+    }
+
+    /// [`Step::of`] for an orthographic camera.
+    fn of_orthographic(controls: &OrbitControls, camera: &OrthographicCamera) -> Self {
+        Self::from_object(controls, camera, &camera.object, camera.zoom, None)
+    }
+
+    fn from_object(
+        controls: &OrbitControls,
+        camera: &impl OrbitCamera,
+        object: &three_rs::Object3D,
+        zoom: f64,
+        changed: Option<bool>,
+    ) -> Self {
         Self {
             position: [object.position.x, object.position.y, object.position.z],
             quaternion: [
@@ -56,6 +72,7 @@ impl Step {
             distance: controls.get_distance(camera),
             polar: controls.get_polar_angle(),
             azimuth: controls.get_azimuthal_angle(),
+            zoom,
             changed,
         }
     }
@@ -85,6 +102,7 @@ impl Step {
             distance: number("distance"),
             polar: number("polar"),
             azimuth: number("azimuth"),
+            zoom: number("zoom"),
             changed: value["changed"].as_bool(),
         }
     }
@@ -98,7 +116,15 @@ fn camera() -> PerspectiveCamera {
     camera
 }
 
-fn controls_on(camera: &mut PerspectiveCamera) -> OrbitControls {
+/// The orthographic scenarios' camera, matching the reference script's.
+fn orthographic_camera() -> OrthographicCamera {
+    let mut camera = OrthographicCamera::new(-8.0, 9.0, 5.0, -6.0, 0.25, 200.0);
+    camera.object.position.set(3.0, 4.0, 5.0);
+    camera.update_matrix_world();
+    camera
+}
+
+fn controls_on(camera: &mut impl OrbitCamera) -> OrbitControls {
     let mut controls = OrbitControls::new(camera);
     controls.set_element_size(ELEMENT_WIDTH, ELEMENT_HEIGHT);
     controls
@@ -217,6 +243,7 @@ fn assert_matches(name: &str, expected: &serde_json::Value, actual: &[Step]) {
         check("distance", want.distance, got.distance);
         check("polar angle", want.polar, got.polar);
         check("azimuthal angle", want.azimuth, got.azimuth);
+        check("zoom", want.zoom, got.zoom);
 
         assert_eq!(
             want.changed, got.changed,
@@ -490,6 +517,109 @@ fn save_and_reset() -> Vec<Step> {
     steps
 }
 
+/// 13. `reset()` while damping still holds an orbit and a pan.
+fn reset_damped() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.enable_damping = true;
+    controls.damping_factor = 0.1;
+    let mut steps = vec![Step::of(&controls, &camera, None)];
+
+    controls.save_state(&camera);
+
+    for button in [MouseButton::Left, MouseButton::Right] {
+        controls.pointer_up(&pointer(button, 0.0, 0.0));
+        controls.pointer_down(&mut camera, &pointer(button, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(button, 520.0, 160.0));
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, None));
+    }
+
+    controls.reset(&mut camera);
+    camera.update_matrix_world();
+    steps.push(Step::of(&controls, &camera, None));
+
+    for _ in 0..4 {
+        let changed = controls.update(&mut camera, None);
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, Some(changed)));
+    }
+
+    steps
+}
+
+/// 14. `zoomToCursor` with a middle-button drag.
+fn zoom_to_cursor_drag() -> Vec<Step> {
+    let mut camera = camera();
+    let mut controls = controls_on(&mut camera);
+    controls.zoom_to_cursor = true;
+    let mut steps = vec![Step::of(&controls, &camera, None)];
+
+    controls.pointer_down(&mut camera, &pointer(MouseButton::Middle, 200.0, 120.0));
+
+    for (x, y) in [(210.0, 90.0), (260.0, 50.0), (300.0, 140.0)] {
+        controls.pointer_move(&mut camera, &pointer(MouseButton::Middle, x, y));
+        camera.update_matrix_world();
+        steps.push(Step::of(&controls, &camera, None));
+    }
+
+    steps
+}
+
+/// 15. An orthographic camera's wheel, drag, pan and reset.
+fn orthographic() -> Vec<Step> {
+    let mut camera = orthographic_camera();
+    let mut controls = controls_on(&mut camera);
+    controls.min_zoom = 0.8;
+    controls.max_zoom = 1.2;
+    let mut steps = vec![Step::of_orthographic(&controls, &camera)];
+
+    for delta_y in [-120.0, -240.0, -240.0, 240.0, 480.0, 480.0, -120.0] {
+        let event = wheel(400.0, 250.0, delta_y, WheelDelta::Pixel, false);
+        controls.wheel(&mut camera, &event);
+        camera.update_matrix_world();
+        steps.push(Step::of_orthographic(&controls, &camera));
+    }
+
+    for button in [MouseButton::Left, MouseButton::Right] {
+        controls.pointer_up(&pointer(button, 0.0, 0.0));
+        controls.pointer_down(&mut camera, &pointer(button, 400.0, 250.0));
+        controls.pointer_move(&mut camera, &pointer(button, 480.0, 190.0));
+        camera.update_matrix_world();
+        steps.push(Step::of_orthographic(&controls, &camera));
+    }
+
+    controls.screen_space_panning = false;
+    controls.pointer_move(&mut camera, &pointer(MouseButton::Right, 420.0, 300.0));
+    camera.update_matrix_world();
+    steps.push(Step::of_orthographic(&controls, &camera));
+
+    controls.reset(&mut camera);
+    camera.update_matrix_world();
+    steps.push(Step::of_orthographic(&controls, &camera));
+
+    steps
+}
+
+/// 16. `zoomToCursor` on an orthographic camera.
+fn orthographic_zoom_to_cursor() -> Vec<Step> {
+    let mut camera = orthographic_camera();
+    let mut controls = controls_on(&mut camera);
+    controls.zoom_to_cursor = true;
+    let mut steps = vec![Step::of_orthographic(&controls, &camera)];
+
+    for screen_space_panning in [true, false] {
+        controls.screen_space_panning = screen_space_panning;
+        for (x, y) in [(200.0, 120.0), (650.0, 400.0), (400.0, 250.0)] {
+            controls.wheel(&mut camera, &wheel(x, y, -120.0, WheelDelta::Pixel, false));
+            camera.update_matrix_world();
+            steps.push(Step::of_orthographic(&controls, &camera));
+        }
+    }
+
+    steps
+}
+
 #[test]
 fn the_port_does_what_three_js_does() {
     let Some(reference) = reference() else {
@@ -509,6 +639,10 @@ fn the_port_does_what_three_js_does() {
         ("modified_buttons", modified_buttons()),
         ("zoom_to_cursor", zoom_to_cursor()),
         ("save_and_reset", save_and_reset()),
+        ("reset_damped", reset_damped()),
+        ("zoom_to_cursor_drag", zoom_to_cursor_drag()),
+        ("orthographic", orthographic()),
+        ("orthographic_zoom_to_cursor", orthographic_zoom_to_cursor()),
     ];
 
     // Neither side may quietly stop testing something: every scenario the

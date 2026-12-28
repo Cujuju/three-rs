@@ -1,123 +1,281 @@
-//! Port of `three.js/examples/jsm/helpers/LightProbeHelperGPU.js`.
+//! Ports of `three.js/examples/jsm/helpers/`: `LightProbeGridHelper.js`,
+//! `RectAreaLightHelper.js`, and
+//! `LightProbeHelperGPU.js`, which r188 reduced to a stub when it removed
+//! `LightProbe` from the renderers.
 
-use crate::core::ObjectRef;
+use std::rc::Rc;
+
+use crate::addons::lighting::LightProbeGrid;
+use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
 use crate::geometries::sphere_geometry;
-use crate::materials::MeshBasicNodeMaterial;
-use crate::nodes::tsl::{
-    float, get_sh_irradiance_at, normal_world, uniform, uniform_array_live, vec4_join,
-};
-use crate::nodes::{Type, UniformGroup, UniformSource};
-use crate::objects::Mesh;
+use crate::lights::evaluate_grid_irradiance;
+use crate::materials::{LineBasicNodeMaterial, MeshBasicNodeMaterial, Side};
+use crate::math::{Color, Matrix4, Vector3};
+use crate::nodes::node::Type;
+use crate::nodes::tsl::{attribute, float, normal_world, texture_3d, uniform_value, vec4_join};
+use crate::objects::{InstancedBufferAttribute, InstancedMesh, Line, Mesh};
+use crate::utils::warn_once;
 
-/// `class LightProbeHelper extends Mesh` — a sphere shaded by nothing but a
-/// [`LightProbe`](crate::lights::LightProbe)'s irradiance, divided by π:
-/// what a white Lambertian ball lit by the probe alone would look like.
-///
-/// `sh` and `intensity` are live, as three's `onBeforeRender()` makes them —
-/// the uniforms read the probe each draw — so changing the probe changes the
-/// helper. The position and scale half of `onBeforeRender()` is the
-/// [`on_before_render`](crate::core::Object3D::on_before_render) the
-/// constructor installs on [`node`](Self::node), so the helper follows the
-/// probe by itself; the constructor also runs it once, as three's does.
+/// `class LightProbeHelper extends Mesh`. It used to draw a sphere shaded by
+/// a probe's irradiance; since three.js r188 it is an empty, invisible mesh
+/// that keeps the two fields.
+#[deprecated(
+    note = "three.js r188 removed `LightProbeHelper`; it draws nothing, as does the `LightProbe` \
+            it stood for"
+)]
 pub struct LightProbeHelper {
-    /// The `Mesh` itself.
+    /// The `Mesh` itself, `visible = false`.
     pub node: ObjectRef,
     /// `this.lightProbe`.
     pub light_probe: ObjectRef,
-    /// `this.size` — the sphere's radius. The installed hook reads its own
-    /// copy, which [`update`](Self::update) refreshes: after changing this,
-    /// call `update()` once.
+    /// `this.size`.
     pub size: f64,
-    /// The installed hook's copy of `size`.
-    hook_size: std::rc::Rc<std::cell::Cell<f64>>,
 }
 
+#[allow(deprecated)] // the deprecated type's own methods
 impl LightProbeHelper {
     /// `new LightProbeHelper( lightProbe, size = 1 )`.
-    ///
-    /// # Panics
-    ///
-    /// When the helper draws after `light_probe` was dropped, or if
-    /// `light_probe` is not a light.
     pub fn new(light_probe: &ObjectRef, size: f64) -> Self {
-        let probe = light_probe.downgrade();
-        let sh = uniform_array_live(9, move || {
-            let probe = probe
-                .upgrade()
-                .expect("three-rs: a LightProbeHelper outlived its probe");
-            let object = probe.borrow();
-            let light = object
-                .light()
-                .expect("three-rs: LightProbeHelper wants a light");
-            light
-                .sh
-                .coefficients
-                .iter()
-                .flat_map(|c| [c.x, c.y, c.z, 0.0])
-                .collect()
-        });
-        let probe = light_probe.downgrade();
-        let intensity = uniform(
-            UniformSource::Live(crate::nodes::node::LiveValue::new(move || {
-                let probe = probe
-                    .upgrade()
-                    .expect("three-rs: a LightProbeHelper outlived its probe");
-                let object = probe.borrow();
-                let light = object
-                    .light()
-                    .expect("three-rs: LightProbeHelper wants a light");
-                vec![light.light.intensity]
-            })),
-            Type::F32,
-            UniformGroup::Object,
-            None,
+        warn_once(
+            "LightProbeHelper: \"LightProbeHelper\" has been removed. Use \
+             \"LightProbeGridHelper\" instead.",
         );
 
-        let reciprocal_pi = float(std::f64::consts::FRAC_1_PI);
+        // `super()` — `Mesh`'s own default geometry and material.
+        let node = Mesh::new(Rc::new(BufferGeometry::new()), MeshBasicNodeMaterial::new());
+        {
+            let mut object = node.borrow_mut();
+            object.object_type = "LightProbeHelper";
+            object.visible = false;
+        }
 
-        let irradiance = get_sh_irradiance_at(normal_world(), &sh);
-        let outgoing_light = reciprocal_pi.mul(irradiance).mul(intensity);
-
-        let mut material = MeshBasicNodeMaterial::new();
-        material.fragment_node = Some(vec4_join(vec![outgoing_light, float(1.0)]));
-
-        let geometry = std::rc::Rc::new(sphere_geometry(1.0, 32, 16));
-        let node = Mesh::new(geometry, material);
-        node.borrow_mut().object_type = "LightProbeHelper";
-
-        let probe = light_probe.downgrade();
-        let hook_size = std::rc::Rc::new(std::cell::Cell::new(size));
-        let shared_size = hook_size.clone();
-        node.borrow_mut()
-            .set_on_before_render(move |node, _renderer, _scene, _camera, _group| {
-                if let Some(probe) = probe.upgrade() {
-                    let position = probe.borrow().position;
-                    let size = shared_size.get();
-                    let mut object = node.borrow_mut();
-                    object.position = position;
-                    object.scale.set(size, size, size);
-                }
-            });
-
-        let helper = Self {
+        Self {
             node,
             light_probe: light_probe.clone(),
             size,
-            hook_size,
+        }
+    }
+}
+
+/// `class LightProbeGridHelper extends InstancedMesh`: a sphere at each probe
+/// of a [`LightProbeGrid`], shaded with the irradiance the probe holds.
+pub struct LightProbeGridHelper {
+    /// The `InstancedMesh` itself: what is added to the scene and hidden.
+    pub node: ObjectRef,
+    /// `this.probes`; call [`update`](Self::update) after changing it.
+    pub probes: LightProbeGrid,
+    sphere_size: f64,
+}
+
+impl LightProbeGridHelper {
+    /// `new LightProbeGridHelper( probes )`, with spheres of radius 0.12.
+    pub fn new(probes: &LightProbeGrid) -> Self {
+        Self::with_sphere_size(probes, 0.12)
+    }
+
+    /// `new LightProbeGridHelper( probes, sphereSize )`.
+    pub fn with_sphere_size(probes: &LightProbeGrid, sphere_size: f64) -> Self {
+        let node = InstancedMesh::new(
+            Rc::new(BufferGeometry::new()),
+            MeshBasicNodeMaterial::new(),
+            0,
+        );
+        node.borrow_mut().object_type = "LightProbeGridHelper";
+        let helper = Self {
+            node,
+            probes: probes.clone(),
+            sphere_size,
         };
         helper.update();
         helper
     }
 
-    /// `onBeforeRender()`'s transform half, run by hand: the helper sits where
-    /// the probe is, scaled to [`size`](Self::size). The renderer runs the
-    /// same thing before every draw of the helper, so this is only needed to
-    /// place it outside a render, or to apply a changed `size`.
+    /// `update()`: places the spheres on the probes of
+    /// [`probes`](Self::probes) and shades them from its atlas. Needed after
+    /// changing `probes` or moving the grid; a new bake into the same grid
+    /// shows by itself.
+    ///
+    /// Three keeps one material and swaps the texture its node names. A
+    /// texture node is fixed to its texture here, so the material is made
+    /// again.
     pub fn update(&self) {
-        self.hook_size.set(self.size);
-        let position = self.light_probe.borrow().position;
+        let (nx, ny, nz) = self.probes.resolution();
+        let count = (nx * ny * nz) as usize;
+
+        let mut uvw = Vec::with_capacity(count * 3);
+        let mut matrices = Vec::with_capacity(count);
+        for iz in 0..nz {
+            for iy in 0..ny {
+                for ix in 0..nx {
+                    // Texel centers, as `LightProbeGridNode` maps them.
+                    for (index, side) in [(ix, nx), (iy, ny), (iz, nz)] {
+                        uvw.push(((f64::from(index) + 0.5) / f64::from(side)) as f32);
+                    }
+                    let position = self.probes.get_probe_position(ix, iy, iz);
+                    let mut matrix = Matrix4::identity();
+                    matrix.make_translation(position.x, position.y, position.z);
+                    matrices.push(matrix);
+                }
+            }
+        }
+
+        let mut geometry = sphere_geometry(self.sphere_size, 16, 16);
+        geometry.set_attribute("instanceUVW", BufferAttribute::new_instanced(uvw, 3));
+
+        let resolution = uniform_value(Type::Vec3, vec![nx.into(), ny.into(), nz.into()]);
+        let mut material = MeshBasicNodeMaterial::new();
+        material.color_node = Some(vec4_join(vec![
+            evaluate_grid_irradiance(
+                &texture_3d(&self.probes.texture(), float(0.0)),
+                attribute("instanceUVW", Type::Vec3),
+                resolution,
+                normal_world(),
+            ),
+            float(1.0),
+        ]));
+
         let mut object = self.node.borrow_mut();
-        object.position = position;
-        object.scale.set(self.size, self.size, self.size);
+        let mesh = object
+            .payload
+            .instanced_mesh_mut()
+            .expect("three-rs: the helper's node is the InstancedMesh it was made as");
+        mesh.mesh.geometry = Rc::new(geometry);
+        mesh.mesh.material = Some(material);
+        if mesh.count != count {
+            mesh.count = count;
+            mesh.instance_matrix = InstancedBufferAttribute::new(vec![0.0; count * 16], 16);
+        }
+        for (index, matrix) in matrices.iter().enumerate() {
+            mesh.set_matrix_at(index, matrix);
+        }
+        mesh.bounding_sphere = None;
+    }
+}
+
+/// `class RectAreaLightHelper extends Line` — the light's outline, and under
+/// it a panel in the light's colour that shows only from the side the light
+/// shines towards. Add it to the scene, not to the light.
+///
+/// # The `updateMatrixWorld` override
+///
+/// Three takes the size, colour and pose from the light in an
+/// `updateMatrixWorld()` override, which the port's traversal cannot call, so
+/// it is [`update_matrix_world`](Self::update_matrix_world) here, as for the
+/// helpers of [`crate::helpers`]. `new` runs it once; call it again after the
+/// light moves or changes, before the render. It writes both world matrices
+/// itself, and `matrix_world_auto_update` is off so that the scene's own
+/// update leaves them alone.
+pub struct RectAreaLightHelper {
+    /// The `Line` itself, with the panel `Mesh` as its one child.
+    pub node: ObjectRef,
+    /// `this.light`.
+    pub light: ObjectRef,
+    /// `this.color` — `None` follows the light's colour times its intensity.
+    pub color: Option<Color>,
+}
+
+impl RectAreaLightHelper {
+    /// `new RectAreaLightHelper( light, color )`.
+    ///
+    /// # Panics
+    ///
+    /// If `light` is not a light.
+    pub fn new(light: &ObjectRef, color: Option<Color>) -> Self {
+        let geometry = |positions: Vec<f32>| {
+            let mut geometry = BufferGeometry::new();
+            geometry.set_attribute("position", BufferAttribute::new(positions, 3));
+            geometry.compute_bounding_sphere();
+            Rc::new(geometry)
+        };
+
+        let mut material = LineBasicNodeMaterial::line(Color::new(1.0, 1.0, 1.0));
+        material.fog = false;
+        let node = Line::new(
+            geometry(vec![
+                1.0, 1.0, 0.0, -1.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0,
+            ]),
+            material,
+        );
+
+        let mut material = MeshBasicNodeMaterial::new();
+        material.side = Side::Back;
+        material.fog = false;
+        let panel = Mesh::new(
+            geometry(vec![
+                1.0, 1.0, 0.0, -1.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, -1.0, 0.0,
+                1.0, -1.0, 0.0,
+            ]),
+            material,
+        );
+        node.add(&panel);
+
+        node.borrow_mut().object_type = "RectAreaLightHelper";
+        for object in [&node, &panel] {
+            object.borrow_mut().matrix_world_auto_update = false;
+        }
+
+        let helper = Self {
+            node,
+            light: light.clone(),
+            color,
+        };
+        helper.update_matrix_world();
+        helper
+    }
+
+    /// `updateMatrixWorld()`. The light's own world matrix is brought up to
+    /// date first: three's traversal has already passed the light, which the
+    /// page adds before its helper.
+    pub fn update_matrix_world(&self) {
+        self.light.update_world_matrix(true, false);
+
+        let (width, height, light_color, light_matrix) = {
+            let light = self.light.borrow();
+            let state = light
+                .light()
+                .expect("three-rs: a RectAreaLightHelper's light is a light");
+            (
+                state.width,
+                state.height,
+                state.color_intensity(),
+                light.matrix_world,
+            )
+        };
+
+        let color = self.color.unwrap_or_else(|| {
+            let c = light_color;
+            // prevent hue shift
+            let max = c.r.max(c.g).max(c.b);
+            if max > 1.0 {
+                let k = 1.0 / max;
+                Color::new(c.r * k, c.g * k, c.b * k)
+            } else {
+                c
+            }
+        });
+
+        // ignore world scale on light
+        let scale = Vector3::new(0.5 * width, 0.5 * height, 1.0);
+        let mut matrix_world = Matrix4::identity();
+        matrix_world
+            .extract_rotation(&light_matrix)
+            .scale(&scale)
+            .copy_position(&light_matrix);
+
+        self.node.borrow_mut().scale = scale;
+        let mut line = self.node.borrow_mut();
+        line.matrix_world = matrix_world;
+        if let Some(material) = line.payload.line_mut().and_then(|l| l.material.as_mut()) {
+            material.color = color;
+        }
+        let mut panel = line.children[0].borrow_mut();
+        panel.matrix_world = matrix_world;
+        if let Some(material) = panel
+            .payload
+            .mesh_mut()
+            .and_then(|mesh| mesh.material.as_mut())
+        {
+            material.color = color;
+        }
     }
 }

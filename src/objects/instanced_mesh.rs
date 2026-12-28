@@ -5,12 +5,14 @@
 //! it extends, and the node's [`Payload`] variant keeps the two apart for the
 //! renderer.
 
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use crate::core::{AttributeId, BufferGeometry, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4, Sphere};
 use crate::objects::{Mesh, Payload};
+use crate::textures::Texture;
 
 /// `new InstancedBufferAttribute( new Float32Array( count * 16 ), 16 )`.
 ///
@@ -114,7 +116,7 @@ impl InstancedBufferAttribute {
 /// An [`InstancedBufferAttribute`] as one frame's draws see it. It keeps the
 /// attribute's id, which a clone of the attribute would not, and holds the
 /// array by `Rc` only until the frame's render list is dropped.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct InstanceData {
     pub id: usize,
     pub version: u32,
@@ -123,9 +125,73 @@ pub(crate) struct InstanceData {
 }
 
 impl InstanceData {
+    /// `attribute.clone()`: the same array under an id, and so a GPU buffer,
+    /// of its own.
+    pub fn cloned(&self) -> Self {
+        Self {
+            id: AttributeId::default().get(),
+            ..self.clone()
+        }
+    }
+
     /// `BufferAttribute.count`.
     pub fn count(&self) -> usize {
         self.array.len() / self.item_size
+    }
+}
+
+/// What `InstancedMesh.morphTexture` holds: one row per instance, the base
+/// influence and then one influence per morph target.
+///
+/// `setMorphAt()` writes the values; the texture is made on its first read and
+/// takes the values written since in one upload, however many rows moved.
+struct MorphRows {
+    /// `objectInfluences.length + 1`.
+    width: usize,
+    /// `morphTexture.source.data.data`.
+    values: Vec<f32>,
+    texture: OnceCell<Texture>,
+    /// The values moved since `texture` last took them.
+    dirty: Cell<bool>,
+}
+
+impl MorphRows {
+    /// `new DataTexture( new Float32Array( len * count ), len, count,
+    /// RedFormat, FloatType )`.
+    fn new(width: usize, count: usize) -> Self {
+        Self {
+            width,
+            values: vec![0.0; width * count],
+            texture: OnceCell::new(),
+            dirty: Cell::new(false),
+        }
+    }
+
+    fn texture(&self) -> Texture {
+        let texture = self.texture.get_or_init(|| {
+            self.dirty.set(false);
+            Texture::data_r32float(
+                self.width as u32,
+                (self.values.len() / self.width) as u32,
+                &self.values,
+            )
+        });
+        if self.dirty.replace(false) {
+            texture.set_data(bytemuck::cast_slice(&self.values).to_vec());
+        }
+        texture.clone()
+    }
+}
+
+/// `source.morphTexture.clone()`: the same values in a texture of its own.
+impl Clone for MorphRows {
+    fn clone(&self) -> Self {
+        Self {
+            width: self.width,
+            values: self.values.clone(),
+            texture: OnceCell::new(),
+            dirty: Cell::new(false),
+        }
     }
 }
 
@@ -141,6 +207,8 @@ pub struct InstancedMesh {
     pub instance_matrix: InstancedBufferAttribute,
     /// `InstancedMesh.instanceColor`, `null` until `setColorAt()` is called.
     pub instance_color: Option<InstancedBufferAttribute>,
+    /// `InstancedMesh.morphTexture`, `null` until `setMorphAt()` is called.
+    morph: Option<MorphRows>,
     /// `InstancedMesh.boundingSphere` — the object's *own* bounding sphere, in
     /// object space, over all of its instances.
     ///
@@ -173,10 +241,12 @@ impl InstancedMesh {
                 morph_target_influences: Vec::new(),
                 line_segments: None,
                 count: None,
+                is_sky_mesh: false,
             },
             count,
             instance_matrix: InstancedBufferAttribute::new(vec![0.0; count * 16], 16),
             instance_color: None,
+            morph: None,
             bounding_sphere: None,
         };
         // `for ( let i = 0; i < count; i ++ ) this.setMatrixAt( i, _identity );`
@@ -276,8 +346,8 @@ impl InstancedMesh {
                 matrix_world: instance_world_matrix,
                 draw_start: geometry.draw_range.start,
                 draw_count: geometry.draw_range.count,
-                vertex_position: &|index| {
-                    crate::objects::mesh::vertex_position(geometry, &[], index)
+                vertex_attribute: &|name, index| {
+                    crate::objects::mesh::vertex_attribute(geometry, &[], name, index)
                 },
             };
             target.raycast(
@@ -311,6 +381,73 @@ impl InstancedMesh {
             InstancedBufferAttribute::new(vec![1.0; self.instance_matrix.count() * 3], 3)
         });
         colors.write(index * 3, &[color.r as f32, color.g as f32, color.b as f32]);
+    }
+
+    /// `InstancedMesh.setMorphAt( index, object )` — `influences` is the
+    /// source mesh's `morphTargetInfluences`, which instance `index` is then
+    /// drawn with. The base influence, `1` for relative targets and
+    /// `1 - Σ influences` otherwise, is stored in front of them.
+    ///
+    /// The first call sizes the texture, and leaves the instances it is not
+    /// made for at zero, base included: they collapse to a point until they
+    /// are given influences, as in three.js.
+    ///
+    /// No `morphTexture.needsUpdate`: the next render uploads the rows if any
+    /// value moved; see [`InstancedBufferAttribute`].
+    ///
+    /// # Panics
+    ///
+    /// When `index` is past the instances the mesh was made with, or
+    /// `influences` is not as long as the first call's.
+    pub fn set_morph_at(&mut self, index: usize, influences: &[f64]) {
+        let count = self.instance_matrix.count();
+        assert!(
+            index < count,
+            "three-rs: set_morph_at({index}) on an InstancedMesh of {count}"
+        );
+        let base = match self.mesh.geometry.morph_targets_relative {
+            true => 1.0,
+            false => 1.0 - influences.iter().sum::<f64>(),
+        };
+        let rows = self
+            .morph
+            .get_or_insert_with(|| MorphRows::new(influences.len() + 1, count));
+        assert_eq!(
+            influences.len() + 1,
+            rows.width,
+            "three-rs: every instance of an InstancedMesh has as many morph influences"
+        );
+
+        let row = &mut rows.values[index * rows.width..][..rows.width];
+        for (slot, value) in row
+            .iter_mut()
+            .zip(std::iter::once(&base).chain(influences))
+            .map(|(slot, value)| (slot, *value as f32))
+        {
+            if *slot != value {
+                *slot = value;
+                rows.dirty.set(true);
+            }
+        }
+    }
+
+    /// `InstancedMesh.getMorphAt( index, object )` — instance `index`'s
+    /// influences, without the base. `None` before the first
+    /// [`set_morph_at`](Self::set_morph_at), where three.js throws, and past
+    /// the last instance.
+    pub fn get_morph_at(&self, index: usize) -> Option<&[f32]> {
+        let rows = self.morph.as_ref()?;
+        rows.values
+            .chunks_exact(rows.width)
+            .nth(index)
+            .map(|row| &row[1..])
+    }
+
+    /// `InstancedMesh.morphTexture`, holding everything
+    /// [`set_morph_at`](Self::set_morph_at) has written so far. The same
+    /// texture every time, so a program built against it stays valid.
+    pub fn morph_texture(&self) -> Option<Texture> {
+        self.morph.as_ref().map(MorphRows::texture)
     }
 
     /// `InstancedMesh.setMatrixAt( index, matrix )` —

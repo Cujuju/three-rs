@@ -870,6 +870,7 @@ impl AnimationMixer {
         self.time = 0.0; // Zero out time attribute for AnimationMixer object;
         for action in self.actions.iter_mut().flatten() {
             action.time = 0.0; // and for all associated AnimationAction objects.
+            action.loop_count = -1; // Reset previous loops so the given time is counted from the start.
         }
 
         self.update(time)

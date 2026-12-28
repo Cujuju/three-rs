@@ -25,6 +25,7 @@ const FIXTURE: &str = r#"{
       "uv": { "isInterleavedBufferAttribute": true, "itemSize": 2, "data": "ib-float", "offset": 3, "normalized": false },
       "color": { "isInterleavedBufferAttribute": true, "itemSize": 4, "data": "ib-bytes", "offset": 0, "normalized": true },
       "skinIndex": { "itemSize": 4, "type": "Uint16Array", "array": [1, 2, 3, 70000, 0, 0, 0, 0], "normalized": false },
+      "half": { "itemSize": 1, "type": "Float16Array", "array": [0.5, -2, 65520], "normalized": false },
       "signed": { "itemSize": 1, "type": "Int8Array", "array": [-1, 127, 128], "normalized": true },
       "clamped": { "itemSize": 4, "type": "Uint8ClampedArray", "array": [300, -5, 1.5, 2.5], "normalized": true },
       "offset": { "itemSize": 3, "type": "Float32Array", "array": [1, 2, 3], "normalized": false, "isInstancedBufferAttribute": true, "meshPerAttribute": 1 }
@@ -109,6 +110,10 @@ fn typed_arrays_store_as_their_javascript_constructors_do() {
     let clamped = geometry.get_attribute("clamped").unwrap();
     assert_eq!(*clamped.data(), TypedArray::U8Clamped(vec![255, 0, 2, 2]));
 
+    let half = geometry.get_attribute("half").unwrap();
+    assert_eq!(*half.data(), TypedArray::F16(vec![0x3800, 0xc000, 0x7c00]));
+    assert_eq!(half.get_x(1), -2.0);
+
     let offset = geometry.get_attribute("offset").unwrap();
     assert!(offset.is_instanced());
     assert_eq!(*offset.data(), TypedArray::F32(vec![1.0, 2.0, 3.0]));
@@ -151,4 +156,87 @@ fn a_float64_array_is_refused() {
         } } }
     });
     assert!(BufferGeometryLoader::new().parse(&json).is_err());
+}
+
+/// What r188 writes for an `InstancedBufferGeometry` of `instanceCount` 3 with
+/// an `InstancedBufferAttribute` of `meshPerAttribute` 2 and two views of an
+/// `InstancedInterleavedBuffer` of `meshPerAttribute` 3 (uuids shortened).
+const INSTANCED: &str = r#"{
+  "metadata": { "version": 4.7, "type": "BufferGeometry", "generator": "BufferGeometry.toJSON" },
+  "uuid": "geometry",
+  "type": "InstancedBufferGeometry",
+  "name": "",
+  "data": {
+    "attributes": {
+      "offset": { "itemSize": 3, "type": "Float32Array", "array": [1, 2, 3, 4, 5, 6], "normalized": false, "name": "", "usage": 35044, "gpuType": 1015, "meshPerAttribute": 2, "isInstancedBufferAttribute": true },
+      "start": { "isInterleavedBufferAttribute": true, "itemSize": 2, "data": "ib", "offset": 0, "normalized": false },
+      "width": { "isInterleavedBufferAttribute": true, "itemSize": 1, "data": "ib", "offset": 2, "normalized": false }
+    },
+    "interleavedBuffers": {
+      "ib": { "uuid": "ib", "buffer": "ab", "type": "Float32Array", "stride": 3, "usage": 35044, "isInstancedInterleavedBuffer": true, "meshPerAttribute": 3 }
+    },
+    "arrayBuffers": { "ab": [1065353216, 1073741824, 1077936128, 1056964608, 1048576000, 1082130432] }
+  },
+  "instanceCount": 3,
+  "isInstancedBufferGeometry": true
+}"#;
+
+/// r188 (three.js #35545): instancing survives the round trip.
+#[test]
+fn instancing_loads() {
+    let mut json: serde_json::Value = serde_json::from_str(INSTANCED).unwrap();
+    let parse = |json: &serde_json::Value| BufferGeometryLoader::new().parse(json).unwrap();
+
+    let geometry = parse(&json);
+    assert_eq!(geometry.instance_count, Some(3));
+
+    let offset = geometry.get_attribute("offset").unwrap();
+    assert!(offset.is_instanced());
+    assert_eq!(offset.mesh_per_attribute(), 2);
+
+    let start = geometry.get_attribute("start").unwrap();
+    let width = geometry.get_attribute("width").unwrap();
+    assert!(start.is_instanced() && width.is_instanced());
+    assert_eq!(start.mesh_per_attribute(), 3);
+    assert!(Rc::ptr_eq(
+        start.data_buffer().unwrap(),
+        width.data_buffer().unwrap()
+    ));
+    assert_eq!((width.get_x(0), width.get_x(1)), (3.0, 4.0));
+    let copy = geometry.clone();
+    let mesh_per_attribute = |name| copy.get_attribute(name).unwrap().mesh_per_attribute();
+    assert_eq!(
+        (mesh_per_attribute("offset"), mesh_per_attribute("start")),
+        (2, 3)
+    );
+
+    // The default count, Infinity, serialises as null.
+    json["instanceCount"] = serde_json::Value::Null;
+    assert_eq!(parse(&json).instance_count, None);
+
+    // The count belongs to an instanced geometry only.
+    json["instanceCount"] = 3.into();
+    json.as_object_mut()
+        .unwrap()
+        .remove("isInstancedBufferGeometry");
+    assert_eq!(parse(&json).instance_count, None);
+}
+
+/// `data.groups`, or `data.drawcalls` / `data.offsets` where it is absent. An
+/// open-ended group's `Infinity` is null in JSON and covers any buffer.
+#[test]
+fn groups_load() {
+    for key in ["groups", "drawcalls", "offsets"] {
+        let json = serde_json::json!({ "data": { key: [
+            { "start": 0, "count": 6, "materialIndex": 1 },
+            { "start": 6, "count": null },
+        ] } });
+        let geometry = BufferGeometryLoader::new().parse(&json).expect("it parses");
+        let groups: Vec<_> = geometry
+            .groups
+            .iter()
+            .map(|g| (g.start, g.count, g.material_index))
+            .collect();
+        assert_eq!(groups, [(0, 6, 1), (6, u32::MAX as usize, 0)], "{key}");
+    }
 }

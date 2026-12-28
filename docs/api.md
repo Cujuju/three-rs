@@ -102,7 +102,8 @@ not held is freed.
   one form `#[non_exhaustive]` leaves open outside the crate: it forbids the
   literal and the `..Default::default()` update alike. A constructor is added
   only where a field has no default: `ComputeFlow::new( statements, count )`
-  is three's `.compute( count )`, and `MaterialFlow::new( output, position )`
+  is three's `.compute( count )`, `ComputeFlow::kernel( statements )` its
+  `computeKernel()`, and `MaterialFlow::new( output, position )`
   the two nodes a hand-built flow must name. Structs callers only read — `Info`
   and its four count blocks, sdf-text's `TextRenderInfo` — are
   `#[non_exhaustive]` and nothing more. Materials keep the literal anyway.
@@ -114,11 +115,8 @@ not held is freed.
 - **Lights, cameras and textures** take three.js's positional constructor
   arguments and expose the rest as fields or one-line setters, for the same
   reason.
-  `LightProbe::new( sh, intensity )` returns a `ObjectRef`, as every other light
-  does, and keeps its coefficients in the light's `sh` field. The addons that
-  three.js writes as classes with static methods (`LightProbeGenerator`) are
-  unit structs with associated functions, so the call reads
-  `LightProbeGenerator::from_cube_texture( &cube )`. `CubeCamera` follows the
+  A class three.js writes with static methods (`LightProbeGenerator`, now
+  deprecated) is a unit struct with associated functions. `CubeCamera` follows the
   cameras: it owns a `node` and its `render_target`, and its `update()` takes
   the renderer and the scene, as three's `update( renderer, scene )` does.
 - **Rust names throughout**, with the three.js name in the doc comment. This
@@ -295,8 +293,7 @@ fragment flow, the fields that flow reads, the fields it is loud about, and
 the rules only a draw can judge. `materials::setup()` picks the flow and gates
 the Basic environment map and the Physical extensions on it;
 `unsupported_fields()` is the loud list filtered by what the material sets;
-the renderer's warning adds the draw rules and the accessor-only maps under
-one registry. A no-GPU test in the same file builds every kind with each field
+the renderer's warning adds the draw rules under one registry. A no-GPU test in the same file builds every kind with each field
 set and checks that the program shows the field exactly when the table says
 the kind reads it. The tables below summarise it; where they disagree, the
 code wins. Before the table the flow was an `if`/`else` chain whose last arm
@@ -325,11 +322,6 @@ Loud:
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
 | `anisotropy` | Physical, lit by a point, spot or directional light (a draw rule) | The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`, `D_GGX_Anisotropic`) is not ported, so the direct highlight would be the isotropic one. The indirect bent normal is ported, which is why an unlit anisotropic page such as `webgpu_loader_gltf_anisotropy` is quiet. |
 | `size_attenuation`, `size` without `size_node` | Points, drawn on a `Sprite` (a draw rule) | `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode` without size attenuation only. |
-
-`light_map` and Phong's `specular_map` are read only by an accessor
-(`material_light_map`, `material_specular_strength`) in a node the
-application builds, not by any kind's own flow. The renderer says so once per
-material; `check_supported()` passes them.
 
 The table also records one known gap the other way. Three's
 `MeshBasicNodeMaterial.setupNormal()` returns the geometry normal, so a Basic
@@ -566,7 +558,10 @@ the closure's argument types.
   unless the hook installed a replacement. The geometry and material are on
   that node's payload. The renderer is `&Renderer`, not `&mut`: the hook runs
   inside a render, and the port records a pass's draws only after every
-  before-hook of the pass has run, so a hook cannot draw or start a render.
+  before-hook of the pass has run, so a hook cannot start a render. Inside the
+  crate a before-hook can queue draws and framebuffer copies to go ahead of
+  its own object, in order: `Renderer::render_object` and
+  `copy_framebuffer_to_texture_at`, which are what `LensflareMesh` needs.
 - `Scene::on_before_render` / `on_after_render` are a `SceneRenderHook`:
   `Fn(&Renderer, &Scene, &dyn RenderCamera, Option<&RenderTarget>)`, three's
   `( renderer, scene, camera, renderTarget )`. The target is the one the
@@ -607,7 +602,7 @@ on a render to the screen, and every render into a render target before that
 What is forgotten is everything the renderer caches under the id of a value it
 does not own, and so cannot ask whether that value is still alive: a
 material's built node programs (`node_builder_states`), node-owned buffers
-such as a `range()` fill (`buffers`), each draw's uniform, bone and morph
+such as a `uniformArray()` (`buffers`), each draw's uniform, bone and morph
 buffers (`slot_buffers`), texture views (`views`) and bind groups
 (`bind_group_cache`). Once no surviving material state names a compiled
 program for the same window, the program and its pipelines go too. What is

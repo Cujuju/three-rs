@@ -66,10 +66,10 @@ const RADIUS: f64 = 0.4;
 const GTAO_RESOLUTION_SCALE: f64 = 0.5;
 /// `params.resolutionScale` under SSAO: the `aoType` control sets it to 1.
 const SSAO_RESOLUTION_SCALE: f64 = 1.0;
-const SCALE: f64 = 0.8;
+const SCALE: f64 = 1.5;
 const THICKNESS: f64 = 1.0;
 const TEMPORAL_FILTERING: bool = true;
-const INTENSITY: f64 = 2.0;
+const INTENSITY: f64 = 3.0;
 const BIAS: f64 = 0.025;
 const BLUR_ENABLED: bool = true;
 const BLUR_SHARPNESS: f64 = 2.0;

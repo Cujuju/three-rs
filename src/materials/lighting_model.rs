@@ -21,8 +21,11 @@
 //! `docs/nodes.md` §40.
 
 use std::fmt::Debug;
+use std::rc::Rc;
 
-use super::phong::{self, LightDesc};
+use super::phong::{self, DirectTarget, LightDesc, RayPosition, RectAreaLightData};
+use crate::addons::lighting::LightDataNode;
+use crate::lights::{LightKind, LtcPair};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
 
@@ -65,6 +68,24 @@ pub struct DirectLightData {
     /// The light's colour times its intensity, shadow and distance / cone
     /// attenuation.
     pub light_color: NodeRef,
+    /// Which light this is: `lightNode.light`'s class.
+    pub light_kind: LightKind,
+    /// `lightNode.shadowNode` — the light's shadow factor on its own, which
+    /// `light_color` already includes. `None` where the light casts no shadow
+    /// or the object receives none.
+    pub shadow_node: Option<NodeRef>,
+    /// The accumulators this light's contribution is added to.
+    pub reflected_light: ReflectedLight,
+}
+
+/// `LightingModel.directRectArea()`'s argument:
+/// `RectAreaLightNode.setupDirectRectArea()`'s light, tables and half axes
+/// with the context's `reflectedLight`, by
+/// `LightsNode.setupDirectRectAreaLight()`.
+#[derive(Clone, Debug)]
+pub struct DirectRectAreaData {
+    /// The light, its half axes and the two LTC tables.
+    pub light: RectAreaLightData,
     /// The accumulators this light's contribution is added to.
     pub reflected_light: ReflectedLight,
 }
@@ -79,7 +100,12 @@ pub struct LightingBuilder<'a> {
     /// The four running accumulators every light's contribution is added to.
     pub reflected_light: ReflectedLight,
     lights: &'a [LightDesc],
+    light_data: &'a [Rc<LightDataNode>],
+    ltc: Option<&'a LtcPair>,
     received_shadow_position: Option<&'a NodeRef>,
+    /// `builder.context`'s `positionWorld`, `positionView` and `shadowFilter`,
+    /// while `VolumetricLightingModel` has them set.
+    pub(crate) ray: Option<RayPosition>,
 }
 
 impl LightingBuilder<'_> {
@@ -90,22 +116,72 @@ impl LightingBuilder<'_> {
 
     /// `builder.lightsNode.setupLights( builder, lightNodes )`: every light
     /// is built in `LightsNode` order, and each direct one ends in
-    /// `lightingModel.direct()`. Ambient and hemisphere lights add to the
-    /// `irradiance` property instead, as their `setup()`s do.
+    /// `lightingModel.direct()`, or `directRectArea()` for a `RectAreaLight`.
+    /// Ambient and hemisphere lights add to the
+    /// `irradiance` property and call `lightingModel.indirectRadiance()`
+    /// instead, as their `setup()`s do.
     pub fn setup_lights<M: LightingModel + ?Sized>(&mut self, model: &M) {
         for light in self.lights {
-            let Some((light_direction, light_color)) =
-                phong::setup_light(light, self.received_shadow_position, &mut self.stack)
-            else {
+            if let Some(rect_area) = phong::setup_rect_area_light(light, self.ltc) {
+                let data = DirectRectAreaData {
+                    light: rect_area,
+                    reflected_light: self.reflected_light.clone(),
+                };
+                model.direct_rect_area(&data, self);
+                continue;
+            }
+            let Some(direct) = phong::setup_light_at(
+                light,
+                self.received_shadow_position,
+                self.ray.as_ref(),
+                &mut self.stack,
+            ) else {
+                if let Some(radiance_at) = phong::radiance_at(light) {
+                    model.indirect_radiance(&radiance_at, self);
+                }
                 continue;
             };
             let data = DirectLightData {
-                light_direction,
-                light_color,
+                light_direction: direct.direction,
+                light_color: direct.color,
                 reflected_light: self.reflected_light.clone(),
+                light_kind: light.kind,
+                shadow_node: direct.shadow,
             };
             model.direct(&data, self);
         }
+        // `DynamicLightsNode.setupLightsNode()` puts the data nodes last.
+        for node in self.light_data {
+            let reflected_light = self.reflected_light.clone();
+            let surface_position = self.ray.as_ref().map(|ray| ray.view.clone());
+            let mut stack = std::mem::take(&mut self.stack);
+            node.setup(
+                surface_position.as_ref(),
+                &DirectTarget {
+                    diffuse: reflected_light.direct_diffuse.clone(),
+                    specular: reflected_light.direct_specular.clone(),
+                },
+                &mut |light_direction, light_color, dynamic, body| {
+                    let data = DirectLightData {
+                        light_direction,
+                        light_color,
+                        reflected_light: ReflectedLight {
+                            direct_diffuse: dynamic.diffuse.clone(),
+                            direct_specular: dynamic.specular.clone(),
+                            ..reflected_light.clone()
+                        },
+                        light_kind: node.kind(),
+                        shadow_node: None,
+                    };
+                    std::mem::swap(&mut self.stack, body);
+                    model.direct(&data, self);
+                    std::mem::swap(&mut self.stack, body);
+                },
+                &mut stack,
+            );
+            self.stack = stack;
+        }
+        phong::light_probe_irradiance_add(self.lights, &mut self.stack);
     }
 }
 
@@ -113,10 +189,16 @@ impl LightingBuilder<'_> {
 /// defaults to three's base implementation: `start()` sets up the lights and
 /// then calls `indirect()`, and the rest do nothing.
 ///
-/// `directRectArea()` and `ambientOcclusion()` are not here: the port has no
-/// `RectAreaLight`, and nothing calls `ambientOcclusion()` on a model the
-/// port does not ship.
+/// `ambientOcclusion()` is not here: nothing calls it on a model the port does
+/// not ship.
 pub trait LightingModel: Debug {
+    /// `isRequired( lightsNode )` — whether the lighting pass runs at all.
+    /// `has_lights` is `lightsNode.hasLights`, three's default answer; a model
+    /// that lights itself returns `true`.
+    fn is_required(&self, has_lights: bool) -> bool {
+        has_lights
+    }
+
     /// `start( builder )`.
     fn start(&self, builder: &mut LightingBuilder) {
         builder.setup_lights(self);
@@ -129,8 +211,66 @@ pub trait LightingModel: Debug {
     /// `direct( lightData, builder )`.
     fn direct(&self, _data: &DirectLightData, _builder: &mut LightingBuilder) {}
 
+    /// `directRectArea( lightData, builder )`.
+    fn direct_rect_area(&self, _data: &DirectRectAreaData, _builder: &mut LightingBuilder) {}
+
+    /// `indirectRadiance( radianceAt, builder )` — an ambient or hemisphere
+    /// light as a distant environment. `radiance_at( direction, roughness )`
+    /// is its prefiltered radiance along a world-space direction.
+    fn indirect_radiance(
+        &self,
+        _radiance_at: &dyn Fn(NodeRef, NodeRef) -> NodeRef,
+        _builder: &mut LightingBuilder,
+    ) {
+    }
+
     /// `indirect( builder )`.
     fn indirect(&self, _builder: &mut LightingBuilder) {}
+
+    /// Whether `finish()` leaves light that is already multiplied by the
+    /// coverage, so that a material with `premultipliedAlpha` returns it as it
+    /// is. three has this as `VolumeNodeMaterial.setupPremultipliedAlpha()`.
+    fn returns_premultiplied_light(&self) -> bool {
+        false
+    }
+}
+
+/// Port of `three.js/src/nodes/functions/ShadowMaskModel.js`, the model of
+/// [`ShadowNodeMaterial`](super::ShadowNodeMaterial): the product of the
+/// lights' shadow factors, whatever their colour, intensity or attenuation,
+/// is what the surface lets through.
+#[derive(Debug)]
+pub struct ShadowMaskModel {
+    /// `float( 1 ).toVar( 'shadowMask' )`.
+    shadow_node: NodeRef,
+}
+
+impl ShadowMaskModel {
+    /// `new ShadowMaskModel()`.
+    pub fn new() -> Self {
+        Self {
+            shadow_node: float(1.0).to_var("shadowMask"),
+        }
+    }
+}
+
+impl Default for ShadowMaskModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LightingModel for ShadowMaskModel {
+    fn direct(&self, data: &DirectLightData, builder: &mut LightingBuilder) {
+        if let Some(shadow_node) = &data.shadow_node {
+            builder.push(self.shadow_node.mul_assign(shadow_node.clone()));
+        }
+    }
+
+    fn finish(&self, builder: &mut LightingBuilder) {
+        builder.push(diffuse_color().w().mul_assign(self.shadow_node.one_minus()));
+        builder.push(outgoing_light().assign(diffuse_color().xyz()));
+    }
 }
 
 /// `LightsNode.setup()` with a `lightingModel` in the context: `start()`,
@@ -141,6 +281,8 @@ pub trait LightingModel: Debug {
 pub(crate) fn lights_node(
     model: &dyn LightingModel,
     lights: &[LightDesc],
+    light_data: &[Rc<LightDataNode>],
+    ltc: Option<&LtcPair>,
     received_shadow_position: Option<&NodeRef>,
     backdrop: &dyn Fn(NodeRef) -> NodeRef,
     out: &mut Vec<NodeRef>,
@@ -149,7 +291,10 @@ pub(crate) fn lights_node(
         stack: Vec::new(),
         reflected_light: ReflectedLight::new(),
         lights,
+        light_data,
+        ltc,
         received_shadow_position,
+        ray: None,
     };
 
     model.start(&mut builder);

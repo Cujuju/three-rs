@@ -1,6 +1,6 @@
 //! `BufferAttribute`, `InterleavedBuffer` and `InterleavedBufferAttribute` —
 //! `src/core/BufferAttribute.js`, `InterleavedBuffer.js`,
-//! `InterleavedBufferAttribute.js` (three r187), plus the attribute half of
+//! `InterleavedBufferAttribute.js` (three r188), plus the attribute half of
 //! `StorageBufferAttribute.js`.
 //!
 //! # Design (issue #294)
@@ -16,9 +16,8 @@
 //!
 //! [`BufferAttribute`] stays a single type. Its storage is a [`TypedArray`]
 //! enum with one variant per JavaScript array three uses on an attribute:
-//! `F32(Vec<f32>)`, `F16(Vec<u16>)` (IEEE binary16 bits, converted with
-//! [`crate::extras::from_half_float`] / [`crate::extras::to_half_float`],
-//! three's `DataUtils`), `I8`, `U8`, `U8Clamped`, `I16`, `U16`, `I32`, `U32`.
+//! `F32(Vec<f32>)`, `F16(Vec<u16>)` (a `Float16Array`: IEEE binary16 bits,
+//! read and stored as numbers by [`TypedArray::get`] / [`TypedArray::set`]), `I8`, `U8`, `U8Clamped`, `I16`, `U16`, `I32`, `U32`.
 //! `normalized` is a field beside it, as in three.
 //!
 //! Why not `BufferAttribute<T: Element>`: `BufferGeometry` stores attributes
@@ -63,14 +62,10 @@
 //!   `getTypeFromAttribute()` declares it `f32` (decision 4) — a pairing
 //!   WebGPU rejects at pipeline creation. The port reproduces both halves.
 //! * `F16` → `Float16xN` with `N` padded to 2 or 4 (a 16-bit stride must be a
-//!   multiple of 4 bytes), and never widened. This is a deliberate
-//!   divergence: three stores a `Float16BufferAttribute` in a `Uint16Array`,
-//!   so a non-normalized, non-interleaved one goes through the widening below
-//!   into a `Uint32Array`, and `_getVertexFormat` then pairs the `float16`
-//!   prefix (picked by attribute class) with a 4-byte element and asks for
-//!   `float16x3` for item size 3 — not a WebGPU format. The port keeps the
-//!   binary16 bits and pads, which is what the class asks for.
-//!   `itemSize === 1` has no `Float16` entry in three's item-size-1 map and
+//!   multiple of 4 bytes), and never widened: a `Float16BufferAttribute` is a
+//!   `Float16Array` (since r188), which the widening below does not list.
+//!   three's `Float32Array` fallback for browsers without `Float16Array` has
+//!   no counterpart here. `itemSize === 1` has no `Float16` entry in three's item-size-1 map and
 //!   errors.
 //! * Every row three has no format for — `F16` at item size 1, a normalized
 //!   32-bit array above item size 1, the 8- and 16-bit item-size-1 rows
@@ -199,7 +194,7 @@ use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::extras::{from_half_float, to_half_float};
+use crate::extras::from_half_float;
 use crate::math::{Matrix3, Matrix4, Vector3};
 use crate::nodes::node::BufferId;
 use crate::nodes::Type;
@@ -251,7 +246,7 @@ impl Default for AttributeId {
 pub enum ArrayKind {
     /// `Float32Array`.
     F32,
-    /// `Float16BufferAttribute`'s `Uint16Array` of binary16 bits.
+    /// `Float16Array` — `Float16BufferAttribute`'s array.
     F16,
     /// `Int8Array`.
     I8,
@@ -281,9 +276,8 @@ impl ArrayKind {
 
     /// The array `WebGPUAttributeUtils.createAttribute()` uploads: 8- and
     /// 16-bit integers that are neither normalized nor interleaved are rebuilt
-    /// as `Int32Array`/`Uint32Array` ("patch for INT16 and UINT16"). `F16` is
-    /// not widened — see decision 3 in the module docs — nor is `U8Clamped`,
-    /// which three's patch does not list.
+    /// as `Int32Array`/`Uint32Array` ("patch for INT16 and UINT16"). `F16` and
+    /// `U8Clamped` are not widened: three's patch does not list them.
     pub(crate) fn upload_kind(self, normalized: bool, interleaved: bool) -> ArrayKind {
         if normalized || interleaved {
             return self;
@@ -393,13 +387,13 @@ impl ArrayKind {
         }
     }
 
-    /// `MathUtils.denormalize( value, array )`. `F16` is three's
-    /// `Uint16Array` and gets its range.
+    /// `MathUtils.denormalize( value, array )`. The float arrays have no
+    /// range and return the value as it is.
     fn denormalize(self, value: f64) -> f64 {
         match self {
-            ArrayKind::F32 => value,
+            ArrayKind::F32 | ArrayKind::F16 => value,
             ArrayKind::U32 => value / 4294967295.0,
-            ArrayKind::U16 | ArrayKind::F16 => value / 65535.0,
+            ArrayKind::U16 => value / 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => value / 255.0,
             ArrayKind::I32 => (value / 2147483647.0).max(-1.0),
             ArrayKind::I16 => (value / 32767.0).max(-1.0),
@@ -410,9 +404,9 @@ impl ArrayKind {
     /// `MathUtils.normalize( value, array )` — `Math.round( value * max )`.
     fn normalize(self, value: f64) -> f64 {
         let scale = match self {
-            ArrayKind::F32 => return value,
+            ArrayKind::F32 | ArrayKind::F16 => return value,
             ArrayKind::U32 => 4294967295.0,
-            ArrayKind::U16 | ArrayKind::F16 => 65535.0,
+            ArrayKind::U16 => 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => 255.0,
             ArrayKind::I32 => 2147483647.0,
             ArrayKind::I16 => 32767.0,
@@ -453,15 +447,36 @@ fn js_wrap(value: f64, bits: i32) -> u64 {
     value.trunc().rem_euclid(2f64.powi(bits)) as u64
 }
 
+/// The conversion a `Float16Array` store does: the nearest binary16, ties to
+/// even, overflowing to infinity. Not [`crate::extras::to_half_float`], which
+/// is three's `DataUtils.toHalfFloat` and truncates and clamps.
+fn js_f16(value: f64) -> u16 {
+    let sign = if value.is_sign_negative() { 0x8000 } else { 0 };
+    let magnitude = value.abs();
+    let bits = if value.is_nan() {
+        0x7e00
+    } else if magnitude >= 65520.0 {
+        0x7c00
+    } else if magnitude < 2f64.powi(-14) {
+        // subnormal; rounding up to 1024 is the smallest normal's bits
+        (magnitude * 2f64.powi(24)).round_ties_even() as u16
+    } else {
+        // the 10 bit mantissa; rounding up to 2048 carries into the exponent
+        let exponent = (magnitude.to_bits() >> 52) as i32 - 1023;
+        let mantissa = (magnitude * 2f64.powi(10 - exponent)).round_ties_even() as u16;
+        (((exponent + 15) as u16) << 10) + (mantissa - 1024)
+    };
+    sign | bits
+}
+
 /// The data of a [`BufferAttribute`] or [`InterleavedBuffer`]: one variant per
 /// JavaScript typed array three puts behind an attribute.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TypedArray {
     /// `Float32Array` — what [`BufferAttribute::new`] makes.
     F32(Vec<f32>),
-    /// `Float16BufferAttribute`'s array: IEEE binary16 **bits** in a
-    /// `Uint16Array`, read and written through `fromHalfFloat` /
-    /// `toHalfFloat` by the attribute's accessors.
+    /// `Float16Array` — `Float16BufferAttribute`'s array. The `u16`s are the
+    /// IEEE binary16 bits; [`get`](Self::get) and [`set`](Self::set) convert.
     F16(Vec<u16>),
     /// `Int8Array`.
     I8(Vec<i8>),
@@ -523,8 +538,7 @@ impl TypedArray {
     }
 
     /// `new ArrayType( arrayBuffer )` — a view of little-endian `bytes` as
-    /// `kind`, copied out. A `Float16` array keeps the raw bits, as the
-    /// `Uint16Array` behind a `Float16BufferAttribute` does.
+    /// `kind`, copied out.
     ///
     /// # Panics
     ///
@@ -578,12 +592,11 @@ impl TypedArray {
         self.len() == 0
     }
 
-    /// `array[ index ]` as a JavaScript number. For `F16` that is the raw
-    /// bits, as three's `Uint16Array` holds them.
+    /// `array[ index ]` as a JavaScript number.
     pub fn get(&self, index: usize) -> f64 {
         match self {
             TypedArray::F32(v) => v[index] as f64,
-            TypedArray::F16(v) => v[index] as f64,
+            TypedArray::F16(v) => from_half_float(v[index]) as f64,
             TypedArray::I8(v) => v[index] as f64,
             TypedArray::U8(v) => v[index] as f64,
             TypedArray::U8Clamped(v) => v[index] as f64,
@@ -595,12 +608,14 @@ impl TypedArray {
     }
 
     /// `array[ index ] = value`, with the store's conversion: `F32` rounds to
-    /// the nearest `f32`; the integer arrays truncate and wrap (non-finite is
+    /// the nearest `f32` and `F16` to the nearest binary16, ties to even (past
+    /// its range is infinity); the integer arrays truncate and wrap (non-finite is
     /// 0); `U8Clamped` clamps to `0..=255` and rounds half to even (NaN is 0).
     pub fn set(&mut self, index: usize, value: f64) {
         match self {
             TypedArray::F32(v) => v[index] = value as f32,
-            TypedArray::F16(v) | TypedArray::U16(v) => v[index] = js_wrap(value, 16) as u16,
+            TypedArray::F16(v) => v[index] = js_f16(value),
+            TypedArray::U16(v) => v[index] = js_wrap(value, 16) as u16,
             TypedArray::I8(v) => v[index] = js_wrap(value, 8) as u8 as i8,
             TypedArray::U8(v) => v[index] = js_wrap(value, 8) as u8,
             TypedArray::U8Clamped(v) => {
@@ -1076,6 +1091,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             normalized: false,
             version: Cell::new(0),
             instanced,
+            mesh_per_attribute: 1,
         }
     }
 }
@@ -1121,6 +1137,9 @@ pub struct BufferAttribute {
     /// [`BufferGeometry::instance_count`](super::BufferGeometry::instance_count).
     /// An interleaved view uses its buffer's instead.
     instanced: bool,
+    /// `InstancedBufferAttribute.meshPerAttribute`. An interleaved view uses
+    /// its buffer's instead.
+    mesh_per_attribute: usize,
 }
 
 /// `BufferAttribute`'s typed constructors: `new Uint8BufferAttribute( array,
@@ -1154,6 +1173,7 @@ impl BufferAttribute {
             normalized,
             version: Cell::new(0),
             instanced: false,
+            mesh_per_attribute: 1,
         }
     }
 
@@ -1175,10 +1195,11 @@ impl BufferAttribute {
     }
 
     /// `new Float16BufferAttribute( array, itemSize, normalized )` — `array`
-    /// is binary16 bits, as three's `Uint16Array` is. Build it from floats
-    /// with [`to_half_float`], or with [`set_x`](Self::set_x) and friends,
-    /// which convert.
-    pub fn float16(array: Vec<u16>, item_size: usize, normalized: bool) -> Self {
+    /// is numbers, stored as `new Float16Array( array )` stores them. For
+    /// binary16 bits already at hand, [`from_typed`](Self::from_typed) with a
+    /// [`TypedArray::F16`].
+    pub fn float16(array: Vec<f32>, item_size: usize, normalized: bool) -> Self {
+        let array = array.into_iter().map(|v| js_f16(v as f64)).collect();
         Self::from_typed(TypedArray::F16(array), item_size, normalized)
     }
 
@@ -1213,6 +1234,7 @@ impl BufferAttribute {
             normalized,
             version: Cell::new(0),
             instanced: false,
+            mesh_per_attribute: 1,
         }
     }
 
@@ -1223,6 +1245,25 @@ impl BufferAttribute {
             Backing::Interleaved { data, .. } => data.is_instanced(),
             _ => self.instanced,
         }
+    }
+
+    /// `InstancedBufferAttribute.meshPerAttribute`, or for an interleaved view
+    /// `attribute.data.meshPerAttribute` (1 on a plain attribute).
+    ///
+    /// Carried, not drawn: WebGPU's `stepMode: 'instance'` always steps by one
+    /// instance, and three's WebGPU backend does not read this either.
+    pub fn mesh_per_attribute(&self) -> usize {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.mesh_per_attribute(),
+            _ => self.mesh_per_attribute,
+        }
+    }
+
+    /// `attribute.meshPerAttribute = value`. On an interleaved view it does
+    /// nothing: the value is the buffer's, set when that is made.
+    pub fn set_mesh_per_attribute(&mut self, value: usize) -> &mut Self {
+        self.mesh_per_attribute = value;
+        self
     }
 
     /// `attribute.isInterleavedBufferAttribute`.
@@ -1345,16 +1386,13 @@ impl BufferAttribute {
     }
 
     /// `BufferAttribute.getComponent( index, component )` and the shared body
-    /// of `getX..getW`: the element widened to `f64`, `fromHalfFloat` on a
-    /// `Float16BufferAttribute`, `denormalize`d when `normalized`.
+    /// of `getX..getW`: the element widened to `f64`, `denormalize`d when
+    /// `normalized`.
     pub fn get_component(&self, index: usize, component: usize) -> f64 {
         let (stride, offset) = self.layout();
         let array = self.cell().borrow();
         let kind = array.kind();
         let mut value = array.get(offset + index * stride + component);
-        if kind == ArrayKind::F16 {
-            value = from_half_float(value as u16) as f64;
-        }
         if self.normalized {
             value = kind.denormalize(value);
         }
@@ -1363,8 +1401,7 @@ impl BufferAttribute {
 
     /// `BufferAttribute.setComponent( index, component, value )` and the
     /// shared body of `setX..setXYZW`: `normalize`d when `normalized`,
-    /// `toHalfFloat` on a `Float16BufferAttribute`, then stored with the
-    /// typed array's conversion.
+    /// then stored with the typed array's conversion.
     pub fn set_component(&mut self, index: usize, component: usize, value: f64) -> &mut Self {
         self.store(index, component, value);
         self
@@ -1380,9 +1417,6 @@ impl BufferAttribute {
         let mut value = value;
         if self.normalized {
             value = kind.normalize(value);
-        }
-        if kind == ArrayKind::F16 {
-            value = to_half_float(value) as f64;
         }
         array.set(offset + index * stride + component, value);
     }
@@ -1503,8 +1537,7 @@ impl BufferAttribute {
     }
 
     /// `BufferAttribute.set( value, offset )` — raw elements, with the store's
-    /// conversion (so on a `Float16BufferAttribute` the values are bits, as in
-    /// three).
+    /// conversion.
     pub fn set(&mut self, value: &[f32], offset: usize) -> &mut Self {
         let mut target = self.cell().borrow_mut();
         if let Some(v) = target.as_f32_mut() {
@@ -1534,6 +1567,7 @@ impl BufferAttribute {
         self.item_size = source.item_size;
         self.normalized = source.normalized;
         self.instanced = source.instanced;
+        self.mesh_per_attribute = source.mesh_per_attribute;
         self
     }
 
@@ -1715,6 +1749,7 @@ impl Clone for BufferAttribute {
             normalized: self.normalized,
             version: Cell::new(0),
             instanced: self.instanced,
+            mesh_per_attribute: self.mesh_per_attribute,
         }
     }
 }

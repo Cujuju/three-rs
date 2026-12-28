@@ -20,7 +20,8 @@ checks:
 - the twenty Lambert spheres, the floor and the torus, the `tree.obj` mesh
   loaded by the new `ObjLoader`, with its normals, centring and scale;
 - the directional light's 2048² shadow map;
-- the page's random draws, in order, after `new Inspector()`'s five;
+- the page's random draws, in order (`new Inspector()` makes none since three.js
+  b5420afe57);
 - an output graph that samples the outline's composite, with an empty
   composite adding nothing.
 
@@ -40,6 +41,8 @@ ways:
   - behind a blocker, the ring is green;
   - `edgeGlow = 1`, written to its uniform, adds outline but none inside;
   - a plain render afterwards is unchanged, so the selection hook is reset;
+  - an object displaced by its material's `positionNode` is outlined, and
+    blocks, where it is displaced to;
   - an orthographic camera also gets a ring;
   - deselecting clears the composite, which stays clear.
 

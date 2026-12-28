@@ -1,34 +1,45 @@
 # webgpu_postprocessing_sss
 
-Branch `sss-node`.
+Branches `sss-node` (the port, at r185) and `r188b-sss` (r188 and the rung).
 
-**Not graded, and it cannot be.** three lists `webgpu_postprocessing_sss` in
-its own e2e exception list (`test/e2e/puppeteer.js`, under "Black screen"),
-with `webgpu_postprocessing_traa`. That page's note explains why the port is
-not graded against a reference that upstream does not grade itself.
+**Graded since r188**, which took the page off three's e2e exception list.
+On this machine three's own frame is 44 of 100000 pixels (0.044%) off its
+reference, under the 0.1% limit, so the rung is a plain one.
+
+What the rung needs of the first frame, all of it three's:
+
+- **`frameId` 2.** `setAnimationLoop()` runs one `NodeFrame.update()` before
+  the first callback. `SSSNode` takes its temporal offset from the id and
+  bakes it into its shader.
+- **No TRAA jitter.** `TRAANode.setup()` registers the callback that jitters
+  the camera while the pipeline builds in its first render, too late for that
+  frame. The port's `TraaNode` leaves its first frame unjittered too.
+
+Measured stage by stage against three's canvas at 800x500, with the page's
+`outputNode` changed in both: the SSS texture alone, the scene pass without
+the shadow context and the scene pass with it are byte-identical. **The whole
+page is 44 pixels (0.044%) off the reference, as many as three is, and the rung
+passes.** No frame after the first uploads a texture, in the port
+or in three, and both create nothing from the fourth frame on.
 
 ## The shaders
 
-three's dump of the page has 17 WGSL modules. That is 8 vertex/fragment
-pairs plus the mipmap blit, for the 8 materials below.
+three's r188 dump of the page has 13 WGSL modules, for the materials below.
 
 | modules | material | gated |
 |---|---|---|
-| m00 | mipmap blit | no (renderer internal, not part of this page's port) |
-| m01 / m02 | `ShadowMaterial` (shadow-map depth pass) | no (existing shadow path) |
-| m03 / m04 | the statue in the pre-pass (velocity MRT) | no |
-| m05 / m06 | the ground in the pre-pass | no |
-| m07 / m08 | **the SSS quad** | **yes**: `sss_matches_three`, fragment body |
-| m09 / m10 | the statue in the scene pass | no |
-| m11 / m12 | **the ground in the scene pass, with the shadow context** | **yes**: `sss_shadow_context_matches_three`, fragment body |
-| m13 / m14 | TRAA resolve | yes, already: m14 is byte-identical to the TRAA page's fixture after its header, so `traa_resolve_matches_three` covers it |
-| m15 / m16 | the pipeline's output quad | no (existing) |
+| m00 / m01 | `ShadowMaterial` (shadow-map depth pass) | no (existing shadow path) |
+| m02 / m03 | the statue in the pre-pass (velocity MRT) | no |
+| m04 / m05 | **the SSS quad** | **yes**: `sss_matches_three`, fragment body |
+| m06 | mipmap blit | no (renderer internal) |
+| m07 / m08 | the statue in the scene pass | no |
+| m09 / m10 | **the ground in the scene pass, with the shadow context** | **yes**: `sss_shadow_context_matches_three`, fragment body |
+| m11 | TRAA resolve | the TRAA page's gate |
+| m12 | the pipeline's output quad | no (existing) |
 
-That makes three of the eight fragment shaders gated. Two of them are new on
-this branch. The statue's pre-pass and scene materials are glTF Standard
-materials with nothing SSS-specific beyond the context. The ground gate
-covers the context's multiply, and the statue takes it through the same
-`setup_light` path.
+The statue's materials are glTF Standard materials with nothing SSS-specific
+beyond the context. The ground gate covers the context's multiply, and the
+statue takes it through the same `setup_light` path.
 
 The ground gate fingerprints the port's WGSL as it is. It also checks that
 each lighting accumulator is zeroed once, right above the statement that
@@ -68,9 +79,8 @@ example's module docs cover what the page does differently:
 - the model loads synchronously;
 - the inspector GUI is not ported.
 
-The page is not in the browser shell, and it has no web manifest. The shell
-builds only the README's graded examples, and the web gate grades every one
-it builds (see `web/README.md`, "Adding an example").
+The page is not in the browser shell yet, and it has no web manifest: see
+`web/README.md`, "Adding an example".
 
 ## Merge note
 

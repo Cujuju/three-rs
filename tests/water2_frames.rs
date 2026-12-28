@@ -1,7 +1,7 @@
-//! [`Water2Mesh`] over frames. three lists `webgpu_water` in its e2e
-//! exception list, so the page has no rung; the water's shaders are gated
-//! against three's dumps in `tests/nodes_water_wgsl.rs`, and what the frames
-//! do is checked here.
+//! [`Water2Mesh`] over frames. The `webgpu_water` rung grades the first frame
+//! only, with the flow at the start of its cycle; the water's shaders are gated
+//! against three's dumps in `tests/nodes_water_wgsl.rs`, and what the later
+//! frames do is checked here.
 //!
 //! A red box under a white water plane, a blue background, and a camera
 //! straight above. Both normal maps are flat (`(0.5, 0.5, 1)`, the normal
@@ -10,15 +10,15 @@
 //!
 //! * The first frame's delta time is 0, so `updateFlow()` only sets the half
 //!   cycle: `flowConfig = (0, 0.075, 0.075)`.
-//! * The mirror's target is added to the water during the first render, not
-//!   at construction, as upstream adds it inside `setup()`.
+//! * The mirror's target is a child of the water from construction, so the
+//!   first frame already reflects about the water's plane.
 //! * The water refracts what was drawn before it: the box at the centre and
 //!   the background at a corner, nothing NaN.
 //! * `flowConfig.x` advances by `flowSpeed * delta` once per render, `y` stays
 //!   half a cycle ahead modulo the cycle, and both reset at a full cycle.
-//! * The `color` uniform reaches the frame, channel for channel: a red and a
-//!   blue tint give values derived from the shader, which swapped R and B
-//!   would not.
+//! * The `color` uniform tints the refraction, channel for channel, and leaves
+//!   the reflection alone: red, green and blue tints give values derived from
+//!   the shader.
 //!
 //! One `#[test]`: each `Renderer::new` builds its own device, and cargo runs
 //! test functions inside a binary concurrently.
@@ -71,8 +71,8 @@ fn srgb8(linear: f64) -> f64 {
 }
 
 /// The centre pixel the water shader writes for `tint`, derived from
-/// `WaterNode`'s output, `vec4( color, 1 ) * mix( refraction, reflection,
-/// reflectance )`:
+/// `WaterNode`'s output, `vec4( mix( refraction * color, reflection,
+/// reflectance ), 1 )`:
 ///
 /// * `refraction` is the frame drawn before the water at the centre: the
 ///   unlit red box, `(1, 0, 0)`. The copy holds sRGB-encoded values (the
@@ -85,12 +85,14 @@ fn srgb8(linear: f64) -> f64 {
 ///   maps are flat, so `θ = 1` to within the half-pixel off-centre and the
 ///   `128/255` quantisation of the map, and `reflectance = 0.02`.
 ///
-/// So the linear colour is `tint * (0.98, 0, 0.02)`, and the canvas holds its
-/// sRGB encoding.
+/// So the linear colour is `(0.98 * tint.r, 0, 0.02)`, and the canvas holds
+/// its sRGB encoding.
 fn expected_centre(tint: [f64; 3]) -> [f64; 3] {
     let reflectance = 0.02;
-    let mixed = [1.0 - reflectance, 0.0, reflectance];
-    [0, 1, 2].map(|c| srgb8(tint[c] * mixed[c]))
+    let refraction = [1.0, 0.0, 0.0];
+    let reflection = [0.0, 0.0, 1.0];
+    [0, 1, 2]
+        .map(|c| srgb8(refraction[c] * tint[c] * (1.0 - reflectance) + reflection[c] * reflectance))
 }
 
 #[track_caller]
@@ -142,26 +144,20 @@ fn water2_flows_and_refracts_over_frames() {
         node.set_rotation(-PI / 2.0, 0.0, 0.0);
     }
 
-    assert!(
-        water.mesh.children().is_empty(),
-        "the mirror's target waits for the first render"
+    assert_eq!(
+        water.mesh.children().len(),
+        1,
+        "the mirror's target is a child from construction"
     );
     assert_flow(&water, [0.0, 0.0, 0.0], "before the first frame");
 
     // Frame 1: delta 0.
     let first = frame(&mut renderer, &mut scene, &mut camera, 0.0);
-    assert_eq!(
-        water.mesh.children().len(),
-        1,
-        "the first render adds the mirror's target to the water"
-    );
     assert_flow(&water, [0.0, 0.075, 0.075], "frame 1");
 
     let centre = pixel(&first, SIZE / 2, SIZE / 2);
-    assert!(
-        centre[0] > 200 && centre[1] < 40 && centre[2] < 40,
-        "the water at the centre shows the box under it: {centre:?}"
-    );
+    // The box under the water, and the background mirrored in it.
+    assert_tinted(centre, [1.0, 1.0, 1.0]);
     let corner = pixel(&first, 1, 1);
     assert!(
         corner[2] > 200 && corner[0] < 40 && corner[1] < 40,
@@ -178,10 +174,7 @@ fn water2_flows_and_refracts_over_frames() {
     assert_flow(&water, [0.03, 0.105, 0.075], "frame 3");
     assert_eq!(water.mesh.children().len(), 1, "the target is added once");
     let centre = pixel(&third, SIZE / 2, SIZE / 2);
-    assert!(
-        centre[0] > 200 && centre[1] < 40 && centre[2] < 40,
-        "frame 3's centre is still the box: {centre:?}"
-    );
+    assert_tinted(centre, [1.0, 1.0, 1.0]);
 
     // Two more seconds: x = 0.09, and y = 0.165 wraps to 0.015.
     frame(&mut renderer, &mut scene, &mut camera, 2000.0);
@@ -194,18 +187,15 @@ fn water2_flows_and_refracts_over_frames() {
     frame(&mut renderer, &mut scene, &mut camera, 5000.0);
     assert_flow(&water, [0.0, 0.075, 0.075], "frame 7");
 
-    // `waterNode.color.value.set( … )`: a green water over a red box is dark.
+    // `waterNode.color.value.set( … )`: a green water over a red box absorbs
+    // the box and keeps the reflection.
     water.color.set(vec![0.0, 1.0, 0.0]);
     let tinted = frame(&mut renderer, &mut scene, &mut camera, 5000.0);
     let centre = pixel(&tinted, SIZE / 2, SIZE / 2);
-    assert!(
-        centre[0] < 10 && centre[1] < 60 && centre[2] < 10,
-        "green water over a red box: {centre:?}"
-    );
     assert_tinted(centre, [0.0, 1.0, 0.0]);
 
     // Red and blue tints are not symmetric under an R/B swap: red water lets
-    // the red box through at 0.98, about (253, 0, 0), and blue water keeps
+    // the red box through at 0.98, about (253, 0, 39), and blue water leaves
     // only the reflected background's 0.02, about (0, 0, 39). Swapped
     // channels would give each the other's value.
     for tint in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {

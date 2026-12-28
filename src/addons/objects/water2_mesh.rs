@@ -27,20 +27,16 @@
 //! on the spot, which the port writes out node for node.
 //!
 //! Refraction is not a second render: it is `viewportSharedTexture(
-//! viewportSafeUV( screenUV + offset ) )`, the pass drawn so far, which is why
+//! viewportSafeUV( screenUV - offset ) )`, the pass drawn so far, which is why
 //! upstream sets `renderOrder = Infinity` on the water in its page.
 //!
 //! # Divergences
 //!
-//! * **The graph, and so the reflector, is made at construction.** Upstream's
-//!   `WaterNode.setup()` builds the graph — including `reflector()` and
-//!   `this.waterBody.add( reflectionSampler.target )` — every time the
-//!   material is built. The port builds it once in [`Water2Mesh::new`] and
-//!   its `setup` hands back that graph, as for `WaterMesh` (§76). The add
-//!   keeps its timing through [`ReflectorNode::add_target_on_setup`], so the
-//!   first frame mirrors about the target's identity matrixWorld (the plane
-//!   `z = 0`, facing +Z) as three's does. A material rebuild in three makes a
-//!   new reflector and adds a second target; the port keeps its one.
+//! * **The graph is made at construction.** Upstream's `WaterNode` makes its
+//!   reflector and adds the target to the water in its constructor, and
+//!   `setup()` builds the rest of the graph every time the material is built.
+//!   The port builds the graph once, in [`Water2Mesh::new`], and `setup`
+//!   hands it back: nothing in it depends on the build.
 //! * **The maps are [`Texture`]s.** Upstream wraps each in a `texture()` node
 //!   whose `.value` can be swapped; the port stores the textures, so their
 //!   images can change but the textures cannot be replaced.
@@ -64,9 +60,9 @@ use crate::nodes::display::{viewport_safe_uv, viewport_shared_texture_at};
 use crate::nodes::node::{CustomNode, SettableValue};
 use crate::nodes::reflector_node::{reflector, ReflectorNode, ReflectorParameters};
 use crate::nodes::tsl::{
-    abs, block, camera_position, custom, dot, float, max, mix, position_world, screen_uv, texture,
-    texture_with_uv, to_const, to_var, to_var_intent, uniform_settable, uv, vec2_join, vec3_join,
-    vec4_join,
+    abs, block, camera_position, camera_view_matrix, custom, dot, float, inverse_sqrt, max, mix,
+    position_world, screen_uv, texture, texture_uv, to_assignable, to_const, to_var,
+    uniform_settable, uv, vec2_join, vec3_join, vec4_join,
 };
 use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType, Type};
 use crate::objects::Mesh;
@@ -97,6 +93,9 @@ pub struct Water2MeshOptions {
     /// `scale` — how many times the normal maps repeat across the uv.
     /// Default `1`.
     pub scale: f64,
+    /// `resolutionScale` — the reflection's render-target size relative to the
+    /// drawing buffer. Default `1`.
+    pub resolution_scale: f64,
     /// `flowMap` — default none, in which case the flow is
     /// [`flow_direction`](Self::flow_direction).
     pub flow_map: Option<Texture>,
@@ -115,6 +114,7 @@ impl Water2MeshOptions {
             flow_speed: 0.03,
             reflectivity: 0.02,
             scale: 1.0,
+            resolution_scale: 1.0,
             flow_map: None,
             normal_map0,
             normal_map1,
@@ -126,7 +126,7 @@ impl Water2MeshOptions {
 /// reflections, refractions and flow maps.
 pub struct Water2Mesh {
     /// The `Mesh` itself: the geometry with the water material, and the
-    /// reflector's `target` as its child (from the first render on).
+    /// reflector's `target` as its child.
     pub mesh: ObjectRef,
     /// `waterNode.normalMap0`'s map.
     pub normal_map0: Texture,
@@ -187,7 +187,13 @@ impl Water2Mesh {
             flow_config,
         };
 
-        let mut reflection_sampler = reflector(ReflectorParameters::default());
+        // `reflector( { resolutionScale: options.resolutionScale ?? 1,
+        // bounces: false } )`.
+        let mut reflection_sampler = reflector(ReflectorParameters {
+            resolution_scale: options.resolution_scale,
+            bounces: false,
+            ..ReflectorParameters::default()
+        });
         let output = water_output(
             &uniforms,
             &options.normal_map0,
@@ -208,9 +214,8 @@ impl Water2Mesh {
 
         let mesh = Mesh::new(geometry, material);
 
-        // `this.waterBody.add( reflectionSampler.target )`, which upstream runs
-        // inside `setup()`, i.e. as the material is first built.
-        reflection_sampler.add_target_on_setup(&mesh);
+        // `waterBody.add( this._reflectionSampler.target )`.
+        mesh.add(&reflection_sampler.target());
 
         Self {
             mesh,
@@ -225,6 +230,24 @@ impl Water2Mesh {
             flow_config: flow_config_cell,
             reflection_sampler,
         }
+    }
+
+    /// `water.resolutionScale` — the reflection's render-target size relative
+    /// to the drawing buffer. Default `1`.
+    pub fn resolution_scale(&self) -> f64 {
+        self.reflection_sampler
+            .reflector()
+            .borrow()
+            .resolution_scale
+    }
+
+    /// `water.resolutionScale = value`: the next reflection is rendered at
+    /// the new size.
+    pub fn set_resolution_scale(&self, value: f64) {
+        self.reflection_sampler
+            .reflector()
+            .borrow_mut()
+            .resolution_scale = value;
     }
 
     /// `waterNode.updateFlow( delta )` — what every render's `updateBefore`
@@ -304,14 +327,12 @@ fn water_output(
     let flow_map_offset1 = u.flow_config.y();
     let half_cycle = u.flow_config.z();
 
-    let to_eye = camera_position().sub(position_world()).normalize();
-
     // `vec2( … )` and the operator chain are both assignable proxies, so the
     // `mulAssign` below declares them as a function-scope var.
     let flow = match flow_map {
         // `this._USE_FLOW === true`
-        Some(flow_map) => to_var_intent(texture(flow_map).xy().mul(2.0).sub(1.0)),
-        None => to_var_intent(vec2_join(vec![u.flow_direction.x(), u.flow_direction.y()])),
+        Some(flow_map) => to_assignable(texture(flow_map).xy().mul(2.0).sub(1.0)),
+        None => to_assignable(vec2_join(vec![u.flow_direction.x(), u.flow_direction.y()])),
     };
 
     let flip = flow.x().mul_assign(-1.0);
@@ -325,10 +346,9 @@ fn water_output(
         .add(flow.mul(flow_map_offset0.clone()));
     let normal_uv1 = uvs.mul(u.scale.clone()).add(flow.mul(flow_map_offset1));
 
-    // `this.normalMapN.sample( uv )`: a clone of the texture node at a new uv,
-    // through the map's own uv matrix.
-    let normal_color0 = texture_with_uv(normal_map0, normal_uv0);
-    let normal_color1 = texture_with_uv(normal_map1, normal_uv1);
+    // `this.normalMapN.sample( uv )`: an explicit uv, so no uv matrix.
+    let normal_color0 = texture_uv(normal_map0, normal_uv0);
+    let normal_color1 = texture_uv(normal_map1, normal_uv1);
 
     // linear interpolate to get the final normal color
     let flow_lerp = abs(half_cycle.clone().sub(flow_map_offset0)).div(half_cycle);
@@ -348,29 +368,65 @@ fn water_output(
     );
 
     // calculate the fresnel term to blend reflection and refraction maps
+    let world_to_eye = to_const(None, camera_position().sub(position_world()));
+    let dist_sq = to_const(None, dot(world_to_eye.clone(), world_to_eye.clone()));
+    let inv_distance = to_const(None, inverse_sqrt(dist_sq.clone()));
+    let to_eye = world_to_eye.mul(inv_distance.clone());
+    let distance = dist_sq.mul(inv_distance);
+
     let theta = max(dot(to_eye, normal.clone()), 0.0);
-    let reflectance = float(1.0)
-        .sub(theta)
-        .pow(5.0)
+    let one_minus_theta = to_const(None, float(1.0).sub(theta));
+    let one_minus_theta2 = to_const(None, one_minus_theta.mul(one_minus_theta.clone()));
+    let reflectance = one_minus_theta2
+        .mul(one_minus_theta2.clone())
+        .mul(one_minus_theta)
         .mul(float(1.0).sub(u.reflectivity.clone()))
         .add(u.reflectivity.clone());
 
+    // Rotate the surface tilt into the camera's horizontal frame so the
+    // offset follows the view.
+    let view_right = to_const(
+        None,
+        vec2_join(vec![
+            camera_view_matrix().element(0).x(),
+            camera_view_matrix().element(2).x(),
+        ]),
+    );
+    let normal_tilt = vec2_join(vec![
+        normal
+            .x()
+            .mul(view_right.x())
+            .add(normal.z().mul(view_right.y())),
+        normal
+            .z()
+            .mul(view_right.x())
+            .sub(normal.x().mul(view_right.y())),
+    ]);
+
     // reflector, refractor
 
-    let offset = to_var(None, normal.xz().mul(0.05));
+    let offset = to_var(
+        None,
+        normal_tilt.mul(float(0.05).div(float(1.0).add(distance.mul(0.02)))),
+    );
 
-    reflection_sampler.uv_node = reflection_sampler.uv_node.add(offset.clone());
+    reflection_sampler.uv_node = reflection_sampler
+        .uv_node
+        .add(vec2_join(vec![offset.x().negate(), offset.y()]));
 
-    let refractor_uv = to_const(None, screen_uv().add(offset));
+    let refractor_uv = to_const(None, screen_uv().sub(offset));
     let refraction_sampler = viewport_shared_texture_at(viewport_safe_uv(refractor_uv));
 
-    // calculate final uv coords
+    // tint transmitted light only; dielectric surface reflections stay achromatic
 
-    let output = vec4_join(vec![u.color.clone(), float(1.0)]).mul(mix(
-        refraction_sampler,
-        reflection_sampler.node(),
-        reflectance,
-    ));
+    let output = vec4_join(vec![
+        mix(
+            refraction_sampler.rgb().mul(u.color.clone()),
+            reflection_sampler.node().rgb(),
+            reflectance,
+        ),
+        float(1.0),
+    ]);
 
     block(vec![flip], output)
 }

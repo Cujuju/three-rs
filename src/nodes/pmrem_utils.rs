@@ -170,7 +170,7 @@ fn hammersley(i: NodeRef, n: usize) -> NodeRef {
 /// at the source mip that matches its solid angle (filtered importance
 /// sampling), `max( log2( alpha2 * invQ ) + lodBias, 0 )`.
 ///
-/// The fragment of `PMREM_ggx`.
+/// The fragment of `PMREM / GGX`.
 pub(crate) fn ggx_convolution(
     roughness: NodeRef,
     lod_bias: NodeRef,
@@ -292,7 +292,7 @@ pub(crate) fn ggx_convolution(
 /// `ggxIntegration( { roughness, sourceLod, sourceSize, envMap, direction } )`
 /// — a GGX convolution that weights every texel of a small source mip: noise
 /// free and, for the wide lobes of the rough levels, cheaper than importance
-/// sampling. The fragment of `PMREM_integration`.
+/// sampling. The fragment of `PMREM / Integration`.
 ///
 /// `source_size` is an `int` uniform in three "so the loops aren't
 /// unrolled", and so here.

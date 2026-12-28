@@ -70,3 +70,47 @@ fn the_entry_is_cached_per_geometry() {
     let second = get_entry(&geometry).unwrap();
     assert_eq!(first.texture.id(), second.texture.id());
 }
+
+/// `getEntry()` with all three attributes: one stride per attribute present,
+/// a texel each in the order position, normal, colour, with a colour's alpha
+/// read from a four-component attribute and `1` for a three-component one.
+#[test]
+fn positions_normals_and_colours_are_interleaved() {
+    for color_size in [3, 4] {
+        let mut geometry = box_geometry(2.0, 2.0, 2.0, 1, 1, 1);
+        let count = geometry.get_attribute("position").unwrap().count();
+        let ramp = |base: usize, size: usize| {
+            BufferAttribute::new((0..count * size).map(|i| (base + i) as f32).collect(), size)
+        };
+        geometry.set_morph_attribute("position", vec![ramp(0, 3)]);
+        geometry.set_morph_attribute("normal", vec![ramp(1000, 3)]);
+        geometry.set_morph_attribute("color", vec![ramp(2000, color_size)]);
+        let entry = get_entry(&Rc::new(geometry)).unwrap();
+
+        assert_eq!((entry.stride, entry.count), (3, 1));
+        assert_eq!((entry.width, entry.height), (count * 3, 1));
+        assert!(entry.position && entry.normal);
+        assert_eq!(entry.color_size, Some(color_size));
+
+        // The second vertex: three texels from `stride`.
+        let alpha = if color_size == 4 { 2007.0 } else { 1.0 };
+        let color = 2000.0 + color_size as f32;
+        assert_eq!(
+            &entry.texture.borrow().data[12..24],
+            &[
+                3.0,
+                4.0,
+                5.0,
+                0.0,
+                1003.0,
+                1004.0,
+                1005.0,
+                0.0,
+                color,
+                color + 1.0,
+                color + 2.0,
+                alpha,
+            ]
+        );
+    }
+}

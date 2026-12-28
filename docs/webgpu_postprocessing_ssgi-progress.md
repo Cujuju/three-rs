@@ -1,19 +1,40 @@
-# webgpu_postprocessing_ssgi
+# `webgpu_postprocessing_ssgi`
 
-Branch `ssgi-node`.
+Status: **ported, not graded.** three.js r188 scores 8843 of 100000 pixels
+(8.8%) against its own `examples/screenshots/webgpu_postprocessing_ssgi.jpg`
+here, over the 0.1% limit, and lists the page in `test/e2e/puppeteer.js`'
+exceptions. The port scores the same 8843. The e2e test is `#[ignore]`d with
+that reason, as `webgpu_postprocessing_ssr_mirror`'s is. Measured on an Intel
+Iris Xe, Mesa 25.3.6, wgpu on Vulkan. A frame is 26 draw calls.
 
-**Not graded, and it cannot be.** three lists `webgpu_postprocessing_ssgi`
-in its own e2e exception list (`test/e2e/puppeteer.js`, under "Black
-screen"), so three's harness does not grade the page and there is no pixel
-number to match. A port graded against a reference that upstream does not
-grade against itself would claim more than it shows.
+The example is the r188 page: a pre-pass, SSGI over the reprojected beauty of
+the previous frame, a beauty pass that shades the result through
+`builtinIndirectDiffuseContext()`, and TRAA.
 
-## What is checked instead
+## Against three's own frames
 
-- **The shaders.** Three of the page's quads, compared with three's dumps of
-  this page (`tests/nodes_display_wgsl.rs`), with the fingerprint used by the
-  other display gates: the multiset of calls and float literals, the
-  if/else/for sequence, and the bindings.
+| comparison | first frame | second | twelfth |
+| --- | --- | --- | --- |
+| three.js r188 vs its reference JPEG | 8843 of 100000 | 2989 | 2 |
+| this port vs the same JPEG | 8843 of 100000 | 2989 | 2 |
+| this port vs three.js r188, any channel, any difference | 0 | 0 | 0 |
+
+The images are compared at half size, as the e2e compares them. three's later
+frames are `tools/dump-webgpu.mjs --html` on a copy of the page that asks for
+that many frames before it reports itself done.
+
+The screenshot is of a settled picture. The harness takes the first frame,
+and SSGI gathers the *previous* frame's beauty, so that frame has the AO and
+no bounced light. `webgpu_postprocessing_ssgi_settled` in
+`tests/e2e/main.rs` compares the twelfth frame with the same screenshot at the
+same 0.1%, and runs with the other rungs. It is a check, not the page's grade.
+
+## What is checked
+
+- **The shaders**, with three's r188 dumps of this page
+  (`tests/nodes_display_wgsl.rs`), by the fingerprint the other display gates
+  use: the multiset of calls and float literals, the if/else/for sequence, and
+  the bindings.
   - `ssgi_matches_three` checks the SSGI quad's fragment body (fixture
     `webgpu_postprocessing_ssgi_m07_ssgi.wgsl`). It is the whole of three's
     `gi` function: two slices of horizon search, each with two
@@ -25,62 +46,51 @@ grade against itself would claim more than it shows.
     the same body. `OutputType` has to be `m0 : f32` and `m1 : vec3<f32>`.
     The two `.yx` swizzles have to sit on the `clamp( … )` of the horizon
     angles, one in each branch of `if ( true )` / `if ( false )`. And the
-    port's swizzle, operator and integer-literal multisets and its sixteen
+    port's swizzle, operator and integer-literal multisets and its seventeen
     single-assignment if/else selects have to be three's. A swap of `.x`
     and `.y` inside one expression would still pass. A diff of the whole
     normalized text is not run: the port spills into `nodeVar`s what three
     inlines as `let nodeConst`s, and the two texts differ on about 400
     lines.
-  - `ssgi_composite_matches_three` checks the page's composite, the
-    `convertToTexture` quad that multiplies the beauty by the AO and adds
-    `diffuse × GI` (fixture `…_m09_rtt.wgsl`).
-  - `ssgi_traa_resolve_matches_three` checks the TRAA resolve over that
-    composite (fixture `…_m11_traa_resolve.wgsl`). The TRAA helpers are
-    already gated by `traa_*_matches_three`.
-
-  The dump's other quads are the scene pass and the output pass, which are
-  gated elsewhere.
+  - `ssgi_history_matches_three` checks the reprojected beauty's quad
+    (`…_m06_rtt.wgsl`).
+  - `ssgi_beauty_matches_three` checks the two statements of the beauty pass
+    the context adds or changes (`…_m09_beauty.wgsl`): the context's
+    `vec4( gi * PI, 1 - ao )`, and the `indirectDiffuse` it goes into.
+  - `ssgi_traa_resolve_matches_three` checks the TRAA resolve
+    (`…_m12_traa_resolve.wgsl`).
+- **The page's frames.** `tests/ssgi_page_frames.rs`: red over green beside
+  the red and green walls goes from 1.000 and 1.000 on the first frame to
+  1.277 and 0.888 once settled. `Direct` drops the context and takes them back
+  to 1.007 and 0.999; `Combined` restores them.
 - **The frames.** `tests/ssgi_frames.rs` runs on the GPU. It renders an
-  unlit red wall on an unlit white floor at 64×64, with the page's two
-  slices and eight steps, and checks:
+  unlit red wall on an unlit white floor at 64×64, with two slices
+  and eight steps, and checks:
   - the sky keeps its clear: white in the AO and black in the GI, since
     three's backend clears every attachment after the first to black;
   - the floor at the wall's foot is darker in the AO than the open floor
     (about 210 against 240 on the Iris Xe);
   - no AO pixel is black, so nothing is NaN;
   - the floor at the wall's foot gathers the wall's red as GI, red well
-    above green, and more of it than the open floor (about 208 against 0);
+    above green, and more of it than the open floor (about 204 against 0);
   - with temporal filtering off two frames are identical, and with it on
     they differ;
-  - `use_linear_thickness = 1` darkens the AO (about 550 pixels darker,
+  - `use_linear_thickness = 1` darkens the AO (about 480 pixels darker,
     none brighter): the thickness multiplier is 12 or more on this scene;
   - `use_screen_space_sampling = false` lets the open floor reach the wall
-    (red about 81 against 0): the march gets about four times as long;
+    (red about 69 against 0): the march gets about four times as long;
   - `backface_lighting = 1` only adds GI, and lights the open floor from
     its own backfacing samples (green about 62 against 0);
+  - `set_resolution_scale( 0.5 )` halves both targets and still darkens the
+    wall's foot and lights it red;
   - `gi_intensity = 0` is a uniform write that blacks the GI out on the
     next frame.
-- **The page.** `examples/webgpu_postprocessing_ssgi.rs` renders the page's
-  Cornell box with the page's settings and runs in the viewer
-  (`viewer ssgi`).
 
 ## What is left out
 
-`docs/nodes.md` §69.3 lists them:
-
-- an arbitrary `normalNode` (`ssgi()` unpacks a packed normal texture
-  with `* 2 - 1` itself);
-- three's `normalNode = null` path, which rebuilds normals from depth;
-- logarithmic depth;
-- the AO texture's name `SSGI.AO` (attachment 0 is always `output`);
-- `setup()` returning the AO node as a value, `dispose()`, and the
-  material's `contextNode = context( builder.getSharedContext() )`.
-
-r187's `SSGINode` has no `resolutionScale`, so there is none to port.
-
-The page's GUI is not ported either. Its settings are public
-`SettableValue`s on `SsgiNode`, and the page's values (two slices, eight
-steps) are set in code.
+`docs/nodes.md` §69.3 lists what `ssgi()` lacks. The page's GUI is not ported:
+its settings are public `SettableValue`s on `SsgiNode`, and its output views
+are the example's `update_postprocessing()`.
 
 The GI target is `RG11B10UFloat`, as in three. If the adapter cannot render
 to it, the port logs three's error and the effect fails, as three's does:

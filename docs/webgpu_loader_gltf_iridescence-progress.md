@@ -1,6 +1,7 @@
 # `webgpu_loader_gltf_iridescence`
 
-Status: **graded, 0 of 100000 pixels** against three's 0.1% limit. Steady
+Status: **graded, 0 of 100000 pixels** against three's 0.1% limit at
+5f610f5, and 8 at r188 with its `PhysicalLightingModel` ported (671 before). Steady
 frame 5.2 ms, 5 draw calls, 20851 triangles, and nothing is built after the
 first frame. Measured on Intel Iris Xe, Mesa, wgpu on Vulkan.
 

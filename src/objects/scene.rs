@@ -4,7 +4,7 @@ use crate::core::{Object3D, ObjectRef, SceneRenderHook};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4};
 use crate::nodes::tsl::FogNode;
-use crate::textures::CubeTexture;
+use crate::textures::{CubeTexture, Texture};
 
 /// `Scene.background`. three.js accepts a `Color`, a `Texture` or a
 /// `CubeTexture`; `Background.update()` branches on which one it is — a colour
@@ -15,7 +15,19 @@ pub enum Background {
     /// A flat clear colour.
     Color(Color),
     /// A skybox drawn from a cube texture.
+    ///
+    /// With [`Scene::background_blurriness`] above 0 the renderer bakes an
+    /// angular Gaussian blur of it and draws that.
     CubeTexture(CubeTexture),
+    /// A skybox drawn from an equirectangular texture: `scene.background =
+    /// texture` with `texture.mapping = EquirectangularReflectionMapping`.
+    ///
+    /// The renderer converts it to a cube once (`CubeMapNode`), or, with
+    /// [`Scene::background_blurriness`] above 0, bakes an angular Gaussian
+    /// blur of it. This is the texture as loaded, not a PMREM of it, which is
+    /// what a page means by giving `scene.background` and `scene.environment`
+    /// the same HDR; a generated PMREM is [`Background::Pmrem`].
+    Equirectangular(Texture),
     /// `scene.backgroundNode = …` — `Background.update()`'s
     /// `background.isNode` branch, which draws the skybox sphere with
     /// `vec4( node ).mul( backgroundIntensity )` instead of clearing. Held in
@@ -68,10 +80,15 @@ pub struct Scene {
     pub node: ObjectRef,
     /// `scene.background`.
     pub background: Option<Background>,
-    /// `scene.backgroundBlurriness` — the roughness the background's PMREM is
-    /// read at, in `[ 0, 1 ]`. Three reads it through `backgroundBlurriness`,
-    /// the render-group uniform `BackgroundNode` puts on `getTextureLevel`, so
-    /// changing it is a uniform write and not a new program.
+    /// `scene.backgroundBlurriness` — how blurred the background is, in
+    /// `[ 0, 1 ]`.
+    ///
+    /// For [`Background::CubeTexture`] and [`Background::Equirectangular`] it
+    /// is the width of an angular Gaussian, doubling with every ninth, that the
+    /// renderer bakes into a small cube: changing it bakes again, a few
+    /// milliseconds of GPU time, and does nothing while it stays put. For
+    /// [`Background::Pmrem`] and [`Background::EnvironmentNode`] it is the
+    /// roughness the PMREM is read at, a render-group uniform.
     pub background_blurriness: f64,
     /// `scene.backgroundIntensity` — the factor `BackgroundNode` multiplies
     /// the background colour by. Like [`Scene::background_blurriness`] it is

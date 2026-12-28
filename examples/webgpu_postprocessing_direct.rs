@@ -9,10 +9,10 @@
 //! `object.rotation = ( 0.005, 0.01, 0 )` and not zero.
 //!
 //! `Math.random()` is the grader's seeded sequence
-//! ([`three_rs::testing::DeterministicRandom`]). The
-//! `Inspector` is constructed first and takes the five draws its lists make,
-//! then the mesh loop takes nine each: the colour, three position components,
-//! the `multiplyScalar` factor, three rotation angles and the scale.
+//! ([`three_rs::testing::DeterministicRandom`]). The mesh loop is the only
+//! thing that reads it (`new Inspector()`, built first, draws none) and takes
+//! nine each: the colour, three position components, the `multiplyScalar`
+//! factor, three rotation angles and the scale.
 //!
 //! The post-processing is three lines and no addon:
 //!
@@ -48,11 +48,6 @@ pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
 
-/// `Math.random()` draws `new Inspector()` makes before the mesh loop — the
-/// same five `webgpu_mesh_batch` and `webgpu_tsl_galaxy` document, from the
-/// `List` constructors of the inspector's tabs.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
-
 /// `for ( let i = 0; i < 100; i ++ )`.
 pub const COUNT: usize = 100;
 
@@ -72,10 +67,7 @@ pub fn init() -> App {
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
     renderer.tone_mapping = ToneMapping::Neutral;
 
-    // `renderer.inspector = new Inspector()` — it draws from the shared
-    // `Math.random` sequence and nothing else that reaches the frame.
     let mut random = DeterministicRandom::new();
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     //
 

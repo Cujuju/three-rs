@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -34,7 +34,6 @@ var<uniform> object : objectStruct;
 
 // vars
 var<private> DiffuseColor : vec4<f32>;
-var<private> Output : vec4<f32>;
 
 // codes
 
@@ -49,12 +48,10 @@ fn main(  ) -> OutputStruct {
 	DiffuseColor = vec4<f32>( vec3<f32>( ( ( sin( render.nodeUniform0 ) * 2.0 ) + ( sin( render.nodeUniform0 ) * 2.0 ) ), ( nodeConst0 + ( nodeConst0 * 0.5 ) ), smoothstep( 1.0, 3.0, ( - object.nodeUniform1 ) ) ), 1.0 );
 	DiffuseColor.w = ( DiffuseColor.w * object.nodeUniform2 );
 	DiffuseColor.w = 1.0;
-	let nodeConst1 = max( vec4<f32>( DiffuseColor.xyz, DiffuseColor.w ), vec4<f32>( 0.0 ) );
-	Output = nodeConst1;
 
 	// result
 
-	output.color = nodeConst1;
+	output.color = max( vec4<f32>( DiffuseColor.xyz, DiffuseColor.w ), vec4<f32>( 0.0 ) );
 
 	return output;
 

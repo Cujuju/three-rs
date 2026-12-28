@@ -20,7 +20,11 @@
 
 use three_rs::extras::to_half_float;
 use three_rs::materials::MeshBasicNodeMaterial;
-use three_rs::nodes::tsl::{cube_texture, texture_uv, uv, vec3, vec4};
+use three_rs::nodes::display::{RttNode, RttOptions};
+use three_rs::nodes::tsl::{
+    cube_texture, float, texture_uv, uniform_settable, uv, vec2, vec3, vec4,
+};
+use three_rs::nodes::Type;
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::textures::{CubeTexture, Image, MinFilter};
 use three_rs::{QuadMesh, Renderer, RendererParameters, Texture, TextureFilter, TextureType};
@@ -73,6 +77,7 @@ fn half_float_targets_textures_and_the_viewport() {
     the_viewport_clips_the_draw_to_the_top_right(&mut renderer);
     a_half_float_texture_survives_the_upload(&mut renderer);
     a_half_float_cube_keeps_its_faces_and_rows(&mut renderer);
+    a_generated_chain_follows_each_render(&mut renderer);
 }
 
 /// The target really is `rgba16float`, and a value no 8-bit target could hold
@@ -258,4 +263,44 @@ fn a_half_float_cube_keeps_its_faces_and_rows(renderer: &mut Renderer) {
         // Column 0, row 0 — a vertical flip of the face would read row 1 here.
         assert_eq!([sampled[1], sampled[2]], [1.0, 1.0], "face {face} texel");
     }
+}
+
+/// `RenderTarget`'s `generateMipmaps`, through an `rtt()` with `autoUpdate`
+/// off: the chain is rebuilt from the level the quad drew
+/// (`WebGPUBackend.finishRender()`), and only when the quad is drawn.
+///
+/// The quad writes `scale * uv.x` into an 8x8 red target, so level 3 is one
+/// texel holding the mean, `scale / 2`. An unfilled level would read 0.
+fn a_generated_chain_follows_each_render(renderer: &mut Renderer) {
+    let (scale, scale_cell) = uniform_settable(Type::F32, vec![1.0]);
+    let options = RttOptions {
+        red_format: true,
+        depth_buffer: false,
+        generate_mipmaps: true,
+        min_filter: MinFilter::LinearMipmapLinear,
+        auto_update: false,
+        ..RttOptions::default()
+    };
+    let rtt = RttNode::with_options(uv().x().mul(&scale), Some((SIZE, SIZE)), options);
+    let target = half_float_target(SIZE, SIZE);
+    let top_level = |renderer: &mut Renderer| {
+        let tap = rtt.sample_level(vec2(0.1, 0.9), float(3.0));
+        render_node(renderer, &target, tap.mul(vec4(1.0, 1.0, 1.0, 1.0)));
+        // An `rtt()` updates at most once a frame, and a canvas render is what
+        // ends one.
+        renderer.render_quad(&QuadMesh::new(MeshBasicNodeMaterial::new()));
+        let (_, _, pixels) = renderer.read_target_pixels_rgba16f(&target).unwrap();
+        texel(&pixels, SIZE, 0, 0)[0]
+    };
+
+    assert_eq!(rtt.texture().mip_level_count(), 4);
+    assert_eq!(top_level(renderer), 0.5);
+
+    // `autoUpdate: false`: the uniform moved, the texture did not.
+    scale_cell.set(vec![2.0]);
+    assert_eq!(top_level(renderer), 0.5);
+
+    // `textureNeedsUpdate = true` draws it again, and its chain with it.
+    rtt.set_needs_update();
+    assert_eq!(top_level(renderer), 1.0);
 }

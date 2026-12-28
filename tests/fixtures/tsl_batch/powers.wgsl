@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -24,7 +24,7 @@ var<private> output : OutputStruct;
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -32,7 +32,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( ( nodeVarying4.x * nodeVarying4.x ), ( ( nodeVarying4.y * nodeVarying4.y ) * nodeVarying4.y ), ( ( ( nodeVarying4.x * nodeVarying4.x ) * nodeVarying4.x ) * nodeVarying4.x ), ( ( abs( ( nodeVarying4.x - nodeVarying4.y ) ) + ( sign( nodeVarying4.x ) * pow( abs( nodeVarying4.x ), 0.3333333333333333 ) ) ) + dot( nodeVarying4, nodeVarying4 ) ) );
+	output.color = vec4<f32>( ( nodeVarying3.x * nodeVarying3.x ), ( ( nodeVarying3.y * nodeVarying3.y ) * nodeVarying3.y ), ( ( ( nodeVarying3.x * nodeVarying3.x ) * nodeVarying3.x ) * nodeVarying3.x ), ( ( abs( ( nodeVarying3.x - nodeVarying3.y ) ) + ( sign( nodeVarying3.x ) * pow( abs( nodeVarying3.x ), 0.3333333333333333 ) ) ) + dot( nodeVarying3, nodeVarying3 ) ) );
 
 	return output;
 

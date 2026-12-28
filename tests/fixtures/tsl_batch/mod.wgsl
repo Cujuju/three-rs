@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -28,7 +28,7 @@ fn tsl_mod_vec4( x : vec4f, y : vec4f ) -> vec4f { return x - y * floor( x / y )
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -36,7 +36,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = ( ( vec4<f32>( tsl_mod_vec2( nodeVarying4, vec2<f32>( 0.5 ) ), tsl_mod_float( nodeVarying4.x, 0.25 ), f32( ( i32( ( nodeVarying4.x * 10.0 ) ) % 3 ) ) ) + vec4<f32>( tsl_mod_vec3( vec3<f32>( nodeVarying4, 1.0 ), vec3<f32>( 0.5, 0.5, 0.5 ) ), 1.0 ) ) + tsl_mod_vec4( vec4<f32>( nodeVarying4, 0.0, 1.0 ), vec4<f32>( 1.0 ) ) );
+	output.color = ( ( vec4<f32>( tsl_mod_vec2( nodeVarying3, vec2<f32>( 0.5 ) ), tsl_mod_float( nodeVarying3.x, 0.25 ), f32( ( i32( ( nodeVarying3.x * 10.0 ) ) % 3 ) ) ) + vec4<f32>( tsl_mod_vec3( vec3<f32>( nodeVarying3, 1.0 ), vec3<f32>( 0.5, 0.5, 0.5 ) ), 1.0 ) ) + tsl_mod_vec4( vec4<f32>( nodeVarying3, 0.0, 1.0 ), vec4<f32>( 1.0 ) ) );
 
 	return output;
 

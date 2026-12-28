@@ -68,6 +68,12 @@ the default. Fixed.
 
 ## Determinism: the PRNG offset, and the fill order
 
+**Superseded at r188**, where `range()` hashes the instance index and reads
+neither `Math.random()` nor a buffer: `docs/nodes.md` §9.3 and
+`tests/nodes_range.rs`. The page is at 0 of 100000 pixels there. What follows is
+how the page worked at the earlier pins; `skip_random_draws()`, `fill_range()`
+and `BufferSource::Range` are gone.
+
 Two things have to be right or every instance gets the wrong numbers, and nothing
 errors.
 
@@ -77,7 +83,10 @@ fills them — `new Inspector()`'s tabs each construct a `List`, whose construct
 ends `this.id = \`list-${Math.random().toString( 36 ).slice( 2, 11 )}\``
 (`examples/jsm/inspector/ui/List.js:11`). three.js' own `generateUUID()` does not
 count: the harness rewrites it to the unseeded `Math._random`.
-`Renderer::skip_random_draws( 5 )` is how the example spends them.
+`Renderer::skip_random_draws( 5 )` was how the example spent them. three.js
+b5420afe57 removed the id, so at r188 the inspector draws none, and the example's
+skip and the method are gone; `tests/nodes_range_buffers.rs` keeps the offset
+because its numbers were captured with it.
 
 **Order.** Three fills each buffer once, inside `RangeNode.setup()`, so the order
 is setup order. The port fills lazily, in `NodeProgram::vertex_buffers()` order,

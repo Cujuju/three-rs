@@ -7,9 +7,9 @@
 //! `animate()` a timestamp of 0 and `time` is 0, so `particles.rotation.z` is
 //! 0 and every particle sits at its `timeOffset` along its spiral.
 //!
-//! `renderer.inspector = new Inspector()` is created *before* the random loop,
-//! so its `Math.random()` draws come first and shift the sequence the sphere
-//! points read (see [`INSPECTOR_RANDOM_DRAWS`]).
+//! The sphere points are the only thing on the page that draws from
+//! `Math.random()`: two values each, from the start of the harness's seeded
+//! sequence (`new Inspector()`, built first, draws none).
 //!
 //! The graded frame is the first one, so `AfterImageNode`'s old target is
 //! still zero and the composite is `max( scene, 0 )`: the trail only appears
@@ -37,11 +37,6 @@ pub const INNER_WIDTH: f64 = 800.0;
 pub const INNER_HEIGHT: f64 = 500.0;
 /// `renderer.setPixelRatio( window.devicePixelRatio )`.
 pub const DPR: f64 = 1.0;
-
-/// `Math.random()` draws `new Inspector()` makes before the particle loop —
-/// the same five `webgpu_mesh_batch` and `webgpu_tsl_galaxy` document, from
-/// the `List` constructors of the inspector's tabs.
-pub const INSPECTOR_RANDOM_DRAWS: usize = 5;
 
 /// `const radius = 600`.
 const RADIUS: f64 = 600.0;
@@ -87,8 +82,6 @@ pub fn init() -> App {
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
     renderer.set_pixel_ratio(DPR);
     renderer.set_size(INNER_WIDTH, INNER_HEIGHT);
-    // `renderer.inspector = new Inspector()`.
-    random.skip(INSPECTOR_RANDOM_DRAWS);
 
     let camera = PerspectiveCamera::new(60.0, INNER_WIDTH / INNER_HEIGHT, 1.0, 10000.0);
     camera.node.borrow_mut().position.z = 1000.0;

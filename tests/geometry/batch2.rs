@@ -12,6 +12,7 @@ use three_rs::geometries::{
     octahedron_geometry, polyhedron_geometry, ring_geometry, ring_geometry_full,
     tetrahedron_geometry, torus_geometry, torus_geometry_full,
 };
+use three_rs::math::Vector3;
 
 include!("samples/batch2.rs");
 
@@ -185,6 +186,21 @@ fn lathe_std_tests() {
 }
 
 #[test]
+fn lathe_normals() {
+    let g = lathe_geometry(&lathe_default_points(), 12);
+    let normals = g.get_attribute("normal").unwrap();
+
+    let non_unit_normals = (0..normals.count())
+        .filter(|&i| {
+            let n = Vector3::new(normals.get_x(i), normals.get_y(i), normals.get_z(i));
+            (n.length() - 1.0).abs() > 1e-6
+        })
+        .count();
+
+    assert_eq!(non_unit_normals, 0, "All normals have unit length.");
+}
+
+#[test]
 fn lathe_samples() {
     check_sample(&LATHE_DEFAULT, &lathe_geometry(&lathe_default_points(), 12));
     check_sample(
@@ -208,6 +224,43 @@ fn capsule_std_tests() {
         run_std_geometry_tests(&label, &g);
         check_index_is_narrowest(&label, &g);
     }
+}
+
+#[test]
+fn capsule_uvs() {
+    let geometry = capsule_geometry(1.0, 1.0, 4, 8, 1);
+
+    let position = geometry.position().unwrap();
+    let uv = geometry.get_attribute("uv").unwrap();
+    let index = geometry.index.as_ref().unwrap();
+    let bounding_box = geometry.compute_bounding_box().unwrap();
+    let poles = [bounding_box.min.y, bounding_box.max.y];
+
+    let mut off_center_poles = 0;
+
+    for i in (0..index.count()).step_by(3) {
+        let face = [index.get_x(i), index.get_x(i + 1), index.get_x(i + 2)];
+
+        for y in poles {
+            let (pole, ring): (Vec<usize>, Vec<usize>) =
+                face.iter().partition(|&&v| position.get_y(v) == y);
+
+            if pole.len() != 1 {
+                continue;
+            }
+
+            let center = (uv.get_x(ring[0]) + uv.get_x(ring[1])) / 2.0;
+
+            if (uv.get_x(pole[0]) - center).abs() > 1e-6 {
+                off_center_poles += 1;
+            }
+        }
+    }
+
+    assert_eq!(
+        off_center_poles, 0,
+        "Pole uvs are centered between their ring vertices."
+    );
 }
 
 #[test]

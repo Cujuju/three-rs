@@ -1,4 +1,4 @@
-// Three.js r187dev - Node System
+// Three.js r188 - Node System
 
 // global
 diagnostic( off, derivative_uniformity );
@@ -28,7 +28,7 @@ var<uniform> render : renderStruct;
 
 
 // codes
-fn tri ( x : f32 ) -> f32 {
+fn fn19 ( x : f32 ) -> f32 {
 
 	
 
@@ -38,17 +38,17 @@ fn tri ( x : f32 ) -> f32 {
 }
 
 
-fn tri3 ( p : vec3<f32> ) -> vec3<f32> {
+fn fn20 ( p : vec3<f32> ) -> vec3<f32> {
 
 	
 
 
-	return vec3<f32>( tri( ( p.z + tri( ( p.y * 1.0 ) ) ) ), tri( ( p.z + tri( ( p.x * 1.0 ) ) ) ), tri( ( p.y + tri( ( p.x * 1.0 ) ) ) ) );
+	return vec3<f32>( fn19( ( p.z + fn19( ( p.y * 1.0 ) ) ) ), fn19( ( p.z + fn19( ( p.x * 1.0 ) ) ) ), fn19( ( p.y + fn19( ( p.x * 1.0 ) ) ) ) );
 
 }
 
 
-fn triNoise3D ( position : vec3<f32>, speed : f32, time : f32 ) -> f32 {
+fn fn21 ( position : vec3<f32>, speed : f32, time : f32 ) -> f32 {
 
 	var nodeVar0 : vec3<f32>;
 	var nodeVar1 : f32;
@@ -64,12 +64,12 @@ fn triNoise3D ( position : vec3<f32>, speed : f32, time : f32 ) -> f32 {
 
 	for ( var i : f32 = 0.0; i <= 3.0; i += 1. ) {
 
-		nodeVar4 = tri3( ( nodeVar3 * vec3<f32>( 2.0 ) ) );
+		nodeVar4 = fn20( ( nodeVar3 * vec3<f32>( 2.0 ) ) );
 		nodeVar0 = ( nodeVar0 + ( nodeVar4 + vec3<f32>( ( time * ( 0.1 * speed ) ) ) ) );
 		nodeVar3 = ( nodeVar3 * vec3<f32>( 1.8 ) );
 		nodeVar1 = ( nodeVar1 * 1.5 );
 		nodeVar0 = ( nodeVar0 * vec3<f32>( 1.2 ) );
-		nodeVar5 = tri( ( nodeVar0.z + tri( ( nodeVar0.x + tri( nodeVar0.y ) ) ) ) );
+		nodeVar5 = fn19( ( nodeVar0.z + fn19( ( nodeVar0.x + fn19( nodeVar0.y ) ) ) ) );
 		nodeVar2 = ( nodeVar2 + ( nodeVar5 / nodeVar1 ) );
 		nodeVar3 = ( nodeVar3 + vec3<f32>( 0.14 ) );
 
@@ -84,7 +84,7 @@ fn triNoise3D ( position : vec3<f32>, speed : f32, time : f32 ) -> f32 {
 
 
 @fragment
-fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
+fn main( @location( 0 ) nodeVarying3 : vec2<f32> ) -> OutputStruct {
 
 	// flow
 	// code
@@ -92,7 +92,7 @@ fn main( @location( 0 ) nodeVarying4 : vec2<f32> ) -> OutputStruct {
 
 	// result
 
-	output.color = vec4<f32>( vec3<f32>( triNoise3D( vec3<f32>( nodeVarying4, 0.5 ), 1.0, render.nodeUniform0 ) ), 1.0 );
+	output.color = vec4<f32>( vec3<f32>( fn21( vec3<f32>( nodeVarying3, 0.5 ), 1.0, render.nodeUniform0 ) ), 1.0 );
 
 	return output;
 

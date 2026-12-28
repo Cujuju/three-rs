@@ -65,7 +65,7 @@ pub fn draw_kernels() -> DrawKernels {
     //     firstInstance: 'uint',
     //     offset: 'uint'
     // }, 'DrawBuffer' );
-    // const drawStorage = storage( drawBuffer, drawBufferStruct, drawBuffer.count );
+    // const drawStorage = storageStruct( drawBuffer, drawBufferStruct );
     // ```
     let layout = struct_type(
         "DrawBuffer",
@@ -84,7 +84,7 @@ pub fn draw_kernels() -> DrawKernels {
     //     const halfTime = sin( time.mul( 0.5 ) );
     //     const instanceCount = max( ( pow( halfTime.add( 1 ), 4.0 ) ).mul( instances ), 100 ).toVar( 'instanceCount' );
     //     atomicStore( drawStorage.get( 'instanceCount' ), instanceCount );
-    // } )().compute( instances );
+    // } )().compute( instances ).setName( 'Indirect Draw / Update Instance Count' );
     // ```
     let draw = {
         let half_time = time().mul(float(0.5)).sin();
@@ -98,26 +98,27 @@ pub fn draw_kernels() -> DrawKernels {
                 float(100.0),
             ),
         );
-        ComputeFlow::new(
+        let mut flow = ComputeFlow::new(
             vec![
                 instance_count.clone(),
                 atomic_store(draw_storage.get("instanceCount"), instance_count),
             ],
             INSTANCES,
-        )
+        );
+        flow.name = Some("Indirect Draw / Update Instance Count".to_string());
+        flow
     };
 
     // ```js
     // computeInitDrawBuffer = Fn( () => {
-    //     const drawInfo = drawStorage;
-    //     drawInfo.get( 'vertexCount' ).assign( 3 );
-    //     atomicStore( drawInfo.get( 'instanceCount' ), uint( 0 ) );
-    //     drawInfo.get( 'firstVertex' ).assign( 0 );
-    //     drawInfo.get( 'firstInstance' ).assign( 0 );
-    //     drawInfo.get( 'offset' ).assign( 0 );
-    // } )().compute( 1 );
+    //     drawStorage.get( 'vertexCount' ).assign( 3 );
+    //     atomicStore( drawStorage.get( 'instanceCount' ), uint( 0 ) );
+    //     drawStorage.get( 'firstVertex' ).assign( 0 );
+    //     drawStorage.get( 'firstInstance' ).assign( 0 );
+    //     drawStorage.get( 'offset' ).assign( 0 );
+    // } )().compute( 1 ).setName( 'Indirect Draw / Reset Arguments' );
     // ```
-    let init = ComputeFlow::new(
+    let mut init = ComputeFlow::new(
         vec![
             draw_storage.get("vertexCount").assign(uint(3)),
             atomic_store(draw_storage.get("instanceCount"), uint(0)),
@@ -127,6 +128,7 @@ pub fn draw_kernels() -> DrawKernels {
         ],
         1,
     );
+    init.name = Some("Indirect Draw / Reset Arguments".to_string());
 
     DrawKernels {
         draw_buffer,

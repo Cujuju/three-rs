@@ -7,13 +7,13 @@ use std::rc::Rc;
 use crate::math::{Matrix3, Matrix4, Plane};
 use crate::nodes::node::{BufferId, BufferNode, BufferSource, Node, NodeRef, Type};
 use crate::nodes::tsl::{
-    boolean, diffuse_color, discard, float, fwidth, if_then, int, loop_n, position_view,
-    smoothstep, to_var,
+    boolean, camera_world_matrix, diffuse_color, discard, float, fwidth, if_then, int, loop_n,
+    position_view, smoothstep, to_var, vec4_join,
 };
 use crate::objects::ClippingGroup;
 
 /// `ClippingContext` — the clipping planes in force for one render item,
-/// already in view space.
+/// already in view space — or, under an `ArrayCamera`, in world space.
 ///
 /// three keeps one context per `ClippingGroup` per render context and
 /// re-projects its planes in place every frame. The port builds the contexts
@@ -22,8 +22,8 @@ use crate::objects::ClippingGroup;
 /// with planes) hands out none.
 ///
 /// Each plane is stored the way `ClippingContext.projectPlanes()` stores it:
-/// the view-space normal negated in `xyz` and the constant in `w`, so that a
-/// point is clipped when `dot( positionView, plane.xyz ) > plane.w`.
+/// the normal negated in `xyz` and the constant in `w`, so that a
+/// point is clipped when `dot( position, plane.xyz ) > plane.w`.
 ///
 /// `Hash` covers only the two counts and `hardware`: those change the
 /// generated WGSL (`RenderObject.getCacheKey()` reads the context's
@@ -60,7 +60,9 @@ impl std::hash::Hash for ClippingContext {
 /// clips in hardware.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClippingView {
-    /// `viewMatrix` — `camera.matrixWorldInverse`.
+    /// `viewMatrix` — `camera.matrixWorldInverse`, or the identity for an
+    /// `ArrayCamera`: its sub-cameras share the planes, so they stay in world
+    /// space and the shader takes the position there.
     pub view_matrix: Matrix4,
     /// `viewNormalMatrix.getNormalMatrix( viewMatrix )`.
     pub view_normal_matrix: Matrix3,
@@ -155,12 +157,27 @@ fn plane_buffer(source: BufferSource, count: usize) -> impl Fn(&NodeRef) -> Node
         source,
         element_ty: Type::Vec4,
         count,
+        name: Default::default(),
     });
     move |index| {
         NodeRef::new(Node::BufferElement {
             buffer: buffer.clone(),
             index: index.clone(),
         })
+    }
+}
+
+/// `ClippingNode.setup()`'s `this.position`: the point the planes are tested
+/// against, in the space they are in — view space, or world space under an
+/// `ArrayCamera`, whose sub-cameras share the planes ([`ClippingView`]). One
+/// per clipping node, so its loops share it.
+fn clipping_position(array_camera: bool) -> NodeRef {
+    if array_camera {
+        camera_world_matrix()
+            .mul(vec4_join(vec![position_view(), float(1.0)]))
+            .xyz()
+    } else {
+        position_view()
     }
 }
 
@@ -172,7 +189,8 @@ fn plane_buffer(source: BufferSource, count: usize) -> impl Fn(&NodeRef) -> Node
 /// `NodeMaterial.setupClipping()` pushes it first in the fragment flow — ahead
 /// of `setupDepth()`, the diffuse colour and the mask discard — whenever the
 /// material does not take [`clipping_alpha`] instead.
-pub(crate) fn clipping(context: &ClippingContext) -> Vec<NodeRef> {
+pub(crate) fn clipping(context: &ClippingContext, array_camera: bool) -> Vec<NodeRef> {
+    let position = clipping_position(array_camera);
     let mut statements = Vec::new();
     let union = context.union.len();
     if !context.hardware_clipping() && union > 0 {
@@ -180,7 +198,7 @@ pub(crate) fn clipping(context: &ClippingContext) -> Vec<NodeRef> {
         statements.push(loop_n("i", int(union as i64), |i| {
             let plane = planes(i);
             vec![if_then(
-                position_view().dot(plane.xyz()).greater_than(plane.w()),
+                position.dot(plane.xyz()).greater_than(plane.w()),
                 vec![discard()],
             )]
         }));
@@ -193,7 +211,7 @@ pub(crate) fn clipping(context: &ClippingContext) -> Vec<NodeRef> {
         statements.push(loop_n("i", int(intersection as i64), |i| {
             let plane = planes(i);
             vec![clipped.assign(
-                position_view()
+                position
                     .dot(plane.xyz())
                     .greater_than(plane.w())
                     .and(clipped.clone()),
@@ -213,7 +231,8 @@ pub(crate) fn clipping(context: &ClippingContext) -> Vec<NodeRef> {
 /// [`clipping`] when the material has `alphaToCoverage` and the target is
 /// multisampled, and `setup()` adds it to the flow after `setupLighting()` —
 /// once the diffuse alpha is final. A material with a `fragmentNode` drops it.
-pub(crate) fn clipping_alpha(context: &ClippingContext) -> Vec<NodeRef> {
+pub(crate) fn clipping_alpha(context: &ClippingContext, array_camera: bool) -> Vec<NodeRef> {
+    let position = clipping_position(array_camera);
     let distance = to_var(Some("distanceToPlane"), float(0.0));
     let gradient = to_var(Some("distanceToGradient"), float(0.0));
     let clip_opacity = to_var(Some("clipOpacity"), float(1.0));
@@ -221,7 +240,7 @@ pub(crate) fn clipping_alpha(context: &ClippingContext) -> Vec<NodeRef> {
     // `distanceToPlane` and `distanceToGradient` for one plane.
     let fade = |plane: &NodeRef| {
         vec![
-            distance.assign(position_view().dot(plane.xyz()).negate().add(plane.w())),
+            distance.assign(position.dot(plane.xyz()).negate().add(plane.w())),
             gradient.assign(fwidth(distance.clone()).div(2.0)),
         ]
     };
@@ -259,7 +278,8 @@ pub(crate) fn clipping_alpha(context: &ClippingContext) -> Vec<NodeRef> {
 /// [`hardware_clipping`](ClippingContext::hardware_clipping) holds; the
 /// count goes in [`MaterialFlow::clip_distances`](crate::nodes::builder::MaterialFlow::clip_distances),
 /// which declares the builtin.
-pub(crate) fn hardware_clipping(context: &ClippingContext) -> NodeRef {
+pub(crate) fn hardware_clipping(context: &ClippingContext, array_camera: bool) -> NodeRef {
+    let position = clipping_position(array_camera);
     let union = context.union.len();
     let planes = plane_buffer(BufferSource::ClippingUnion, union);
     loop_n("i", int(union as i64), |i| {
@@ -269,7 +289,7 @@ pub(crate) fn hardware_clipping(context: &ClippingContext) -> NodeRef {
             snippet: "varyings.hw_clip_distances[ i ]".into(),
             ty: Type::F32,
         });
-        vec![target.assign(position_view().dot(plane.xyz()).sub(plane.w()).negate())]
+        vec![target.assign(position.dot(plane.xyz()).sub(plane.w()).negate())]
     })
 }
 
@@ -290,19 +310,26 @@ pub(crate) struct MaterialClipping {
 impl MaterialClipping {
     /// `setupHardwareClipping()` and `setupClipping()` for a material with
     /// `alphaToCoverage` on a multisampled target (`alpha_to_coverage`) or
-    /// without.
-    pub(crate) fn new(context: Option<&ClippingContext>, alpha_to_coverage: bool) -> Self {
+    /// without, drawn through an `ArrayCamera` (`array_camera`) or not.
+    pub(crate) fn new(
+        context: Option<&ClippingContext>,
+        alpha_to_coverage: bool,
+        array_camera: bool,
+    ) -> Self {
         let Some(context) = context else {
             return Self::default();
         };
-        let hardware = context
-            .hardware_clipping()
-            .then(|| (hardware_clipping(context), context.union.len()));
+        let hardware = context.hardware_clipping().then(|| {
+            (
+                hardware_clipping(context, array_camera),
+                context.union.len(),
+            )
+        });
         let any = !context.union.is_empty() || !context.intersection.is_empty();
         let (first, alpha) = match (any, alpha_to_coverage) {
             (false, _) => (Vec::new(), Vec::new()),
-            (true, false) => (clipping(context), Vec::new()),
-            (true, true) => (Vec::new(), clipping_alpha(context)),
+            (true, false) => (clipping(context, array_camera), Vec::new()),
+            (true, true) => (Vec::new(), clipping_alpha(context, array_camera)),
         };
         Self {
             first,

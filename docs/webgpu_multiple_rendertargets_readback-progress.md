@@ -42,6 +42,7 @@ and `steady_frame_builds_nothing` failed. The example now owns both materials
 and swaps them into the quad only when the selection changes (72d22f6).
 
 The ungraded branch was run by hand (`THREE_RS_SELECTION=diffuse|normal`).
-`'diffuse'` shows the knot read back through the `DataTexture`. `'normal'` is
-black, because the page never names `readbackTarget`'s textures, so `normal`
-is not written (§52.4).
+`'diffuse'` shows the knot read back through the `DataTexture`. `'normal'` was
+black then; since r188 it is the knot's colour too, because the page never
+names `readbackTarget`'s textures and an unnamed one gets the material's
+output (§52.4).

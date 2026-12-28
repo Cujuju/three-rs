@@ -168,6 +168,17 @@ impl TrackInterpolant {
         }
     }
 
+    /// `interpolant._cachedIndex = 0`.
+    pub(crate) fn reset_cached_index(&mut self) {
+        match self {
+            Self::Discrete(i) => i.reset_cached_index(),
+            Self::Linear(i) => i.reset_cached_index(),
+            Self::Bezier(i) => i.reset_cached_index(),
+            Self::Smooth(i) => i.reset_cached_index(),
+            Self::QuaternionLinear(i) => i.reset_cached_index(),
+        }
+    }
+
     /// `interpolant.resultBuffer`.
     pub fn result_buffer(&self) -> &[f64] {
         match self {

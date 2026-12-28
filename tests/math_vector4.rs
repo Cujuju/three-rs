@@ -3,7 +3,7 @@
 mod support;
 
 use support::{close, EPS, W, X, Y, Z};
-use three_rs::math::{Matrix4, Vector4};
+use three_rs::math::{Matrix4, Quaternion, Vector4};
 
 fn primes_matrix4() -> Matrix4 {
     Matrix4::from_rows(
@@ -451,6 +451,28 @@ fn multiply() {
         (a.x, a.y, a.z, a.w),
         (2.0 * X * X, 2.0 * Y * Y, 2.0 * Z * Z, 2.0 * W * W)
     );
+}
+
+/// three has no unit test for this one; the clamp came with its r188
+/// implementation, for a quaternion that rounding left a hair over unit length.
+#[test]
+fn set_axis_angle_from_quaternion_clamps_w() {
+    for (w, angle) in [
+        (1.0 + 1e-15, 0.0),
+        (-1.0 - 1e-15, 2.0 * std::f64::consts::PI),
+    ] {
+        let q = Quaternion::new(0.0, 0.0, 0.0, w);
+        let mut a = Vector4::default();
+        a.set_axis_angle_from_quaternion(&q);
+        assert_eq!((a.x, a.y, a.z, a.w), (1.0, 0.0, 0.0, angle), "w = {w}");
+    }
+
+    let half = std::f64::consts::FRAC_PI_4;
+    let q = Quaternion::new(0.0, half.sin(), 0.0, half.cos());
+    let mut a = Vector4::default();
+    a.set_axis_angle_from_quaternion(&q);
+    close(a.y, 1.0, EPS, "axis");
+    close(a.w, std::f64::consts::FRAC_PI_2, EPS, "angle");
 }
 
 #[test]

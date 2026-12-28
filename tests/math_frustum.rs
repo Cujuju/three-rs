@@ -358,3 +358,33 @@ fn intersects_box() {
     let intersects = a.intersects_box(&box3);
     assert!(intersects, "Successful intersection");
 }
+
+/// `reversedDepth = true`, which three has no case for: near is depth 1 and
+/// far depth 0, and the frustum is the one of the usual projection.
+#[test]
+fn a_reversed_projection_has_the_same_frustum() {
+    let system = CoordinateSystem::WebGpu;
+    let build = |orthographic: bool, reversed: bool| {
+        let mut m = Matrix4::default();
+        if orthographic {
+            m.make_orthographic_with_depth(-1.0, 1.0, 1.0, -1.0, 1.0, 100.0, system, reversed);
+        } else {
+            m.make_perspective_with_depth(-1.0, 1.0, 1.0, -1.0, 1.0, 100.0, system, reversed);
+        }
+        let mut frustum = Frustum::default();
+        frustum.set_from_projection_matrix(&m, system, reversed);
+        (m, frustum)
+    };
+    for orthographic in [false, true] {
+        let (matrix, reversed) = build(orthographic, true);
+        let depth = |z| Vector3::new(0.0, 0.0, z).apply_matrix4(&matrix).z;
+        assert!((depth(-1.0) - 1.0).abs() < 1e-12);
+        assert!(depth(-100.0).abs() < 1e-12);
+
+        let (_, usual) = build(orthographic, false);
+        for (plane, expected) in reversed.planes.iter().zip(&usual.planes) {
+            assert!(plane.normal.distance_to(&expected.normal) < 1e-9);
+            assert!((plane.constant - expected.constant).abs() < 1e-9);
+        }
+    }
+}

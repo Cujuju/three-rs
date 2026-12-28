@@ -208,6 +208,33 @@ fn holed_shape() -> Shape {
     shape
 }
 
+/// A clockwise square with a hole of each winding.
+fn clockwise_holed_shape() -> Shape {
+    let mut shape = Shape::new();
+    shape
+        .move_to(-4.0, -4.0)
+        .line_to(-4.0, 4.0)
+        .line_to(4.0, 4.0)
+        .line_to(4.0, -4.0)
+        .line_to(-4.0, -4.0);
+
+    let mut clockwise = Path::new();
+    clockwise
+        .move_to(-3.0, -2.0)
+        .line_to(-2.0, 1.0)
+        .line_to(-1.0, -2.0)
+        .line_to(-3.0, -2.0);
+    let mut counter_clockwise = Path::new();
+    counter_clockwise
+        .move_to(1.0, -2.0)
+        .line_to(3.0, -2.0)
+        .line_to(2.0, 1.0)
+        .line_to(1.0, -2.0);
+
+    shape.holes = vec![clockwise, counter_clockwise];
+    shape
+}
+
 fn knot_curve() -> CatmullRomCurve3 {
     CatmullRomCurve3::new(vec![
         Vector3::new(-10.0, 0.0, 10.0),
@@ -422,6 +449,14 @@ fn extrude_geometries() {
         &extrude_geometry(&[heart_shape(), holed_shape()], &options),
         &reference["extrude_flat"],
         "extrude_flat",
+    );
+
+    let mut options = ExtrudeGeometryOptions::default();
+    options.bevel_segments = 1;
+    assert_geometry(
+        &extrude_geometry(&[clockwise_holed_shape()], &options),
+        &reference["extrude_clockwise_holed"],
+        "extrude_clockwise_holed",
     );
 
     let mut options = ExtrudeGeometryOptions::default();

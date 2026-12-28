@@ -66,7 +66,9 @@ pub struct ComputeCounts {
 #[non_exhaustive]
 pub struct RenderCounts {
     /// Draw calls (`drawArrays` / `drawElements`; here `draw` /
-    /// `draw_indexed`), instanced draws counting once.
+    /// `draw_indexed`), instanced draws counting once. An indirect draw
+    /// (`geometry.setIndirect()`) is not counted, here or in the primitives
+    /// below: its counts live in a GPU buffer.
     pub calls: u64,
     /// Primitives, with the instance count multiplied in, as three.js counts
     /// them.
@@ -101,7 +103,7 @@ pub struct BuildCounts {
     /// GPU buffers created for bindings: a draw's uniform groups, bone
     /// matrices and morph influences the first time it is drawn, an
     /// `InstancedBufferAttribute`'s buffer the first time it is drawn or when
-    /// it outgrows the one it has, a `range()` / `uniformArray()` /
+    /// it outgrows the one it has, a `uniformArray()` /
     /// instanced-attribute buffer, an `instancedArray()`'s storage
     /// (issue #137).
     pub buffers_created: u64,

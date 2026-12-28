@@ -1,6 +1,6 @@
 //! Port of three.js examples/webgpu_parallax_uv.html. A repeating ice layer
 //! modulates the view-dependent offset into a second ice texture. Both the
-//! blurred sky and the material's lighting use the same filtered HDR image.
+//! blurred sky and the material's lighting come from the same HDR image.
 
 use std::rc::Rc;
 use three_rs::addons::controls::OrbitControls;
@@ -54,7 +54,7 @@ pub fn init() -> App {
     let mut environment = PmremEnvironment::from_equirectangular(&hdr);
     environment.update(&mut renderer).unwrap();
     scene.environment = Some(environment.handle());
-    scene.background = Some(Background::Pmrem(environment.handle()));
+    scene.background = Some(Background::Equirectangular(hdr));
     scene.background_blurriness = 0.4;
 
     let loader = TextureLoader::new();

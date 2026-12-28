@@ -8,19 +8,24 @@ pub(crate) mod fields;
 pub mod lighting_model;
 pub(crate) mod line2;
 mod node_material;
+mod node_material_instance;
 pub mod phong;
 pub mod physical;
 pub(crate) mod toon;
 pub mod transmission;
+pub mod volume;
 
 pub use node_material::{
-    background_color_node, background_environment_color_node, background_node_color_node,
-    background_pmrem_color_node, background_vertex_node, instanced_range, output_fragment_node,
-    quad_vertex_node, render_output, setup, shadow_material, shadow_material_for,
-    tone_mapping_node, AoContext, MrtContext, OutputContext, SetupContext,
+    background_blur_color_node, background_color_node, background_environment_color_node,
+    background_node_color_node, background_pmrem_color_node, background_vertex_node,
+    dithered_output_fragment_node, output_fragment_node, quad_vertex_node, render_output,
+    render_output_to, render_output_with_alpha, render_output_with_dithering, setup,
+    shadow_material, shadow_material_for, tone_mapping_node, AoContext, IndirectDiffuseContext,
+    IndirectSpecularContext, MrtContext, OutputContext, SetupContext,
 };
 
 pub use blending::{BlendEquation, BlendFactor, BlendMode, Blending};
+pub use node_material_instance::{MaterialValue, NodeMaterialRef};
 
 use std::cell::Cell;
 
@@ -61,6 +66,13 @@ impl MaterialId {
     /// The number itself, for keying on.
     pub fn get(&self) -> usize {
         self.0
+    }
+
+    /// The same id again, for meshes that draw one material: three's hold the
+    /// one object, the port's a copy each, and the renderer then sets the
+    /// material up once for all of them. Only for copies nothing edits.
+    pub(crate) fn share(&self) -> Self {
+        Self(self.0)
     }
 }
 
@@ -227,6 +239,47 @@ pub enum MaterialKind {
     /// [`gradient_map`](MeshBasicNodeMaterial::gradient_map) (or a fixed
     /// two-step ramp without one). See `crate::materials::toon`.
     Toon,
+    /// `MeshMatcapNodeMaterial` — no lights: `setupVariants()` multiplies the
+    /// diffuse colour by [`matcap`](MeshBasicNodeMaterial::matcap) read at the
+    /// view-space normal, and the material's `lights` stays false.
+    Matcap,
+}
+
+/// The own properties of a `NodeMaterial` subclass, where the subclass is not
+/// one of the crate's [`MaterialKind`]s: `WoodNodeMaterial`'s `centerSize` and
+/// the eighteen beside it.
+///
+/// In three such a class sets `this.centerSize`, and its nodes read it back
+/// per draw with `uniform( … ).onObjectUpdate( ( { material } ) =>
+/// material.centerSize )`, so every material of the class shares one graph and
+/// one program. Here the class puts one value of its own type `T` behind an
+/// `Rc` in [`MeshBasicNodeMaterial::subclass`], and a
+/// [`uniform_frame`](crate::nodes::tsl::uniform_frame) callback asks
+/// [`NodeFrame::material`](crate::nodes::NodeFrame::material) for it. A `T`
+/// that is a `RefCell` can be edited between frames, which reaches the next
+/// one. A material's clone shares the value.
+#[derive(Clone)]
+pub struct SubclassProperties(std::rc::Rc<dyn std::any::Any>);
+
+impl SubclassProperties {
+    /// Share `properties` with the material.
+    pub fn new<T: 'static>(properties: std::rc::Rc<T>) -> Self {
+        Self(properties)
+    }
+
+    /// The properties, if they are a `T`: whether the material is of the class
+    /// that defines `T`.
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl std::fmt::Debug for SubclassProperties {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SubclassProperties")
+            .field(&std::rc::Rc::as_ptr(&self.0).cast::<u8>())
+            .finish()
+    }
 }
 
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
@@ -243,17 +296,18 @@ pub enum MaterialKind {
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
 ///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
-///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `cast_shadow_node` — needs
+///   `blending`, `alpha_to_coverage`, `world_units`, `size_attenuation`, `mask_node`, `mask_shadow_node`,
+///   `cast_shadow_node`, `cast_shadow_position_node` — needs
 ///   [`set_needs_update`](Self::set_needs_update) after it changes, which is
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
-///   `roughness`, `bump_scale`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
+///   `roughness`, `bump_scale`, `displacement_scale`, `displacement_bias`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
 ///   fields and the blend factors are pipeline state, keyed per draw, and need
 ///   nothing either.
-/// - a map's (or `env_map`'s) filters and wrap modes need nothing: they are
+/// - a map's (or `env_map`'s) filters, wrap modes and uv channel need nothing: they are
 ///   part of the program's cache key, read off the textures at every draw, as
 ///   three's WebGPU backend reads them in `getMaterialCacheKey()`.
 #[derive(Clone, Debug)]
@@ -297,6 +351,13 @@ pub struct MeshBasicNodeMaterial {
     /// owns the generated atlas; `scene.environment` reaches the same place by
     /// being copied onto every material that has none of its own.
     pub pmrem_env: Option<environment::PmremHandle>,
+    /// `NodeMaterial.envNode` on a PBR material: a graph over
+    /// `pmremTexture()`s, read ahead of the material's `envMap`
+    /// ([`pmrem_env`](Self::pmrem_env)) and of the scene's environment.
+    ///
+    /// Three's `MeshBasicNodeMaterial`, Lambert and Phong read an `envNode`
+    /// too, as a plain cube lookup; the port does not, and says so.
+    pub env_node: Option<environment::EnvironmentNode>,
     /// `NodeMaterial.colorNode` — replaces the `materialColor` uniform in
     /// `setupDiffuseColor()`.
     pub color_node: Option<NodeRef>,
@@ -376,12 +437,13 @@ pub struct MeshBasicNodeMaterial {
     /// Whether `PhysicalLightingModel.indirectSpecular()` reads the
     /// environment's specular radiance. `true` is three's model.
     ///
-    /// `false` is the patch `webgpu_postprocessing_ssr_denoise` applies to
+    /// `false` is the patch `webgpu_postprocessing_ssr_denoise` (a page three.js
+    /// r188 deleted) applied to
     /// `PhysicalLightingModel.prototype.indirectSpecular`, where screen-space
     /// reflections supply all the specular: `builder.context.radiance =
     /// vec3( 0 )` and, on a clearcoat model, `clearcoatRadiance.assign(
     /// vec3( 0 ) )`, before the original method runs. The environment's
-    /// diffuse term (`iblIrradiance`) is untouched, and `EnvironmentNode`
+    /// diffuse term (`irradiance`) is untouched, and `EnvironmentNode`
     /// still samples `radiance`, as three's dump does; only the read in
     /// `indirectSpecular` becomes the zero vector. Three patches the
     /// prototype for the whole page; the port scopes it to the material,
@@ -392,11 +454,20 @@ pub struct MeshBasicNodeMaterial {
     /// `material.maskNode` — `NodeMaterial.setupDiscard()` turns it into
     /// `If( mask.not(), () => Discard() )` at the top of the fragment.
     pub mask_node: Option<NodeRef>,
+    /// `material.maskShadowNode` — replaces [`mask_node`](Self::mask_node)
+    /// while the material is drawn into a shadow map, so an object that is
+    /// cut away for the camera can still cast its whole shadow
+    /// (`bool_(true)`). `None` casts the shadow `mask_node` cuts.
+    pub mask_shadow_node: Option<NodeRef>,
     /// `material.castShadowNode` — the colour this material casts into the
     /// shadow map's colour target, which receivers tint their shadow by when
     /// `renderer.shadowMap.transmitted` is on (`docs/nodes.md` §43).
     /// `Renderer._getShadowNodes()` reads its `.rgb` and `.a`.
     pub cast_shadow_node: Option<NodeRef>,
+    /// `material.castShadowPositionNode` — the local position this material's
+    /// casters are drawn at in a shadow map, in place of
+    /// [`position_node`](Self::position_node). `None` keeps that one.
+    pub cast_shadow_position_node: Option<NodeRef>,
     /// `material.receivedShadowPositionNode` —
     /// `ShadowBaseNode.setupShadowPosition()` assigns it to
     /// `shadowPositionWorld` instead of `positionWorld`.
@@ -437,6 +508,10 @@ pub struct MeshBasicNodeMaterial {
     /// the direct light's `dotNL * 0.5 + 0.5` through. Read by the `Toon`
     /// kind only.
     pub gradient_map: Option<Texture>,
+    /// `MeshMatcapMaterial.matcap` — the picture of a lit sphere the colour is
+    /// multiplied by, read at `matcapUV`. Without one the multiplier is a
+    /// vertical grey ramp. Read by the `Matcap` kind only.
+    pub matcap: Option<Texture>,
     /// `MeshStandardMaterial.aoMap` / `.aoMapIntensity` — `materialAO`,
     /// `tex.r.sub( 1 ).mul( aoMapIntensity ).add( 1 )`, assigned to the
     /// `AmbientOcclusion` property by `NodeMaterial.setupAmbientOcclusion()`.
@@ -448,23 +523,41 @@ pub struct MeshBasicNodeMaterial {
     pub ao_map_intensity: f64,
     /// `material.lightMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) —
-    /// read by [`material_light_map`](crate::nodes::tsl::material_light_map)
-    /// only: three's `setupLightMap()` (an `IrradianceNode` in the lights
-    /// list) is not ported, so the material's own flow does not apply it.
+    /// baked irradiance, [`material_light_map`](crate::nodes::tsl::material_light_map),
+    /// added to the scene's by `setupLightMap()`'s `IrradianceNode`. A basic
+    /// material is lit by the map over pi instead of by a constant 1
+    /// (`BasicLightMapNode`). Sampled at the texture's own `channel`, which
+    /// three's exporters set to 1 for a second uv set.
     pub light_map: Option<Texture>,
     /// `material.lightMapIntensity`, on the same materials as
     /// [`light_map`](Self::light_map) — the `materialLightMap` scale.
     pub light_map_intensity: f64,
+    /// `NodeMaterial.lightMapNode` — replaces [`light_map`](Self::light_map)
+    /// and its intensity in `setupLightMap()`.
+    pub light_map_node: Option<NodeRef>,
     /// `material.specularMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
-    /// `MeshPhongMaterial`) — read by
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength)
-    /// only; the Phong flow does not apply it.
+    /// `MeshPhongMaterial`) —
+    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
+    /// its red channel: scales Phong's highlight and Basic's environment
+    /// reflection. three's Lambert accepts the map and, with no highlight and
+    /// no environment here, has nothing to scale.
     pub specular_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpMap` / `.bumpScale` — `BumpMapNode`.
     pub bump_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpScale` — scales [`bump_map`](Self::bump_map)'s
     /// derivative before it perturbs the normal.
     pub bump_scale: f64,
+    /// `material.displacementMap` — its red channel moves each vertex along
+    /// the object-space normal, in the vertex stage, after morphing and
+    /// skinning and before batching and instancing. Three's Standard,
+    /// Physical, Phong, Lambert, Toon, Normal and Matcap materials have the
+    /// property, but `NodeMaterial.setupPosition()` tests it on every kind,
+    /// and so does the port. The shadow pass displaces the caster too.
+    pub displacement_map: Option<Texture>,
+    /// `material.displacementScale` — how far a white texel moves the vertex.
+    pub displacement_scale: f64,
+    /// `material.displacementBias` — added to the scaled texel.
+    pub displacement_bias: f64,
     /// `MeshPhysicalMaterial`'s own fields. Nothing on this rung sets them, but
     /// rung 10's glTF materials will: `KHR_materials_specular` is
     /// `specularIntensity` + `specularColor`, and `ior` drives the dielectric
@@ -494,6 +587,16 @@ pub struct MeshBasicNodeMaterial {
     pub sheen_color: Color,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     pub sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`, in `[0, 1]`: how far the
+    /// specular lobe is turned back towards the viewer. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useRetroreflection`, which builds a second
+    /// GGX lobe about the reflected view direction and blends by it.
+    pub retroreflectivity: f64,
+    /// `MeshPhysicalMaterial.dispersion`: how far the index of refraction
+    /// spreads between red and blue. Above zero it is
+    /// `MeshPhysicalNodeMaterial.useDispersion`, which refracts each channel
+    /// on its own. Only a transmissive material reads it.
+    pub dispersion: f64,
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
@@ -541,14 +644,20 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhysicalMaterial.iridescenceIOR` — the thin film's index of
     /// refraction.
     pub iridescence_ior: f64,
-    /// `MeshPhysicalMaterial.iridescenceThicknessRange` — `[ minimum, maximum ]`
-    /// in nanometres. With no
-    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) only the
-    /// maximum is read, which is three's own behaviour, not a typo.
-    pub iridescence_thickness_range: [f64; 2],
+    /// `MeshPhysicalMaterial.iridescenceThicknessMinimum` — the film thickness
+    /// in nanometres where
+    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) is 0.
+    /// Unread without a map.
+    pub iridescence_thickness_minimum: f64,
+    /// `MeshPhysicalMaterial.iridescenceThicknessMaximum` — the film thickness
+    /// in nanometres where
+    /// [`iridescence_thickness_map`](Self::iridescence_thickness_map) is 1, and
+    /// everywhere without a map.
+    pub iridescence_thickness_maximum: f64,
     /// `MeshPhysicalMaterial.iridescenceThicknessMap` — its **green** channel
-    /// interpolates the film thickness between the two ends of
-    /// [`iridescence_thickness_range`](Self::iridescence_thickness_range).
+    /// interpolates the film thickness from
+    /// [`iridescence_thickness_minimum`](Self::iridescence_thickness_minimum) to
+    /// [`iridescence_thickness_maximum`](Self::iridescence_thickness_maximum).
     pub iridescence_thickness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.clearcoatNormalMap` / `.clearcoatNormalScale`.
     /// The clearcoat lobe's own normal, through the same TBN sub-build the
@@ -587,6 +696,17 @@ pub struct MeshBasicNodeMaterial {
     /// The port assigns `positionNode` first and then the instance transform.
     /// `SpriteNodeMaterial` reads it a second time in `setupPositionView()`.
     pub position_node: Option<NodeRef>,
+    /// `NodeMaterial.geometryNode` — logic that modifies the geometry's data
+    /// once or per animation step, built in the vertex stage ahead of the clip
+    /// position and otherwise unread. It is usually a compute kernel, whose
+    /// [`ComputeFlow`](crate::nodes::ComputeFlow) converts with `.into()`: the
+    /// renderer dispatches it once per frame before the pass that draws with
+    /// the material (`docs/nodes.md` §101.3).
+    ///
+    /// Three takes an `Fn` and runs it with the builder's `geometry` and
+    /// `object` when the material is first built. Here the caller builds the
+    /// node, with the mesh in hand.
+    pub geometry_node: Option<NodeRef>,
     /// `SpriteNodeMaterial.scaleNode` / `.rotationNode`.
     pub scale_node: Option<NodeRef>,
     /// `SpriteNodeMaterial.rotationNode` — replaces the `materialRotation`
@@ -651,6 +771,48 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshStandardNodeMaterial.roughnessNode` — see
     /// [`metalness_node`](Self::metalness_node).
     pub roughness_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessColorNode` — the colour light scatters
+    /// through the object with, which turns the subsurface term on. A
+    /// [`physical`](Self::physical) material with this set is three's
+    /// `MeshSSSNodeMaterial`; left `None`, as in three, it is a plain
+    /// physical one and the five nodes below are not read.
+    pub thickness_color_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessDistortionNode` — how far the light
+    /// bends along the normal. `None` is three's `float( 0.1 )`.
+    pub thickness_distortion_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessAmbientNode` — scattering seen from
+    /// every angle. `None` is three's `float( 0.0 )`.
+    pub thickness_ambient_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessAttenuationNode` — the scattered
+    /// light's strength. `None` is three's `float( 0.1 )`.
+    pub thickness_attenuation_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessPowerNode` — the tightness of the lobe
+    /// around the light. `None` is three's `float( 2.0 )`.
+    pub thickness_power_node: Option<NodeRef>,
+    /// `MeshSSSNodeMaterial.thicknessScaleNode` — the lobe's gain. `None` is
+    /// three's `float( 10.0 )`.
+    pub thickness_scale_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.clearcoatNode` / `.clearcoatRoughnessNode` —
+    /// the coat's two `setupVariants()` inputs, replacing the
+    /// `materialClearcoat` / `materialClearcoatRoughness` uniforms (and their
+    /// maps). Setting `clearcoat_node` turns the coat's lobe on whatever
+    /// `clearcoat` is, as `useClearcoat` is `clearcoat > 0 || clearcoatNode
+    /// !== null`.
+    pub clearcoat_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.retroreflectivityNode`, replacing the
+    /// `materialRetroreflectivity` uniform. Setting it turns the lobe on
+    /// whatever `retroreflectivity` is.
+    pub retroreflectivity_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.dispersionNode`, replacing the
+    /// `materialDispersion` uniform. Setting it turns dispersion on whatever
+    /// `dispersion` is.
+    pub dispersion_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
+    /// [`clearcoat_node`](Self::clearcoat_node).
+    pub clearcoat_roughness_node: Option<NodeRef>,
+    /// The properties a subclass adds to the material, for the object-update
+    /// uniforms of its own nodes to read back — see [`SubclassProperties`].
+    pub subclass: Option<SubclassProperties>,
     /// `NodeMaterial.depthNode` — `setupDepth()`'s value, written to the
     /// fragment stage's `@builtin( frag_depth )` output. Set only when the
     /// material is drawn with a depth buffer (three checks
@@ -671,6 +833,10 @@ pub struct MeshBasicNodeMaterial {
     pub context_node: Option<crate::nodes::ContextValue>,
     /// `Material.side` — which face(s) are drawn.
     pub side: Side,
+    /// `Material.shadowSide` — which face(s) cast shadows. `None`, the
+    /// default, casts from the faces `side` does not draw, or with a VSM
+    /// shadow map from the ones it does.
+    pub shadow_side: Option<Side>,
     /// `Material.visible` — `_projectObject()` skips an object whose material is
     /// not visible.
     pub visible: bool,
@@ -753,6 +919,16 @@ pub struct MeshBasicNodeMaterial {
     /// `Background`'s material samples the cube map through the background
     /// uniforms rather than an env map.
     pub name: &'static str,
+    /// `NodeMaterialInstance.nodeMaterial`: the node material whose shader
+    /// this one draws with. Set by [`instance`](Self::instance).
+    pub node_material: Option<NodeMaterialRef>,
+    /// The properties an application adds to a material (`material.myColor =
+    /// …`), which
+    /// [`material_reference`](crate::nodes::tsl::material_reference) reads by
+    /// name.
+    pub properties: std::collections::BTreeMap<String, MaterialValue>,
+    /// `Material.userData`, narrowed to what a uniform can hold.
+    pub user_data: std::collections::BTreeMap<String, MaterialValue>,
 }
 
 impl Default for MeshBasicNodeMaterial {
@@ -779,7 +955,9 @@ impl Default for MeshBasicNodeMaterial {
             lighting_model: None,
             environment_specular: true,
             mask_node: None,
+            mask_shadow_node: None,
             cast_shadow_node: None,
+            cast_shadow_position_node: None,
             received_shadow_position_node: None,
             fog: true,
             // `MeshStandardMaterial` defaults.
@@ -791,13 +969,18 @@ impl Default for MeshBasicNodeMaterial {
             metalness_map: None,
             emissive_map: None,
             gradient_map: None,
+            matcap: None,
             ao_map: None,
             ao_map_intensity: 1.0,
             light_map: None,
             light_map_intensity: 1.0,
+            light_map_node: None,
             specular_map: None,
             bump_map: None,
             bump_scale: 1.0,
+            displacement_map: None,
+            displacement_scale: 1.0,
+            displacement_bias: 0.0,
             // `MeshPhysicalMaterial` defaults.
             clearcoat: 0.0,
             clearcoat_roughness: 0.0,
@@ -817,9 +1000,12 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
             anisotropy_map: None,
+            retroreflectivity: 0.0,
+            dispersion: 0.0,
             iridescence: 0.0,
             iridescence_ior: 1.3,
-            iridescence_thickness_range: [100.0, 400.0],
+            iridescence_thickness_minimum: 100.0,
+            iridescence_thickness_maximum: 400.0,
             iridescence_thickness_map: None,
             clearcoat_normal_map: None,
             clearcoat_normal_scale: crate::math::Vector2::new(1.0, 1.0),
@@ -832,10 +1018,12 @@ impl Default for MeshBasicNodeMaterial {
             attenuation_color: Color::new(1.0, 1.0, 1.0),
             normal_node: None,
             position_node: None,
+            geometry_node: None,
             reflectivity: 1.0,
             refraction_ratio: 0.98,
             env_map: None,
             pmrem_env: None,
+            env_node: None,
             color_node: None,
             opacity_node: None,
             alpha_test_node: None,
@@ -853,6 +1041,17 @@ impl Default for MeshBasicNodeMaterial {
             vertex_node: None,
             metalness_node: None,
             roughness_node: None,
+            thickness_color_node: None,
+            thickness_distortion_node: None,
+            thickness_ambient_node: None,
+            thickness_attenuation_node: None,
+            thickness_power_node: None,
+            thickness_scale_node: None,
+            clearcoat_node: None,
+            retroreflectivity_node: None,
+            dispersion_node: None,
+            clearcoat_roughness_node: None,
+            subclass: None,
             depth_node: None,
             context_overrides: None,
             context_node: None,
@@ -862,6 +1061,7 @@ impl Default for MeshBasicNodeMaterial {
             backdrop_alpha_node: None,
             mrt_node: None,
             side: Side::Front,
+            shadow_side: None,
             visible: true,
             transparent: false,
             force_single_pass: false,
@@ -889,11 +1089,34 @@ impl Default for MeshBasicNodeMaterial {
             stencil_z_fail: StencilOp::Keep,
             stencil_z_pass: StencilOp::Keep,
             name: "",
+            node_material: None,
+            properties: Default::default(),
+            user_data: Default::default(),
         }
     }
 }
 
 impl MeshBasicNodeMaterial {
+    /// `MeshPhysicalMaterial.iridescenceThicknessRange` — `[ minimum, maximum ]`.
+    #[deprecated(
+        note = "three.js r187 split `iridescenceThicknessRange`; use `iridescence_thickness_minimum` and `iridescence_thickness_maximum`"
+    )]
+    pub fn iridescence_thickness_range(&self) -> [f64; 2] {
+        [
+            self.iridescence_thickness_minimum,
+            self.iridescence_thickness_maximum,
+        ]
+    }
+
+    /// `MeshPhysicalMaterial.iridescenceThicknessRange = [ minimum, maximum ]`.
+    #[deprecated(
+        note = "three.js r187 split `iridescenceThicknessRange`; use `iridescence_thickness_minimum` and `iridescence_thickness_maximum`"
+    )]
+    pub fn set_iridescence_thickness_range(&mut self, [minimum, maximum]: [f64; 2]) {
+        self.iridescence_thickness_minimum = minimum;
+        self.iridescence_thickness_maximum = maximum;
+    }
+
     /// `material.dispose()` — drops this material, and nothing more. A
     /// material is a value here and the renderer only sees per-frame clones,
     /// so there is no count to read: what the renderer built for it ages out
@@ -929,25 +1152,6 @@ impl MeshBasicNodeMaterial {
             .collect()
     }
 
-    /// The maps set on this material that the built-in lighting flow does not
-    /// apply but that an accessor does read: `lightMap` (three's
-    /// `setupLightMap()`, an `IrradianceNode` in the lights list, is not
-    /// ported) reaches a shader only through
-    /// [`material_light_map`](crate::nodes::tsl::material_light_map), and
-    /// Phong's `specularMap` only through
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
-    /// in a node the application builds. Not in
-    /// [`unsupported_fields`](Self::unsupported_fields), so
-    /// [`check_supported`](Self::check_supported) passes them; the renderer
-    /// still says once per material that the flow leaves them out.
-    pub(crate) fn accessor_only_fields(&self) -> Vec<&'static str> {
-        fields::ACCESSOR_ONLY
-            .iter()
-            .filter(|field| field.is_set(self))
-            .map(|field| field.name())
-            .collect()
-    }
-
     /// `Err(Error::Unsupported)` for the first of
     /// [`unsupported_fields`](Self::unsupported_fields), so an application
     /// that would rather fail than draw a material differently from three can
@@ -966,8 +1170,63 @@ impl MeshBasicNodeMaterial {
     /// `version` so the next frame builds the program afresh. Call it after
     /// changing anything the program depends on — the struct docs list what
     /// does and does not.
+    ///
+    /// Does nothing on an [`instance`](Self::instance): call it on the node
+    /// material, for all of its instances.
     pub fn set_needs_update(&mut self) {
-        self.version += 1;
+        if self.node_material.is_none() {
+            self.version += 1;
+        }
+    }
+
+    /// `NodeMaterialObserver.containsNode()`'s material half: some property of
+    /// the material holds a node, so what it draws can change with nothing on
+    /// the object to show it.
+    pub(crate) fn has_node(&self) -> bool {
+        [
+            &self.color_node,
+            &self.opacity_node,
+            &self.alpha_test_node,
+            &self.emissive_node,
+            &self.mask_node,
+            &self.mask_shadow_node,
+            &self.cast_shadow_node,
+            &self.cast_shadow_position_node,
+            &self.received_shadow_position_node,
+            &self.light_map_node,
+            &self.specular_node,
+            &self.normal_node,
+            &self.position_node,
+            &self.geometry_node,
+            &self.scale_node,
+            &self.rotation_node,
+            &self.size_node,
+            &self.vertex_node,
+            &self.fragment_node,
+            &self.output_node,
+            &self.backdrop_node,
+            &self.backdrop_alpha_node,
+            &self.metalness_node,
+            &self.roughness_node,
+            &self.thickness_color_node,
+            &self.thickness_distortion_node,
+            &self.thickness_ambient_node,
+            &self.thickness_attenuation_node,
+            &self.thickness_power_node,
+            &self.thickness_scale_node,
+            &self.clearcoat_node,
+            &self.clearcoat_roughness_node,
+            &self.retroreflectivity_node,
+            &self.dispersion_node,
+            &self.depth_node,
+        ]
+        .iter()
+        .any(|node| node.is_some())
+            || self.env_node.is_some()
+            || self.lights_node.is_some()
+            || self.mrt_node.is_some()
+            || self.context_overrides.is_some()
+            || self.context_node.is_some()
     }
 
     /// The sampler half of `RenderObject.getMaterialCacheKey()` on the WebGPU
@@ -1043,7 +1302,14 @@ impl MeshBasicNodeMaterial {
     /// transmission > 0 || backdropNode` — a material that reads the frame
     /// has to be drawn after it.
     pub(crate) fn in_transparent_list(&self) -> bool {
-        self.transparent || self.transmission > 0.0 || self.backdrop_node.is_some()
+        self.transparent || self.transmission > 0.0 || self.has_backdrop_node()
+    }
+
+    fn has_backdrop_node(&self) -> bool {
+        match &self.node_material {
+            Some(node_material) => node_material.borrow().backdrop_node.is_some(),
+            None => self.backdrop_node.is_some(),
+        }
     }
 
     /// `NodeBuilder.isOpaque()` — `transparent === false && blending ===
@@ -1149,6 +1415,27 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new ShadowNodeMaterial( { color, opacity } )` — `ShadowMaterial` under
+    /// `WebGPURenderer`: transparent but for the shadows that fall on it. Its
+    /// one override is `setupLightingModel()`, a
+    /// [`ShadowMaskModel`](lighting_model::ShadowMaskModel), so it is a
+    /// `lighting_model` rather than a [`MaterialKind`].
+    ///
+    /// The mesh needs `receive_shadow`, and a light in the scene a shadow:
+    /// with lights but no shadows it draws nothing, and with no lights at all
+    /// it is plain `color` at `opacity`, as in three.
+    pub fn shadow(color: Color, opacity: f64) -> Self {
+        Self {
+            color,
+            opacity,
+            lights: true,
+            transparent: true,
+            lighting_model: Some(std::rc::Rc::new(lighting_model::ShadowMaskModel::new())),
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshPhongNodeMaterial( { color } )`. `NodeMaterial.lights` is true
     /// for every lit material, which is what puts the `LightsNode` flow in the
     /// fragment stage.
@@ -1193,6 +1480,20 @@ impl MeshBasicNodeMaterial {
         }
     }
 
+    /// `new MeshMatcapNodeMaterial( { color, matcap } )`.
+    ///
+    /// `lights` stays false, as `NodeMaterial`'s own default does: the shading
+    /// is all in the picture.
+    pub fn matcap(color: Color, matcap: Option<Texture>) -> Self {
+        Self {
+            kind: MaterialKind::Matcap,
+            color,
+            matcap,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// `new MeshStandardNodeMaterial( { color, roughness, metalness } )`.
     pub fn standard(color: Color, roughness: f64, metalness: f64) -> Self {
         Self {
@@ -1230,6 +1531,10 @@ pub type MeshLambertNodeMaterial = MeshBasicNodeMaterial;
 /// [`MeshBasicNodeMaterial::toon`].
 pub type MeshToonNodeMaterial = MeshBasicNodeMaterial;
 
+/// three.js' name for a `NodeMaterial` whose kind is `Matcap` — see
+/// [`MeshBasicNodeMaterial::matcap`].
+pub type MeshMatcapNodeMaterial = MeshBasicNodeMaterial;
+
 /// three.js' name for a `NodeMaterial` whose kind is `Sprite`.
 pub type SpriteNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Points`.
@@ -1240,10 +1545,22 @@ pub type MeshStandardNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Physical` — see
 /// [`MeshBasicNodeMaterial::physical`].
 pub type MeshPhysicalNodeMaterial = MeshBasicNodeMaterial;
+/// three.js' name for a physical `NodeMaterial` that scatters light through
+/// itself: [`MeshBasicNodeMaterial::physical`] with
+/// [`thickness_color_node`](MeshBasicNodeMaterial::thickness_color_node) set.
+pub type MeshSSSNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a material that draws with another node material's
+/// shader — see [`MeshBasicNodeMaterial::instance`].
+pub type NodeMaterialInstance = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Normal` — see
 /// [`MeshBasicNodeMaterial::normal`].
 pub type MeshNormalNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for the shadow catcher — see
+/// [`MeshBasicNodeMaterial::shadow`].
+pub type ShadowNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Line2` — see
 /// [`MeshBasicNodeMaterial::line2`] and [`crate::addons::lines`].
@@ -1254,12 +1571,15 @@ pub type Line2NodeMaterial = MeshBasicNodeMaterial;
 pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
 
 /// What [`MeshBasicNodeMaterial::texture_sampler_key`] hashes: the sampler
-/// state of every texture the material holds as a property, which is what
+/// state and uv channel of every texture the material holds as a property,
+/// which is what
 /// `RenderObject.getMaterialCacheKey()` appends for each `value.isTexture`
 /// when `renderer.backend.isWebGPUBackend`:
 ///
 /// ```js
 /// valueKey += value.mapping;
+/// valueKey += value.channel;
+/// if ( property === 'normalMap' ) valueKey += value.format;
 /// valueKey += value.magFilter;
 /// valueKey += value.minFilter;
 /// valueKey += value.wrapS;
@@ -1267,7 +1587,9 @@ pub type LineBasicNodeMaterial = MeshBasicNodeMaterial;
 /// valueKey += value.wrapR;
 /// ```
 ///
-/// They reach the generated WGSL. `NearestFilter` on both filters makes a map
+/// They reach the generated WGSL. The channel picks the `uv` attribute the
+/// map's default uv reads. A normal map's format decides how three's `NormalMapNode`
+/// unpacks it. `NearestFilter` on both filters makes a map
 /// unfilterable (`isUnfilterable()`): bound `non-filtering`, no sampler, every
 /// tap a `textureLoad`. And that `textureLoad` wraps its coordinate through
 /// `generateWrapFunction()`'s `tsl_coord_<s>S_<t>T_2d`, named after the wrap
@@ -1307,10 +1629,12 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.metalness_map,
             &m.emissive_map,
             &m.gradient_map,
+            &m.matcap,
             &m.ao_map,
             &m.light_map,
             &m.specular_map,
             &m.bump_map,
+            &m.displacement_map,
             &m.clearcoat_map,
             &m.clearcoat_roughness_map,
             &m.normal_map,
@@ -1324,9 +1648,12 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             map.as_ref()
                 .map(|t| {
                     let t = t.borrow();
-                    (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
+                    (t.channel, t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
                 })
                 .hash(state);
         }
+        // `if ( property === 'normalMap' )`: that one map's format, and no
+        // other's.
+        m.normal_map.as_ref().map(|t| t.borrow().format).hash(state);
     }
 }
