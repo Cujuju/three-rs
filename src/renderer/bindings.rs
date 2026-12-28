@@ -233,10 +233,23 @@ impl SamplerKey {
                 anisotropy_clamp: 1,
                 compare: None,
             },
-            TextureSource::DataArray(_)
-            | TextureSource::Data(_)
-            | TextureSource::Storage(..)
-            | TextureSource::Storage3D(..) => {
+            // `wrapR` never applies: the layer index is not a coordinate.
+            TextureSource::DataArray(texture) => {
+                let inner = texture.borrow();
+                Self {
+                    address: [address(inner.wrap_s), address(inner.wrap_t), clamp],
+                    mag_filter: filter(inner.mag_filter),
+                    min_filter: filter(inner.min_filter.min()),
+                    mipmap_filter: mipmap(inner.min_filter.mipmap()),
+                    anisotropy_clamp: anisotropy(
+                        inner.mag_filter,
+                        inner.min_filter,
+                        inner.anisotropy,
+                    ),
+                    compare: None,
+                }
+            }
+            TextureSource::Data(_) | TextureSource::Storage(..) | TextureSource::Storage3D(..) => {
                 panic!("three-rs: this texture is read with textureLoad, not sampled")
             }
             TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => Self::of(

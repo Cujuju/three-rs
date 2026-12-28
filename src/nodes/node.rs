@@ -1247,7 +1247,8 @@ pub enum SampleMode {
     LoadLayerLevel(NodeRef, NodeRef),
     /// `textureSample( t, t_sampler, uv, i32( layer ) )` on a 2-D-array
     /// texture — `texture( map, uv ).depth( layer )`. Three builds the depth
-    /// node as `'int'`, so a float layer arrives truncated by `i32()`.
+    /// node as `'int'`, so a float layer arrives truncated by `i32()`. An
+    /// unfilterable array is read with a wrapped, clamped `textureLoad`.
     SampleLayer(NodeRef),
     /// `textureSampleCompare( t, t_sampler, uv, depth )` — the depth-compare
     /// read `ShadowFilterNode`'s `depthCompare` lowers to.
@@ -2447,13 +2448,23 @@ impl std::hash::Hash for TextureSource {
             // binding's `kind` and `visibility` (`programs::layout_entry`),
             // and the view and sampler built from those fields are resolved
             // per draw. Neither the image data nor the `gpu` handle either —
-            // the key must not move when the texture is uploaded.
-            TextureSource::Texture2D(texture) => texture.id().hash(state),
+            // the key must not move when the texture is uploaded. A layer tap
+            // is the exception: its filters pick `textureLoad` or
+            // `textureSample`, which a 2-D tap's `SampleMode` already tells.
+            TextureSource::Texture2D(texture) => {
+                texture.id().hash(state);
+                if texture.is_array() {
+                    texture.is_unfilterable().hash(state);
+                }
+            }
             TextureSource::Depth(texture) | TextureSource::ShadowMap(texture) => {
                 texture.id().hash(state)
             }
             TextureSource::Cube(texture) => texture.id().hash(state),
-            TextureSource::DataArray(texture) => texture.id().hash(state),
+            TextureSource::DataArray(texture) => {
+                texture.id().hash(state);
+                texture.is_unfilterable().hash(state);
+            }
             TextureSource::Data(texture) => texture.id().hash(state),
             TextureSource::CubeDepth(texture) => texture.id().hash(state),
             TextureSource::Texture3D(texture) => texture.id().hash(state),

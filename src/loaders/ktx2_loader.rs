@@ -135,29 +135,47 @@ impl Ktx2Class {
     }
 }
 
-/// `texture.format` — the three.js constants `KTX2Loader` can produce. The
-/// discriminant *is* the constant (`constants.js`), so `format as u32` is
-/// what three's texture holds.
+/// `texture.format` — the texture format constants of `constants.js`. The
+/// discriminant *is* the constant, so `format as u32` is what three's texture
+/// holds. `KTX2Loader` produces a subset of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 #[non_exhaustive]
 pub enum EngineFormat {
+    /// `AlphaFormat`.
+    Alpha = 1021,
     /// `RGBFormat`.
     Rgb = 1022,
     /// `RGBAFormat`.
     Rgba = 1023,
+    /// `DepthFormat`.
+    Depth = 1026,
+    /// `DepthStencilFormat`.
+    DepthStencil = 1027,
     /// `RedFormat`.
     Red = 1028,
+    /// `RedIntegerFormat`.
+    RedInteger = 1029,
     /// `RGFormat`.
     Rg = 1030,
+    /// `RGIntegerFormat`.
+    RgInteger = 1031,
+    /// `RGBIntegerFormat`.
+    RgbInteger = 1032,
+    /// `RGBAIntegerFormat`.
+    RgbaInteger = 1033,
     /// `RGB_S3TC_DXT1_Format`.
     RgbS3tcDxt1 = 33776,
     /// `RGBA_S3TC_DXT1_Format`.
     RgbaS3tcDxt1 = 33777,
+    /// `RGBA_S3TC_DXT3_Format`.
+    RgbaS3tcDxt3 = 33778,
     /// `RGBA_S3TC_DXT5_Format`.
     RgbaS3tcDxt5 = 33779,
     /// `RGB_PVRTC_4BPPV1_Format`.
     RgbPvrtc4bppV1 = 35840,
+    /// `RGB_PVRTC_2BPPV1_Format`.
+    RgbPvrtc2bppV1 = 35841,
     /// `RGBA_PVRTC_4BPPV1_Format`.
     RgbaPvrtc4bppV1 = 35842,
     /// `RGBA_PVRTC_2BPPV1_Format`.
@@ -174,6 +192,8 @@ pub enum EngineFormat {
     SignedRedGreenRgtc2 = 36286,
     /// `RGBA_BPTC_Format`.
     RgbaBptc = 36492,
+    /// `RGB_BPTC_SIGNED_Format`.
+    RgbBptcSigned = 36494,
     /// `RGB_BPTC_UNSIGNED_Format`.
     RgbBptcUnsigned = 36495,
     /// `R11_EAC_Format`.
@@ -190,22 +210,61 @@ pub enum EngineFormat {
     RgbaEtc2Eac = 37496,
     /// `RGBA_ASTC_4x4_Format`.
     RgbaAstc4x4 = 37808,
+    /// `RGBA_ASTC_5x4_Format`.
+    RgbaAstc5x4 = 37809,
+    /// `RGBA_ASTC_5x5_Format`.
+    RgbaAstc5x5 = 37810,
+    /// `RGBA_ASTC_6x5_Format`.
+    RgbaAstc6x5 = 37811,
     /// `RGBA_ASTC_6x6_Format`.
     RgbaAstc6x6 = 37812,
+    /// `RGBA_ASTC_8x5_Format`.
+    RgbaAstc8x5 = 37813,
+    /// `RGBA_ASTC_8x6_Format`.
+    RgbaAstc8x6 = 37814,
+    /// `RGBA_ASTC_8x8_Format`.
+    RgbaAstc8x8 = 37815,
+    /// `RGBA_ASTC_10x5_Format`.
+    RgbaAstc10x5 = 37816,
+    /// `RGBA_ASTC_10x6_Format`.
+    RgbaAstc10x6 = 37817,
+    /// `RGBA_ASTC_10x8_Format`.
+    RgbaAstc10x8 = 37818,
+    /// `RGBA_ASTC_10x10_Format`.
+    RgbaAstc10x10 = 37819,
+    /// `RGBA_ASTC_12x10_Format`.
+    RgbaAstc12x10 = 37820,
+    /// `RGBA_ASTC_12x12_Format`.
+    RgbaAstc12x12 = 37821,
 }
 
 /// `texture.type` — likewise the `constants.js` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
+#[non_exhaustive]
 pub enum EngineType {
     /// `UnsignedByteType`.
     UnsignedByte = 1009,
+    /// `ByteType`.
+    Byte = 1010,
+    /// `ShortType`.
+    Short = 1011,
     /// `UnsignedShortType`.
     UnsignedShort = 1012,
+    /// `IntType`.
+    Int = 1013,
+    /// `UnsignedIntType`.
+    UnsignedInt = 1014,
     /// `FloatType`.
     Float = 1015,
     /// `HalfFloatType`.
     HalfFloat = 1016,
+    /// `UnsignedShort4444Type`.
+    UnsignedShort4444 = 1017,
+    /// `UnsignedShort5551Type`.
+    UnsignedShort5551 = 1018,
+    /// `UnsignedInt248Type`.
+    UnsignedInt248 = 1020,
     /// `UnsignedInt101111Type`.
     UnsignedInt101111 = 35899,
     /// `UnsignedInt5999Type`.

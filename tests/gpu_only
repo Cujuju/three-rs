@@ -8,6 +8,7 @@
 # Vulkan, except those with a reason after the name, which the reason explains.
 # A name that is not a test target fails both jobs.
 
+three-rs/addons_webgpu_texture_utils
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/oit_frames
@@ -15,6 +16,7 @@ three-rs/outline_frames
 three-rs/physical_lobes_frame
 three-rs/pmrem_equirect
 three-rs/pmrem_scene
+three-rs/renderer_array_texture_sampling
 three-rs/renderer_background_cache
 three-rs/renderer_batched_mesh_culled
 three-rs/renderer_blending
@@ -57,6 +59,7 @@ three-rs/renderer_shared_texture
 three-rs/renderer_sprites
 three-rs/renderer_storage_textures
 three-rs/renderer_store_multisampled
+three-rs/renderer_texture_matrix
 three-rs/renderer_texture_updates
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes

@@ -139,6 +139,8 @@ pub struct TextureInner {
     pub channel: usize,
     /// `false` for `renderTarget.texture` — the renderer owns the GPU texture.
     pub(crate) own_gpu: bool,
+    /// `texture.isExternalTexture`: `gpu` is the caller's `sourceTexture`.
+    pub(crate) is_external: bool,
     pub(crate) gpu: Option<wgpu::Texture>,
     /// The format to use if the renderer has to create it (render targets).
     pub format: wgpu::TextureFormat,
@@ -273,6 +275,7 @@ impl Texture {
                 matrix: Matrix3::identity(),
                 channel: 0,
                 own_gpu: true,
+                is_external: false,
                 gpu: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 version: 0,
@@ -450,8 +453,9 @@ impl Texture {
     /// from it. `own_gpu = false`: the renderer never re-creates, re-uploads or
     /// destroys it, and never generates mipmaps into it — the handle is a
     /// refcount, so the underlying texture lives as long as either side holds
-    /// one. Filters are `LinearFilter` on both, wrapping `ClampToEdge`, and
-    /// there is no mip chain to filter between.
+    /// one. Filters and wrapping are `Texture`'s: `LinearFilter`,
+    /// `LinearMipmapLinearFilter` over whatever levels `gpu` has, and
+    /// `ClampToEdgeWrapping`.
     ///
     /// `color_space` must agree with the wgpu format's transfer function —
     /// an `*Srgb` format is [`ColorSpace::Srgb`] and everything else is
@@ -459,45 +463,37 @@ impl Texture {
     /// sample and a mismatch is a silently wrong-looking frame rather than an
     /// error. It is asserted here.
     pub fn external(gpu: wgpu::Texture, color_space: ColorSpace) -> Self {
-        assert_eq!(
-            gpu.dimension(),
-            wgpu::TextureDimension::D2,
-            "three-rs: an external Texture is a 2D texture"
-        );
-        assert_eq!(
-            gpu.depth_or_array_layers(),
-            1,
-            "three-rs: an external Texture is a single layer"
-        );
-        assert_eq!(
-            gpu.sample_count(),
-            1,
-            "three-rs: an external Texture is not multisampled"
-        );
-        assert!(
-            gpu.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING),
-            "three-rs: an external Texture must be created with TEXTURE_BINDING"
-        );
-        let format = gpu.format();
-        assert_eq!(
-            format.is_srgb(),
-            color_space == ColorSpace::Srgb,
-            "three-rs: {format:?} and {color_space:?} disagree about the transfer function"
-        );
-
-        let texture = Self::new(gpu.width(), gpu.height(), None);
+        let texture = Self::new(0, 0, None);
         {
             let mut inner = texture.0.borrow_mut();
             inner.color_space = color_space;
             inner.flip_y = false;
             inner.generate_mipmaps = false;
-            inner.mag_filter = TextureFilter::Linear;
-            inner.min_filter = MinFilter::Linear;
             inner.own_gpu = false;
-            inner.format = format;
-            inner.gpu = Some(gpu);
+            inner.is_external = true;
+            inner.set_source_texture(gpu);
         }
         texture
+    }
+
+    /// `texture.sourceTexture = gpu` on an [`external`](Self::external)
+    /// texture: the next frame samples `gpu`, such as the next buffer of a
+    /// swapchain. Size and format follow it.
+    ///
+    /// Clones made with [`clone_texture`](Self::clone_texture) keep the source
+    /// they have, as in three.js. The new format must keep the sample type the
+    /// texture's materials were built for, or they need `set_needs_update()`.
+    ///
+    /// Panics if this is not an external texture, or `gpu` is not one
+    /// [`external`](Self::external) accepts.
+    pub fn set_source_texture(&self, gpu: wgpu::Texture) {
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.is_external,
+            "three-rs: set_source_texture() is for Texture::external()"
+        );
+        inner.set_source_texture(gpu);
+        inner.version += 1;
     }
 
     /// `new DataTexture( new Float32Array( data ), width, height, RedFormat,
@@ -731,7 +727,9 @@ impl Texture {
                 matrix: inner.matrix,
                 channel: inner.channel,
                 own_gpu: inner.own_gpu,
-                gpu: None,
+                is_external: inner.is_external,
+                // `ExternalTexture.copy()`: `this.sourceTexture = source.sourceTexture`.
+                gpu: inner.gpu.clone().filter(|_| inner.is_external),
                 format: inner.format,
                 version: inner.version,
                 content_id,
@@ -1122,6 +1120,40 @@ impl Texture {
 }
 
 impl TextureInner {
+    /// Adopts the caller's texture, after checking it can stand in for this one.
+    fn set_source_texture(&mut self, gpu: wgpu::Texture) {
+        assert_eq!(
+            gpu.dimension(),
+            wgpu::TextureDimension::D2,
+            "three-rs: an external Texture is a 2D texture"
+        );
+        assert_eq!(
+            gpu.depth_or_array_layers(),
+            1,
+            "three-rs: an external Texture is a single layer"
+        );
+        assert_eq!(
+            gpu.sample_count(),
+            1,
+            "three-rs: an external Texture is not multisampled"
+        );
+        assert!(
+            gpu.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING),
+            "three-rs: an external Texture must be created with TEXTURE_BINDING"
+        );
+        let format = gpu.format();
+        assert_eq!(
+            format.is_srgb(),
+            self.color_space == ColorSpace::Srgb,
+            "three-rs: {format:?} and {:?} disagree about the transfer function",
+            self.color_space
+        );
+        self.width = gpu.width();
+        self.height = gpu.height();
+        self.format = format;
+        self.gpu = Some(gpu);
+    }
+
     /// Mint a fresh content id after replacing the CPU image.
     pub(crate) fn bump_content_id(&mut self) {
         self.content_id = next_content_id();
@@ -1153,6 +1185,7 @@ impl std::fmt::Debug for TextureInner {
             .field("rotation", &self.rotation)
             .field("matrix", &self.matrix)
             .field("own_gpu", &self.own_gpu)
+            .field("is_external", &self.is_external)
             .field("gpu", &self.gpu)
             .field("format", &self.format)
             .field("depth", &self.depth)
