@@ -601,15 +601,6 @@ impl RenderTarget {
         }
     }
 
-    /// `_textures.get( renderTarget ).depthInitialized`.
-    pub(crate) fn depth_initialized(&self) -> bool {
-        self.0.borrow().depth_initialized
-    }
-
-    pub(crate) fn set_depth_initialized(&self, initialized: bool) {
-        self.0.borrow_mut().depth_initialized = initialized;
-    }
-
     /// `renderTarget.depthBuffer`.
     pub fn depth_buffer(&self) -> bool {
         self.0.borrow().depth_buffer

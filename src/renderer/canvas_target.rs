@@ -212,6 +212,7 @@ pub(super) struct CanvasFramebuffer {
     /// `Renderer.depth` is `true` by default, so a canvas pass gets a depth
     /// buffer, in `depth_buffer_format`.
     pub(super) depth: Option<wgpu::Texture>,
+    pub(super) depth_initialized: bool,
 }
 
 /// What the renderer keeps for a canvas target that is not the current one:

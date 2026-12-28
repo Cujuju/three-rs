@@ -1133,6 +1133,13 @@ struct ClearOps {
 }
 
 impl ClearOps {
+    /// Renderer._renderScene() initializes depth on the first draw, even
+    /// when automatic clearing is disabled.
+    fn initialize_depth(&mut self, initialized: &mut bool) {
+        self.depth |= !*initialized;
+        *initialized = true;
+    }
+
     /// Everything cleared, the colour included — `autoClear` at its default.
     fn all(color: [f64; 4]) -> Self {
         Self {
@@ -1260,8 +1267,8 @@ pub struct Renderer {
     /// "load"` and only the explicit [`clear()`](Renderer::clear) calls
     /// between them clear anything.
     ///
-    /// It gates the other two: with it off neither the colour nor the depth is
-    /// cleared, whatever `auto_clear_color` and `auto_clear_depth` say.
+    /// A fresh depth buffer still clears once before the first draw, even
+    /// with `auto_clear` or `auto_clear_depth` off.
     pub auto_clear: bool,
     /// `Renderer.autoClearColor`.
     pub auto_clear_color: bool,
@@ -3192,7 +3199,7 @@ impl Renderer {
         // forceClear === true ) { renderContext.clearColor =
         // renderer.autoClearColor; renderContext.clearDepth =
         // renderer.autoClearDepth; … } else { … = false }`.
-        let mut clear = if self.auto_clear || force_clear {
+        let clear = if self.auto_clear || force_clear {
             ClearOps {
                 color: self.auto_clear_color.then_some(clear_color),
                 color_value: Some(clear_color),
@@ -3204,27 +3211,6 @@ impl Renderer {
         } else {
             ClearOps::default()
         };
-
-        // `Renderer._renderScene()`'s "make sure a new render target has
-        // correct default depth values": the *first* render into a target with
-        // a depth buffer clears the depth anyway when the auto-clear would not
-        // have, because an uninitialised depth attachment is undefined.
-        //
-        // It is per render *target*, not per texture, so `webgpu_deferred`'s
-        // transparent pass — a second target over the opaque pass's depth
-        // attachment — takes the manual clear on its first frame and throws
-        // away exactly the depth it was given the texture for. Three does this
-        // and the reference image shows it: on the graded frame the six planes
-        // are not occluded by the teapot. It is reproduced on purpose; see
-        // `docs/nodes.md` §27.
-        if let Some(target) = &self.render_target {
-            if target.depth_buffer() && !target.depth_initialized() {
-                if !self.auto_clear || !self.auto_clear_depth {
-                    clear.depth = true;
-                }
-                target.set_depth_initialized(true);
-            }
-        }
 
         // `LightsNode.setupLights()`: each light resolves to its colour scaled
         // by intensity plus its position in view space. The list is
@@ -4421,7 +4407,7 @@ impl Renderer {
         &mut self,
         items: &[Renderable],
         camera_uniforms: UniformContext,
-        clear: ClearOps,
+        mut clear: ClearOps,
         fallback_owner: Option<&WeakObjectRef>,
     ) {
         // `Renderer.render()`: with `needsFrameBufferTarget` the scene is drawn
@@ -4460,6 +4446,20 @@ impl Renderer {
             Some(render_target) => self.render_target_pass(render_target),
             None => self.canvas_pass(true),
         };
+        if pass_target.depth.is_some() {
+            if let Some(target) = &target {
+                // Per target even for shared depth: webgpu_deferred relies on
+                // the transparent target's first clear (docs/nodes.md §27).
+                clear.initialize_depth(&mut target.inner().borrow_mut().depth_initialized);
+            } else {
+                // The output blit can allocate canvas depth before a direct draw.
+                let canvas = self
+                    .canvas
+                    .as_mut()
+                    .expect("canvas_pass prepared the canvas");
+                clear.initialize_depth(&mut canvas.depth_initialized);
+            }
+        }
 
         self.draw(items, camera_uniforms, &pass_target, clear, fallback_owner);
 
@@ -9900,6 +9900,7 @@ impl Renderer {
             color: Some(color),
             msaa,
             depth,
+            depth_initialized: false,
         });
     }
 
@@ -10050,6 +10051,7 @@ impl Renderer {
                 inner.stencil_buffer,
                 inner.transient_depth(),
             ));
+            inner.depth_initialized = false;
         }
 
         if let Some(depth_texture) = &inner.depth_texture {
