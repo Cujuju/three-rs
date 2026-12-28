@@ -455,6 +455,17 @@ differences, each verified to be pixel-neutral.
   transform of its own is culled in the wrong place. The port multiplies each
   sub-camera's frustum by the batch's `matrixWorld`, as three.js does for a
   single camera. The two agree when `matrixWorld` is the identity.
+* **`BatchedMesh.clone()` owns its texture data.** In three.js at `5f610f5`,
+  `copy()` assigns a sliced array to `texture.image.data`, but the cloned
+  texture shares its `image` with the source, so both batches still write one
+  matrices array. It also tests its own `_colorsTexture`, `null` on a new batch,
+  so a clone loses its colours. The port copies both, as the code intends.
+* **`BatchedMesh` wireframe draws follow the index the pass uses.** three.js
+  calls `onBeforeRender()` with the object's own material, so a wireframe batch
+  doubles its ranges in the shadow pass, which draws the plain index, and a
+  wireframe `scene.overrideMaterial` leaves them undoubled. The port asks the
+  material the pass draws with, and rebuilds the draw list when only that
+  changed.
 * **Shared glTF directional/spot light targets.** In three.js at `5f610f5`,
   `DirectionalLight.copy()` and `SpotLight.copy()` clone `children[0]` and then
   replace `this.target` with a second, unparented clone, leaving a shared

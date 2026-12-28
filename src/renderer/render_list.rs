@@ -359,6 +359,13 @@ fn project_drawable(
     // loses all six boxes from four of the six PMREM faces.
     let needs_sphere = {
         let o = object.borrow();
+        // Only uninitialized batches lack a position buffer. Initialized batches still update their draw list.
+        if o.payload
+            .batched_mesh()
+            .is_some_and(|batch| batch.geometry().position().is_none())
+        {
+            return;
+        }
         o.frustum_culled && o.payload.lacks_bounding_sphere()
     };
     if needs_sphere {

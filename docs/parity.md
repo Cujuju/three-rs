@@ -13,7 +13,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | animation | 14 | 14 | 0 | 0 | 0 | 100% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
-| objects | 14 | 12 | 1 | 0 | 1 | 92% |
+| objects | 14 | 13 | 0 | 0 | 1 | 100% |
 | lights | 11 | 11 | 0 | 0 | 0 | 100% |
 | helpers | 13 | 13 | 0 | 0 | 0 | 100% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
-| **total** | **1319** | **1036** | **87** | **76** | **120** | **86%** |
+| **total** | **1319** | **1037** | **86** | **76** | **120** | **86%** |
 
 TSL by family:
 
@@ -266,7 +266,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## objects
 
-14 rows: 11 Present, 1 Partial, 1 Absent, 1 N.A.
+14 rows: 13 Present, 0 Partial, 0 Absent, 1 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -277,7 +277,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Bone` | Present | Bone (src/objects/bone.rs:10) | tests/objects_skinned_mesh.rs; webgpu_skinning |  |
 | `Mesh` | Present | Mesh (src/objects/mesh.rs:15) | tests/objects_mesh.rs |  |
 | `InstancedMesh` | Present | InstancedMesh (src/objects/instanced_mesh.rs:39) | tests/objects_instanced_mesh.rs; webgpu_instance_mesh |  |
-| `BatchedMesh` | Partial | BatchedMesh (src/objects/batched_mesh.rs:113) | tests/objects_batched_mesh.rs (bounds and culling vs three 5f610f5), tests/renderer_batched_mesh_culled.rs; webgpu_mesh_batch | no visibility, delete, optimize or resize API, no per-instance alpha or wireframe (#87) |
+| `BatchedMesh` | Present | BatchedMesh (src/objects/batched_mesh.rs:113) | tests/objects_batched_mesh_api.rs (QUnit `setInstanceCount`; values from three 5f610f5), tests/objects_batched_mesh.rs, tests/renderer_batched_mesh_api.rs, tests/renderer_batched_mesh_culled.rs; webgpu_mesh_batch | clones own their texture data and wireframe follows the pass (docs/nodes.md s8) |
 | `LineSegments` | Present | LineSegments (src/objects/line.rs:287) | tests/objects_line_segments.rs |  |
 | `LineLoop` | N.A. | — | — | WebGPU-unsupported; deliberately absent (closed loops: docs of `Line`): docs/scene-graph.md:160, docs/lines-progress.md:21 |
 | `Line` | Present | Line (src/objects/line.rs:62) | tests/objects_line.rs |  |

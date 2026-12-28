@@ -94,12 +94,9 @@ sites.
 
 ## What was left out
 
-* `BatchedMesh`'s optimisation/compaction API (`optimize()`, `deleteGeometry()`,
-  `deleteInstance()`, `setGeometryIdAt()`), its `BufferGeometry` growth path
-  and `copy()` / `toJSON()`.
+* `toJSON()`. The rest of `BatchedMesh`'s API was ported later (#87).
 * `onBeforeShadow()` — a batch that casts a shadow re-sorts against the shadow
   camera. No rung has a shadow-casting batch.
-* The wireframe multiplier in `onBeforeRender()` (`multiDrawMultiplier`).
 * The default sorts (`sortOpaque` / `sortTransparent`) are ported but untested
   by the ladder: this example always installs its own `sortFunction`.
 * `reversedDepth`, which r186 passes to `setFromProjectionMatrix()` and which
