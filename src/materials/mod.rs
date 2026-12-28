@@ -11,6 +11,8 @@ pub(crate) mod material_lightings;
 mod node_material;
 pub mod phong;
 pub mod physical;
+#[doc(hidden)]
+pub mod spot_light;
 pub(crate) mod toon;
 pub mod transmission;
 

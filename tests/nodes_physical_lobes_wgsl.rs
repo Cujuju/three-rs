@@ -136,6 +136,7 @@ fn physical_seen_by(
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: None,
         }],
         orthographic,

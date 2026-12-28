@@ -353,11 +353,13 @@ fn main() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Hemisphere,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -414,11 +416,13 @@ fn main() {
                 .map(|index| LightDesc {
                     index,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 })
                 .chain(std::iter::once(LightDesc {
                     index: 3,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 }))
                 .collect(),
@@ -572,11 +576,13 @@ fn main() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -730,11 +736,13 @@ fn main() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -809,6 +817,7 @@ fn main() {
             .map(|index| LightDesc {
                 index,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: None,
             })
             .collect(),
@@ -847,11 +856,13 @@ fn main() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: shadow,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Hemisphere,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -952,11 +963,13 @@ fn main() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -1001,16 +1014,19 @@ fn main() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Spot,
+                spot: Default::default(),
                 shadow_map: shadows.then(|| ShadowMap::Planar(spot_map.clone())),
             },
             LightDesc {
                 index: 2,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: shadows.then(|| ShadowMap::Planar(dir_map.clone())),
             },
         ],
@@ -1133,11 +1149,13 @@ fn main() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Spot,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Filtered {
                     map: ShadowFilterMap::Moments(vsm_horizontal.clone()),
                     filter: ShadowFilter::Vsm,
@@ -1146,6 +1164,7 @@ fn main() {
             LightDesc {
                 index: 2,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Filtered {
                     map: ShadowFilterMap::Moments(vsm_dir_moments.clone()),
                     filter: ShadowFilter::Vsm,
@@ -1166,11 +1185,13 @@ fn main() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
@@ -1178,6 +1199,7 @@ fn main() {
             LightDesc {
                 index: 2,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Cube(three_rs::textures::CubeDepthTexture::new(
                     128,
                 ))),
@@ -1423,11 +1445,13 @@ fn main() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -1739,6 +1763,7 @@ fn main() {
             lights: vec![LightDesc {
                 index: 0,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             }],
             ..SetupContext::default()
@@ -2119,6 +2144,7 @@ fn main() {
             lights: vec![LightDesc {
                 index: 0,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             }],
             ..SetupContext::default()
@@ -2146,6 +2172,7 @@ fn dump_refraction() {
                 .map(|index| LightDesc {
                     index,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 })
                 .collect(),
@@ -2163,6 +2190,7 @@ fn dump_backdrop() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Spot,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
@@ -2192,11 +2220,13 @@ fn dump_modifier_curve() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -2252,6 +2282,7 @@ fn dump_deferred() {
         .map(|index| LightDesc {
             index,
             kind: LightKind::Point,
+            spot: Default::default(),
             shadow_map: None,
         })
         .collect();
@@ -2391,6 +2422,7 @@ fn dump_room_environment() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Point,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
@@ -2439,6 +2471,7 @@ fn dump_room_environment() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Point,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
@@ -2475,11 +2508,13 @@ fn dump_room_environment() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -2494,11 +2529,13 @@ fn dump_room_environment() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -2628,6 +2665,7 @@ fn dump_room_environment() {
                 .map(|index| LightDesc {
                     index,
                     kind: LightKind::Point,
+                    spot: Default::default(),
                     shadow_map: None,
                 })
                 .collect(),
@@ -2666,11 +2704,13 @@ fn dump_camera_array() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: Some(ShadowMap::Planar(map)),
                 },
             ],
@@ -2690,6 +2730,7 @@ fn dump_scene_fog() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
@@ -2729,11 +2770,13 @@ fn dump_scene_fog() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
             ],
@@ -2773,11 +2816,13 @@ fn dump_shadowmap_opacity() {
                 LightDesc {
                     index: 0,
                     kind: LightKind::Ambient,
+                    spot: Default::default(),
                     shadow_map: None,
                 },
                 LightDesc {
                     index: 1,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: Some(ShadowMap::Transmitted {
                         map: Box::new(ShadowMap::Planar(DepthTexture::new())),
                         color: colour,
@@ -2809,6 +2854,7 @@ fn dump_shadowmap_opacity() {
             .map(|index| LightDesc {
                 index,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: None,
             })
             .collect(),
@@ -3045,11 +3091,13 @@ fn dump_tsl_halftone() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ]
@@ -3111,6 +3159,7 @@ fn dump_tsl_earth() {
             lights: vec![LightDesc {
                 index: 0,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             }],
             ..SetupContext::default()
