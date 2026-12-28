@@ -299,3 +299,38 @@ fn marching_cubes_match_three_js() {
     let color = geometry.get_attribute("color").expect("a color");
     assert_eq!(*color.data(), TypedArray::from(caller_colors));
 }
+
+#[test]
+fn marching_cubes_respects_replaced_outputs_until_init() {
+    const TRIANGLES: usize = 20;
+    for (uvs, colors) in [(true, false), (false, true), (true, true)] {
+        let mut cubes =
+            MarchingCubes::new(14, MeshBasicNodeMaterial::new(), uvs, colors, TRIANGLES);
+        let enabled = [("uv", 2, uvs), ("color", 3, colors)];
+        let replacements = || enabled.into_iter().filter(|&(_, _, on)| on);
+        {
+            let mut node = cubes.node.borrow_mut();
+            let geometry = Rc::get_mut(&mut node.mesh_mut().unwrap().geometry).unwrap();
+            for (name, size, _) in replacements() {
+                geometry.set_attribute(name, BufferAttribute::uint8(vec![7; size], size, true));
+            }
+        }
+        let shadow = ShadowMesh::new(&cubes.node).unwrap();
+        cubes.add_ball(0.5, 0.5, 0.5, 1.2, 12.0, None);
+        cubes.update();
+        assert!(cubes.count() > 0);
+        for (name, size, _) in replacements() {
+            let node = cubes.node.borrow();
+            let attr = node.geometry().unwrap().get_attribute(name).unwrap();
+            assert_eq!(*attr.data(), TypedArray::from(vec![7u8; size]));
+            assert_eq!(attr.version(), 1);
+        }
+        cubes.init(14);
+        for (name, size, _) in replacements() {
+            let node = shadow.node.borrow();
+            let attr = node.geometry().unwrap().get_attribute(name).unwrap();
+            assert_eq!(attr.item_size, size);
+            assert_eq!(*attr.array(), vec![0.0; TRIANGLES * 3 * size]);
+        }
+    }
+}

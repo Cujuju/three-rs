@@ -32,10 +32,6 @@ const PLANE_EPSILON: f64 = 0.0001;
 pub struct MarchingCubes {
     /// The `Mesh` itself.
     pub node: ObjectRef,
-    /// `this.enableUvs`: whether to write the `uv` attribute.
-    enable_uvs: bool,
-    /// `this.enableColors`: whether to write the `color` attribute.
-    enable_colors: bool,
     /// `maxPolyCount`: how many triangles the buffers hold.
     max_poly_count: usize,
     /// `this.isolation` — the field value the surface follows.
@@ -139,13 +135,13 @@ impl MarchingCubes {
         let zeros =
             |item_size| BufferAttribute::new(vec![0.0; max_vertex_count * item_size], item_size);
         let mut geometry = BufferGeometry::new();
-        geometry.set_attribute("position", zeros(3));
-        geometry.set_attribute("normal", zeros(3));
+        geometry.add_generated_attribute("position", zeros(3));
+        geometry.add_generated_attribute("normal", zeros(3));
         if enable_uvs {
-            geometry.set_attribute("uv", zeros(2));
+            geometry.add_generated_attribute("uv", zeros(2));
         }
         if enable_colors {
-            geometry.set_attribute("color", zeros(3));
+            geometry.add_generated_attribute("color", zeros(3));
         }
         geometry.bounding_sphere = Some(BoundingSphere {
             center: Vector3::ZERO,
@@ -155,8 +151,6 @@ impl MarchingCubes {
         let node = Mesh::new(Rc::new(geometry), material);
         let mut cubes = Self {
             node,
-            enable_uvs,
-            enable_colors,
             max_poly_count,
             isolation: DEFAULT_ISOLATION,
             size: 0,
@@ -181,27 +175,17 @@ impl MarchingCubes {
         self.count = 0;
 
         if let Some(geometry) = self.node.borrow().geometry() {
-            for attribute in self.outputs(geometry) {
-                attribute.array_mut().fill(0.0);
+            geometry.restore_generated_attributes();
+            for (_, attribute) in geometry.generated_attributes() {
+                if attribute.is_external() {
+                    continue;
+                }
+                if let crate::core::TypedArray::F32(values) = &mut *attribute.data_mut() {
+                    values.fill(0.0);
+                }
                 attribute.set_needs_update();
             }
         }
-    }
-
-    /// The attributes the surface is written to. Any others are the caller's.
-    fn outputs<'a>(
-        &self,
-        geometry: &'a BufferGeometry,
-    ) -> impl Iterator<Item = &'a BufferAttribute> {
-        [
-            ("position", true),
-            ("normal", true),
-            ("uv", self.enable_uvs),
-            ("color", self.enable_colors),
-        ]
-        .into_iter()
-        .filter(|&(_, enabled)| enabled)
-        .filter_map(|(name, _)| geometry.get_attribute(name))
     }
 
     /// `this.resolution` — grid points per axis.
@@ -396,15 +380,27 @@ impl MarchingCubes {
         let Some(geometry) = geometry else { return };
 
         {
-            let array = |name| geometry.get_attribute(name).map(BufferAttribute::array_mut);
+            let array = |name| {
+                let (_, attribute) = geometry
+                    .generated_attributes()
+                    .find(|(key, _)| *key == name)?;
+                if attribute.is_external() {
+                    return None;
+                }
+                RefMut::filter_map(attribute.data_mut(), |data| match data {
+                    crate::core::TypedArray::F32(values) => Some(values),
+                    _ => None,
+                })
+                .ok()
+            };
             let (Some(positions), Some(normals)) = (array("position"), array("normal")) else {
                 return;
             };
             let mut output = Output {
                 positions,
                 normals,
-                uvs: self.enable_uvs.then(|| array("uv")).flatten(),
-                colors: self.enable_colors.then(|| array("color")).flatten(),
+                uvs: array("uv"),
+                colors: array("color"),
                 flat_shading,
             };
 
@@ -421,8 +417,10 @@ impl MarchingCubes {
             }
         }
 
-        for attribute in self.outputs(&geometry) {
-            attribute.set_needs_update();
+        for (name, _) in geometry.generated_attributes() {
+            if let Some(attribute) = geometry.get_attribute(name) {
+                attribute.set_needs_update();
+            }
         }
 
         // Draw only the processed triangles. The renderer stops at the end of

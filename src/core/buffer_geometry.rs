@@ -240,6 +240,52 @@ struct CachedBounds {
     bounding_sphere: BoundingSphere,
 }
 
+/// Procedural meshes keep writing their original arrays even when callers
+/// replace the visible attribute. Only replacements need extra storage.
+#[derive(Debug)]
+struct AttributeSlot {
+    attribute: BufferAttribute,
+    generated: bool,
+    replacement: Option<Box<Replacement>>,
+}
+
+#[derive(Debug)]
+struct Replacement {
+    active: Cell<bool>,
+    attribute: Option<BufferAttribute>,
+}
+
+impl AttributeSlot {
+    fn plain(attribute: BufferAttribute) -> Self {
+        Self {
+            attribute,
+            generated: false,
+            replacement: None,
+        }
+    }
+
+    fn visible(&self) -> Option<&BufferAttribute> {
+        match &self.replacement {
+            Some(r) if r.active.get() => r.attribute.as_ref(),
+            _ => Some(&self.attribute),
+        }
+    }
+
+    fn visible_mut(&mut self) -> Option<&mut BufferAttribute> {
+        match &mut self.replacement {
+            Some(r) if r.active.get() => r.attribute.as_mut(),
+            _ => Some(&mut self.attribute),
+        }
+    }
+
+    fn replace(&mut self, attribute: Option<BufferAttribute>) {
+        self.replacement = Some(Box::new(Replacement {
+            active: Cell::new(true),
+            attribute,
+        }));
+    }
+}
+
 /// Port of `BufferGeometry`'s state: the named attribute map, the index, morph
 /// attributes, groups and the draw range.
 ///
@@ -255,7 +301,7 @@ pub struct BufferGeometry {
     pub name: String,
     /// `BufferGeometry.userData`.
     pub user_data: serde_json::Map<String, serde_json::Value>,
-    attributes: Vec<(String, BufferAttribute)>,
+    attributes: Vec<(String, AttributeSlot)>,
     /// `BufferGeometry.index`.
     pub index: Option<BufferAttribute>,
     /// `BufferGeometry.morphAttributes` — per name, one attribute per morph
@@ -315,9 +361,13 @@ impl BufferGeometry {
     pub(crate) fn clone_without_index(&self) -> Self {
         let mut buffers: HashMap<usize, Rc<InterleavedBuffer>> = HashMap::new();
         let attributes = self
-            .attributes
-            .iter()
-            .map(|(name, attribute)| (name.clone(), attribute.clone_with(&mut buffers)))
+            .attributes()
+            .map(|(name, attribute)| {
+                (
+                    name.to_owned(),
+                    AttributeSlot::plain(attribute.clone_with(&mut buffers)),
+                )
+            })
             .collect();
         let morph_attributes = self
             .morph_attributes
@@ -405,7 +455,7 @@ impl BufferGeometry {
         self.attributes
             .iter()
             .find(|(key, _)| key == name)
-            .map(|(_, attribute)| attribute)
+            .and_then(|(_, slot)| slot.visible())
     }
 
     /// `BufferGeometry.getAttribute( name )`, mutably.
@@ -417,7 +467,7 @@ impl BufferGeometry {
         self.attributes
             .iter_mut()
             .find(|(key, _)| key == name)
-            .map(|(_, attribute)| attribute)
+            .and_then(|(_, slot)| slot.visible_mut())
     }
 
     /// `BufferGeometry.setAttribute( name, attribute )`.
@@ -425,8 +475,11 @@ impl BufferGeometry {
         self.invalidate_bounds();
         match self.attributes.iter_mut().find(|(key, _)| key == name) {
             // a JS object keeps the key's original position on reassignment
-            Some(slot) => slot.1 = attribute,
-            None => self.attributes.push((name.to_string(), attribute)),
+            Some((_, slot)) if slot.generated => slot.replace(Some(attribute)),
+            Some((_, slot)) => slot.attribute = attribute,
+            None => self
+                .attributes
+                .push((name.to_string(), AttributeSlot::plain(attribute))),
         }
 
         self
@@ -435,7 +488,15 @@ impl BufferGeometry {
     /// `BufferGeometry.deleteAttribute( name )`.
     pub fn delete_attribute(&mut self, name: &str) -> &mut Self {
         self.invalidate_bounds();
-        self.attributes.retain(|(key, _)| key != name);
+        self.attributes.retain_mut(|(key, slot)| {
+            if key != name {
+                return true;
+            }
+            if slot.generated {
+                slot.replace(None);
+            }
+            slot.generated
+        });
         self
     }
 
@@ -448,7 +509,36 @@ impl BufferGeometry {
     pub fn attributes(&self) -> impl Iterator<Item = (&str, &BufferAttribute)> {
         self.attributes
             .iter()
-            .map(|(name, attribute)| (name.as_str(), attribute))
+            .filter_map(|(name, slot)| Some((name.as_str(), slot.visible()?)))
+    }
+
+    /// Registers a procedural output at construction, before sharing the geometry.
+    pub(crate) fn add_generated_attribute(&mut self, name: &str, attribute: BufferAttribute) {
+        debug_assert!(!self.has_attribute(name));
+        self.attributes.push((
+            name.to_owned(),
+            AttributeSlot {
+                generated: true,
+                ..AttributeSlot::plain(attribute)
+            },
+        ));
+    }
+
+    pub(crate) fn generated_attributes(&self) -> impl Iterator<Item = (&str, &BufferAttribute)> {
+        self.attributes
+            .iter()
+            .filter(|(_, slot)| slot.generated)
+            .map(|(name, slot)| (name.as_str(), &slot.attribute))
+    }
+
+    /// Reinstall the original buffers for every mesh sharing this geometry.
+    pub(crate) fn restore_generated_attributes(&self) {
+        for (_, slot) in &self.attributes {
+            if let Some(replacement) = &slot.replacement {
+                replacement.active.set(false);
+            }
+        }
+        *self.bounds.borrow_mut() = None;
     }
 
     /// One [`AttributeDesc`] per attribute, in insertion order — what
@@ -465,8 +555,7 @@ impl BufferGeometry {
     #[doc(hidden)]
     pub fn attribute_descs(&self) -> Vec<AttributeDesc> {
         let mut groups: Vec<(usize, usize)> = Vec::new();
-        self.attributes
-            .iter()
+        self.attributes()
             .enumerate()
             .map(|(i, (name, attribute))| {
                 let group = match attribute.data_buffer() {
@@ -1073,6 +1162,25 @@ impl BufferGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_attributes_restore_across_shared_geometry_and_clone_only_visible_data() {
+        let mut geometry = BufferGeometry::new();
+        geometry.add_generated_attribute("uv", BufferAttribute::new(vec![0.0; 2], 2));
+        geometry.add_generated_attribute("color", BufferAttribute::new(vec![0.0; 3], 3));
+        geometry.set_attribute("uv", BufferAttribute::uint8(vec![7; 2], 2, true));
+        geometry.delete_attribute("color");
+        assert_eq!(geometry.attribute_descs().len(), 1);
+        assert_eq!(geometry.attributes().count(), 1);
+        let copy = geometry.clone();
+        let shared = Rc::new(geometry);
+        shared.restore_generated_attributes();
+        assert_eq!(shared.attributes().count(), 2);
+        assert_eq!(*shared.uv().unwrap().array(), vec![0.0; 2]);
+        assert!(copy.uv().unwrap().normalized);
+        assert!(!copy.has_attribute("color"));
+        assert_eq!(copy.generated_attributes().count(), 0);
+    }
 
     fn triangle() -> BufferGeometry {
         let mut geometry = BufferGeometry::new();
