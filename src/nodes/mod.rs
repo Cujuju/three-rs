@@ -8,6 +8,7 @@ pub mod clipping;
 pub mod code;
 pub mod display;
 pub(crate) mod frame;
+pub mod lighting;
 pub mod materialx;
 pub mod morph;
 pub(crate) mod mrt;
@@ -27,6 +28,7 @@ pub use builder::{
 };
 pub(crate) use frame::UpdateNode;
 pub use frame::{NodeFrameState, NodeUpdate, NodeUpdateType, UpdateReference};
+pub use lighting::{LightRef, LightsNode};
 pub use mrt::{get_texture_index, mrt, MrtNode};
 pub use node::{
     BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, Node, NodeFrame, NodeRef,

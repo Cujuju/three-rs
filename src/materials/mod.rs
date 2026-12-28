@@ -424,10 +424,10 @@ pub struct MeshBasicNodeMaterial {
     /// lighting flow at all, `outgoingLight = DiffuseColor.rgb`.
     pub lights: bool,
     /// `material.lightsNode = lights( [ light1 ] )` — the selective-lights
-    /// form. Indices into `Scene.lights`, since a `PointLight` is owned by the
-    /// scene here rather than shared through an `Rc`. `None` means "every light
-    /// in the scene", which is what `LightsNode` defaults to.
-    pub lights_node: Option<Vec<usize>>,
+    /// form, from [`lights`](crate::nodes::tsl::lights): lights, in the scene
+    /// or not, or indices into the scene's list. `None` means "every light in
+    /// the scene", which is what `LightsNode` defaults to.
+    pub lights_node: Option<crate::nodes::LightsNode>,
     /// The `lightingModel` of `material.lightsNode = lights( [ … ] ).context(
     /// { lightingModel } )` — a user-defined
     /// [`LightingModel`](lighting_model::LightingModel) that the `LightsNode`

@@ -128,6 +128,11 @@ impl ShadowFilterFn {
         }
     }
 
+    /// Identity without retaining the filter's closure.
+    pub(crate) fn id(&self) -> usize {
+        self.id
+    }
+
     /// `filterFn( inputs )`.
     pub fn call(&self, inputs: &ShadowFilterInputs) -> NodeRef {
         (self.filter)(inputs)

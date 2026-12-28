@@ -22,12 +22,12 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | loaders | 20 | 11 | 0 | 5 | 4 | 69% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 115 | 19 | 2 | 5 | 85% |
-| tsl | 683 | 602 | 36 | 20 | 25 | 91% |
+| tsl | 683 | 606 | 34 | 18 | 25 | 92% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
-| **total** | **1319** | **1037** | **86** | **76** | **120** | **86%** |
+| **total** | **1319** | **1041** | **84** | **74** | **120** | **87%** |
 
 TSL by family:
 
@@ -37,7 +37,7 @@ TSL by family:
 | operators | 68 | 51 | 1 | 2 | 14 |
 | conditionals/flow | 13 | 9 | 1 | 3 | 0 |
 | textures | 23 | 23 | 0 | 0 | 0 |
-| lighting/material | 121 | 116 | 2 | 3 | 0 |
+| lighting/material | 121 | 120 | 0 | 1 | 0 |
 | accessors | 95 | 79 | 8 | 7 | 1 |
 | display/postprocessing | 75 | 75 | 0 | 0 | 0 |
 | compute/storage | 53 | 46 | 7 | 0 | 0 |
@@ -580,7 +580,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `EnvironmentNode` | Present | EnvironmentNode (src/materials/environment.rs:94) | webgpu_pmrem_scene |  |
 | `HemisphereLightNode` | Present | setup_light Hemisphere arm (src/materials/phong.rs:229) | webgpu_lights_physical |  |
 | `IESSpotLightNode` | Present | spot_light_direct, ies_attenuation (src/materials/spot_light.rs) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs |  |
-| `IrradianceNode` | Present | light_map_irradiance (src/materials/material_lightings.rs:27) | tests/nodes_material_maps_wgsl.rs (Lambert, Phong, Toon, Standard) | the light map only; `getGI` contexts are not ported |
+| `IrradianceNode` | Present | light_map_irradiance (src/materials/material_lightings.rs:27), IrradianceNode (src/materials/lighting_model.rs:183) | tests/nodes_material_maps_wgsl.rs, tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | light maps and lighting_context. `getGI` contexts are not ported |
 | `LightingContextNode` | Present | lighting context (src/materials/node_material.rs:1509) | webgpu_lights_physical | role only |
 | `LightingNode` | Present | setup_light / lights_node (src/materials/phong.rs:214) | webgpu_lights_phong | base role only |
 | `LightProbeNode` | Present | BufferSource::LightProbe (src/nodes/node.rs:739), LightKind::Probe in lights_node (src/materials/node_material.rs:1156) | webgpu_lightprobe (graded); tests/nodes_light_probe.rs |  |
@@ -1184,11 +1184,9 @@ Partial: none.
 
 ### lighting/material
 
-116 of 121 applicable present (2 Partial, 3 Absent, 0 N.A.).
+120 of 121 applicable present (0 Partial, 1 Absent, 0 N.A.).
 
-Missing (Absent): `materialReference`, `lightingContext`, `shadow`.
-
-Partial: `lights`, `pointShadow`.
+Missing (Absent): `materialReference`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1281,15 +1279,15 @@ Partial: `lights`, `pointShadow`.
 | `lightTargetPosition` | Present | light_target_position (src/nodes/tsl.rs:1091) | indirect: used by src/nodes/tsl.rs |  |
 | `lightViewPosition` | Present | light_view_position (src/nodes/tsl.rs:1059) | indirect: used by src/materials/phong.rs |  |
 | `lightTargetDirection` | Present | light_target_direction (src/nodes/tsl.rs:4926) | indirect: used by src/materials/phong.rs |  |
-| `lights` | Partial | lights (src/nodes/tsl/lighting.rs:503) | webgpu_lights_selective (graded) | light indices for MeshBasicNodeMaterial::lights_node (src/materials/mod.rs:310), not a LightsNode a graph can use |
-| `lightingContext` | Absent | — | — | Not ported: no context node to wrap with. The port drives a LightingModel from the material flow (MeshBasicNodeMaterial::lighting_model, lighting_model::lights_node) |
+| `lights` | Present | lights (src/nodes/tsl/lighting.rs:507) -> LightsNode (src/nodes/lighting.rs:335) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs, webgpu_lights_selective (graded) | takes lights or scene indices; for lights_node and lighting_context (docs/nodes.md §40.5) |
+| `lightingContext` | Present | lighting_context (src/nodes/tsl/lighting.rs:522), LightingContextNode (src/nodes/lighting.rs:380) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | takes its lighting model as an argument only, not from an enclosing context; the built-in models are not exposed as a LightingModel (docs/nodes.md §40.5) |
 | `shadowPositionWorld` | Present | shadow_position_world (src/nodes/tsl.rs:4908) | indirect: used by src/lights/point_shadow.rs |  |
 | `BasicPointShadowFilter` | Present | basic_point_shadow_filter (src/lights/point_shadow.rs:88) | indirect: used by src/lights/shadow_filter.rs |  |
 | `PointShadowFilter` | Present | point_shadow_filter (src/lights/point_shadow.rs:107) | indirect: used by src/lights/shadow_filter.rs |  |
-| `pointShadow` | Partial | point_shadow (src/lights/point_shadow.rs:157, pub(crate)) | webgpu_shadowmap_pointlight graded via renderer | internal only |
+| `pointShadow` | Present | point_shadow (src/nodes/tsl/lighting.rs:566) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs, webgpu_shadowmap_pointlight (graded, the same map and filters) | docs/nodes.md §40.5 |
 | `directPointLight` | Present | direct_point_light (src/nodes/tsl.rs:1458) | tests/nodes_tsl_batch.rs (direct_point_light_matches) | returns the (lightDirection, lightColor) pair |
 | `getDistanceAttenuation` | Present | distance_attenuation (src/materials/phong.rs:29) | indirect: used by src/materials/phong.rs |  |
-| `shadow` | Absent | — | — | Not ported: needs node-owned shadow maps. Three's ShadowNode renders its own map in updateBefore; the port's are owned by the renderer per light (ShadowMap, src/materials/phong.rs:107) |
+| `shadow` | Present | shadow (src/nodes/tsl/lighting.rs:556), ShadowNode (src/nodes/lighting.rs:421) | tests/nodes_lighting_nodes_wgsl.rs, tests/renderer_lighting_nodes.rs | renders its own map per light node; a caster reads every shadow as 1 in a shadow pass, where three can fail WebGPU validation (docs/nodes.md §40.5) |
 | `BasicShadowFilter` | Present | basic_shadow_filter (src/lights/shadow_filter.rs:186) | indirect: used by src/lights/mod.rs |  |
 | `PCFShadowFilter` | Present | pcf_shadow_filter (src/lights/shadow_filter.rs:194) | indirect: used by src/lights/mod.rs |  |
 | `VSMShadowFilter` | Present | vsm_shadow_filter (src/lights/shadow_filter.rs:227) | indirect: used by src/lights/mod.rs |  |
@@ -1728,5 +1726,5 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 4. Only `RetroPassNode.js` remains Partial among the display files.
 
 **Runners-up, and why they rank lower:**
-- The TSL long tail: 20 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
+- The TSL long tail: 18 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), and shared meshes, primitive modes and dedup, instancing, bump and `KHR_meshopt_compression` (#66), leaving `EXT_texture_avif` (#96), `KHR_materials_dispersion` and the remaining physical maps the loader does not read (#97), `extras.pivot` (#98) and drawing morph targets on points and lines (#99).

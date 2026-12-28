@@ -42,6 +42,7 @@ three-rs/renderer_gltf_primitives
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
+three-rs/renderer_lighting_nodes
 three-rs/renderer_lines
 three-rs/renderer_material_map
 three-rs/renderer_material_maps

@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
 use three_rs::core::ObjectRef;
-use three_rs::nodes::tsl::{checker, fog, mix, normal_map, range_fog_factor, texture, uv};
+use three_rs::nodes::tsl::{self, checker, fog, mix, normal_map, range_fog_factor, texture, uv};
 use three_rs::textures::Wrapping;
 use three_rs::utils::now_ms;
 use three_rs::{
@@ -104,11 +104,8 @@ pub fn init() -> App {
 
     // light nodes ( selective lights )
 
-    // `lights( [ light1 ] )` / `lights( [ light2 ] )` — indices into the
-    // renderer's light list, which is scene-traversal order; the four lights are
-    // added before the teapots, so it is the order they were added in.
-    let blue_lights_node = vec![0];
-    let white_lights_node = vec![1];
+    let blue_lights_node = tsl::lights([&lights[0]]);
+    let white_lights_node = tsl::lights([&lights[1]]);
 
     // models
 

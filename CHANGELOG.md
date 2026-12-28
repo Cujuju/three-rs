@@ -8,6 +8,17 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Lights in a node graph** (#89): `lighting_context` lights any graph with a
+  `LightingModel` and a set of lights, and `shadow` and `point_shadow` give a
+  light's shadow factor from a map the node renders itself. The lights need not
+  be in the scene. `lights` now takes light objects as well as scene indices
+  and returns a `LightsNode`. `LightingBuilder` gains `irradiance`,
+  `ambient_occlusion`, `radiance` and `ibl_irradiance`, and `LightingNode`,
+  `IrradianceNode` and `AoNode` fill a context's `materialLightings`.
+  (Breaking: `MeshBasicNodeMaterial::lights_node` is an `Option<LightsNode>`;
+  write `Some(lights([0]))` for `Some(vec![0])` and
+  `Some(LightsNode::default())` for `Some(Vec::new())`. `SetupContext` gains
+  `lighting`, and `UniformContext` gains `slot_lights`.)
 - **Material maps, node inputs, matcap and dispersion** (#80): `light_map`,
   `specular_map`, `displacement_map` (with scale and bias, in shadows too) and
   `normal_map_type` now take effect; `env_map` also on Phong and Lambert, with

@@ -1527,15 +1527,22 @@ pub(crate) fn light_half_height(index: usize) -> NodeRef {
     )
 }
 
+thread_local! {
+    static SHADOW_MATRICES: RefCell<HashMap<usize, NodeRef>> = RefCell::new(HashMap::new());
+}
+
+/// Graph slots have unique indices. Scene indices are reused.
+pub(crate) fn forget_shadow_matrix(index: usize) {
+    // A graph can be dropped during thread teardown, after the cache.
+    let _ = SHADOW_MATRICES.try_with(|cache| cache.borrow_mut().remove(&index));
+}
+
 /// `lightShadowMatrix( light )`.
 ///
 /// One node per light, as three caches it in `light.userData.shadowMatrix`:
 /// two reads of the same light's matrix in one shader share a uniform.
 pub fn shadow_matrix(index: usize) -> NodeRef {
-    thread_local! {
-        static CACHE: RefCell<HashMap<usize, NodeRef>> = RefCell::new(HashMap::new());
-    }
-    CACHE.with(|c| {
+    SHADOW_MATRICES.with(|c| {
         c.borrow_mut()
             .entry(index)
             .or_insert_with(|| {

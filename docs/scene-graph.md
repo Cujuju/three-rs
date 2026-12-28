@@ -463,10 +463,9 @@ that is not the order the shader sees: `LightsNode.setupLightsNode()` runs
 `sortLights( lights )`, which is `lights.sort( ( a, b ) => a.id - b.id )` —
 **creation** order. The renderer sorts `render_list.lights` by `Object3D.id`
 before building `LightState`, so `UniformSource::Light*( i )` and
-`material.lights_node = Some( vec![ 0 ] )` (that is `lights( [ light1 ] )`) both
-index the sorted list. `material.lights_node = Some( vec![ 0 ] )`
-is `lights( [ light1 ] )` — an index into that list. In
-In `webgpu_lights_phong.html` the two orders agree — the four lights are created
+`material.lights_node = Some( lights( [ 0 ] ) )` both index the sorted list.
+`lights( [ &light1 ] )` names the light itself and needs no index. In
+`webgpu_lights_phong.html` the two orders agree — the four lights are created
 and `scene.add()`ed in the same order, before the three teapots. In
 `webgpu_morphtargets.html` they do not: the `AmbientLight` is created first but
 the `PointLight` is a child of the camera, which is added to the scene first, so

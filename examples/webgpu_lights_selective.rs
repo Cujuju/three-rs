@@ -112,11 +112,8 @@ pub fn init() -> App {
 
     // light nodes ( selective lights )
 
-    // `lights( [ light1 ] )` / `lights( [ light2 ] )` — indices into the
-    // renderer's light list, which is scene-traversal order; the four lights are
-    // added before the teapots, so it is the order they were added in.
-    let red_lights_node = tsl::lights([0]);
-    let blue_lights_node = tsl::lights([1]);
+    let red_lights_node = tsl::lights([&lights[0]]);
+    let blue_lights_node = tsl::lights([&lights[1]]);
 
     // models
 
