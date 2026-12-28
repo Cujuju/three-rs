@@ -2818,6 +2818,12 @@ depth into the resolve quad's fragment depth is what lets the *transparent*
 pass, which reuses that same depth attachment, occlude the planes against the
 teapot even though the teapot was never drawn into the transparent pass.
 
+The shadow pass gets the same write: `Renderer._getShadowNodes()` hands
+`depthNode` to the override material, so its value is the depth the shadow map
+stores, ahead of the mask's discard. The override's own depth state guards it,
+not the source's, and `cameraNear` / `cameraFar` are the shadow camera's. Gated
+by `tests/nodes_shadow_material_wgsl.rs` and `tests/renderer_shadow_depth.rs`.
+
 ### 27.4 One depth texture, two render targets — and `depthInitialized`
 
 ```js
@@ -4197,11 +4203,6 @@ Three pieces were missing from the port:
   is `vec4( node, 1 ).w`, which is what three emits. The port has
   `MeshBasicNodeMaterial::cast_shadow_node`,
   `MeshBasicNodeMaterial::cast_shadow_position_node` and `shadow_material_for`.
-* **`material.depthNode` in the shadow pass.** `_getShadowNodes()` hands it to
-  the override material, so `setupDepth()` writes it to the shadow map ahead of
-  the mask's discard. The override's own depth state guards it, not the
-  source's. `cameraNear` and `cameraFar` are the shadow camera's. Gated by
-  `tests/nodes_shadow_material_wgsl.rs` and `tests/renderer_shadow_depth.rs`.
 * **`AgXToneMapping`.** `ToneMappingFunctions.js`' `agxToneMapping` is
   `tsl::agx_tone_mapping`, statement for statement: the Rec.2020 matrices,
   the log2 encoding and the polynomial contrast approximation. The matrices
