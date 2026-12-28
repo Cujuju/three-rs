@@ -178,6 +178,42 @@ fn summarize(path: &SvgPath) -> Value {
 }
 
 #[test]
+fn consecutive_arcs_preserve_exact_joins() {
+    let svg = SvgLoader::new()
+        .parse(
+            r#"<svg>
+                <path d="m60.246852,-100.75799
+                a12,12 0 0 1 -14.485281,-1.90702
+                 12,12 0 0 1 -1.907023,-14.48528
+                 12,12 0 0 1 13.498133,-5.59111
+                 12,12 0 0 1 8.894172,11.59111 h-12 z"/>
+                <path d="M0 0 a2 2 0 0 1 3 2 2 2 0 0 1 3 2"/>
+            </svg>"#,
+        )
+        .unwrap();
+    let types = |path: &SvgPath| {
+        path.path.sub_paths[0]
+            .curves
+            .iter()
+            .map(|curve| curve.type_name())
+            .collect::<Vec<_>>()
+    };
+    // Only the second join needs a connector, even though its gap is one ulp.
+    assert_eq!(
+        types(&svg.paths[0]),
+        [
+            "EllipseCurve",
+            "EllipseCurve",
+            "LineCurve",
+            "EllipseCurve",
+            "EllipseCurve",
+            "LineCurve",
+        ]
+    );
+    assert_eq!(types(&svg.paths[1]), ["EllipseCurve", "EllipseCurve"]);
+}
+
+#[test]
 fn svg() {
     check("svg", |bytes, options, is_asset| {
         let mut loader = SvgLoader::new();
