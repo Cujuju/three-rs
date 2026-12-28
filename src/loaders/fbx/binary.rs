@@ -57,6 +57,7 @@ impl Raw {
 struct Reader<'a> {
     view: ByteView<'a>,
     offset: usize,
+    remaining_values: usize,
 }
 
 /// A node as its parent receives it.
@@ -82,6 +83,7 @@ impl<'a> Reader<'a> {
         Self {
             view: ByteView::new(bytes, LOADER),
             offset: 0,
+            remaining_values: crate::loaders::MAX_DECODED_BYTES / size_of::<f64>(),
         }
     }
 
@@ -128,9 +130,11 @@ impl<'a> Reader<'a> {
         compressed: Option<usize>,
         read: impl Fn([u8; N]) -> f64,
     ) -> Result<Vec<f64>, Error> {
-        if count > crate::loaders::MAX_DECODED_BYTES / size_of::<f64>() {
-            return Err(error("array exceeds the decoded size limit"));
-        }
+        // Every array is retained as f64 values in the same file tree.
+        self.remaining_values = self
+            .remaining_values
+            .checked_sub(count)
+            .ok_or_else(|| error("arrays exceed the decoded size limit"))?;
         let size = count * N;
         let data;
         let bytes = if let Some(length) = compressed {
@@ -142,8 +146,12 @@ impl<'a> Reader<'a> {
         } else {
             self.bytes(size)?
         };
-        let values = bytes.as_chunks::<N>().0.iter();
-        Ok(values.map(|&bytes| read(bytes)).collect())
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(count)
+            .map_err(|_| error("cannot allocate array"))?;
+        values.extend(bytes.as_chunks::<N>().0.iter().map(|&bytes| read(bytes)));
+        Ok(values)
     }
 
     fn typed_array(
@@ -351,16 +359,27 @@ pub(super) fn parse(buffer: &[u8]) -> Result<Node, Error> {
 mod tests {
     use super::{Raw, Reader};
 
+    // zlib stream containing the two boolean bytes [1, 0].
+    const FLAGS: &[u8] = &[120, 156, 99, 100, 0, 0, 0, 4, 0, 2];
+
+    #[test]
+    fn compressed_arrays_share_the_file_budget() {
+        let bytes = FLAGS.repeat(2);
+        let mut reader = Reader::new(&bytes);
+        reader.remaining_values = 3;
+        assert!(reader.typed_array(b'b', 2, Some(FLAGS.len())).is_ok());
+        assert!(reader.typed_array(b'b', 2, Some(FLAGS.len())).is_err());
+        assert_eq!(reader.offset, FLAGS.len());
+    }
+
     #[test]
     fn compressed_array_must_match_the_declared_element_count() {
-        // zlib stream containing the two boolean bytes [1, 0].
-        let data = [120, 156, 99, 100, 0, 0, 0, 4, 0, 2];
         let read = |count: u32| {
             let mut bytes = vec![b'b'];
             bytes.extend(count.to_le_bytes());
             bytes.extend(1u32.to_le_bytes());
-            bytes.extend((data.len() as u32).to_le_bytes());
-            bytes.extend(data);
+            bytes.extend((FLAGS.len() as u32).to_le_bytes());
+            bytes.extend(FLAGS);
             Reader::new(&bytes).property()
         };
         assert!(matches!(read(2), Ok(Raw::Array(v)) if v == [1.0, 0.0]));

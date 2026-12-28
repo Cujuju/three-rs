@@ -145,14 +145,6 @@ impl UsdLoader {
         self
     }
 
-    fn texture(&self, url: &str, bytes: Option<&[u8]>) -> Result<Texture, Error> {
-        match (&self.load_texture, bytes) {
-            (Some(load), _) => load(url, bytes),
-            (None, Some(bytes)) => TextureLoader::new().from_bytes(bytes, None),
-            (None, None) => self.base.manager.load_texture(url.as_ref()),
-        }
-    }
-
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load(&self, url: impl AsRef<Path>) -> Result<Usd, Error> {
         let url = url.as_ref();

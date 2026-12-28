@@ -454,16 +454,32 @@ impl<'a> Composer<'a> {
         let own = [&*path, file].into_iter();
         let mut own = own.filter_map(|path| Some((path, self.assets.get(path)?)));
         let by_name = || self.assets.iter().find(|(path, _)| path.ends_with(name));
+        let resolved;
         let (url, bytes) = match own.next().or_else(by_name) {
             Some((path, Asset::Image(bytes))) => (path, Some(bytes.as_slice())),
             Some((_, Asset::Layer(_))) => return None,
             None if !self.base_path.is_empty() => (&*path, None),
             None => {
-                eprintln!("THREE.USDLoader: Texture not found: {file}");
-                return None;
+                resolved = self.loader.base.manager.resolve_url(name);
+                if resolved == name {
+                    eprintln!("THREE.USDLoader: Texture not found: {file}");
+                    return None;
+                }
+                (resolved.as_str(), None)
             }
         };
-        let texture = self.loader.texture(url, bytes);
+        let texture = match (&self.loader.load_texture, bytes) {
+            (Some(load), _) => load(url, bytes),
+            (None, Some(bytes)) => super::TextureLoader::new().from_bytes(bytes, None),
+            (None, None) if self.base_path.is_empty() => {
+                let request = self
+                    .loader
+                    .base
+                    .start_resolved(name.as_ref(), url.into(), None);
+                super::TextureLoader::from_request(request)
+            }
+            (None, None) => self.loader.base.manager.load_texture(url.as_ref()),
+        };
         Some(match texture {
             Ok(texture) => Some(texture),
             Err(error) => {

@@ -37,7 +37,7 @@ impl ConfigureLoader for MddLoader {
     type Output = Mdd;
 
     fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Mdd, Error> {
-        base.load_file(url, ParseFailure::Unreported, |_, bytes| self.parse(bytes))
+        base.load_file(url, ParseFailure::ResolvedUrl, |_, bytes| self.parse(bytes))
     }
 }
 

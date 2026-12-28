@@ -38,9 +38,7 @@ fn layers_that_refer_to_themselves_are_errors() {
         .contains("cyclic layer reference"));
 }
 
-#[test]
-fn textures_that_cannot_be_read_are_left_off() {
-    let layer = r#"#usda 1.0
+const TEXTURED_SPHERE: &str = r#"#usda 1.0
 def Sphere "ball"
 {
     rel material:binding = </m>
@@ -60,11 +58,45 @@ def Material "m"
     }
 }
 "#;
-    let usd = UsdLoader::new().parse(layer.as_bytes(), "./").unwrap();
+
+#[test]
+fn textures_that_cannot_be_read_are_left_off() {
+    let usd = UsdLoader::new()
+        .parse(TEXTURED_SPHERE.as_bytes(), "./")
+        .unwrap();
     let ball = usd.scene.children().remove(0);
     let ball = ball.borrow();
     let material = ball.mesh().and_then(|mesh| mesh.material.as_ref());
     let material = material.expect("the ball has a material");
     assert!(material.map.is_none());
     assert_eq!(material.roughness, 0.25);
+}
+
+#[test]
+fn texture_basename_is_resolved_once_without_a_base_path() {
+    use crate::loaders::{cache, Loader, LoadingManager};
+    use crate::textures::Image;
+    let manager = LoadingManager::new();
+    const KEY: &str = "image:maps/albedo.png";
+    let enabled = cache::enabled();
+    cache::set_enabled(true);
+    cache::add(KEY, Rc::new(Image::rgba8(1, 1, vec![255; 4])));
+    manager.set_url_modifier(move |name| {
+        assert_eq!(name, "none.png");
+        "maps/albedo.png".into()
+    });
+    let loader = UsdLoader::new().with_manager(manager);
+    let scene = loader.parse(TEXTURED_SPHERE.as_bytes(), "").unwrap().scene;
+    cache::remove(KEY);
+    cache::set_enabled(enabled);
+    let ball = scene.children().remove(0);
+    assert!(ball
+        .borrow()
+        .mesh()
+        .unwrap()
+        .material
+        .as_ref()
+        .unwrap()
+        .map
+        .is_some());
 }

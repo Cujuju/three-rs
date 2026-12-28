@@ -1132,17 +1132,14 @@ fn exchange_parse_errors_follow_the_vendor_loader() {
         json!(log.take()),
         json!([
             ["start", "dir/empty", 1, 2],
+            ["error", "dir/empty"],
             ["progress", "dir/empty", 2, 2],
             ["load"]
         ])
     );
 }
 
-#[test]
-fn fbx_texture_handler_uses_extension_and_resource_path() {
-    use three_rs::loaders::FbxLoader;
-
-    let dir = write_files("loaders_fbx_handler", &reference());
+fn write_fbx_scene(dir: &Path) {
     let cases: Value = serde_json::from_str(include_str!("exchange/fbx.json")).unwrap();
     let hex = cases["displacement"]["hex"].as_str().unwrap();
     let scene: Vec<_> = (0..hex.len())
@@ -1150,6 +1147,36 @@ fn fbx_texture_handler_uses_extension_and_resource_path() {
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
     std::fs::write(dir.join("scene.fbx"), scene).unwrap();
+}
+
+#[test]
+fn fbx_textures_keep_canonical_verbatim_paths() {
+    use three_rs::loaders::FbxLoader;
+
+    let dir = write_files("loaders_fbx_canonical", &reference())
+        .canonicalize()
+        .unwrap();
+    write_fbx_scene(&dir);
+    std::fs::copy(dir.join("image.png"), dir.join("height.png")).unwrap();
+    for identity in [false, true] {
+        let (manager, log) = logging_manager(&dir);
+        if identity {
+            manager.set_url_modifier(str::to_owned);
+        }
+        FbxLoader::new()
+            .with_manager(manager)
+            .load(dir.join("scene.fbx"))
+            .unwrap();
+        assert_eq!(log.take()[1], json!(["progress", "dir/height.png", 1, 2]));
+    }
+}
+
+#[test]
+fn fbx_texture_handler_uses_extension_and_resource_path() {
+    use three_rs::loaders::FbxLoader;
+
+    let dir = write_files("loaders_fbx_handler", &reference());
+    write_fbx_scene(&dir);
     let (manager, log) = logging_manager(&dir);
     let (images, textures) = logging_manager(&dir);
     images.set_url_modifier(|url| url.replace("maps/height.png", "image.png"));
