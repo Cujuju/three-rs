@@ -730,6 +730,8 @@ pub struct MeshBasicNodeMaterial {
     /// fragment stage's `@builtin( frag_depth )` output. Set only when the
     /// material is drawn with a depth buffer (three checks
     /// `depthWrite || depthTest` and the target's `depthBuffer`).
+    /// `Renderer._getShadowNodes()` also writes it into shadow maps, where
+    /// `camera_near` / `camera_far` are the shadow camera's.
     pub depth_node: Option<NodeRef>,
     /// `NodeMaterial.contextNode = overrideNodes( [ … ] )` — the three
     /// accessors `webgpu_deferred`'s resolve material reads out of the

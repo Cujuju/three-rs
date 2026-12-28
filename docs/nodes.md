@@ -2818,6 +2818,12 @@ depth into the resolve quad's fragment depth is what lets the *transparent*
 pass, which reuses that same depth attachment, occlude the planes against the
 teapot even though the teapot was never drawn into the transparent pass.
 
+The shadow pass gets the same write: `Renderer._getShadowNodes()` hands
+`depthNode` to the override material, so its value is the depth the shadow map
+stores, ahead of the mask's discard. The override's own depth state guards it,
+not the source's, and `cameraNear` / `cameraFar` are the shadow camera's. Gated
+by `tests/nodes_shadow_material_wgsl.rs` and `tests/renderer_shadow_depth.rs`.
+
 ### 27.4 One depth texture, two render targets — and `depthInitialized`
 
 ```js

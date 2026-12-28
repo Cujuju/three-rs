@@ -1,0 +1,228 @@
+//! GPU readback tests for shadows of materials with a `depth_node` (issue #70).
+//!
+//! `Renderer._getShadowNodes()` forwards `material.depthNode` to the shadow
+//! pass, so the node's value is the depth the shadow map stores. A caster
+//! writing the far plane casts no shadow.
+//!
+//! The scene is that of `renderer_shadow_position.rs`: a white receiver on
+//! `z = 0`, a light at `(0, 5, 4)` and casters at `y = 2.5`, `z = 2`, whose
+//! shadows land on `y = 0` where the camera sees the receiver unobstructed.
+
+use std::rc::Rc;
+use std::sync::Mutex;
+
+use three_rs::geometries::{box_geometry, plane_geometry};
+use three_rs::lights::ShadowMapType;
+use three_rs::nodes::tsl::{camera_far, camera_near, float};
+use three_rs::nodes::NodeRef;
+use three_rs::{
+    Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
+    PointLight, Renderer, RendererParameters, Scene, SpotLight, Vector3,
+};
+
+const SIZE: usize = 128;
+const HALF_EXTENT: f64 = 4.0;
+const LIT_MIN: u8 = 150;
+const SHADOW_MAX: u8 = 40;
+const SHADOW_NEAR: f64 = 0.5;
+const SHADOW_FAR: f64 = 25.0;
+/// Where the two casters' shadows land for every light kind.
+const SHADOW_X: f64 = 2.0;
+
+static GPU: Mutex<()> = Mutex::new(());
+
+fn gpu() -> std::sync::MutexGuard<'static, ()> {
+    GPU.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Light {
+    Directional,
+    Spot,
+    Point,
+}
+
+impl Light {
+    const ALL: [Light; 3] = [Light::Directional, Light::Spot, Light::Point];
+
+    fn build(self) -> ObjectRef {
+        let white = Color::new(1.0, 1.0, 1.0);
+        let light = match self {
+            Light::Directional => DirectionalLight::new(white, 3.0),
+            Light::Spot => SpotLight::new(white, 60.0),
+            Light::Point => PointLight::new(white, 80.0, SHADOW_FAR),
+        };
+        {
+            let mut object = light.borrow_mut();
+            object.position.set(0.0, 5.0, 4.0);
+            object.cast_shadow = true;
+            let data = object.light_mut().unwrap();
+            if let Light::Spot = self {
+                data.distance = SHADOW_FAR;
+                data.angle = std::f64::consts::FRAC_PI_3;
+                data.decay = 1.0;
+            }
+            let shadow = data.shadow.as_mut().unwrap();
+            shadow.map_size.set(512.0, 512.0);
+            shadow.bias = -0.0005;
+            if let Light::Directional = self {
+                shadow.camera.set_bounds(-6.0, 6.0, 6.0, -6.0);
+            }
+            shadow.camera.set_near(SHADOW_NEAR);
+            shadow.camera.set_far(SHADOW_FAR);
+        }
+        light
+    }
+
+    /// The caster `x` whose shadow lands on `shadow_x`: the parallel light
+    /// keeps `x`, and the caster is halfway from a positional light to `z = 0`.
+    fn caster_x(self, shadow_x: f64) -> f64 {
+        match self {
+            Light::Directional => shadow_x,
+            Light::Spot | Light::Point => shadow_x / 2.0,
+        }
+    }
+}
+
+struct Stage {
+    renderer: Renderer,
+    camera: OrthographicCamera,
+    scene: Scene,
+    light: Light,
+}
+
+impl Stage {
+    fn new(light: Light, shadow_type: ShadowMapType) -> Self {
+        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        renderer.set_pixel_ratio(1.0);
+        renderer.set_size(SIZE as f64, SIZE as f64);
+        renderer.shadow_map_enabled = true;
+        renderer.shadow_map_type = shadow_type;
+
+        let mut camera = OrthographicCamera::new(
+            -HALF_EXTENT,
+            HALF_EXTENT,
+            HALF_EXTENT,
+            -HALF_EXTENT,
+            0.1,
+            20.0,
+        );
+        camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+        camera.look_at(&Vector3::ZERO);
+
+        let scene = Scene::new();
+        scene.add(&light.build());
+        let receiver = Mesh::new(
+            Rc::new(plane_geometry(10.0, 10.0, 1, 1)),
+            MeshBasicNodeMaterial::lambert(Color::new(1.0, 1.0, 1.0)),
+        );
+        receiver.borrow_mut().receive_shadow = true;
+        scene.add(&receiver);
+        Self {
+            renderer,
+            camera,
+            scene,
+            light,
+        }
+    }
+
+    fn add_caster(&self, shadow_x: f64, material: MeshBasicNodeMaterial) -> ObjectRef {
+        let caster = Mesh::new(Rc::new(box_geometry(0.9, 0.9, 0.4, 1, 1, 1)), material);
+        {
+            let mut object = caster.borrow_mut();
+            object.position.set(self.light.caster_x(shadow_x), 2.5, 2.0);
+            object.cast_shadow = true;
+        }
+        self.scene.add(&caster);
+        caster
+    }
+
+    /// The red channel at world `(x, 0, 0)`.
+    fn render_at(&mut self, xs: [f64; 2]) -> [u8; 2] {
+        self.renderer.render(&self.scene, &mut self.camera);
+        let (_, _, pixels) = self.renderer.read_canvas_pixels().unwrap();
+        xs.map(|x| {
+            let column = ((x + HALF_EXTENT) / (2.0 * HALF_EXTENT) * SIZE as f64) as usize;
+            pixels[(SIZE / 2 * SIZE + column) * 4]
+        })
+    }
+}
+
+fn with_depth(node: Option<NodeRef>) -> MeshBasicNodeMaterial {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.depth_node = node;
+    material
+}
+
+#[track_caller]
+fn assert_shadowed(value: u8, label: &str) {
+    assert!(value <= SHADOW_MAX, "{label}: expected shadow, got {value}");
+}
+
+#[track_caller]
+fn assert_lit(value: u8, label: &str) {
+    assert!(value >= LIT_MIN, "{label}: expected lit, got {value}");
+}
+
+/// A `depth_node` replaces the caster's depth in every light's shadow map and
+/// under every filter, beside a plain caster drawn by the same pass.
+#[test]
+fn depth_node_replaces_the_shadow_depth() {
+    let _gpu = gpu();
+    for light in Light::ALL {
+        for shadow_type in [ShadowMapType::Basic, ShadowMapType::Pcf, ShadowMapType::Vsm] {
+            let mut stage = Stage::new(light, shadow_type);
+            stage.add_caster(-SHADOW_X, with_depth(None));
+            stage.add_caster(SHADOW_X, with_depth(Some(float(1.0))));
+            let [plain, far] = stage.render_at([-SHADOW_X, SHADOW_X]);
+            assert_shadowed(plain, &format!("{light:?} {shadow_type:?} plain"));
+            assert_lit(far, &format!("{light:?} {shadow_type:?} far depth_node"));
+        }
+    }
+}
+
+/// `cameraNear` / `cameraFar` in a `depth_node` are the shadow camera's: the
+/// caster writes the far plane only when it reads the light's own values.
+#[test]
+fn depth_node_reads_the_shadow_camera_planes() {
+    let _gpu = gpu();
+    let near = |node: NodeRef, value: f64| {
+        const TOLERANCE: f64 = 0.001;
+        node.clone()
+            .greater_than(float(value - TOLERANCE))
+            .and(node.less_than(float(value + TOLERANCE)))
+    };
+    let is_shadow_camera = near(camera_near(), SHADOW_NEAR).and(near(camera_far(), SHADOW_FAR));
+    let depth = is_shadow_camera.select(float(1.0), float(0.0));
+    for light in Light::ALL {
+        let mut stage = Stage::new(light, ShadowMapType::Pcf);
+        stage.add_caster(-SHADOW_X, with_depth(None));
+        stage.add_caster(SHADOW_X, with_depth(Some(depth.clone())));
+        let [plain, planes] = stage.render_at([-SHADOW_X, SHADOW_X]);
+        assert_shadowed(plain, &format!("{light:?} plain"));
+        assert_lit(planes, &format!("{light:?} shadow camera planes"));
+    }
+}
+
+/// The override material's own depth state decides whether `setupDepth()`
+/// runs, not the source's, and an edited node rebuilds the shadow program.
+#[test]
+fn depth_node_ignores_source_depth_state_and_updates() {
+    let _gpu = gpu();
+    let mut stage = Stage::new(Light::Directional, ShadowMapType::Pcf);
+    let mut material = with_depth(Some(float(1.0)));
+    material.depth_write = false;
+    material.depth_test = false;
+    let caster = stage.add_caster(SHADOW_X, material);
+    let [_, before] = stage.render_at([-SHADOW_X, SHADOW_X]);
+    assert_lit(before, "far depth_node without source depth state");
+
+    {
+        let mut object = caster.borrow_mut();
+        let material = object.mesh_mut().unwrap().material.as_mut().unwrap();
+        material.depth_node = Some(float(0.0));
+        material.set_needs_update();
+    }
+    let [_, near] = stage.render_at([-SHADOW_X, SHADOW_X]);
+    assert_shadowed(near, "edited to the near plane");
+}
