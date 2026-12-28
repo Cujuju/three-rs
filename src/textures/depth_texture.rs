@@ -7,7 +7,7 @@
 use super::TextureId;
 use crate::error::Error;
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// `three.js/src/constants.js` texture types, as far as the port needs them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +77,10 @@ pub struct DepthTextureInner {
     /// The GPU texture, created by the renderer when the owning render target
     /// is first used.
     pub(crate) gpu: Option<wgpu::Texture>,
+    /// The first target to attach this texture owns its storage.
+    pub(crate) owner: Weak<RefCell<crate::renderer::RenderTargetInner>>,
+    /// Whether a draw or copy initialized this GPU allocation, across all targets.
+    pub(crate) initialized: bool,
     /// `texture.isMultisampleRenderTargetTexture` — set when the owning render
     /// target's `samples` is raised above 1, which is what makes the node
     /// builder declare the binding `texture_depth_multisampled_2d` and the
@@ -124,6 +128,8 @@ impl DepthTexture {
                 width: 0,
                 height: 0,
                 gpu: None,
+                owner: Weak::new(),
+                initialized: false,
                 multisample: false,
                 copyable: false,
             })),

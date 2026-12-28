@@ -334,8 +334,7 @@ impl NodeUpdate for OitState {
             // `setSize()`: the OIT target follows the pass target, keeping the
             // depth texture the pass target owns.
             let (width, height) = pass_target.size();
-            self.oit_render_target
-                .set_size_keeping_depth(width, height, true);
+            self.oit_render_target.set_size(width, height);
             // `setup()`'s "sample counts must match since the depth buffer
             // is shared".
             self.oit_render_target.set_samples(pass_target.samples());

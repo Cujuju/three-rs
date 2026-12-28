@@ -183,6 +183,7 @@ impl Renderer {
         );
         bind_depth(depth, &destination);
         self.submit_framebuffer_copy(&source, &destination, region, 0);
+        depth.inner().borrow_mut().initialized = true;
         Ok(())
     }
 

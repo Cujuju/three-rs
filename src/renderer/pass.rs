@@ -100,11 +100,6 @@ pub struct PassState {
     camera_far: (NodeRef, SettableValue),
     /// `PassNode.autoClearDepth`.
     auto_clear_depth: bool,
-    /// Whether the depth attachment is this pass's own. A pass handed another
-    /// pass's depth texture must not resize it — the owner already did, and
-    /// `set_size` on a shared handle would drop the contents this pass exists
-    /// to read.
-    owns_depth_texture: bool,
     /// `PassNode._layers`.
     layers: RefCell<Option<Layers>>,
     /// `PixelationPassNode.pixelSize` — the target is the drawing buffer's
@@ -265,7 +260,6 @@ impl PassNode {
             camera_near,
             camera_far,
             auto_clear_depth: options.auto_clear_depth,
-            owns_depth_texture: options.depth_texture.is_none(),
             layers: RefCell::new(None),
             size_divisor: std::cell::Cell::new(1),
             resolution_scale: Cell::new(1.0),
@@ -282,7 +276,11 @@ impl PassNode {
         // attachment only when it is this pass's own: a pass rendering into
         // another's depth must not be taken for its producer.
         pass.link(pass.0.render_target.texture().id());
-        if pass.0.owns_depth_texture {
+        if pass
+            .0
+            .render_target
+            .owns_depth_texture(&pass.depth_texture())
+        {
             pass.link(pass.depth_texture().id());
         }
         pass
@@ -702,8 +700,7 @@ impl PassState {
                 ((f64::from(height) * scale).floor() as u32).max(1),
             )
         };
-        self.render_target
-            .set_size_keeping_depth(width, height, !self.owns_depth_texture);
+        self.render_target.set_size(width, height);
         // `PassNode.setup()`: `renderTarget.samples = renderer.samples`.
         self.render_target.set_samples(renderer.samples());
 

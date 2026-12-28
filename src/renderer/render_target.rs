@@ -530,8 +530,20 @@ impl RenderTarget {
     /// `renderTarget.depthTexture = texture`.
     pub fn set_depth_texture(&self, depth_texture: DepthTexture) {
         let mut inner = self.0.borrow_mut();
-        depth_texture.set_multisample(inner.samples > 1);
+        if let Some(previous) = inner.depth_texture.take() {
+            if self.owns_depth_texture(&previous) {
+                previous.inner().borrow_mut().owner = Default::default();
+            }
+        }
+        if depth_texture.inner().borrow().owner.upgrade().is_none() {
+            depth_texture.inner().borrow_mut().owner = Rc::downgrade(&self.0);
+            depth_texture.set_multisample(inner.samples > 1);
+        }
         inner.depth_texture = Some(depth_texture);
+    }
+
+    pub(crate) fn owns_depth_texture(&self, depth: &DepthTexture) -> bool {
+        depth.inner().borrow().owner.ptr_eq(&Rc::downgrade(&self.0))
     }
 
     /// Let the colour texture be the destination of a texture copy —
@@ -628,21 +640,11 @@ impl RenderTarget {
 
     /// `RenderTarget.setSize()` — drops the GPU textures so they are recreated.
     pub fn set_size(&self, width: u32, height: u32) {
-        self.set_size_keeping_depth(width, height, false)
+        self.resize(width, height, 1);
     }
 
-    /// `setSize()` for a target whose `depthTexture` belongs to *another*
-    /// target — `pass( scene, camera, { depthTexture } )`. Dropping the shared
-    /// texture's GPU handle here would throw away the depth the owning pass
-    /// has already rendered, which is the whole point of sharing it.
-    pub(crate) fn set_size_keeping_depth(&self, width: u32, height: u32, shared_depth: bool) {
-        // `setSize( width, height, depth = 1 )`.
-        self.resize(width, height, 1, shared_depth);
-    }
-
-    /// `RenderTarget.setSize( width, height, depth )`; only a 3-D target has
-    /// a depth to change.
-    pub(crate) fn resize(&self, width: u32, height: u32, depth: u32, shared_depth: bool) {
+    /// Only a 3-D target has a volume depth to change.
+    pub(crate) fn resize(&self, width: u32, height: u32, depth: u32) {
         let mut inner = self.0.borrow_mut();
         let volume_depth = inner.volumes.first().map(|volume| volume.size().2);
         if inner.width != width
@@ -662,12 +664,7 @@ impl RenderTarget {
             inner.scissor = Vector4::new(0.0, 0.0, width as f64, height as f64);
             inner.msaa = None;
             inner.msaa_extra.clear();
-            inner.depth = None;
-            if !shared_depth {
-                if let Some(depth_texture) = &inner.depth_texture {
-                    depth_texture.inner().borrow_mut().gpu = None;
-                }
-            }
+            self.invalidate_owned_depth(&mut inner);
             for (_, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
                 texture.set_size(width, height);
                 texture.clear_gpu();
@@ -763,11 +760,18 @@ impl RenderTarget {
             inner.msaa_extra.clear();
         }
         if inner.transient_depth() != depth {
-            inner.depth = None;
-            inner.depth_initialized = false;
-            if let Some(depth_texture) = &inner.depth_texture {
-                depth_texture.inner().borrow_mut().gpu = None;
+            self.invalidate_owned_depth(&mut inner);
+        }
+    }
+
+    fn invalidate_owned_depth(&self, inner: &mut RenderTargetInner) {
+        inner.depth = None;
+        if let Some(depth) = &inner.depth_texture {
+            if self.owns_depth_texture(depth) {
+                depth.inner().borrow_mut().gpu = None;
             }
+        } else {
+            inner.depth_initialized = false;
         }
     }
 
@@ -797,7 +801,9 @@ impl RenderTarget {
         // `pass( scene, camera )` under `antialias: true` binds
         // `texture_depth_multisampled_2d`.
         if let Some(depth_texture) = &inner.depth_texture {
-            depth_texture.set_multisample(samples > 1);
+            if self.owns_depth_texture(depth_texture) {
+                depth_texture.set_multisample(samples > 1);
+            }
         }
     }
 
