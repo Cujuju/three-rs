@@ -873,3 +873,27 @@ fn morph_meshes_at_the_edges() {
     assert_eq!(empty.get_animation_duration("__default"), -1.0);
     assert_eq!(empty.get_animation_time("__default"), 0.0);
 }
+
+#[test]
+fn material_tracks_address_grouped_lines_and_points() {
+    use three_rs::objects::{Line, LineSegments, Points};
+
+    for create in [
+        Line::with_materials,
+        LineSegments::with_materials,
+        Points::with_materials,
+    ] {
+        let object = create(
+            Rc::new(BufferGeometry::new()),
+            vec![MeshBasicNodeMaterial::new(); 2],
+        );
+        let mut second = resolve(&object, ".material[1].opacity").unwrap();
+        second.set_value(&[0.25], 0);
+        assert_eq!(read(&*second), [0.25]);
+        assert_eq!(
+            read(&*resolve(&object, ".material[0].opacity").unwrap()),
+            [1.0]
+        );
+        assert!(resolve(&object, ".material[2].opacity").is_none());
+    }
+}

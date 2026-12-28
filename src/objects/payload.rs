@@ -338,6 +338,8 @@ impl Payload {
     ) -> Option<&mut MeshBasicNodeMaterial> {
         match (index, self) {
             (Some(index), Payload::Mesh(mesh)) => mesh.materials.get_mut(index),
+            (Some(index), Payload::Line(line)) => line.materials.get_mut(index),
+            (Some(index), Payload::Points(points)) => points.materials.get_mut(index),
             (Some(_), _) => None,
             (None, payload) => payload.material_mut(),
         }

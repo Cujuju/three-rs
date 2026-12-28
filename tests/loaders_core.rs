@@ -1048,3 +1048,53 @@ fn xyz_reads_cached_text_through_the_manager() {
     assert!(cloud.is_ok());
     assert_eq!(log.take()[1], json!(["progress", "dir/cloud.xyz", 1, 1]));
 }
+
+#[test]
+fn material_ktx2_handler_keeps_the_loaded_texture() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = three_rs::testing::three_js_dir().join("examples/textures/ktx2");
+    let manager = LoadingManager::new();
+    manager.add_handler(|url| url.ends_with(".ktx2"), Rc::new(Ktx2Loader::new()));
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd 2d_etc1s.ktx2", &dir);
+    let texture = materials.create("wall").unwrap().map.unwrap();
+    assert!(texture.size().0 > 1);
+}
+
+#[test]
+fn material_missing_handler_image_preserves_the_material() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = write_files("loaders_material_missing", &reference());
+    let manager = LoadingManager::new();
+    let (images, log) = logging_manager(&dir);
+    manager.add_handler(
+        |url| url.ends_with(".png"),
+        Rc::new(TextureLoader.configured().with_manager(images)),
+    );
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd missing.png", &dir);
+    let texture = materials.create("wall").unwrap().map.unwrap();
+    assert_eq!(texture.borrow().data, Some(vec![0; 4]));
+    assert_eq!(log.take()[1], json!(["error", "dir/missing.png"]));
+}
+
+#[test]
+fn material_subdirectory_uses_native_paths_under_a_canonical_base() {
+    use three_rs::loaders::MtlLoader;
+
+    let images = write_files("loaders_material_canonical/textures", &reference());
+    let dir = images.parent().unwrap().canonicalize().unwrap();
+    let (manager, log) = logging_manager(&dir);
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd textures/image.png", &dir);
+    materials.create("wall").unwrap();
+    assert_eq!(
+        log.take()[1],
+        json!(["progress", "dir/textures/image.png", 1, 1])
+    );
+}

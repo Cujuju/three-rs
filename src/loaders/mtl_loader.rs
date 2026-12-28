@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use super::js_text::{parse_float, split_whitespace_runs, trim};
 use super::loader::{decode_text, impl_loader, path_url, LoaderBase, ParseFailure};
-use super::{ConfigureLoader, LoadingManager, TextureLoader};
+use super::{ConfigureLoader, Ktx2Texture, LoadingManager, TextureLoader};
 use crate::error::Error;
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, ColorSpace};
@@ -354,23 +354,7 @@ impl MaterialCreator {
         }
 
         let path = self.resolve_url(&params.url);
-        let url = path_url(&path);
-        let texture = if let Some(load) = &self.load_texture {
-            load(&url)?
-        } else if let Some(handler) = self.manager.get_handler(&url) {
-            *handler
-                .load_any(&path)?
-                .downcast::<Texture>()
-                .map_err(|_| Error::image(&path, "MTL texture handler did not return a Texture"))?
-        } else {
-            TextureLoader
-                .load_with(&LoaderBase::new(self.manager.clone()), &path)
-                .unwrap_or_else(|error| {
-                    eprintln!("THREE.MTLLoader: {error}");
-                    // What the renderer draws upstream for a texture with no image.
-                    Texture::new(1, 1, Some(vec![0; 4]))
-                })
-        };
+        let texture = self.load_map(&path)?;
         texture.set_repeat(params.scale.0, params.scale.1);
         texture.set_offset(params.offset.0, params.offset.1);
         let wrap = self.options.wrap.unwrap_or(Wrapping::Repeat);
@@ -380,6 +364,34 @@ impl MaterialCreator {
         }
         *slot(material) = Some(texture);
         Ok(())
+    }
+
+    fn load_map(&self, path: &Path) -> Result<Texture, Error> {
+        let url = path_url(path);
+        if let Some(load) = &self.load_texture {
+            return load(&url);
+        }
+        let result = if let Some(handler) = self.manager.get_handler(&url) {
+            match handler.load_any(path) {
+                Ok(value) => match value.downcast::<Texture>() {
+                    Ok(texture) => Ok(*texture),
+                    Err(value) => value
+                        .downcast::<Ktx2Texture>()
+                        .map_err(|_| {
+                            Error::image(path, "MTL texture handler did not return a Texture")
+                        })?
+                        .into_texture(),
+                },
+                Err(error) => Err(error),
+            }
+        } else {
+            TextureLoader.load_with(&LoaderBase::new(self.manager.clone()), path)
+        };
+        Ok(result.unwrap_or_else(|error| {
+            eprintln!("THREE.MTLLoader: {error}");
+            // What the renderer draws upstream for a texture with no image.
+            Texture::new(1, 1, Some(vec![0; 4]))
+        }))
     }
 
     /// `resolveURL( baseUrl, url )`.
