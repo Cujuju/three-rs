@@ -676,7 +676,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LWOLoader` | Absent | — | — |  |
 | `MD2Loader` | Absent | — | — |  |
 | `MDDLoader` | Absent | — | — |  |
-| `MTLLoader` | Partial | MtlLoader (src/loaders/mtl_loader.rs:48) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) | `disp` and `-mm` not applied: no displacementMap (#79) |
+| `MTLLoader` | Partial | MtlLoader (src/loaders/mtl_loader.rs:49) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) | `disp` and `-mm` not applied: no displacementMap (#79) |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
 | `NRRDLoader` | Absent | — | — |  |
 | `OBJLoader` | Present | ObjLoader (src/loaders/obj_loader.rs:58) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) |  |
