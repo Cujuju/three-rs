@@ -556,40 +556,89 @@ impl CacheKey {
 /// own locals, its own numbering). See `docs/nodes.md` §36.
 #[derive(Default)]
 struct NodeCache {
-    data: HashMap<CacheKey, String>,
+    data: Snippets,
     parent: Option<Box<NodeCache>>,
+    scope: CacheScope,
+    /// The WGSL block this cache's declarations are written in.
+    block: BlockId,
+}
+
+type Snippets = HashMap<CacheKey, Snippet>;
+
+/// A generated snippet, and the block that declares the names in it.
+struct Snippet {
+    text: String,
+    block: BlockId,
+}
+
+/// What a [`NodeCache`] was opened for.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum CacheScope {
+    /// A WGSL block: a stage's or a `fn`'s body, an `If` arm, a loop body.
+    #[default]
+    Block,
+    /// `isolate( node )`: no block of its own.
+    Isolate,
+    /// `cache( node, false )`: an isolate that sees only global nodes outside.
+    Detached,
+}
+
+/// `builder.flowBlock`'s identity.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BlockId(usize);
+
+impl Default for BlockId {
+    /// A new block.
+    fn default() -> Self {
+        thread_local! {
+            static NEXT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+        BlockId(NEXT.with(|next| next.replace(next.get() + 1)))
+    }
 }
 
 impl NodeCache {
     /// `NodeCache.getData()`: this cache's entry, else the nearest parent's.
+    /// Past a detached isolate only global nodes' entries are visible.
     fn get(&self, key: &CacheKey) -> Option<&String> {
         let mut cache = self;
         loop {
-            if let Some(value) = cache.data.get(key) {
-                return Some(value);
+            if let Some(snippet) = cache.data.get(key) {
+                return Some(&snippet.text);
+            }
+            if cache.scope == CacheScope::Detached && !matches!(key, CacheKey::Global(_)) {
+                return None;
             }
             cache = cache.parent.as_deref()?;
         }
     }
 
-    /// `NodeCache.setData()`.
-    fn set(&mut self, key: CacheKey, value: String) {
-        self.data.insert(key, value);
+    /// `NodeCache.setData()`. A global node's entry goes past the isolates
+    /// to the block they are in.
+    fn set(&mut self, key: CacheKey, text: String) {
+        let mut cache = self;
+        if matches!(key, CacheKey::Global(_)) {
+            while cache.scope != CacheScope::Block {
+                cache = cache
+                    .parent
+                    .as_deref_mut()
+                    .expect("three-rs: an isolate's NodeCache is always a child");
+            }
+        }
+        let block = cache.block;
+        cache.data.insert(key, Snippet { text, block });
     }
 
-    /// The entries of global nodes, from here up the parents.
-    fn globals(&self) -> HashMap<CacheKey, String> {
-        let mut globals = HashMap::new();
+    /// Whether a name declared in `block` can be read here.
+    fn sees(&self, block: BlockId) -> bool {
         let mut cache = Some(self);
         while let Some(level) = cache {
-            for (key, value) in &level.data {
-                if matches!(key, CacheKey::Global(_)) {
-                    globals.entry(key.clone()).or_insert_with(|| value.clone());
-                }
+            if level.block == block {
+                return true;
             }
             cache = level.parent.as_deref();
         }
-        globals
+        false
     }
 
     /// Make this cache a fresh child of what it was: `new NodeCache(
@@ -597,6 +646,17 @@ impl NodeCache {
     fn push_child(&mut self) {
         let parent = std::mem::take(self);
         self.parent = Some(Box::new(parent));
+    }
+
+    /// Open an isolate's cache with the snippets an earlier build of it left,
+    /// less those of a block that is closed: `Node.build()`'s `flowBlock` check.
+    fn push_isolate(&mut self, scope: CacheScope, mut data: Snippets) {
+        data.retain(|_, snippet| self.sees(snippet.block));
+        let block = self.block;
+        self.push_child();
+        self.block = block;
+        self.scope = scope;
+        self.data = data;
     }
 
     /// Drop this cache's entries and restore its parent: `builder.setCache(
@@ -939,7 +999,8 @@ pub struct NodeBuilder {
     outputs: HashMap<(usize, usize), (NodeRef, NodeRef)>,
     /// `nodeData.sharedNode`: what an override callback returned for a node,
     /// kept apart from `outputs` because the callback may read the node itself.
-    override_outputs: HashMap<(usize, usize), (NodeRef, NodeRef)>,
+    /// Per stage, as `getDataFromNode()` is: the callback may ask which it is.
+    override_outputs: HashMap<(usize, usize, Stage), (NodeRef, NodeRef)>,
     /// The half of three's `NodeCache` that `analyze` and `setup` write: the
     /// cache a node's usage count and output live in. `0` is the build's own
     /// cache; each [`Node::Isolate`] gets one more, whose parent is whichever
@@ -954,7 +1015,7 @@ pub struct NodeBuilder {
     /// The snippets an isolate's subgraph generated, per isolate, stage and
     /// `fn` depth, so a second build of the same isolate finds them again as
     /// three's persistent child cache does.
-    isolate_snippets: HashMap<(usize, usize, usize), HashMap<CacheKey, String>>,
+    isolate_snippets: HashMap<(usize, usize, usize), Snippets>,
     /// Three's `updateBeforeNodes` / `updateNodes` / `updateAfterNodes`, in
     /// first-use order. See [`NodeProgram::update_before`].
     update_nodes: [Vec<UpdateNode>; 3],
@@ -1194,20 +1255,17 @@ impl NodeBuilder {
         }
     }
 
-    /// `builder.increaseUsage( node )`: the count lives in the first data
-    /// cache up the chain that has one for `node`, else in the current one.
+    /// `builder.increaseUsage( node )`: the count lives in the build's cache
+    /// for a global node; else in the first data cache up the chain that has
+    /// one for `node`, or the current one.
     fn increase_usage(&mut self, node: &NodeRef) -> u32 {
         let key = node.key();
         let cache = self
-            .data_owner(|b, id| b.usage.contains_key(&(id, key)))
-            .unwrap_or_else(|| {
-                // Only a parentless isolate cannot see the build's own cache.
-                let detached = self.data_owner(|_, id| id == BUILD_DATA_CACHE).is_none();
-                if detached && node.node().is_global() {
-                    BUILD_DATA_CACHE
-                } else {
-                    self.data_cache
-                }
+            .usage_owner(node)
+            .unwrap_or(if node.node().is_global() {
+                BUILD_DATA_CACHE
+            } else {
+                self.data_cache
             });
         let count = self.usage.entry((cache, key)).or_insert(0);
         *count += 1;
@@ -1362,9 +1420,14 @@ impl NodeBuilder {
                 .map(|(_, arg)| arg.clone())
                 .collect(),
             Node::Select { cond, a, b, .. } => vec![cond.clone(), a.clone(), b.clone()],
-            Node::Block { statements, result } => {
+            Node::Block {
+                statements,
+                result,
+                bypass,
+            } => {
                 let mut v: Vec<NodeRef> = live_statements(statements).collect();
-                v.push(result.clone());
+                let at = if *bypass { 0 } else { v.len() };
+                v.insert(at, result.clone());
                 v
             }
             Node::Loop {
@@ -1471,9 +1534,11 @@ impl NodeBuilder {
     /// inner context replaces the whole map, so the callback may read the node
     /// it replaces.
     fn override_output(&mut self, node: &NodeRef, value: &super::node::NodeOverride) -> NodeRef {
-        let key = node.key();
-        if let Some(cache) = self.data_owner(|b, id| b.override_outputs.contains_key(&(id, key))) {
-            return self.override_outputs[&(cache, key)].1.clone();
+        let (key, stage) = (node.key(), self.stage);
+        if let Some(cache) =
+            self.data_owner(|b, id| b.override_outputs.contains_key(&(id, key, stage)))
+        {
+            return self.override_outputs[&(cache, key, stage)].1.clone();
         }
         let output = (value.0)(self);
         // Readers were typed by the node they were built on.
@@ -1482,8 +1547,10 @@ impl NodeBuilder {
             (_, to) => output.to(to),
         };
         let output = super::tsl::override_nodes(vec![(node.clone(), None)], output);
-        self.override_outputs
-            .insert((self.data_cache, key), (node.clone(), output.clone()));
+        self.override_outputs.insert(
+            (self.data_cache, key, stage),
+            (node.clone(), output.clone()),
+        );
         output
     }
 
@@ -1711,13 +1778,21 @@ impl NodeBuilder {
         self.groups.entry(group).or_default()
     }
 
+    /// `this.uniformGroups[ groupName ]`: a group is found by its name, so two
+    /// made with one name are one block, the first one's.
+    fn canonical_group(&self, group: UniformGroup) -> UniformGroup {
+        let same_name = |known: &&UniformGroup| known.struct_name() == group.struct_name();
+        self.groups.keys().find(same_name).copied().unwrap_or(group)
+    }
+
     fn uniform_snippet(&mut self, u: &Rc<UniformNode>, key: usize) -> String {
         let stage = self.stage;
         // `this.name || builder.context.nodeName`, and the context's name is
         // consumed whether or not this uniform was new.
         let context_name = take_context_node_name();
         if let Some(name) = self.uniform_names.get(&key).cloned() {
-            self.touch_uniform_group(u.group, stage);
+            let group = self.canonical_group(u.group);
+            self.touch_uniform_group(group, stage);
             return format!("{}.{}", u.group.struct_name(), name);
         }
 
@@ -1730,17 +1805,18 @@ impl NodeBuilder {
             }
         };
         self.uniform_names.insert(key, name.clone());
+        let group = self.canonical_group(u.group);
 
         let update = u.source.update_type();
         let created = self.groups.len();
-        let g = self.groups.entry(u.group).or_insert_with(|| GroupState {
+        let g = self.groups.entry(group).or_insert_with(|| GroupState {
             created,
             ..GroupState::default()
         });
         if g.uniform_slot.is_none() {
             g.uniform_slot = Some(g.bindings.len());
             g.bindings.push(BindingDesc::Uniforms {
-                group: u.group,
+                group,
                 members: Vec::new(),
                 size: 0,
                 update,
@@ -2152,8 +2228,20 @@ impl NodeBuilder {
 
     fn usage_of(&self, node: &NodeRef) -> u32 {
         let key = node.key();
-        self.data_owner(|b, id| b.usage.contains_key(&(id, key)))
+        self.usage_owner(node)
             .map_or(1, |cache| self.usage[&(cache, key)])
+    }
+
+    /// The data cache holding `node`'s usage count, if it has one yet.
+    fn usage_owner(&self, node: &NodeRef) -> Option<usize> {
+        let key = node.key();
+        if node.node().is_global() {
+            return self
+                .usage
+                .contains_key(&(BUILD_DATA_CACHE, key))
+                .then_some(BUILD_DATA_CACHE);
+        }
+        self.data_owner(|b, id| b.usage.contains_key(&(id, key)))
     }
 
     /// `TempNode.hasDependencies()` — a computed node used more than once gets
@@ -3752,7 +3840,9 @@ impl NodeBuilder {
             // `.xyz` and `.w` (the display nodes), and the raging sea's
             // `elevation`, one call site read by `emissiveNode` and by
             // `normalNode`. See `docs/nodes.md` §36.
-            Node::Block { statements, result } => {
+            Node::Block {
+                statements, result, ..
+            } => {
                 let (statements, result) = (statements.clone(), result.clone());
                 for stmt in &statements {
                     self.generate_statement(stmt);
@@ -3879,28 +3969,15 @@ impl NodeBuilder {
                 let inner = inner.clone();
                 let outer = self.enter_isolate(node);
                 let slot = (node.key(), self.stage.index(), self.fn_scopes.len());
-                // A parentless isolate hides the snippets outside it, except
-                // those of global nodes.
-                let hidden = matches!(node.node(), Node::IsolateRoot { .. }).then(|| {
-                    let hidden = std::mem::take(self.cache_mut());
-                    self.cache_mut().data = hidden.globals();
-                    hidden
-                });
-                self.cache_mut().push_child();
-                if let Some(data) = self.isolate_snippets.remove(&slot) {
-                    self.cache_mut().data = data;
-                }
+                let scope = match node.node() {
+                    Node::IsolateRoot { .. } => CacheScope::Detached,
+                    _ => CacheScope::Isolate,
+                };
+                let data = self.isolate_snippets.remove(&slot).unwrap_or_default();
+                self.cache_mut().push_isolate(scope, data);
                 let snippet = self.generate(&inner);
                 let data = std::mem::take(&mut self.cache_mut().data);
                 self.cache_mut().pop_child();
-                if let Some(mut hidden) = hidden {
-                    hidden.data.extend(
-                        data.iter()
-                            .filter(|(key, _)| matches!(key, CacheKey::Global(_)))
-                            .map(|(key, snippet)| (key.clone(), snippet.clone())),
-                    );
-                    *self.cache_mut() = hidden;
-                }
                 self.isolate_snippets.insert(slot, data);
                 self.data_cache = outer;
                 snippet

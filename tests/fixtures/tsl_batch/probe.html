@@ -276,6 +276,22 @@
 				const plain = y().mul( 5 );
 				return vec4( shared.add( plain ).add( plain ), cache( shared.mul( plain ), false ), cache( shared.sub( plain ), true ), 1 );
 			} );
+			probe( 'isolate_global', Fn( () => {
+				const v = float( 0 ).toVar( 'v' );
+				cache( v.assign( 1 ), true ).toStack();
+				return vec4( v, 0, 0, 1 );
+			} ) );
+			probe( 'isolate_in_arms', Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				const twice = x().mul( 2 ).add( 1 );
+				const shared = cache( twice.mul( twice ), true );
+				If( x().greaterThan( 0.5 ), () => {
+					c.assign( shared );
+				} ).Else( () => {
+					c.assign( shared.add( 1 ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} ) );
 			probe( 'sub_build', () => vec4( subBuild( x().mul( 2 ).toVar( 'inner' ), 'LAYER', 'float' ), x().toVar( 'outer' ), 0, 1 ) );
 			probe( 'override_node', () => {
 				const kept = x().mul( 2 );

@@ -9,7 +9,7 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{block, context, custom, dot, float, pack_normal_to_rgb, sqrt, to_varying, uv};
+use super::{context, custom, dot, float, pack_normal_to_rgb, sqrt, to_varying, uv};
 use crate::nodes::builder::current_context;
 use crate::nodes::code::CodeDef;
 use crate::nodes::node::{
@@ -64,7 +64,11 @@ pub fn label(node: impl Into<NodeRef>, name: &'static str) -> NodeRef {
 /// flow when it has one), and the value is `outputNode`'s. A second read in
 /// the same scope is the cached snippet, not a second run of the call.
 pub fn bypass(output: impl Into<NodeRef>, call: impl Into<NodeRef>) -> NodeRef {
-    block(vec![call.into()], output.into())
+    NodeRef::new(Node::Block {
+        statements: vec![call.into()],
+        result: output.into(),
+        bypass: true,
+    })
 }
 
 /// `vertexStage( node )` — `varying( node )`: `node` computed in the vertex
@@ -300,13 +304,17 @@ impl CustomNode for EventNode {
     fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
         // `builder.context.on…PipelineCallbacks.push( callback )`.
         if let Some(events) = current_context(|cx| cx.pipeline_events.clone()) {
-            match self.event {
+            let callbacks = match self.event {
                 EventType::BeforeRenderPipeline => &events.before,
                 EventType::AfterRenderPipeline => &events.after,
                 _ => return expression("", Type::Void),
+            };
+            // A pipeline left undrawn loses its program (`sweep_caches()`),
+            // and the build after that finds this callback registered.
+            let mut callbacks = callbacks.borrow_mut();
+            if !callbacks.iter().any(|c| Rc::ptr_eq(c, &self.callback)) {
+                callbacks.push(self.callback.clone());
             }
-            .borrow_mut()
-            .push(self.callback.clone());
         }
         // `Node.setup()` with no children: nothing to build.
         expression("", Type::Void)

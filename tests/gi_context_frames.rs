@@ -46,9 +46,13 @@ fn gi_is_added_once_and_the_ambient_is_occluded() {
     let camera = Rc::new(RefCell::new(camera));
 
     const GI: f64 = 0.6;
-    for ao in [1.0, 0.5] {
+    // The last is `set_context_ao()` in place of the GI: no GI is left.
+    for (ao, gi) in [(1.0, GI), (0.5, GI), (0.5, 0.0)] {
         let scene_pass = pass(scene.clone(), camera.clone());
         scene_pass.set_context_gi(float(ao), vec3(GI, GI, GI));
+        if gi == 0.0 {
+            scene_pass.set_context_ao(float(ao));
+        }
         let mut pipeline = RenderPipeline::new();
         pipeline.output_node = Some(scene_pass.texture_node("output"));
         pipeline.render(&mut renderer);
@@ -56,10 +60,10 @@ fn gi_is_added_once_and_the_ambient_is_occluded() {
         let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
         let got = pixels[centre] as f64;
         // ( ambient + gi / ao ) * white / PI * ao
-        let want = srgb8((ao + GI) / PI);
+        let want = srgb8((ao + gi) / PI);
         assert!(
             (got - want).abs() <= TOLERANCE,
-            "ao {ao}: {got}, expected {want:.1}"
+            "ao {ao}, gi {gi}: {got}, expected {want:.1}"
         );
     }
 }

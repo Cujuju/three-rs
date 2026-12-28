@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
 use three_rs::nodes::tsl::{float, frame_group, uniform_group, uniform_settable, vec4_join};
-use three_rs::nodes::{NodeUpdateType, Type};
+use three_rs::nodes::{ComputeFlow, NodeUpdateType, Type};
 use three_rs::{
     Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters, Scene,
     ToneMapping,
@@ -59,4 +59,22 @@ fn a_group_is_written_when_its_update_type_says_so() {
     manual.needs_update();
     assert_eq!(frame(1.0), [ON, ON, ON]);
     assert_eq!(frame(0.0), [ON, 0, 0]);
+}
+
+/// `compute()` has a render id of its own, so a `Render` group is written for
+/// each dispatch.
+#[test]
+fn a_render_group_is_written_for_each_dispatch() {
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    let (value, set_value) = uniform_settable(Type::F32, vec![0.0]);
+    let value = value.set_group(uniform_group("per_render", 0, NodeUpdateType::Render));
+    let out = instanced_array(1, Type::F32);
+    let flow = ComputeFlow::new(vec![out.element(instance_index()).assign(value)], 1);
+    for wanted in [1.0, 2.0] {
+        set_value.set(vec![wanted]);
+        renderer.compute(&flow).unwrap();
+        let got = renderer.read_storage_buffer(&out).unwrap();
+        assert_eq!(got[0] as f64, wanted);
+    }
 }

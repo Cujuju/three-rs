@@ -21,7 +21,7 @@
 			import * as THREE from 'three/webgpu';
 			import { builtinGIContext, uv, vec3 } from 'three/tsl';
 
-			// `builtinGIContext()` on a lit material: one opaque plane and one
+			// `builtinGIContext()` on lit materials: two opaque, and one
 			// transparent, which the context leaves alone.
 			init();
 
@@ -33,10 +33,15 @@
 				const scene = new THREE.Scene();
 				scene.add( new THREE.AmbientLight( 0xffffff, 1 ) );
 
-				for ( const transparent of [ false, true ] ) {
+				const materials = {
+					gi_opaque: new THREE.MeshLambertNodeMaterial(),
+					gi_transparent: new THREE.MeshLambertNodeMaterial( { transparent: true } ),
+					gi_standard: new THREE.MeshStandardNodeMaterial()
+				};
 
-					const material = new THREE.MeshLambertNodeMaterial( { transparent } );
-					material.name = transparent ? 'gi_transparent' : 'gi_opaque';
+				for ( const [ name, material ] of Object.entries( materials ) ) {
+
+					material.name = name;
 					material.contextNode = builtinGIContext( uv().x, vec3( uv(), 0.5 ) );
 					scene.add( new THREE.Mesh( new THREE.PlaneGeometry( 0.5, 0.5 ), material ) );
 

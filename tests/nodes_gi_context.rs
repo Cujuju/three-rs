@@ -1,7 +1,7 @@
 //! `builtinGIContext( ao, gi )` on a lit material, against three.js' own WGSL.
 //!
-//! `tests/fixtures/tsl_batch/gi_opaque.wgsl` and `gi_transparent.wgsl` are
-//! three's dumped fragment shaders for `gi_probe.html` in the same directory:
+//! `tests/fixtures/tsl_batch/gi_opaque.wgsl` and `gi_transparent.wgsl` (and
+//! `gi_standard.wgsl`) are three's dumped fragment shaders for `gi_probe.html` in the same directory:
 //! a `MeshLambertNodeMaterial` under an ambient light. The checks read the
 //! statements the context adds and their order, and run on three's shader too.
 //!
@@ -18,9 +18,13 @@ use three_rs::nodes::NodeBuilder;
 /// `builtinGIContext`'s floor on `ao`.
 const MIN_AO: f64 = 1e-3;
 
-fn fragment(transparent: bool) -> String {
+fn lambert(transparent: bool) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::lambert(Color::from_hex(0xffffff));
     material.transparent = transparent;
+    material
+}
+
+fn fragment(material: MeshBasicNodeMaterial) -> String {
     let ao = uv().x().max(MIN_AO);
     let gi = vec3_join(vec![uv(), float(0.5)]).div(&ao);
     let ctx = SetupContext {
@@ -68,7 +72,10 @@ fn statements(wgsl: &str) -> Vec<String> {
 
 #[test]
 fn gi_joins_the_irradiance_divided_by_the_occlusion() {
-    for (whose, wgsl) in [("three", fixture("gi_opaque")), ("port", fragment(false))] {
+    for (whose, wgsl) in [
+        ("three", fixture("gi_opaque")),
+        ("port", fragment(lambert(false))),
+    ] {
         let lines = statements(&wgsl);
         let at = |wanted: &str| {
             lines
@@ -98,11 +105,33 @@ fn gi_joins_the_irradiance_divided_by_the_occlusion() {
     }
 }
 
+/// The Physical lighting model reads `irradiance` once, in `indirectDiffuse()`.
+#[test]
+fn gi_reaches_a_standard_material_before_its_diffuse() {
+    let standard = MeshBasicNodeMaterial::standard(Color::from_hex(0xffffff), 1.0, 0.0);
+    for (whose, wgsl) in [
+        ("three", fixture("gi_standard")),
+        ("port", fragment(standard)),
+    ] {
+        let lines = statements(&wgsl);
+        let at = |found: &dyn Fn(&str) -> bool| {
+            lines
+                .iter()
+                .position(|l| found(l))
+                .unwrap_or_else(|| panic!("{whose}: a statement is missing in\n{wgsl}"))
+        };
+        let gi =
+            at(&|l| l.starts_with("irradiance = ( irradiance + ( vec3<f32>( nodeVarying, 0.5 )"));
+        let read = at(&|l| l.contains("irradiance * ") && !l.contains("iblIrradiance *"));
+        assert!(gi < read, "{whose}: gi added after it is read\n{wgsl}");
+    }
+}
+
 #[test]
 fn a_transparent_material_ignores_the_context() {
     for (whose, wgsl) in [
         ("three", fixture("gi_transparent")),
-        ("port", fragment(true)),
+        ("port", fragment(lambert(true))),
     ] {
         assert!(!wgsl.contains("0.001"), "{whose}: ao applied\n{wgsl}");
         assert!(

@@ -1783,15 +1783,23 @@ fn ao_lighting_node(fragment: &mut Vec<NodeRef>) {
         .push(ambient_occlusion().assign(ambient_occlusion().mul(ambient_occlusion_property())));
 }
 
-/// [`ao_lighting_node`], then `IrradianceNode( context.getGI( null ) )`:
-/// `irradiance.addAssign( gi )`. `builtinGIContext`'s `getGI` hands its input
-/// back for a transparent material, which here is `null` and adds no node.
+/// [`ao_lighting_node`], then [`gi_lighting_node`].
 fn context_lightings(
     material: &MeshBasicNodeMaterial,
     ctx: &SetupContext,
     fragment: &mut Vec<NodeRef>,
 ) {
     ao_lighting_node(fragment);
+    gi_lighting_node(material, ctx, fragment);
+}
+
+/// `IrradianceNode( context.getGI( null ) )`: `irradiance.addAssign( gi )`. `builtinGIContext`'s `getGI` hands its input
+/// back for a transparent material, which here is `null` and adds no node.
+fn gi_lighting_node(
+    material: &MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+    fragment: &mut Vec<NodeRef>,
+) {
     if let Some(gi) = ctx
         .indirect_light
         .as_ref()
@@ -2208,6 +2216,8 @@ fn setup_standard(
         // `IrradianceNode( materialLightMap )`, ahead of `indirectDiffuse()`,
         // which reads `irradiance`.
         material_lightings::light_map_irradiance(material, fragment);
+        // Before `indirectDiffuse()`, which reads the irradiance.
+        gi_lighting_node(material, ctx, fragment);
         model.indirect_diffuse(fragment);
         // `EnvironmentNode` is a lighting node, so its two `addAssign`s land
         // between `indirectDiffuse()` and `indirectSpecular()` — and with them

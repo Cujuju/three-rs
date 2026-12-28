@@ -18,6 +18,8 @@
 //!
 //! No GPU: this reads the generated WGSL.
 
+use three_rs::lights::LightKind;
+use three_rs::materials::phong::LightDesc;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::{Matrix2, Matrix4};
 use three_rs::nodes::builder::VertexBufferSource;
@@ -27,7 +29,7 @@ use three_rs::nodes::{
     ComputeFlow, ComputeProgram, NodeBuilder, NodeOverride, NodeProgram, NodeRef, NodeShaderStage,
     NodeUpdateType, Type,
 };
-use three_rs::textures::Texture;
+use three_rs::textures::{DepthTexture, Texture};
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -2876,6 +2878,45 @@ fn cache_no_parent() {
     assert_eq!(body(&ours), theirs);
 }
 
+/// A `toVar()` first built inside an isolate is the same var outside it.
+#[test]
+fn an_isolate_shares_a_global_node() {
+    let v = to_var(Some("v"), float(0.0));
+    assert_body(
+        "isolate_global",
+        block(
+            vec![v.clone(), isolate(v.assign(1.0))],
+            vec4_join(vec![v.clone(), float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+    let first_inside = to_var(Some("v"), float(0.0));
+    let ours = fragment(block(
+        vec![isolate(first_inside.assign(1.0))],
+        vec4_join(vec![first_inside, float(0.0), float(0.0), float(1.0)]),
+    ));
+    assert_eq!(ours.matches("v = 0.0;").count(), 1, "{ours}");
+}
+
+/// What an isolate computed in one `If` arm is computed again in the other.
+#[test]
+fn an_isolate_forgets_a_closed_block() {
+    let c = to_var(Some("c"), float(0.0));
+    let twice = x().mul(2.0).add(1.0);
+    let shared = isolate(twice.mul(twice.clone()));
+    let arms = stack()
+        .add_to_stack(c.clone())
+        .if_(x().greater_than(0.5), vec![c.assign(shared.clone())])
+        .else_(vec![c.assign(shared.add(1.0))])
+        .output(vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]));
+    let ours = fragment(arms.into());
+    for wgsl in [&ours, &fixture("isolate_in_arms")] {
+        let computed = normalise(wgsl)
+            .matches("= ( ( nodeVarying.x * 2.0 ) + 1.0 );")
+            .count();
+        assert_eq!(computed, 2, "{wgsl}");
+    }
+}
+
 /// `subBuild( node, name )`: a layer no accessor declares names nothing.
 #[test]
 fn sub_build_layer() {
@@ -2939,6 +2980,55 @@ fn override_nodes_on_a_material() {
         "override_context",
         NodeBuilder::new().build(&flow).fragment_wgsl,
     );
+}
+
+/// An override callback is asked once per shader stage, and may tell them apart.
+#[test]
+fn an_override_can_depend_on_the_stage() {
+    let target = x().mul(2.0);
+    let by_stage = NodeOverride::new(|builder| match builder.shader_stage() {
+        NodeShaderStage::Vertex => float(0.125),
+        _ => float(0.375),
+    });
+    let both = vec4_join(vec![
+        target.clone(),
+        vertex_stage(target.clone()),
+        float(0.0),
+        float(1.0),
+    ]);
+    let program = program_for(override_node(target, by_stage, both), false);
+    let (vertex, fragment) = (&program.vertex_wgsl, &program.fragment_wgsl);
+    assert!(
+        vertex.contains("0.125") && !vertex.contains("0.375"),
+        "{vertex}"
+    );
+    assert!(
+        fragment.contains("0.375") && !fragment.contains("0.125"),
+        "{fragment}"
+    );
+}
+
+/// `normalView` is one node in three: replacing it reaches a material with a
+/// normal of its own, for which the port makes another node.
+#[test]
+fn an_accessor_override_reaches_a_normal_mapped_material() {
+    let mut lit = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xffffff), 0.5, 0.0);
+    lit.normal_node = Some(vec3_join(vec![uv(), float(0.25)]));
+    lit.context_overrides =
+        Some(OverrideNodes::default().with(normal_view(), vec3_join(vec![uv(), float(0.75)])));
+    let lights = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Ambient,
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let wgsl = NodeBuilder::new()
+        .build(&setup(&lit, &lights, None))
+        .fragment_wgsl;
+    assert!(wgsl.contains("0.75"), "{wgsl}");
+    assert!(!wgsl.contains("normalView ="), "{wgsl}");
 }
 
 /// `replaceDefaultUV( callback, node )` reaches a tap made before it, hands
@@ -3021,6 +3111,33 @@ fn uniform_groups_are_blocks_in_order() {
     for wgsl in [&ours, &theirs] {
         let groups: Vec<_> = order.iter().map(|block| group_of(wgsl, block)).collect();
         assert!(groups.is_sorted_by(|a, b| a < b), "{groups:?}\n{wgsl}");
+    }
+}
+
+/// `builder.uniformGroups[ groupName ]`: two groups of one name are one block.
+#[test]
+fn uniform_groups_of_one_name_are_one_block() {
+    let value = |v: f64| {
+        let group = uniform_group("plain", 1, NodeUpdateType::Object);
+        uniform_value(Type::F32, vec![v]).set_group(group)
+    };
+    let ours = fragment(vec4_join(vec![
+        value(1.0),
+        value(2.0),
+        float(0.0),
+        float(1.0),
+    ]));
+    assert_eq!(ours.matches("var<uniform> plain :").count(), 1, "{ours}");
+}
+
+/// `replaceDefaultUV()` reaches the depth taps made without a uv.
+#[test]
+fn replace_default_uv_reaches_depth() {
+    let map = DepthTexture::new();
+    for tap in [depth_texture(&map), pass_depth_texture(&map)] {
+        let node = replace_default_uv_with(|_| uv().mul(0.375), tap);
+        let ours = fragment(vec4_join(vec![node, float(0.0), float(0.0), float(1.0)]));
+        assert!(ours.contains("0.375"), "{ours}");
     }
 }
 

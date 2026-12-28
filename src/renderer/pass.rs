@@ -413,8 +413,11 @@ impl PassNode {
     ///
     /// The node is part of each material's program key, so replacing it
     /// builds new programs; keep one node for the pass's lifetime.
+    ///
+    /// Replaces what [`set_context_gi`](Self::set_context_gi) set.
     pub fn set_context_ao(&self, ao: NodeRef) {
         *self.0.context_ao.borrow_mut() = Some(ao);
+        *self.0.context_gi.borrow_mut() = None;
     }
 
     /// `passNode.contextNode = builtinGIContext( ao, gi )` — every
@@ -431,8 +434,9 @@ impl PassNode {
     /// pass's lifetime.
     pub fn set_context_gi(&self, ao: NodeRef, gi: NodeRef) {
         let ao = ao.max(GI_MIN_AO);
-        *self.0.context_gi.borrow_mut() = Some(gi.div(&ao));
+        let gi = gi.div(&ao);
         self.set_context_ao(ao);
+        *self.0.context_gi.borrow_mut() = Some(gi);
     }
 
     /// `passNode.getTexture( 'depth' )` — the pass's own depth attachment.

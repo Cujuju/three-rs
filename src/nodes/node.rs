@@ -1907,12 +1907,17 @@ pub(crate) struct NodeOverrides(pub(crate) Vec<(NodeRef, Option<NodeOverride>)>)
 
 impl NodeOverrides {
     /// `overrideNodes.get( node )`: the last entry for a target wins, as in a
-    /// JS `Map`.
+    /// JS `Map`. An accessor that is a node per material here and one node in
+    /// three (`normalView`) is matched as the accessor.
     pub(crate) fn get(&self, node: &NodeRef) -> Option<NodeOverride> {
+        let accessor = super::tsl::shared_accessor(node);
         self.0
             .iter()
             .rev()
-            .find(|(target, _)| target.key() == node.key())
+            .find(|(target, _)| {
+                target.key() == node.key()
+                    || (accessor.is_some() && accessor == super::tsl::shared_accessor(target))
+            })
             .and_then(|(_, value)| value.clone())
     }
 }
@@ -2243,6 +2248,9 @@ pub enum Node {
         statements: Vec<NodeRef>,
         /// The block's value.
         result: NodeRef,
+        /// `BypassNode`: written like any block, but set up `result` first,
+        /// so its nodes' updates run before the statements' ones.
+        bypass: bool,
     },
     /// `Loop( count, ( { i } ) => { … } )` — `for ( var i : i32 = 0; i < n; i ++ )`.
     Loop {

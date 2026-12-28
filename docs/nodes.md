@@ -968,8 +968,7 @@ The vertex stage is where the port and three genuinely disagree:
 
 ### The MaterialX library (#142)
 
-`src/nodes/materialx/` ports every export of `MaterialXNodes.js` except
-`mx_frame`, which reads `frameId`, a node the port does not have. Three's
+`src/nodes/materialx/` ports every export of `MaterialXNodes.js`. Three's
 unreachable internal overloads (`mx_hash_int_0/3/4`,
 `mx_cell_noise_float_0/3`, `mx_cell_noise_vec3_0/3`) are also not ported:
 no export resolves to them. `tests/nodes_mx_library.rs` compares every
@@ -4617,19 +4616,23 @@ per-node data in two places:
 * **Snippets** go into a child `NodeCache` that `generate` pushes around the
   isolate's node, like a block scope without the indent. The child's entries
   are kept per isolate (and per stage and `fn` depth), so a second build of
-  the same isolate finds its vars again.
+  the same isolate finds its vars again, unless the WGSL block that declares
+  them is closed (`nodeData.flowBlock`).
 
-**One divergence.** When three's lookup finds a node's data in the parent,
-it hands back the parent's object, and the snippet written into it later is
-visible outside. The port's snippet cache writes into the isolate's child.
-The two differ only for a node that was counted outside the isolate but
+A var, property, varying, attribute or code node is shared with the outside
+by both kinds of isolate, because three marks those `global` and keeps their
+data in `builder.globalCache`. Their counts live in cache `0`, and their
+snippets in the block around the isolate.
+
+**One divergence.** When three's lookup finds another node's data in the
+parent, it hands back the parent's object, and the snippet written into it
+later is visible outside. The port's snippet cache writes into the isolate's
+child. The two differ only for a node that was counted outside the isolate but
 first *generated* inside it. That would need `analyze` and `generate` to
 visit the graph in different orders, which neither does today.
 
 `cache( node, false )`, the deprecated parentless form, is
-`Node::IsolateRoot`. Its data cache has no parent. A var, property, varying,
-attribute or code node is still shared with the outside, because three marks
-those `global` and keeps their data in `builder.globalCache`.
+`Node::IsolateRoot`. Its data cache has no parent.
 
 ### 45.4 Gates
 

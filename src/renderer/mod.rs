@@ -5726,7 +5726,19 @@ impl Renderer {
         true
     }
 
+    /// One `compute()` call, under a render id of its own.
     fn compute_dispatch(
+        &mut self,
+        flow: &ComputeFlow,
+        indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
+    ) -> Result<(), Error> {
+        let previous_render_id = self.node_frame.enter_call();
+        let result = self.dispatch(flow, indirect);
+        self.node_frame.render_id = previous_render_id;
+        result
+    }
+
+    fn dispatch(
         &mut self,
         flow: &ComputeFlow,
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,

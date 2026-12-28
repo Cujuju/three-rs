@@ -174,6 +174,45 @@ thread_local! {
     /// process must not inherit the first one's node.
     static POSITION_VIEW: RefCell<HashMap<Option<usize>, (NodeRef, NodeRef)>> =
         RefCell::new(HashMap::new());
+    /// `positionViewDirection`, by whether the camera is orthographic.
+    static POSITION_VIEW_DIRECTION: RefCell<HashMap<bool, NodeRef>> =
+        RefCell::new(HashMap::new());
+}
+
+/// The accessor `node` is, if it is one of those kept as a node per material
+/// (or camera kind) above, which three has one node object for.
+pub(crate) fn shared_accessor(node: &NodeRef) -> Option<&'static str> {
+    let is = |other: &NodeRef| other.key() == node.key();
+    let pair = |(a, b): &(NodeRef, NodeRef), names: [&'static str; 2]| {
+        is(a).then_some(names[0]).or(is(b).then_some(names[1]))
+    };
+    let one =
+        |map: &'static std::thread::LocalKey<RefCell<HashMap<NormalViewKey, NodeRef>>>,
+         name: &'static str| { map.with(|m| m.borrow().values().any(is)).then_some(name) };
+    one(&NORMAL_VIEW, "normalView")
+        .or_else(|| one(&NORMAL_WORLD, "normalWorld"))
+        .or_else(|| {
+            TANGENT_VIEW.with(|m| {
+                let names = ["tangentView", "bitangentView"];
+                m.borrow().values().find_map(|p| pair(p, names))
+            })
+        })
+        .or_else(|| {
+            POSITION_VIEW.with(|m| {
+                let names = ["positionView", "modelViewProjection"];
+                m.borrow().values().find_map(|p| pair(p, names))
+            })
+        })
+        .or_else(|| {
+            POSITION_VIEW_DIRECTION
+                .with(|m| m.borrow().values().any(is))
+                .then_some("positionViewDirection")
+        })
+        .or_else(|| {
+            CLEARCOAT_NORMAL_VIEW
+                .with(|m| m.borrow().values().any(is))
+                .then_some("clearcoatNormalView")
+        })
 }
 
 /// The layers three's accessors declare (`Fn( … ).once( [ 'NORMAL', … ] )`).
@@ -3790,29 +3829,20 @@ pub fn position_view_direction() -> NodeRef {
     if let Some(node) = accessor_override(|o| &o.position_view_direction) {
         return node;
     }
-    thread_local! {
-        static PERSPECTIVE: Lazy<NodeRef> = const { Lazy::new() };
-        static ORTHOGRAPHIC: Lazy<NodeRef> = const { Lazy::new() };
+    let orthographic = current_context(|cx| cx.orthographic_camera);
+    if let Some(node) = POSITION_VIEW_DIRECTION.with(|m| m.borrow().get(&orthographic).cloned()) {
+        return node;
     }
-    if current_context(|cx| cx.orthographic_camera) {
-        ORTHOGRAPHIC.with(|c| {
-            c.get(|| {
-                outside_sub_build(|| to_var(Some("positionViewDirection"), vec3(0.0, 0.0, 1.0)))
-            })
-        })
-    } else {
-        PERSPECTIVE.with(|c| {
-            c.get(|| {
-                outside_sub_build(|| {
-                    to_var(
-                        Some("positionViewDirection"),
-                        to_varying(Some("v_positionViewDirection"), position_view().negate())
-                            .normalize(),
-                    )
-                })
-            })
-        })
-    }
+    let node = outside_sub_build(|| {
+        let value = if orthographic {
+            vec3(0.0, 0.0, 1.0)
+        } else {
+            to_varying(Some("v_positionViewDirection"), position_view().negate()).normalize()
+        };
+        to_var(Some("positionViewDirection"), value)
+    });
+    POSITION_VIEW_DIRECTION.with(|m| m.borrow_mut().insert(orthographic, node.clone()));
+    node
 }
 accessor!(
     /// `normalFlat` — `positionView.dFdx().cross( positionView.dFdy() )
@@ -5677,13 +5707,21 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     )
 }
 
+/// The default uv of a depth tap, which [`replace_default_uv`] can replace.
+fn depth_default_uv(map: &DepthTexture) -> NodeRef {
+    NodeRef::new(Node::DefaultUv {
+        texture: TextureSource::Depth(map.clone()),
+        uv: uv(),
+    })
+}
+
 /// `texture( depthTexture )` — a depth texture is not filterable, so three.js
 /// emits a `textureLoad` with no sampler binding at all.
 pub fn depth_texture(map: &DepthTexture) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
         transformed_uv(
-            uv(),
+            depth_default_uv(map),
             (1, map.id()),
             UniformSource::Value(padded_matrix(&Matrix3::identity())),
         ),
@@ -5725,7 +5763,7 @@ pub fn depth_texture_sample(map: &DepthTexture, coord: NodeRef) -> NodeRef {
 /// a `PassTextureNode` calls `setUpdateMatrix( false )`, so the pass's depth
 /// attachment carries no `mat3x3` in the object uniform block.
 pub fn pass_depth_texture(map: &DepthTexture) -> NodeRef {
-    pass_depth_texture_uv(map, uv())
+    pass_depth_texture_uv(map, depth_default_uv(map))
 }
 
 /// `passNode.getTextureNode( 'depth' ).sample( coord )` — the pass's depth
@@ -7528,7 +7566,11 @@ pub fn unpremultiply_alpha(color: NodeRef) -> NodeRef {
 /// A sequence of statements followed by the value they produce — what an
 /// inlined `Fn()` whose body uses `toVar()` / `assign()` amounts to.
 pub fn block(statements: Vec<NodeRef>, result: NodeRef) -> NodeRef {
-    NodeRef::new(Node::Block { statements, result })
+    NodeRef::new(Node::Block {
+        statements,
+        result,
+        bypass: false,
+    })
 }
 
 /// `Loop( count, ( { i } ) => { … } )`. `body` is called with the loop index.

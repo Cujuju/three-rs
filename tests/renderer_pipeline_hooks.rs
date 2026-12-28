@@ -2,7 +2,7 @@
 //! `OnBeforeRenderPipeline` / `OnAfterRenderPipeline` (issue #154 decision 2).
 //!
 //! Builds a `Renderer`, so it needs a GPU adapter and is not in CI's no-GPU
-//! list. One `#[test]`: each `Renderer::new` builds its own device.
+//! list.
 //!
 //! What is asserted is the order three's `RenderPipeline.render()` runs
 //! things in: every before-hook, in registration order, then the quad's one
@@ -132,4 +132,31 @@ fn event_nodes_run_around_the_draw() {
             ("after", calls + 3),
         ]
     );
+}
+
+/// A pipeline left undrawn long enough loses its program. The build that
+/// replaces it does not register the hooks a second time.
+#[test]
+fn a_rebuilt_pipeline_keeps_one_of_each_hook() {
+    /// More than the frames an unused program is kept for.
+    const IDLE_FRAMES: usize = 8;
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_size(16.0, 16.0);
+    let count = Rc::new(RefCell::new(0));
+    let counted = count.clone();
+    let mut hooked = RenderPipeline::new();
+    hooked.output_node = Some(vec4(1.0, 0.0, 0.0, 1.0).bypass(on_after_render_pipeline(
+        move |_: &mut Renderer| *counted.borrow_mut() += 1,
+    )));
+    let mut other = RenderPipeline::new();
+    other.output_node = Some(vec4(0.0, 1.0, 0.0, 1.0));
+
+    hooked.render(&mut renderer);
+    for _ in 0..IDLE_FRAMES {
+        other.render(&mut renderer);
+    }
+    hooked.render(&mut renderer);
+    hooked.render(&mut renderer);
+    assert_eq!(*count.borrow(), 3);
 }
