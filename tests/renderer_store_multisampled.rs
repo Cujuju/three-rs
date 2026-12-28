@@ -165,6 +165,19 @@ fn multisampled_attachments_follow_their_store_flags() {
     toggled.set_store_multisampled_color_buffer(true);
     assert_eq!(rig.twice(&toggled, &fill, &left), [GREEN, RED]);
 
+    // Changing one flag leaves the other attachment's contents, and a new
+    // depth buffer starts from the far plane without a clear.
+    let changed = target(4);
+    rig.twice(&changed, &fill, &fill);
+    changed.set_store_multisampled_depth_buffer(false);
+    changed.set_store_multisampled_depth_buffer(true);
+    rig.renderer.set_render_target(Some(changed.clone()));
+    rig.renderer.auto_clear = false;
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.auto_clear = true;
+    rig.renderer.set_render_target(None);
+    assert_eq!(rig.halves(&changed), [GREEN, RED]);
+
     // `resolveColorBuffer = false`: the sampleable texture keeps what the last
     // resolving pass put there.
     let resolved = target(4);
@@ -181,7 +194,9 @@ fn multisampled_attachments_follow_their_store_flags() {
         m.color_node = Some(viewport_texture().rgb());
         m.transparent = true;
     });
-    rig.twice(&target(4), &fill, &reader);
+    let no_stencil = target(4);
+    no_stencil.set_store_multisampled_stencil_buffer(false);
+    rig.twice(&no_stencil, &fill, &reader);
     let discarding = target(4);
     discarding.set_store_multisampled_color_buffer(false);
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

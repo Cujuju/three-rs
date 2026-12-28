@@ -291,6 +291,7 @@ impl Renderer {
         offset: u64,
         count: Option<u64>,
     ) -> Result<(wgpu::Buffer, u64), Error> {
+        self.sweep_readback_buffers();
         let buffer = self.readback_source(source);
         let length = read_length(buffer.size(), offset, count)?;
         let staging = create_staging(&self.device, "three-rs storage readback", length);

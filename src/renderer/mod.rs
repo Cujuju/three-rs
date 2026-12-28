@@ -828,6 +828,8 @@ struct Texture2DKey {
     flip_y: bool,
     has_mipmaps: bool,
     mip_level_count: u32,
+    /// Whether the upload generates the levels past the first.
+    auto_mipmaps: bool,
     placeholder: bool,
 }
 
@@ -848,6 +850,7 @@ impl Texture2DKey {
             flip_y,
             has_mipmaps,
             mip_level_count,
+            auto_mipmaps: mip_level_count > 1 && !has_mipmaps && inner.mipmaps_auto_update,
             placeholder,
         }
     }
@@ -1035,8 +1038,11 @@ impl Discard {
         }
     }
 
-    fn any(&self) -> bool {
-        self.color || self.depth || self.stencil
+    /// Whether a pass with this depth attachment discards anything.
+    fn any(&self, depth_format: Option<wgpu::TextureFormat>) -> bool {
+        self.color
+            || depth_format
+                .is_some_and(|format| self.depth || (self.stencil && format.has_stencil_aspect()))
     }
 }
 
@@ -1604,8 +1610,8 @@ pub struct RendererParameters {
     /// target get a stencil aspect: `depth24plus-stencil8` in place of
     /// `depth24plus`, which `WebGPUUtils.getCurrentDepthStencilFormat()`
     /// picks. Off by default, as in three.js; a material's `stencil_*`
-    /// fields only take effect with it on. A render target's own depth buffer
-    /// never has one (three's `RenderTarget.stencilBuffer` is not ported).
+    /// fields only take effect with it on. A render target has its own
+    /// [`RenderTarget::set_stencil_buffer`].
     pub stencil: bool,
 }
 
@@ -5008,7 +5014,7 @@ impl Renderer {
         // Each segment after a copy loads what the one before it stored. Three
         // documents the flags as `true` for these passes and does not check.
         assert!(
-            copies.is_empty() || !target.discard.any(),
+            copies.is_empty() || !target.discard.any(target.depth_format),
             "three-rs: a pass that copies the framebuffer midway (transmission, \
              viewportTexture()) needs the render target's store_multisampled_* flags to be true"
         );
@@ -5187,13 +5193,20 @@ impl Renderer {
         // resolves to, so every existing caller is bit-identical.
         let vp = target.viewport;
         let [min_depth, max_depth] = target.viewport_depth;
+        // `renderContext.viewport` compares the rectangle alone, so three
+        // skips `setViewport()`, depth range included, for the whole target.
+        let [pass_min_depth, pass_max_depth] = if vp == Rect::full(target.width, target.height) {
+            FULL_DEPTH_RANGE
+        } else {
+            target.viewport_depth
+        };
         pass.set_viewport(
             vp.x as f32,
             vp.y as f32,
             vp.width as f32,
             vp.height as f32,
-            min_depth,
-            max_depth,
+            pass_min_depth,
+            pass_max_depth,
         );
         if let Some(sc) = target.scissor {
             pass.set_scissor_rect(sc.x, sc.y, sc.width, sc.height);

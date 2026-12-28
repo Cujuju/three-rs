@@ -100,18 +100,20 @@ fn the_viewport_depth_range_orders_two_renders() {
     // A canvas render without an output pass, which is where the range applies.
     renderer.set_output_color_space(ColorSpace::LinearSrgb);
     renderer.set_size(4.0, 4.0);
-    renderer.set_viewport_with_depth(0.0, 0.0, 4.0, 4.0, 0.0, 0.5);
+    renderer.set_viewport_with_depth(0.0, 0.0, 4.0, 2.0, 0.0, 0.5);
     renderer.render(&scene(RED), &mut camera);
 
     // Nearer to the camera, and squeezed behind the first render.
     renderer.auto_clear = false;
     let near = Scene::new();
     near.add(&quad(GREEN, 4.0));
-    renderer.set_viewport_with_depth(0.0, 0.0, 4.0, 4.0, 0.5, 1.0);
+    renderer.set_viewport_with_depth(0.0, 0.0, 4.0, 2.0, 0.5, 1.0);
     renderer.render(&near, &mut camera);
     assert_eq!(read(&mut renderer, 1, 1).1, RED);
 
-    renderer.set_viewport(0.0, 0.0, 4.0, 4.0);
+    // `renderContext.viewport` is false for the whole canvas, whose range is
+    // then never set.
+    renderer.set_viewport_with_depth(0.0, 0.0, 4.0, 4.0, 0.5, 1.0);
     renderer.render(&near, &mut camera);
     assert_eq!(read(&mut renderer, 1, 1).1, GREEN);
 }

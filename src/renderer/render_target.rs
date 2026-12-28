@@ -624,10 +624,12 @@ impl RenderTarget {
     /// depth buffer the renderer allocates for this target has a stencil
     /// aspect. An attached [`DepthTexture`]'s own format decides instead.
     pub fn set_stencil_buffer(&self, stencil_buffer: bool) {
-        let mut inner = self.0.borrow_mut();
-        if inner.stencil_buffer != stencil_buffer {
-            inner.stencil_buffer = stencil_buffer;
-            inner.depth = None;
+        if self.stencil_buffer() != stencil_buffer {
+            self.update_attachments(|inner| {
+                inner.stencil_buffer = stencil_buffer;
+                inner.depth = None;
+                inner.depth_initialized = false;
+            });
         }
     }
 
@@ -656,11 +658,7 @@ impl RenderTarget {
     ///
     /// No effect on a target with `samples <= 1`.
     pub fn set_store_multisampled_color_buffer(&self, store: bool) {
-        let current = self.0.borrow().store;
-        self.set_store_multisampled(StoreMultisampled {
-            color: store,
-            ..current
-        });
+        self.update_attachments(|inner| inner.store.color = store);
     }
 
     /// `renderTarget.storeMultisampledDepthBuffer`.
@@ -673,11 +671,7 @@ impl RenderTarget {
     /// for depth. Keep it `true` when a shader samples the depth texture,
     /// which reads the multisampled data directly.
     pub fn set_store_multisampled_depth_buffer(&self, store: bool) {
-        let current = self.0.borrow().store;
-        self.set_store_multisampled(StoreMultisampled {
-            depth: store,
-            ..current
-        });
+        self.update_attachments(|inner| inner.store.depth = store);
     }
 
     /// `renderTarget.storeMultisampledStencilBuffer`.
@@ -689,25 +683,22 @@ impl RenderTarget {
     /// default: the stencil aspect's
     /// [`set_store_multisampled_depth_buffer`](Self::set_store_multisampled_depth_buffer).
     pub fn set_store_multisampled_stencil_buffer(&self, store: bool) {
-        let current = self.0.borrow().store;
-        self.set_store_multisampled(StoreMultisampled {
-            stencil: store,
-            ..current
-        });
+        self.update_attachments(|inner| inner.store.stencil = store);
     }
 
-    /// A texture's usage is fixed at creation and depends on these, so a
-    /// change drops the multisampled attachments.
-    fn set_store_multisampled(&self, store: StoreMultisampled) {
+    /// A texture's usage is fixed at creation, so drop the attachments that
+    /// `edit` turns transient or back. The others keep their contents.
+    fn update_attachments(&self, edit: impl FnOnce(&mut RenderTargetInner)) {
         let mut inner = self.0.borrow_mut();
-        if inner.store == store {
-            return;
-        }
-        inner.store = store;
-        if inner.samples > 1 {
+        let (color, depth) = (inner.transient_color(), inner.transient_depth());
+        edit(&mut inner);
+        if inner.transient_color() != color {
             inner.msaa = None;
             inner.msaa_extra.clear();
+        }
+        if inner.transient_depth() != depth {
             inner.depth = None;
+            inner.depth_initialized = false;
             if let Some(depth_texture) = &inner.depth_texture {
                 depth_texture.inner().borrow_mut().gpu = None;
             }

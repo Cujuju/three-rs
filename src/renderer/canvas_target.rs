@@ -144,9 +144,9 @@ impl CanvasTarget {
     }
 
     /// `canvasTarget.setViewport( x, y, width, height, minDepth, maxDepth )`.
-    /// As in three.js, the depth range only reaches a render that draws
-    /// straight to the canvas: one that goes through the output pass uses 0
-    /// to 1.
+    /// As in three.js, the depth range only applies to a render that draws
+    /// straight to the canvas, without the output pass, and to a rectangle
+    /// smaller than the canvas. Otherwise it is 0 to 1.
     pub fn set_viewport_with_depth(
         &self,
         x: f64,

@@ -58,8 +58,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `RenderTarget::set_store_multisampled_color_buffer`, `_depth_buffer` and
   `_stencil_buffer`, `set_resolve_color_buffer` and `set_stencil_buffer`, as in
   three.js r187. An MSAA attachment that is not stored is cleared at the start
-  of each pass and allocated as transient memory. All default to `true`, which
-  keeps the contents as before.
+  of each pass and allocated as transient memory. The store and resolve
+  flags default to `true`, as before, and the stencil buffer to `false`.
 - **`CanvasTarget`, `Renderer::set_canvas_target` and `canvas_target`** (#81): one
   renderer can fill several canvases, each with its own size, pixel ratio,
   viewport, scissor and contents. Also `Renderer::pixel_ratio`,

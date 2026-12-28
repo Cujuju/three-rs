@@ -172,6 +172,14 @@ fn a_depth_buffer_is_copied_whole() {
     assert_eq!(right, [255; 3]);
     assert!((120..135).contains(&left[0]), "{left:?}");
 
+    // The copy can be another target's depth attachment.
+    let attached = RenderTarget::new(SIZE, SIZE);
+    attached.set_depth_texture(depth.clone());
+    rig.renderer.set_render_target(Some(attached.clone()));
+    rig.render(&quads(&[(GREEN, 0.0, 0.0)]));
+    let read = texture_uv(&attached.texture(), uv());
+    assert_eq!(rig.quadrants(read), [GREEN; 4]);
+
     let mut options = RenderTargetOptions::default();
     options.depth_buffer = false;
     let flat = RenderTarget::new_with_options(SIZE, SIZE, options).unwrap();

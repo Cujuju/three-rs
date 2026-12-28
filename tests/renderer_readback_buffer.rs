@@ -93,8 +93,6 @@ fn storage_bytes_are_read_back_through_either_target() {
 
     target.dispose();
     renderer.read_buffer(&attribute, 0, None).unwrap();
-    let camera = &mut OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
-    renderer.render(&Scene::new(), camera);
     assert_eq!(renderer.info().memory.readback_buffers, 0);
     assert_eq!(renderer.info().memory.readback_buffers_size, 0);
 }
