@@ -122,7 +122,7 @@ impl LensflareNode {
         .expect("three-rs: the lensflare target is a colour type");
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "LensflareNode";
+        material.name = "LensflareNode".into();
         material.fragment_node = Some(lensflare_fragment(map, &params));
 
         let node = to_var(None, texture_uv(&target.texture(), uv()));

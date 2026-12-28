@@ -286,7 +286,7 @@ fn colour_target(depth_buffer: bool) -> RenderTarget {
 
 fn quad(name: &'static str, fragment: NodeRef) -> QuadMesh {
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = name;
+    material.name = name.into();
     material.fragment_node = Some(fragment);
     QuadMesh::new(material)
 }
@@ -330,10 +330,10 @@ impl OutlineNode {
         // materials
         let mut depth_material = MeshBasicNodeMaterial::new();
         depth_material.color_node = Some(vec3(0.0, 0.0, 0.0));
-        depth_material.name = "OutlineNode.depth";
+        depth_material.name = "OutlineNode.depth".into();
         let mut depth_sprite_material = MeshBasicNodeMaterial::sprite();
         depth_sprite_material.color_node = Some(vec3(0.0, 0.0, 0.0));
-        depth_sprite_material.name = "OutlineNode.depthSprite";
+        depth_sprite_material.name = "OutlineNode.depthSprite".into();
 
         // prepare mask material
         let prepare_mask = || {
@@ -358,10 +358,10 @@ impl OutlineNode {
             vec3_join(vec![float(0.0), depth_test, float(1.0)])
         };
         let mut prepare_mask_material = MeshBasicNodeMaterial::new();
-        prepare_mask_material.name = "OutlineNode.prepareMask";
+        prepare_mask_material.name = "OutlineNode.prepareMask".into();
         prepare_mask_material.color_node = Some(prepare_mask());
         let mut prepare_mask_sprite_material = MeshBasicNodeMaterial::sprite();
-        prepare_mask_sprite_material.name = "OutlineNode.prepareMaskSprite";
+        prepare_mask_sprite_material.name = "OutlineNode.prepareMaskSprite".into();
         prepare_mask_sprite_material.color_node = Some(prepare_mask());
 
         // copy material

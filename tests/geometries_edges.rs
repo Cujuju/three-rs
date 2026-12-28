@@ -164,6 +164,7 @@ fn wide_lines_from_points_mesh_and_segments() {
     let mut line = Line {
         geometry: Rc::new(positions),
         material: None,
+        materials: Vec::new(),
         is_line_segments: false,
     };
     polyline.from_line(&line);

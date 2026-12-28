@@ -191,7 +191,7 @@ impl GaussianBlurNode {
 
         let blur = |map: &Texture, pass_direction: NodeRef, name: &'static str, matrix: bool| {
             let mut material = MeshBasicNodeMaterial::new();
-            material.name = name;
+            material.name = name.into();
             material.fragment_node = Some(Self::blur(
                 Tap { map, matrix },
                 direction.clone(),

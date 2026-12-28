@@ -240,6 +240,10 @@ fn typed_constructors() {
             ArrayKind::F16,
         ),
         (BufferAttribute::new(vec![1.0, 2.0], 1), ArrayKind::F32),
+        (
+            BufferAttribute::float64(vec![1.0, 2.0], 1, false),
+            ArrayKind::F64,
+        ),
     ];
     for (attr, kind) in cases {
         assert_eq!(attr.kind(), kind);

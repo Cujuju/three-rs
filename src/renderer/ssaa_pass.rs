@@ -170,7 +170,7 @@ impl SsaaPassNode {
         // block. That asymmetry is the whole of `docs/postprocessing.md`'s
         // `PassTextureNode` note, seen from the other side.
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "SSAA";
+        material.name = "SSAA".into();
         material.fragment_node = Some(unpremultiply_alpha(
             texture(&sample_render_target.texture()).mul(sample_weight_node),
         ));

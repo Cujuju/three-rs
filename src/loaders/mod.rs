@@ -7,6 +7,7 @@ mod compressed_texture_loader;
 mod configured_loader;
 mod cube_texture_loader;
 mod data_texture_loader;
+mod data_view;
 mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
@@ -19,6 +20,7 @@ mod hdr_loader;
 mod ies_loader;
 #[allow(dead_code)] // only the zlib half is used so far
 mod inflate;
+mod js_text;
 mod ktx2_loader;
 mod ktx_loader;
 mod loader;
@@ -30,14 +32,19 @@ mod lut_image_loader;
 mod lut_text;
 #[doc(hidden)]
 pub mod meshopt;
+mod mtl_loader;
 mod nfc;
 mod nfc_table;
 mod obj_loader;
+mod pcd_loader;
+mod ply_loader;
 mod pvr_loader;
+mod stl_loader;
 pub(crate) mod texture_loader;
 mod tga_loader;
 mod tiff;
 mod ultra_hdr_loader;
+mod xyz_loader;
 
 pub use animation_loader::AnimationLoader;
 pub use buffer_geometry_loader::BufferGeometryLoader;
@@ -68,12 +75,17 @@ pub use loading_manager::{
 pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
-pub use obj_loader::{Obj, ObjLoader};
+pub use mtl_loader::{MaterialCreator, MtlLoader, MtlMaterialOptions};
+pub use obj_loader::{Obj, ObjLoader, ObjMaterialsLoader};
+pub use pcd_loader::PcdLoader;
+pub use ply_loader::PlyLoader;
 pub use pvr_loader::PvrLoader;
+pub use stl_loader::{Stl, StlLoader};
 pub use texture_loader::TextureLoader;
 pub use tga_loader::{TgaLoader, TgaTexData};
 pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+pub use xyz_loader::XyzLoader;
 
 /// The most a decoded image may take: 16384x8192 texels of four floats, as wide
 /// as common adapters allow, or what an allocation can be on a 32-bit target.

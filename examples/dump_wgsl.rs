@@ -371,7 +371,7 @@ fn main() {
     let sample_rt = Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float);
     let (sample_weight, _cell) = uniform_settable(three_rs::nodes::Type::F32, vec![0.125]);
     let mut ssaa = MeshBasicNodeMaterial::new();
-    ssaa.name = "SSAA";
+    ssaa.name = "SSAA".into();
     ssaa.fragment_node = Some(unpremultiply_alpha(texture(&sample_rt).mul(sample_weight)));
     ssaa.transparent = true;
     ssaa.depth_test = false;
@@ -387,7 +387,7 @@ fn main() {
     // hand-rolled stand-in: `renderOutput( passNode.getTextureNode() )`.
     let accumulator = three_rs::PassNode::new();
     let mut ssaa_output = MeshBasicNodeMaterial::new();
-    ssaa_output.name = "RenderPipeline";
+    ssaa_output.name = "RenderPipeline".into();
     ssaa_output.fragment_node = Some(three_rs::materials::render_output(
         accumulator.node(),
         three_rs::ToneMapping::None,
@@ -497,7 +497,7 @@ fn main() {
     // `m12`: `outputNode = outputPass.add( bloomPass ).renderOutput()` with
     // `outputColorTransform = false`, under neutral tone mapping.
     let mut bloom_output = MeshBasicNodeMaterial::new();
-    bloom_output.name = "RenderPipeline";
+    bloom_output.name = "RenderPipeline".into();
     bloom_output.fragment_node = Some(three_rs::materials::render_output(
         bloom_pass.texture_node("output").add(bloom_node.node()),
         three_rs::ToneMapping::Neutral,
@@ -522,7 +522,7 @@ fn main() {
     let frame_diff = previous.sub(current.clone()).abs();
     let saturation_amount = luminance(frame_diff).mul(1000.0).clamp(0.0, 3.0);
     let mut difference_quad = MeshBasicNodeMaterial::new();
-    difference_quad.name = "RenderPipeline";
+    difference_quad.name = "RenderPipeline".into();
     difference_quad.fragment_node = Some(three_rs::materials::render_output(
         saturation(current, saturation_amount),
         three_rs::ToneMapping::Neutral,
@@ -589,7 +589,7 @@ fn main() {
     // The background quad of the same frame: `Background.material` with the
     // substituted `uniform( color )` node, and the same inline tail.
     let mut direct_background = MeshBasicNodeMaterial::new();
-    direct_background.name = "Background.material";
+    direct_background.name = "Background.material".into();
     direct_background.color_node = Some(three_rs::materials::background_node_color_node(
         uniform_value(three_rs::nodes::Type::Vec3, vec![0.0, 0.0, 0.0]),
     ));
@@ -692,7 +692,7 @@ fn main() {
     // `vec4 * vec3`, so the tint widens with `w = 1.0`.
     let tint_color = uniform_value(three_rs::nodes::Type::Vec3, vec![0.478, 0.541, 1.0]);
     let mut anamorphic_output = MeshBasicNodeMaterial::new();
-    anamorphic_output.name = "RenderPipeline";
+    anamorphic_output.name = "RenderPipeline".into();
     anamorphic_output.fragment_node = Some(three_rs::materials::render_output(
         anamorphic_pass
             .node()
@@ -788,7 +788,7 @@ fn main() {
         );
 
         let mut output = MeshBasicNodeMaterial::new();
-        output.name = "RenderPipeline";
+        output.name = "RenderPipeline".into();
         output.fragment_node = Some(three_rs::materials::render_output(
             scene_pass.texture_node("output").add(bloom_node.node()),
             three_rs::ToneMapping::Reinhard,
@@ -1386,7 +1386,7 @@ fn main() {
     // rung 10: the scene's `backgroundNode`, against
     // `handoff/scouts/rung10/m0{0,1}_*_Background.material-r186.wgsl`.
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.color_node = Some(three_rs::materials::background_node_color_node(
@@ -1648,7 +1648,7 @@ fn main() {
     let environment = PmremEnvironment::new(&hdr_cube);
     let (level, _level_cell) = uniform_settable(three_rs::nodes::Type::F32, vec![0.5]);
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.depth_test = false;
@@ -1689,7 +1689,7 @@ fn main() {
     // node context. Three's dump of it is `m05`/`m06` in `dump-pmrem_test/`.
     // Same atlas read as `pmrem_background` above, a different uv and level.
     let mut pmrem_background = MeshBasicNodeMaterial::new();
-    pmrem_background.name = "Background.material";
+    pmrem_background.name = "Background.material".into();
     pmrem_background.vertex_node = Some(three_rs::materials::background_vertex_node());
     pmrem_background.side = Side::Back;
     pmrem_background.depth_test = false;
@@ -1795,7 +1795,7 @@ fn main() {
         6
     ]);
     let mut emissive_background = MeshBasicNodeMaterial::new();
-    emissive_background.name = "Background.material";
+    emissive_background.name = "Background.material".into();
     emissive_background.color_node =
         Some(three_rs::materials::background_color_node(&background_cube));
     emissive_background.vertex_node = Some(three_rs::materials::background_vertex_node());
@@ -1816,7 +1816,7 @@ fn main() {
     // to attachment 1.
     let map = || Texture::new(4, 4, Some(vec![0; 4 * 4 * 4]));
     let mut helmet = MeshBasicNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    helmet.name = "Material_MR";
+    helmet.name = "Material_MR".into();
     helmet.map = Some(map());
     let metal_roughness = map();
     helmet.metalness_map = Some(metal_roughness.clone());
@@ -1841,7 +1841,7 @@ fn main() {
     // difference from `bloom_emissive_helmet` above is where the handle came
     // from, and the fragment shader may not be able to tell.
     let mut gltf_helmet = MeshBasicNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    gltf_helmet.name = "Material_MR";
+    gltf_helmet.name = "Material_MR".into();
     gltf_helmet.map = Some(map());
     let metal_roughness = map();
     gltf_helmet.metalness_map = Some(metal_roughness.clone());
@@ -1865,7 +1865,7 @@ fn main() {
     // anisotropy map, a clearcoat with its own normal map, and a PMREM
     // environment whose radiance rides the bent normal.
     let mut lamp_metal = MeshBasicNodeMaterial::physical(Color::new(1.0, 1.0, 1.0), 1.0, 1.0);
-    lamp_metal.name = "lamp metal";
+    lamp_metal.name = "lamp metal".into();
     lamp_metal.map = Some(map());
     let metal_roughness = map();
     lamp_metal.metalness_map = Some(metal_roughness.clone());
@@ -1893,7 +1893,7 @@ fn main() {
     // `_volume`, so the whole of `getIBLVolumeRefraction` inlines into `main`
     // over the renderer's mipped copy of the opaque frame.
     let mut lamp_glass = MeshBasicNodeMaterial::physical(Color::new(1.0, 1.0, 1.0), 0.0, 0.1);
-    lamp_glass.name = "lamp glass";
+    lamp_glass.name = "lamp glass".into();
     lamp_glass.ior = 1.5;
     lamp_glass.transmission = 1.0;
     lamp_glass.thickness = 0.02;
@@ -1915,7 +1915,7 @@ fn main() {
     );
 
     let mut lamp_filament = MeshBasicNodeMaterial::standard(Color::new(0.09, 0.09, 0.09), 0.7, 0.0);
-    lamp_filament.name = "lamp filament";
+    lamp_filament.name = "lamp filament".into();
     lamp_filament.emissive = Color::new(1.0, 0.5, 0.25);
     lamp_filament.emissive_intensity = 25.0;
     show(
@@ -1930,7 +1930,7 @@ fn main() {
     // `dump-gltf/m04`: the cube skybox with no MRT — `scene.background` at
     // `backgroundBlurriness` 0, so the sharp cube and not a PMREM read.
     let mut gltf_background = MeshBasicNodeMaterial::new();
-    gltf_background.name = "Background.material";
+    gltf_background.name = "Background.material".into();
     gltf_background.color_node = Some(three_rs::materials::background_color_node(&background_cube));
     gltf_background.vertex_node = Some(three_rs::materials::background_vertex_node());
     gltf_background.side = Side::Back;
@@ -2002,7 +2002,7 @@ fn main() {
         map
     };
     let mut fabric = MeshBasicNodeMaterial::physical(Color::new(0.883, 0.035, 0.0), 0.8, 0.0);
-    fabric.name = "fabric Mystere Mango Velvet";
+    fabric.name = "fabric Mystere Mango Velvet".into();
     fabric.map = Some(sheen_map());
     // `occlusionTexture.texCoord = 1`: the one `uv1` read on the ladder.
     let ao = map();
@@ -2102,7 +2102,7 @@ fn main() {
         fog_pass.node(),
     );
     let mut custom_fog_quad = MeshBasicNodeMaterial::new();
-    custom_fog_quad.name = "RenderPipeline";
+    custom_fog_quad.name = "RenderPipeline".into();
     custom_fog_quad.fragment_node = Some(three_rs::materials::render_output(
         fog_factor.mix(scene_pass_tm, Color::from_hex(0x4080cc)),
         three_rs::ToneMapping::None,
@@ -2370,7 +2370,7 @@ fn dump_chromatic_aberration() {
     // the pipeline's output node: `renderPipeline.outputColorTransform = false`,
     // so there is no second `renderOutput` around it.
     let mut ca = MeshBasicNodeMaterial::new();
-    ca.name = "RenderPipeline";
+    ca.name = "RenderPipeline".into();
     ca.fragment_node = Some(three_rs::nodes::display::chromatic_aberration(
         &ca_input.texture(),
         uniform_value(three_rs::nodes::Type::F32, vec![1.5]),
@@ -2886,7 +2886,7 @@ fn dump_shadowmap_opacity() {
     g_buffer.set_texture_name(1, "normal");
     let attachments = g_buffer.textures();
     let mut composite = MeshBasicNodeMaterial::new();
-    composite.name = "RenderPipeline";
+    composite.name = "RenderPipeline".into();
     composite.fragment_node = Some(three_rs::materials::render_output(
         mix(
             texture(&attachments[0]),
@@ -2976,7 +2976,7 @@ fn dump_cubemap_mix() {
     });
 
     let mut background = MeshBasicNodeMaterial::new();
-    background.name = "Background.material";
+    background.name = "Background.material".into();
     background.vertex_node = Some(three_rs::materials::background_vertex_node());
     background.side = Side::Back;
     background.depth_test = false;

@@ -161,7 +161,7 @@ impl BatchedText {
         // `NodeMaterial`; `MeshBasicNodeMaterial` with a `color_node` is the
         // same flow, since `colorNode` replaces the diffuse colour entirely.
         let material = MeshBasicNodeMaterial {
-            name: "BatchedText",
+            name: "BatchedText".into(),
             transparent: true,
             depth_write: false,
             side: Side::Double,

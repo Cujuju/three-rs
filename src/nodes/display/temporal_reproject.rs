@@ -520,7 +520,7 @@ impl TemporalReprojectState {
             specular: self.mode == TemporalReprojectMode::Specular,
         });
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "TemporalReproject.resolve";
+        material.name = "TemporalReproject.resolve".into();
         material.fragment_node = Some(fragment);
         material
     }
@@ -616,7 +616,7 @@ fn seed_material(beauty: &Texture, resolution: &NodeRef) -> MeshBasicNodeMateria
         vec![screen_texel, beauty_size, resolution.clone()],
     );
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "TemporalReproject.seed";
+    material.name = "TemporalReproject.seed".into();
     material.fragment_node = Some(texture_load(beauty, beauty_texel).max(0.0));
     material
 }

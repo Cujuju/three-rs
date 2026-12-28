@@ -250,7 +250,7 @@ impl SsgiNode {
         };
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "SSGI";
+        material.name = "SSGI".into();
         let (gi, output) = gi_node(beauty, depth, normal, &uniforms);
         material.color_node = Some(gi);
         material.output_node = Some(output);

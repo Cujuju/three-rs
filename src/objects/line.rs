@@ -64,6 +64,9 @@ pub struct Line {
     pub geometry: Rc<BufferGeometry>,
     /// `Line.material`.
     pub material: Option<MeshBasicNodeMaterial>,
+    /// `Line.material` when it is an array, one per geometry group; see
+    /// [`Mesh::materials`](crate::objects::Mesh::materials).
+    pub materials: Vec<MeshBasicNodeMaterial>,
     /// `LineSegments.isLineSegments`. The single bit that separates the two
     /// subclasses for everything this port does with them.
     pub is_line_segments: bool,
@@ -77,7 +80,16 @@ impl Line {
     /// because every call site on the ladder passes one.
     #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
     pub fn new(geometry: Rc<BufferGeometry>, material: MeshBasicNodeMaterial) -> ObjectRef {
-        Self::node(geometry, material, false)
+        Self::node(geometry, Some(material), Vec::new(), false)
+    }
+
+    /// `new Line( geometry, materials )` with an array of materials: each of
+    /// `geometry.groups` is drawn with `materials[ group.materialIndex ]`.
+    pub fn with_materials(
+        geometry: Rc<BufferGeometry>,
+        materials: Vec<MeshBasicNodeMaterial>,
+    ) -> ObjectRef {
+        Self::node(geometry, None, materials, false)
     }
 
     /// `Line.computeLineDistances()`. Accumulate in double precision and
@@ -263,7 +275,8 @@ impl Line {
 
     fn node(
         geometry: Rc<BufferGeometry>,
-        material: MeshBasicNodeMaterial,
+        material: Option<MeshBasicNodeMaterial>,
+        materials: Vec<MeshBasicNodeMaterial>,
         is_line_segments: bool,
     ) -> ObjectRef {
         let mut object = Object3D {
@@ -276,7 +289,8 @@ impl Line {
         };
         object.payload = Payload::Line(Self {
             geometry,
-            material: Some(material),
+            material,
+            materials,
             is_line_segments,
         });
         object.into_node()
@@ -293,7 +307,17 @@ impl LineSegments {
     /// `new LineSegments( geometry, material )`.
     #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
     pub fn new(geometry: Rc<BufferGeometry>, material: MeshBasicNodeMaterial) -> ObjectRef {
-        Line::node(geometry, material, true)
+        Line::node(geometry, Some(material), Vec::new(), true)
+    }
+
+    /// `new LineSegments( geometry, materials )` with an array of materials:
+    /// each of `geometry.groups` is drawn with `materials[
+    /// group.materialIndex ]`.
+    pub fn with_materials(
+        geometry: Rc<BufferGeometry>,
+        materials: Vec<MeshBasicNodeMaterial>,
+    ) -> ObjectRef {
+        Line::node(geometry, None, materials, true)
     }
 
     /// `LineSegments.computeLineDistances()`. Each pair starts at the

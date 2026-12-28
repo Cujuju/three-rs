@@ -49,7 +49,7 @@ ways:
 |---|---|
 | `src/nodes/display/outline.rs` | `OutlineNode.js`: `outline()`, `OutlineParams`, `visible_edge()` / `hidden_edge()`, the seven-step `update_before()` |
 | `src/renderer/mod.rs` | `OutlineSelection`, standing in for the two `setRenderObjectFunction()` closures: skip by selection, draw with the pass's material, no background and no shadow maps for the render |
-| `src/loaders/obj_loader.rs` | `OBJLoader.js`, faces only (`docs/nodes.md` §72 and the module doc) |
+| `src/loaders/obj_loader.rs` | `OBJLoader.js`, faces only at this rung; lines, points and materials came later (see the module doc) |
 | `tests/obj/` | `gen.mjs` and `oracle.json`: three's `OBJLoader.parse` under node over `tree.obj` and synthetic inputs, for `tests/loaders_obj.rs` |
 | `examples/webgpu_postprocessing_outline.rs` | the page, with `pointer_move()` for its raycast selection |
 
@@ -81,4 +81,3 @@ These are listed in full in `docs/nodes.md` §72:
 - `dispose()`.
 - Changing the parameters after construction.
 - The inspector names for the two scene renders.
-- In `ObjLoader`: lines, points, MTL materials and material names.

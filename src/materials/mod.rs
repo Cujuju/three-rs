@@ -937,9 +937,8 @@ pub struct MeshBasicNodeMaterial {
     pub stencil_z_fail: StencilOp,
     /// `Material.stencilZPass` — the op when both tests pass.
     pub stencil_z_pass: StencilOp,
-    /// `Background`'s material samples the cube map through the background
-    /// uniforms rather than an env map.
-    pub name: &'static str,
+    /// `Material.name`.
+    pub name: std::borrow::Cow<'static, str>,
 }
 
 /// `MeshPhysicalNodeMaterial`'s node inputs (`clearcoatNode`, `sheenNode`, …).
@@ -1183,7 +1182,7 @@ impl Default for MeshBasicNodeMaterial {
             stencil_fail: StencilOp::Keep,
             stencil_z_fail: StencilOp::Keep,
             stencil_z_pass: StencilOp::Keep,
-            name: "",
+            name: "".into(),
         }
     }
 }

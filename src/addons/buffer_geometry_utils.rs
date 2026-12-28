@@ -664,6 +664,7 @@ fn slice_typed_array(array: &TypedArray, len: usize) -> TypedArray {
     match array {
         TypedArray::F32(v) => TypedArray::F32(v[..end].to_vec()),
         TypedArray::F16(v) => TypedArray::F16(v[..end].to_vec()),
+        TypedArray::F64(v) => TypedArray::F64(v[..end].to_vec()),
         TypedArray::I8(v) => TypedArray::I8(v[..end].to_vec()),
         TypedArray::U8(v) => TypedArray::U8(v[..end].to_vec()),
         TypedArray::U8Clamped(v) => TypedArray::U8Clamped(v[..end].to_vec()),
@@ -678,6 +679,7 @@ fn empty_typed_array_with_capacity(kind: ArrayKind, capacity: usize) -> TypedArr
     match kind {
         ArrayKind::F32 => TypedArray::F32(Vec::with_capacity(capacity)),
         ArrayKind::F16 => TypedArray::F16(Vec::with_capacity(capacity)),
+        ArrayKind::F64 => TypedArray::F64(Vec::with_capacity(capacity)),
         ArrayKind::I8 => TypedArray::I8(Vec::with_capacity(capacity)),
         ArrayKind::U8 => TypedArray::U8(Vec::with_capacity(capacity)),
         ArrayKind::U8Clamped => TypedArray::U8Clamped(Vec::with_capacity(capacity)),
@@ -692,6 +694,7 @@ fn append_typed_array(dst: &mut TypedArray, src: &TypedArray, count: usize) {
     match (dst, src) {
         (TypedArray::F32(d), TypedArray::F32(s)) => d.extend_from_slice(&s[..count]),
         (TypedArray::F16(d), TypedArray::F16(s)) => d.extend_from_slice(&s[..count]),
+        (TypedArray::F64(d), TypedArray::F64(s)) => d.extend_from_slice(&s[..count]),
         (TypedArray::I8(d), TypedArray::I8(s)) => d.extend_from_slice(&s[..count]),
         (TypedArray::U8(d), TypedArray::U8(s)) => d.extend_from_slice(&s[..count]),
         (TypedArray::U8Clamped(d), TypedArray::U8Clamped(s)) => d.extend_from_slice(&s[..count]),

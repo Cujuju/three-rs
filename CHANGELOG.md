@@ -130,6 +130,18 @@ have their own sections after the release they ship with. The format follows [Ke
   `generate_uuid`, `rand_int`, `rand_float`, `rand_float_spread`,
   `seeded_random`, `set_quaternion_from_proper_euler`, `normalize` and
   `denormalize`. `testing::pin_random` pins the random ones.
+- **`StlLoader`, `PlyLoader`, `PcdLoader`, `XyzLoader` and `MtlLoader`**
+  (`loaders`) (#79): ASCII and binary STL, PLY and PCD (`binary_compressed`
+  included), and Wavefront material libraries, checked against three's own
+  parses (`tests/loaders_models.rs`). MTL supports displacement maps
+  (`disp`) with bias and scale (`-mm`).
+- **`ObjLoader`** (#79): `l` and `p` elements, vertices-only point clouds,
+  material names, and `set_materials()`, which gives an `ObjMaterialsLoader`
+  for an `MtlLoader` library.
+- **`Line::with_materials`, `LineSegments::with_materials` and
+  `Points::with_materials`** (#79): one material per geometry group.
+- **`BufferAttribute::float64`** (#79): a `Float64Array` attribute, uploaded as
+  32-bit floats.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -318,6 +330,9 @@ have their own sections after the release they ship with. The format follows [Ke
   type of the texture's format.
 - **`Texture::external` uses `LinearMipmapLinearFilter`** (#82), three.js'
   default, so a source with several levels is filtered between them.
+- **Breaking** (#79): a material's `name` is a `Cow<'static, str>` (use
+  `.into()`); `Line` and `Points` have a `materials` field.
+  `ArrayKind::F64` and `TypedArray::F64` are new variants.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

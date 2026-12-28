@@ -959,7 +959,7 @@ fn denoise_material(
         u: uniforms,
     };
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "RecurrentDenoise";
+    material.name = "RecurrentDenoise".into();
     material.fragment_node = Some(denoise_fn(&inputs, uv()));
     material
 }

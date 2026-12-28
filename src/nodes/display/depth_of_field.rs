@@ -208,19 +208,19 @@ impl DepthOfFieldNode {
         let bokeh16 = uniform_array_vec2(&points16);
 
         let mut coc_material = MeshBasicNodeMaterial::new();
-        coc_material.name = "DoF.CoC";
+        coc_material.name = "DoF.CoC".into();
         let (color, output) = coc_node(view_z, focus_distance, focal_length);
         coc_material.color_node = Some(color);
         coc_material.output_node = Some(output);
 
         // `this._CoCBlurredMaterial.colorNode = this._CoCBlurNode`.
         let mut coc_blurred_material = MeshBasicNodeMaterial::new();
-        coc_blurred_material.name = "DoF.CoCBlurred";
+        coc_blurred_material.name = "DoF.CoCBlurred".into();
         coc_blurred_material.color_node = Some(coc_blur.node());
 
         let blur64_material = |coc_map: &Texture| {
             let mut material = MeshBasicNodeMaterial::new();
-            material.name = "DoF.Blur64";
+            material.name = "DoF.Blur64".into();
             material.fragment_node = Some(blur64_node(
                 map,
                 coc_map,
@@ -234,7 +234,7 @@ impl DepthOfFieldNode {
         let blur64_far_quad = blur64_material(far_field);
 
         let mut blur16_material = MeshBasicNodeMaterial::new();
-        blur16_material.name = "DoF.Blur16";
+        blur16_material.name = "DoF.Blur16".into();
         blur16_material.fragment_node = Some(blur16_node(
             &blur64.texture(),
             &bokeh16,
@@ -243,7 +243,7 @@ impl DepthOfFieldNode {
         ));
 
         let mut composite_material = MeshBasicNodeMaterial::new();
-        composite_material.name = "DoF.Composite";
+        composite_material.name = "DoF.Composite".into();
         composite_material.fragment_node = Some(composite_node(
             map,
             &blur16_near.texture(),

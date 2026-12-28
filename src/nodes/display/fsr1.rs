@@ -115,11 +115,11 @@ impl Fsr1Node {
         let rcas_target = half_float_target();
 
         let mut easu_material = MeshBasicNodeMaterial::new();
-        easu_material.name = "FSR1_EASU";
+        easu_material.name = "FSR1_EASU".into();
         easu_material.fragment_node = Some(easu(map));
 
         let mut rcas_material = MeshBasicNodeMaterial::new();
-        rcas_material.name = "FSR1_RCAS";
+        rcas_material.name = "FSR1_RCAS".into();
         rcas_material.fragment_node = Some(rcas(&easu_target.texture(), sharpness, denoise, true));
 
         let node = to_var(None, texture_uv(&rcas_target.texture(), uv()));

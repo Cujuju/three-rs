@@ -81,7 +81,7 @@ impl AfterImageNode {
         );
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "AfterImage";
+        material.name = "AfterImage".into();
         material.fragment_node = Some(fragment);
 
         let node = to_var(None, texture_uv(&target.texture(), uv()));

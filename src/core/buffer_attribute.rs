@@ -18,7 +18,8 @@
 //! enum with one variant per JavaScript array three uses on an attribute:
 //! `F32(Vec<f32>)`, `F16(Vec<u16>)` (IEEE binary16 bits, converted with
 //! [`crate::extras::from_half_float`] / [`crate::extras::to_half_float`],
-//! three's `DataUtils`), `I8`, `U8`, `U8Clamped`, `I16`, `U16`, `I32`, `U32`.
+//! three's `DataUtils`), `F64`, `I8`, `U8`, `U8Clamped`, `I16`, `U16`, `I32`,
+//! `U32`.
 //! `normalized` is a field beside it, as in three.
 //!
 //! Why not `BufferAttribute<T: Element>`: `BufferGeometry` stores attributes
@@ -72,6 +73,10 @@
 //!   binary16 bits and pads, which is what the class asks for.
 //!   `itemSize === 1` has no `Float16` entry in three's item-size-1 map and
 //!   errors.
+//! * `F64` → uploaded as `F32`. This is a deliberate divergence: three finds
+//!   no format for a `Float64Array` and the draw fails, though `PLYLoader`
+//!   makes one from a `double` property. An interleaved `F64` view shares its
+//!   buffer's layout, cannot be narrowed, and has no format.
 //! * Every row three has no format for — `F16` at item size 1, a normalized
 //!   32-bit array above item size 1, the 8- and 16-bit item-size-1 rows
 //!   below — panics in [`ArrayKind::vertex_format`] with three's message.
@@ -390,6 +395,8 @@ pub enum ArrayKind {
     F32,
     /// `Float16BufferAttribute`'s `Uint16Array` of binary16 bits.
     F16,
+    /// `Float64Array`.
+    F64,
     /// `Int8Array`.
     I8,
     /// `Uint8Array`.
@@ -413,6 +420,7 @@ impl ArrayKind {
             ArrayKind::I8 | ArrayKind::U8 | ArrayKind::U8Clamped => 1,
             ArrayKind::F16 | ArrayKind::I16 | ArrayKind::U16 => 2,
             ArrayKind::F32 | ArrayKind::I32 | ArrayKind::U32 => 4,
+            ArrayKind::F64 => 8,
         }
     }
 
@@ -420,8 +428,12 @@ impl ArrayKind {
     /// 16-bit integers that are neither normalized nor interleaved are rebuilt
     /// as `Int32Array`/`Uint32Array` ("patch for INT16 and UINT16"). `F16` is
     /// not widened — see decision 3 in the module docs — nor is `U8Clamped`,
-    /// which three's patch does not list.
+    /// which three's patch does not list. `F64`, which WebGPU cannot read, is
+    /// narrowed to `F32`.
     pub(crate) fn upload_kind(self, normalized: bool, interleaved: bool) -> ArrayKind {
+        if self == ArrayKind::F64 && !interleaved {
+            return ArrayKind::F32;
+        }
         if normalized || interleaved {
             return self;
         }
@@ -531,7 +543,9 @@ impl ArrayKind {
             match self {
                 ArrayKind::I8 | ArrayKind::I16 | ArrayKind::I32 => Type::I32,
                 ArrayKind::U8 | ArrayKind::U16 | ArrayKind::U32 => Type::U32,
-                ArrayKind::F32 | ArrayKind::F16 | ArrayKind::U8Clamped => Type::F32,
+                ArrayKind::F32 | ArrayKind::F16 | ArrayKind::F64 | ArrayKind::U8Clamped => {
+                    Type::F32
+                }
             }
         };
         if item_size == 1 {
@@ -547,7 +561,7 @@ impl ArrayKind {
         use crate::math::math_utils::js_max;
 
         match self {
-            ArrayKind::F32 => value,
+            ArrayKind::F32 | ArrayKind::F64 => value,
             ArrayKind::U32 => value / 4294967295.0,
             ArrayKind::U16 | ArrayKind::F16 => value / 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => value / 255.0,
@@ -560,7 +574,7 @@ impl ArrayKind {
     /// `MathUtils.normalize( value, array )` — `Math.round( value * max )`.
     pub(crate) fn normalize(self, value: f64) -> f64 {
         let scale = match self {
-            ArrayKind::F32 => return value,
+            ArrayKind::F32 | ArrayKind::F64 => return value,
             ArrayKind::U32 => 4294967295.0,
             ArrayKind::U16 | ArrayKind::F16 => 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => 255.0,
@@ -613,6 +627,8 @@ pub enum TypedArray {
     /// `Uint16Array`, read and written through `fromHalfFloat` /
     /// `toHalfFloat` by the attribute's accessors.
     F16(Vec<u16>),
+    /// `Float64Array`.
+    F64(Vec<f64>),
     /// `Int8Array`.
     I8(Vec<i8>),
     /// `Uint8Array`.
@@ -635,6 +651,7 @@ macro_rules! each_array {
         match $array {
             TypedArray::F32($v) => $body,
             TypedArray::F16($v) => $body,
+            TypedArray::F64($v) => $body,
             TypedArray::I8($v) => $body,
             TypedArray::U8($v) => $body,
             TypedArray::U8Clamped($v) => $body,
@@ -652,6 +669,7 @@ impl TypedArray {
         match kind {
             ArrayKind::F32 => TypedArray::F32(vec![0.0; len]),
             ArrayKind::F16 => TypedArray::F16(vec![0; len]),
+            ArrayKind::F64 => TypedArray::F64(vec![0.0; len]),
             ArrayKind::I8 => TypedArray::I8(vec![0; len]),
             ArrayKind::U8 => TypedArray::U8(vec![0; len]),
             ArrayKind::U8Clamped => TypedArray::U8Clamped(vec![0; len]),
@@ -693,6 +711,7 @@ impl TypedArray {
         match kind {
             ArrayKind::F32 => TypedArray::F32(words(bytes, f32::from_le_bytes)),
             ArrayKind::F16 => TypedArray::F16(words(bytes, u16::from_le_bytes)),
+            ArrayKind::F64 => TypedArray::F64(words(bytes, f64::from_le_bytes)),
             ArrayKind::I8 => TypedArray::I8(bytes.iter().map(|&b| b as i8).collect()),
             ArrayKind::U8 => TypedArray::U8(bytes.to_vec()),
             ArrayKind::U8Clamped => TypedArray::U8Clamped(bytes.to_vec()),
@@ -708,6 +727,7 @@ impl TypedArray {
         match self {
             TypedArray::F32(_) => ArrayKind::F32,
             TypedArray::F16(_) => ArrayKind::F16,
+            TypedArray::F64(_) => ArrayKind::F64,
             TypedArray::I8(_) => ArrayKind::I8,
             TypedArray::U8(_) => ArrayKind::U8,
             TypedArray::U8Clamped(_) => ArrayKind::U8Clamped,
@@ -734,6 +754,7 @@ impl TypedArray {
         match self {
             TypedArray::F32(v) => v[index] as f64,
             TypedArray::F16(v) => v[index] as f64,
+            TypedArray::F64(v) => v[index],
             TypedArray::I8(v) => v[index] as f64,
             TypedArray::U8(v) => v[index] as f64,
             TypedArray::U8Clamped(v) => v[index] as f64,
@@ -750,6 +771,7 @@ impl TypedArray {
     pub fn set(&mut self, index: usize, value: f64) {
         match self {
             TypedArray::F32(v) => v[index] = value as f32,
+            TypedArray::F64(v) => v[index] = value,
             TypedArray::F16(v) | TypedArray::U16(v) => v[index] = js_wrap(value, 16) as u16,
             TypedArray::I8(v) => v[index] = js_wrap(value, 8) as u8 as i8,
             TypedArray::U8(v) => v[index] = js_wrap(value, 8) as u8,
@@ -801,10 +823,14 @@ impl TypedArray {
     }
 
     /// Element `index` as little-endian bytes of `kind` — `kind` is this
-    /// array's own kind or the 32-bit integer one it widens to.
+    /// array's own kind or the 32-bit one [`ArrayKind::upload_kind`] gives.
     fn push_bytes(&self, index: usize, kind: ArrayKind, out: &mut Vec<u8>) {
         match (self, kind) {
             (TypedArray::F32(v), _) => out.extend_from_slice(&v[index].to_le_bytes()),
+            (TypedArray::F64(v), ArrayKind::F32) => {
+                out.extend_from_slice(&(v[index] as f32).to_le_bytes())
+            }
+            (TypedArray::F64(v), _) => out.extend_from_slice(&v[index].to_le_bytes()),
             (TypedArray::I8(v), ArrayKind::I32) => {
                 out.extend_from_slice(&(v[index] as i32).to_le_bytes())
             }
@@ -1161,10 +1187,10 @@ fn validate_external_interleaved(
     stride: usize,
     count: usize,
 ) -> Result<(), Error> {
-    if kind == ArrayKind::U8Clamped {
-        return Err(external_err(
-            "ArrayKind::U8Clamped has no WebGPU vertex format",
-        ));
+    if matches!(kind, ArrayKind::U8Clamped | ArrayKind::F64) {
+        return Err(external_err(format!(
+            "ArrayKind::{kind:?} has no WebGPU vertex format"
+        )));
     }
     if stride == 0 {
         return Err(external_err("interleaved stride must be at least 1"));
@@ -1764,6 +1790,9 @@ impl BufferAttribute {
         int32(i32) => I32;
         /// `new Uint32BufferAttribute( array, itemSize, normalized )`.
         uint32(u32) => U32;
+        /// `new BufferAttribute( new Float64Array( array ), itemSize,
+        /// normalized )`.
+        float64(f64) => F64;
     }
 
     /// `new Float16BufferAttribute( array, itemSize, normalized )` — `array`
@@ -2307,7 +2336,8 @@ impl BufferAttribute {
 
     /// This attribute's items in its own layout and kind, de-interleaved:
     /// `item_size` raw elements per item, for every item in `indices` (or all
-    /// of them).
+    /// of them). An index past the end gives `undefined`, as JavaScript reads
+    /// it: NaN in a float array, 0 in an integer one.
     fn gather_array(&self, indices: Option<&[usize]>) -> TypedArray {
         let (stride, offset) = self.layout();
         let source = self.cell().borrow();
@@ -2317,7 +2347,12 @@ impl BufferAttribute {
         for k in 0..count {
             let item = indices.map_or(k, |indices| indices[k]);
             for c in 0..n {
-                out.copy_element(k * n + c, &source, offset + item * stride + c);
+                let from = item.saturating_mul(stride).saturating_add(offset + c);
+                if from < source.len() {
+                    out.copy_element(k * n + c, &source, from);
+                } else {
+                    out.set(k * n + c, f64::NAN);
+                }
             }
         }
         out

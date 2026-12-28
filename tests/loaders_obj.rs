@@ -5,18 +5,20 @@
 //! vendor `models/obj/tree.obj` and over a few synthetic inputs that exercise
 //! upstream's quirks. Each attribute is recorded as its count, an FNV-1a-64
 //! over its `Float32Array` bytes, and its first values as bit patterns so NaN
-//! survives JSON; groups and the materials' `flatShading` / `vertexColors`
-//! are recorded whole.
+//! survives JSON; groups and the materials' OBJ-derived fields are recorded
+//! whole.
 //!
-//! `tree.obj` is read from the vendor tree rather than copied in.
+//! The models are read from the vendor tree rather than copied in.
 //!
 //! Regenerate with `node tests/obj/gen.mjs` after a vendor bump.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use three_rs::core::ObjectRef;
-use three_rs::loaders::{Obj, ObjLoader};
+use three_rs::loaders::{MaterialCreator, MtlLoader, Obj, ObjLoader};
+use three_rs::materials::{MaterialKind, MeshBasicNodeMaterial};
 use three_rs::objects::Payload;
 use three_rs::testing::three_js_dir;
+use three_rs::textures::Texture;
 
 fn oracle() -> Value {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/obj/oracle.json");
@@ -74,12 +76,15 @@ fn check_mesh(case: &str, mesh: &ObjectRef, want: &Value) {
         "{case}: type"
     );
     assert_eq!(object.name, want["name"].as_str().unwrap(), "{case}: name");
-    let Payload::Mesh(m) = &object.payload else {
-        panic!("{case}: not a mesh");
+    let (geometry, single, many) = match &object.payload {
+        Payload::Mesh(m) => (&m.geometry, &m.material, &m.materials),
+        Payload::Line(l) => (&l.geometry, &l.material, &l.materials),
+        Payload::Points(p) => (&p.geometry, &p.material, &p.materials),
+        _ => panic!("{case}: not a mesh, line or points"),
     };
 
     let attributes = want["attributes"].as_object().unwrap();
-    let names: Vec<&str> = m.geometry.attributes().map(|(name, _)| name).collect();
+    let names: Vec<&str> = geometry.attributes().map(|(name, _)| name).collect();
     let mut want_names: Vec<&str> = attributes.keys().map(String::as_str).collect();
     let mut got_names = names.clone();
     want_names.sort_unstable();
@@ -87,7 +92,7 @@ fn check_mesh(case: &str, mesh: &ObjectRef, want: &Value) {
     assert_eq!(got_names, want_names, "{case}: attribute names");
 
     for (name, want) in attributes {
-        let attribute = m.geometry.get_attribute(name).unwrap();
+        let attribute = geometry.get_attribute(name).unwrap();
         let array = attribute.array();
         let words = array
             .iter()
@@ -114,8 +119,7 @@ fn check_mesh(case: &str, mesh: &ObjectRef, want: &Value) {
         );
     }
 
-    let groups: Vec<[u64; 3]> = m
-        .geometry
+    let groups: Vec<[u64; 3]> = geometry
         .groups
         .iter()
         .map(|g| [g.start as u64, g.count as u64, g.material_index as u64])
@@ -131,32 +135,48 @@ fn check_mesh(case: &str, mesh: &ObjectRef, want: &Value) {
         .collect();
     assert_eq!(groups, want_groups, "{case}: groups");
 
-    let materials: Vec<(bool, bool)> = if m.materials.is_empty() {
-        m.material
-            .iter()
-            .map(|material| (material.flat_shading, material.vertex_colors))
-            .collect()
+    let materials: Vec<Value> = single.iter().chain(many).map(material).collect();
+    assert_eq!(json!(materials), want["materials"], "{case}: materials");
+}
+
+/// The fields `gen.mjs` records of a material.
+fn material(m: &MeshBasicNodeMaterial) -> Value {
+    let mut got = json!({
+        "type": match m.kind {
+            MaterialKind::Phong => "MeshPhongMaterial",
+            MaterialKind::Basic => "LineBasicMaterial",
+            MaterialKind::Points => "PointsMaterial",
+            other => panic!("the loader makes no {other:?}"),
+        },
+        "name": m.name,
+        "flatShading": m.flat_shading,
+        "vertexColors": m.vertex_colors,
+        "color": ([m.color.r, m.color.g, m.color.b].map(js_number)),
+        "opacity": js_number(m.opacity),
+        "transparent": m.transparent,
+        "hasMap": m.map.is_some(),
+    });
+    if m.kind == MaterialKind::Points {
+        got["size"] = js_number(m.size);
+        got["sizeAttenuation"] = json!(m.size_attenuation);
+    }
+    got
+}
+
+/// As `JSON.stringify` writes it: an integer has no fraction.
+fn js_number(n: f64) -> Value {
+    if n.fract() == 0.0 {
+        json!(n as u64)
     } else {
-        m.materials
-            .iter()
-            .map(|material| (material.flat_shading, material.vertex_colors))
-            .collect()
-    };
-    let want_materials: Vec<(bool, bool)> = want["materials"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| {
-            (
-                w["flatShading"].as_bool().unwrap(),
-                w["vertexColors"].as_bool().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        materials, want_materials,
-        "{case}: materials (flatShading, vertexColors)"
-    );
+        json!(n)
+    }
+}
+
+/// `new MTLLoader().parse( mtl )` with textures that are not read.
+fn library(mtl: &str) -> MaterialCreator {
+    MtlLoader::new()
+        .set_texture_loader(|_| Ok(Texture::new(1, 1, None)))
+        .parse(mtl, "")
 }
 
 fn check(case: &str, obj: &Obj, want: &Value) {
@@ -197,18 +217,26 @@ fn synthetic_inputs_match_three() {
 }
 
 #[test]
-fn lines_and_points_are_refused() {
-    for text in [
-        "v 0 0 0\nv 1 0 0\nl 1 2\n",
-        "v 0 0 0\np 1\n",
-        "v 0 0 0\nv 1 0 0\n",
-    ] {
-        assert!(
-            ObjLoader::new().parse(text).is_err(),
-            "{text:?} builds LineSegments / Points upstream, which is not ported"
-        );
+fn vendor_models_match_three() {
+    let read = |file: &str| {
+        let path = three_js_dir().join("examples/models/obj").join(file);
+        std::fs::read_to_string(path).unwrap()
+    };
+    for (file, want) in oracle()["models"].as_object().unwrap() {
+        let text = read(file);
+        let obj = match want["mtl"].as_str() {
+            Some(mtl) => ObjLoader.set_materials(library(&read(mtl))).parse(&text),
+            None => ObjLoader.parse(&text),
+        }
+        .unwrap();
+        check(file, &obj, want);
     }
-    // No content at all is an empty group, as upstream.
-    let empty = ObjLoader::new().parse("# nothing\n").unwrap();
-    assert!(empty.group.children().is_empty());
+}
+
+#[test]
+fn a_material_library_matches_three() {
+    let want = &oracle()["library"];
+    let loader = ObjLoader.set_materials(library(want["mtl"].as_str().unwrap()));
+    let obj = loader.parse(want["text"].as_str().unwrap()).unwrap();
+    check("library", &obj, want);
 }

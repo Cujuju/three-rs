@@ -252,6 +252,7 @@ fn parse_typed_array(kind: &str, raw: &[Value]) -> TypedArray {
                 .collect(),
         ),
         "F16" => TypedArray::F16(raw.iter().map(|v| v.as_u64().unwrap() as u16).collect()),
+        "F64" => TypedArray::F64(raw.iter().map(|v| v.as_f64().unwrap()).collect()),
         "I8" => TypedArray::I8(raw.iter().map(|v| v.as_i64().unwrap() as i8).collect()),
         "U8" => TypedArray::U8(raw.iter().map(|v| v.as_u64().unwrap() as u8).collect()),
         "U8Clamped" => {
@@ -337,6 +338,7 @@ fn array_kind_str(kind: ArrayKind) -> &'static str {
     match kind {
         ArrayKind::F32 => "F32",
         ArrayKind::F16 => "F16",
+        ArrayKind::F64 => "F64",
         ArrayKind::I8 => "I8",
         ArrayKind::U8 => "U8",
         ArrayKind::U8Clamped => "U8Clamped",
@@ -428,6 +430,10 @@ fn check_attribute(
                 .map(|x| x.as_u64().unwrap() as u16)
                 .collect();
             assert_eq!(*v, exp, "{label}: u16/f16 elements");
+        }
+        TypedArray::F64(v) => {
+            let exp: Vec<f64> = expected_raw.iter().map(|x| x.as_f64().unwrap()).collect();
+            assert_eq!(*v, exp, "{label}: f64 elements");
         }
         TypedArray::I8(v) => {
             let exp: Vec<i8> = expected_raw

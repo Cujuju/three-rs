@@ -364,7 +364,7 @@ impl SsrNode {
 
         // `this._copyMaterial.fragmentNode = texture( this._ssrRenderTarget.texture )`.
         let mut copy_material = MeshBasicNodeMaterial::new();
-        copy_material.name = "SSRNode.Copy";
+        copy_material.name = "SSRNode.Copy".into();
         copy_material.fragment_node = Some(texture(&ssr_texture));
 
         let blur_spread = uniform_settable(Type::F32, vec![1.0]);
@@ -681,7 +681,7 @@ fn blur_material(ssr_texture: &Texture, size: u32, spread: NodeRef) -> MeshBasic
         &move |coord| texture_sample(&tap_texture, coord),
     );
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "SSRNode.Blur";
+    material.name = "SSRNode.Blur".into();
     material.fragment_node = Some(fragment);
     material
 }
@@ -745,7 +745,7 @@ impl SsrState {
             history,
         });
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "SSRNode.SSR";
+        material.name = "SSRNode.SSR".into();
         material.fragment_node = Some(fragment);
         self.ssr_quad.borrow_mut().material = material;
     }

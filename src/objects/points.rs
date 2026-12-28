@@ -23,6 +23,9 @@ pub struct Points {
     pub geometry: Rc<BufferGeometry>,
     /// `Points.material`.
     pub material: Option<MeshBasicNodeMaterial>,
+    /// `Points.material` when it is an array, one per geometry group; see
+    /// [`Mesh::materials`](crate::objects::Mesh::materials).
+    pub materials: Vec<MeshBasicNodeMaterial>,
     /// `mesh.count`, which is **not** a `Points` property in three.js. The
     /// renderer picks it up anyway: `RenderObject.getInstanceCount()`
     /// (`src/renderers/common/RenderObject.js:623-627`) is
@@ -44,9 +47,24 @@ impl Points {
         object.payload = Payload::Points(Self {
             geometry,
             material: Some(material),
+            materials: Vec::new(),
             count: None,
         });
         object.into_node()
+    }
+
+    /// `new Points( geometry, materials )` with an array of materials: each of
+    /// `geometry.groups` is drawn with `materials[ group.materialIndex ]`.
+    pub fn with_materials(
+        geometry: Rc<BufferGeometry>,
+        materials: Vec<MeshBasicNodeMaterial>,
+    ) -> ObjectRef {
+        let node = Self::new(geometry, MeshBasicNodeMaterial::points());
+        if let Payload::Points(points) = &mut node.borrow_mut().payload {
+            points.material = None;
+            points.materials = materials;
+        }
+        node
     }
 
     /// The geometry half of `frustum.intersectsObject( points )` — identical to

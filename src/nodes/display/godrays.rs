@@ -319,7 +319,7 @@ impl GodraysNode {
         });
 
         let mut material = MeshBasicNodeMaterial::new();
-        material.name = "Godrays";
+        material.name = "Godrays".into();
         material.fragment_node = Some(fragment);
 
         let node = to_var(None, texture_uv(&target.texture(), uv()));

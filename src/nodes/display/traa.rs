@@ -405,7 +405,7 @@ fn resolve_material(
         use_subpixel_correction,
     });
     let mut material = MeshBasicNodeMaterial::new();
-    material.name = "TRAA.resolve";
+    material.name = "TRAA.resolve".into();
     material.color_node = Some(fragment);
     material
 }

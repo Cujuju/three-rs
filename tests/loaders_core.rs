@@ -948,3 +948,153 @@ fn compressed_conversion_errors_precede_completion() {
         );
     }
 }
+
+#[test]
+fn model_loaders_report_parse_errors_under_the_given_url() {
+    use three_rs::loaders::{PcdLoader, PlyLoader, StlLoader};
+
+    let dir = write_files("loaders_model_errors", &reference());
+    std::fs::write(dir.join("bad.ply"), "ply\nproperty float x\nend_header\n").unwrap();
+    let loaders: [Box<dyn Loader>; 3] = [
+        Box::new(PcdLoader::new()),
+        Box::new(PlyLoader::new()),
+        Box::new(StlLoader::new()),
+    ];
+    for mut loader in loaders {
+        let (manager, log) = logging_manager(&dir);
+        manager.set_url_modifier(|url| url.replace("invalid.model", "bad.ply"));
+        loader.base_mut().manager = manager;
+        loader.base_mut().path = dir.clone();
+        assert!(loader.load_any(Path::new("invalid.model")).is_err());
+        assert_eq!(
+            json!(log.take()),
+            json!([
+                ["start", "dir/bad.ply", 0, 1],
+                ["error", "invalid.model"],
+                ["progress", "dir/bad.ply", 1, 1],
+                ["load"],
+            ])
+        );
+    }
+}
+
+#[test]
+fn material_library_and_obj_share_a_manager() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = write_files("loaders_materials", &reference());
+    let library = dir.join("surface.mtl");
+    std::fs::write(&library, "\u{feff}newmtl surface\nmap_Kd painted.png\n").unwrap();
+    let (manager, log) = logging_manager(&dir);
+    manager.set_url_modifier(|url| url.replace("painted.png", "image.png"));
+    let mut materials = MtlLoader::new()
+        .with_manager(manager.clone())
+        .load(&library)
+        .unwrap();
+    let material = materials.create("surface").unwrap();
+    assert!(material.map.unwrap().borrow().data.is_some());
+    ObjLoader
+        .set_materials(materials)
+        .with_manager(manager)
+        .set_path(&dir)
+        .load("model.obj")
+        .unwrap();
+    let events = log.take();
+    let files: Vec<_> = events
+        .iter()
+        .filter(|e| e[0] == "progress")
+        .map(|e| e[1].as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["dir/surface.mtl", "dir/image.png", "dir/model.obj"]);
+    assert!(!events.iter().any(|e| e[0] == "error"));
+}
+
+#[test]
+fn material_texture_handler_uses_resource_path() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = write_files("loaders_material_handler", &reference());
+    let manager = LoadingManager::new();
+    let (images, log) = logging_manager(&dir);
+    images.set_url_modifier(|url| url.replace("height.custom", "image.png"));
+    manager.add_handler(
+        |url| url.ends_with("/height.custom"),
+        Rc::new(TextureLoader.configured().with_manager(images)),
+    );
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .set_resource_path(&dir)
+        .parse("newmtl wall\ndisp -mm 0.25 2 height.custom", "unused/");
+    let wall = materials.create("wall").unwrap();
+    assert_eq!(wall.displacement_bias, 0.25);
+    assert_eq!(wall.displacement_scale, 2.0);
+    assert!(wall.displacement_map.is_some());
+    assert_eq!(log.take()[1], json!(["progress", "dir/image.png", 1, 1]));
+}
+
+#[test]
+fn xyz_reads_cached_text_through_the_manager() {
+    use three_rs::loaders::XyzLoader;
+
+    let (manager, log) = logging_manager(Path::new("virtual"));
+    cache::set_enabled(true);
+    cache::add("file:virtual/cloud.xyz", Rc::new(String::from("1 2 3")));
+    let cloud = XyzLoader::new()
+        .with_manager(manager)
+        .set_path("virtual")
+        .load("cloud.xyz");
+    cache::remove("file:virtual/cloud.xyz");
+    cache::set_enabled(false);
+    assert!(cloud.is_ok());
+    assert_eq!(log.take()[1], json!(["progress", "dir/cloud.xyz", 1, 1]));
+}
+
+#[test]
+fn material_ktx2_handler_keeps_the_loaded_texture() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = three_rs::testing::three_js_dir().join("examples/textures/ktx2");
+    let manager = LoadingManager::new();
+    manager.add_handler(|url| url.ends_with(".ktx2"), Rc::new(Ktx2Loader::new()));
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd 2d_etc1s.ktx2", &dir);
+    let texture = materials.create("wall").unwrap().map.unwrap();
+    assert!(texture.size().0 > 1);
+}
+
+#[test]
+fn material_missing_handler_image_preserves_the_material() {
+    use three_rs::loaders::MtlLoader;
+
+    let dir = write_files("loaders_material_missing", &reference());
+    let manager = LoadingManager::new();
+    let (images, log) = logging_manager(&dir);
+    manager.add_handler(
+        |url| url.ends_with(".png"),
+        Rc::new(TextureLoader.configured().with_manager(images)),
+    );
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd missing.png", &dir);
+    let texture = materials.create("wall").unwrap().map.unwrap();
+    assert_eq!(texture.borrow().data, Some(vec![0; 4]));
+    assert_eq!(log.take()[1], json!(["error", "dir/missing.png"]));
+}
+
+#[test]
+fn material_subdirectory_uses_native_paths_under_a_canonical_base() {
+    use three_rs::loaders::MtlLoader;
+
+    let images = write_files("loaders_material_canonical/textures", &reference());
+    let dir = images.parent().unwrap().canonicalize().unwrap();
+    let (manager, log) = logging_manager(&dir);
+    let mut materials = MtlLoader::new()
+        .with_manager(manager)
+        .parse("newmtl wall\nmap_Kd textures/image.png", &dir);
+    materials.create("wall").unwrap();
+    assert_eq!(
+        log.take()[1],
+        json!(["progress", "dir/textures/image.png", 1, 1])
+    );
+}
