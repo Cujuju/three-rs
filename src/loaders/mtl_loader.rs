@@ -2,13 +2,9 @@
 //! libraries, as `MeshPhongMaterial`s for [`ObjLoader`](super::ObjLoader).
 //!
 //! `Kd`, `Ks`, `Ke`, `Ns`, `d`, `Tr`, `map_Kd`, `map_Ks`, `map_Ke`, `norm`,
-//! `map_bump` / `bump` and `map_d` set the material, with the `-s`, `-o` and
-//! `-bm` texture options. The first texture of each kind is kept. `Ka` and
-//! `illum` are read and, as upstream, not used.
-//!
-//! Not ported: `disp` and `-mm`, because the port's materials have no
-//! `displacementMap`. A `disp` texture is not loaded, and `-mm` is only taken
-//! out of the texture's name.
+//! `map_bump` / `bump`, `disp` and `map_d` set the material, with the `-s`,
+//! `-o`, `-bm` and `-mm` texture options. The first texture of each kind is kept.
+//! `Ka` and `illum` are read and, as upstream, not used.
 //!
 //! Textures are read when a material is made. One that cannot be read is
 //! logged and replaced by one zeroed texel, as upstream draws it, so the
@@ -292,6 +288,14 @@ impl MaterialCreator {
                         ColorSpace::NoColorSpace,
                     )?;
                 }
+                "disp" => {
+                    self.set_map(
+                        &mut material,
+                        |m| &mut m.displacement_map,
+                        text,
+                        ColorSpace::NoColorSpace,
+                    )?;
+                }
                 "map_d" => {
                     self.set_map(
                         &mut material,
@@ -340,6 +344,10 @@ impl MaterialCreator {
         if let Some(bump_scale) = params.bump_scale {
             material.bump_scale = bump_scale;
         }
+        if let Some((bias, scale)) = params.displacement {
+            material.displacement_bias = bias;
+            material.displacement_scale = scale;
+        }
 
         let url = self.resolve_url(&params.url);
         let texture = match &self.load_texture {
@@ -380,6 +388,8 @@ struct TextureParams {
     scale: (f64, f64),
     offset: (f64, f64),
     bump_scale: Option<f64>,
+    /// `( displacementBias, displacementScale )`.
+    displacement: Option<(f64, f64)>,
     url: String,
 }
 
@@ -395,7 +405,7 @@ impl TextureParams {
             Some(pair)
         };
         let bump_scale = take("-bm", 1).map(|(scale, _)| scale);
-        take("-mm", 2);
+        let displacement = take("-mm", 2);
         // `-s` and `-o` are expected to have 3 values.
         let scale = take("-s", 3).unwrap_or((1.0, 1.0));
         let offset = take("-o", 3).unwrap_or((0.0, 0.0));
@@ -403,6 +413,7 @@ impl TextureParams {
             scale,
             offset,
             bump_scale,
+            displacement,
             url: trim(&items.join(" ")).to_string(),
         }
     }

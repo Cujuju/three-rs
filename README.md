@@ -147,7 +147,7 @@ an error), cube textures, KTX2,
 `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
 `ExrLoader`, `TiffLoader`, `TgaLoader`, the compressed `DdsLoader`,
 `KtxLoader` and `PvrLoader`, `IesLoader`,
-`BufferGeometryLoader`, `ObjLoader` with `MtlLoader` (no `disp`), `StlLoader`,
+`BufferGeometryLoader`, `ObjLoader` with `MtlLoader`, `StlLoader`,
 `PlyLoader`, `PcdLoader`, `XyzLoader`, the LUT loaders
 (`.cube`, `.3dl`, image), typeface.json fonts (`FontLoader`) and animation
 clips (`AnimationLoader`). Every loader is synchronous and, but for

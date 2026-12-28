@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
-| addons/loaders | 71 | 21 | 3 | 47 | 0 | 30% |
+| addons/loaders | 71 | 22 | 2 | 47 | 0 | 31% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **975** | **89** | **135** | **120** | **81%** |
+| **total** | **1319** | **976** | **88** | **135** | **120** | **81%** |
 
 TSL by family:
 
@@ -644,7 +644,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-71 rows: 21 Present, 3 Partial, 47 Absent, 0 N.A.
+71 rows: 22 Present, 2 Partial, 47 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -676,7 +676,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LWOLoader` | Absent | — | — |  |
 | `MD2Loader` | Absent | — | — |  |
 | `MDDLoader` | Absent | — | — |  |
-| `MTLLoader` | Partial | MtlLoader (src/loaders/mtl_loader.rs:49) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) | `disp` and `-mm` not applied: no displacementMap (#79) |
+| `MTLLoader` | Present | MtlLoader (src/loaders/mtl_loader.rs:45) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) |  |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
 | `NRRDLoader` | Absent | — | — |  |
 | `OBJLoader` | Present | ObjLoader (src/loaders/obj_loader.rs:58) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) |  |

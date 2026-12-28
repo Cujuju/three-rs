@@ -299,6 +299,7 @@ fn material(material: &MeshBasicNodeMaterial, index: Option<usize>, urls: &[Stri
         ("emissiveMap", &material.emissive_map),
         ("normalMap", &material.normal_map),
         ("bumpMap", &material.bump_map),
+        ("displacementMap", &material.displacement_map),
         ("alphaMap", &material.alpha_map),
     ] {
         let Some(texture) = texture else { continue };
@@ -326,6 +327,8 @@ fn material(material: &MeshBasicNodeMaterial, index: Option<usize>, urls: &[Stri
         "opacity": number(material.opacity),
         "transparent": material.transparent,
         "bumpScale": number(material.bump_scale),
+        "displacementScale": number(material.displacement_scale),
+        "displacementBias": number(material.displacement_bias),
         "maps": maps,
     })
 }

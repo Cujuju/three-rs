@@ -133,8 +133,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`StlLoader`, `PlyLoader`, `PcdLoader`, `XyzLoader` and `MtlLoader`**
   (`loaders`) (#79): ASCII and binary STL, PLY and PCD (`binary_compressed`
   included), and Wavefront material libraries, checked against three's own
-  parses (`tests/loaders_models.rs`). MTL's `disp` and `-mm` are read past:
-  there is no `displacementMap`.
+  parses (`tests/loaders_models.rs`). MTL supports displacement maps
+  (`disp`) with bias and scale (`-mm`).
 - **`ObjLoader`** (#79): `l` and `p` elements, vertices-only point clouds,
   material names, and `set_materials()`, which gives an `ObjMaterialsLoader`
   for an `MtlLoader` library.

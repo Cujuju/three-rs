@@ -1842,6 +1842,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/01_-_Default1noCulling.JPG",
@@ -1884,6 +1886,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/02_-_Default1noCulling.JPG",
@@ -1926,6 +1930,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/01_-_Default1noCulling.JPG",
@@ -1968,6 +1974,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/03_-_Default1noCulling.JPG",
@@ -2010,6 +2018,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/03_-_Default1noCulling.JPG",
@@ -2052,6 +2062,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/02_-_Default1noCulling.JPG",
@@ -2101,6 +2113,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/01_-_Default1noCulling.JPG",
@@ -2143,6 +2157,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/male-02-1noCulling.JPG",
@@ -2185,6 +2201,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/male-02-1noCulling.JPG",
@@ -2227,6 +2245,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/orig_02_-_Defaul1noCulling.JPG",
@@ -2269,6 +2289,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "base/orig_02_-_Defaul1noCulling.JPG",
@@ -2318,13 +2340,15 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					}
 				]
 			}
 		},
 		"everything": {
-			"hex": "4b642039203920390d0a6e65776d746c2066697273740d0a4e7320350d0a6e65776d746c206d6170730d0a4b612031203120310d0a4b6420302e3520302e323520310d0a4b7320302e3120302e320d0a4b652030203120300d0a4e732039362e350d0a696c6c756d20320d0a6420302e350d0a6d61705f4b64206f746865722e706e670d0a6d61705f4b64202d73203220332031202d6f20302e3520302e32352030206d792066696c652e706e670d0a6d61705f4b7320737065632e706e670d0a6d61705f4b652048545450533a2f2f6578616d706c652e636f6d2f652e706e670d0a6e6f726d206e2e706e670d0a62756d70202d626d20302e3320622e706e670d0a6d61705f62756d70207365636f6e642e706e670d0a6d61705f6420612e706e670d0a6e65776d746c2031300d0a547220302e32350d0a4b440931203120310d0a6e65776d746c20320d0a547220300d0a6420310d0a4b640d0a4e730d0a6e65776d746c20636c6561720d0a2320636f6d6d656e740d0a6420302e310d0a547220302e330d0a6d61705f4b64202d7320320d0a6e65776d746c2066697273740d0a4b642031203020300d0a6e65776d746c0d0a4b642030203020300d0a6e65776d746c203030370d0a4e73206162630d0a642078",
+			"hex": "4b642039203920390d0a6e65776d746c2066697273740d0a4e7320350d0a6e65776d746c206d6170730d0a4b612031203120310d0a4b6420302e3520302e323520310d0a4b7320302e3120302e320d0a4b652030203120300d0a4e732039362e350d0a696c6c756d20320d0a6420302e350d0a6d61705f4b64206f746865722e706e670d0a6d61705f4b64202d73203220332031202d6f20302e3520302e32352030206d792066696c652e706e670d0a6d61705f4b7320737065632e706e670d0a6d61705f4b652048545450533a2f2f6578616d706c652e636f6d2f652e706e670d0a6e6f726d206e2e706e670d0a62756d70202d626d20302e3320622e706e670d0a6d61705f62756d70207365636f6e642e706e670d0a64697370202d6d6d20302e3120322e3520642e706e670d0a6d61705f6420612e706e670d0a6e65776d746c2031300d0a547220302e32350d0a4b440931203120310d0a6e65776d746c20320d0a547220300d0a6420310d0a4b640d0a4e730d0a6e65776d746c20636c6561720d0a2320636f6d6d656e740d0a6420302e310d0a547220302e330d0a6d61705f4b64202d7320320d0a6e65776d746c2066697273740d0a4b642031203020300d0a6e65776d746c0d0a4b642030203020300d0a6e65776d746c203030370d0a4e73206162630d0a642078",
 			"result": {
 				"materials": [
 					{
@@ -2350,6 +2374,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					},
 					{
@@ -2375,6 +2401,8 @@
 						"opacity": 0.75,
 						"transparent": true,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					},
 					{
@@ -2400,6 +2428,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					},
 					{
@@ -2425,6 +2455,8 @@
 						"opacity": 0.5,
 						"transparent": true,
 						"bumpScale": 0.3,
+						"displacementScale": 2.5,
+						"displacementBias": 0.1,
 						"maps": {
 							"map": {
 								"url": "base/my file.png",
@@ -2506,6 +2538,22 @@
 								],
 								"srgb": false
 							},
+							"displacementMap": {
+								"url": "base/d.png",
+								"repeat": [
+									1,
+									1
+								],
+								"offset": [
+									0,
+									0
+								],
+								"wrap": [
+									1000,
+									1000
+								],
+								"srgb": false
+							},
 							"alphaMap": {
 								"url": "base/a.png",
 								"repeat": [
@@ -2547,6 +2595,8 @@
 						"opacity": 0.7,
 						"transparent": true,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "",
@@ -2589,6 +2639,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					},
 					{
@@ -2614,6 +2666,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					}
 				]
@@ -2659,6 +2713,8 @@
 						"opacity": 0.75,
 						"transparent": true,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {
 							"map": {
 								"url": "res/a.png",
@@ -2701,6 +2757,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					},
 					{
@@ -2726,6 +2784,8 @@
 						"opacity": 1,
 						"transparent": false,
 						"bumpScale": 1,
+						"displacementScale": 1,
+						"displacementBias": 0,
 						"maps": {}
 					}
 				]

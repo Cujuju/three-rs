@@ -3930,6 +3930,7 @@ impl GltfPrimitive {
             Payload::Line(Line {
                 geometry: self.geometry.clone(),
                 material: Some(material),
+                materials: Vec::new(),
                 is_line_segments,
             })
         };
@@ -3939,6 +3940,7 @@ impl GltfPrimitive {
                 Payload::Points(Points {
                     geometry,
                     material: Some(material),
+                    materials: Vec::new(),
                     count: None,
                 }),
             ),

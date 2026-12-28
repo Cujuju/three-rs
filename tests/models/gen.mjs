@@ -137,7 +137,7 @@ THREE.DefaultLoadingManager.addHandler( /[^]*/, {
 	},
 } );
 
-const MAPS = [ 'map', 'specularMap', 'emissiveMap', 'normalMap', 'bumpMap', 'alphaMap' ];
+const MAPS = [ 'map', 'specularMap', 'emissiveMap', 'normalMap', 'bumpMap', 'displacementMap', 'alphaMap' ];
 // JSON has no NaN.
 const number = ( n ) => Number.isNaN( n ) ? 'NaN' : n;
 
@@ -168,6 +168,8 @@ function describeMaterial( m, index ) {
 		opacity: number( m.opacity ),
 		transparent: m.transparent,
 		bumpScale: number( m.bumpScale ),
+		displacementScale: number( m.displacementScale ),
+		displacementBias: number( m.displacementBias ),
 		maps,
 	};
 
@@ -381,7 +383,7 @@ const cases = {
 		walt: model( 'obj/walt/WaltHead.mtl' ),
 		everything: [
 			'Kd 9 9 9', 'newmtl first', 'Ns 5', 'newmtl maps', 'Ka 1 1 1', 'Kd 0.5 0.25 1', 'Ks 0.1 0.2', 'Ke 0 1 0', 'Ns 96.5', 'illum 2', 'd 0.5', 'map_Kd other.png', 'map_Kd -s 2 3 1 -o 0.5 0.25 0 my file.png',
-			'map_Ks spec.png', 'map_Ke HTTPS://example.com/e.png', 'norm n.png', 'bump -bm 0.3 b.png', 'map_bump second.png', 'map_d a.png',
+			'map_Ks spec.png', 'map_Ke HTTPS://example.com/e.png', 'norm n.png', 'bump -bm 0.3 b.png', 'map_bump second.png', 'disp -mm 0.1 2.5 d.png', 'map_d a.png',
 			'newmtl 10', 'Tr 0.25', 'KD\t1 1 1', 'newmtl 2', 'Tr 0', 'd 1', 'Kd', 'Ns', 'newmtl clear', '# comment', 'd 0.1', 'Tr 0.3', 'map_Kd -s 2', 'newmtl first', 'Kd 1 0 0', 'newmtl', 'Kd 0 0 0', 'newmtl 007', 'Ns abc', 'd x',
 		].join( '\r\n' ),
 		options: { text: 'newmtl a\nKd 255 0 128\nKs 0 0 0\nKe 0 0 0\nTr 0.75\nmap_Kd a.png\nnewmtl b\nKd 0 0 0\n', options: { materialOptions: { side: THREE.DoubleSide, wrap: THREE.ClampToEdgeWrapping, normalizeRGB: true, ignoreZeroRGBs: true, invertTrProperty: true }, resourcePath: 'res/', create: [ 'unknown' ] } },
