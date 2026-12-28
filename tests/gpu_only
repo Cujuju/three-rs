@@ -27,7 +27,9 @@ three-rs/pmrem_scene
 three-rs/renderer_array_camera
 three-rs/renderer_array_texture
 three-rs/renderer_blending
+three-rs/renderer_batched_mesh
 three-rs/renderer_bundle
+three-rs/renderer_depth_textures
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
@@ -50,7 +52,7 @@ three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
 three-rs/renderer_instancing_morph
-three-rs/renderer_linked_particles
+three-rs/renderer_linked_particles    compared with three's buffers from real hardware to 1e-4; lavapipe's velocities are 1.6e-4 off
 three-rs/renderer_lines
 three-rs/renderer_material_map
 three-rs/renderer_mrt
@@ -63,7 +65,7 @@ three-rs/renderer_program_cache
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_render_target_layers
-three-rs/renderer_reversed_depth_buffer
+three-rs/renderer_reversed_depth_buffer  counts the pixels a 24-bit depth buffer mixes up on real hardware; lavapipe's depth mixes up fewer
 three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
 three-rs/renderer_skinning_instancing_individual
@@ -98,8 +100,8 @@ three-rs/temporal_reproject_frames
 three-rs/texture_sampler_rebuild
 three-rs/gtao_frames
 three-rs/hdr_canvas_frames
-three-rs/loader_texture_ktx2_frames
-three-rs/unwrap_page
+three-rs/loader_texture_ktx2_frames   draws the ASTC textures, which lavapipe does not have
+three-rs/unwrap_page                  compared with three's frames from real hardware; lavapipe is 332 pixels off in the islands view
 three-rs/denoise_frames
 three-rs/ssao_frames
 three-rs/ssr_mirror_frames
