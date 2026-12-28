@@ -251,12 +251,14 @@ impl LightObject {
         }
     }
 
-    /// What of this light changes the code a spot light generates.
-    pub(crate) fn spot_maps(&self) -> SpotLightMaps {
+    /// What of this light, the payload of `node`, changes the code a spot light
+    /// generates.
+    pub(crate) fn spot_maps(&self, node: &ObjectRef) -> SpotLightMaps {
         SpotLightMaps {
             map: self.map.clone(),
             color_node: self.color_node.clone(),
             ies_map: self.ies_map.clone(),
+            light: node.downgrade(),
         }
     }
 

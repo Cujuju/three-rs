@@ -5,6 +5,7 @@
 //! `tests/nodes_spot_light_maps_wgsl.rs` compares the lights' WGSL with
 //! three's; `tests/helpers_core.rs` compares the helpers with three's classes.
 
+use std::cell::RefCell;
 use std::f64::consts::{FRAC_PI_6, PI};
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -17,6 +18,7 @@ use three_rs::lights::{IESSpotLight, LightKind, ProjectorLight, SpotLight, SpotL
 use three_rs::math::{Box3, Plane};
 use three_rs::nodes::tsl::vec3;
 use three_rs::objects::{Bone, Group};
+use three_rs::renderer::pass;
 use three_rs::textures::{MinFilter, Texture, TextureFilter};
 use three_rs::{
     Color, Mesh, MeshBasicNodeMaterial, OrthographicCamera, RectAreaLight, Renderer,
@@ -171,6 +173,36 @@ fn replaced_maps_are_released_while_the_material_stays_in_use() {
         held[11], held[23],
         "textures held after each frame: {held:?}"
     );
+}
+
+#[test]
+fn a_hidden_light_keeps_the_pass_behind_its_map() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+
+    let mut inner = Scene::new();
+    inner.set_background(Color::from_hex(0xff0000));
+    let inner = Rc::new(RefCell::new(inner));
+    let inner_camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 20.0);
+    let scene_pass = pass(inner.clone(), Rc::new(RefCell::new(inner_camera)));
+
+    let light = SpotLight::new(Color::from_hex(0xffffff), INTENSITY);
+    light.borrow_mut().light_mut().unwrap().map = Some(scene_pass.texture());
+    let scene = lit_scene(&light);
+    let red = render(&mut renderer, &scene);
+    assert_eq!(at(&red, 0.5, 0.5), [255, 0, 0]);
+    drop(scene_pass);
+
+    // The plane is drawn without the light for longer than an unused entry
+    // is kept.
+    light.borrow_mut().visible = false;
+    for _ in 0..10 {
+        render(&mut renderer, &scene);
+    }
+    inner.borrow_mut().set_background(Color::from_hex(0x00ff00));
+    light.borrow_mut().visible = true;
+    let green = render(&mut renderer, &scene);
+    assert_eq!(at(&green, 0.5, 0.5), [0, 255, 0], "the pass still updates");
 }
 
 #[test]

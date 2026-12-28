@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 
 use super::hash_sampler_state;
 use super::phong::{distance_attenuation, LightDesc};
+use crate::core::WeakObjectRef;
 use crate::lights::{LightKind, SpotLightColorNode};
 use crate::nodes::node::TextureSource;
 use crate::nodes::tsl::*;
@@ -22,24 +23,28 @@ pub struct SpotLightMaps {
     pub color_node: Option<SpotLightColorNode>,
     /// `IESSpotLight.iesMap`, read only for [`LightKind::IesSpot`].
     pub ies_map: Option<Texture>,
+    /// The light these came from. Not part of the cache key.
+    pub light: WeakObjectRef,
 }
 
 impl SpotLightMaps {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.map.is_none() && self.color_node.is_none() && self.ies_map.is_none()
+    /// The identities of the map, colour node and profile.
+    pub(crate) fn ids(&self) -> SpotLightMapIds {
+        (
+            self.map.as_ref().map(Texture::id),
+            self.color_node.as_ref().map(SpotLightColorNode::id),
+            self.ies_map.as_ref().map(Texture::id),
+        )
     }
 }
+
+pub(crate) type SpotLightMapIds = (Option<usize>, Option<u64>, Option<usize>);
 
 /// By identity, as a texture contributes its `uuid` to `Node.getCacheKey()`,
 /// and by sampler state, which the generated WGSL depends on.
 impl std::hash::Hash for SpotLightMaps {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.map.as_ref().map(Texture::id).hash(state);
-        self.color_node
-            .as_ref()
-            .map(SpotLightColorNode::id)
-            .hash(state);
-        self.ies_map.as_ref().map(Texture::id).hash(state);
+        self.ids().hash(state);
         hash_sampler_state(self.map.as_ref(), state);
         hash_sampler_state(self.ies_map.as_ref(), state);
     }

@@ -77,7 +77,7 @@ use crate::lights::{
     ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
-use crate::materials::spot_light::SpotLightMaps;
+use crate::materials::spot_light::{SpotLightMapIds, SpotLightMaps};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
@@ -771,13 +771,12 @@ impl VariantOwner {
 struct CachedProgram {
     program: Rc<NodeProgram>,
     /// `Renderer::node_frame.frame_id` when this variant was last drawn.
-    /// Used when `MaterialStates::evict_per_variant` or `names_light_maps` is
-    /// set.
+    /// Used when `MaterialStates::evict_per_variant` is set or `light_maps` is
+    /// not empty.
     last_used: u64,
-    /// Whether this variant holds a light's map, profile or colour node. The
-    /// light can replace them while the material stays in use, so the variant
-    /// ages out alone.
-    names_light_maps: bool,
+    /// The lights whose maps this variant holds. A light can replace them while
+    /// the material stays in use, and the variant is then evicted alone.
+    light_maps: Vec<(WeakObjectRef, SpotLightMapIds)>,
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
@@ -788,6 +787,19 @@ struct CachedProgram {
     /// cleared when the material (or variant) goes stale. A program from
     /// [`Renderer::compile`] starts without them.
     holds_passes: bool,
+}
+
+impl CachedProgram {
+    /// Whether every light named still holds the maps this was built with.
+    fn light_maps_are_current(&self) -> bool {
+        self.light_maps.iter().all(|(light, ids)| {
+            light.upgrade().is_some_and(|node| {
+                node.borrow()
+                    .light()
+                    .is_some_and(|light| light.spot_maps(&node).ids() == *ids)
+            })
+        })
+    }
 }
 
 /// One material's built programs — `NodeManager.nodeBuilderCache`'s entries
@@ -2742,7 +2754,7 @@ impl Renderer {
                     .expect("three-rs: the light list only holds lights");
                 (
                     light.kind,
-                    light.spot_maps(),
+                    light.spot_maps(node),
                     object.cast_shadow && light.shadow.is_some(),
                 )
             })
@@ -6419,7 +6431,13 @@ impl Renderer {
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 compile_owners,
                 variant_owner: item.variant_owner.clone(),
-                names_light_maps: item.setup.lights.iter().any(|light| !light.spot.is_empty()),
+                light_maps: item
+                    .setup
+                    .lights
+                    .iter()
+                    .map(|light| (light.spot.light.clone(), light.spot.ids()))
+                    .filter(|(_, ids)| *ids != SpotLightMapIds::default())
+                    .collect(),
                 holds_passes: mode == PassMode::Draw,
             },
         );
@@ -9232,12 +9250,8 @@ impl Renderer {
 
             if states.last_used >= cutoff {
                 states.compile_owners.retain(|_, owner| owner.is_alive());
-                let precompiled = !states.compile_owners.is_empty();
                 states.by_dynamic_key.retain(|_, entry| {
-                    let undrawn = entry.last_used == 0;
-                    let keep = !entry.names_light_maps
-                        || entry.last_used >= cutoff
-                        || (undrawn && precompiled);
+                    let keep = entry.last_used >= cutoff || entry.light_maps_are_current();
                     if !keep && std::mem::take(&mut entry.holds_passes) {
                         entry.program.release_registered_updates();
                     }
