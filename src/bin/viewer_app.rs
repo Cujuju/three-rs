@@ -938,6 +938,7 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
         size,
         frames,
         shot,
+        film,
         orbit,
         zoom,
         pan,
@@ -1003,6 +1004,14 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    // `--film DIR`: the clock steps 1/60 s a frame from 0 and every frame is
+    // saved, so the film lines up frame for frame with `tools/film.mjs`'s of
+    // the three.js page.
+    if let Some(dir) = &film {
+        std::fs::create_dir_all(dir).map_err(|error| format!("{dir}: {error}"))?;
+        three_rs::testing::reset_page();
+        three_rs::testing::pin_time(Some(0.0));
+    }
     let mut scene = Example::build(which, None);
     println!(
         "adapter: {:?}",
@@ -1017,6 +1026,9 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
     // clock runs, so the example animates exactly as it does in the window.
     let mut timer = FrameTimer::new();
     for frame in 0..frames {
+        if film.is_some() {
+            three_rs::testing::pin_time(Some(f64::from(frame) * 1000.0 / 60.0));
+        }
         let t0 = Instant::now();
         scene.animate();
         scene
@@ -1025,6 +1037,15 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
             .poll(wgpu::PollType::wait_indefinitely())?;
         let elapsed = t0.elapsed();
         timer.record(elapsed);
+        if let Some(dir) = &film {
+            let (width, height, pixels) = scene.renderer().read_canvas_pixels()?;
+            save_png(
+                &format!("{dir}/frame_{frame:04}.png"),
+                width,
+                height,
+                &pixels,
+            )?;
+        }
         if std::env::var("VIEWER_TRACE").is_ok() {
             eprintln!("frame {frame}: {:.2} ms", elapsed.as_secs_f64() * 1e3);
         }

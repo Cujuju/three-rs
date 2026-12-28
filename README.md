@@ -710,6 +710,7 @@ addons/         workspace crates in the role of three.js' examples/jsm: not port
 docs/           design notes per subsystem and per-example progress logs
 rung0/          how the grader was calibrated
 tools/          dump-webgpu.mjs, the rung dump hook (see docs/dumping.md)
+                film.mjs and film_diff.py, a stepped-clock film of a page beside `viewer --film`
 ```
 
 `ARCHITECTURE.md` is the map: one frame through the code, and which note
