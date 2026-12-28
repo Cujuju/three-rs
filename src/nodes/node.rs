@@ -1064,6 +1064,38 @@ pub enum TextureSource {
     Storage(Texture, StorageAccess),
     /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`.
     Storage3D(Data3DTexture, StorageAccess),
+    /// `uniformTexture( Texture )` — a binding of its own, whose texture can
+    /// be swapped without a rebuild.
+    Uniform2D(Rc<TextureSlot<Texture>>),
+    /// `uniformCubeTexture( CubeTexture )` — the same for a cube texture.
+    UniformCube(Rc<TextureSlot<CubeTexture>>),
+}
+
+/// The binding of a `TextureNode` whose `mergeable` is false: one per node,
+/// however many of them hold the same texture.
+#[derive(Debug)]
+pub struct TextureSlot<T> {
+    id: crate::textures::TextureId,
+    value: RefCell<T>,
+}
+
+impl<T: Clone> TextureSlot<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self {
+            id: crate::textures::TextureId::next(),
+            value: RefCell::new(value),
+        }
+    }
+
+    /// `textureNode.value`.
+    pub(crate) fn get(&self) -> T {
+        self.value.borrow().clone()
+    }
+
+    /// `textureNode.value = value`.
+    pub(crate) fn set(&self, value: T) {
+        *self.value.borrow_mut() = value;
+    }
 }
 
 impl TextureSource {
@@ -1077,6 +1109,18 @@ impl TextureSource {
             TextureSource::Data(t) => t.id(),
             TextureSource::CubeDepth(t) => t.id(),
             TextureSource::Texture3D(t) | TextureSource::Storage3D(t, _) => t.id(),
+            TextureSource::Uniform2D(slot) => slot.id.get(),
+            TextureSource::UniformCube(slot) => slot.id.get(),
+        }
+    }
+
+    /// The texture a [`TextureSlot`] holds now, as the source an ordinary
+    /// binding of it has. `None` for every other source.
+    pub(crate) fn slot_value(&self) -> Option<TextureSource> {
+        match self {
+            TextureSource::Uniform2D(slot) => Some(TextureSource::Texture2D(slot.get())),
+            TextureSource::UniformCube(slot) => Some(TextureSource::Cube(slot.get())),
+            _ => None,
         }
     }
 
@@ -1142,6 +1186,8 @@ impl TextureSource {
             TextureSource::CubeDepth(cube) => cube.owner(),
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
+            TextureSource::Uniform2D(slot) => slot.get().owner(),
+            TextureSource::UniformCube(slot) => slot.get().owner(),
         }
     }
 }
@@ -1187,6 +1233,9 @@ pub enum SampleMode {
     /// `textureLoad( t, coord, layer, u32( 0u ) )` on a 2-D-array texture —
     /// `textureLoad( … ).depth( layer )`, with no clamping and no sampler.
     LoadLayer(NodeRef),
+    /// [`LoadLayer`](Self::LoadLayer) at a mip level:
+    /// `textureLoad( t, coord, layer, u32( level ) )`.
+    LoadLayerLevel(NodeRef, NodeRef),
     /// `textureSample( t, t_sampler, uv, i32( layer ) )` on a 2-D-array
     /// texture — `texture( map, uv ).depth( layer )`. Three builds the depth
     /// node as `'int'`, so a float layer arrives truncated by `i32()`.
@@ -1200,6 +1249,9 @@ pub enum SampleMode {
     /// how Three's `textureLoad( … ).x` on the `r32uint` indirect table lands
     /// in one `u32` property.
     LoadTexel,
+    /// [`LoadTexel`](Self::LoadTexel) at a mip level:
+    /// `textureLoad( t, coord, u32( level ) )`.
+    LoadTexelLevel(NodeRef),
     /// `storageTexture( t ).load( coord )` — `textureLoad( t, coord )` on a
     /// `texture_storage_*`, which takes no level argument
     /// (`WGSLNodeBuilder.generateStorageTextureLoad()`).
@@ -1218,6 +1270,9 @@ pub enum Builtin {
     FragCoord,
     /// `@builtin( front_facing )` — `FrontFacingNode`.
     FrontFacing,
+    /// `output.depth`, the fragment stage's `@builtin( frag_depth )` output —
+    /// `WGSLNodeBuilder.getFragDepth()`. Only an assignment target.
+    FragDepth,
     /// `invocationLocalIndex` — `@builtin( local_invocation_index )`, which
     /// `WGSLNodeBuilder.getInvocationLocalIndex()` adds to the compute entry
     /// point's parameters only when a kernel reads it.
@@ -1258,6 +1313,7 @@ impl Builtin {
             Builtin::InstanceIndex => "instanceIndex",
             Builtin::FragCoord => "fragCoord",
             Builtin::FrontFacing => "isFront",
+            Builtin::FragDepth => "output.depth",
             Builtin::InvocationLocalIndex => "invocationLocalIndex",
             Builtin::WorkgroupId => "workgroupId",
             Builtin::LocalId => "localId",
@@ -1283,6 +1339,7 @@ impl Builtin {
             | Builtin::NumWorkgroups => Type::UVec3,
             Builtin::FragCoord => Type::Vec4,
             Builtin::FrontFacing => Type::Bool,
+            Builtin::FragDepth => Type::F32,
         }
     }
 }
@@ -1441,6 +1498,19 @@ pub trait CustomNode {
     /// [`context`](crate::nodes::tsl::context) node. The TSL functions called
     /// here see the same context through the crate's own accessors.
     fn setup(&self, builder: &crate::nodes::NodeBuilder) -> NodeRef;
+
+    /// What `node.assign( value )` writes, for a node that overrides
+    /// `assign()`, as `ViewportDepthNode` does. `None`: the node's own output.
+    fn assign_target(&self) -> Option<NodeRef> {
+        None
+    }
+
+    /// `Node.updateReference( frame )`: what the once-a-frame or once-a-render
+    /// guard on the update methods is keyed on. Nodes that answer the same
+    /// value share one update. `None` keys it on the node itself.
+    fn update_reference(&self) -> Option<usize> {
+        None
+    }
 
     /// `updateBeforeType`. Anything but `None` puts the node in the
     /// material's update-before list; see `docs/nodes.md` §57.
@@ -2373,6 +2443,9 @@ impl std::hash::Hash for TextureSource {
                 texture.id().hash(state);
                 access.hash(state);
             }
+            // The slot, not the texture it holds: a swap keeps the program.
+            TextureSource::Uniform2D(slot) => slot.id.get().hash(state),
+            TextureSource::UniformCube(slot) => slot.id.get().hash(state),
         }
     }
 }

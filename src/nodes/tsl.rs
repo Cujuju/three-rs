@@ -26,6 +26,10 @@ use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
 };
 
+pub use super::display::color_space::{
+    color_space_to_working, convert_color_space, working_to_color_space,
+};
+pub use super::display::viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use super::node::{Interpolation, TextureSource};
 
 mod bsdf;
@@ -34,6 +38,7 @@ mod gpgpu;
 mod lighting;
 mod rnoise;
 mod specular_helpers;
+mod uniform_texture;
 mod utils;
 mod wrappers;
 pub use bsdf::*;
@@ -42,6 +47,7 @@ pub use gpgpu::*;
 pub use lighting::*;
 pub use rnoise::*;
 pub use specular_helpers::*;
+pub use uniform_texture::*;
 pub use utils::*;
 pub use wrappers::*;
 
@@ -247,12 +253,22 @@ pub(crate) fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `negateOnBackSide( vector )` — `FrontFacingNode.js`. A back-sided material
-/// inverts the vector outright; a double-sided one scales it by
+/// `negateOnBackSide( vector )` — `FrontFacingNode.js`: `vector` as is for a
+/// front-sided material, negated for a back-sided one, and scaled by
+/// `faceDirection` for a double-sided one. The side is that of the material
+/// that builds the node.
+pub fn negate_on_back_side(vector: impl Into<NodeRef>) -> NodeRef {
+    let vector = vector.into();
+    let def = inline_fn(1, vector.ty(), |args| negated_on_back_side(args[0].clone()));
+    call(&def, vec![vector])
+}
+
+/// [`negate_on_back_side`] for the material being set up now. A back-sided
+/// material inverts the vector outright; a double-sided one scales it by
 /// `faceDirection`, so only the back-facing fragments flip. `normalView` and
 /// the tangent frame both go through it, which is why a `DoubleSide` material's
 /// dump multiplies three vectors by the same `( f32( isFront ) * 2 - 1 )`.
-fn negate_on_back_side(vector: NodeRef) -> NodeRef {
+fn negated_on_back_side(vector: NodeRef) -> NodeRef {
     match current_context(|cx| cx.material_side) {
         Side::Front => vector,
         Side::Back => vector.mul(float(-1.0)),
@@ -1234,27 +1250,6 @@ pub fn logarithmic_depth_to_view_z(
     let near = near.into();
     let exponent = depth.into().mul(log(far.into().div(near.clone())));
     float(std::f64::consts::E).pow(exponent).mul(near).negate()
-}
-
-/// `linearDepth()` — `ViewportDepthNode.LINEAR_DEPTH` with no value: the
-/// fragment's own depth, `viewZToOrthographicDepth( positionView.z,
-/// cameraNear, cameraFar )`.
-pub fn linear_depth() -> NodeRef {
-    view_z_to_orthographic_depth(position_view().z(), camera_near(), camera_far())
-}
-
-/// `linearDepth( value )` — a depth-buffer value made linear:
-/// `viewZToOrthographicDepth( perspectiveDepthToViewZ( value, cameraNear,
-/// cameraFar ), cameraNear, cameraFar )`.
-///
-/// **Divergence**: three picks the formula from `camera.isPerspectiveCamera`
-/// at build time and passes the value through untouched for an orthographic
-/// camera. The port's builder does not see the camera, so this is the
-/// perspective formula always; every page that reads it renders through a
-/// `PerspectiveCamera`.
-pub fn linear_depth_of(value: impl Into<NodeRef>) -> NodeRef {
-    let view_z = perspective_depth_to_view_z(value, camera_near(), camera_far());
-    view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
 }
 
 /// `Fog.js`' `getViewZNode( builder )`: `builder.context.getViewZ` if an
@@ -2533,8 +2528,12 @@ impl NodeRef {
 
     /// `target.assign( value )` — a statement.
     pub fn assign(&self, value: impl Into<NodeRef>) -> NodeRef {
+        let target = match self.node() {
+            Node::Custom(custom) => custom.assign_target(),
+            _ => None,
+        };
         NodeRef::new(Node::Assign {
-            target: self.clone(),
+            target: target.unwrap_or_else(|| self.clone()),
             value: value.into(),
         })
     }
@@ -3627,7 +3626,7 @@ pub fn normal_view() -> NodeRef {
         match normal_value() {
             Some(value) => value,
             None if flat => normal_view_geometry(),
-            None => negate_on_back_side(normal_view_geometry()),
+            None => negated_on_back_side(normal_view_geometry()),
         },
     );
     NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
@@ -3680,7 +3679,7 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
             value
         } else {
             let _ = name;
-            negate_on_back_side(value)
+            negated_on_back_side(value)
         }
     };
     let pair = (
@@ -3727,7 +3726,7 @@ fn tangent_attribute_frame() -> (NodeRef, NodeRef) {
         if flat {
             value
         } else {
-            negate_on_back_side(value)
+            negated_on_back_side(value)
         }
     };
 
@@ -6396,6 +6395,16 @@ pub fn texture_load(map: &Texture, coord: NodeRef) -> NodeRef {
     )
 }
 
+/// `textureLoad( texture, coord, level )` — [`texture_load`] at a mip level.
+pub fn texture_load_level(map: &Texture, coord: NodeRef, level: impl Into<NodeRef>) -> NodeRef {
+    texture_node(
+        TextureSource::Texture2D(map.clone()),
+        coord.to(Type::IVec2),
+        SampleMode::LoadTexelLevel(level.into()),
+        texture_type_for(map),
+    )
+}
+
 /// `textureNode.load( coord ).offset( offset )` — [`texture_load`] at
 /// `ivec2( coord ) + offset`, as three spells it:
 /// `textureLoad( t, vec2<i32>( coord ) + vec2<i32>( -1, 1 ), u32( 0u ) )`.
@@ -6461,6 +6470,22 @@ pub fn texture_load_array(map: &DataArrayTexture, coord: NodeRef, layer: NodeRef
         TextureSource::DataArray(map.clone()),
         coord,
         SampleMode::LoadLayer(layer),
+        Type::Vec4,
+    )
+}
+
+/// `textureLoad( dataArrayTexture, coord, level ).depth( layer )` —
+/// [`texture_load_array`] at a mip level.
+pub fn texture_load_array_level(
+    map: &DataArrayTexture,
+    coord: NodeRef,
+    layer: NodeRef,
+    level: impl Into<NodeRef>,
+) -> NodeRef {
+    texture_node(
+        TextureSource::DataArray(map.clone()),
+        coord,
+        SampleMode::LoadLayerLevel(layer, level.into()),
         Type::Vec4,
     )
 }

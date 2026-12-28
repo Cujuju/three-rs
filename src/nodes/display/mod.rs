@@ -19,6 +19,7 @@ mod bleach_bypass;
 mod bloom;
 mod box_blur;
 mod chromatic_aberration;
+pub(crate) mod color_space;
 mod crt;
 mod denoise;
 mod depth_aware_blend;
@@ -61,6 +62,7 @@ mod temporal_reproject;
 mod toon_outline_pass;
 mod traa;
 mod transition;
+pub(crate) mod viewport_depth;
 mod viewport_texture;
 
 pub use after_image::{after_image, AfterImageNode};
@@ -73,6 +75,7 @@ pub use bleach_bypass::bleach;
 pub use bloom::{bloom, luminosity_high_pass, BloomNode, HighPassInput};
 pub use box_blur::{box_blur, BoxBlurOptions};
 pub use chromatic_aberration::chromatic_aberration;
+pub use color_space::{color_space_to_working, convert_color_space, working_to_color_space};
 pub use crt::{barrel_mask, barrel_uv, color_bleeding, scanlines, vignette};
 pub use denoise::{denoise, DenoiseNode};
 pub use depth_aware_blend::{depth_aware_blend, DepthAwareBlendOptions};
@@ -120,7 +123,11 @@ pub use temporal_reproject::{
 pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};
 pub use transition::transition;
+pub use viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use viewport_texture::{
-    viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_safe_uv,
+    viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_mip_texture,
+    viewport_mip_texture_at, viewport_mip_texture_level, viewport_opaque_mip_texture,
+    viewport_opaque_mip_texture_at, viewport_opaque_mip_texture_level, viewport_safe_uv,
     viewport_shared_texture, viewport_shared_texture_at, viewport_texture, viewport_texture_at,
+    viewport_texture_level,
 };
