@@ -11,6 +11,8 @@ pub(crate) mod material_lightings;
 mod node_material;
 pub mod phong;
 pub mod physical;
+#[doc(hidden)]
+pub mod spot_light;
 pub(crate) mod toon;
 pub mod transmission;
 
@@ -1645,6 +1647,17 @@ pub type LineDashedNodeMaterial = MeshBasicNodeMaterial;
 /// [`MeshBasicNodeMaterial::shadow`].
 pub type ShadowNodeMaterial = MeshBasicNodeMaterial;
 
+/// The filters and wrap modes of a 2D map, which reach the generated WGSL (see
+/// [`TextureSamplerKey`]).
+pub(crate) fn hash_sampler_state<H: std::hash::Hasher>(map: Option<&Texture>, state: &mut H) {
+    use std::hash::Hash;
+    map.map(|t| {
+        let t = t.borrow();
+        (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
+    })
+    .hash(state);
+}
+
 /// What [`MeshBasicNodeMaterial::texture_sampler_key`] hashes: the sampler
 /// state of every texture the material holds as a property, which is what
 /// `RenderObject.getMaterialCacheKey()` appends for each `value.isTexture`
@@ -1719,12 +1732,7 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.specular_intensity_map,
             &m.diffuse_roughness_map,
         ] {
-            map.as_ref()
-                .map(|t| {
-                    let t = t.borrow();
-                    (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
-                })
-                .hash(state);
+            hash_sampler_state(map.as_ref(), state);
         }
     }
 }

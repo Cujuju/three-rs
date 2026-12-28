@@ -93,6 +93,9 @@ order:
    threads three.js' `force` down the tree: an object that did recompute forces
    every descendant to recompute against it. `tests/core_object3d.rs`'s
    `update_matrix_world` is the ported QUnit case for all of that.
+   A node with an `update_matrix_world_override` runs that instead, as a
+   three.js subclass's `updateMatrixWorld()` would; `Box3Helper`, `PlaneHelper`,
+   `SkeletonHelper` and `RectAreaLightHelper` follow what they show this way.
 2. `camera.update_matrix_world()`.
 3. `Renderer::project_scene()` — `RenderList::new()`, then
    `renderer::project_object()` over the whole tree, then `RenderList::sort()`.

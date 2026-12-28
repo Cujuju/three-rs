@@ -156,6 +156,17 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`BufferGeometry::draw_range` can change while the geometry is shared** (#84):
   it is now a `Cell`, and `set_draw_range` takes `&self`. (Breaking for direct
   uses of the field, which need `.get()` or `.set()`.)
+- **`SpotLight.map`, `spotLight.colorNode`, `IESSpotLight` and `ProjectorLight`** (#83):
+  `LightObject` gains `map`, `color_node` (`SpotLightColorNode`), `ies_map` and
+  `aspect`. The generated WGSL is gated against three.js' own
+  (`tests/nodes_spot_light_maps_wgsl.rs`). `IESLoader` is not ported: `ies_map`
+  takes any texture. (Breaking for exhaustive matches on `LightKind`, which adds
+  `IesSpot` and `Projector`.)
+- **`RectAreaLightHelper`** (`addons::helpers`, #83): the light's outline and
+  filled back, following its size and colour.
+- **`Object3D::update_matrix_world_override`** (#83): a node's own
+  `updateMatrixWorld( force )`, run by every traversal, with
+  `ObjectRef::update_matrix_world_base` as `super.updateMatrixWorld( force )`.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -347,6 +358,12 @@ have their own sections after the release they ship with. The format follows [Ke
 - **Breaking** (#79): a material's `name` is a `Cow<'static, str>` (use
   `.into()`); `Line` and `Points` have a `materials` field.
   `ArrayKind::F64` and `TypedArray::F64` are new variants.
+- **Breaking: `Box3Helper`, `PlaneHelper` and `SkeletonHelper` update themselves**
+  (#83) whenever the scene's world matrices update, `Renderer::render` included,
+  as in three.js. `Box3Helper::box3` is now an `Rc<RefCell<Box3>>`,
+  `PlaneHelper::plane` an `Rc<RefCell<Plane>>` and `PlaneHelper::size` an
+  `Rc<Cell<f64>>`. Calls to `helper.update_matrix_world( force )` still work and
+  are no longer needed each frame.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

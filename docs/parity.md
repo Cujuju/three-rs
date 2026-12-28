@@ -14,20 +14,20 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
 | objects | 14 | 12 | 1 | 0 | 1 | 92% |
-| lights | 11 | 8 | 1 | 2 | 0 | 73% |
-| helpers | 13 | 9 | 4 | 0 | 0 | 69% |
+| lights | 11 | 11 | 0 | 0 | 0 | 100% |
+| helpers | 13 | 13 | 0 | 0 | 0 | 100% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 12 | 4 | 0 | 2 | 75% |
 | loaders | 20 | 11 | 0 | 5 | 4 | 69% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
-| nodes | 141 | 113 | 19 | 4 | 5 | 83% |
+| nodes | 141 | 115 | 19 | 2 | 5 | 85% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 22 | 2 | 47 | 0 | 31% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 36 | 6 | 39 | 23 | 44% |
-| **total** | **1319** | **988** | **88** | **123** | **120** | **82%** |
+| addons/other | 104 | 37 | 6 | 38 | 23 | 46% |
+| **total** | **1319** | **998** | **83** | **118** | **120** | **83%** |
 
 TSL by family:
 
@@ -287,39 +287,39 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## lights
 
-11 rows: 8 Present, 1 Partial, 2 Absent, 0 N.A.
+11 rows: 11 Present, 0 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `SpotLight` | Partial | SpotLight (src/lights/light_object.rs:224) | webgpu_shadowmap | no SpotLight.map (projected texture) |
-| `PointLight` | Present | PointLight (src/lights/light_object.rs:182) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
+| `SpotLight` | Present | SpotLight (src/lights/light_object.rs:414) | webgpu_shadowmap; `map` and `colorNode`: tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | a `map` makes three's light colour a vec4; the port keeps vec3 (docs/nodes.md §100) |
+| `PointLight` | Present | PointLight (src/lights/light_object.rs:372) | webgpu_lights_phong, webgpu_shadowmap_pointlight |  |
 | `RectAreaLight` | Present | RectAreaLight (src/lights/light_object.rs) | tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs, unit tests | Standard and Physical (incl. clearcoat); `RectAreaLightTexturesLib` bit-exact with three.js |
-| `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:204) | webgpu_lights_physical |  |
-| `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:240) | webgpu_shadowmap, webgpu_fog_height |  |
-| `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:166) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
-| `Light` | Present | Light (src/lights/light.rs:10) + LightObject/LightKind (src/lights/light_object.rs:18) | webgpu_lights_phong |  |
+| `HemisphereLight` | Present | HemisphereLight (src/lights/light_object.rs:394) | webgpu_lights_physical |  |
+| `DirectionalLight` | Present | DirectionalLight (src/lights/light_object.rs:469) | webgpu_shadowmap, webgpu_fog_height |  |
+| `AmbientLight` | Present | AmbientLight (src/lights/light_object.rs:356) | webgpu_shadowmap_pointlight, webgpu_camera_array |  |
+| `Light` | Present | Light (src/lights/light.rs:10) + LightObject/LightKind (src/lights/light_object.rs:24) | webgpu_lights_phong |  |
 | `LightShadow` | Present | LightShadow (src/lights/light_shadow.rs:132) | webgpu_shadowmap, webgpu_shadowmap_vsm, webgpu_shadowmap_pointlight | no autoUpdate/needsUpdate/mapType/biasNode |
-| `LightProbe` | Present | LightProbe (src/lights/light_object.rs:288) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
-| `IESSpotLight` | Absent | — | — | not ported |
-| `ProjectorLight` | Absent | — | — | not ported |
+| `LightProbe` | Present | LightProbe (src/lights/light_object.rs:493) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
+| `IESSpotLight` | Present | IESSpotLight (src/lights/light_object.rs:444) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `ies_map` is any texture: `IESLoader` is a separate Absent row, so `webgpu_lights_ies_spotlight` is not ported |
+| `ProjectorLight` | Present | ProjectorLight (src/lights/light_object.rs:458) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs | `aspect` reaches a cast shadow in the same frame, where three applies it one frame late |
 
 ## helpers
 
-13 rows: 9 Present, 4 Partial, 0 Absent, 0 N.A.
+13 rows: 13 Present, 0 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `SpotLightHelper` | Present | SpotLightHelper (src/helpers/spot_light_helper.rs:27) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `SkeletonHelper` | Partial | SkeletonHelper (src/helpers/skeleton_helper.rs:35) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 3 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it with its construction-time vertices, not the bones' current pose; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `SkeletonHelper` | Present | SkeletonHelper (src/helpers/skeleton_helper.rs:28) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 3 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs; tests/renderer_spot_light_maps.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `PointLightHelper` | Present | PointLightHelper (src/helpers/point_light_helper.rs:25) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `HemisphereLightHelper` | Present | HemisphereLightHelper (src/helpers/hemisphere_light_helper.rs:26) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | three's `this.material` is the octahedron's own material, reached here through `mesh`: one object on both sides, so a different access path, not a behaviour gap; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `GridHelper` | Present | GridHelper (src/helpers/grid_helper.rs:22) | tests/scene_webgpu_materials.rs; webgpu_materials, webgpu_particles |  |
 | `PolarGridHelper` | Present | PolarGridHelper (src/helpers/polar_grid_helper.rs:22) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 3 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `DirectionalLightHelper` | Present | DirectionalLightHelper (src/helpers/directional_light_helper.rs:25) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | three's one material shared by both lines is a clone per line; update() writes both, so it differs only when a caller mutates one line's material directly; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `CameraHelper` | Partial | CameraHelper (src/helpers/camera_helper.rs:27) | webgpu_camera (#[ignore]d, ungraded) | no graded check: webgpu_camera is ignored because three fails its own reference here |
+| `CameraHelper` | Present | CameraHelper (src/helpers/camera_helper.rs:27) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); webgpu_camera (#[ignore]d, ungraded) | `update()` takes the camera; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `BoxHelper` | Present | BoxHelper (src/helpers/box_helper.rs:31) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | copy() not ported (the port has no Object3D.copy to extend); `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `Box3Helper` | Partial | Box3Helper (src/helpers/box3_helper.rs:32) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it as a unit box at the origin, not around its box; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `PlaneHelper` | Partial | PlaneHelper (src/helpers/plane_helper.rs:29) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it without its plane's orientation, offset and size; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `Box3Helper` | Present | Box3Helper (src/helpers/box3_helper.rs:22) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs; tests/renderer_spot_light_maps.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `PlaneHelper` | Present | PlaneHelper (src/helpers/plane_helper.rs:22) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs; tests/renderer_spot_light_maps.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `ArrowHelper` | Present | ArrowHelper (src/helpers/arrow_helper.rs:40) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 4 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | copy() not ported (the port has no Object3D.copy to extend); `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `AxesHelper` | Present | AxesHelper (src/helpers/axes_helper.rs:17) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 
@@ -478,7 +478,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-141 rows: 113 Present, 19 Partial, 4 Absent, 5 N.A.
+141 rows: 115 Present, 19 Partial, 2 Absent, 5 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -579,7 +579,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DirectionalLightNode` | Present | setup_light Directional arm (src/materials/phong.rs:280) | webgpu_shadowmap |  |
 | `EnvironmentNode` | Present | EnvironmentNode (src/materials/environment.rs:94) | webgpu_pmrem_scene |  |
 | `HemisphereLightNode` | Present | setup_light Hemisphere arm (src/materials/phong.rs:229) | webgpu_lights_physical |  |
-| `IESSpotLightNode` | Absent | — | — | no IES lights |
+| `IESSpotLightNode` | Present | spot_light_direct, ies_attenuation (src/materials/spot_light.rs) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs |  |
 | `IrradianceNode` | Present | light_map_irradiance (src/materials/material_lightings.rs:27) | tests/nodes_material_maps_wgsl.rs (Lambert, Phong, Toon, Standard) | the light map only; `getGI` contexts are not ported |
 | `LightingContextNode` | Present | lighting context (src/materials/node_material.rs:1509) | webgpu_lights_physical | role only |
 | `LightingNode` | Present | setup_light / lights_node (src/materials/phong.rs:214) | webgpu_lights_phong | base role only |
@@ -587,11 +587,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LightsNode` | Present | lights_node (src/materials/lighting_model.rs:140) | webgpu_lights_physical |  |
 | `PointLightNode` | Present | setup_light Point arm (src/materials/phong.rs:255) | webgpu_lights_physical |  |
 | `PointShadowNode` | Present | point_shadow (src/lights/point_shadow.rs:157) | webgpu_shadowmap_pointlight |  |
-| `ProjectorLightNode` | Absent | — | — | no ProjectorLight |
+| `ProjectorLightNode` | Present | spot_light_direct, projector_attenuation (src/materials/spot_light.rs) | tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump), tests/renderer_spot_light_maps.rs |  |
 | `RectAreaLightNode` | Present | RectAreaLightNode (src/nodes/rect_area_light.rs), Physical::direct_rect_area (src/materials/physical.rs) | tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | `set_ltc` optional (lazy built-in `RectAreaLightTexturesLib::init`); selects FP32/FP16 by `FLOAT32_FILTERABLE` |
 | `ShadowBaseNode` | Present | shadow_node (src/materials/phong.rs:171) | webgpu_shadowmap | role merged into ShadowNode |
 | `ShadowNode` | Present | shadow_node (src/materials/phong.rs:171), shadow_filter.rs | webgpu_shadowmap, tests/nodes_shadow_filters.rs |  |
-| `SpotLightNode` | Present | setup_light Spot arm (src/materials/phong.rs:264) | webgpu_shadowmap, webgpu_shadowmap_vsm |  |
+| `SpotLightNode` | Present | spot_light_direct (src/materials/spot_light.rs) | webgpu_shadowmap, webgpu_shadowmap_vsm; tests/nodes_spot_light_maps_wgsl.rs (WGSL against three's dump) |  |
 | `BitcastNode` | Present | bitcast / float_bits_to_int (src/nodes/tsl/wrappers.rs:454,475) | tests/nodes_tsl_batch.rs |  |
 | `BitcountNode` | Present | count_one_bits (src/nodes/tsl/wrappers.rs:1114) | tests/nodes_tsl_batch.rs |  |
 | `ConditionalNode` | Present | Node::Select/IfVar (src/nodes/node.rs:1624,1590), select (src/nodes/tsl.rs:1835) | webgpu_compute_points |  |
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 36 Present, 6 Partial, 39 Absent, 23 N.A.
+104 rows: 37 Present, 6 Partial, 38 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -851,12 +851,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LightProbeGridHelper` | Absent | — | — |  |
 | `LightProbeGridHelperWebGL` | N.A. | — | — | WebGL-only |
 | `LightProbeHelper` | N.A. | — | — | WebGL-only |
-| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:21) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
+| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:30) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
 | `LightProbeGenerator` | Present | LightProbeGenerator (src/addons/lights.rs:14) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded); tests/addons_light_probe_generator.rs | fromCubeTexture and fromCubeRenderTarget; row added after the first extraction missed it |
 | `OctreeHelper` | Absent | — | — |  |
 | `PositionalAudioHelper` | N.A. | — | — | audio DOM |
 | `RapierHelper` | Absent | — | — |  |
-| `RectAreaLightHelper` | Absent | — | — |  |
+| `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs:140) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/renderer_spot_light_maps.rs | dispose() not ported (freed on drop) |
 | `TextureHelper` | N.A. | — | — | WebGL-only |
 | `TextureHelperGPU` | Absent | — | — |  |
 | `VertexNormalsHelper` | Present | addons::helpers::VertexNormalsHelper (src/addons/helpers/vertex_helpers.rs:21) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
@@ -1728,6 +1728,5 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 4. Only `RetroPassNode.js` remains Partial among the display files.
 
 **Runners-up, and why they rank lower:**
-- RectAreaLightHelper (`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib` are ported; `webgpu_lights_rectarealight` still needs the helper).
 - The TSL long tail: 20 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), and shared meshes, primitive modes and dedup, instancing, bump and `KHR_meshopt_compression` (#66), leaving `EXT_texture_avif` (#96), `KHR_materials_dispersion` and the remaining physical maps the loader does not read (#97), `extras.pivot` (#98) and drawing morph targets on points and lines (#99).

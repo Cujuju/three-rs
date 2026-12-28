@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
+use crate::core::{BufferAttribute, BufferGeometry, ObjectRef, WeakObjectRef};
 use crate::materials::LineBasicNodeMaterial;
 use crate::math::{Color, Matrix4, Vector3};
 use crate::objects::{is_bone, LineSegments};
@@ -17,18 +17,11 @@ use crate::objects::{is_bone, LineSegments};
 /// [`Object3D::matrix_alias`](crate::core::Object3D::matrix_alias)), and
 /// its vertices are the bones' positions relative to `object`.
 ///
-/// # The `updateMatrixWorld` override
-///
-/// Three rewrites the vertices in an `updateMatrixWorld()` override, which
-/// the port's traversal cannot call, so it is
-/// [`update_matrix_world`](Self::update_matrix_world) here. It reads the
-/// bones' world matrices, so they must be current when it runs, and
-/// [`Renderer::render`](crate::Renderer::render) updates the scene only
-/// after anything you call: each frame, `root.update_matrix_world(false)` (or
-/// [`Scene::update_matrix_world`](crate::objects::Scene::update_matrix_world)),
-/// then `helper.update_matrix_world(false)`, then render. That gives three's
-/// result for a helper that comes after `object` in the scene, which is where
-/// three's traversal reads current bone matrices too.
+/// Its `updateMatrixWorld()` override rewrites the vertices from the bones'
+/// world matrices, and is the node's
+/// [`update_matrix_world_override`](crate::core::Object3D::update_matrix_world_override).
+/// The renderer's traversal runs it, so as in three a helper added after
+/// `object` draws the current pose, and one added before it the previous one.
 ///
 /// `toneMapped: false` has no counterpart, as for
 /// [`GridHelper`](super::GridHelper).
@@ -37,7 +30,8 @@ pub struct SkeletonHelper {
     pub node: ObjectRef,
     /// `SkeletonHelper.root`, the object the helper was built for.
     pub root: ObjectRef,
-    /// `SkeletonHelper.bones`: every bone under `root`, depth first.
+    /// `SkeletonHelper.bones`: every bone under `root`, depth first. The
+    /// update reads the list taken at construction, not this field.
     pub bones: Vec<ObjectRef>,
 }
 
@@ -71,6 +65,15 @@ impl SkeletonHelper {
             helper.matrix_auto_update = false;
         }
 
+        let weak_root = object.downgrade();
+        let weak_bones: Vec<WeakObjectRef> = bones.iter().map(ObjectRef::downgrade).collect();
+        node.borrow_mut().update_matrix_world_override = Some(Rc::new(move |node, force| {
+            if let Some(root) = weak_root.upgrade() {
+                update_positions(node, &root, &weak_bones);
+            }
+            node.update_matrix_world_base(force);
+        }));
+
         let helper = Self {
             node,
             root: object.clone(),
@@ -84,67 +87,16 @@ impl SkeletonHelper {
         helper
     }
 
-    fn geometry(&self) -> Rc<BufferGeometry> {
-        self.node
-            .borrow()
-            .geometry()
-            .expect("three-rs: a SkeletonHelper is a LineSegments")
-            .clone()
-    }
-
-    /// `SkeletonHelper.updateMatrixWorld( force )`: each segment's two ends
-    /// from the bone's and its parent's world matrices, in the root's space,
-    /// then `Object3D.updateMatrixWorld( force )`.
+    /// `SkeletonHelper.updateMatrixWorld( force )`, for a caller outside the
+    /// scene's own traversal.
     pub fn update_matrix_world(&self, force: bool) {
-        let geometry = self.geometry();
-        let position = geometry
-            .get_attribute("position")
-            .expect("three-rs: the helper has a position attribute");
-
-        let mut matrix_world_inv = self.root.borrow().matrix_world;
-        matrix_world_inv.invert();
-
-        let local = |matrix_world: &Matrix4| {
-            let mut bone_matrix = Matrix4::default();
-            bone_matrix.multiply_matrices(&matrix_world_inv, matrix_world);
-            let mut vector = Vector3::default();
-            vector.set_from_matrix_position(&bone_matrix);
-            [vector.x as f32, vector.y as f32, vector.z as f32]
-        };
-
-        {
-            let mut array = position.array_mut();
-            let mut j = 0;
-            for bone in &self.bones {
-                let Some(parent) = bone.parent().filter(|parent| is_bone(&parent.borrow())) else {
-                    continue;
-                };
-
-                // The pairs are re-derived from the bones' current parents, so
-                // a bone re-parented under another bone since construction
-                // asks for a segment the buffer was never sized for. Three's
-                // `position.setXYZ( j, … )` past the end of the
-                // `Float32Array` writes nothing; so does this. `j` only grows,
-                // so every later pair is out of range too.
-                let Some(pair) = array.get_mut(j * 3..j * 3 + 6) else {
-                    break;
-                };
-                pair[..3].copy_from_slice(&local(&bone.borrow().matrix_world));
-                pair[3..].copy_from_slice(&local(&parent.borrow().matrix_world));
-
-                j += 2;
-            }
-        }
-
-        position.set_needs_update();
-
         self.node.update_matrix_world(force);
     }
 
     /// `SkeletonHelper.setColors( color1, color2 )`: `color1` at each bone,
     /// `color2` at its parent.
     pub fn set_colors(&self, color1: Color, color2: Color) -> &Self {
-        let geometry = self.geometry();
+        let geometry = geometry_of(&self.node);
         let color_attribute = geometry
             .get_attribute("color")
             .expect("three-rs: the helper has a color attribute");
@@ -162,6 +114,59 @@ impl SkeletonHelper {
 
         self
     }
+}
+
+/// `SkeletonHelper.updateMatrixWorld()`'s own half: each segment's two ends
+/// from the bone's and its parent's world matrices, in the root's space.
+fn update_positions(node: &ObjectRef, root: &ObjectRef, bones: &[WeakObjectRef]) {
+    let geometry = geometry_of(node);
+    let position = geometry
+        .get_attribute("position")
+        .expect("three-rs: the helper has a position attribute");
+
+    let mut matrix_world_inv = root.borrow().matrix_world;
+    matrix_world_inv.invert();
+
+    let local = |matrix_world: &Matrix4| {
+        let mut bone_matrix = Matrix4::default();
+        bone_matrix.multiply_matrices(&matrix_world_inv, matrix_world);
+        let mut vector = Vector3::default();
+        vector.set_from_matrix_position(&bone_matrix);
+        [vector.x as f32, vector.y as f32, vector.z as f32]
+    };
+
+    {
+        let mut array = position.array_mut();
+        let mut j = 0;
+        for bone in bones.iter().filter_map(WeakObjectRef::upgrade) {
+            let Some(parent) = bone.parent().filter(|parent| is_bone(&parent.borrow())) else {
+                continue;
+            };
+
+            // The pairs are re-derived from the bones' current parents, so
+            // a bone re-parented under another bone since construction
+            // asks for a segment the buffer was never sized for. Three's
+            // `position.setXYZ( j, … )` past the end of the
+            // `Float32Array` writes nothing; so does this. `j` only grows,
+            // so every later pair is out of range too.
+            let Some(pair) = array.get_mut(j * 3..j * 3 + 6) else {
+                break;
+            };
+            pair[..3].copy_from_slice(&local(&bone.borrow().matrix_world));
+            pair[3..].copy_from_slice(&local(&parent.borrow().matrix_world));
+
+            j += 2;
+        }
+    }
+
+    position.set_needs_update();
+}
+
+fn geometry_of(node: &ObjectRef) -> Rc<BufferGeometry> {
+    node.borrow()
+        .geometry()
+        .expect("three-rs: a SkeletonHelper is a LineSegments")
+        .clone()
 }
 
 /// `bone.parent && bone.parent.isBone`.

@@ -148,6 +148,7 @@ fn build_with_lights(
             .map(|(index, &kind)| LightDesc {
                 index,
                 kind,
+                spot: Default::default(),
                 shadow_map: None,
             })
             .collect(),

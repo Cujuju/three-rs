@@ -87,14 +87,14 @@ wireframe, stencil state, backdrop nodes, fog and tone mapping. Absent:
 distance and SSS materials, and retroreflectivity. A field the port does not read is reported, not silently
 dropped (`docs/api.md` §7).
 
-**Lights and shadows.** Ambient, hemisphere, point, spot (no projected
-`map`), directional, `RectAreaLight` (on Standard and Physical materials,
+**Lights and shadows.** Ambient, hemisphere, point, spot (with a
+projected `map` or `colorNode`), `IESSpotLight` (from a profile texture),
+`ProjectorLight`, directional, `RectAreaLight` (on Standard and Physical materials,
 including clearcoat) and `LightProbe` (nine spherical-harmonic
 coefficients, irradiance only), and a user `LightingModel`. Planar and cube
 shadow maps with three's filters: basic, PCF on the Vogel disk (PCFSoft
 resolves to it, as in three's WebGPU renderer) and VSM, plus shadow
 opacity, skinned casters and custom `shadowNode` / `filterNode`.
-`IESSpotLight` and `ProjectorLight` are absent.
 
 **Renderer.** One `Renderer` on wgpu: Vulkan natively (Metal on Apple
 targets), the browser's WebGPU in the web shell. Render lists, instancing,
@@ -128,7 +128,7 @@ leaves drawing them to the application), `lines` (fat lines:
 `LineSegmentsGeometry`, `LineGeometry`, `LineSegments2`, `Line2`),
 `text_geometry`, `curve_modifier_gpu` (`Flow`), `lights`
 (`LightProbeGenerator`), `helpers` (`LightProbeHelper`,
-`VertexNormalsHelper`, `VertexTangentsHelper`), `objects` (`SkyMesh`,
+`RectAreaLightHelper`, `VertexNormalsHelper`, `VertexTangentsHelper`), `objects` (`SkyMesh`,
 `WaterMesh`, `Water2Mesh`, `MarchingCubes`, `ShadowMesh`, `GroundedSkybox`),
 `misc` (`Gyroscope`, `RollerCoaster`), `scene_utils`, `scene_optimizer`,
 `color_utils`, `camera_utils`, `improved_noise`, `simplex_noise`,

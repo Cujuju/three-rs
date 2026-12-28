@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - SpotLight.map / IESSpotLight / ProjectorLight</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL of SpotLightNode (map, colorNode), IESSpotLightNode and
+			ProjectorLightNode can be gated in tests/nodes_spot_light_maps_wgsl.rs.
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs spot_light_maps \
+			    --html tools/dump-pages/spot_light_maps.html \
+			    --out target/dumps/spot_light_maps
+
+			One scene per light, each a white MeshPhongNodeMaterial plane lit by
+			that light alone. The material is named after the scene.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { Fn, vec3 } from 'three/tsl';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 0, 6 );
+
+			function dataTexture( width, height, format, channels ) {
+
+				const data = new Uint8Array( width * height * channels ).fill( 128 );
+				const texture = new THREE.DataTexture( data, width, height, format );
+				texture.minFilter = THREE.LinearFilter;
+				texture.magFilter = THREE.LinearFilter;
+				texture.needsUpdate = true;
+				return texture;
+
+			}
+
+			const map = dataTexture( 8, 4, THREE.RGBAFormat, 4 );
+			const iesMap = dataTexture( 180, 1, THREE.RedFormat, 1 );
+			iesMap.wrapT = THREE.RepeatWrapping;
+
+			const scenes = [];
+
+			function add( name, light ) {
+
+				const scene = new THREE.Scene();
+				light.position.set( 0, 0, 4 );
+				light.angle = Math.PI / 6;
+				light.penumbra = 0.5;
+				scene.add( light );
+
+				const material = new THREE.MeshPhongNodeMaterial( { color: 0xffffff } );
+				material.name = name;
+				scene.add( new THREE.Mesh( new THREE.PlaneGeometry( 4, 4 ), material ) );
+				scenes.push( scene );
+
+			}
+
+			const spotMap = new THREE.SpotLight( 0xffffff, 50 );
+			spotMap.map = map;
+			add( 'SpotMap', spotMap );
+
+			const spotColorNode = new THREE.SpotLight( 0xffffff, 50 );
+			spotColorNode.colorNode = Fn( ( [ coord ] ) => vec3( coord.xy, 0.5 ) );
+			add( 'SpotColorNode', spotColorNode );
+
+			const ies = new THREE.IESSpotLight( 0xffffff, 50 );
+			ies.iesMap = iesMap;
+			add( 'IesSpot', ies );
+
+			const iesAndMap = new THREE.IESSpotLight( 0xffffff, 50 );
+			iesAndMap.iesMap = iesMap;
+			iesAndMap.map = map;
+			add( 'IesSpotMap', iesAndMap );
+
+			add( 'IesSpotNoProfile', new THREE.IESSpotLight( 0xffffff, 50 ) );
+
+			add( 'Projector', new THREE.ProjectorLight( 0xffffff, 50 ) );
+
+			const projectorMap = new THREE.ProjectorLight( 0xffffff, 50 );
+			projectorMap.map = map;
+			add( 'ProjectorMap', projectorMap );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				for ( const scene of scenes ) renderer.render( scene, camera );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

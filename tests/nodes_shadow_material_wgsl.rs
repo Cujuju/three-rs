@@ -266,6 +266,7 @@ fn planar_dir_light(index: usize) -> LightDesc {
     LightDesc {
         index,
         kind: LightKind::Directional,
+        spot: Default::default(),
         shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
     }
 }
@@ -323,27 +324,32 @@ fn multi_light_shadow_matches_three() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Hemisphere,
+                spot: Default::default(),
                 shadow_map: None,
             },
             planar_dir_light(2),
             LightDesc {
                 index: 3,
                 kind: LightKind::Spot,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Planar(DepthTexture::new())),
             },
             LightDesc {
                 index: 4,
                 kind: LightKind::Point,
+                spot: Default::default(),
                 shadow_map: Some(ShadowMap::Cube(CubeDepthTexture::new(512))),
             },
             LightDesc {
                 index: 5,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -465,11 +471,13 @@ fn non_shadow_lights_match_three() {
             LightDesc {
                 index: 0,
                 kind: LightKind::Ambient,
+                spot: Default::default(),
                 shadow_map: None,
             },
             LightDesc {
                 index: 1,
                 kind: LightKind::Directional,
+                spot: Default::default(),
                 shadow_map: None,
             },
         ],
@@ -494,6 +502,7 @@ fn receive_shadow_off_matches_three() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()
@@ -529,6 +538,7 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: Some(ShadowMap::Node(float(0.25))),
         }],
         ..SetupContext::default()
@@ -546,6 +556,7 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: Some(ShadowMap::Transmitted {
                 map: Box::new(ShadowMap::Planar(DepthTexture::new())),
                 color: Texture::new(4, 4, None),
@@ -570,6 +581,7 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
                 lights: vec![LightDesc {
                     index: 0,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: Some(ShadowMap::Planar(depth.clone())),
                 }],
                 ..SetupContext::default()
@@ -584,6 +596,7 @@ fn custom_transmitted_and_context_shadow_maps_narrow_cleanly() {
                 lights: vec![LightDesc {
                     index: 0,
                     kind: LightKind::Directional,
+                    spot: Default::default(),
                     shadow_map: Some(ShadowMap::Context {
                         map: Box::new(ShadowMap::Planar(depth)),
                         shadow: float(0.1),

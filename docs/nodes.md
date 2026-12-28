@@ -9973,3 +9973,26 @@ three reads it.
 
 * **`iridescenceMap`.** Three's `WebGPURenderer` never samples it either.
 * **`envNode`** and a raw `envMap` on Standard and Physical, which take a PMREM.
+
+## 100. `SpotLight.map`, `colorNode`, `IESSpotLight` and `ProjectorLight`
+
+`src/materials/spot_light.rs` ports `SpotLightNode.setupDirect()` and the two
+subclasses, which override `getSpotAttenuation()` and `update()` (the profile
+texture; the projector's `penumbraCos` and `aspect`).
+`tests/nodes_spot_light_maps_wgsl.rs` compares each with three's dump of
+`tools/dump-pages/spot_light_maps.html`, and `tests/renderer_spot_light_maps.rs`
+renders them. No graded example uses them: `webgpu_lights_ies_spotlight` needs
+`IESLoader`, and `webgpu_lights_projector` a PLY model and a video.
+
+- **`colorNode` is an ad hoc property in three**, set on the light by the page
+  and read by `SpotLightNode`. Here it is `LightObject::color_node`, a
+  `SpotLightColorNode` around a closure from the light's projected coordinate to
+  a colour. It wins over `map`, and `clone()` does not carry it, as three's
+  `copy()` does not.
+- **The light colour stays a `vec3`.** With a `vec4` projection three's
+  `lightColor` widens to `vec4`, and so does every term it reaches. Only `.xyz`
+  is ever lit, so the port multiplies by the tap's `.xyz` (as in §43). The gate
+  narrows three's lines before comparing.
+- **`ProjectorLight.aspect` is on time.** Three updates `shadow.aspect` after
+  the shadow map was drawn with the old one, so a changed aspect reaches the
+  cast shadow a frame late. The port updates the projection before both.

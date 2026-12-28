@@ -9,6 +9,7 @@
 
 #![allow(dead_code)] // wired into `setup()` by the next step of rung 5
 
+use super::spot_light::{spot_light_direct, SpotLightMaps};
 use crate::lights::{
     point_shadow, point_shadow_filtered, LightKind, ShadowFilter, ShadowFilterInputs,
     ShadowFilterMap,
@@ -174,6 +175,8 @@ pub struct LightDesc {
     /// `UniformSource::Light*` / `Shadow*` variant keys on.
     pub index: usize,
     pub kind: LightKind,
+    /// The textures and colour node of a spot light; empty for other kinds.
+    pub spot: SpotLightMaps,
     /// `light.castShadow && object.receiveShadow && renderer.shadowMap.enabled`
     /// — the shadow map, read with `textureSampleCompare`.
     pub shadow_map: Option<ShadowMap>,
@@ -297,21 +300,8 @@ pub(crate) fn setup_light(
             );
             (l_vector.normalize(), color.mul(attenuation))
         }
-        LightKind::Spot => {
-            let l_vector = light_view_position(index).sub(position_view());
-            let light_direction = l_vector.clone().normalize();
-            let angle_cos = light_direction.clone().dot(light_target_direction(index));
-            let spot_attenuation =
-                smoothstep(light_cone_cos(index), light_penumbra_cos(index), angle_cos);
-            let attenuation = distance_attenuation(
-                length(l_vector),
-                light_cutoff_distance(index),
-                light_decay(index),
-            );
-            (
-                light_direction,
-                color.mul(spot_attenuation).mul(attenuation),
-            )
+        LightKind::Spot | LightKind::IesSpot | LightKind::Projector => {
+            spot_light_direct(light, color, out)
         }
         LightKind::Directional => (light_target_direction(index), color),
     })

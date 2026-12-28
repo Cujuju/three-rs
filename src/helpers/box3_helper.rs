@@ -1,5 +1,6 @@
 //! Port of `three.js/src/helpers/Box3Helper.js`.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
@@ -11,32 +12,19 @@ use crate::objects::LineSegments;
 /// twelve edges of the cube from -1 to 1, placed and scaled onto `box` every
 /// `updateMatrixWorld()`.
 ///
-/// # The `updateMatrixWorld` override
-///
-/// Three moves the helper onto the box in an `updateMatrixWorld()`
-/// override, so the scene's own traversal keeps it on the box. The port's
-/// traversal ([`ObjectRef::update_matrix_world`]) has no per-type overrides, so
-/// the override is [`update_matrix_world`](Self::update_matrix_world) here,
-/// and something has to call it before each render. It reads nothing but
-/// its box, so its place against the scene's own update does not change what
-/// is drawn: [`Renderer::render`](crate::Renderer::render)'s
-/// `scene.update_matrix_world()` recomputes the world matrix from the
-/// position and scale it set. (Call it after the graph's update if you read
-/// `node`'s world matrix yourself.) An empty box returns before the world
-/// matrix is touched, in three and here; but the scene's traversal, which
-/// three would skip for it, still updates the node's world matrix from its
-/// last local one.
+/// The override is the node's
+/// [`update_matrix_world_override`](crate::core::Object3D::update_matrix_world_override),
+/// so the renderer's own traversal keeps the helper on the box. An empty box
+/// leaves the helper's matrices untouched.
 ///
 /// `toneMapped: false` has no counterpart, as for
 /// [`GridHelper`](super::GridHelper).
 pub struct Box3Helper {
     /// The `LineSegments` itself.
     pub node: ObjectRef,
-    /// `Box3Helper.box`, read on every
-    /// [`update_matrix_world`](Self::update_matrix_world). Three holds the
-    /// caller's `Box3` object; the port holds the value, so change the box
-    /// here.
-    pub box3: Box3,
+    /// `Box3Helper.box`, read on every world-matrix update. Shared, as three
+    /// shares the caller's `Box3`: clone the `Rc` to move the box from elsewhere.
+    pub box3: Rc<RefCell<Box3>>,
 }
 
 impl Box3Helper {
@@ -65,26 +53,31 @@ impl Box3Helper {
         let node = LineSegments::new(Rc::new(geometry), LineBasicNodeMaterial::line(color));
         node.borrow_mut().object_type = "Box3Helper";
 
+        let box3 = Rc::new(RefCell::new(box3));
+        let shared = Rc::clone(&box3);
+        node.borrow_mut().update_matrix_world_override = Some(Rc::new(move |node, force| {
+            let bounds = *shared.borrow();
+
+            if bounds.is_empty() {
+                return;
+            }
+
+            {
+                let mut object = node.borrow_mut();
+                object.position = bounds.get_center();
+                object.scale = bounds.get_size();
+                object.scale.multiply_scalar(0.5);
+            }
+
+            node.update_matrix_world_base(force);
+        }));
+
         Self { node, box3 }
     }
 
-    /// `Box3Helper.updateMatrixWorld( force )`: centre and half-size from
-    /// the box, then `Object3D.updateMatrixWorld( force )`. Does nothing for
-    /// an empty box.
+    /// `Box3Helper.updateMatrixWorld( force )`, for a caller outside the
+    /// scene's own traversal.
     pub fn update_matrix_world(&self, force: bool) {
-        let bounds = self.box3;
-
-        if bounds.is_empty() {
-            return;
-        }
-
-        {
-            let mut object = self.node.borrow_mut();
-            object.position = bounds.get_center();
-            object.scale = bounds.get_size();
-            object.scale.multiply_scalar(0.5);
-        }
-
         self.node.update_matrix_world(force);
     }
 }

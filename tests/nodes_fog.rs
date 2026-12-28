@@ -30,6 +30,7 @@ fn fogged_standard(fog: &FogNode) -> Program {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
+            spot: Default::default(),
             shadow_map: None,
         }],
         ..SetupContext::default()

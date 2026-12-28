@@ -77,6 +77,7 @@ use crate::lights::{
     ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
+use crate::materials::spot_light::{SpotLightMapIds, SpotLightMaps};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
@@ -770,8 +771,12 @@ impl VariantOwner {
 struct CachedProgram {
     program: Rc<NodeProgram>,
     /// `Renderer::node_frame.frame_id` when this variant was last drawn.
-    /// Used when `MaterialStates::evict_per_variant` is set.
+    /// Used when `MaterialStates::evict_per_variant` is set or `light_maps` is
+    /// not empty.
     last_used: u64,
+    /// The lights whose maps this variant holds. A light can replace them while
+    /// the material stays in use, and the variant is then evicted alone.
+    light_maps: Vec<(WeakObjectRef, SpotLightMapIds)>,
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
@@ -782,6 +787,22 @@ struct CachedProgram {
     /// cleared when the material (or variant) goes stale. A program from
     /// [`Renderer::compile`] starts without them.
     holds_passes: bool,
+}
+
+impl CachedProgram {
+    /// Whether every light named still holds the maps this was built with. A
+    /// light the caller has borrowed counts as unchanged until a later sweep.
+    fn light_maps_are_current(&self) -> bool {
+        self.light_maps.iter().all(|(light, ids)| {
+            light.upgrade().is_some_and(|node| {
+                node.try_borrow().map_or(true, |object| {
+                    object
+                        .light()
+                        .is_some_and(|light| light.spot_maps(&node).ids() == *ids)
+                })
+            })
+        })
+    }
 }
 
 /// One material's built programs — `NodeManager.nodeBuilderCache`'s entries
@@ -2726,7 +2747,7 @@ impl Renderer {
         // `AnalyticLightNode` subclass generates, and the shadow map (present
         // only for a light that casts and an object that receives) decides
         // whether a shadow factor multiplies the light colour.
-        let light_descs: Vec<(LightKind, bool)> = render_list
+        let light_descs: Vec<(LightKind, SpotLightMaps, bool)> = render_list
             .lights
             .iter()
             .map(|node| {
@@ -2734,12 +2755,16 @@ impl Renderer {
                 let light = object
                     .light()
                     .expect("three-rs: the light list only holds lights");
-                (light.kind, object.cast_shadow && light.shadow.is_some())
+                (
+                    light.kind,
+                    light.spot_maps(node),
+                    object.cast_shadow && light.shadow.is_some(),
+                )
             })
             .collect();
         let rect_area_ltc_version = if light_descs
             .iter()
-            .any(|(kind, _)| *kind == LightKind::RectArea)
+            .any(|(kind, ..)| *kind == LightKind::RectArea)
         {
             crate::nodes::RectAreaLightNode::ltc_version()
         } else {
@@ -3130,9 +3155,10 @@ impl Renderer {
                     lights: light_descs
                         .iter()
                         .enumerate()
-                        .map(|(index, (kind, casts))| LightDesc {
+                        .map(|(index, (kind, spot, casts))| LightDesc {
                             index,
                             kind: *kind,
+                            spot: spot.clone(),
                             shadow_map: (*casts
                                 && object.receive_shadow
                                 && self.shadow_map_enabled)
@@ -3486,12 +3512,9 @@ impl Renderer {
                     let light = object
                         .light_mut()
                         .expect("three-rs: the light list only holds lights");
-                    let (kind, angle, distance) = (light.kind, light.angle, light.distance);
                     let target_position = light.target_world_position();
+                    light.update_spot_projection();
                     light.shadow.as_mut().map(|shadow| {
-                        if kind == LightKind::Spot {
-                            shadow.update_spot_projection(angle, distance);
-                        }
                         shadow.camera.update_projection_matrix();
                         shadow.update_matrices(light_position, target_position);
                         (
@@ -6336,10 +6359,12 @@ impl Renderer {
         }
         let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+            if mode == PassMode::Draw {
+                entry.last_used = frames;
+            }
             if states.evict_per_variant {
                 match mode {
                     PassMode::Draw => {
-                        entry.last_used = frames;
                         if let Some(owner) = owner {
                             entry.compile_owners.remove(&owner.address());
                         }
@@ -6409,6 +6434,13 @@ impl Renderer {
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 compile_owners,
                 variant_owner: item.variant_owner.clone(),
+                light_maps: item
+                    .setup
+                    .lights
+                    .iter()
+                    .map(|light| (light.spot.light.clone(), light.spot.ids()))
+                    .filter(|(_, ids)| *ids != SpotLightMapIds::default())
+                    .collect(),
                 holds_passes: mode == PassMode::Draw,
             },
         );
@@ -9221,6 +9253,13 @@ impl Renderer {
 
             if states.last_used >= cutoff {
                 states.compile_owners.retain(|_, owner| owner.is_alive());
+                states.by_dynamic_key.retain(|_, entry| {
+                    let keep = entry.last_used >= cutoff || entry.light_maps_are_current();
+                    if !keep && std::mem::take(&mut entry.holds_passes) {
+                        entry.program.release_registered_updates();
+                    }
+                    keep
+                });
                 return true;
             }
             // A pass over an owner's own scene would keep that owner, and so
@@ -10649,13 +10688,9 @@ fn gather_light_state(
         .expect("three-rs: the light list only holds lights");
 
     if !shadow_rendered {
-        let (kind, angle, distance) = (light.kind, light.angle, light.distance);
         let target_position = light.target_world_position();
+        light.update_spot_projection();
         if let Some(shadow) = light.shadow.as_deref_mut() {
-            // `SpotLightShadow.updateMatrices()`'s projection half.
-            if kind == LightKind::Spot {
-                shadow.update_spot_projection(angle, distance);
-            }
             shadow.update_matrices(world_position, target_position);
         }
     }

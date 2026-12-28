@@ -22,7 +22,8 @@ use three_rs::animation::{
 use three_rs::core::{BufferGeometry, Object3D, ObjectRef};
 use three_rs::geometries::box_geometry_default;
 use three_rs::lights::{
-    DirectionalLight, HemisphereLight, LightProbe, PointLight, RectAreaLight, SpotLight,
+    DirectionalLight, HemisphereLight, IESSpotLight, LightProbe, PointLight, ProjectorLight,
+    RectAreaLight, SpotLight,
 };
 use three_rs::materials::{MeshBasicNodeMaterial, Side};
 use three_rs::math::{Color, Matrix4, Quaternion, SphericalHarmonics3, Vector3};
@@ -91,6 +92,12 @@ fn object(kind: &str) -> ObjectRef {
             vec![MeshBasicNodeMaterial::new(), MeshBasicNodeMaterial::new()],
         ),
         "skinned" => skinned(&["hip", "spine", "head"], 1.0),
+        "ies" => IESSpotLight::new(white, 2.0),
+        "projector" => {
+            let light = ProjectorLight::new(white, 2.0);
+            light.borrow_mut().light_mut().unwrap().aspect = Some(1.0);
+            light
+        }
         "spot" => SpotLight::new(white, 2.0),
         "point" => PointLight::new(white, 2.0, 0.0),
         "hemisphere" => HemisphereLight::new(white, Color::new(0.0, 0.0, 0.0), 1.0),
@@ -183,6 +190,13 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("spot", ".penumbra", vec![0.3]),
         ("spot", ".distance", vec![30.0]),
         ("spot", ".power", vec![30.0]),
+        ("ies", ".power", vec![30.0]),
+        ("ies", ".angle", vec![0.3]),
+        ("ies", ".distance", vec![30.0]),
+        ("projector", ".power", vec![30.0]),
+        ("projector", ".penumbra", vec![0.3]),
+        ("projector", ".decay", vec![1.0]),
+        ("projector", ".aspect", vec![2.0]),
         ("spot", ".width", vec![30.0]),
         ("point", ".decay", vec![1.0]),
         ("point", ".power", vec![30.0]),

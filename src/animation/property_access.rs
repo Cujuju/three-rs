@@ -82,6 +82,12 @@ pub(crate) fn node_accessor(name: &str) -> Option<Accessor<Object3D>> {
         },
         "angle" => |o| Some(V::Number(&mut light_of(o, &[LightKind::Spot])?.angle)),
         "penumbra" => |o| Some(V::Number(&mut light_of(o, &[LightKind::Spot])?.penumbra)),
+        "aspect" => |o| {
+            light_of(o, &[LightKind::Projector])?
+                .aspect
+                .as_mut()
+                .map(V::Number)
+        },
         "width" => |o| Some(V::Number(&mut light_of(o, &[LightKind::RectArea])?.width)),
         "height" => |o| Some(V::Number(&mut light_of(o, &[LightKind::RectArea])?.height)),
         "sh" => |o| Some(V::Harmonics(&mut light_of(o, &[LightKind::Probe])?.sh)),
@@ -96,9 +102,9 @@ pub(crate) fn node_accessor(name: &str) -> Option<Accessor<Object3D>> {
 
 /// The node's light, when its class is one of `kinds`.
 fn light_of<'a>(object: &'a mut Object3D, kinds: &[LightKind]) -> Option<&'a mut LightObject> {
-    object
-        .light_mut()
-        .filter(|light| kinds.contains(&light.kind))
+    object.light_mut().filter(|light| {
+        kinds.contains(&light.kind) || (light.kind.is_spot() && kinds.contains(&LightKind::Spot))
+    })
 }
 
 /// `material[ name ]`. Nullable properties (`blendSrcAlpha`, …) are absent

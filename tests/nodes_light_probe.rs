@@ -19,6 +19,7 @@ fn fragment(material: &MeshBasicNodeMaterial, kinds: &[LightKind]) -> String {
             .map(|(index, &kind)| LightDesc {
                 index,
                 kind,
+                spot: Default::default(),
                 shadow_map: None,
             })
             .collect(),

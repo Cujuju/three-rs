@@ -1,4 +1,4 @@
-//! Ports of `three.js/src/lights`: `Light`, the seven light types this port
+//! Ports of `three.js/src/lights`: `Light`, the light types this port
 //! uses, the `LightShadow` family and `PointShadowNode`.
 
 mod light;
@@ -9,8 +9,8 @@ mod shadow_filter;
 
 pub use light::Light;
 pub use light_object::{
-    AmbientLight, DirectionalLight, HemisphereLight, LightKind, LightObject, LightProbe,
-    PointLight, RectAreaLight, SpotLight,
+    AmbientLight, DirectionalLight, HemisphereLight, IESSpotLight, LightKind, LightObject,
+    LightProbe, PointLight, ProjectorLight, RectAreaLight, SpotLight, SpotLightColorNode,
 };
 pub use light_shadow::{LightShadow, ShadowCamera};
 pub use point_shadow::{basic_point_shadow_filter, point_shadow_filter};

@@ -10,9 +10,9 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use three_rs::addons::lines::{LineSegments2, LineSegmentsGeometry};
-use three_rs::core::BufferAttribute;
+use three_rs::core::{BufferAttribute, ObjectRef};
 use three_rs::geometries::{box_geometry, plane_geometry, sphere_geometry};
-use three_rs::lights::{AmbientLight, DirectionalLight, PointLight, ShadowMapType};
+use three_rs::lights::{AmbientLight, DirectionalLight, PointLight, ShadowMapType, SpotLight};
 use three_rs::materials::{Blending, MeshBasicNodeMaterial, Side, ToneMapping};
 use three_rs::math::{Color, ColorSpace, Matrix4, Vector2, Vector3};
 use three_rs::nodes::tsl::{
@@ -24,7 +24,7 @@ use three_rs::objects::{
     Background, BatchedMesh, Bone, InstancedMesh, Mesh, Scene, Skeleton, SkinnedMesh,
 };
 use three_rs::renderer::{pass, RenderTarget, RenderTargetOptions};
-use three_rs::textures::TextureType;
+use three_rs::textures::{Texture, TextureType};
 use three_rs::{OrthographicCamera, PerspectiveCamera, Renderer, RendererParameters};
 
 static GPU: Mutex<()> = Mutex::new(());
@@ -1437,6 +1437,15 @@ fn recompiling_a_drawn_scene_sampling_its_own_pass_does_not_leak() {
 fn variants_compiled_for_a_scene_already_rendering_stay_warm() {
     let _gpu = gpu();
 
+    variants_stay_warm_under(PointLight::new(Color::from_hex(0xffffff), 2.0, 20.0));
+
+    // A light whose map the compiled variant names.
+    let projector = SpotLight::new(Color::from_hex(0xffffff), 2.0);
+    projector.borrow_mut().light_mut().unwrap().map = Some(Texture::data_rgba8(1, 1, vec![255; 4]));
+    variants_stay_warm_under(projector);
+}
+
+fn variants_stay_warm_under(light: ObjectRef) {
     // A post effect's MRT pass, warmed while the scene keeps rendering without it.
     let mut renderer = new_renderer(false, 32.0);
     let scene = Rc::new(RefCell::new(Scene::new()));
@@ -1445,7 +1454,6 @@ fn variants_compiled_for_a_scene_already_rendering_stay_warm() {
         MeshBasicNodeMaterial::phong(Color::from_hex(0xc08040)),
     );
     scene.borrow().add(&mesh);
-    let light = PointLight::new(Color::from_hex(0xffffff), 2.0, 20.0);
     light.borrow_mut().position.set(2.0, 3.0, 4.0);
     scene.borrow().add(&light);
     let mut cam = PerspectiveCamera::new(45.0, 1.0, 0.1, 50.0);
