@@ -76,6 +76,22 @@ have their own sections after the release they ship with. The format follows [Ke
   `texture_store_layer` and read with `StorageTextureNode::load_layer` or
   `texture_array`. Also `Texture::set_mipmaps_auto_update`,
   `Texture::set_array_size` and `Data3DTexture::set_size`.
+- **`TextureUtils`** (#82): `extras::texture_utils` has `contain`, `cover`,
+  `fill` and `get_byte_length`, checked against three.js over every format and
+  type. `EngineFormat` and `EngineType` now name every format and type constant.
+- **`WebGPUTextureUtils.decompress()`** (#82):
+  `addons::webgpu_texture_utils::decompress` returns a readable RGBA8 copy of a
+  compressed texture and leaves the renderer's size and target alone.
+- **`DataArrayTexture` in any uncompressed colour format** (#82):
+  `DataArrayTexture::with_format`, with filters, wrapping, anisotropy, mipmaps,
+  `flip_y` and `clone_texture`, sampled by the new `tsl::data_array_texture`.
+  Array textures with `NearestFilter` both ways, compressed ones included, no
+  longer panic.
+- **16-bit normalized textures** (`r16unorm` and its relatives) work on any
+  adapter with `TEXTURE_FORMAT_16BIT_NORM`, which the renderer now requests (#82).
+- **`Texture::framebuffer`** (`FramebufferTexture`) and
+  **`Texture::set_source_texture`**, which moves an external texture to another
+  `wgpu::Texture` (#82).
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -258,6 +274,12 @@ have their own sections after the release they ship with. The format follows [Ke
   the canvas.
 - **Breaking: `TextureKind::Storage { dim3 }` is now `{ dimension }`**, a
   `wgpu::TextureViewDimension`, and `Node::TextureStore` has a `layer` (#81).
+- **Breaking: `DataArrayTextureInner::data` is a `DataArrayTextureData`** (#82),
+  not a `Vec<f32>`; use `with_f32`, `with_f32_mut` or `with_bytes_mut`.
+  `EngineType` is now `#[non_exhaustive]`, and `texture_load_array` returns the
+  type of the texture's format.
+- **`Texture::external` uses `LinearMipmapLinearFilter`** (#82), three.js'
+  default, so a source with several levels is filtered between them.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV
@@ -337,6 +359,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`SpotLight` power uses π, not 4π** (#77), as in three.js.
 - **A keyframe track narrower than its property is skipped** (#77) instead of
   indexing past its samples.
+- **Cloning an external texture keeps its `wgpu::Texture`** (#82); drawing the
+  clone used to panic.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

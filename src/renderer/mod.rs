@@ -1782,7 +1782,11 @@ impl Renderer {
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
+        //
+        // `TEXTURE_FORMAT_16BIT_NORM` gates `r16unorm` and its relatives, part of
+        // WebGPU's `texture-formats-tier1`, which three requests the same way.
         let wanted = wgpu::Features::FLOAT32_FILTERABLE
+            | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | COMPRESSION_FEATURES
@@ -7001,7 +7005,13 @@ impl Renderer {
                 (depth.id(), gpu, None)
             }
             TextureSource::DataArray(data) => {
-                assert_eq!(kind, TextureKind::Float2DArray);
+                assert!(matches!(
+                    kind,
+                    TextureKind::Float2DArray
+                        | TextureKind::Sampled2DArray
+                        | TextureKind::Uint2DArray
+                        | TextureKind::Sint2DArray
+                ));
                 let gpu = self.ensure_data_array_texture(data);
                 (data.id(), gpu, Some(wgpu::TextureViewDimension::D2Array))
             }
@@ -7215,6 +7225,31 @@ impl Renderer {
         );
     }
 
+    /// Fails before wgpu's validation error when the device lacks the feature
+    /// that gates `format`.
+    fn assert_format_supported(&self, format: wgpu::TextureFormat) {
+        let missing = format.required_features() - self.device.features();
+        assert!(
+            missing.is_empty(),
+            "three-rs: {format:?} needs {missing:?}, which this device does not have \
+             (see Ktx2Loader::detect_support)"
+        );
+    }
+
+    /// Mip generation filters each level into the next as a render attachment.
+    fn assert_mipmap_format(&self, format: wgpu::TextureFormat) {
+        let features = format.guaranteed_format_features(self.device.features());
+        assert!(
+            features
+                .allowed_usages
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                && features
+                    .flags
+                    .contains(wgpu::TextureFormatFeatureFlags::FILTERABLE),
+            "three-rs: {format:?} cannot have generated mipmaps on this device"
+        );
+    }
+
     // -- resources -------------------------------------------------------
 
     /// `Background`'s skybox geometry, built once per renderer just as
@@ -7297,18 +7332,26 @@ impl Renderer {
     }
 
     /// `WebGPUTextureUtils.createTexture()` / `updateTexture()` for a
-    /// `DataArrayTexture` with `type = FloatType`: an `rgba32float` 2-D-array
-    /// texture, read with `textureLoad` only. An update sends only
-    /// `layer_updates` when non-empty (or every layer when empty) and clears
-    /// them. Unlike three.js, the first upload ignores the flags and sends
-    /// every layer, so an unflagged layer never starts out as zeros.
+    /// `DataArrayTexture`: a 2-D array in the texture's own format. The first
+    /// upload sends every layer, later ones the queued `layerUpdates`, and the
+    /// mip chain follows when `generateMipmaps` is set.
     fn ensure_data_array_texture(&mut self, texture: &DataArrayTexture) -> wgpu::Texture {
-        const RGBA32F_FLOATS_PER_TEXEL: usize = 4;
-        const RGBA32F_BYTES_PER_TEXEL: u32 = 16;
-
         let (width, height, depth) = texture.size();
         let created = !texture.has_gpu();
         if created {
+            let format = texture.format();
+            assert!(
+                texture.is_unfilterable() || !is_float32_format(format) || self.float32_filterable,
+                "three-rs: filtering {format:?} needs wgpu::Features::FLOAT32_FILTERABLE, \
+                 which this adapter does not expose"
+            );
+            self.assert_format_supported(format);
+            let mip_level_count = texture.mip_level_count();
+            let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+            if mip_level_count > 1 {
+                self.assert_mipmap_format(format);
+                usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
+            }
             let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs data array texture"),
                 size: wgpu::Extent3d {
@@ -7316,11 +7359,11 @@ impl Renderer {
                     height,
                     depth_or_array_layers: depth,
                 },
-                mip_level_count: 1,
+                mip_level_count,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Float,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                format,
+                usage,
                 view_formats: &[],
             });
             texture.set_gpu(gpu);
@@ -7328,66 +7371,66 @@ impl Renderer {
 
         if created || texture.needs_upload() {
             let gpu = texture.with_gpu(|gpu| gpu.clone());
-            let bytes_per_row = width * RGBA32F_BYTES_PER_TEXEL;
             {
                 let inner = texture.borrow();
                 if !created && !inner.layer_updates.is_empty() {
-                    let layer_floats = width as usize * height as usize * RGBA32F_FLOATS_PER_TEXEL;
                     for &layer in &inner.layer_updates {
-                        let start = layer as usize * layer_floats;
-                        let slice = &inner.data[start..start + layer_floats];
-                        self.queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &gpu,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d {
-                                    x: 0,
-                                    y: 0,
-                                    z: layer,
-                                },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            bytemuck::cast_slice(slice),
-                            wgpu::TexelCopyBufferLayout {
-                                offset: 0,
-                                bytes_per_row: Some(bytes_per_row),
-                                rows_per_image: Some(height),
-                            },
-                            wgpu::Extent3d {
-                                width,
-                                height,
-                                depth_or_array_layers: 1,
-                            },
-                        );
+                        self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
                     }
                 } else {
-                    self.queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &gpu,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        bytemuck::cast_slice(&inner.data),
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(bytes_per_row),
-                            rows_per_image: Some(height),
-                        },
-                        wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: depth,
-                        },
-                    );
+                    for layer in 0..depth {
+                        self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
+                    }
                 }
             }
+            self.generate_mipmaps(&gpu);
             texture.clear_layer_updates();
             texture.mark_uploaded();
             self.info.build.textures_uploaded += 1;
         }
 
         texture.with_gpu(|gpu| gpu.clone())
+    }
+
+    /// Writes one layer of level 0 from `data`, which holds every layer.
+    fn write_array_layer(&self, gpu: &wgpu::Texture, data: &[u8], layer: u32, flip_y: bool) {
+        let texel_bytes = gpu
+            .format()
+            .block_copy_size(None)
+            .expect("three-rs: the texture format has no single block size");
+        let bytes_per_row = gpu.width() * texel_bytes;
+        let layer_bytes = bytes_per_row as usize * gpu.height() as usize;
+        let start = layer as usize * layer_bytes;
+        let rows = &data[start..start + layer_bytes];
+        let rows = if flip_y {
+            let flipped = rows.rchunks_exact(bytes_per_row as usize);
+            std::borrow::Cow::Owned(flipped.flatten().copied().collect())
+        } else {
+            std::borrow::Cow::Borrowed(rows)
+        };
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: gpu,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rows,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(gpu.height()),
+            },
+            wgpu::Extent3d {
+                width: gpu.width(),
+                height: gpu.height(),
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     fn unpublish_upload(&mut self, upload: &Rc<Texture2DUpload>) {
@@ -7582,12 +7625,7 @@ impl Renderer {
         // every other colour texture (`programs::layout_entry`), which wgpu
         // rejects unless the device enabled `FLOAT32_FILTERABLE`. Fail here
         // rather than let the validation error arrive as a black frame.
-        if matches!(
-            format,
-            wgpu::TextureFormat::R32Float
-                | wgpu::TextureFormat::Rg32Float
-                | wgpu::TextureFormat::Rgba32Float
-        ) {
+        if is_float32_format(format) {
             assert!(
                 self.float32_filterable,
                 "three-rs: {format:?} needs wgpu::Features::FLOAT32_FILTERABLE, \
@@ -7598,12 +7636,7 @@ impl Renderer {
         // can carry. `Ktx2Loader::detect_support` only picks a compressed
         // target the device has; a texture built by hand for another device
         // fails here instead of as a wgpu validation error.
-        let missing = format.required_features() - self.device.features();
-        assert!(
-            missing.is_empty(),
-            "three-rs: {format:?} needs {missing:?}, which this device does not have \
-             (see Ktx2Loader::detect_support)"
-        );
+        self.assert_format_supported(format);
 
         // A texture that brings its own levels (`texture.mipmaps`) never has
         // them generated, so it is never a render attachment — which a
@@ -10196,6 +10229,16 @@ fn depth_buffer_format(stencil: bool) -> wgpu::TextureFormat {
     } else {
         wgpu::TextureFormat::Depth24Plus
     }
+}
+
+/// The colour formats that need `FLOAT32_FILTERABLE` to be filtered.
+fn is_float32_format(format: wgpu::TextureFormat) -> bool {
+    matches!(
+        format,
+        wgpu::TextureFormat::R32Float
+            | wgpu::TextureFormat::Rg32Float
+            | wgpu::TextureFormat::Rgba32Float
+    )
 }
 
 /// One `copyExternalImageToTexture` of a cube face: the image is already the

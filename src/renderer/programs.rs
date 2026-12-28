@@ -409,7 +409,8 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                         wgpu::TextureSampleType::Float { filterable: false }
                     }
                     // `r32uint` — `BatchedMesh._indirectTexture`.
-                    TextureKind::Uint2D => wgpu::TextureSampleType::Uint,
+                    TextureKind::Uint2D | TextureKind::Uint2DArray => wgpu::TextureSampleType::Uint,
+                    TextureKind::Sint2DArray => wgpu::TextureSampleType::Sint,
                     TextureKind::Depth2D
                     | TextureKind::DepthMultisampled2D
                     | TextureKind::DepthCompare2D
@@ -418,9 +419,10 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                 },
                 view_dimension: match kind {
                     TextureKind::Cube | TextureKind::DepthCube => wgpu::TextureViewDimension::Cube,
-                    TextureKind::Float2DArray | TextureKind::Sampled2DArray => {
-                        wgpu::TextureViewDimension::D2Array
-                    }
+                    TextureKind::Float2DArray
+                    | TextureKind::Sampled2DArray
+                    | TextureKind::Uint2DArray
+                    | TextureKind::Sint2DArray => wgpu::TextureViewDimension::D2Array,
                     TextureKind::Float3D => wgpu::TextureViewDimension::D3,
                     _ => wgpu::TextureViewDimension::D2,
                 },

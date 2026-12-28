@@ -4557,14 +4557,23 @@ fn transformed_uv(uv: NodeRef, key: (u8, usize), matrix: UniformSource) -> NodeR
     matrix_uniform.mul(vec3_join(vec![uv, float(1.0)])).xy()
 }
 
-/// `uniform( texture.matrix ).onObjectUpdate( () => texture.matrix )`. Holds
-/// the texture weakly, since `transformed_uv` keeps its uniforms for good.
+/// Read the matrix on each draw without keeping the texture alive. Program
+/// keys compare live values by identity, so fresh taps share one reader.
 fn live_uv_matrix(map: &Texture) -> UniformSource {
-    let inner = Rc::downgrade(map.inner());
-    UniformSource::Live(LiveValue::new(move || {
-        let matrix = inner.upgrade().map(|inner| inner.borrow().matrix);
-        padded_matrix(&matrix.unwrap_or_default())
-    }))
+    thread_local! {
+        static READERS: RefCell<HashMap<usize, LiveValue>> = RefCell::new(HashMap::new());
+    }
+    READERS.with(|readers| {
+        let mut readers = readers.borrow_mut();
+        let reader = readers.entry(map.id()).or_insert_with(|| {
+            let inner = Rc::downgrade(map.inner());
+            LiveValue::new(move || {
+                let matrix = inner.upgrade().map(|inner| inner.borrow().matrix);
+                padded_matrix(&matrix.unwrap_or_default())
+            })
+        });
+        UniformSource::Live(reader.clone())
+    })
 }
 
 /// A `mat3x3` uniform's value: three padded `vec4` columns.
@@ -5116,6 +5125,21 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
         coord,
         SampleMode::SampleLayer(layer),
         Type::Vec4,
+    )
+}
+
+/// `texture( dataArrayTexture, uv ).depth( layer )` — one layer of a
+/// [`DataArrayTexture`], filtered and wrapped by the texture's own settings.
+/// A red or red-green format gives a `float` or a `vec2`, as [`texture`] does,
+/// and an integer format `u32` or `i32` components.
+///
+/// [`texture_load_array`] reads a texel by its integer coordinate instead.
+pub fn data_array_texture(map: &DataArrayTexture, coord: NodeRef, layer: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::DataArray(map.clone()),
+        coord,
+        SampleMode::SampleLayer(layer),
+        texture_type_for_format(map.format()),
     )
 }
 
@@ -6620,7 +6644,7 @@ pub fn texture_load_array(map: &DataArrayTexture, coord: NodeRef, layer: NodeRef
         TextureSource::DataArray(map.clone()),
         coord,
         SampleMode::LoadLayer(layer),
-        Type::Vec4,
+        texture_type_for_format(map.format()),
     )
 }
 
@@ -6636,7 +6660,7 @@ pub fn texture_load_array_level(
         TextureSource::DataArray(map.clone()),
         coord,
         SampleMode::LoadLayerLevel(layer, level.into()),
-        Type::Vec4,
+        texture_type_for_format(map.format()),
     )
 }
 

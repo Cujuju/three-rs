@@ -37,15 +37,11 @@ use crate::nodes::node::{CustomNode, Lazy, SampleMode, TextureSource, Type};
 use crate::nodes::tsl::{custom, linear_depth, linear_depth_of, screen_uv, texture_node};
 use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType};
 use crate::renderer::Renderer;
-use crate::textures::{DepthTexture, MinFilter, Texture, TextureFilter};
+use crate::textures::{DepthTexture, MinFilter, Texture};
 
-/// `new FramebufferTexture()`: no image, no mipmaps, `NearestFilter` both
-/// ways, and the renderer owns the GPU texture.
+/// `new FramebufferTexture()`; the first copy gives it its size.
 fn framebuffer_texture() -> Texture {
-    let texture = Texture::render_target(1, 1, wgpu::TextureFormat::Rgba8Unorm);
-    texture.set_min_filter(MinFilter::Nearest);
-    texture.set_mag_filter(TextureFilter::Nearest);
-    texture
+    Texture::framebuffer(1, 1)
 }
 
 /// What a viewport node reads, and its `updateBefore()` fills.

@@ -3058,6 +3058,10 @@ it. A texture with `depth > 0` binds as `texture_2d_array<f32>`
 (`TextureKind::Sampled2DArray`) and `texture_array( map, uv, layer )` samples
 it as `textureSample( t, s, uv, i32( layer ) )`, which is three's
 `texture( map, uv ).depth( layer )`.
+`data_array_texture()` is the same tap of a `DataArrayTexture`. An array that
+`isUnfilterable()` (`NearestFilter` both ways, or an integer format) has no
+sampler and is read with the wrapped, clamped `textureLoad` of
+`generateTextureLod()`.
 
 ### Divergences
 
@@ -3979,7 +3983,8 @@ uniforms (§28).
   `alphaMap`. Three's dump has two `mat3` members, `nodeUniform3` and
   `nodeUniform5`, one per `TextureNode`. The port's `transformed_uv` keys the
   member on the texture, so both samples read one member. The values are the
-  same matrix, so no pixel can differ.
+  same matrix, so no pixel can differ. The member is a `UniformSource::Live`
+  that reads `texture.matrix` for each draw, as `TextureNode.update()` does.
 * The rest of the two pages' WGSL differs from the dumps only in §8's
   classes: `let nodeConstN` against `var nodeVarN`, uniform numbering and
   member order, and `@location` order. `dump_wgsl`'s `sprites` and

@@ -35,3 +35,4 @@ pub mod simplex_noise;
 pub mod skeleton_utils;
 pub mod text_geometry;
 pub mod textures;
+pub mod webgpu_texture_utils;

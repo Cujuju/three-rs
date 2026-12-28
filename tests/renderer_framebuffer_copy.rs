@@ -76,15 +76,6 @@ impl Rig {
     }
 }
 
-/// What `new FramebufferTexture( size, size )` is.
-fn framebuffer_texture(size: u32) -> Texture {
-    let texture = Texture::new(size, size, None);
-    texture.set_generate_mipmaps(false);
-    texture.set_min_filter(three_rs::MinFilter::Nearest);
-    texture.set_mag_filter(three_rs::TextureFilter::Nearest);
-    texture
-}
-
 fn origin(x: f64, y: f64) -> Option<FramebufferRectangle> {
     Some(FramebufferRectangle::Origin(Vector2::new(x, y)))
 }
@@ -112,13 +103,13 @@ fn every_framebuffer_can_be_copied() {
         rig.renderer.set_render_target(render_target);
         rig.render(&corner());
 
-        let whole = framebuffer_texture(SIZE);
+        let whole = Texture::framebuffer(SIZE, SIZE);
         rig.renderer
             .copy_framebuffer_to_texture(&whole, None)
             .unwrap();
         assert_eq!(rig.quadrants(sample(&whole)), [RED, GREEN, RED, RED]);
 
-        let part = framebuffer_texture(SIZE / 2);
+        let part = Texture::framebuffer(SIZE / 2, SIZE / 2);
         rig.renderer
             .copy_framebuffer_to_texture(&part, origin(8.7, 0.0))
             .unwrap();
@@ -140,7 +131,7 @@ fn every_framebuffer_can_be_copied() {
 #[test]
 fn a_mip_chain_follows_the_copy() {
     let mut rig = Rig::new();
-    let texture = framebuffer_texture(SIZE);
+    let texture = Texture::framebuffer(SIZE, SIZE);
     texture.set_generate_mipmaps(true);
     texture.set_min_filter(three_rs::MinFilter::LinearMipmapLinear);
     texture.set_mag_filter(three_rs::TextureFilter::Linear);

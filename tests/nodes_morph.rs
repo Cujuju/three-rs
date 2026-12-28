@@ -39,18 +39,16 @@ fn small_geometry_stays_one_row() {
     assert_eq!(entry.stride, 1);
     assert_eq!(entry.texture.size(), (24, 1, 2));
 
-    let inner = entry.texture.borrow();
     // `24 * 1 * 4 * 2` spells out width * height * channels * layers.
     #[allow(clippy::identity_op)]
     {
-        assert_eq!(inner.data.len(), 24 * 1 * 4 * 2);
+        assert_eq!(entry.texture.with_f32(<[f32]>::len), 24 * 1 * 4 * 2);
     }
     // The first texel of each layer is that target's first vertex, xyz then 0.
-    assert_eq!(&inner.data[0..4], &[0.0, 1.0, 2.0, 0.0]);
-    assert_eq!(
-        &inner.data[24 * 4..24 * 4 + 4],
-        &[1000.0, 1001.0, 1002.0, 0.0]
-    );
+    entry.texture.with_f32(|data| {
+        assert_eq!(&data[0..4], &[0.0, 1.0, 2.0, 0.0]);
+        assert_eq!(&data[24 * 4..24 * 4 + 4], &[1000.0, 1001.0, 1002.0, 0.0]);
+    });
 }
 
 #[test]
@@ -60,7 +58,7 @@ fn the_example_geometry_wraps_to_two_rows() {
     let entry = get_entry(&geometry).unwrap();
 
     assert_eq!((entry.width, entry.height, entry.count), (4096, 2, 2));
-    assert_eq!(entry.texture.borrow().data.len(), 4096 * 2 * 4 * 2);
+    assert_eq!(entry.texture.with_f32(<[f32]>::len), 4096 * 2 * 4 * 2);
 }
 
 #[test]

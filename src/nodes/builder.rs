@@ -1598,13 +1598,8 @@ impl NodeBuilder {
                 // with no sampler, and read with `textureLoad`.
                 if t.is_array() {
                     // `CompressedArrayTexture` — `getTextureType()`'s
-                    // `texture_2d_array`, sampled. An unfilterable array
-                    // (three's `textureLoad` on it) has no page yet.
-                    assert!(
-                        !t.is_unfilterable(),
-                        "three-rs: a NearestFilter array texture is not supported yet"
-                    );
-                    TextureKind::Sampled2DArray
+                    // `texture_2d_array`.
+                    array_kind(t.format(), t.is_unfilterable())
                 } else if t.is_unfilterable() {
                     TextureKind::FloatData2D
                 } else {
@@ -1621,7 +1616,7 @@ impl NodeBuilder {
             ),
             TextureSource::ShadowMap(t) => (t.id(), TextureKind::DepthCompare2D),
             TextureSource::Cube(t) => (t.id(), TextureKind::Cube),
-            TextureSource::DataArray(t) => (t.id(), TextureKind::Float2DArray),
+            TextureSource::DataArray(t) => (t.id(), array_kind(t.format(), t.is_unfilterable())),
             TextureSource::Data(t) => (
                 t.id(),
                 if t.is_uint() {
@@ -1746,6 +1741,7 @@ impl NodeBuilder {
     fn wrap_function(&mut self, texture: &TextureSource) -> String {
         let (wrap_s, wrap_t) = match texture {
             TextureSource::Texture2D(t) => t.wrapping(),
+            TextureSource::DataArray(t) => t.wrapping(),
             _ => (
                 crate::textures::Wrapping::ClampToEdge,
                 crate::textures::Wrapping::ClampToEdge,
@@ -2290,8 +2286,8 @@ impl NodeBuilder {
         // `format()`s it to the node type: an RG map's `vec2` node
         // gets `.xy` on the fetch itself, a red map's `float` `.x`.
         let narrow = |s: String| match node.ty() {
-            Type::Vec2 => format!("{s}.xy"),
-            Type::F32 => format!("{s}.x"),
+            Type::Vec2 | Type::UVec2 | Type::IVec2 => format!("{s}.xy"),
+            Type::F32 | Type::U32 | Type::I32 => format!("{s}.x"),
             _ => s,
         };
         let snippet = match mode.clone() {
@@ -2374,7 +2370,8 @@ impl NodeBuilder {
                     || (kind == TextureKind::FloatData2D
                         && matches!(*texture, TextureSource::Texture2D(_))) =>
             {
-                self.generate_texture_lod(&texture, &name, kind, &suv, &level)
+                let slevel = self.generate(&level);
+                self.generate_texture_lod(&texture, &name, kind, &suv, &slevel, None)
             }
             SampleMode::Level(level) if node.ty().components() == 1 => {
                 let slevel = self.generate(&level);
@@ -2390,16 +2387,30 @@ impl NodeBuilder {
             }
             SampleMode::LoadLayer(layer) => {
                 let slayer = self.generate(&layer);
-                wgsl::texture_load_layer(&name, &suv, &slayer, wgsl::DEFAULT_LOAD_LEVEL)
+                narrow(wgsl::texture_load_layer(
+                    &name,
+                    &suv,
+                    &slayer,
+                    wgsl::DEFAULT_LOAD_LEVEL,
+                ))
             }
             SampleMode::LoadLayerLevel(layer, level) => {
                 let slayer = self.generate(&layer);
                 let slevel = self.format(&level, Type::F32);
-                wgsl::texture_load_layer(&name, &suv, &slayer, &slevel)
+                narrow(wgsl::texture_load_layer(&name, &suv, &slayer, &slevel))
             }
             SampleMode::SampleLayer(layer) => {
                 let slayer = self.layer_index(&layer);
-                format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                let array = if !kind.has_sampler() {
+                    // `generateTextureSampleLevel()`'s unfilterable branch, at
+                    // the level `'0'` `generateTexture()` passes it.
+                    self.generate_texture_lod(&texture, &name, kind, &suv, "0", Some(&slayer))
+                } else if self.stage != Stage::Fragment {
+                    format!("textureSampleLevel( {name}, {name}_sampler, {suv}, {slayer}, 0 )")
+                } else {
+                    format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                };
+                narrow(array)
             }
             SampleMode::Compare(depth) => {
                 let sdepth = self.generate(&depth);
@@ -2483,7 +2494,8 @@ impl NodeBuilder {
     /// both the `textureDimensions` (cached per texture *and* level, as
     /// three's `dimensionsSnippet[ levelSnippet ]` is) and the `textureLoad`.
     /// `ImportanceSampledEnvironment`'s `texture( map, uv ).level( 0 )` on a
-    /// `NearestFilter` `DataTexture` is the caller.
+    /// `NearestFilter` `DataTexture` is the caller. `layer` is the
+    /// `depthSnippet` of an array texture.
     #[inline(never)]
     fn generate_texture_lod(
         &mut self,
@@ -2491,22 +2503,22 @@ impl NodeBuilder {
         name: &str,
         kind: TextureKind,
         suv: &str,
-        level: &NodeRef,
+        slevel: &str,
+        layer: Option<&str>,
     ) -> String {
-        let slevel = self.generate(level);
         let wrap_fn = self.wrap_function(texture);
-        let dims_key = CacheKey::TextureDimensions(name.to_string(), slevel.clone());
+        let dims_key = CacheKey::TextureDimensions(name.to_string(), slevel.to_string());
         let dims = match self.cache_get(dims_key.clone()) {
             Some(dims) => dims,
             None => {
                 let dims = self.declare_var(None, Type::UVec2);
-                let dims_expr = wgsl::texture_dimensions_level(name, kind, &slevel);
+                let dims_expr = wgsl::texture_dimensions_level(name, kind, slevel);
                 self.emit(format!("{dims} = {dims_expr};"));
                 self.cache_put(dims_key, dims.clone());
                 dims
             }
         };
-        wgsl::texture_load_level(name, &wrap_fn, suv, &dims, &slevel)
+        wgsl::texture_load_level(name, &wrap_fn, suv, &dims, slevel, layer)
     }
 
     #[inline(never)]
@@ -4869,6 +4881,16 @@ fn interpolation_attribute(mode: Interpolation, flat: bool) -> &'static str {
         Interpolation::PerspectiveSample => "@interpolate( perspective, sample ) ",
         Interpolation::FlatFirst => "@interpolate( flat, first ) ",
         Interpolation::FlatEither => "@interpolate( flat, either ) ",
+    }
+}
+
+/// The binding of a `texture_2d_array`: with a sampler unless `isUnfilterable()`.
+fn array_kind(format: wgpu::TextureFormat, unfilterable: bool) -> TextureKind {
+    match format.sample_type(None, None) {
+        Some(wgpu::TextureSampleType::Uint) => TextureKind::Uint2DArray,
+        Some(wgpu::TextureSampleType::Sint) => TextureKind::Sint2DArray,
+        _ if unfilterable => TextureKind::Float2DArray,
+        _ => TextureKind::Sampled2DArray,
     }
 }
 

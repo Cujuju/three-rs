@@ -224,12 +224,18 @@ fn js_round(v: f64) -> f64 {
 pub enum TextureKind {
     /// `texture_2d<f32>` with a filtering sampler — the ordinary case.
     Float2D,
-    /// `texture_2d_array<f32>` — the morph data texture, read with
-    /// `textureLoad` only, so it needs no sampler.
+    /// `texture_2d_array<f32>` read with `textureLoad` only, so it needs no
+    /// sampler: the morph data texture, and any array with `NearestFilter` both
+    /// ways.
     Float2DArray,
+    /// `texture_2d_array<u32>` — a `DataArrayTexture` of unsigned integers.
+    Uint2DArray,
+    /// `texture_2d_array<i32>` — a `DataArrayTexture` of signed integers.
+    Sint2DArray,
     /// `texture_2d_array<f32>` with a filtering sampler — a
     /// `CompressedArrayTexture` (or any [`Texture`](crate::textures::Texture)
-    /// with array layers) read with `textureSample( …, layer )`.
+    /// with array layers) or a filtered `DataArrayTexture`, read with
+    /// `textureSample( …, layer )`.
     Sampled2DArray,
     /// `texture_2d<f32>` for a `DataTexture`: `rgba32float`, `NearestFilter`,
     /// read with `textureLoad` only — no sampler, non-filterable.
@@ -280,6 +286,8 @@ impl TextureKind {
             TextureKind::Float2DArray | TextureKind::Sampled2DArray => "texture_2d_array<f32>",
             TextureKind::FloatData2D => "texture_2d<f32>",
             TextureKind::Uint2D => "texture_2d<u32>",
+            TextureKind::Uint2DArray => "texture_2d_array<u32>",
+            TextureKind::Sint2DArray => "texture_2d_array<i32>",
             TextureKind::Depth2D | TextureKind::DepthCompare2D => "texture_depth_2d",
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
@@ -339,6 +347,8 @@ impl TextureKind {
                 | TextureKind::Float2DArray
                 | TextureKind::FloatData2D
                 | TextureKind::Uint2D
+                | TextureKind::Uint2DArray
+                | TextureKind::Sint2DArray
                 | TextureKind::Storage { .. }
         )
     }
@@ -475,18 +485,20 @@ pub(crate) fn texture_load(texture: &str, wrap: &str, uv: &str, dims: &str) -> S
 
 /// [`texture_load`] at an explicit level: `generateTextureLod()` with the
 /// level node's snippet, which the `textureLoad` template wraps in `u32( … )`
-/// (`u32( 0.0 )` for `.level( 0 )`).
+/// (`u32( 0.0 )` for `.level( 0 )`), and with an array layer when there is one.
 pub(crate) fn texture_load_level(
     texture: &str,
     wrap: &str,
     uv: &str,
     dims: &str,
     level: &str,
+    layer: Option<&str>,
 ) -> String {
+    let layer = layer.map_or(String::new(), |layer| format!("{layer}, "));
     format!(
         "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
          vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
-         u32( {level} ) )"
+         {layer}u32( {level} ) )"
     )
 }
 
