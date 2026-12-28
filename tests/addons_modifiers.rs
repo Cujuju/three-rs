@@ -19,7 +19,7 @@ use three_rs::addons::geometry_compression_utils::{
     compress_normals, compress_positions, compress_uvs, NormalEncoding,
 };
 use three_rs::addons::modifiers::{EdgeSplitModifier, SimplifyModifier, TessellateModifier};
-use three_rs::core::{BufferAttribute, BufferGeometry, ObjectRef, TypedArray};
+use three_rs::core::{BufferAttribute, BufferGeometry, GpuType, ObjectRef, TypedArray, Usage};
 use three_rs::geometries::{box_geometry, plane_geometry, sphere_geometry, torus_knot_geometry};
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::math::{Box3, Matrix4, Vector3};
@@ -163,6 +163,28 @@ fn compression_preserves_object_bounds() {
     bounds.set_from_object(&mesh, false);
     assert_eq!(bounds.min, Vector3::new(-1.0, -1.0, -1.0));
     assert_eq!(bounds.max, Vector3::new(1.0, 1.0, 1.0));
+}
+
+#[test]
+fn copying_packed_positions_preserves_bounds_and_upload_metadata() {
+    let mut source = boxy();
+    let bounds = source.compute_bounding_box();
+    compress_positions(&mut source).unwrap();
+    let positions = source.get_attribute_mut("position").unwrap();
+    positions.name = "packed positions".into();
+    positions.usage = Usage::DynamicDraw;
+    positions.gpu_type = GpuType::Int;
+
+    let mut copy = BufferAttribute::new(Vec::new(), 3);
+    copy.copy(positions);
+    assert_eq!(copy.name, positions.name);
+    assert_eq!(copy.usage, positions.usage);
+    assert_eq!(copy.gpu_type, positions.gpu_type);
+
+    let mut geometry = BufferGeometry::new();
+    geometry.set_attribute("position", copy);
+    compress_positions(&mut geometry).unwrap();
+    assert_eq!(geometry.compute_bounding_box(), bounds);
 }
 
 fn compress() -> Value {
