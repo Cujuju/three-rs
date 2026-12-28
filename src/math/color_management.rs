@@ -95,8 +95,8 @@ pub const REC2020_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2627, 0.6780, 0.0593];
 ///
 /// Three registers linear sRGB (the working space) and sRGB by default, and a
 /// page adds the spaces of `addons/math/ColorSpaces.js` with
-/// `ColorManagement.define()`. The port defines all but `ExtendedSRGBColorSpace`
-/// from the start. They convert colours; the canvas is still sRGB only.
+/// `ColorManagement.define()`. The port defines all of them from the start.
+/// They convert colours; the canvas is still sRGB only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ColorSpace {
@@ -117,6 +117,9 @@ pub enum ColorSpace {
     /// `LinearRec2020ColorSpace` (`'rec2020-linear'`): Rec. 2020 primaries,
     /// linear transfer.
     LinearRec2020,
+    /// `ExtendedSRGBColorSpace` (`'extended-srgb'`): sRGB for an output that
+    /// shows values above one.
+    ExtendedSrgb,
 }
 
 impl ColorSpace {
@@ -124,11 +127,24 @@ impl ColorSpace {
     /// `LinearTransfer` as `ColorManagement.getTransfer()` does.
     pub(crate) fn transfer(self) -> Transfer {
         match self {
-            ColorSpace::Srgb | ColorSpace::DisplayP3 => Transfer::Srgb,
+            ColorSpace::Srgb | ColorSpace::DisplayP3 | ColorSpace::ExtendedSrgb => Transfer::Srgb,
             ColorSpace::LinearSrgb
             | ColorSpace::LinearDisplayP3
             | ColorSpace::LinearRec2020
             | ColorSpace::NoColorSpace => Transfer::Linear,
+        }
+    }
+
+    /// The string that three.js spells the colour space as.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ColorSpace::NoColorSpace => "",
+            ColorSpace::Srgb => "srgb",
+            ColorSpace::LinearSrgb => "srgb-linear",
+            ColorSpace::DisplayP3 => "display-p3",
+            ColorSpace::LinearDisplayP3 => "display-p3-linear",
+            ColorSpace::LinearRec2020 => "rec2020-linear",
+            ColorSpace::ExtendedSrgb => "extended-srgb",
         }
     }
 }
@@ -224,9 +240,10 @@ impl ColorManagement {
         match color_space.unwrap_or(self.working_color_space) {
             ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => P3_LUMINANCE_COEFFICIENTS,
             ColorSpace::LinearRec2020 => REC2020_LUMINANCE_COEFFICIENTS,
-            ColorSpace::NoColorSpace | ColorSpace::Srgb | ColorSpace::LinearSrgb => {
-                REC709_LUMINANCE_COEFFICIENTS
-            }
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => REC709_LUMINANCE_COEFFICIENTS,
         }
     }
 
@@ -243,9 +260,10 @@ impl ColorManagement {
         match color_space {
             ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => P3_PRIMARIES,
             ColorSpace::LinearRec2020 => REC2020_PRIMARIES,
-            ColorSpace::NoColorSpace | ColorSpace::Srgb | ColorSpace::LinearSrgb => {
-                REC709_PRIMARIES
-            }
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => REC709_PRIMARIES,
         }
     }
 
@@ -259,9 +277,10 @@ impl ColorManagement {
         match color_space {
             ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => linear_display_p3_to_xyz(),
             ColorSpace::LinearRec2020 => linear_rec2020_to_xyz(),
-            ColorSpace::NoColorSpace | ColorSpace::Srgb | ColorSpace::LinearSrgb => {
-                linear_rec709_to_xyz()
-            }
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => linear_rec709_to_xyz(),
         }
     }
 
@@ -270,9 +289,10 @@ impl ColorManagement {
         match color_space {
             ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => xyz_to_linear_display_p3(),
             ColorSpace::LinearRec2020 => xyz_to_linear_rec2020(),
-            ColorSpace::NoColorSpace | ColorSpace::Srgb | ColorSpace::LinearSrgb => {
-                xyz_to_linear_rec709()
-            }
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => xyz_to_linear_rec709(),
         }
     }
 }

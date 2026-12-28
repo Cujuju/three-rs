@@ -457,11 +457,8 @@ impl Texture {
     /// `LinearMipmapLinearFilter` over whatever levels `gpu` has, and
     /// `ClampToEdgeWrapping`.
     ///
-    /// `color_space` must agree with the wgpu format's transfer function —
-    /// an `*Srgb` format is [`ColorSpace::Srgb`] and everything else is
-    /// [`ColorSpace::LinearSrgb`] or [`ColorSpace::NoColorSpace`] — because the GPU applies the transfer on
-    /// sample and a mismatch is a silently wrong-looking frame rather than an
-    /// error. It is asserted here.
+    /// The GPU decodes `*Srgb` formats on sample. The format must use that
+    /// suffix exactly when `color_space` uses the sRGB transfer function.
     pub fn external(gpu: wgpu::Texture, color_space: ColorSpace) -> Self {
         let texture = Self::new(0, 0, None);
         {
@@ -1148,7 +1145,7 @@ impl TextureInner {
         let format = gpu.format();
         assert_eq!(
             format.is_srgb(),
-            self.color_space == ColorSpace::Srgb,
+            self.color_space.transfer() == Transfer::Srgb,
             "three-rs: {format:?} and {:?} disagree about the transfer function",
             self.color_space
         );
