@@ -9,7 +9,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | math | 29 | 27 | 2 | 0 | 0 | 93% |
 | core | 29 | 22 | 1 | 3 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
-| extras | 21 | 17 | 0 | 2 | 2 | 89% |
+| extras | 21 | 18 | 0 | 1 | 2 | 95% |
 | animation | 14 | 13 | 1 | 0 | 0 | 93% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
@@ -23,11 +23,11 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | renderers | 39 | 11 | 7 | 3 | 18 | 52% |
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
-| addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
+| addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 20 | 6 | 55 | 23 | 25% |
-| **total** | **1319** | **925** | **105** | **169** | **120** | **77%** |
+| **total** | **1319** | **933** | **102** | **164** | **120** | **78%** |
 
 TSL by family:
 
@@ -158,7 +158,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Object3D` | Present | Object3D (src/core/object3d.rs:30) + scene-graph ObjectRef (src/core/object_ref.rs:28) | tests/core_object3d.rs | toJSON/clone/copy QUnit cases skipped |
 | `Raycaster` | Present | Raycaster (src/core/raycaster.rs:179) | tests/core_raycaster.rs; webgpu_lines_fat_raycasting | no reversed-depth cases |
 | `Layers` | Present | Layers (src/core/layers.rs:12) | tests/core_layers.rs; webgpu_layers |  |
-| `EventDispatcher` | Partial | typed per dispatcher: SceneEvent + ObjectRef::add_event_listener (src/core/events.rs) | tests/core_event_dispatcher.rs, tests/core_object3d.rs | no string-keyed dispatcher by design (docs/api.md decision 12); the mixer's `loop`/`finished` are a drained `MixerEvent` queue (#326); `OrbitControls`' are a drained `OrbitControlsEvent` queue |
+| `EventDispatcher` | Partial | typed per dispatcher: SceneEvent + ObjectRef::add_event_listener (src/core/events.rs) | tests/core_event_dispatcher.rs, tests/core_object3d.rs | no string-keyed dispatcher by design (docs/api.md decision 12); the mixer's `loop`/`finished` are a drained `MixerEvent` queue (#326); `OrbitControls`' are a drained `ControlsEvent` queue |
 | `Clock` | Absent | — | — | deprecated r183; Timer ported instead |
 | `Timer` | Present | Timer (src/core/timer.rs:26) | webgpu_shadowmap, webgpu_deferred, webgpu_loader_gltf | no connect()/page-visibility (DOM) |
 | `RendererUtils` | Absent | — | — | state save/restore inlined privately; no public API; comment only: src/nodes/display/bloom.rs:468, src/nodes/display/rtt.rs:221 |
@@ -194,7 +194,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## extras
 
-21 rows: 17 Present, 0 Partial, 2 Absent, 2 N.A.
+21 rows: 18 Present, 0 Partial, 1 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -213,7 +213,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ShapePath` | Present | ShapePath (src/extras/shape_path.rs:25) | tests/extras_core.rs |  |
 | `CurvePath` | Present | CurvePath (src/extras/curve_path.rs:35) | tests/extras_core.rs |  |
 | `Curve` | Present | Curve trait (src/extras/curve.rs:126) | tests/extras_curves.rs, tests/extras_core.rs |  |
-| `Controls` | Absent | — | — | no shared Controls base (connect/disconnect/update); no base type; OrbitControls, FirstPersonControls, FlyControls and TransformControls (src/addons/controls/) each stand alone |
+| `Controls` | Present | addons::controls::Controls (src/addons/controls/base.rs:22) | tests/addons_controls (every_port_is_a_dyn_controls; `enabled`, connect, disconnect and dispose steps in the fixtures of its classes) | an object-safe trait every ported controls class implements; `object` is an argument of `update`, `domElement` is the size given to `connect`; the JS `state`, `keys`, `mouseButtons` and `touches` belong to each class |
 | `DataUtils` | Present | to_half_float/from_half_float (src/extras/data_utils.rs:71) | tests/hdr_loader.rs (bit-exact vs three) |  |
 | `ImageUtils` | N.A. | — | — | DOM canvas |
 | `ShapeUtils` | Present | area/is_clock_wise/triangulate_shape (src/extras/shape_utils.rs:8) | tests/extras_core.rs, tests/geometries_shape_oracle.rs |  |
@@ -626,20 +626,20 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/controls
 
-11 rows: 1 Present, 6 Partial, 4 Absent, 0 N.A.
+11 rows: 8 Present, 3 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `ArcballControls` | Absent | — | — |  |
-| `DragControls` | Absent | — | — |  |
+| `ArcballControls` | Present | addons::controls::ArcballControls (src/addons/controls/arcball_controls/mod.rs:114) | tests/addons_controls (three's class under node, 35 scenarios, 1e-9) | the host calls `animate(camera, time)` once per frame where the JS requests animation frames, and moves the clipboard text of `copy_state` / `set_state_from_json`; DOM listeners replaced by input methods; see docs/controls.md |
+| `DragControls` | Present | addons::controls::DragControls (src/addons/controls/drag_controls.rs:79) | tests/addons_controls (three's class under node, 10 scenarios, 1e-9) | events returned as values; DOM listeners replaced by input methods; see docs/controls.md |
 | `FirstPersonControls` | Present | addons::controls::FirstPersonControls (src/addons/controls/first_person_controls.rs:53) | tests/addons_first_person_controls.rs (three's class under node, 7 scenarios, 1e-9) | DOM listener bookkeeping (connect/disconnect/dispose, contextmenu) replaced by input methods; see docs/controls.md |
-| `FlyControls` | Partial | addons::controls::FlyControls (src/addons/controls/fly_controls.rs:88) | tests/addons_fly_controls.rs (three's class under node, 5 scenarios, 1e-9) | no change event (update() returns its condition); DOM listener bookkeeping replaced by input methods; the `domElement === document` branch of _getContainerDimensions (window.innerWidth/innerHeight, zero offset) dropped, the host passes the size via set_element_size |
-| `MapControls` | Partial | three_rs_controls::MapControls (addons/controls/src/map_controls.rs:216) | addons/controls unit tests | own ground-grab design, not a port; JS preset (OrbitControls screenSpacePanning=false, LEFT=PAN) not provided |
-| `OrbitControls` | Partial | addons::controls::OrbitControls (src/addons/controls/orbit_controls.rs:525) | tests/addons_orbit_controls.rs; webgpu_loader_gltf et al. | perspective and orthographic cameras (`OrbitCamera` / `OrbitCameraRef`), touch gestures (`touches`, one- and two-finger), and `start`/`change`/`end` events (`OrbitControlsEvent`, `take_events()`) match three; programmatic `pan`/`dollyIn`/`dollyOut`/`rotateLeft`/`rotateUp` and CSS `cursorStyle` not ported; DOM listener bookkeeping replaced by input methods |
-| `PointerLockControls` | Absent | — | — |  |
-| `TrackballControls` | Absent | — | — |  |
-| `TransformControls` | Partial | addons::controls::TransformControls (src/addons/controls/transform_controls.rs:1151) | tests/addons_transform_controls.rs (three's class under node, 18 scenarios, 1e-9; gizmo graph compared node for node) | drag math and gizmo/picker/helper graph match three; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); `enabled`, `show*`, `min*`/`max*` are plain fields that dispatch no `-changed`/`change`; events returned as values, DOM listeners replaced by input methods, the host calls update(camera) where three's renderer runs the helper's updateMatrixWorld; see docs/controls.md |
-| `TransformControlsGizmo` | Partial | built by addons::controls::TransformControls, the first child of get_helper() (private `Gizmo`, src/addons/controls/transform_controls.rs:502) | tests/addons_transform_controls.rs (the_gizmo_graph_is_three_js_graph: groups and handles node for node; per-frame placement, visibility and highlight in the 18 scenarios) | not a public type; its updateMatrixWorld override is part of TransformControls::update(camera); `toneMapped: false` dropped (no tone-mapping switch on the port's materials) |
+| `FlyControls` | Present | addons::controls::FlyControls (src/addons/controls/fly_controls.rs:87) | tests/addons_controls (three's class under node, 3 scenarios, 1e-9); tests/addons_fly_controls.rs (5 more) | `change` is queued for `take_events()`; `domElement === document` is the host passing the window's size to `set_element_size`; DOM listeners replaced by input methods; see docs/controls.md |
+| `MapControls` | Present | addons::controls::MapControls (src/addons/controls/map_controls.rs:56) | tests/addons_controls (three's class under node, 9 scenarios, 1e-9) | derefs to `OrbitControls`; `three_rs_controls::MapControls` (addons/controls) is a separate ground-grab design; DOM listeners replaced by input methods; see docs/controls.md |
+| `OrbitControls` | Present | addons::controls::OrbitControls (src/addons/controls/orbit_controls.rs:286) | tests/addons_controls (three's class under node, 9 scenarios, 1e-9); tests/addons_orbit_controls.rs; webgpu_loader_gltf et al. | `start`/`change`/`end` are queued for `take_events()`; `cursor_icon()` is `domElement.style.cursor`, for the host to apply; DOM listeners replaced by input methods; see docs/controls.md |
+| `PointerLockControls` | Present | addons::controls::PointerLockControls (src/addons/controls/pointer_lock_controls.rs:68) | tests/addons_controls (three's class under node, 4 scenarios, 1e-9) | the host locks the pointer and reports it with a method call; DOM listeners replaced by input methods; see docs/controls.md |
+| `TrackballControls` | Present | addons::controls::TrackballControls (src/addons/controls/trackball_controls.rs:57) | tests/addons_controls (three's class under node, 17 scenarios, 1e-9) | `start`/`change`/`end` are queued for `take_events()`; DOM listeners replaced by input methods; see docs/controls.md |
+| `TransformControls` | Partial | addons::controls::TransformControls (src/addons/controls/transform_controls.rs:1154) | tests/addons_transform_controls.rs (three's class under node, 18 scenarios, 1e-9; gizmo graph compared node for node) | drag math and gizmo/picker/helper graph match three; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); `enabled`, `show*`, `min*`/`max*` are plain fields that dispatch no `-changed`/`change`; events returned as values, DOM listeners replaced by input methods, the host calls update(camera) where three's renderer runs the helper's updateMatrixWorld; see docs/controls.md |
+| `TransformControlsGizmo` | Partial | built by addons::controls::TransformControls, the first child of get_helper() (private `Gizmo`, src/addons/controls/transform_controls.rs:505) | tests/addons_transform_controls.rs (the_gizmo_graph_is_three_js_graph: groups and handles node for node; per-frame placement, visibility and highlight in the 18 scenarios) | not a public type; its updateMatrixWorld override is part of TransformControls::update(camera); `toneMapped: false` dropped (no tone-mapping switch on the port's materials) |
 | `TransformControlsPlane` | Partial | built by addons::controls::TransformControls, the second child of get_helper() (src/addons/controls/transform_controls.rs:1273) | tests/addons_transform_controls.rs (the_gizmo_graph_is_three_js_graph for its material and geometry; its orientation after every scenario step, its world matrix on marked steps) | not a public type; its updateMatrixWorld override is part of TransformControls::update(camera); `toneMapped: false` dropped |
 
 ## addons/loaders
@@ -1723,8 +1723,8 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 The first refresh of this matrix closed the previous top five. Velocity and TRAA (`velocity`, `positionPrevious`, `VelocityNode`, `TRAANode`, `MotionBlur`), the screen reads (`viewportSharedTexture`, `viewportTexture`, `viewportDepthTexture`, `viewportLinearDepth`, `linearDepth`, `viewportSafeUV`), `SkyMesh`, `CubeCamera` with a layered `CubeRenderTarget`, and the light probes (`LightProbe`, `LightProbeGenerator`, `LightProbeNode`, `LightProbeHelperGPU`, `getShIrradianceAt`) are Present. So is `transformNormalToView` (6 pages), with the rest of the accessors batch; `webgpu_tsl_raging_sea` now calls it. The shared copy and the depth reads have graded pages behind them; the other screen reads are gated on three's WGSL and on the GPU.
 
 1. **The screen-space effect nodes** (`denoise` 6 pages). `DenoiseNode` and `SSAONode` are Present (no graded page). `SSRNode` is Present (`webgpu_postprocessing_ssr`, graded). `GTAONode` and `builtinAOContext` are Present now (`webgpu_postprocessing_ao`, ungraded: it is on three's e2e exception list), and so are `DepthOfFieldNode` (`webgpu_postprocessing_dof`), `SSGINode` (`webgpu_postprocessing_ssgi`) and `SSSNode` with `builtinShadowContext` (`webgpu_postprocessing_sss`), all ungraded for the same reason. What is left needs a velocity target and a temporal resolve, and both now exist; these pages are the direct payoff of the velocity work. Porting them also gives the depth reads (`viewportDepthTexture`, `linearDepth`, `getViewPosition`) their first graded consumer.
-2. **EventDispatcher** (issues 153, 159). 8 pages subscribe to `change` or `finished` events. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` now (#159), `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), and `OrbitControls`' `start`/`change`/`end` are an `OrbitControlsEvent` queue drained with `take_events()` (and `TransformControls` returns `Vec<TransformControlsEvent>`), leaving only `FlyControls` on `update() -> bool` alone.
-3. **The TransformControls pages** (`webgpu_modifier_curve`, `webgpu_shadowmap_progressive`, `webgpu_tsl_compute_attractors_particles`). `FirstPersonControls` (8 pages), `FlyControls` (1) and now `TransformControls` are ported and gated against three's classes (`docs/controls.md`). What is left is wiring the gizmo into the pages: `webgpu_modifier_curve`'s port still leaves it out, and the viewer's controls hook is typed for `OrbitControls`.
+2. **EventDispatcher** (issues 153, 159). 8 pages subscribe to `change` or `finished` events. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` now (#159), `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), and `OrbitControls`' `start`/`change`/`end` are a `ControlsEvent` queue drained with `take_events()` (and `TransformControls` returns `Vec<TransformControlsEvent>`). `FlyControls` and the other controls queue theirs the same way or return them as values.
+3. **The TransformControls pages** (`webgpu_modifier_curve`, `webgpu_shadowmap_progressive`, `webgpu_tsl_compute_attractors_particles`). `FirstPersonControls` (8 pages), `FlyControls` (1), `TransformControls` and the rest of `examples/jsm/controls` are ported and gated against three's classes (`docs/controls.md`). What is left is wiring the gizmo into the pages: `webgpu_modifier_curve`'s port still leaves it out, and the viewer's controls hook is typed for `OrbitControls`.
 4. Only `RetroPassNode.js` remains Partial among the display files.
 
 **Runners-up, and why they rank lower:**

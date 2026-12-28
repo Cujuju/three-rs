@@ -1,8 +1,10 @@
 # Controls
 
-`three_rs::addons::controls` ports three.js' `examples/jsm/controls/` classes
-that the WebGPU example pages need: `OrbitControls`, `FirstPersonControls`,
-`FlyControls` and `TransformControls`. The
+`three_rs::addons::controls` ports every class in three.js'
+`examples/jsm/controls/`: `OrbitControls`, `MapControls`, `TrackballControls`,
+`ArcballControls`, `FirstPersonControls`, `FlyControls`, `PointerLockControls`,
+`DragControls` and `TransformControls`, and the `Controls` base class they
+extend. The
 `three-rs-controls` workspace crate (`addons/controls/`) is a different thing,
 a map camera over a ground that is not a port; see the README's "Addons".
 
@@ -15,9 +17,14 @@ a map camera over a ground that is not a port; see the README's "Addons".
 - **Input is method calls, not DOM listeners.** The JS classes register
   `pointerdown`, `keydown` and the rest on an element in `connect()`. Here the
   host owns its event source (winit, the browser shell, a test) and calls one
-  method per handler, passing the fields the handler reads. `connect()`,
-  `disconnect()`, `dispose()` and the `contextmenu` suppression have no
-  counterpart because they are listener bookkeeping.
+  method per handler, passing the fields the handler reads. Pointer capture,
+  `touch-action` and the `contextmenu` suppression are the host's.
+- **`Controls` is an object-safe trait** with `enabled`, `connect`,
+  `disconnect`, `dispose` and `update`, so a host can hold a
+  `Box<dyn Controls>`. `connect(width, height)` turns the input methods on for
+  an element of that size and `disconnect()` turns them off, as adding and
+  removing the listeners does; a new value is connected. The input methods
+  differ from class to class and are on the concrete types.
 - **Element sizes are setters.** Where a handler reads the element's size
   (`clientWidth` for Orbit, `offsetWidth` for Fly), the host calls
   `set_element_size(width, height)`. Pointer coordinates are element-relative
@@ -34,15 +41,76 @@ a map camera over a ground that is not a port; see the README's "Addons".
   any `TransformCamera` (perspective or orthographic), since it raycasts
   through it.
 - **Events are typed values, not listeners.** There is no `EventDispatcher`.
-  `FlyControls::update` returns the `change` condition; `OrbitControls` queues
-  `OrbitControlsEvent` (`Start`, `Change`, `End`) in three.js dispatch order
-  for `take_events()` while keeping `update()`'s change `bool` and
-  `wheel()`/`key()`'s `preventDefault` return values; `TransformControls`
-  returns the `Vec<TransformControlsEvent>` each method would have dispatched,
-  in order.
-- **Keys.** FirstPerson and Fly share `KeyCode`; OrbitControls keeps its own
+  Orbit, Map, Trackball, Arcball and Fly queue `ControlsEvent` (`Start`,
+  `Change`, `End`) in three.js dispatch order for `take_events()`, while
+  `OrbitControls::update` and `FlyControls::update` also return whether they
+  changed anything, and `wheel()` / `key()` the `preventDefault` decision. An
+  event no one takes is dropped by a later step, so the queue stays small.
+  Drag, PointerLock and Transform return the events of their own types that
+  each method would have dispatched, in order.
+- **The cursor is a value.** `cursor_icon()` is what three would have set
+  `element.style.cursor` to, for the host to apply.
+- **Keys.** FirstPerson, Fly and Trackball share `KeyCode`; OrbitControls keeps its own
   four-arrow `Key` (inside a `KeyEvent` with modifiers). The split is
   deliberate, and Orbit's API is left as it is.
+
+## OrbitControls and MapControls
+
+`new OrbitControls( camera, el )` is `OrbitControls::new(&mut camera)` plus
+`set_element_size(w, h)`. The programmatic methods take the camera:
+`pan(&mut camera, dx, dy)`, `dolly_in` / `dolly_out(&mut camera, scale)`,
+`rotate_left` / `rotate_up(&mut camera, angle)`. `cursorStyle` is
+`set_cursor_style(CursorStyle)`. The up axis is read once, at construction, as
+in the JS; a camera whose `up` changes later needs new controls.
+
+`MapControls` is three's preset with its ground panning. It derefs to the
+`OrbitControls` it wraps. It is not `three_rs_controls::MapControls`, which is
+a design of its own.
+
+Two things `OrbitControls.js` does with keys are the host's: telling a
+trackpad pinch from a held Control key, and `controls.keys` remapping, which is
+which key the host sends as which `Key`.
+
+## TrackballControls
+
+The handlers only record input; `update(&mut camera)`, once a frame, moves the
+camera and lets the motion die out. `handleResize()` is
+`set_element_size(w, h)`, and `reset()` takes the camera.
+
+## ArcballControls
+
+| JS | port |
+|---|---|
+| `new ArcballControls( camera, el, scene )` | `ArcballControls::new(&mut camera, Some(&scene.node))` plus `set_element_size(w, h)` |
+| `pointerdown` / `pointermove` / `pointerup` | `pointer_down` / `pointer_move` / `pointer_up(&mut camera, &event, time)` |
+| `wheel` | `wheel(&mut camera, &event)` |
+| `requestAnimationFrame` callbacks | `animate(&mut camera, time)`, once a frame; `is_animating()` for a host that renders on demand |
+| window `resize` | `set_element_size(w, h)`, then `handle_resize(&camera)` |
+| `setMouseAction( 'PAN', 0, 'CTRL' )` | `set_mouse_action(ArcballOperation::Pan, ArcballInput::Button(MouseButton::Left), Some(ArcballKey::Ctrl))` |
+| `setCamera` / `reset` / `saveState` / `update` | the same, taking the camera |
+| `copyState()` / `pasteState()` | `copy_state(&camera) -> String` / `set_state_from_json(&mut camera, &json)`; the clipboard is the host's |
+| `getRaycaster()`, `window.devicePixelRatio` | the `raycaster` and `device_pixel_ratio` fields |
+
+`time` is any clock in milliseconds, the same for every call: clicks, inertia
+and the focus animation are timed by it. Send moves and ups from the whole
+window, as the JS listens there. Two places depart from the JS:
+`disconnect()` during a drag forgets the pointer (the JS then ignores the mouse
+after `connect()`), and a pasted state restores `target` (the JS reads back an
+object as an array and loses it).
+
+## PointerLockControls
+
+The lock itself is the host's. `lock(unadjusted)` and `unlock()` return the
+`PointerLockRequest` to carry out, and `pointer_lock_change(locked)` is the
+`pointerlockchange` event, which returns `Lock` or `Unlock`. While locked,
+`mouse_move(&camera.node, movement_x, movement_y)` turns the camera.
+
+## DragControls
+
+`DragControls::new(objects)`; `pointer_down` and `pointer_move` take the camera
+to raycast through, and each handler returns its `DragControlsEvent`s, which
+carry the object. World matrices are read as the last render left them, as in
+three.
 
 ## FirstPersonControls
 
@@ -85,7 +153,7 @@ directly can rebuild the two vectors the way the handlers do.
 | JS | port |
 |---|---|
 | `new FlyControls( camera, el )` | `FlyControls::new()` plus `set_element_size(w, h)` |
-| `update( delta )`, dispatching `change` | `update(&camera.node, delta) -> bool` |
+| `update( delta )`, dispatching `change` | `update(&camera.node, delta) -> bool`, also queueing it for `take_events()` |
 | `keydown` (ignored with Alt) / `keyup` | `key_down(KeyCode, alt_key)` / `key_up(KeyCode)` |
 | `pointerdown` / `pointerup` | `pointer_down(button)` / `pointer_up(button)` |
 | `pointermove` | `pointer_move(x, y)`, element-relative |
@@ -115,7 +183,7 @@ scale rounded to 0 back into the snap, and the substring tests on axis names.
 | `new TransformControls( camera, el )` | `TransformControls::new()` plus `set_element_size(w, h)` |
 | `getHelper()` | `get_helper() -> &ObjectRef` |
 | `attach( object )` / `detach()` / `reset()` | the same, each returning its events |
-| `disconnect()` | `disconnect()`: stops moves from dragging |
+| `connect( el )` / `disconnect()` | `Controls::connect(w, h)` / `disconnect()`: turn the `on_pointer_*` handlers on and off |
 | `setMode` / `setSpace` / `setSize` / `setTranslationSnap` / `setRotationSnap` / `setScaleSnap` | `set_mode(Mode)`, `set_space(Space)`, `set_size`, `set_*_snap(Option<f64>)` |
 | `setColors( x, y, z, active )` | `set_colors(Color, Color, Color, Color)` |
 | `getRaycaster()` | `get_raycaster()` |
@@ -170,11 +238,10 @@ Differences, all in the struct's doc comment:
 - **`reset()` after `detach()` mid-drag.** `dragging` is still true, so three
   throws on `this.object.position` before dispatching anything; the port
   returns no events and changes nothing.
-- **No listeners.** `connect()`, `dispose()` and pointer capture are the
-  host's: it decides which `on_pointer_*` calls to make. `disconnect()` is
-  kept for the one removal the port can see, the drag listener's: after it,
-  `on_pointer_move` no longer drags, so a host can stop a drag from outside.
-  As in three, `dragging` and `axis` stay as they are until the next up.
+- **No listeners.** Pointer capture is the host's. After `disconnect()` the
+  `on_pointer_*` handlers do nothing until `connect`, so a host can stop a drag
+  from outside. As in three, `dragging` and `axis` stay as they are until the
+  next up.
 
 ## The gate
 
@@ -186,8 +253,15 @@ Each port is checked against three's own class, run under node:
 | `FirstPersonControls` | `tools/first_person_controls_reference.mjs` | `tests/fixtures/first_person_controls.json` | `tests/addons_first_person_controls.rs` | 1e-9 |
 | `FlyControls` | `tools/fly_controls_reference.mjs` | `tests/fixtures/fly_controls.json` | `tests/addons_fly_controls.rs` | 1e-9 |
 | `TransformControls` | `tools/transform_controls_reference.mjs` | `tests/fixtures/transform_controls.json` | `tests/addons_transform_controls.rs` | 1e-9 |
+| Orbit, Map, Trackball, Arcball, Drag, PointerLock, Fly | `tools/controls_reference.mjs` | `tests/fixtures/controls/<control>.json` | `tests/addons_controls/` | 1e-9 |
 
-A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
+The last row is one harness for seven classes. It constructs each with a stub
+element, so three registers its own listeners, dispatches scripted and seeded
+random events to them, and writes the script and the state after every step to
+the fixture; the Rust side reads the script from there and makes the same
+calls. A new scenario is written once, in `tools/controls_reference/`.
+
+In the other four, a script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,
 stubs the few element properties the handlers read, calls the bound handlers
 (`_onPointerDown`, `_onKeyDown`, …) with plain event objects through scripted

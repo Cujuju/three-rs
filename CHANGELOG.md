@@ -46,6 +46,14 @@ have their own sections after the release they ship with. The format follows [Ke
   decode leaves its texture unset, as in three.js, instead of failing the
   load. A line loop is a `Line` closed by its index, since `WebGPURenderer`
   has no `LineLoop`. (Breaking for `GltfMaterial` literals.)
+- **`MapControls`, `TrackballControls`, `ArcballControls`, `DragControls`,
+  `PointerLockControls` and the `Controls` base** (#78): ports of the remaining
+  classes in `examples/jsm/controls/`, checked against three.js' own classes
+  under node. `Controls` is an object-safe trait (`enabled`, `connect`,
+  `disconnect`, `dispose`, `update`) that every ported controls class
+  implements.
+- **`OrbitControls`: `pan`, `dolly_in`, `dolly_out`, `rotate_left`, `rotate_up`,
+  `set_cursor_style` and `cursor_icon`; `FlyControls::take_events`** (#78).
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -203,6 +211,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`sss()` takes any camera, and draws into a one-channel target** (#100), as
   in three.js. (Breaking: the shadow term's node is an `f32`, so read `.x()`
   only; `PmremHandle` can no longer be built from a literal.)
+- **`WheelEvent` has `delta_x`, `meta_key` and `shift_key`** (#78), which
+  `ArcballControls` reads. (Breaking for `WheelEvent` literals without `..`.)
+- **`TransformControls::disconnect()` stops every `on_pointer_*` handler** (#78)
+  until `Controls::connect`, as removing the listeners does in three.js. It
+  used to stop only the drag.
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV
@@ -272,6 +285,8 @@ have their own sections after the release they ship with. The format follows [Ke
   multisampled pass, `linear_depth_of` and `viewport_linear_depth` use the
   orthographic formula under an orthographic camera, each depth node keeps its
   own copy, and each render target has its own copy of a viewport texture.
+- **`OrbitControls` reads the camera's `up` once, at construction** (#78), as
+  three.js does. A later change of `up` used to turn the orbit axis with it.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

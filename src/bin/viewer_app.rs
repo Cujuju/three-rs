@@ -723,6 +723,7 @@ impl ApplicationHandler for Viewer {
                     delta_y,
                     delta_mode,
                     ctrl_key: self.modifiers.0,
+                    ..WheelEvent::default()
                 };
                 let Some(scene) = self.scene.as_mut() else {
                     return;
@@ -864,7 +865,7 @@ fn drive(
                 client_y: centre.1,
                 delta_y: -120.0 * zoom,
                 delta_mode: WheelDelta::Pixel,
-                ctrl_key: false,
+                ..WheelEvent::default()
             },
         );
     }
