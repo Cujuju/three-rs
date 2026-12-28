@@ -426,16 +426,16 @@ impl<'a> Decoder<'a> {
             if chunks.len() < rows {
                 return Err(error("chunkCount does not cover the data window"));
             }
-        } else if !self.header.single_tile {
-            reader.take(rows, CHUNK_OFFSET_BYTES)?;
+        } else {
+            let entries = match self.header.single_tile {
+                true => self.header.tiles()?.count(self.width, self.height)?,
+                false => rows,
+            };
+            reader.take(entries, CHUNK_OFFSET_BYTES)?;
         }
 
         let fill = if self.fill_alpha { T::ONE } else { T::ZERO };
-        let size = self.width.checked_mul(self.height);
-        let size = size.and_then(|size| size.checked_mul(self.outputs));
-        let mut out = Vec::new();
-        size.and_then(|size| out.try_reserve_exact(size).ok().map(|()| size))
-            .map(|size| out.resize(size, fill))
+        let mut out = super::image_buffer(&[self.width, self.height, self.outputs], fill)
             .ok_or_else(|| error("the image is too large"))?;
 
         if let Some(chunks) = chunks {
@@ -488,7 +488,6 @@ impl<'a> Decoder<'a> {
     fn tiles<T: Sample>(&self, reader: &mut Reader, out: &mut [T]) -> Result<(), Error> {
         const LEVEL_BYTES: usize = 8;
         let tiles = self.header.tiles()?;
-        reader.take(tiles.count(self.width, self.height)?, CHUNK_OFFSET_BYTES)?;
         let [tile_width, tile_height] = [tiles.x_size as usize, tiles.y_size as usize];
         for _ in 0..self.width.div_ceil(tile_width) * self.height.div_ceil(tile_height) {
             let (x, y) = (reader.u32()? as usize, reader.u32()? as usize);
@@ -562,8 +561,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// One pass of `parseDeepScanline()`'s loop: a line's samples composited
-    /// front to back, their colours premultiplied. As upstream, a texel with
-    /// samples but no alpha channel ends with alpha 0.
+    /// front to back, their colours premultiplied.
     fn deep_line<T: Sample>(&self, reader: &mut Reader, out: &mut [T]) -> Result<(), Error> {
         let row = self.row(reader)?;
         let counts_size = reader.size()?;

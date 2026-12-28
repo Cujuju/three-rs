@@ -68,7 +68,7 @@ fn parse_v3(header: &[u32; HEADER_WORDS]) -> Result<PvrHeader, Error> {
         other => return Err(error(format!("Unsupported PVR format: {other}"))),
     };
     Ok(PvrHeader {
-        data_offset: V3_HEADER_BYTES + header[12] as usize,
+        data_offset: V3_HEADER_BYTES.saturating_add(header[12] as usize),
         format,
         width: header[7],
         height: header[6],

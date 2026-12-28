@@ -88,7 +88,7 @@ impl CompressedTextureLoader for DdsLoader {
             return Err(error("Invalid magic number in DDS header.".to_string()));
         }
 
-        let mut data_offset = header[OFF_SIZE] as usize + size_of::<u32>();
+        let mut data_offset = (header[OFF_SIZE] as usize).saturating_add(size_of::<u32>());
         let four_cc = header[OFF_FOURCC].to_le_bytes();
         let (format, layout) = match &four_cc {
             b"DXT1" => (EngineFormat::RgbS3tcDxt1, Layout::Blocks(8)),
@@ -96,7 +96,7 @@ impl CompressedTextureLoader for DdsLoader {
             b"DXT5" => (EngineFormat::RgbaS3tcDxt5, Layout::Blocks(16)),
             b"ETC1" => (EngineFormat::RgbEtc1, Layout::Blocks(8)),
             b"DX10" => {
-                data_offset += EXTENDED_HEADER_WORDS * size_of::<u32>();
+                data_offset = data_offset.saturating_add(EXTENDED_HEADER_WORDS * size_of::<u32>());
                 let extended: [u32; EXTENDED_HEADER_WORDS] =
                     header_words(LOADER, buffer, (HEADER_WORDS + 1) * size_of::<u32>())?;
                 let format = match extended[0] {

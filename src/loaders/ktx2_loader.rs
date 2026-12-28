@@ -41,9 +41,10 @@
 //! oracle test compares. [`Ktx2Texture::into_texture`] turns it into the
 //! port's [`Texture`], resolving `( format, type, colorSpace )` to one
 //! `wgpu::TextureFormat` the way `WebGPUTextureUtils.getFormat()` does.
-//! `CompressedCubeTexture` and `Data3DTexture` results load (and are checked
-//! by the oracle) but have no renderer path yet, so `into_texture` refuses
-//! them rather than hand back something that samples wrong.
+//! A `CompressedCubeTexture` becomes a [`CubeTexture`] through
+//! [`Ktx2Texture::into_cube_texture`]. `Data3DTexture` results load (and are
+//! checked by the oracle) but have no renderer path yet, so `into_texture`
+//! refuses them rather than hand back something that samples wrong.
 
 use std::borrow::Cow;
 use std::path::Path;

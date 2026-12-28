@@ -7,7 +7,8 @@
 //! channels, big-endian floats, little-endian LogLuv and any YCbCr
 //! subsampling. What UTIF would turn into a blank or garbled image is an
 //! error: camera raw data and its codecs, separate planes and old-style JPEG
-//! without its own header.
+//! without its own header. As upstream, an image the file cuts short is blank
+//! from there on.
 
 mod codecs;
 mod fax;
@@ -17,6 +18,7 @@ mod rgba;
 
 use std::path::Path;
 
+use super::{image_buffer, MAX_DECODED_BYTES};
 use crate::error::Error;
 use crate::textures::{MinFilter, Texture, TextureFilter};
 use ifd::{Ifd, Tag};
@@ -102,6 +104,7 @@ struct Layout<'a> {
     samples: usize,
 }
 
+const RGBA_BYTES: usize = 4;
 const PHOTOMETRIC_WHITE_IS_ZERO: u32 = 0;
 const PHOTOMETRIC_RGB: u32 = 2;
 const PHOTOMETRIC_YCBCR: u32 = 6;
@@ -124,7 +127,7 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         _ => PHOTOMETRIC_RGB,
     });
     let samples = ifd.first(Tag::SamplesPerPixel).unwrap_or(1) as usize;
-    if samples == 0 {
+    if samples == 0 || bits == 0 {
         return Err(error("a texel has no samples"));
     }
     if ifd.first(Tag::PlanarConfiguration) == Some(2) && samples > 1 {
@@ -138,18 +141,16 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         let bits = columns.checked_mul(samples)?.checked_mul(bits)?;
         Some(bits.div_ceil(8))
     };
+    let too_large = || error("the image is too large");
+    let row = row_bytes(width).ok_or_else(too_large)?;
     // The RGBA result must fit too.
-    let row = row_bytes(width).filter(|row| {
-        let largest = (*row).max(width.saturating_mul(4));
-        largest
-            .checked_mul(height)
-            .is_some_and(|size| isize::try_from(size).is_ok())
-    });
-    let row = row.ok_or_else(|| error("the image is too large"))?;
-    let mut data = Vec::new();
-    data.try_reserve_exact(row * height)
-        .map_err(|_| error("the image is too large"))?;
-    data.resize(row * height, 0);
+    let rgba = width
+        .checked_mul(RGBA_BYTES)
+        .and_then(|row| row.checked_mul(height));
+    if rgba.is_none_or(|bytes| bytes > MAX_DECODED_BYTES) {
+        return Err(too_large());
+    }
+    let mut data = image_buffer(&[row, height], 0).ok_or_else(too_large)?;
 
     let layout = Layout {
         ifd,
@@ -173,7 +174,8 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
             let source = ifd.chunk(file, Tag::TileOffsets, Tag::TileByteCounts, index)?;
             // Tiles are padded past the edges, so this many rows are used.
             let rows = tile_height.min(height - y);
-            let mut tile = vec![0; tile_bytes(tile_row, rows)?];
+            let mut tile =
+                image_buffer(&[tile_row, rows], 0).ok_or_else(|| error("a tile is too large"))?;
             layout.decompress(source, &mut tile, tile_width, rows)?;
             let left = row_bytes(x).unwrap_or(row);
             let used = tile_row.min(row - left);
@@ -210,14 +212,6 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         row_bytes: row,
         data,
     })
-}
-
-/// The bytes of `rows` rows, if memory could hold them.
-fn tile_bytes(row_bytes: usize, rows: usize) -> Result<usize, Error> {
-    row_bytes
-        .checked_mul(rows)
-        .filter(|size| isize::try_from(*size).is_ok())
-        .ok_or_else(|| error("a tile is too large"))
 }
 
 impl Layout<'_> {

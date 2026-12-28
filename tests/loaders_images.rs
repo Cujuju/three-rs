@@ -16,7 +16,7 @@ use three_rs::loaders::{
     IesLoader, KtxLoader, PvrLoader, TgaLoader, TiffLoader,
 };
 use three_rs::testing::three_js_dir;
-use three_rs::textures::{MinFilter, TextureFilter, Wrapping};
+use three_rs::textures::{MinFilter, Mipmap, TextureFilter, Wrapping};
 use three_rs::{Error, TextureType};
 
 fn directory() -> PathBuf {
@@ -341,8 +341,9 @@ fn damaged_files_do_not_panic() {
     };
     let files = std::fs::read_dir(directory().join("files")).expect("the files are in the tree");
     for file in files {
-        let path = file.expect("an entry").path();
-        let file = path.to_string_lossy().into_owned();
+        let entry = file.expect("an entry");
+        let path = entry.path();
+        let file = entry.file_name().to_string_lossy().into_owned();
         if file.starts_with('.') || file.ends_with(".json") || file.ends_with(".jpg") {
             continue;
         }
@@ -357,12 +358,73 @@ fn damaged_files_do_not_panic() {
             // Half of the changes are to the header.
             let end = if change % 2 == 0 { 400 } else { usize::MAX };
             let at = random(bytes.len().min(end));
-            // A TGA of any size is read, if slowly: these are its high bytes.
-            if file.ends_with(".tga") && matches!(at, 13 | 15) {
-                continue;
-            }
             bytes[at] = random(256) as u8;
             parse_any(&file, &bytes);
         }
     }
+}
+
+/// Headers that ask for what the file does not have are refused.
+#[test]
+fn impossible_headers_are_refused() {
+    let refused = |file: &str, changes: &[(usize, &[u8])], length: Option<usize>| {
+        let mut bytes = std::fs::read(path(file)).expect("a file");
+        for (at, value) in changes {
+            bytes[*at..at + value.len()].copy_from_slice(value);
+        }
+        bytes.truncate(length.unwrap_or(usize::MAX));
+        assert!(!parse_any(file, &bytes), "{file}: {changes:?}");
+    };
+    const HUGE: &[u8] = &[0xff, 0xff];
+    refused("rgb24.tga", &[(12, HUGE), (14, HUGE)], None);
+    // The window's far corner.
+    refused("tiles.exr", &[(159, HUGE), (163, HUGE)], None);
+    // No bits per sample.
+    refused("grey8.tif", &[(1708, &[0])], None);
+    // Nothing after the strip's offset.
+    refused("pillow_grey4.tif", &[], Some(122));
+    // The size of the key and value data.
+    refused("cube_bc1.ktx", &[(60, &[0xff; 4])], None);
+
+    let ies = std::fs::read_to_string(path("round.ies")).expect("a file");
+    assert!(ies.contains("989.0"));
+    assert!(!parse_any(
+        "round.ies",
+        ies.replace("989.0", "garbage").as_bytes()
+    ));
+}
+
+/// Sizes and level counts WebGPU has no texture for are errors, not a panic in
+/// the renderer.
+#[test]
+fn impossible_compressed_textures_are_refused() {
+    let level = |size: u32| Mipmap {
+        data: vec![0; (size.div_ceil(4) * size.div_ceil(4) * 8) as usize],
+        width: size,
+        height: size,
+    };
+    let texture = |sizes: &[u32]| CompressedTexData {
+        mipmaps: sizes.iter().map(|size| level(*size)).collect(),
+        width: sizes[0],
+        height: sizes[0],
+        format: EngineFormat::RgbS3tcDxt1,
+        mipmap_count: sizes.len() as u32,
+        is_cubemap: false,
+    };
+    assert!(texture(&[4, 2, 1]).into_texture().is_ok());
+    assert!(texture(&[4, 2, 1, 1]).into_texture().is_err());
+    assert!(texture(&[6]).into_texture().is_err());
+    let huge = CompressedTexData {
+        mipmaps: vec![Mipmap {
+            data: Vec::new(),
+            width: 1 << 31,
+            height: 1 << 31,
+        }],
+        width: 1 << 31,
+        height: 1 << 31,
+        format: EngineFormat::Rgba,
+        mipmap_count: 1,
+        is_cubemap: false,
+    };
+    assert!(huge.into_texture().is_err());
 }

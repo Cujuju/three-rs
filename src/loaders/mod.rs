@@ -74,3 +74,22 @@ pub use texture_loader::TextureLoader;
 pub use tga_loader::{TgaLoader, TgaTexData};
 pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+
+/// The most a decoded image may take: 16384x8192 texels of four floats, as wide
+/// as common adapters allow. A damaged header can ask for far more.
+const MAX_DECODED_BYTES: usize = 1 << 31;
+
+/// A buffer whose length is the product of `sizes`, or `None` if it would pass
+/// [`MAX_DECODED_BYTES`] or there is no memory for it.
+fn image_buffer<T: Clone>(sizes: &[usize], fill: T) -> Option<Vec<T>> {
+    let length = sizes
+        .iter()
+        .try_fold(1usize, |product, size| product.checked_mul(*size))?;
+    let bytes = length.checked_mul(size_of::<T>())?;
+    let mut buffer = Vec::new();
+    if bytes > MAX_DECODED_BYTES || buffer.try_reserve_exact(length).is_err() {
+        return None;
+    }
+    buffer.resize(length, fill);
+    Some(buffer)
+}

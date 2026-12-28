@@ -28,7 +28,8 @@ pub struct CompressedTexData {
     pub height: u32,
     /// The three.js format constant.
     pub format: EngineFormat,
-    /// The number of levels each face has.
+    /// The number of levels each face has here. Upstream's KTX loader gives
+    /// the file's own count even when only the base level was asked for.
     pub mipmap_count: u32,
     /// Whether the data is a cube map.
     pub is_cubemap: bool,
@@ -49,14 +50,24 @@ impl CompressedTexData {
         let block_bytes = format
             .block_copy_size(None)
             .expect("three-rs: a colour format has one block size");
+        let full_chain = self.width.max(self.height).max(1).ilog2() + 1;
+        if !self.width.is_multiple_of(block_width)
+            || !self.height.is_multiple_of(block_height)
+            || self.mipmap_count > full_chain
+        {
+            return Err(Self::wrong_kind(&format!(
+                "WebGPU has no {}x{} {:?} texture with {} levels",
+                self.width, self.height, self.format, self.mipmap_count
+            )));
+        }
         for (index, mip) in self.mipmaps.iter().enumerate() {
             let level = index as u32 % self.mipmap_count;
             let base = |size: u32| size.checked_shr(level).unwrap_or(0).max(1);
-            let expected = u64::from(mip.width.div_ceil(block_width))
-                * u64::from(mip.height.div_ceil(block_height))
-                * u64::from(block_bytes);
+            let expected = u128::from(mip.width.div_ceil(block_width))
+                * u128::from(mip.height.div_ceil(block_height))
+                * u128::from(block_bytes);
             if (mip.width, mip.height) != (base(self.width), base(self.height))
-                || mip.data.len() as u64 != expected
+                || mip.data.len() as u128 != expected
             {
                 return Err(Error::TextureLoader {
                     loader: "CompressedTextureLoader",

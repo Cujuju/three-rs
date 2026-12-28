@@ -11,6 +11,7 @@ mod scan;
 
 use super::{error, unsupported};
 use crate::error::Error;
+use crate::loaders::image_buffer;
 use scan::{Huffman, Scan, Stop};
 
 const BLOCK_SIDE: usize = 8;
@@ -326,17 +327,25 @@ impl<'a> Parser<'a> {
         let (columns, rows) = (width.div_ceil(BLOCK_SIDE), height.div_ceil(BLOCK_SIDE));
         let units_across = columns.div_ceil(most_across);
         let units_down = rows.div_ceil(most_down);
+        // Every block has at least a bit in the file, which bounds the memory.
+        let coded: usize = specs
+            .iter()
+            .map(factors)
+            .map(|(across, down)| {
+                (columns * across).div_ceil(most_across) * (rows * down).div_ceil(most_down)
+            })
+            .sum();
+        if coded.div_ceil(8) > self.bytes.len() {
+            return Err(invalid("the image is too large"));
+        }
 
         let mut components = Vec::new();
         for spec in &specs {
             let (across, down) = factors(spec);
             let stride = units_across * across;
             let count = stride * units_down * down;
-            let mut blocks = Vec::new();
-            blocks
-                .try_reserve_exact(count)
-                .map_err(|_| invalid("the image is too large"))?;
-            blocks.resize(count, [0; BLOCK_TEXELS]);
+            let blocks = image_buffer(&[count], [0; BLOCK_TEXELS])
+                .ok_or_else(|| invalid("the image is too large"))?;
             components.push(Component {
                 id: spec[0],
                 across,
@@ -411,7 +420,8 @@ impl<'a> Parser<'a> {
         }
 
         let (width, height, samples) = (frame.width, frame.height, frame.components.len());
-        let mut data = vec![0; width * height * samples];
+        let mut data = image_buffer(&[width, height, samples], 0)
+            .ok_or_else(|| invalid("the image is too large"))?;
         for (index, component) in frame.components.iter().enumerate() {
             let scale = |blocks: usize, most: usize| blocks as f64 / most as f64;
             let across = scale(component.across, frame.most_across);

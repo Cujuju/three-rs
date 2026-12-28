@@ -166,6 +166,8 @@ impl<'a> Ifd<'a> {
     ) -> Result<&'f [u8], Error> {
         self.get(offsets, index)
             .and_then(|offset| file.get(offset as usize..))
+            // A sparse file gives a blank tile no bytes; others must have some.
+            .filter(|bytes| !bytes.is_empty() || size == 0)
             .map(|bytes| &bytes[..size.min(bytes.len())])
             .ok_or_else(|| error(format!("strip or tile {index} is missing")))
     }

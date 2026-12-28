@@ -81,8 +81,8 @@ impl CompressedTextureLoader for KtxLoader {
         })?;
 
         let mipmap_count = if load_mipmaps { levels.max(1) } else { 1 };
-        let mut data_offset =
-            IDENTIFIER.len() + HEADER_WORDS * size_of::<u32>() + key_value_bytes as usize;
+        let mut data_offset = (IDENTIFIER.len() + HEADER_WORDS * size_of::<u32>())
+            .saturating_add(key_value_bytes as usize);
         let mut by_face = vec![Vec::new(); faces as usize];
         let (mut level_width, mut level_height) = (width, height);
         for _level in 0..mipmap_count {

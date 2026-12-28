@@ -217,6 +217,8 @@ impl TgaLoader {
         let (width, height) = (usize::from(header.width), usize::from(header.height));
         let pixel_bytes = usize::from(header.pixel_size / 8);
 
+        let mut data = super::image_buffer(&[width, height, 4], 0)
+            .ok_or_else(|| error("the image is too large"))?;
         let mut body = buffer
             .get(HEADER_BYTES + usize::from(header.id_length)..)
             .unwrap_or_default();
@@ -237,7 +239,6 @@ impl TgaLoader {
             body
         };
 
-        let mut data = vec![0; width * height * 4];
         for i in 0..width * height {
             let mut pixel = [0; 4];
             for (k, byte) in pixel.iter_mut().enumerate().take(pixel_bytes) {

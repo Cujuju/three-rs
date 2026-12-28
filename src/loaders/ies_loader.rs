@@ -130,6 +130,15 @@ impl IesLamp {
             }
         }
 
+        // Upstream makes a texture of NaN from these.
+        let angles = vertical_angles.iter().chain(&horizontal_angles);
+        if !angles
+            .chain(candela_values.iter().flatten())
+            .all(|n| n.is_finite())
+        {
+            return Err(error("a measurement is not a number"));
+        }
+
         // Start at 0, so the range can be mirrored across the full cycle.
         let base_angle = horizontal_angles[0];
         for angle in &mut horizontal_angles {

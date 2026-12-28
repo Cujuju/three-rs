@@ -410,7 +410,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `AnimationLoader` | Present | AnimationLoader (src/loaders/animation_loader.rs:11) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs) | synchronous, path-based |
-| `CompressedTextureLoader` | Present | CompressedTextureLoader (src/loaders/compressed_texture_loader.rs:126) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | a trait: `parse()` is the subclass's; `load()` returns a `Texture`, `load_cubemap()` a `CubeTexture`; synchronous; six separate face files are parsed one by one and passed to `CubeTexture::compressed` |
+| `CompressedTextureLoader` | Present | CompressedTextureLoader (src/loaders/compressed_texture_loader.rs:137) | tests/loaders_images.rs (oracle against three's parse under node); tests/renderer_compressed_cube.rs | a trait: `parse()` is the subclass's; `load()` returns a `Texture`, `load_cubemap()` a `CubeTexture`; synchronous; six separate face files are parsed one by one and passed to `CubeTexture::compressed` |
 | `CubeTextureLoader` | Present | CubeTextureLoader (src/loaders/cube_texture_loader.rs:16) | webgpu_cubemap_mix, webgpu_materials_envmaps | synchronous, path-based |
 | `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:123) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs | a trait; `HdrLoader` implements it |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
@@ -691,7 +691,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SVGLoader` | Absent | — | — |  |
 | `TDSLoader` | Absent | — | — |  |
 | `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:47) | tests/loaders_images.rs (oracle against three's parse under node) |  |
-| `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:53) | tests/loaders_images.rs (oracle against three's parse under node) | camera raw, separate planes and JPEG strips without their own header, which three leaves blank or throws on, are errors |
+| `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:55) | tests/loaders_images.rs (oracle against three's parse under node) | camera raw, separate planes and JPEG strips without their own header, which three leaves blank or throws on, are errors |
 | `TTFLoader` | Absent | — | — | sdf-text reads TTF via ttf-parser but is not a TTFLoader |
 | `USDLoader` | Absent | — | — |  |
 | `USDZLoader` | Absent | — | — |  |
