@@ -26,7 +26,7 @@ pub use builder::{
     NodeProgram, UniformMember, Visibility,
 };
 pub(crate) use frame::UpdateNode;
-pub use frame::{NodeFrameState, NodeUpdate, NodeUpdateType};
+pub use frame::{NodeFrameState, NodeUpdate, NodeUpdateType, UpdateReference};
 pub use mrt::{get_texture_index, mrt, MrtNode};
 pub use node::{
     BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, Node, NodeFrame, NodeRef,

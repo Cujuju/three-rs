@@ -35,7 +35,7 @@ use std::rc::Rc;
 
 use crate::nodes::node::{CustomNode, Lazy, SampleMode, TextureSource, Type};
 use crate::nodes::tsl::{custom, linear_depth, linear_depth_of, screen_uv, texture_node};
-use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType};
+use crate::nodes::{NodeBuilder, NodeRef, NodeUpdateType, UpdateReference};
 use crate::renderer::Renderer;
 use crate::textures::{DepthTexture, MinFilter, Texture};
 
@@ -125,9 +125,9 @@ impl CustomNode for ViewportTextureNode {
     /// `ViewportTextureNode.updateReference()` answers the texture, so nodes
     /// that sample one framebuffer copy it once a render.
     /// `ViewportSharedTextureNode`'s answers the node.
-    fn update_reference(&self) -> Option<usize> {
+    fn update_reference(&self) -> Option<UpdateReference> {
         (self.name != VIEWPORT_SHARED_TEXTURE_NODE)
-            .then_some(Rc::as_ptr(&self.framebuffer) as usize)
+            .then(|| UpdateReference::shared(&self.framebuffer))
     }
 
     /// `this.updateBeforeType = NodeUpdateType.RENDER`.

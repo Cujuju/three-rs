@@ -19,10 +19,12 @@
 //! [`NodeProgram`](crate::nodes::NodeProgram), which is cached with the
 //! material, so a steady frame walks three short lists and no graph.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use crate::nodes::NodeRef;
 use crate::renderer::Renderer;
 
 /// `NodeUpdateType`: how often a phase runs for one node.
@@ -102,28 +104,80 @@ enum UpdateTarget {
     RegisteredWeak(Weak<dyn NodeUpdate>),
 }
 
+/// `node.updateReference( frame )`: the object a guard is kept under.
+///
+/// Three's maps are `WeakMap`s, so a guard dies with its object. An address
+/// does not: the allocator hands it to the next one. A reference is an id
+/// that is never reused, so it can only be made from the object itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UpdateReference(ReferenceId);
+
+/// The two id counters a reference can come from, kept apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReferenceId {
+    /// A graph node, by [`NodeRef::key`].
+    Node(usize),
+    /// A shared object that is not a graph node, by its [`SharedIds`] id.
+    // IDs are thread-local, just like the Rc owners.
+    Shared(usize, std::marker::PhantomData<Rc<()>>),
+}
+
+impl UpdateReference {
+    /// The guard of a graph node.
+    pub(crate) fn node(node: &NodeRef) -> Self {
+        Self(ReferenceId::Node(node.key()))
+    }
+
+    /// The guard of the object `owner` shares, such as a texture that several
+    /// nodes fill. Every clone of `owner` gives the same reference.
+    pub fn shared<T: 'static>(owner: &Rc<T>) -> Self {
+        thread_local! {
+            static SHARED_IDS: RefCell<SharedIds> = RefCell::new(SharedIds::default());
+        }
+        let id = SHARED_IDS.with(|ids| ids.borrow_mut().id(owner));
+        Self(ReferenceId::Shared(id, std::marker::PhantomData))
+    }
+}
+
+/// Never-reused ids for shared objects that have none of their own.
+///
+/// Each entry's `Weak` keeps its allocation reserved, so an address found
+/// here is still the object it was recorded for.
+#[derive(Default)]
+struct SharedIds {
+    next: usize,
+    by_address: HashMap<usize, (Weak<dyn Any>, usize)>,
+}
+
+impl SharedIds {
+    fn id<T: 'static>(&mut self, owner: &Rc<T>) -> usize {
+        let address = Rc::as_ptr(owner).cast::<u8>() as usize;
+        if let Some((_, id)) = self.by_address.get(&address) {
+            return *id;
+        }
+        self.by_address
+            .retain(|_, (object, _)| object.strong_count() > 0);
+        let id = self.next;
+        self.next = id.checked_add(1).expect("shared update IDs exhausted");
+        let object: Rc<dyn Any> = owner.clone();
+        self.by_address
+            .insert(address, (Rc::downgrade(&object), id));
+        id
+    }
+}
+
 /// One entry of three's `updateBeforeNodes` / `updateNodes` /
 /// `updateAfterNodes`: the node, and `node.updateReference( frame )`, the
 /// identity its guard is kept under.
 #[derive(Clone)]
 pub(crate) struct UpdateNode {
-    pub(crate) reference: usize,
+    pub(crate) reference: UpdateReference,
     target: RefCell<UpdateTarget>,
 }
 
 impl UpdateNode {
-    /// An entry for `node`, guarded under its own address.
-    pub fn new<T: NodeUpdate + 'static>(node: Rc<T>) -> Self {
-        Self {
-            reference: Rc::as_ptr(&node) as *const u8 as usize,
-            target: RefCell::new(UpdateTarget::Owned(node)),
-        }
-    }
-
-    /// An entry guarded under `reference`, for a node that is a wrapper
-    /// around the thing that has the identity (a `CustomNode`, a
-    /// `ComputeFlow`).
-    pub(crate) fn with_reference(reference: usize, node: Rc<dyn NodeUpdate>) -> Self {
+    /// An entry for `node`, guarded under `reference`.
+    pub(crate) fn new(reference: UpdateReference, node: Rc<dyn NodeUpdate>) -> Self {
         Self {
             reference,
             target: RefCell::new(UpdateTarget::Owned(node)),
@@ -163,9 +217,7 @@ impl UpdateNode {
 
 impl std::fmt::Debug for UpdateNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("UpdateNode")
-            .field(&(self.reference as *const u8))
-            .finish()
+        f.debug_tuple("UpdateNode").field(&self.reference).finish()
     }
 }
 
@@ -192,7 +244,7 @@ struct Stamp {
 #[derive(Debug)]
 pub(crate) struct Claim {
     phase: UpdatePhase,
-    reference: usize,
+    reference: UpdateReference,
     ty: NodeUpdateType,
     previous: Stamp,
 }
@@ -221,7 +273,7 @@ pub struct NodeFrameState {
     open: bool,
     /// `updateBeforeMap` / `updateMap` / `updateAfterMap`, keyed on the
     /// update reference.
-    maps: HashMap<(UpdatePhase, usize), Stamp>,
+    maps: HashMap<(UpdatePhase, UpdateReference), Stamp>,
     /// `VelocityNode`'s and `Skinning.js`' previous-frame data: each object's
     /// last `matrixWorld`, each camera's last view and projection, each
     /// skeleton's last bones. Empty — and never walked — until a draw binds a
@@ -292,7 +344,7 @@ impl NodeFrameState {
     pub(crate) fn claim(
         &mut self,
         phase: UpdatePhase,
-        reference: usize,
+        reference: UpdateReference,
         ty: NodeUpdateType,
     ) -> Option<Claim> {
         let (frame_id, render_id) = (self.frame_id, self.render_id);
@@ -343,7 +395,7 @@ impl NodeFrameState {
 }
 
 /// A [`TEXTURE_UPDATES`] entry: the node's update reference, and the node.
-type TextureUpdate = (usize, Weak<dyn NodeUpdate>);
+type TextureUpdate = (UpdateReference, Weak<dyn NodeUpdate>);
 
 thread_local! {
     /// Which node fills a texture from its `updateBefore()`, by texture id:
@@ -359,7 +411,7 @@ thread_local! {
 /// Mark `texture_id` as filled by `node`'s `updateBefore()`: any material
 /// that binds the texture has `node` among its update-before nodes.
 pub(crate) fn register_texture_update<T: NodeUpdate + 'static>(texture_id: usize, node: &Rc<T>) {
-    let reference = Rc::as_ptr(node) as *const u8 as usize;
+    let reference = UpdateReference::shared(node);
     let node: Rc<dyn NodeUpdate> = node.clone();
     let weak = Rc::downgrade(&node);
     TEXTURE_UPDATES.with(|map| {
@@ -429,9 +481,21 @@ mod tests {
 
         // One node per update type in each phase, keyed apart.
         let nodes = [
-            (1usize, NodeUpdateType::Frame, "frame"),
-            (2, NodeUpdateType::Render, "render"),
-            (3, NodeUpdateType::Object, "object"),
+            (
+                UpdateReference(ReferenceId::Node(1)),
+                NodeUpdateType::Frame,
+                "frame",
+            ),
+            (
+                UpdateReference(ReferenceId::Node(2)),
+                NodeUpdateType::Render,
+                "render",
+            ),
+            (
+                UpdateReference(ReferenceId::Node(3)),
+                NodeUpdateType::Object,
+                "object",
+            ),
         ];
 
         for _frame in 0..2 {
@@ -505,29 +569,33 @@ mod tests {
     fn a_phase_that_does_not_count_runs_again() {
         let mut frame = NodeFrameState::default();
         let previous = frame.begin_render(0.0);
+        let (first, second) = (
+            UpdateReference(ReferenceId::Node(7)),
+            UpdateReference(ReferenceId::Node(8)),
+        );
 
         let claim = frame
-            .claim(UpdatePhase::Before, 7, NodeUpdateType::Frame)
+            .claim(UpdatePhase::Before, first, NodeUpdateType::Frame)
             .expect("first claim");
         // Re-entered while it runs: refused.
         assert!(frame
-            .claim(UpdatePhase::Before, 7, NodeUpdateType::Frame)
+            .claim(UpdatePhase::Before, first, NodeUpdateType::Frame)
             .is_none());
         frame.settle(claim, false);
         let claim = frame
-            .claim(UpdatePhase::Before, 7, NodeUpdateType::Frame)
+            .claim(UpdatePhase::Before, first, NodeUpdateType::Frame)
             .expect("runs again after a false");
         frame.settle(claim, true);
         assert!(frame
-            .claim(UpdatePhase::Before, 7, NodeUpdateType::Frame)
+            .claim(UpdatePhase::Before, first, NodeUpdateType::Frame)
             .is_none());
 
         let claim = frame
-            .claim(UpdatePhase::After, 8, NodeUpdateType::Frame)
+            .claim(UpdatePhase::After, second, NodeUpdateType::Frame)
             .unwrap();
         frame.settle(claim, false);
         assert!(frame
-            .claim(UpdatePhase::After, 8, NodeUpdateType::Frame)
+            .claim(UpdatePhase::After, second, NodeUpdateType::Frame)
             .is_some());
         frame.end_render(previous, true);
     }
@@ -545,5 +613,49 @@ mod tests {
         assert_eq!(frame.render_id, outer_id);
         frame.end_render(outer, true);
         assert_eq!(frame.frame_id, 1);
+    }
+
+    struct FrameNode;
+
+    impl NodeUpdate for FrameNode {
+        fn update_before_type(&self) -> NodeUpdateType {
+            NodeUpdateType::Frame
+        }
+    }
+
+    /// Three's `WeakMap` keys on the node, so a node made after another was
+    /// dropped updates in the same frame, wherever it was allocated (#73).
+    #[test]
+    fn a_registered_node_never_inherits_a_dropped_nodes_guard() {
+        let mut frame = NodeFrameState::default();
+        let previous = frame.begin_render(0.0);
+        for i in 0..64 {
+            let texture = crate::textures::Texture::new(1, 1, None);
+            let node = Rc::new(FrameNode);
+            register_texture_update(texture.id(), &node);
+            let entry = texture_update(texture.id()).expect("registered");
+            let claim = frame
+                .claim(UpdatePhase::Before, entry.reference, NodeUpdateType::Frame)
+                .unwrap_or_else(|| panic!("node {i} was taken for a dropped one"));
+            frame.settle(claim, true);
+        }
+        frame.end_render(previous, true);
+    }
+
+    /// `updateReference()` is the node: every texture a pass fills, and the
+    /// weak entry a compile makes, share the pass's one guard.
+    #[test]
+    fn every_texture_of_a_node_shares_its_guard() {
+        let node = Rc::new(FrameNode);
+        let other = Rc::new(FrameNode);
+        let textures: [_; 3] = std::array::from_fn(|_| crate::textures::Texture::new(1, 1, None));
+        register_texture_update(textures[0].id(), &node);
+        register_texture_update(textures[1].id(), &other);
+        register_texture_update(textures[2].id(), &node);
+        let reference = |i: usize| texture_update(textures[i].id()).unwrap().reference;
+        assert_eq!(reference(0), reference(2));
+        assert_ne!(reference(0), reference(1));
+        let (weak, _) = texture_update_weak(textures[2].id()).unwrap();
+        assert_eq!(weak.reference, reference(0));
     }
 }
