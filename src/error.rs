@@ -71,6 +71,15 @@ pub enum Error {
         /// The loader's message.
         reason: String,
     },
+    /// A texture file an addon loader (`DDSLoader`, `TGALoader`, `EXRLoader`,
+    /// …) rejected. `loader` is the three.js class name and `reason` its own
+    /// message, less the `THREE.<loader>: ` prefix, where it has one.
+    TextureLoader {
+        /// The three.js loader class, e.g. `"DDSLoader"`.
+        loader: &'static str,
+        /// The loader's message.
+        reason: String,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -290,7 +299,7 @@ impl fmt::Display for Error {
             }
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
-            Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
+            Self::Lut { loader, reason } | Self::TextureLoader { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }

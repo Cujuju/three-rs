@@ -3,9 +3,11 @@
 mod animation_loader;
 mod buffer_geometry_loader;
 pub mod cache;
+mod compressed_texture_loader;
 mod configured_loader;
 mod cube_texture_loader;
 mod data_texture_loader;
+mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
 mod font_loader;
@@ -13,7 +15,9 @@ mod gif;
 mod gltf_loader;
 mod hdr_cube_texture_loader;
 mod hdr_loader;
+mod ies_loader;
 mod ktx2_loader;
+mod ktx_loader;
 mod loader;
 pub mod loader_utils;
 mod loading_manager;
@@ -26,23 +30,29 @@ pub mod meshopt;
 mod nfc;
 mod nfc_table;
 mod obj_loader;
+mod pvr_loader;
 pub(crate) mod texture_loader;
+mod tga_loader;
 mod ultra_hdr_loader;
 
 pub use animation_loader::AnimationLoader;
 pub use buffer_geometry_loader::BufferGeometryLoader;
+pub use compressed_texture_loader::{CompressedTexData, CompressedTextureLoader};
 pub use configured_loader::{ConfigureLoader, ConfiguredLoader};
 pub use cube_texture_loader::CubeTextureLoader;
 pub use data_texture_loader::{DataTextureLoader, TexData, TexelData};
+pub use dds_loader::DdsLoader;
 pub use font_loader::{Font, FontLoader, TextDirection};
 pub use gltf_loader::{
     Gltf, GltfCamera, GltfImage, GltfLoader, GltfMaterial, GltfPrimitive, GltfTexture,
 };
 pub use hdr_cube_texture_loader::HdrCubeTextureLoader;
 pub use hdr_loader::{HdrData, HdrLoader, HdrTexData};
+pub use ies_loader::IesLoader;
 pub use ktx2_loader::{
     EngineFormat, EngineType, Ktx2Class, Ktx2ColorSpace, Ktx2Loader, Ktx2Support, Ktx2Texture,
 };
+pub use ktx_loader::KtxLoader;
 pub use loader::{Loader, LoaderBase, DEFAULT_MATERIAL_NAME};
 pub use loading_manager::{
     default_loading_manager, AbortController, AbortSignal, HandlerId, LoadingManager,
@@ -51,5 +61,7 @@ pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use obj_loader::{Obj, ObjLoader};
+pub use pvr_loader::PvrLoader;
 pub use texture_loader::TextureLoader;
+pub use tga_loader::{TgaLoader, TgaTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};

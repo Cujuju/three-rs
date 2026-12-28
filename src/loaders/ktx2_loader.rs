@@ -54,7 +54,7 @@ use ktx2::{ColorPrimaries, Format, SupercompressionScheme, TransferFunction};
 use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use crate::error::Error;
 use crate::math::ColorSpace;
-use crate::textures::{MinFilter, Mipmap, Texture, TextureFilter};
+use crate::textures::{CubeTexture, MinFilter, Mipmap, Texture, TextureFilter};
 
 /// `KTX2Loader.workerConfig` — which compressed families the device can
 /// sample, as `detectSupport()` found them.
@@ -242,6 +242,132 @@ pub enum EngineFormat {
     RgbaAstc12x12 = 37821,
 }
 
+impl EngineFormat {
+    /// Every variant, for [`from_constant`](Self::from_constant).
+    const ALL: &[Self] = &[
+        Self::Alpha,
+        Self::Rgb,
+        Self::Rgba,
+        Self::Depth,
+        Self::DepthStencil,
+        Self::Red,
+        Self::RedInteger,
+        Self::Rg,
+        Self::RgInteger,
+        Self::RgbInteger,
+        Self::RgbaInteger,
+        Self::RgbS3tcDxt1,
+        Self::RgbaS3tcDxt1,
+        Self::RgbaS3tcDxt3,
+        Self::RgbaS3tcDxt5,
+        Self::RgbPvrtc4bppV1,
+        Self::RgbPvrtc2bppV1,
+        Self::RgbaPvrtc4bppV1,
+        Self::RgbaPvrtc2bppV1,
+        Self::RgbEtc1,
+        Self::RedRgtc1,
+        Self::SignedRedRgtc1,
+        Self::RedGreenRgtc2,
+        Self::SignedRedGreenRgtc2,
+        Self::RgbaBptc,
+        Self::RgbBptcSigned,
+        Self::RgbBptcUnsigned,
+        Self::R11Eac,
+        Self::SignedR11Eac,
+        Self::Rg11Eac,
+        Self::SignedRg11Eac,
+        Self::RgbEtc2,
+        Self::RgbaEtc2Eac,
+        Self::RgbaAstc4x4,
+        Self::RgbaAstc5x4,
+        Self::RgbaAstc5x5,
+        Self::RgbaAstc6x5,
+        Self::RgbaAstc6x6,
+        Self::RgbaAstc8x5,
+        Self::RgbaAstc8x6,
+        Self::RgbaAstc8x8,
+        Self::RgbaAstc10x5,
+        Self::RgbaAstc10x6,
+        Self::RgbaAstc10x8,
+        Self::RgbaAstc10x10,
+        Self::RgbaAstc12x10,
+        Self::RgbaAstc12x12,
+    ];
+
+    /// The format a three.js constant names. The compressed ones are the
+    /// OpenGL enums, which is what a KTX 1.0 file stores.
+    pub fn from_constant(constant: u32) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|format| *format as u32 == constant)
+    }
+
+    /// `WebGPUTextureUtils.getFormat()` for a `CompressedTexture` of
+    /// `UnsignedByteType`: every block format, and the `RGBAFormat` that
+    /// `DDSLoader` gives an uncompressed file. `None` where WebGPU has no such
+    /// format, as for PVRTC.
+    pub(crate) fn compressed_gpu_format(self, srgb: bool) -> Option<wgpu::TextureFormat> {
+        use wgpu::{AstcBlock as B, AstcChannel, TextureFormat as G};
+        let astc = |block| G::Astc {
+            block,
+            channel: AstcChannel::Unorm,
+        };
+        let linear = match self {
+            Self::Rgba => G::Rgba8Unorm,
+            Self::RgbS3tcDxt1 | Self::RgbaS3tcDxt1 => G::Bc1RgbaUnorm,
+            Self::RgbaS3tcDxt3 => G::Bc2RgbaUnorm,
+            Self::RgbaS3tcDxt5 => G::Bc3RgbaUnorm,
+            Self::RedRgtc1 => G::Bc4RUnorm,
+            Self::SignedRedRgtc1 => G::Bc4RSnorm,
+            Self::RedGreenRgtc2 => G::Bc5RgUnorm,
+            Self::SignedRedGreenRgtc2 => G::Bc5RgSnorm,
+            Self::RgbaBptc => G::Bc7RgbaUnorm,
+            Self::RgbBptcSigned => G::Bc6hRgbFloat,
+            Self::RgbBptcUnsigned => G::Bc6hRgbUfloat,
+            Self::RgbEtc1 | Self::RgbEtc2 => G::Etc2Rgb8Unorm,
+            Self::RgbaEtc2Eac => G::Etc2Rgba8Unorm,
+            Self::R11Eac => G::EacR11Unorm,
+            Self::SignedR11Eac => G::EacR11Snorm,
+            Self::Rg11Eac => G::EacRg11Unorm,
+            Self::SignedRg11Eac => G::EacRg11Snorm,
+            Self::RgbaAstc4x4 => astc(B::B4x4),
+            Self::RgbaAstc5x4 => astc(B::B5x4),
+            Self::RgbaAstc5x5 => astc(B::B5x5),
+            Self::RgbaAstc6x5 => astc(B::B6x5),
+            Self::RgbaAstc6x6 => astc(B::B6x6),
+            Self::RgbaAstc8x5 => astc(B::B8x5),
+            Self::RgbaAstc8x6 => astc(B::B8x6),
+            Self::RgbaAstc8x8 => astc(B::B8x8),
+            Self::RgbaAstc10x5 => astc(B::B10x5),
+            Self::RgbaAstc10x6 => astc(B::B10x6),
+            Self::RgbaAstc10x8 => astc(B::B10x8),
+            Self::RgbaAstc10x10 => astc(B::B10x10),
+            Self::RgbaAstc12x10 => astc(B::B12x10),
+            Self::RgbaAstc12x12 => astc(B::B12x12),
+            Self::Alpha
+            | Self::Rgb
+            | Self::Depth
+            | Self::DepthStencil
+            | Self::RedInteger
+            | Self::RgInteger
+            | Self::RgbInteger
+            | Self::RgbaInteger
+            | Self::Red
+            | Self::Rg
+            | Self::RgbPvrtc4bppV1
+            | Self::RgbPvrtc2bppV1
+            | Self::RgbaPvrtc4bppV1
+            | Self::RgbaPvrtc2bppV1 => return None,
+        };
+        Some(if srgb {
+            linear.add_srgb_suffix()
+        } else {
+            linear
+        })
+    }
+}
+
 /// `texture.type` — likewise the `constants.js` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -291,6 +417,15 @@ pub enum Ktx2ColorSpace {
 }
 
 impl Ktx2ColorSpace {
+    /// The port's colour space with the same transfer function; it has no P3.
+    fn engine(self) -> ColorSpace {
+        match self {
+            Ktx2ColorSpace::NoColorSpace => ColorSpace::NoColorSpace,
+            Ktx2ColorSpace::Srgb | Ktx2ColorSpace::DisplayP3 => ColorSpace::Srgb,
+            Ktx2ColorSpace::LinearSrgb | Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearSrgb,
+        }
+    }
+
     /// The string three's colour-space constants are.
     pub fn name(self) -> &'static str {
         match self {
@@ -1043,23 +1178,9 @@ impl Ktx2Texture {
     /// HDR ASTC at all. The port does the same rather than invent an HDR
     /// path; no file in the three.js checkout is one.
     pub(crate) fn gpu_format(&self) -> Result<wgpu::TextureFormat, Error> {
-        use wgpu::{AstcBlock, AstcChannel, TextureFormat as G};
+        use wgpu::TextureFormat as G;
         let srgb = self.color_space.is_srgb_transfer();
         let pick = |linear: G, srgb_format: G| if srgb { srgb_format } else { linear };
-        let astc = |block| {
-            if srgb {
-                G::Astc {
-                    block,
-                    channel: AstcChannel::UnormSrgb,
-                }
-            } else {
-                G::Astc {
-                    block,
-                    channel: AstcChannel::Unorm,
-                }
-            }
-        };
-
         use EngineFormat as F;
         use EngineType as T;
         Ok(match (self.format, self.texture_type) {
@@ -1076,30 +1197,14 @@ impl Ktx2Texture {
             (F::Rgb, T::UnsignedInt5999) => G::Rgb9e5Ufloat,
             (F::Rgb, T::UnsignedInt101111) => G::Rg11b10Ufloat,
 
-            (F::RgbS3tcDxt1 | F::RgbaS3tcDxt1, _) => pick(G::Bc1RgbaUnorm, G::Bc1RgbaUnormSrgb),
-            (F::RgbaS3tcDxt5, _) => pick(G::Bc3RgbaUnorm, G::Bc3RgbaUnormSrgb),
-            (F::RedRgtc1, _) => G::Bc4RUnorm,
-            (F::SignedRedRgtc1, _) => G::Bc4RSnorm,
-            (F::RedGreenRgtc2, _) => G::Bc5RgUnorm,
-            (F::SignedRedGreenRgtc2, _) => G::Bc5RgSnorm,
-            (F::RgbaBptc, _) => pick(G::Bc7RgbaUnorm, G::Bc7RgbaUnormSrgb),
-            (F::RgbBptcUnsigned, _) => G::Bc6hRgbUfloat,
-
-            (F::RgbEtc1 | F::RgbEtc2, _) => pick(G::Etc2Rgb8Unorm, G::Etc2Rgb8UnormSrgb),
-            (F::RgbaEtc2Eac, _) => pick(G::Etc2Rgba8Unorm, G::Etc2Rgba8UnormSrgb),
-            (F::R11Eac, _) => G::EacR11Unorm,
-            (F::SignedR11Eac, _) => G::EacR11Snorm,
-            (F::Rg11Eac, _) => G::EacRg11Unorm,
-            (F::SignedRg11Eac, _) => G::EacRg11Snorm,
-
-            (F::RgbaAstc4x4, _) => astc(AstcBlock::B4x4),
-            (F::RgbaAstc6x6, _) => astc(AstcBlock::B6x6),
-
             (format, texture_type) => {
-                return Err(Error::UnsupportedFormat {
-                    what: "KTX2 texture format",
-                    value: format!("{format:?} / {texture_type:?} has no WebGPU format"),
-                })
+                return match format.compressed_gpu_format(srgb) {
+                    Some(compressed) if compressed.is_compressed() => Ok(compressed),
+                    _ => Err(Error::UnsupportedFormat {
+                        what: "KTX2 texture format",
+                        value: format!("{format:?} / {texture_type:?} has no WebGPU format"),
+                    }),
+                }
             }
         })
     }
@@ -1113,11 +1218,7 @@ impl Ktx2Texture {
     /// but no gamut conversion follows, since the port has no P3 working space.
     pub fn into_texture(self) -> Result<Texture, Error> {
         let format = self.gpu_format()?;
-        let color_space = match self.color_space {
-            Ktx2ColorSpace::NoColorSpace => ColorSpace::NoColorSpace,
-            Ktx2ColorSpace::Srgb | Ktx2ColorSpace::DisplayP3 => ColorSpace::Srgb,
-            Ktx2ColorSpace::LinearSrgb | Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearSrgb,
-        };
+        let color_space = self.color_space.engine();
 
         let mut faces = self.faces;
         let mipmaps = faces.swap_remove(0);
@@ -1133,7 +1234,8 @@ impl Ktx2Texture {
                 return Err(Error::UnsupportedFormat {
                     what: "KTX2 texture class",
                     value: format!(
-                        "{} (the loader reads it; the renderer has no upload path for it yet)",
+                        "{} is not a 2D texture (a cube is into_cube_texture's; the renderer has no \
+                         upload path for a 3D one)",
                         self.class.name()
                     ),
                 })
@@ -1156,6 +1258,21 @@ impl Ktx2Texture {
             }
         }
 
+        Ok(texture)
+    }
+
+    /// The same for a `CompressedCubeTexture`, the class of a six-face file.
+    pub fn into_cube_texture(self) -> Result<CubeTexture, Error> {
+        if self.class != Ktx2Class::CompressedCubeTexture {
+            return Err(Error::UnsupportedFormat {
+                what: "KTX2 texture class",
+                value: format!("{} is not a cube texture", self.class.name()),
+            });
+        }
+        let format = self.gpu_format()?;
+        let texture = CubeTexture::compressed(self.faces, format);
+        texture.set_color_space(self.color_space.engine());
+        texture.set_filters(self.min_filter, self.mag_filter);
         Ok(texture)
     }
 }

@@ -7,7 +7,7 @@
 
 use std::cell::Ref;
 
-use super::texture::MinFilter;
+use super::texture::{MinFilter, Mipmap};
 use super::{TextureFilter, TextureId, TextureType};
 use crate::math::{ColorSpace, Transfer};
 use std::cell::RefCell;
@@ -101,6 +101,9 @@ pub struct CubeTextureInner {
     pub mag_filter: TextureFilter,
     /// `texture.minFilter`.
     pub min_filter: MinFilter,
+    /// The format of a `CompressedCubeTexture`, whose faces are not in the
+    /// RGBA layout `texture_type` names. `None` for every other cube.
+    pub compressed_format: Option<wgpu::TextureFormat>,
     pub(crate) gpu: Option<wgpu::Texture>,
 }
 
@@ -141,10 +144,35 @@ impl CubeTexture {
                 anisotropy: 1,
                 mag_filter: TextureFilter::Linear,
                 min_filter: MinFilter::LinearMipmapLinear,
+                compressed_format: None,
                 gpu: None,
             })),
             TextureId::next(),
         )
+    }
+
+    /// `new CompressedCubeTexture( images, format )`: six faces, px, nx, py,
+    /// ny, pz, nz, each with all its levels, base level first, laid out in
+    /// `format`. Nothing is generated and nothing is flipped.
+    pub fn compressed(faces: Vec<Vec<Mipmap>>, format: wgpu::TextureFormat) -> Self {
+        assert_eq!(faces.len(), 6, "three-rs: a cube texture has six faces");
+        let levels = faces[0].len();
+        assert!(
+            levels > 0 && faces.iter().all(|face| face.len() == levels),
+            "three-rs: the faces of a CompressedCubeTexture have the same number of levels"
+        );
+        let mut by_level = vec![Vec::with_capacity(faces.len()); levels];
+        for (level, image) in faces.into_iter().flat_map(|f| f.into_iter().enumerate()) {
+            by_level[level].push(image);
+        }
+        let texture = Self::new(by_level.remove(0));
+        {
+            let mut inner = texture.0.borrow_mut();
+            inner.mipmaps = by_level;
+            inner.generate_mipmaps = false;
+            inner.compressed_format = Some(format);
+        }
+        texture
     }
 
     /// `new CubeRenderTarget( size ).texture` — six faces of the right shape
@@ -283,6 +311,7 @@ impl CubeTexture {
                 anisotropy: inner.anisotropy,
                 mag_filter: inner.mag_filter,
                 min_filter: inner.min_filter,
+                compressed_format: inner.compressed_format,
                 gpu: None,
             })),
             TextureId::next(),
@@ -304,6 +333,13 @@ impl CubeTexture {
     /// `HalfFloatType` has no sRGB variant and never wants one — the HDR faces
     /// are `LinearSRGBColorSpace`, i.e. the working space itself.
     pub fn gpu_format(&self) -> wgpu::TextureFormat {
+        let compressed_format = self.0.borrow().compressed_format;
+        if let Some(format) = compressed_format {
+            return match self.color_space() {
+                ColorSpace::Srgb => format.add_srgb_suffix(),
+                ColorSpace::NoColorSpace | ColorSpace::LinearSrgb => format.remove_srgb_suffix(),
+            };
+        }
         match self.texture_type() {
             TextureType::HalfFloat => wgpu::TextureFormat::Rgba16Float,
             _ => match self.color_space().transfer() {
