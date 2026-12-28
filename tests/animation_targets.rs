@@ -166,6 +166,7 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("mesh", ".map.rotation", vec![0.5]),
         ("mesh", ".map.wrapS", vec![1000.0]),
         ("mesh", ".map.channel", vec![1.0]),
+        ("mesh", ".map.mipmapsAutoUpdate", vec![0.0]),
         ("mesh", ".map.minFilter", vec![1003.0]),
         ("mesh", ".bones[hip].position", vec![1.0, 2.0, 3.0]),
         ("materials", ".material[1].opacity", vec![0.5]),

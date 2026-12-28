@@ -218,6 +218,7 @@ pub(crate) fn texture_accessor(name: &str) -> Option<Accessor<TextureInner>> {
         "anisotropy" => |t| Some(V::Level(&mut t.anisotropy)),
         "flipY" => |t| Some(V::Flag(&mut t.flip_y)),
         "generateMipmaps" => |t| Some(V::Flag(&mut t.generate_mipmaps)),
+        "mipmapsAutoUpdate" => |t| Some(V::Flag(&mut t.mipmaps_auto_update)),
         "premultiplyAlpha" => |t| Some(V::Flag(&mut t.premultiply_alpha)),
         _ => return None,
     };
