@@ -99,8 +99,7 @@ sites.
   and `copy()` / `toJSON()`.
 * `onBeforeShadow()` — a batch that casts a shadow re-sorts against the shadow
   camera. No rung has a shadow-casting batch.
-* The wireframe multiplier in `onBeforeRender()` (`multiDrawMultiplier`), and
-  `ArrayCamera` frustums.
+* The wireframe multiplier in `onBeforeRender()` (`multiDrawMultiplier`).
 * The default sorts (`sortOpaque` / `sortTransparent`) are ported but untested
   by the ladder: this example always installs its own `sortFunction`.
 * `reversedDepth`, which r186 passes to `setFromProjectionMatrix()` and which

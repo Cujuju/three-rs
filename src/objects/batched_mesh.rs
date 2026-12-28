@@ -12,6 +12,7 @@
 
 use std::rc::Rc;
 
+use crate::cameras::PerspectiveCamera;
 use crate::core::{
     ArrayKind, BufferAttribute, BufferGeometry, Index, Object3D, ObjectRef, TypedArray,
 };
@@ -119,6 +120,16 @@ pub struct BatchedMesh {
     pub sort_objects: bool,
     /// `customSort`, set by [`set_custom_sort`](Self::set_custom_sort).
     pub custom_sort: Option<CustomSort>,
+    /// `BatchedMesh.boundingBox` — every active instance's box, in object
+    /// space. `None` until [`compute_bounding_box`](Self::compute_bounding_box).
+    pub bounding_box: Option<Box3>,
+    /// `BatchedMesh.boundingSphere` — every active instance's sphere, in
+    /// object space. This is what culls the whole batch.
+    ///
+    /// The first cull fills it when it is `None`. As in three.js nothing
+    /// invalidates it: after moving or adding instances, call
+    /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) again.
+    pub bounding_sphere: Option<Sphere>,
 
     instance_info: Vec<InstanceInfo>,
     geometry_info: Vec<GeometryInfo>,
@@ -178,6 +189,8 @@ impl BatchedMesh {
             per_object_frustum_culled: true,
             sort_objects: true,
             custom_sort: None,
+            bounding_box: None,
+            bounding_sphere: None,
             instance_info: Vec::new(),
             geometry_info: Vec::new(),
             next_index_start: 0,
@@ -487,7 +500,11 @@ impl BatchedMesh {
         info.start = start;
         info.count = count;
         info.bounding_box = None;
-        info.bounding_sphere = None;
+        // three.js clones `geometry.boundingSphere` when it is set; the port's
+        // field is that same explicit sphere.
+        info.bounding_sphere = geometry
+            .bounding_sphere
+            .map(|sphere| Sphere::new(sphere.center, sphere.radius));
 
         self.visibility_changed = true;
         geometry_id
@@ -617,6 +634,70 @@ impl BatchedMesh {
         self.geometry_info[geometry_id].bounding_sphere
     }
 
+    /// `computeBoundingBox()` — each active instance's geometry box pushed
+    /// through its matrix, unioned. Invisible instances count, as in three.js.
+    ///
+    /// Clears the box when the packed geometry has no CPU positions.
+    pub fn compute_bounding_box(&mut self) {
+        let geometry = &self.mesh.geometry;
+        if geometry.position().is_none() || geometry.has_external_shape() {
+            self.bounding_box = None;
+            return;
+        }
+
+        let mut bounding_box = Box3::default();
+        bounding_box.make_empty();
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if !info.active {
+                continue;
+            }
+            let Some(mut instance_box) = self.bounding_box_at(info.geometry_index) else {
+                continue;
+            };
+            instance_box.apply_matrix4(&self.matrix_at(i));
+            bounding_box.union(&instance_box);
+        }
+        self.bounding_box = Some(bounding_box);
+    }
+
+    /// `computeBoundingSphere()` — each active instance's geometry sphere
+    /// pushed through its matrix, unioned. Invisible instances count, as in
+    /// three.js.
+    ///
+    /// A packed geometry backed by external GPU buffers has no per-geometry
+    /// bounds, so its explicit `bounding_sphere` stands in for each of them.
+    /// Without one, or with no `position` at all, the sphere is cleared.
+    pub fn compute_bounding_sphere(&mut self) {
+        let geometry = &self.mesh.geometry;
+        let external = geometry.has_external_shape();
+        let packed_sphere = geometry
+            .bounding_sphere
+            .filter(|_| external)
+            .map(|sphere| Sphere::new(sphere.center, sphere.radius));
+        if geometry.position().is_none() || (external && packed_sphere.is_none()) {
+            self.bounding_sphere = None;
+            return;
+        }
+
+        let mut bounding_sphere = Sphere::default();
+        bounding_sphere.make_empty();
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if !info.active {
+                continue;
+            }
+            let Some(mut sphere) =
+                packed_sphere.or_else(|| self.bounding_sphere_at(info.geometry_index))
+            else {
+                continue;
+            };
+            sphere.apply_matrix4(&self.matrix_at(i));
+            bounding_sphere.union(&sphere);
+        }
+        self.bounding_sphere = Some(bounding_sphere);
+    }
+
     /// `BatchedMesh.raycast( raycaster, intersects )` — `Mesh.raycast()` once
     /// per active, visible instance, over that instance's geometry range with
     /// its per-geometry bounds and `matrixWorld × instanceMatrix`, each hit
@@ -700,6 +781,21 @@ impl BatchedMesh {
 
     /// `onBeforeRender( renderer, scene, camera, geometry, material )`.
     pub fn on_before_render(&mut self, matrix_world: &Matrix4, camera: &BatchCamera) {
+        self.on_before_render_array(matrix_world, camera, &[]);
+    }
+
+    /// [`on_before_render`](Self::on_before_render) for `camera.isArrayCamera`:
+    /// an instance is kept when any of `sub_cameras` sees it. An empty slice is
+    /// every other camera, which culls against `camera` itself.
+    ///
+    /// Unlike `FrustumArray.setFromArrayCamera()`, the frustums are taken into
+    /// the batch's local frame; see `docs/nodes.md` §8.
+    pub(crate) fn on_before_render_array(
+        &mut self,
+        matrix_world: &Matrix4,
+        camera: &BatchCamera,
+        sub_cameras: &[PerspectiveCamera],
+    ) {
         if !self.visibility_changed && !self.per_object_frustum_culled && !self.sort_objects {
             return;
         }
@@ -712,13 +808,35 @@ impl BatchedMesh {
             .as_ref()
             .map_or(1, |index| index.kind().bytes_per_element());
 
-        let mut frustum = Frustum::default();
-        if self.per_object_frustum_culled {
+        let local_frustum = |projection: &Matrix4, view: &Matrix4, system: CoordinateSystem| {
             let mut m = Matrix4::identity();
-            m.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+            m.multiply_matrices(projection, view);
             m.multiply(matrix_world);
-            frustum.set_from_projection_matrix(&m, camera.coordinate_system, false);
-        }
+            let mut frustum = Frustum::default();
+            frustum.set_from_projection_matrix(&m, system, false);
+            frustum
+        };
+        let frustums: Vec<Frustum> = if !self.per_object_frustum_culled {
+            Vec::new()
+        } else if sub_cameras.is_empty() {
+            vec![local_frustum(
+                &camera.projection_matrix,
+                &camera.matrix_world_inverse,
+                camera.coordinate_system,
+            )]
+        } else {
+            sub_cameras
+                .iter()
+                .map(|sub| {
+                    local_frustum(
+                        &sub.projection_matrix,
+                        &sub.matrix_world_inverse,
+                        sub.coordinate_system,
+                    )
+                })
+                .collect()
+        };
+        let in_view = |sphere: &Sphere| frustums.iter().any(|f| f.intersects_sphere(sphere));
 
         let mut multi_draw_count = 0usize;
 
@@ -745,7 +863,7 @@ impl BatchedMesh {
                 let center = match self.bounding_sphere_at(geometry_id) {
                     Some(mut sphere) => {
                         sphere.apply_matrix4(&matrix);
-                        if self.per_object_frustum_culled && !frustum.intersects_sphere(&sphere) {
+                        if self.per_object_frustum_culled && !in_view(&sphere) {
                             continue;
                         }
                         sphere.center
@@ -829,7 +947,7 @@ impl BatchedMesh {
                     match self.bounding_sphere_at(geometry_id) {
                         Some(mut sphere) => {
                             sphere.apply_matrix4(&matrix);
-                            !frustum.intersects_sphere(&sphere)
+                            !in_view(&sphere)
                         }
                         None => false,
                     }
@@ -909,4 +1027,59 @@ fn copy_attribute_data(src: &BufferAttribute, target: &mut BufferAttribute, targ
         }
     }
     target.set_needs_update();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometries::box_geometry;
+
+    /// Under an `ArrayCamera` an instance is kept when any sub-camera sees it.
+    /// Three instances at x = -20, 0, 20 and sub-cameras over the outer two:
+    /// three.js (5f610f5) draws instances 0 and 2. A translated batch gives the
+    /// same answer, which three.js' world-space frustums do not.
+    #[test]
+    fn array_camera_culls_instances_against_every_sub_camera() {
+        let sub_cameras: Vec<PerspectiveCamera> = [-20.0, 20.0]
+            .into_iter()
+            .map(|x| {
+                let mut camera = PerspectiveCamera::new(40.0, 1.0, 0.1, 100.0);
+                camera.node.borrow_mut().position.set(x, 0.0, 10.0);
+                camera.update_matrix_world();
+                camera
+            })
+            .collect();
+        let mut outer = PerspectiveCamera::new(50.0, 1.0, 0.1, 2000.0);
+        outer.node.borrow_mut().position.set(0.0, 0.0, 10.0);
+        outer.update_matrix_world();
+        let batch_camera = BatchCamera {
+            projection_matrix: outer.projection_matrix,
+            matrix_world_inverse: outer.matrix_world_inverse,
+            matrix_world: outer.node.borrow().matrix_world,
+            coordinate_system: outer.coordinate_system,
+            far: outer.far,
+        };
+
+        for batch_x in [0.0, 300.0] {
+            let mut matrix_world = Matrix4::identity();
+            matrix_world.make_translation(batch_x, 0.0, 0.0);
+            let node = BatchedMesh::new(3, 24, 36, MeshBasicNodeMaterial::default());
+            let mut object = node.borrow_mut();
+            let batched = object.payload.batched_mesh_mut().unwrap();
+            let geometry = batched.add_geometry(&box_geometry(1.0, 1.0, 1.0, 1, 1, 1));
+            for x in [-20.0, 0.0, 20.0] {
+                let id = batched.add_instance(geometry);
+                let mut matrix = Matrix4::identity();
+                matrix.make_translation(x - batch_x, 0.0, 0.0);
+                batched.set_matrix_at(id, &matrix);
+            }
+            for sort_objects in [true, false] {
+                batched.sort_objects = sort_objects;
+                batched.on_before_render_array(&matrix_world, &batch_camera, &sub_cameras);
+                let mut drawn = batched.indirect_prefix(batched.multi_draw_count());
+                drawn.sort_unstable();
+                assert_eq!(drawn, [0, 2], "batch at {batch_x}, sort {sort_objects}");
+            }
+        }
+    }
 }

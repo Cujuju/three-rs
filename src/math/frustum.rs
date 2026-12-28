@@ -120,7 +120,18 @@ impl Frustum {
     /// intersect, where three.js would throw), while a geometry whose shape is
     /// backed by an external GPU buffer with no explicit `bounding_sphere`
     /// returns `true` (conservatively visible).
+    ///
+    /// An `InstancedMesh` or `BatchedMesh` whose `bounding_sphere` is `None`
+    /// has it computed and stored first, as in three.js, which mutably borrows
+    /// `object`.
     pub fn intersects_object(&self, object: &ObjectRef) -> bool {
+        let needs_sphere = object.borrow().payload.lacks_bounding_sphere();
+        if needs_sphere {
+            object
+                .borrow_mut()
+                .payload
+                .compute_missing_bounding_sphere();
+        }
         self.intersects_object_node(&object.borrow())
     }
 

@@ -309,9 +309,11 @@ impl Payload {
     ///
     /// three.js' `intersectsObject` reads `object.boundingSphere` when the
     /// object has one and falls back to `geometry.boundingSphere` otherwise;
-    /// [`InstancedMesh::bounding_sphere`] is that field, and it is the only way
-    /// an instanced draw whose instances are spread out is not culled as a
-    /// point at its own origin.
+    /// [`InstancedMesh::bounding_sphere`] and [`BatchedMesh::bounding_sphere`]
+    /// are that field, and it is the only way a draw whose instances are spread
+    /// out is not culled as a point at its own origin. Callers that cull run
+    /// [`compute_missing_bounding_sphere`](Self::compute_missing_bounding_sphere)
+    /// first.
     pub(crate) fn bounding_sphere_in(&self, matrix_world: &Matrix4) -> Option<Sphere> {
         match self {
             Payload::Line(line) => line.bounding_sphere_in(matrix_world),
@@ -327,6 +329,14 @@ impl Payload {
                 }
                 None => instanced.mesh.bounding_sphere_in(matrix_world),
             },
+            Payload::BatchedMesh(batched) => match batched.bounding_sphere {
+                Some(bounding_sphere) => {
+                    let mut sphere = bounding_sphere;
+                    sphere.apply_matrix4(matrix_world);
+                    Some(sphere)
+                }
+                None => batched.mesh.bounding_sphere_in(matrix_world),
+            },
             // `Frustum.intersectsObject` prefers the object's own
             // `boundingSphere` — `SkinnedMesh.computeBoundingSphere()` puts the
             // posed skin there — and falls back to the geometry's.
@@ -339,6 +349,30 @@ impl Payload {
                 None => skin.mesh.bounding_sphere_in(matrix_world),
             },
             _ => self.mesh()?.bounding_sphere_in(matrix_world),
+        }
+    }
+
+    /// Whether this is an instanced or batched mesh whose own bounding sphere
+    /// has not been computed — `object.boundingSphere === null`.
+    pub(crate) fn lacks_bounding_sphere(&self) -> bool {
+        match self {
+            Payload::InstancedMesh(instanced) => instanced.bounding_sphere.is_none(),
+            Payload::BatchedMesh(batched) => batched.bounding_sphere.is_none(),
+            _ => false,
+        }
+    }
+
+    /// `if ( object.boundingSphere === null ) object.computeBoundingSphere()`,
+    /// the first step of `Frustum.intersectsObject()`. Cached from then on, as
+    /// in three.js: a later `setMatrixAt()` does not invalidate it.
+    pub(crate) fn compute_missing_bounding_sphere(&mut self) {
+        if !self.lacks_bounding_sphere() {
+            return;
+        }
+        match self {
+            Payload::InstancedMesh(instanced) => instanced.compute_bounding_sphere(),
+            Payload::BatchedMesh(batched) => batched.compute_bounding_sphere(),
+            _ => {}
         }
     }
 

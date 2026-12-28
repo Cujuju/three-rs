@@ -449,6 +449,12 @@ differences, each verified to be pixel-neutral.
   by offset. It is a divergence to *record*, not one to chase: matching Three's
   order would mean reproducing its node-cache order, which the "Generated
   names" bullet above already declines to do.
+* **`BatchedMesh` instances under an `ArrayCamera`.** In three.js at `5f610f5`,
+  `BatchedMesh.onBeforeRender()` tests batch-local instance spheres against
+  `FrustumArray.setFromArrayCamera()`'s world-space frustums, so a batch with a
+  transform of its own is culled in the wrong place. The port multiplies each
+  sub-camera's frustum by the batch's `matrixWorld`, as three.js does for a
+  single camera. The two agree when `matrixWorld` is the identity.
 * **Shared glTF directional/spot light targets.** In three.js at `5f610f5`,
   `DirectionalLight.copy()` and `SpotLight.copy()` clone `children[0]` and then
   replace `this.target` with a second, unparented clone, leaving a shared

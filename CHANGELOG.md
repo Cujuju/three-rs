@@ -197,6 +197,16 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **`BatchedMesh` is culled by its instances' bounds** (#71): adds
+  `BatchedMesh::bounding_box`, `bounding_sphere`, `compute_bounding_box()` and
+  `compute_bounding_sphere()`. The first cull computes a missing sphere, where
+  it used to test the packed geometry at the object's origin, so a batch whose
+  instance matrices bring it into view is now drawn and precompiled. As in
+  three.js the sphere is cached: call `compute_bounding_sphere()` after moving
+  or adding instances, or set `frustum_culled = false`. Per-instance culling
+  under an `ArrayCamera` now tests every sub-camera, an added geometry's
+  explicit `bounding_sphere` is kept, and `Frustum::intersects_object` computes
+  a missing `InstancedMesh` or `BatchedMesh` sphere itself.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap
