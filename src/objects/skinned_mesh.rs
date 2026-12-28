@@ -44,9 +44,15 @@ pub struct SkinnedMesh {
     /// override does. A stale or identity value here scales the skin by the
     /// node's own scale and is silent.
     pub bind_matrix_inverse: Matrix4,
-    /// `Mesh.boundingBox` (`SkinnedMesh.computeBoundingBox`).
+    /// `SkinnedMesh.boundingBox` — the posed skin's box, in object space.
+    /// `None` until [`compute_bounding_box`](Self::compute_bounding_box).
     pub bounding_box: Option<Box3>,
-    /// `Mesh.boundingSphere` (`SkinnedMesh.computeBoundingSphere`).
+    /// `SkinnedMesh.boundingSphere` — the posed skin's sphere, in object
+    /// space. This is what culls the mesh.
+    ///
+    /// The first cull or raycast fills it when it is `None`. As in three.js
+    /// nothing invalidates it: once the bones or morph weights change, call
+    /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) again.
     pub bounding_sphere: Option<Sphere>,
     /// `Mesh.morphTargetInfluences`, which glTF morph animation writes into.
     /// Shared, because `SceneResolver` binds a `.morphTargetInfluences` track to
@@ -240,7 +246,9 @@ impl SkinnedMesh {
         vector.apply_matrix4(&self.bind_matrix_inverse);
     }
 
-    /// `SkinnedMesh.computeBoundingBox()`. External vertex data clears it.
+    /// `SkinnedMesh.computeBoundingBox()` over
+    /// [`get_vertex_position`](Self::get_vertex_position). External vertex
+    /// data clears it.
     pub fn compute_bounding_box(&mut self) {
         if self.mesh.geometry.has_external_shape() {
             self.bounding_box = None;
@@ -255,15 +263,15 @@ impl SkinnedMesh {
         bounding_box.make_empty();
 
         for i in 0..count {
-            let mut vertex = Vector3::new(position.get_x(i), position.get_y(i), position.get_z(i));
-            self.apply_bone_transform(i, &mut vertex);
-            bounding_box.expand_by_point(&vertex);
+            bounding_box.expand_by_point(&self.get_vertex_position(i));
         }
 
         self.bounding_box = Some(bounding_box);
     }
 
-    /// `SkinnedMesh.computeBoundingSphere()`. External vertex data clears it.
+    /// `SkinnedMesh.computeBoundingSphere()` over
+    /// [`get_vertex_position`](Self::get_vertex_position). External vertex
+    /// data clears it.
     pub fn compute_bounding_sphere(&mut self) {
         if self.mesh.geometry.has_external_shape() {
             self.bounding_sphere = None;
@@ -278,9 +286,7 @@ impl SkinnedMesh {
         bounding_sphere.make_empty();
 
         for i in 0..count {
-            let mut vertex = Vector3::new(position.get_x(i), position.get_y(i), position.get_z(i));
-            self.apply_bone_transform(i, &mut vertex);
-            bounding_sphere.expand_by_point(&vertex);
+            bounding_sphere.expand_by_point(&self.get_vertex_position(i));
         }
 
         self.bounding_sphere = Some(bounding_sphere);
