@@ -338,8 +338,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `ConvexHull`, `Lut`, `MeshSurfaceSampler`, `Obb`, `Octree`),
   `addons::modifiers` (`EdgeSplitModifier`, `SimplifyModifier`,
   `TessellateModifier`), `addons::geometry_compression_utils`,
-  `ConvexObjectBreaker`, `OctreeHelper`, `hilbert_2d`, `gosper`, and all of
-  `BufferGeometryUtils` but `mergeGroups`. The MikkTSpace and meshoptimizer
+  `ConvexObjectBreaker`, `OctreeHelper`, `hilbert_2d`, `gosper`, and the remaining
+  `BufferGeometryUtils` exports. The MikkTSpace and meshoptimizer
   algorithms behind them are Rust ports, without new dependencies.
 - **`ColorSpace::ExtendedSrgb` and `Color::get_style_in`** (#84). `Color`
   now converts to and from every `ColorSpace`; it ignored Display P3 and

@@ -152,6 +152,28 @@ fn tessellate() -> Value {
 }
 
 #[test]
+fn interleaving_preserves_double_precision_components() {
+    let precise = 1.0 + f64::EPSILON;
+    let uv = BufferAttribute::from_typed(TypedArray::F64(vec![precise, 2.0, 3.0, 4.0]), 2, false);
+    let weight = BufferAttribute::from_typed(TypedArray::F64(vec![5.0, -precise]), 1, false);
+    let views = interleave_attributes(&[&uv, &weight]).unwrap();
+    let mut geometry = BufferGeometry::new();
+    for (name, view) in ["uv", "weight"].into_iter().zip(views) {
+        geometry.set_attribute(name, view);
+    }
+    deinterleave_geometry(&mut geometry);
+    assert_eq!(*geometry.get_attribute("uv").unwrap().data(), *uv.data());
+    assert_eq!(
+        *geometry.get_attribute("weight").unwrap().data(),
+        *weight.data()
+    );
+    assert_eq!(
+        estimate_bytes_used(&geometry),
+        6 * std::mem::size_of::<f64>()
+    );
+}
+
+#[test]
 fn compression_preserves_object_bounds() {
     let mut cube = box_geometry(2.0, 2.0, 2.0, 1, 1, 1);
     let sphere = cube.compute_bounding_sphere();
@@ -355,7 +377,7 @@ fn morphed() -> Value {
     let absolute = Mesh::new(Rc::new(morphing(false)), None);
     set_influences(&absolute, [0.75, -0.5]);
 
-    let mut part = morphing(true);
+    let part = morphing(true);
     part.set_draw_range(6, 60);
     let materials = vec![MeshBasicNodeMaterial::default(); 2];
     let part = Mesh::with_materials(Rc::new(part), materials);

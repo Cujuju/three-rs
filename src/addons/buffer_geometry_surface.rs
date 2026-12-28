@@ -113,7 +113,7 @@ fn drawn_corners(
     has_material_array: bool,
     count: usize,
 ) -> impl Iterator<Item = usize> {
-    let range = geometry.draw_range;
+    let range = geometry.draw_range.get();
     let range_end = range.count.map_or(count, |c| range.start.saturating_add(c));
     let spans: Vec<(usize, usize)> = if has_material_array {
         let of_group = |g: &crate::core::Group| (g.start, g.start.saturating_add(g.count));
