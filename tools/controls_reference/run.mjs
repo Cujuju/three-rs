@@ -260,6 +260,25 @@ export function runScenario( THREE, Class, control, setup, script ) {
 
 		const now = state( returned );
 		const changed = Object.fromEntries( Object.entries( now ).filter( ( [ k, v ] ) => JSON.stringify( v ) !== JSON.stringify( previous[ k ] ) ) );
+		if ( args.leavePole ) {
+
+			// YXZ recovers pitch from asin(-m23). Roll is zero, so the two adjacent
+			// inputs differ only by a local X rotation on this unclamped move.
+			const sine = Math.min( previous.direction[ 1 ], 1 );
+			const below = 1 - Number.EPSILON / 2;
+			if ( sine !== below && sine !== 1 ) throw new Error( 'Unexpected pole pitch' );
+			const offset = Math.PI / 2 - Math.asin( below );
+			const other = camera.clone().rotateX( sine === below ? offset : - offset );
+			const pose = camera => ( {
+				quaternion: camera.quaternion.toArray(),
+				rotation: camera.rotation.toArray().slice( 0, 3 ),
+				direction: camera.getWorldDirection( new THREE.Vector3() ).toArray()
+			} );
+			// Keep the fixture order stable across JS math libraries.
+			args = { ...args, exactPolePose: pose( sine === below ? other : camera ) };
+			if ( sine === 1 ) Object.assign( changed, pose( other ) );
+
+		}
 		if ( JSON.stringify( now ).includes( 'null,' ) && /\[null|null\]/.test( JSON.stringify( now ) ) ) throw new Error( `NaN after ${ op } ${ JSON.stringify( args ) }` );
 		previous = now;
 		recorded.push( [ op, args, changed ] );

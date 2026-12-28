@@ -289,6 +289,7 @@ pub fn assert_matches_fixture(control: &str, driver: impl Fn(&Value) -> Box<dyn 
         let mut port = driver(&scenario["setup"]);
         // `state` holds only what changed, so a field keeps its last value.
         let mut want = Map::new();
+        let mut previous_direction_y = None;
 
         let steps = scenario["steps"].as_array().expect("steps");
         for (index, step) in steps.iter().enumerate() {
@@ -301,6 +302,17 @@ pub fn assert_matches_fixture(control: &str, driver: impl Fn(&Value) -> Box<dyn 
             for (field, value) in step[2].as_object().expect("state") {
                 want.insert(field.clone(), value.clone());
             }
+            // For local -Z, direction.y is -m23. Select the whole pose from the
+            // preceding frame, before comparing any component of this move.
+            if let Some(pose) = step[1]["exactPolePose"].as_object() {
+                let sine = previous_direction_y.expect("pole entry");
+                if sine >= 1.0 {
+                    want.extend(pose.clone());
+                } else {
+                    assert_eq!(sine, 1.0_f64.next_down());
+                }
+            }
+            previous_direction_y = got.get("direction").and_then(|v| v[1].as_f64());
             if let Some(returned) = returned {
                 got.insert("returned".into(), json!(returned));
             }

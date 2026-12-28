@@ -28,7 +28,8 @@ export const scenarios = {
 		look( 50, 20 ), look( - 200, 90 ),
 		// Past straight down and straight up.
 		look( 0, 2000 ), look( 10, - 4000 ),
-		[ 'set', { field: 'pointerSpeed', value: 2.5 } ], look( 30, 40 ),
+		[ 'set', { field: 'pointerSpeed', value: 2.5 } ],
+		[ 'mousemove', { dx: 30, dy: 40, leavePole: true } ],
 		[ 'set', { field: 'minPolarAngle', value: 1 } ], [ 'set', { field: 'maxPolarAngle', value: 2 } ],
 		look( 0, 2000 ), look( 0, - 4000 ),
 		[ 'call', { method: 'unlock' } ],
