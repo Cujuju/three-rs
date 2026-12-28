@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 22 | 2 | 47 | 0 | 31% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 37 | 6 | 38 | 23 | 46% |
-| **total** | **1319** | **998** | **83** | **118** | **120** | **83%** |
+| addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
+| **total** | **1319** | **1019** | **80** | **100** | **120** | **85%** |
 
 TSL by family:
 
@@ -759,16 +759,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 37 Present, 6 Partial, 38 Absent, 23 N.A.
+104 rows: 58 Present, 3 Partial, 20 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `BoxLineGeometry` | Present | box_line_geometry (src/geometries/box_line.rs) | tests/geometries_edges.rs (bit-exact) |  |
-| `ConvexGeometry` | Absent | — | — |  |
-| `DecalGeometry` | Absent | — | — |  |
-| `LoftGeometry` | Absent | — | — |  |
-| `ParametricFunctions` | Absent | — | — |  |
-| `ParametricGeometry` | Absent | — | — |  |
+| `ConvexGeometry` | Present | addons::geometries::convex_geometry (src/addons/geometries/convex.rs:10) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) |  |
+| `DecalGeometry` | Present | addons::geometries::decal_geometry (src/addons/geometries/decal.rs:21) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) |  |
+| `LoftGeometry` | Present | addons::geometries::loft_geometry (src/addons/geometries/loft.rs:43) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) |  |
+| `ParametricFunctions` | Present | addons::geometries::parametric_functions (src/addons/geometries/parametric_functions.rs:10) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) |  |
+| `ParametricGeometry` | Present | addons::geometries::parametric_geometry (src/addons/geometries/parametric.rs:15) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) |  |
 | `RoundedBoxGeometry` | Present | rounded_box_geometry (src/geometries/rounded_box.rs:98) | tests/geometry/rounded_box.rs (bit-exact) |  |
 | `TeapotGeometry` | Present | teapot_geometry (src/geometries/teapot.rs:105) | tests/geometry/teapot.rs; webgpu_materials |  |
 | `TextGeometry` | Present | text_geometry, TextGeometryOptions (src/addons/text_geometry.rs:51) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
@@ -776,7 +776,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LineGeometry` | Present | addons::lines::LineGeometry (src/addons/lines.rs:236) | tests/nodes_line2_layout.rs, tests/geometries_edges.rs; webgpu_lines_fat |  |
 | `LineMaterial` | N.A. | — | — | GLSL-only; Line2NodeMaterial is the WebGPU counterpart; counterpart Line2NodeMaterial (src/materials/mod.rs) |
 | `LineSegments2` | N.A. | — | — | WebGL-only; webgpu/LineSegments2 is the port; counterpart addons::lines::LineSegments2 (src/addons/lines.rs:214) |
-| `LineSegmentsGeometry` | Partial | addons::lines::LineSegmentsGeometry (src/addons/lines.rs:36) | tests/addons_lines_raycast.rs, tests/geometries_edges.rs; webgpu_lines_fat_raycasting | no toJSON |
+| `LineSegmentsGeometry` | Present | addons::lines::LineSegmentsGeometry (src/addons/lines.rs:35) | tests/addons_lines_raycast.rs, tests/geometries_edges.rs; webgpu_lines_fat_raycasting | `toJSON()` is an empty todo in three.js |
 | `Wireframe` | N.A. | — | — | WebGL-only; webgpu/Wireframe is the port; counterpart addons::lines::Wireframe (src/addons/lines.rs:324) |
 | `WireframeGeometry2` | Present | addons::lines::WireframeGeometry2 (src/addons/lines.rs:311) | tests/geometries_edges.rs (bit-exact) |  |
 | `Line2` | Present | addons::lines::Line2 (src/addons/lines.rs:250) | webgpu_lines_fat, webgpu_lines_fat_raycasting |  |
@@ -797,12 +797,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Water2` | N.A. | — | — | WebGL-only; Water2Mesh is the WebGPU counterpart (Present) |
 | `Water2Mesh` | Present | Water2Mesh, Water2MeshOptions (src/addons/objects/water2_mesh.rs:127) | tests/nodes_water_wgsl.rs (both flow branches against three's dumps); tests/water2_frames.rs; webgpu_water (ungraded: three's e2e skips the page) | the graph and mirror are made at construction, the target still added at first build (docs/nodes.md §83); normal maps required; maps not swappable; no isWater |
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:119) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
-| `BufferGeometryUtils` | Partial | addons::buffer_geometry_utils::{merge_geometries, merge_attributes, merge_vertices, to_triangles_draw_mode, merge_groups} (src/addons/buffer_geometry_utils.rs:73) | tests/addons_buffer_geometry_utils.rs (live vs three.js via tools/buffer_geometry_utils_reference.mjs), tests/addons_scene/building.rs (`mergeGroups`) | `mergeGeometries`, `mergeAttributes`, `mergeVertices`, `mergeGroups` and `toTrianglesDrawMode` (tests/gltf_meshes.rs, strips and fans live vs three) ported; remaining helpers (`computeMikkTSpaceTangents`, `interleaveAttributes`, `deinterleave*`, `toCreasedNormals`, …) absent |
+| `BufferGeometryUtils` | Present | addons::buffer_geometry_utils (src/addons/buffer_geometry_utils.rs:78) | tests/addons_buffer_geometry_utils.rs, tests/addons_modifiers.rs (live vs three.js), tests/addons_scene/building.rs (`mergeGroups`), tests/gltf_meshes.rs (strips and fans) |  |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Present | addons::color_utils::set_kelvin (src/addons/color_utils.rs:11) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
-| `GeometryCompressionUtils` | Absent | — | — |  |
-| `GeometryUtils` | Partial | hilbert_3d (src/addons/geometry_utils.rs:20) | tests/extras_spline_oracle.rs; webgpu_lines_fat | no hilbert2D, gosper |
+| `GeometryCompressionUtils` | Present | addons::geometry_compression_utils (src/addons/geometry_compression_utils.rs:66) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
+| `GeometryUtils` | Present | addons::geometry_utils::{hilbert_2d, hilbert_3d, gosper} (src/addons/geometry_utils.rs:19) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs); tests/extras_spline_oracle.rs; webgpu_lines_fat |  |
 | `LDrawUtils` | Absent | — | — |  |
 | `SceneOptimizer` | Present | addons::scene_optimizer::SceneOptimizer (src/addons/scene_optimizer.rs:30) | tests/addons_scene/optimizing.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) | `toBatchedMesh`; `toInstancingMesh` only throws "not implemented yet" in three and is left out |
 | `SceneUtils` | Present | addons::scene_utils: all eight functions (src/addons/scene_utils.rs:72) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) | `createMeshesFromMultiMaterialMesh` merges the groups of a copy, not of the mesh's own shared geometry |
@@ -816,20 +816,20 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WorkerPool` | N.A. | — | — | Web Workers |
 | `CurveModifier` | N.A. | — | — | WebGL-only (onBeforeCompile GLSL); counterpart Flow (src/addons/curve_modifier_gpu.rs:259) |
 | `CurveModifierGPU` | Present | addons::curve_modifier_gpu::Flow (src/addons/curve_modifier_gpu.rs:259) | tests/geometries_shape_oracle.rs; webgpu_modifier_curve | Flow takes one mesh, not an Object3D clone |
-| `EdgeSplitModifier` | Absent | — | — |  |
-| `SimplifyModifier` | Absent | — | — |  |
-| `TessellateModifier` | Absent | — | — |  |
-| `Capsule` | Absent | — | — | raw hit is core CapsuleGeometry, not the math Capsule |
-| `ColorConverter` | Absent | — | — |  |
-| `ColorSpaces` | Partial | ColorSpace::{DisplayP3, LinearDisplayP3, LinearRec2020} (src/math/color_management.rs) | tests/math_color_management.rs (convert_between_every_space) | no ExtendedSRGBColorSpace, and the canvas is sRGB only |
-| `ConvexHull` | Absent | — | — |  |
+| `EdgeSplitModifier` | Present | addons::modifiers::EdgeSplitModifier (src/addons/modifiers/edge_split.rs:18) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
+| `SimplifyModifier` | Present | addons::modifiers::SimplifyModifier (src/addons/modifiers/simplify.rs:25) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) | meshoptimizer's simplifier is ported to Rust and compared with the vendored WebAssembly |
+| `TessellateModifier` | Present | addons::modifiers::TessellateModifier (src/addons/modifiers/tessellate.rs:10) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
+| `Capsule` | Present | addons::math::Capsule (src/addons/math/capsule.rs:7) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
+| `ColorConverter` | Present | addons::math::ColorConverter (src/addons/math/color_converter.rs:24) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
+| `ColorSpaces` | Partial | ColorSpace::{DisplayP3, LinearDisplayP3, LinearRec2020, ExtendedSrgb} (src/math/color_management.rs:102) | tests/math_color_management.rs; tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) | color conversion and textures; the renderer cannot output in these spaces |
+| `ConvexHull` | Present | addons::math::ConvexHull (src/addons/math/convex_hull/mod.rs:21) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
 | `ImprovedNoise` | Present | addons::improved_noise::ImprovedNoise (src/addons/improved_noise.rs:55) | webgpu_volume_perlin |  |
-| `Lut` | Absent | — | — |  |
-| `MeshSurfaceSampler` | Absent | — | — |  |
-| `OBB` | Absent | — | — |  |
-| `Octree` | Absent | — | — |  |
+| `Lut` | Present | addons::math::Lut (src/addons/math/lut.rs:65) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) | the canvas is RGBA bytes, custom color maps are per instance |
+| `MeshSurfaceSampler` | Present | addons::math::MeshSurfaceSampler (src/addons/math/mesh_surface_sampler.rs:14) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
+| `OBB` | Present | addons::math::Obb (src/addons/math/obb.rs:8) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
+| `Octree` | Present | addons::math::Octree (src/addons/math/octree.rs:54) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
 | `SimplexNoise` | Present | addons::simplex_noise::SimplexNoise (src/addons/simplex_noise.rs:79) | unit test against three's JS (2D/3D/4D, seeded); DenoiseNode's noise texture | takes its random source as an argument (three reads `Math.random`) |
-| `ConvexObjectBreaker` | Absent | — | — |  |
+| `ConvexObjectBreaker` | Present | addons::misc::ConvexObjectBreaker (src/addons/misc/convex_object_breaker.rs:21) | tests/addons_geometries.rs (live vs three.js via tools/addons_geometries_reference.mjs) | recursive cuts can diverge when platform trigonometry breaks a hull tie |
 | `GPUComputationRenderer` | N.A. | — | — | WebGL-only |
 | `Gyroscope` | Present | addons::misc::Gyroscope, Payload::Gyroscope (src/addons/misc/gyroscope.rs:14) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 1e-12) |  |
 | `MD2Character` | Absent | — | — |  |
@@ -851,12 +851,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LightProbeGridHelper` | Absent | — | — |  |
 | `LightProbeGridHelperWebGL` | N.A. | — | — | WebGL-only |
 | `LightProbeHelper` | N.A. | — | — | WebGL-only |
-| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:30) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
+| `LightProbeHelperGPU` | Present | LightProbeHelper (src/addons/helpers.rs:34) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded) |  |
 | `LightProbeGenerator` | Present | LightProbeGenerator (src/addons/lights.rs:14) | webgpu_lightprobe, webgpu_lightprobe_cubecamera (graded); tests/addons_light_probe_generator.rs | fromCubeTexture and fromCubeRenderTarget; row added after the first extraction missed it |
-| `OctreeHelper` | Absent | — | — |  |
+| `OctreeHelper` | Present | addons::helpers::OctreeHelper (src/addons/helpers/octree_helper.rs:18) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
 | `PositionalAudioHelper` | N.A. | — | — | audio DOM |
 | `RapierHelper` | Absent | — | — |  |
-| `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs:140) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/renderer_spot_light_maps.rs | dispose() not ported (freed on drop) |
+| `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs:144) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/renderer_spot_light_maps.rs | dispose() not ported (freed on drop) |
 | `TextureHelper` | N.A. | — | — | WebGL-only |
 | `TextureHelperGPU` | Absent | — | — |  |
 | `VertexNormalsHelper` | Present | addons::helpers::VertexNormalsHelper (src/addons/helpers/vertex_helpers.rs:21) | tests/addons_scene/building.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
