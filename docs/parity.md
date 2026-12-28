@@ -9,7 +9,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | math | 29 | 27 | 2 | 0 | 0 | 93% |
 | core | 29 | 22 | 1 | 3 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
-| extras | 21 | 18 | 0 | 1 | 2 | 95% |
+| extras | 21 | 19 | 0 | 0 | 2 | 100% |
 | animation | 14 | 14 | 0 | 0 | 0 | 100% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
-| textures | 18 | 8 | 8 | 0 | 2 | 50% |
+| textures | 18 | 11 | 5 | 0 | 2 | 69% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 16 | 3 | 2 | 18 | 76% |
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 23 | 6 | 52 | 23 | 28% |
-| **total** | **1319** | **942** | **97** | **160** | **120** | **79%** |
+| addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
+| **total** | **1319** | **947** | **94** | **158** | **120** | **79%** |
 
 TSL by family:
 
@@ -194,7 +194,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## extras
 
-21 rows: 18 Present, 0 Partial, 1 Absent, 2 N.A.
+21 rows: 19 Present, 0 Partial, 0 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -217,7 +217,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DataUtils` | Present | to_half_float/from_half_float (src/extras/data_utils.rs:71) | tests/hdr_loader.rs (bit-exact vs three) |  |
 | `ImageUtils` | N.A. | — | — | DOM canvas |
 | `ShapeUtils` | Present | area/is_clock_wise/triangulate_shape (src/extras/shape_utils.rs:8) | tests/extras_core.rs, tests/geometries_shape_oracle.rs |  |
-| `TextureUtils` | Absent | — | — | contain/cover/fill/getByteLength not ported |
+| `TextureUtils` | Present | extras::texture_utils (src/extras/texture_utils.rs) | tests/extras_texture_utils.rs (oracle: every format, type and fit), tests/renderer_texture_matrix.rs | module of functions; `get_byte_length` returns `Err` where three throws |
 | `PMREMGenerator` | N.A. | — | — | WebGL-only; WebGPU PmremGenerator (src/renderer/pmrem.rs:174) is Present: tests/pmrem.rs, webgpu_pmrem_* graded |
 
 ## animation
@@ -380,25 +380,25 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 8 Present, 8 Partial, 0 Absent, 2 N.A.
+18 rows: 11 Present, 5 Partial, 0 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `VideoTexture` | Partial | Texture::from_external_image (src/textures/texture.rs, wasm32) | tools/web_canvas_texture.mjs (Chrome WebGPU) | wasm32-only via `wgpu::ExternalImageSource::HTMLVideoElement` with `VideoTexture` defaults (`generate_mipmaps = false`, `MinFilter::Linear`); caller calls `set_needs_update()` (no automatic `requestVideoFrameCallback` / `update()` polling); native hosts feed frames via `Texture::set_data` or `Texture::external` |
 | `VideoFrameTexture` | Partial | Texture::from_external_image / set_external_image (src/textures/texture.rs, wasm32) | tools/web_canvas_texture.mjs (Chrome WebGPU) | wasm32-only via `wgpu::ExternalImageSource::VideoFrame` with `VideoTexture` defaults; no separate class or native WebCodecs |
-| `FramebufferTexture` | Partial | framebuffer_texture (src/nodes/display/viewport_texture.rs:53) | webgpu_backdrop (graded) | crate-private copy behind viewportSharedTexture; no public class or copyFramebufferToTexture |
+| `FramebufferTexture` | Partial | Texture::framebuffer (src/textures/framebuffer_texture.rs) | tests/textures_reference.rs (defaults oracle); webgpu_backdrop (graded) | constructor on Texture; `renderer.copyFramebufferToTexture` is not public yet |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs:314) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
-| `DataArrayTexture` | Partial | DataArrayTexture (src/textures/data_array_texture.rs:37) | tests/nodes_morph.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | rgba32float textureLoad only; no other formats or sampled filtering |
+| `DataArrayTexture` | Present | DataArrayTexture (src/textures/data_array_texture.rs) | tests/textures_reference.rs (defaults, clone and WGSL oracle), tests/renderer_array_texture_sampling.rs, tests/renderer_data_array_texture.rs; webgpu_morphtargets | `wrapR` is not stored: WebGPU clamps the layer index |
 | `Data3DTexture` | Present | Data3DTexture (src/textures/data3d_texture.rs:60) | webgpu_volume_perlin |  |
 | `CompressedTexture` | Present | Texture::compressed (src/textures/compressed_texture.rs:33) | tests/ktx2_loader.rs; webgpu_loader_gltf_compressed |  |
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |
 | `CompressedCubeTexture` | Partial | Ktx2Class::CompressedCubeTexture (src/loaders/ktx2_loader.rs:115) | tests/ktx2_loader.rs | parsed only; into_texture errors, no upload path (docs/nodes.md:2990) |
 | `CubeTexture` | Present | CubeTexture (src/textures/cube_texture.rs:109) | webgpu_cubemap_mix, webgpu_materials_envmaps |  |
-| `CanvasTexture` | Partial | Texture::new + Texture::set_data (all targets); Texture::from_external_image (wasm32, src/textures/texture.rs) | tests/renderer_canvas_texture.rs, examples/canvas_texture.rs (ungraded), tools/web_canvas_texture.mjs (Chrome WebGPU) | no separate wrapper class (`Texture::new` matches `CanvasTexture` defaults; browser `<canvas>` / `OffscreenCanvas` upload via `GPUQueue.copyExternalImageToTexture` on wasm32) |
+| `CanvasTexture` | Present | Texture::new + Texture::set_data (all targets); Texture::from_external_image (wasm32, src/textures/texture.rs) | tests/textures_reference.rs (defaults oracle), tests/renderer_canvas_texture.rs, tools/web_canvas_texture.mjs (Chrome WebGPU) | constructor on Texture; browser `<canvas>` / `OffscreenCanvas` upload via `GPUQueue.copyExternalImageToTexture` on wasm32 |
 | `HTMLTexture` | N.A. | — | — | DOM element |
 | `DepthTexture` | Present | DepthTexture (src/textures/depth_texture.rs:89) | tests/nodes_shadow_filters.rs; webgpu_depth_texture |  |
 | `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:33) | webgpu_shadowmap_pointlight | internal point-shadow use |
-| `ExternalTexture` | Partial | Texture::external (src/textures/texture.rs:262) | tests/renderer_external_device.rs | constructor on Texture; no graded/oracle check |
+| `ExternalTexture` | Present | Texture::external, Texture::set_source_texture (src/textures/texture.rs) | tests/renderer_external_device.rs (texel-exact draw, clone and source swap), tests/textures_reference.rs (clone oracle) | constructor on Texture; `flipY` and `generateMipmaps` are off, which three never reads for one |
 | `Texture` | Present | Texture (src/textures/texture.rs:151) | tests/renderer_textures.rs; webgpu_textures_2d, webgpu_materials_texture_manualmipmap | no QUnit port |
 | `TextureSource` | Partial | crate-private `content_id` (src/textures/texture.rs) | tests/renderer_shared_texture.rs | `clone_texture` shares one GPU upload for compatible upload settings; no public `TextureSource` type and each clone keeps its own CPU image (nodes::TextureSource is unrelated) |
 | `Source` | N.A. | — | — | deprecated alias; no definition (raw error.rs `source` is unrelated) |
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 23 Present, 6 Partial, 52 Absent, 23 N.A.
+104 rows: 24 Present, 6 Partial, 51 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -812,7 +812,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SortUtils` | Present | radix_sort (src/utils/sort_utils.rs:153) | webgpu_mesh_batch |  |
 | `UVsDebug` | N.A. | — | — | DOM canvas |
 | `WebGLTextureUtils` | N.A. | — | — | WebGL-only |
-| `WebGPUTextureUtils` | Absent | — | — | addon decompress() absent; comment only (core WebGPUTextureUtils refs): src/renderer/bindings.rs |
+| `WebGPUTextureUtils` | Present | addons::webgpu_texture_utils::decompress (src/addons/webgpu_texture_utils.rs) | tests/addons_webgpu_texture_utils.rs (against three's own output from Chrome) | the renderer argument is required and keeps its size; blocks on the readback |
 | `WorkerPool` | N.A. | — | — | Web Workers |
 | `CurveModifier` | N.A. | — | — | WebGL-only (onBeforeCompile GLSL); counterpart Flow (src/addons/curve_modifier_gpu.rs:259) |
 | `CurveModifierGPU` | Present | addons::curve_modifier_gpu::Flow (src/addons/curve_modifier_gpu.rs:259) | tests/geometries_shape_oracle.rs; webgpu_modifier_curve | Flow takes one mesh, not an Object3D clone |
