@@ -132,7 +132,7 @@ fn texture_utils_match_three_js() {
         serde_json::from_value(reference["lengths"].clone()).unwrap();
     assert_eq!(lengths.len(), 6 * FORMATS.len() * TYPES.len());
     for (width, height, format, texture_type, expected) in lengths {
-        let format = FORMATS.into_iter().find(|&f| f as u32 == format).unwrap();
+        let format = EngineFormat::from_constant(format).unwrap();
         let texture_type = TYPES
             .into_iter()
             .find(|&t| t as u32 == texture_type)

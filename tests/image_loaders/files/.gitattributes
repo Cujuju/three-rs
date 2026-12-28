@@ -1,0 +1,2 @@
+# IES files are CRLF in the wild, and the parser is tested on that.
+*.ies -text

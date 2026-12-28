@@ -71,6 +71,23 @@ pub enum Error {
         /// The loader's message.
         reason: String,
     },
+    /// A model file `STLLoader`, `PLYLoader`, `PCDLoader` or another plain
+    /// geometry loader rejected. `loader` is the three.js class name.
+    Model {
+        /// The three.js loader class, e.g. `"PCDLoader"`.
+        loader: &'static str,
+        /// The loader's message, or what JavaScript would have thrown on.
+        reason: String,
+    },
+    /// A texture file an addon loader (`DDSLoader`, `TGALoader`, `EXRLoader`,
+    /// …) rejected. `loader` is the three.js class name and `reason` its own
+    /// message, less the `THREE.<loader>: ` prefix, where it has one.
+    TextureLoader {
+        /// The three.js loader class, e.g. `"DDSLoader"`.
+        loader: &'static str,
+        /// The loader's message.
+        reason: String,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -290,7 +307,9 @@ impl fmt::Display for Error {
             }
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
-            Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
+            Self::Lut { loader, reason }
+            | Self::Model { loader, reason }
+            | Self::TextureLoader { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }
@@ -431,6 +450,14 @@ impl Error {
         Self::UnsupportedFormat {
             what,
             value: format!("{} (a cube texture needs six)", url.display()),
+        }
+    }
+
+    /// A model loader's rejection; see [`Error::Model`].
+    pub(crate) fn model(loader: &'static str, reason: impl Into<String>) -> Self {
+        Self::Model {
+            loader,
+            reason: reason.into(),
         }
     }
 

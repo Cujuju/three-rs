@@ -3,17 +3,24 @@
 mod animation_loader;
 mod buffer_geometry_loader;
 pub mod cache;
+mod compressed_texture_loader;
 mod configured_loader;
 mod cube_texture_loader;
 mod data_texture_loader;
+mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
+mod exr;
 mod font_loader;
 mod gif;
 mod gltf_loader;
 mod hdr_cube_texture_loader;
 mod hdr_loader;
+mod ies_loader;
+#[allow(dead_code)] // only the zlib half is used so far
+mod inflate;
 mod ktx2_loader;
+mod ktx_loader;
 mod loader;
 pub mod loader_utils;
 mod loading_manager;
@@ -26,23 +33,34 @@ pub mod meshopt;
 mod nfc;
 mod nfc_table;
 mod obj_loader;
+mod pvr_loader;
 pub(crate) mod texture_loader;
+mod tga_loader;
+mod tiff;
 mod ultra_hdr_loader;
 
 pub use animation_loader::AnimationLoader;
 pub use buffer_geometry_loader::BufferGeometryLoader;
+pub use compressed_texture_loader::{CompressedTexData, CompressedTextureLoader};
 pub use configured_loader::{ConfigureLoader, ConfiguredLoader};
 pub use cube_texture_loader::CubeTextureLoader;
 pub use data_texture_loader::{DataTextureLoader, TexData, TexelData};
+pub use dds_loader::DdsLoader;
+pub use exr::{
+    ExrAttribute, ExrChannel, ExrCompression, ExrData, ExrHeader, ExrLevelMode, ExrLoader,
+    ExrPixelType, ExrTexData, ExrTiles,
+};
 pub use font_loader::{Font, FontLoader, TextDirection};
 pub use gltf_loader::{
     Gltf, GltfCamera, GltfImage, GltfLoader, GltfMaterial, GltfPrimitive, GltfTexture,
 };
 pub use hdr_cube_texture_loader::HdrCubeTextureLoader;
 pub use hdr_loader::{HdrData, HdrLoader, HdrTexData};
+pub use ies_loader::IesLoader;
 pub use ktx2_loader::{
     EngineFormat, EngineType, Ktx2Class, Ktx2ColorSpace, Ktx2Loader, Ktx2Support, Ktx2Texture,
 };
+pub use ktx_loader::KtxLoader;
 pub use loader::{Loader, LoaderBase, DEFAULT_MATERIAL_NAME};
 pub use loading_manager::{
     default_loading_manager, AbortController, AbortSignal, HandlerId, LoadingManager,
@@ -51,5 +69,56 @@ pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use obj_loader::{Obj, ObjLoader};
+pub use pvr_loader::PvrLoader;
 pub use texture_loader::TextureLoader;
+pub use tga_loader::{TgaLoader, TgaTexData};
+pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+
+/// The most a decoded image may take: 16384x8192 texels of four floats, as wide
+/// as common adapters allow, or what an allocation can be on a 32-bit target.
+/// A damaged header can ask for far more.
+const MAX_DECODED_BYTES: usize = {
+    const LARGEST_IMAGE: usize = 1 << 31;
+    const LARGEST_ALLOCATION: usize = isize::MAX as usize;
+    if LARGEST_IMAGE < LARGEST_ALLOCATION {
+        LARGEST_IMAGE
+    } else {
+        LARGEST_ALLOCATION
+    }
+};
+
+/// A buffer whose length is the product of `sizes`, or `None` if it would pass
+/// [`MAX_DECODED_BYTES`] or there is no memory for it.
+fn image_buffer<T: Clone>(sizes: &[usize], fill: T) -> Option<Vec<T>> {
+    let length = sizes
+        .iter()
+        .try_fold(1usize, |product, size| product.checked_mul(*size))?;
+    let bytes = length.checked_mul(size_of::<T>())?;
+    let mut buffer = Vec::new();
+    if bytes > MAX_DECODED_BYTES || buffer.try_reserve_exact(length).is_err() {
+        return None;
+    }
+    buffer.resize(length, fill);
+    Some(buffer)
+}
+
+/// Padded blocks and intermediate streams must fit the same byte budget as images.
+fn decoded_limit<T>(values: usize) -> usize {
+    values.min(MAX_DECODED_BYTES / size_of::<T>())
+}
+
+/// Makes room in a decoder's output for `count` more values. `false` if that
+/// would exceed either limit or there is no memory for them.
+fn reserve_within<T>(out: &mut Vec<T>, count: usize, limit: usize) -> bool {
+    let limit = decoded_limit::<T>(limit);
+    let Some(length) = out.len().checked_add(count).filter(|l| *l <= limit) else {
+        return false;
+    };
+    if length <= out.capacity() {
+        return true;
+    }
+    // Doubling, but never past the limit.
+    let capacity = out.capacity().saturating_mul(2).clamp(length, limit);
+    out.try_reserve_exact(capacity - out.len()).is_ok()
+}

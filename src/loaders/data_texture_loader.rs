@@ -17,6 +17,10 @@ pub enum TexelData {
     Rgba16Float(Vec<u16>),
     /// `RGBAFormat`, `FloatType`.
     Rgba32Float(Vec<f32>),
+    /// `RGFormat`, `HalfFloatType`.
+    Rg16Float(Vec<u16>),
+    /// `RGFormat`, `FloatType`.
+    Rg32Float(Vec<f32>),
     /// `RedFormat`, `UnsignedByteType`.
     R8(Vec<u8>),
     /// `RedFormat`, `HalfFloatType`.
@@ -87,6 +91,18 @@ impl TexData {
             TexelData::Rgba8(data) => Texture::data_rgba8(width, height, data),
             TexelData::Rgba16Float(data) => Texture::data_rgba16float(width, height, &data),
             TexelData::Rgba32Float(data) => Texture::data_rgba32float(width, height, &data),
+            TexelData::Rg16Float(data) => Texture::data_float(
+                width,
+                height,
+                wgpu::TextureFormat::Rg16Float,
+                bytemuck::cast_slice(&data),
+            ),
+            TexelData::Rg32Float(data) => Texture::data_float(
+                width,
+                height,
+                wgpu::TextureFormat::Rg32Float,
+                bytemuck::cast_slice(&data),
+            ),
             TexelData::R8(data) => Texture::data_r8(width, height, &data),
             TexelData::R16Float(data) => Texture::data_r16float(width, height, &data),
             TexelData::R32Float(data) => Texture::data_r32float(width, height, &data),

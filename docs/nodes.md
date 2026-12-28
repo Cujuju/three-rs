@@ -3078,10 +3078,11 @@ sampler and is read with the wrapped, clamped `textureLoad` of
   `detect_support`, which is three's call.
 * **`ruzstd` 0.7, not 0.9.** `basisu` depends on 0.7; using the same version
   keeps one Zstandard decoder in the build.
-* **`CompressedCubeTexture` and `Data3DTexture` load but do not render.**
-  `Ktx2Loader::parse` returns them (the eight PMREM cubes are in the oracle
-  test), but `Ktx2Texture::into_texture` returns an error for both, because the
-  renderer has no compressed-cube or 3-D upload path yet.
+* **A `CompressedCubeTexture` comes from `Ktx2Texture::into_cube_texture`**, as
+  a cube is a type of its own here; `into_texture` refuses one.
+  `tests/renderer_compressed_cube.rs` draws every face and level.
+* **`Data3DTexture` loads but does not render.** `Ktx2Loader::parse` returns
+  it, but the renderer has no upload path for it.
 * **Display P3 has no gamut conversion.** `parse_color_space` reports
   `display-p3` / `display-p3-linear` like three; `into_texture` maps it to
   `ColorSpace::Srgb` / `ColorSpace::LinearSrgb` by transfer function only,

@@ -146,6 +146,8 @@ clearcoat, sheen, transmission, volume, anisotropy, iridescence, diffuse
 roughness, emissive strength, unlit); not AVIF. Textures from PNG, JPEG, GIF and WebP (an AVIF image is refused with
 an error), cube textures, KTX2,
 `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
+`ExrLoader`, `TiffLoader`, `TgaLoader`, the compressed `DdsLoader`,
+`KtxLoader` and `PvrLoader`, `IesLoader`,
 `BufferGeometryLoader`, `ObjLoader` (faces, no MTL), the LUT loaders
 (`.cube`, `.3dl`, image), typeface.json fonts (`FontLoader`) and animation
 clips (`AnimationLoader`). Every loader is synchronous and, but for

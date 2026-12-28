@@ -617,11 +617,6 @@ impl Texture {
     /// `data` is one binary16 bit pattern per channel, four per texel, which is
     /// the `Uint16Array` upstream hands `write_texture` unchanged.
     pub fn data_rgba16float(width: u32, height: u32, data: &[u16]) -> Self {
-        assert_eq!(
-            data.len() as u32,
-            width * height * 4,
-            "three-rs: an RGBA HalfFloatType DataTexture holds four halves per texel"
-        );
         Self::data_float(
             width,
             height,
@@ -633,11 +628,6 @@ impl Texture {
     /// `new DataTexture( new Float32Array( data ), width, height, RGBAFormat,
     /// FloatType )` — the `FloatType` half of the same loader.
     pub fn data_rgba32float(width: u32, height: u32, data: &[f32]) -> Self {
-        assert_eq!(
-            data.len() as u32,
-            width * height * 4,
-            "three-rs: an RGBA FloatType DataTexture holds four floats per texel"
-        );
         Self::data_float(
             width,
             height,
@@ -646,8 +636,22 @@ impl Texture {
         )
     }
 
-    /// The `DataTexture` defaults both float constructors share.
-    fn data_float(width: u32, height: u32, format: wgpu::TextureFormat, bytes: &[u8]) -> Self {
+    /// The `DataTexture` defaults shared by floating-point RG and RGBA textures.
+    pub(crate) fn data_float(
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        bytes: &[u8],
+    ) -> Self {
+        let texel_bytes = format.block_copy_size(None).expect("float color format");
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(texel_bytes as usize));
+        assert_eq!(
+            expected,
+            Some(bytes.len()),
+            "three-rs: wrong {format:?} data length"
+        );
         let texture = Self::new(width, height, Some(bytes.to_vec()));
         {
             let mut inner = texture.0.borrow_mut();
