@@ -65,6 +65,8 @@ function mathUtils() {
 
 	return {
 		uuid: section( () => times( 8, () => MathUtils.generateUUID() ) ),
+		// Decimal strings round-trip through Rust f64::from_str without JSON number conversion.
+		random_draws: section( () => times( 16, () => String( Math.random() ) ) ),
 		rand_int: section( () => times( 16, () => MathUtils.randInt( - 2, 6 ) ) ),
 		rand_float: section( () => times( 16, () => MathUtils.randFloat( - 2, 6 ) ) ),
 		rand_float_spread: section( () => times( 16, () => MathUtils.randFloatSpread( 3 ) ) ),

@@ -6,7 +6,7 @@ use serde_json::Value;
 use three_rs::core::ArrayKind;
 use three_rs::math::math_utils as m;
 use three_rs::math::Quaternion;
-use three_rs::testing::{pin_random, DeterministicRandom};
+use three_rs::testing::{pin_random, pin_random_draws, DeterministicRandom};
 
 /// The `math_utils` section of the reference tool's output.
 fn fixture() -> Value {
@@ -242,22 +242,47 @@ fn unpinned_random_is_spread_out() {
     assert!(counts.iter().all(|c| (700..1300).contains(c)), "{counts:?}");
 }
 
-/// Under the harness' `Math.random` every random helper returns three's
-/// values.
+/// Check the injected sequence independently of the helpers. Native sin and
+/// JavaScript Math.sin can round differently before scaling by 10000.
+#[test]
+fn injected_random_follows_the_harness_sequence() {
+    let mut random = DeterministicRandom::new();
+    let mut seed = std::f64::consts::FRAC_PI_4;
+    for _ in fixture()["random_draws"].as_array().unwrap() {
+        let x = seed.sin() * 10000.0;
+        assert_eq!(random.next(), x - x.floor(), "seed {seed}");
+        seed += 1.0;
+    }
+}
+
+#[test]
+#[should_panic(expected = "pinned random draws exhausted")]
+fn replay_never_falls_back_to_native_random() {
+    pin_random_draws(vec![0.25]);
+    assert_eq!(m::rand_float(0.0, 1.0), 0.25);
+    m::rand_float(0.0, 1.0);
+}
+
 #[test]
 fn random_helpers_match_three_under_the_injected_random() {
     let fixture = fixture();
-    let draws = |key: &str, next: &dyn Fn() -> f64| -> Vec<f64> {
-        pin_random(Some(DeterministicRandom::new()));
-        let count = fixture[key].as_array().unwrap().len();
-        (0..count).map(|_| next()).collect()
-    };
+    let draws: Vec<f64> = fixture["random_draws"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().parse().unwrap())
+        .collect();
 
-    let actual = draws("rand_int", &|| m::rand_int(-2.0, 6.0));
+    pin_random(Some(DeterministicRandom::new()));
+    let actual: Vec<_> = draws.iter().map(|_| m::rand_int(-2.0, 6.0)).collect();
     assert_eq!(actual, numbers(&fixture["rand_int"]));
-    let actual = draws("rand_float", &|| m::rand_float(-2.0, 6.0));
+
+    // Replay the exact inputs three used, independent of native sin rounding.
+    pin_random_draws(draws.clone());
+    let actual: Vec<_> = draws.iter().map(|_| m::rand_float(-2.0, 6.0)).collect();
     assert_close(&actual, &fixture["rand_float"], "randFloat");
-    let actual = draws("rand_float_spread", &|| m::rand_float_spread(3.0));
+    pin_random_draws(draws.clone());
+    let actual: Vec<_> = draws.iter().map(|_| m::rand_float_spread(3.0)).collect();
     assert_close(&actual, &fixture["rand_float_spread"], "randFloatSpread");
 
     pin_random(Some(DeterministicRandom::new()));
