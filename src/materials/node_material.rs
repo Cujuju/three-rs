@@ -140,6 +140,11 @@ pub struct SetupContext {
     /// which every non-transparent material drawn by that pass multiplies into
     /// its `AmbientOcclusion`. See [`AoContext`].
     pub ambient_occlusion: Option<AoContext>,
+    /// `builder.context.getGI` — the pass's `builtinGIContext( aoNode, giNode
+    /// )`, whose light every non-transparent material drawn by that pass adds
+    /// to its `irradiance`. The node is `giNode.div( ao )`, and
+    /// [`ambient_occlusion`](Self::ambient_occlusion) is that `ao`.
+    pub indirect_light: Option<AoContext>,
     /// `builder.clippingContext` — the planes of the `ClippingGroup`s above
     /// the object. Its plane *counts* and whether the device clips in
     /// hardware change the generated WGSL; the plane values do not, and stay
@@ -1322,7 +1327,7 @@ fn setup_unlit_flow(
         // blends a `backdropNode` over it. The `AONode` is a material
         // lighting, so it alone is enough to take this path.
         if basic_ao {
-            ao_lighting_node(fragment);
+            context_lightings(material, ctx, fragment);
         }
         material_lightings::basic_indirect(material, basic_light_map, fragment);
         fragment.push(total_diffuse().assign(backdrop_blend(
@@ -1501,7 +1506,7 @@ fn setup_shadow_flow(
         }
 
         if has_material_lightings {
-            ao_lighting_node(fragment);
+            context_lightings(material, ctx, fragment);
         }
 
         // `LightsNode.setup()`'s shared tail.
@@ -1653,7 +1658,7 @@ fn setup_phong(
         if scene_lighting {
             material_lightings::light_map_irradiance(material, fragment);
             if has_ao {
-                ao_lighting_node(fragment);
+                context_lightings(material, ctx, fragment);
             }
         }
 
@@ -1776,6 +1781,24 @@ fn setup_ambient_occlusion(
 fn ao_lighting_node(fragment: &mut Vec<NodeRef>) {
     fragment
         .push(ambient_occlusion().assign(ambient_occlusion().mul(ambient_occlusion_property())));
+}
+
+/// [`ao_lighting_node`], then `IrradianceNode( context.getGI( null ) )`:
+/// `irradiance.addAssign( gi )`. `builtinGIContext`'s `getGI` hands its input
+/// back for a transparent material, which here is `null` and adds no node.
+fn context_lightings(
+    material: &MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+    fragment: &mut Vec<NodeRef>,
+) {
+    ao_lighting_node(fragment);
+    if let Some(gi) = ctx
+        .indirect_light
+        .as_ref()
+        .filter(|_| !material.transparent)
+    {
+        fragment.push(irradiance().assign(irradiance().add(gi.node.clone())));
+    }
 }
 
 /// `MaterialNode.EMISSIVE` — `emissive * emissiveIntensity`, times the

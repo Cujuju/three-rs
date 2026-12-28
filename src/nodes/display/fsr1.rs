@@ -34,8 +34,8 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, float, floor, fract, int, ivec2, max, sqrt, texture_load, texture_size, texture_uv,
-    to_const, to_var, uv, vec2, vec2_join, vec4,
+    abs, block, float, floor, fract, int, ivec2, max, sqrt, texture_default, texture_load,
+    texture_size, to_const, to_var, uv, vec2, vec2_join, vec4,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -122,7 +122,7 @@ impl Fsr1Node {
         rcas_material.name = "FSR1_RCAS".into();
         rcas_material.fragment_node = Some(rcas(&easu_target.texture(), sharpness, denoise, true));
 
-        let node = to_var(None, texture_uv(&rcas_target.texture(), uv()));
+        let node = to_var(None, texture_default(&rcas_target.texture()));
 
         let state = Rc::new(Fsr1State {
             _input: input,

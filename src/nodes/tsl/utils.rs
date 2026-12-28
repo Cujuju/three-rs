@@ -10,8 +10,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{block, context, custom, dot, float, pack_normal_to_rgb, sqrt, to_varying, uv};
+use crate::nodes::builder::current_context;
 use crate::nodes::code::CodeDef;
-use crate::nodes::node::{ContextValue, CustomNode, DebugCallback, Node, NodeRef, Type};
+use crate::nodes::node::{
+    ContextValue, CustomNode, DebugCallback, Node, NodeRef, PipelineCallback, Type,
+};
 use crate::nodes::{NodeBuilder, NodeUpdateType};
 use crate::renderer::Renderer;
 
@@ -250,19 +253,24 @@ enum EventType {
     BeforeObject,
     BeforeMaterial,
     BeforeFrame,
+    BeforeRenderPipeline,
+    AfterRenderPipeline,
 }
 
 /// `EventNode` — a `void` node that emits nothing and runs a callback in one
 /// of the renderer's update phases, for as long as a material that reaches
-/// it is drawn. Built by the `on_*` functions below; attached to a graph with
-/// [`NodeRef::bypass`], as three's `.toStack()` would inside a `Fn()`.
+/// it is drawn. Built by the `on_*` functions below, which add it to the body
+/// [`stack_body`](super::stack_body) is collecting, as three's `.toStack()`
+/// does; elsewhere attach it with [`NodeRef::bypass`].
 ///
 /// The callback gets the [`Renderer`], what every update hook in the port
-/// gets, where three's gets the `NodeFrame` with the object and material
-/// being drawn.
+/// gets. Three's `NodeFrame` is its
+/// [`node_frame()`](Renderer::node_frame), which has the
+/// [`object()`](crate::nodes::NodeFrameState::object) and
+/// [`material()`](crate::nodes::NodeFrameState::material) being drawn.
 struct EventNode {
     event: EventType,
-    callback: Box<dyn Fn(&mut Renderer)>,
+    callback: PipelineCallback,
 }
 
 impl EventNode {
@@ -290,6 +298,16 @@ impl CustomNode for EventNode {
         false
     }
     fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
+        // `builder.context.on…PipelineCallbacks.push( callback )`.
+        if let Some(events) = current_context(|cx| cx.pipeline_events.clone()) {
+            match self.event {
+                EventType::BeforeRenderPipeline => &events.before,
+                EventType::AfterRenderPipeline => &events.after,
+                _ => return expression("", Type::Void),
+            }
+            .borrow_mut()
+            .push(self.callback.clone());
+        }
         // `Node.setup()` with no children: nothing to build.
         expression("", Type::Void)
     }
@@ -317,10 +335,10 @@ impl CustomNode for EventNode {
 }
 
 fn event(event: EventType, callback: impl Fn(&mut Renderer) + 'static) -> NodeRef {
-    custom(EventNode {
+    super::to_stack(custom(EventNode {
         event,
-        callback: Box::new(callback),
-    })
+        callback: Rc::new(callback),
+    }))
 }
 
 /// `OnObjectUpdate( callback )` — `updateType = OBJECT`: once per draw of an
@@ -360,6 +378,21 @@ pub fn on_before_material_update(callback: impl Fn(&mut Renderer) + 'static) -> 
 /// `OnBeforeFrameUpdate( callback )` — `updateBeforeType = FRAME`.
 pub fn on_before_frame_update(callback: impl Fn(&mut Renderer) + 'static) -> NodeRef {
     event(EventType::BeforeFrame, callback)
+}
+
+/// `OnBeforeRenderPipeline( callback )`: at the start of each
+/// [`RenderPipeline::render`](crate::RenderPipeline::render) whose output
+/// graph reaches the node. The pipeline collects it while its quad is built,
+/// which is during its first render, so the first call is the second frame's.
+/// In a material drawn any other way it does nothing.
+pub fn on_before_render_pipeline(callback: impl Fn(&mut Renderer) + 'static) -> NodeRef {
+    event(EventType::BeforeRenderPipeline, callback)
+}
+
+/// `OnAfterRenderPipeline( callback )`: as [`on_before_render_pipeline`], at
+/// the end of the render, from the first one on.
+pub fn on_after_render_pipeline(callback: impl Fn(&mut Renderer) + 'static) -> NodeRef {
+    event(EventType::AfterRenderPipeline, callback)
 }
 
 // ---------------------------------------------------------------------------

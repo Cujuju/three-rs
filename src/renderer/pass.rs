@@ -25,8 +25,8 @@ use crate::cameras::RenderCamera;
 use crate::core::{Layers, ObjectRef};
 use crate::nodes::node::SettableValue;
 use crate::nodes::tsl::{
-    pass_depth_texture, perspective_depth_to_view_z, texture_uv, to_var, uniform_settable, uv,
-    view_z_to_orthographic_depth,
+    pass_depth_texture, perspective_depth_to_view_z, texture_default, texture_uv, to_var,
+    uniform_settable, view_z_to_orthographic_depth,
 };
 use crate::nodes::{MrtNode, NodeRef, NodeUpdate, NodeUpdateType, Type};
 use crate::objects::Scene;
@@ -37,6 +37,10 @@ pub const DEPTH_ATTACHMENT: &str = "depth";
 
 use super::render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
 use super::Renderer;
+
+/// `builtinGIContext`'s `aoNode.max( 1e-3 )`: the least occlusion the GI is
+/// divided by.
+const GI_MIN_AO: f64 = 1e-3;
 
 /// `pass( scene, camera )`.
 ///
@@ -121,6 +125,9 @@ pub struct PassState {
     context_shadow: RefCell<Option<ShadowContext>>,
     /// `PassNode.contextNode`'s `getAO`, from `builtinAOContext( ao )`.
     context_ao: RefCell<Option<NodeRef>>,
+    /// `PassNode.contextNode`'s `getGI`, from `builtinGIContext( ao, gi )`:
+    /// `gi.div( ao )`.
+    context_gi: RefCell<Option<NodeRef>>,
     /// `this.scene` / `this.camera`.
     scene: RefCell<Option<(SceneRef, CameraRef)>>,
 }
@@ -151,7 +158,7 @@ pub fn pass(scene: SceneRef, camera: CameraRef) -> PassNode {
 /// [`PassNode::texture_named`].
 pub fn pass_texture(pass: &PassNode, texture: &crate::textures::Texture) -> NodeRef {
     pass.link(texture.id());
-    texture_uv(texture, uv())
+    texture_default(texture)
 }
 
 /// `depthPass( scene, camera )` — `new PassNode( PassNode.DEPTH, scene,
@@ -240,7 +247,7 @@ impl PassNode {
         // `PassNode` that wraps it. Both are `TempNode`s, which is why a pass
         // *used as a value* contributes two vars and `getTextureNode()` one;
         // sharing the inner node keeps them one texture to the builder.
-        let texture_node = texture_uv(&render_target.texture(), uv());
+        let texture_node = texture_default(&render_target.texture());
         let node = to_var(None, texture_node.clone());
 
         let texture_nodes = HashMap::from([(OUTPUT_ATTACHMENT.to_string(), texture_node)]);
@@ -269,6 +276,7 @@ impl PassNode {
             lighting_enabled: Cell::new(true),
             context_shadow: RefCell::new(None),
             context_ao: RefCell::new(None),
+            context_gi: RefCell::new(None),
             scene: RefCell::new(None),
         }));
         // `PassTextureNode.passNode`: a draw that binds one of the pass's
@@ -409,6 +417,24 @@ impl PassNode {
         *self.0.context_ao.borrow_mut() = Some(ao);
     }
 
+    /// `passNode.contextNode = builtinGIContext( ao, gi )` — every
+    /// non-transparent lit material this pass draws adds `gi` (a `vec3` node,
+    /// typically a global illumination pass's texture read at `screenUV`) to
+    /// its indirect diffuse light, and is occluded by `ao` as
+    /// [`set_context_ao`](Self::set_context_ao) does it.
+    ///
+    /// The lighting models multiply all indirect diffuse light by the
+    /// occlusion. `gi` already has it, so three divides it out first; `ao` is
+    /// held above 1e-3 for that.
+    ///
+    /// Both nodes are part of each material's program key; keep them for the
+    /// pass's lifetime.
+    pub fn set_context_gi(&self, ao: NodeRef, gi: NodeRef) {
+        let ao = ao.max(GI_MIN_AO);
+        *self.0.context_gi.borrow_mut() = Some(gi.div(&ao));
+        self.set_context_ao(ao);
+    }
+
     /// `passNode.getTexture( 'depth' )` — the pass's own depth attachment.
     ///
     /// Three seeds `_textures[ 'depth' ]` in the constructor when the target
@@ -538,7 +564,7 @@ impl PassNode {
         let _ = self.texture_node(name);
         let texture = self.render_target.add_previous_texture(name);
         self.link(texture.id());
-        let node = texture_uv(&texture, uv());
+        let node = texture_default(&texture);
         self.previous_texture_nodes
             .borrow_mut()
             .insert(name.to_string(), node.clone());
@@ -741,6 +767,9 @@ impl PassState {
         }
         if let Some(ao) = self.context_ao.borrow().clone() {
             renderer.context_ao = Some(ao);
+        }
+        if let Some(gi) = self.context_gi.borrow().clone() {
+            renderer.context_gi = Some(gi);
         }
         renderer.camera_layers = *self.layers.borrow();
         if let Some(function) = self.render_object_function.borrow().clone() {

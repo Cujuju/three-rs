@@ -24,14 +24,15 @@ pub mod wgsl;
 
 pub use builder::{
     compute_dispatch, BindingDesc, ComputeFlow, ComputeProgram, MaterialFlow, NodeBuilder,
-    NodeProgram, UniformMember, Visibility,
+    NodeProgram, Stage as NodeShaderStage, UniformMember, Visibility,
 };
 pub(crate) use frame::UpdateNode;
 pub use frame::{NodeFrameState, NodeUpdate, NodeUpdateType, UpdateReference};
 pub use lighting::{LightRef, LightsNode};
 pub use mrt::{get_texture_index, mrt, MrtNode};
 pub use node::{
-    BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, Node, NodeFrame, NodeRef,
-    Object3DScope, StorageAccess, TextureSource, Type, UniformGroup, UniformSource, UpdateType,
+    BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, Node, NodeFrame,
+    NodeOverride, NodeRef, Object3DScope, StorageAccess, TextureSource, Type, UniformGroup,
+    UniformGroupNode, UniformSource, UpdateType,
 };
 pub use rect_area_light::RectAreaLightNode;

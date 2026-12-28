@@ -653,6 +653,11 @@ pub fn mx_atan2(in1: impl Into<NodeRef>, in2: impl Into<NodeRef>) -> NodeRef {
     in1.into().atan2(in2)
 }
 
+/// `mx_frame()` — three's `frameId`.
+pub fn mx_frame() -> NodeRef {
+    crate::nodes::tsl::frame_id()
+}
+
 /// `mx_timer()` — three's `time`.
 pub fn mx_timer() -> NodeRef {
     time()

@@ -11,6 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::hash::Hash;
 use std::rc::Rc;
 
+use super::builder::NodeBuilder;
 use crate::core::{AttributeId, TypedArray, UpdateRange};
 use crate::math::{Color, Matrix4, Vector2, Vector3};
 use crate::objects::InstanceData;
@@ -138,23 +139,117 @@ pub enum UniformGroup {
     CameraIndex,
     /// `objectGroup` — per render object: model matrices, material values.
     Object,
+    /// A group an application made; see [`UniformGroupNode`].
+    Named(UniformGroupNode),
 }
 
 impl UniformGroup {
-    /// The order the groups take their `@group( n )` indices in, each one
-    /// only when it has a binding.
-    pub(crate) const ORDER: [UniformGroup; 3] = [
-        UniformGroup::Render,
-        UniformGroup::CameraIndex,
-        UniformGroup::Object,
-    ];
+    /// `UniformGroupNode.order`, by which the groups take their
+    /// `@group( n )` indices.
+    pub(crate) fn order(self) -> i32 {
+        match self {
+            UniformGroup::Render | UniformGroup::CameraIndex => SHARED_GROUP_ORDER,
+            UniformGroup::Object => OBJECT_GROUP_ORDER,
+            UniformGroup::Named(group) => group.0.order,
+        }
+    }
 
     pub(crate) fn struct_name(self) -> &'static str {
         match self {
             UniformGroup::Render => "render",
             UniformGroup::CameraIndex => "cameraIndex",
             UniformGroup::Object => "object",
+            UniformGroup::Named(group) => group.name(),
         }
+    }
+}
+
+/// `sharedUniformGroup()`'s default `order`, and `renderGroup`'s.
+pub(crate) const SHARED_GROUP_ORDER: i32 = 0;
+/// `objectGroup`'s `order`.
+const OBJECT_GROUP_ORDER: i32 = 1;
+
+/// `UniformGroupNode` — a uniform block of its own, written when its update
+/// type says so rather than on every draw. Made by
+/// [`uniform_group`](crate::nodes::tsl::uniform_group), and given to a uniform
+/// with [`NodeRef::set_group`].
+///
+/// It is a `Copy` handle to data that lives as long as the program, as
+/// three's module-level groups do; make one per block, not one per frame.
+#[derive(Clone, Copy)]
+pub struct UniformGroupNode(&'static UniformGroupData);
+
+struct UniformGroupData {
+    name: &'static str,
+    order: i32,
+    update_type: crate::nodes::NodeUpdateType,
+    version: Cell<u64>,
+}
+
+impl UniformGroupNode {
+    pub(crate) fn new(
+        name: &'static str,
+        order: i32,
+        update_type: crate::nodes::NodeUpdateType,
+    ) -> Self {
+        Self(Box::leak(Box::new(UniformGroupData {
+            name,
+            order,
+            update_type,
+            version: Cell::new(0),
+        })))
+    }
+
+    /// `group.name`: the block's name in the generated WGSL.
+    pub fn name(self) -> &'static str {
+        self.0.name
+    }
+
+    /// `group.needsUpdate = true`: write the block's values again at the next
+    /// draw. What a group with [`NodeUpdateType::None`] waits for.
+    ///
+    /// [`NodeUpdateType::None`]: crate::nodes::NodeUpdateType::None
+    pub fn needs_update(self) {
+        self.0.version.set(self.0.version.get() + 1);
+    }
+
+    /// `NodeManager.updateGroup()`: a block written under one stamp is
+    /// written again only under another. `None` writes on every draw.
+    pub(crate) fn stamp(self, frame_id: u64, render_id: u64) -> Option<(u64, u64)> {
+        use crate::nodes::NodeUpdateType::*;
+        let tick = match self.0.update_type {
+            None => 0,
+            Frame => frame_id,
+            Render => render_id,
+            Object => return Option::None,
+        };
+        Some((self.0.version.get(), tick))
+    }
+}
+
+impl PartialEq for UniformGroupNode {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for UniformGroupNode {}
+
+impl Hash for UniformGroupNode {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.0 as *const UniformGroupData as usize).hash(state);
+    }
+}
+
+impl std::fmt::Debug for UniformGroupNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "UniformGroupNode( {} )", self.0.name)
+    }
+}
+
+impl From<UniformGroupNode> for UniformGroup {
+    fn from(group: UniformGroupNode) -> Self {
+        UniformGroup::Named(group)
     }
 }
 
@@ -1731,6 +1826,95 @@ pub struct ContextValue {
     /// `{ nodeName: … }`, which is not a node: see
     /// [`node_name`](Self::node_name).
     pub(crate) node_name: Option<&'static str>,
+    /// `{ getUV: textureNode => … }`, the callback form: see
+    /// [`replace_default_uv_with`](crate::nodes::tsl::replace_default_uv_with).
+    pub(crate) get_uv: Option<UvCallback>,
+    /// `{ overrideNodes: … }`: see
+    /// [`override_nodes`](crate::nodes::tsl::override_nodes).
+    pub(crate) override_nodes: Option<Rc<NodeOverrides>>,
+    /// `builder.addSubBuild( name )`, for the nodes set up inside.
+    pub(crate) sub_build: Option<&'static str>,
+    /// `{ onBeforePipelineCallbacks, onAfterPipelineCallbacks }`.
+    pub(crate) pipeline_events: Option<Rc<PipelineEvents>>,
+}
+
+/// `getUV`: the uv for a texture tap made without one.
+#[derive(Clone)]
+pub(crate) struct UvCallback(pub(crate) Rc<dyn Fn(&TextureSource) -> NodeRef>);
+
+impl std::fmt::Debug for UvCallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UvCallback")
+    }
+}
+
+/// A callback an [`EventNode`](crate::nodes::tsl::on_before_render_pipeline)
+/// leaves on the pipeline that builds it.
+pub(crate) type PipelineCallback = Rc<dyn Fn(&mut crate::renderer::Renderer)>;
+
+/// `RenderPipeline._contextData`'s two callback arrays, filled while the
+/// pipeline's quad material builds.
+#[derive(Default)]
+pub(crate) struct PipelineEvents {
+    pub(crate) before: std::cell::RefCell<Vec<PipelineCallback>>,
+    pub(crate) after: std::cell::RefCell<Vec<PipelineCallback>>,
+}
+
+impl std::fmt::Debug for PipelineEvents {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PipelineEvents")
+    }
+}
+
+/// What a node is replaced by: three's override callback, given the builder.
+#[derive(Clone)]
+pub struct NodeOverride(pub(crate) Rc<dyn Fn(&NodeBuilder) -> NodeRef>);
+
+impl NodeOverride {
+    /// `builder => node`.
+    pub fn new(callback: impl Fn(&NodeBuilder) -> NodeRef + 'static) -> Self {
+        Self(Rc::new(callback))
+    }
+
+    /// Identity, for a program cache key.
+    pub(crate) fn key(&self) -> usize {
+        Rc::as_ptr(&self.0) as *const u8 as usize
+    }
+}
+
+impl From<NodeRef> for NodeOverride {
+    fn from(node: NodeRef) -> Self {
+        Self::new(move |_| node.clone())
+    }
+}
+
+impl From<&NodeRef> for NodeOverride {
+    fn from(node: &NodeRef) -> Self {
+        node.clone().into()
+    }
+}
+
+impl std::fmt::Debug for NodeOverride {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NodeOverride")
+    }
+}
+
+/// `overrideNodes`' map: the nodes replaced, by identity. `None` is three's
+/// `null` callback, a node left as it is.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NodeOverrides(pub(crate) Vec<(NodeRef, Option<NodeOverride>)>);
+
+impl NodeOverrides {
+    /// `overrideNodes.get( node )`: the last entry for a target wins, as in a
+    /// JS `Map`.
+    pub(crate) fn get(&self, node: &NodeRef) -> Option<NodeOverride> {
+        self.0
+            .iter()
+            .rev()
+            .find(|(target, _)| target.key() == node.key())
+            .and_then(|(_, value)| value.clone())
+    }
 }
 
 impl ContextValue {
@@ -1890,6 +2074,25 @@ pub enum Node {
     /// built (`var nodeVar0 : vec3<f32> = …;`) instead of hoisted into the
     /// `// vars` block.
     VarIntent(Rc<VarDef>),
+    /// `VarNode` with `intent` set, before it is known whether anything
+    /// assigns to it — [`var_intent`](crate::nodes::tsl::var_intent). It is
+    /// `var` once something does and `var`'s own value until then.
+    Intent {
+        /// The [`Node::VarIntent`] an assignment turns this node into.
+        var: NodeRef,
+        /// `builder.getDataFromNode( this ).assign`, set when the
+        /// `AssignNode` is made: the port's graph exists before its build.
+        assigned: std::cell::Cell<bool>,
+    },
+    /// The uv of a texture tap made without one — `uvNode === null`, decided
+    /// when the tap is built: `builder.context.getUV( textureNode )`, else
+    /// the texture's own `uv( channel )`.
+    DefaultUv {
+        /// The texture the tap reads, what a `getUV` callback is handed.
+        texture: TextureSource,
+        /// `uv( texture.channel )`.
+        uv: NodeRef,
+    },
     /// `VarNode` with `readOnly` set — `node.toConst()`. A WGSL `let`, so it is
     /// declared where it is assigned and, unlike a `var<private>`, cannot be
     /// written again.
@@ -2213,6 +2416,13 @@ pub enum Node {
         /// The node built in its own cache.
         node: NodeRef,
     },
+    /// `IsolateNode` with `parent = false` — `cache( node, false )`. As
+    /// [`Node::Isolate`], but its `NodeCache` has no parent, so nothing built
+    /// outside is visible inside either.
+    IsolateRoot {
+        /// The node built in its own cache.
+        node: NodeRef,
+    },
     /// `ExpressionNode` — `expression( snippet, type )`: raw WGSL. A value
     /// type prints `snippet` where the node is read; `void` writes it to the
     /// flow as a statement. Not cacheable: each read prints it again.
@@ -2270,6 +2480,26 @@ pub enum Node {
     },
 }
 
+impl Node {
+    /// `Node.isGlobal()`: whether three keeps the node's data for the whole
+    /// build rather than in the cache of the subgraph that reached it.
+    pub(crate) fn is_global(&self) -> bool {
+        matches!(
+            self,
+            Node::Var(_)
+                | Node::VarIntent(_)
+                | Node::Let(_)
+                | Node::Property { .. }
+                | Node::VaryingProperty { .. }
+                | Node::Varying(_)
+                | Node::InterpolatedVarying(..)
+                | Node::Attribute { .. }
+                | Node::InstancedAttribute { .. }
+                | Node::Code(_)
+        )
+    }
+}
+
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
 #[derive(Clone, Debug)]
 pub struct NodeRef(Rc<Node>, usize);
@@ -2318,6 +2548,8 @@ impl NodeRef {
             Node::Builtin(b) => b.ty(),
             Node::Var(v) => v.ty,
             Node::VarIntent(v) => v.ty,
+            Node::Intent { var, .. } => var.ty(),
+            Node::DefaultUv { uv, .. } => uv.ty(),
             Node::Let(v) => v.ty,
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => v.ty,
             Node::TextureSize { .. } => Type::UVec2,
@@ -2359,9 +2591,10 @@ impl NodeRef {
             Node::Subgroup { method, a, b } => subgroup_type(method, a.as_ref(), b.as_ref()),
             Node::Compute { output, .. } => output.ty(),
             Node::Custom(custom) => custom.node_type(),
-            Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {
-                node.ty()
-            }
+            Node::Context { node, .. }
+            | Node::Isolate { node }
+            | Node::IsolateRoot { node }
+            | Node::Debug { node, .. } => node.ty(),
             Node::Expression { ty, .. } => *ty,
             Node::StructNew { .. } | Node::OutputStruct { .. } => Type::Void,
             Node::StructGet { layout, member, .. } => layout.members[*member].ty,
@@ -2684,6 +2917,29 @@ impl std::fmt::Debug for BufferSource {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_uniform_group_is_stamped_by_its_update_type() {
+        use crate::nodes::NodeUpdateType;
+        let group = |update_type| UniformGroupNode::new("block", 0, update_type);
+        let same = |group: UniformGroupNode, a: (u64, u64), b: (u64, u64)| {
+            let stamp = group.stamp(a.0, a.1);
+            stamp.is_some() && stamp == group.stamp(b.0, b.1)
+        };
+
+        let frame = group(NodeUpdateType::Frame);
+        assert!(same(frame, (1, 1), (1, 2)));
+        assert!(!same(frame, (1, 2), (2, 2)));
+        let render = group(NodeUpdateType::Render);
+        assert!(!same(render, (1, 1), (1, 2)));
+        assert!(!same(group(NodeUpdateType::Object), (1, 1), (1, 1)));
+
+        let manual = group(NodeUpdateType::None);
+        assert!(same(manual, (1, 1), (2, 3)));
+        let before = manual.stamp(1, 1);
+        manual.needs_update();
+        assert_ne!(before, manual.stamp(1, 1));
+    }
 
     #[test]
     fn node_ref_key_is_stable_on_clone_and_never_reused_after_drop() {

@@ -33,7 +33,8 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{Node, Type};
 use crate::nodes::tsl::{
-    block, distance, float, fract, int, loop_options, texture_uv, to_var, uv, vec2, vec3, vec4,
+    block, distance, float, fract, int, loop_options, texture_default, texture_uv, to_var, uv,
+    vec2, vec3, vec4,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -125,7 +126,7 @@ impl LensflareNode {
         material.name = "LensflareNode".into();
         material.fragment_node = Some(lensflare_fragment(map, &params));
 
-        let node = to_var(None, texture_uv(&target.texture(), uv()));
+        let node = to_var(None, texture_default(&target.texture()));
         let state = Rc::new(LensflareState {
             target,
             quad: QuadMesh::new(material),

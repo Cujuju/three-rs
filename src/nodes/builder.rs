@@ -49,9 +49,13 @@ pub(crate) fn set_uniform_buffer_limit(bytes: usize) {
     UNIFORM_BUFFER_LIMIT.with(|l| l.set(bytes));
 }
 
+/// `NodeShaderStage` — `constants.js`: the shader stage being built, read
+/// through [`NodeBuilder::shader_stage`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum Stage {
+pub enum Stage {
+    /// `NodeShaderStage.FRAGMENT` — `'fragment'`.
     Fragment,
+    /// `NodeShaderStage.VERTEX` — `'vertex'`.
     Vertex,
     /// `'compute'`. Not one of `defaultShaderStages`: a compute shader is built
     /// on its own by `WGSLNodeBuilder` with `shaderStage = 'compute'`, so the
@@ -60,6 +64,15 @@ pub(crate) enum Stage {
 }
 
 impl Stage {
+    /// Three's string for the stage: `'vertex'`, `'fragment'` or `'compute'`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Stage::Fragment => "fragment",
+            Stage::Vertex => "vertex",
+            Stage::Compute => "compute",
+        }
+    }
+
     fn index(self) -> usize {
         match self {
             Stage::Fragment => 0,
@@ -498,6 +511,9 @@ impl NodeProgram {
 
 // ---------------------------------------------------------------------------
 
+/// The data cache of the build itself, which three's `globalCache` is too.
+const BUILD_DATA_CACHE: usize = 0;
+
 /// What [`NodeCache`] keys its data on: what three.js' `getDataFromNode()`
 /// is handed.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -505,6 +521,9 @@ enum CacheKey {
     /// A node's generated snippet: the var, `let` or result it left
     /// (`nodeData.snippet` / `nodeData.propertyName`), keyed by identity.
     Node(usize),
+    /// The same for a node three marks `global`, whose data is in
+    /// `builder.globalCache` whatever cache is current ([`Node::is_global`]).
+    Global(usize),
     /// `WGSLNodeBuilder.generateTextureDimension()`'s
     /// `textureData.dimensionsSnippet`: the `textureDimensions` var of one
     /// texture, keyed by its binding name (one name per texture, see
@@ -516,7 +535,11 @@ enum CacheKey {
 
 impl CacheKey {
     fn node(node: &NodeRef) -> Self {
-        CacheKey::Node(node.key())
+        if node.node().is_global() {
+            CacheKey::Global(node.key())
+        } else {
+            CacheKey::Node(node.key())
+        }
     }
 }
 
@@ -552,6 +575,21 @@ impl NodeCache {
     /// `NodeCache.setData()`.
     fn set(&mut self, key: CacheKey, value: String) {
         self.data.insert(key, value);
+    }
+
+    /// The entries of global nodes, from here up the parents.
+    fn globals(&self) -> HashMap<CacheKey, String> {
+        let mut globals = HashMap::new();
+        let mut cache = Some(self);
+        while let Some(level) = cache {
+            for (key, value) in &level.data {
+                if matches!(key, CacheKey::Global(_)) {
+                    globals.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            cache = level.parent.as_deref();
+        }
+        globals
     }
 
     /// Make this cache a fresh child of what it was: `new NodeCache(
@@ -654,6 +692,14 @@ pub(crate) struct BuildContext {
     /// uniform built under it clears it, and takes the name unless it has
     /// one of its own.
     pub(crate) node_name: Option<&'static str>,
+    /// `getUV` as a callback of the texture. Shares its key with `extra`'s
+    /// `getUV` node: installing either replaces the other.
+    pub(crate) get_uv: Option<super::node::UvCallback>,
+    /// `overrideNodes`: the arbitrary-node map
+    /// [`override_nodes`](super::tsl::override_nodes) installs.
+    pub(crate) node_overrides: Option<Rc<super::node::NodeOverrides>>,
+    /// `onBeforePipelineCallbacks` / `onAfterPipelineCallbacks`.
+    pub(crate) pipeline_events: Option<Rc<super::node::PipelineEvents>>,
 }
 
 impl Default for BuildContext {
@@ -676,6 +722,9 @@ impl Default for BuildContext {
             lighting: None,
             uniform_flow: false,
             node_name: None,
+            get_uv: None,
+            node_overrides: None,
+            pipeline_events: None,
         }
     }
 }
@@ -719,12 +768,32 @@ pub(crate) fn push_context(edit: impl FnOnce(&mut BuildContext)) -> ContextGuard
     })
 }
 
+/// `builder.context.getUV`'s key.
+pub(crate) const GET_UV: &str = "getUV";
+
 /// `ContextNode`'s `builder.addContext( value )`: [`push_context`] with
 /// `value`'s keys merged over the current ones.
 pub(crate) fn push_context_value(value: &ContextValue) -> ContextGuard {
     push_context(|cx| {
         for (key, node) in &value.entries {
             cx.extra.insert(key, node.clone());
+            if *key == GET_UV {
+                cx.get_uv = None;
+            }
+        }
+        if let Some(callback) = &value.get_uv {
+            cx.get_uv = Some(callback.clone());
+            cx.extra.remove(GET_UV);
+        }
+        // `{ ...context, ...value }`: the inner map replaces the outer one.
+        if let Some(overrides) = &value.override_nodes {
+            cx.node_overrides = Some(overrides.clone());
+        }
+        if let Some(layer) = value.sub_build {
+            cx.sub_build = Some(layer);
+        }
+        if let Some(events) = &value.pipeline_events {
+            cx.pipeline_events = Some(events.clone());
         }
         if let Some(on) = value.uniform_flow {
             cx.uniform_flow = on;
@@ -813,6 +882,8 @@ struct FnScope {
 
 #[derive(Default)]
 struct GroupState {
+    /// How many groups were made before it: `sortBindingGroups()` is stable.
+    created: usize,
     bindings: Vec<BindingDesc>,
     uniform_slot: Option<usize>,
 }
@@ -866,6 +937,9 @@ pub struct NodeBuilder {
     /// otherwise hand its expansion to whichever node the allocator next puts
     /// there.
     outputs: HashMap<(usize, usize), (NodeRef, NodeRef)>,
+    /// `nodeData.sharedNode`: what an override callback returned for a node,
+    /// kept apart from `outputs` because the callback may read the node itself.
+    override_outputs: HashMap<(usize, usize), (NodeRef, NodeRef)>,
     /// The half of three's `NodeCache` that `analyze` and `setup` write: the
     /// cache a node's usage count and output live in. `0` is the build's own
     /// cache; each [`Node::Isolate`] gets one more, whose parent is whichever
@@ -941,8 +1015,23 @@ fn struct_layout_of(node: &NodeRef) -> Option<Rc<super::node::StructLayout>> {
         Node::StructNew { layout, .. } => Some(layout.clone()),
         Node::Block { result, .. } => struct_layout_of(result),
         Node::Var(v) => struct_layout_of(&v.value),
+        Node::Intent { var, .. } => match var.node() {
+            Node::VarIntent(v) => struct_layout_of(&v.value),
+            _ => None,
+        },
         _ => None,
     }
+}
+
+/// Whether `node` is an intent var nothing assigns to, which
+/// `StackNode.build()` skips: it is its value wherever it is read.
+fn is_transparent_intent(node: &NodeRef) -> bool {
+    matches!(node.node(), Node::Intent { assigned, .. } if !assigned.get())
+}
+
+/// The statements of a body `StackNode.build()` builds.
+fn live_statements(body: &[NodeRef]) -> impl Iterator<Item = NodeRef> + '_ {
+    body.iter().filter(|n| !is_transparent_intent(n)).cloned()
 }
 
 /// `WGSLNodeBuilder.getDirectives( shaderStage )`: one `enable X;` line per
@@ -1004,7 +1093,8 @@ impl NodeBuilder {
             varying_slots: HashMap::new(),
             reassigned_varyings: std::collections::HashSet::new(),
             outputs: HashMap::new(),
-            data_cache: 0,
+            override_outputs: HashMap::new(),
+            data_cache: BUILD_DATA_CACHE,
             data_parents: vec![None],
             isolate_caches: HashMap::new(),
             isolate_snippets: HashMap::new(),
@@ -1039,6 +1129,10 @@ impl NodeBuilder {
             self.analyze(&element);
             return;
         }
+        if let Some(shared) = self.forwarded(node) {
+            self.analyze(&shared);
+            return;
+        }
         // A `ComputeNode` outside the compute stage is its output and nothing
         // else, so it neither counts nor is counted.
         if let Node::Compute { flow, output } = node.node() {
@@ -1063,7 +1157,7 @@ impl NodeBuilder {
             }
             // `IsolateNode.build()`: not cacheable, so it is never counted
             // itself; its node is built in its own cache.
-            Node::Isolate { node: inner } => {
+            Node::Isolate { node: inner } | Node::IsolateRoot { node: inner } => {
                 let inner = inner.clone();
                 let outer = self.enter_isolate(node);
                 self.analyze(&inner);
@@ -1106,7 +1200,15 @@ impl NodeBuilder {
         let key = node.key();
         let cache = self
             .data_owner(|b, id| b.usage.contains_key(&(id, key)))
-            .unwrap_or(self.data_cache);
+            .unwrap_or_else(|| {
+                // Only a parentless isolate cannot see the build's own cache.
+                let detached = self.data_owner(|_, id| id == BUILD_DATA_CACHE).is_none();
+                if detached && node.node().is_global() {
+                    BUILD_DATA_CACHE
+                } else {
+                    self.data_cache
+                }
+            });
         let count = self.usage.entry((cache, key)).or_insert(0);
         *count += 1;
         *count
@@ -1133,7 +1235,8 @@ impl NodeBuilder {
             Some((_, id)) => *id,
             None => {
                 let id = self.data_parents.len();
-                self.data_parents.push(Some(self.data_cache));
+                let parent = matches!(isolate.node(), Node::Isolate { .. });
+                self.data_parents.push(parent.then_some(self.data_cache));
                 self.isolate_caches
                     .insert(isolate.key(), (isolate.clone(), id));
                 id
@@ -1156,6 +1259,12 @@ impl NodeBuilder {
     pub(crate) fn multisampled_target(&self) -> bool {
         self.depends_on_samples.set(true);
         current_context(|cx| cx.multisampled)
+    }
+
+    /// `builder.shaderStage`: what a [`CustomNode::setup`] branches on where
+    /// three's compares it with `NodeShaderStage`.
+    pub fn shader_stage(&self) -> Stage {
+        self.stage
     }
 
     /// `builder.shaderStage === 'fragment'`.
@@ -1182,6 +1291,9 @@ impl NodeBuilder {
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
             Node::VarIntent(v) => vec![v.value.clone()],
+            Node::Intent { .. } | Node::DefaultUv { .. } => {
+                unreachable!("three-rs: `forwarded` resolves these before they are walked")
+            }
             Node::Let(v) => vec![v.value.clone()],
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => vec![v.value.clone()],
             Node::Assign { target, value } => vec![value.clone(), target.clone()],
@@ -1251,7 +1363,7 @@ impl NodeBuilder {
                 .collect(),
             Node::Select { cond, a, b, .. } => vec![cond.clone(), a.clone(), b.clone()],
             Node::Block { statements, result } => {
-                let mut v = statements.clone();
+                let mut v: Vec<NodeRef> = live_statements(statements).collect();
                 v.push(result.clone());
                 v
             }
@@ -1266,7 +1378,7 @@ impl NodeBuilder {
                 v.extend(start.iter().cloned());
                 v.push(count.clone());
                 v.extend(update.iter().cloned());
-                v.extend(body.iter().cloned());
+                v.extend(live_statements(body));
                 v
             }
             Node::If {
@@ -1275,8 +1387,8 @@ impl NodeBuilder {
                 else_body,
             } => {
                 let mut v = vec![cond.clone()];
-                v.extend(body.iter().cloned());
-                v.extend(else_body.iter().cloned());
+                v.extend(live_statements(body));
+                v.extend(live_statements(else_body));
                 v
             }
             Node::IfVar {
@@ -1312,9 +1424,10 @@ impl NodeBuilder {
                 let custom = custom.clone();
                 vec![self.custom_output(node, &custom)]
             }
-            Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {
-                vec![node.clone()]
-            }
+            Node::Context { node, .. }
+            | Node::Isolate { node }
+            | Node::IsolateRoot { node }
+            | Node::Debug { node, .. } => vec![node.clone()],
             Node::Expression { .. } => vec![],
             Node::StructNew { values, .. } => values.clone(),
             Node::OutputStruct { members } => members.clone(),
@@ -1326,6 +1439,52 @@ impl NodeBuilder {
             }
             Node::Subgroup { a, b, .. } => a.iter().chain(b.iter()).cloned().collect(),
         }
+    }
+
+    /// The node built in `node`'s place, if any: `Node.getShared()`'s
+    /// override, an intent var that is or is not assigned to, or the uv of a
+    /// tap made without one.
+    fn forwarded(&mut self, node: &NodeRef) -> Option<NodeRef> {
+        if let Some(value) = current_context(|cx| cx.node_overrides.as_ref()?.get(node)) {
+            return Some(self.override_output(node, &value));
+        }
+        match node.node() {
+            Node::Intent { var, assigned } => Some(match var.node() {
+                Node::VarIntent(v) if !assigned.get() => v.value.clone(),
+                _ => var.clone(),
+            }),
+            Node::DefaultUv { texture, uv } => {
+                let (callback, replacement) =
+                    current_context(|cx| (cx.get_uv.clone(), cx.extra.get(GET_UV).cloned()));
+                let (texture, uv) = (texture.clone(), uv.clone());
+                Some(self.output_of(node, |_| match (callback, replacement) {
+                    (Some(callback), _) => (callback.0)(&texture),
+                    (None, Some(replacement)) => replacement,
+                    (None, None) => uv,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// `callback( builder ).overrideNode( this, null )`, once per node: the
+    /// inner context replaces the whole map, so the callback may read the node
+    /// it replaces.
+    fn override_output(&mut self, node: &NodeRef, value: &super::node::NodeOverride) -> NodeRef {
+        let key = node.key();
+        if let Some(cache) = self.data_owner(|b, id| b.override_outputs.contains_key(&(id, key))) {
+            return self.override_outputs[&(cache, key)].1.clone();
+        }
+        let output = (value.0)(self);
+        // Readers were typed by the node they were built on.
+        let output = match (output.ty(), node.ty()) {
+            (from, to) if from == to || to == Type::Void => output,
+            (_, to) => output.to(to),
+        };
+        let output = super::tsl::override_nodes(vec![(node.clone(), None)], output);
+        self.override_outputs
+            .insert((self.data_cache, key), (node.clone(), output.clone()));
+        output
     }
 
     fn call_body(&mut self, node: &NodeRef, def: &Rc<FnDef>, args: &[NodeRef]) -> NodeRef {
@@ -1573,7 +1732,11 @@ impl NodeBuilder {
         self.uniform_names.insert(key, name.clone());
 
         let update = u.source.update_type();
-        let g = self.groups.entry(u.group).or_default();
+        let created = self.groups.len();
+        let g = self.groups.entry(u.group).or_insert_with(|| GroupState {
+            created,
+            ..GroupState::default()
+        });
         if g.uniform_slot.is_none() {
             g.uniform_slot = Some(g.bindings.len());
             g.bindings.push(BindingDesc::Uniforms {
@@ -1980,6 +2143,9 @@ impl NodeBuilder {
     /// parent the flow's statements share; [`Node::Atomic`] asks whether it is
     /// one, which is `AtomicFunctionNode`'s `parents[ 0 ].isStackNode`.
     fn generate_statement(&mut self, stmt: &NodeRef) -> String {
+        if is_transparent_intent(stmt) {
+            return String::new();
+        }
         self.statement = Some(stmt.key());
         self.generate(stmt)
     }
@@ -2022,6 +2188,9 @@ impl NodeBuilder {
         if let Some(element) = self.array_camera_element(node) {
             return self.generate(&element);
         }
+        if let Some(shared) = self.forwarded(node) {
+            return self.generate(&shared);
+        }
         // `ComputeNode.generate()` outside the compute stage:
         // `outputComputeNode.build( builder, output )`.
         if let Node::Compute { output, .. } = node.node() {
@@ -2044,6 +2213,9 @@ impl NodeBuilder {
     }
 
     fn format(&mut self, node: &NodeRef, want: Type) -> String {
+        if let Some(shared) = self.forwarded(node) {
+            return self.format(&shared, want);
+        }
         // `ConstNode.generate()`: a scalar number constant asked for as
         // another scalar number type is regenerated as that type's literal
         // (`_regNum = /float|u?int/`), so `state.mul( 747796405 )` on a `u32`
@@ -3360,6 +3532,10 @@ impl NodeBuilder {
 
             Node::Param { name, .. } => name.to_string(),
 
+            Node::Intent { .. } | Node::DefaultUv { .. } => {
+                unreachable!("three-rs: `forwarded` resolves these before they are generated")
+            }
+
             Node::Var(v) => {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
@@ -3699,18 +3875,33 @@ impl NodeBuilder {
             // which falls through to the one in force here. Its snippets are
             // kept for the next build of the same isolate and dropped from
             // view outside it.
-            Node::Isolate { node: inner } => {
+            Node::Isolate { node: inner } | Node::IsolateRoot { node: inner } => {
                 let inner = inner.clone();
                 let outer = self.enter_isolate(node);
                 let slot = (node.key(), self.stage.index(), self.fn_scopes.len());
+                // A parentless isolate hides the snippets outside it, except
+                // those of global nodes.
+                let hidden = matches!(node.node(), Node::IsolateRoot { .. }).then(|| {
+                    let hidden = std::mem::take(self.cache_mut());
+                    self.cache_mut().data = hidden.globals();
+                    hidden
+                });
                 self.cache_mut().push_child();
                 if let Some(data) = self.isolate_snippets.remove(&slot) {
                     self.cache_mut().data = data;
                 }
                 let snippet = self.generate(&inner);
                 let data = std::mem::take(&mut self.cache_mut().data);
-                self.isolate_snippets.insert(slot, data);
                 self.cache_mut().pop_child();
+                if let Some(mut hidden) = hidden {
+                    hidden.data.extend(
+                        data.iter()
+                            .filter(|(key, _)| matches!(key, CacheKey::Global(_)))
+                            .map(|(key, snippet)| (key.clone(), snippet.clone())),
+                    );
+                    *self.cache_mut() = hidden;
+                }
+                self.isolate_snippets.insert(slot, data);
                 self.data_cache = outer;
                 snippet
             }
@@ -4103,7 +4294,7 @@ impl NodeBuilder {
         let wgsl = self.assemble_compute(flow.workgroup_size);
 
         let mut groups: Vec<Vec<BindingDesc>> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             if let Some(g) = self.groups.get(&group) {
                 if !g.bindings.is_empty() {
                     groups.push(g.bindings.clone());
@@ -4364,7 +4555,7 @@ impl NodeBuilder {
         let attributes = self.stages[Stage::Vertex.index()].attributes.clone();
 
         let mut groups: Vec<Vec<BindingDesc>> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             if let Some(g) = self.groups.get(&group) {
                 if !g.bindings.is_empty() {
                     groups.push(g.bindings.clone());
@@ -4479,11 +4670,31 @@ impl NodeBuilder {
         }
     }
 
-    /// The group index a uniform group ended up at: the groups take their
-    /// indices in [`UniformGroup::ORDER`], each only when it is used at all —
-    /// render, then `cameraIndex`, then object.
+    /// `sortBindingGroups()`: the groups by `order`. Of equal ones, the
+    /// built-in come first (render, `cameraIndex`), then the named ones as
+    /// they were made.
+    fn ordered_groups(&self) -> Vec<UniformGroup> {
+        let mut groups: Vec<_> = self
+            .groups
+            .iter()
+            .map(|(group, state)| {
+                let rank = match group {
+                    UniformGroup::Render | UniformGroup::Object => 0,
+                    UniformGroup::CameraIndex => 1,
+                    UniformGroup::Named(_) => 2 + state.created,
+                };
+                ((group.order(), rank), *group)
+            })
+            .collect();
+        groups.sort_by_key(|(key, _)| *key);
+        groups.into_iter().map(|(_, group)| group).collect()
+    }
+
+    /// The group index a uniform group ended up at: they are counted in
+    /// [`ordered_groups`](Self::ordered_groups), each only when it is used at
+    /// all.
     fn group_index(&self, group: UniformGroup) -> u32 {
-        UniformGroup::ORDER
+        self.ordered_groups()
             .iter()
             .take_while(|g| **g != group)
             .filter(|g| self.groups.get(g).is_some_and(|g| !g.bindings.is_empty()))
@@ -4540,7 +4751,7 @@ impl NodeBuilder {
         // `WGSLNodeBuilder.getUniforms()` collects `bufferSnippets` and
         // `structSnippets` separately and writes every buffer before any
         // uniform struct, whichever group each is in.
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };
@@ -4596,7 +4807,7 @@ impl NodeBuilder {
             }
         }
 
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };
@@ -4669,7 +4880,7 @@ impl NodeBuilder {
             self.workgroup_locals.join("\n")
         ));
         let mut structs: Vec<String> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };

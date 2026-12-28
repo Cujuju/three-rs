@@ -19,10 +19,15 @@
 //! No GPU: this reads the generated WGSL.
 
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
-use three_rs::math::Matrix2;
+use three_rs::math::{Matrix2, Matrix4};
 use three_rs::nodes::builder::VertexBufferSource;
+use three_rs::nodes::node::TextureSource;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, ComputeProgram, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{
+    ComputeFlow, ComputeProgram, NodeBuilder, NodeOverride, NodeProgram, NodeRef, NodeShaderStage,
+    NodeUpdateType, Type,
+};
+use three_rs::textures::Texture;
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -101,6 +106,14 @@ fn inline_let(theirs: &str, name: &str) -> String {
     let value = theirs[value_start..value_end].to_string();
     let without = format!("{}{}", &theirs[..at], &theirs[value_end + 2..]);
     without.replace(name, &value)
+}
+
+/// Three's normalised body with `let nodeConst0` as the var the port hoists
+/// the same value into (`docs/nodes.md` §8).
+fn const_as_var(theirs: &str, var: &str) -> String {
+    theirs
+        .replace("let nodeConst0", var)
+        .replace("nodeConst0", var)
 }
 
 /// Asserts the port's `main` body equals three's.
@@ -2642,4 +2655,383 @@ fn subgroup_size_outside_compute_is_zero() {
     ]));
     assert!(ours.contains("f32( 0u )"), "{ours}");
     assert!(!ours.contains("enable subgroups;"), "{ours}");
+}
+
+// ---------------------------------------------------------------------------
+// flow, scope and context
+// ---------------------------------------------------------------------------
+
+/// `bitcast( x, type )` — `BitcastNode.js`: a scalar type is widened to the
+/// argument's length.
+#[test]
+fn bitcast_forms() {
+    assert_body(
+        "bitcast_forms",
+        vec4_join(vec![
+            three_rs::nodes::tsl::bitcast(x(), Type::U32).to(Type::F32),
+            three_rs::nodes::tsl::bitcast(uv(), Type::IVec2)
+                .x()
+                .to(Type::F32),
+            three_rs::nodes::tsl::bitcast(int(3), Type::F32),
+            float(1.0),
+        ]),
+    );
+}
+
+/// `mat4()` from four column vectors, a `Matrix4` and sixteen numbers, the
+/// last in `Matrix4.set()`'s row-major order.
+#[test]
+fn mat4_forms() {
+    let columns = mat4_join(vec![
+        vec4_join(vec![x(), float(0.0), float(0.0), float(0.0)]),
+        vec4_join(vec![float(0.0), y(), float(0.0), float(0.0)]),
+        vec4(0.0, 0.0, 1.0, 0.0),
+        vec4(0.0, 0.0, 0.0, 1.0),
+    ]);
+    let mut translation = Matrix4::identity();
+    translation.make_translation(1.0, 2.0, 3.0);
+    let mut numbers = Matrix4::identity();
+    numbers.set(
+        1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+    );
+    assert_body(
+        "mat4_forms",
+        columns
+            .mul(mat4(translation))
+            .mul(mat4(numbers))
+            .mul(vec4_join(vec![uv(), float(0.0), float(1.0)])),
+    );
+}
+
+/// `Switch` / `Case` / `Default`, one case taking two values.
+#[test]
+fn switch_case() {
+    let c = to_var(Some("c"), vec3(0.0, 0.0, 0.0));
+    let result = vec4_join(vec![c.clone(), float(1.0)]);
+    let body_of = |r: f64, g: f64, b: f64| vec![c.assign(vec3(r, g, b))];
+    let switch: NodeRef = switch(x().mul(4.0).to(Type::I32))
+        .case([0.0], body_of(1.0, 0.0, 0.0))
+        .case([1.0, 2.0], body_of(0.0, 1.0, 0.0))
+        .default_case(body_of(0.0, 0.0, 1.0))
+        .into();
+    let ours = body(&fragment(block(vec![c.clone(), switch], result)));
+    // Three names the converted expression; the port writes it out (§8).
+    let theirs = inline_let(&body(&fixture("switch_case")), "nodeConst0");
+    assert_eq!(ours, theirs);
+}
+
+/// A `Switch` after an `If` in one stack: three hangs its first `Case` off
+/// the `If`, over its `Else`; the port gives it a conditional of its own
+/// (`docs/nodes.md` §36).
+#[test]
+fn switch_after_if_keeps_the_else() {
+    let c = property("c", Type::F32);
+    let statements = stack()
+        .if_(x().less_than(0.5), vec![c.assign(1.0)])
+        .else_(vec![c.assign(2.0)])
+        .switch(y())
+        .case([3.0], vec![c.assign(4.0)])
+        .into_statements();
+    assert_eq!(statements.len(), 2);
+    let ours = body(&fragment(block(
+        statements,
+        vec4_join(vec![c.clone(), float(0.0), float(0.0), float(1.0)]),
+    )));
+    for assigned in ["c = 1.0;", "c = 2.0;", "c = 4.0;"] {
+        assert!(ours.contains(assigned), "{ours}");
+    }
+}
+
+/// `If` / `ElseIf` / `Else`.
+#[test]
+fn else_if_chain() {
+    let c = to_var(Some("c"), float(0.0));
+    let chain = stack()
+        .add_to_stack(c.clone())
+        .if_(x().less_than(0.25), vec![c.assign(0.25)])
+        .else_if(x().less_than(0.5), vec![c.assign(0.5)])
+        .else_(vec![c.assign(1.0)])
+        .output(vec4_join(vec![
+            c.clone(),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+        ]));
+    assert_body("else_if", chain.into());
+}
+
+/// `stack()` with an `outputNode`, read as a value.
+#[test]
+fn stack_node() {
+    let c = property("c", Type::F32);
+    let value: NodeRef = stack()
+        .add_to_stack(c.assign(x()))
+        .if_(y().greater_than(0.5), vec![c.assign(1.0)])
+        .output(c.clone())
+        .into();
+    assert_eq!(value.ty(), Type::F32);
+    assert_body(
+        "stack_node",
+        vec4_join(vec![value, float(0.0), float(0.0), float(1.0)]),
+    );
+}
+
+/// `node.toStack()` and `Stack( node )` add to the body being collected.
+#[test]
+fn to_stack_collects_statements() {
+    let (statements, result) = stack_body(|| {
+        expression("let first = 1.0", Type::Void).to_stack();
+        // An inner body keeps its statements to itself.
+        let (inner, ()) = stack_body(|| {
+            to_stack(expression("let inner = 0.0", Type::Void));
+        });
+        assert_eq!(inner.len(), 1);
+        to_stack(expression("let second = 2.0", Type::Void));
+        vec4_join(vec![uv(), float(0.0), float(1.0)])
+    });
+    assert_eq!(statements.len(), 2);
+    assert_body("to_stack", block(statements, result));
+    // Outside a body there is nothing to add to.
+    to_stack(float(1.0));
+    assert!(stack_body(|| ()).0.is_empty());
+}
+
+/// `parameter( type, name )` reads a name in scope: here a named loop index.
+#[test]
+fn parameter_reads_the_name() {
+    let c = to_var(Some("c"), float(0.0));
+    let sum = loop_range("k", int(0), int(4), |_| {
+        vec![c.assign(c.add(parameter(Type::I32, "k").to(Type::F32)))]
+    });
+    assert_body(
+        "parameter",
+        block(
+            vec![c.clone(), sum],
+            vec4_join(vec![c.clone(), float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// `overloadingFn( [ … ] )`: by parameter count, then by matching types; an
+/// argument no candidate matches is converted for the first.
+#[test]
+fn overloading_fn_picks_by_arguments() {
+    let float_fn = |name, inputs, body: fn(&[NodeRef]) -> NodeRef| {
+        shader_fn(Some(name), inputs, Type::F32, body)
+    };
+    let pick = overloading_fn(vec![
+        float_fn("pick_float", vec![("a", Type::F32)], |p| p[0].mul(2.0)),
+        float_fn("pick_vec2", vec![("a", Type::Vec2)], |p| {
+            p[0].x().add(p[0].y())
+        }),
+        float_fn("pick_both", vec![("a", Type::F32), ("b", Type::F32)], |p| {
+            p[0].add(p[1].clone())
+        }),
+    ]);
+    let node = vec4_join(vec![
+        pick.call(vec![x()]),
+        pick.call(vec![uv()]),
+        pick.call(vec![x(), y()]),
+        pick.call(vec![int(1)]),
+    ]);
+    let ours = fragment(node);
+    let theirs = fixture("overloading_fn");
+    assert_eq!(codes(&ours), codes(&theirs));
+    assert_body_of("overloading_fn", ours);
+}
+
+/// `toVarIntent()`: a var only if something is assigned to it.
+#[test]
+fn var_intent() {
+    let kept = to_var_intent(x().mul(2.0));
+    let written = to_var_intent(y().mul(3.0));
+    assert_body(
+        "var_intent",
+        block(
+            vec![
+                kept.clone(),
+                written.clone(),
+                written.assign(written.add(1.0)),
+            ],
+            vec4_join(vec![kept, written, float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// `cache( node, false )` builds what it shares with its surroundings again,
+/// except a `toVar()`, whose data is global; `cache( node, true )` is
+/// `isolate( node )`.
+#[test]
+#[allow(deprecated)]
+fn cache_no_parent() {
+    let shared = to_var(None, x().mul(2.0).add(1.0));
+    let plain = y().mul(5.0);
+    let ours = fragment(vec4_join(vec![
+        shared.add(plain.clone()).add(plain.clone()),
+        cache(shared.mul(plain.clone()), false),
+        cache(shared.sub(plain), true),
+        float(1.0),
+    ]));
+    let theirs = const_as_var(&body(&fixture("cache_no_parent")), "nodeVar1");
+    assert_eq!(body(&ours), theirs);
+}
+
+/// `subBuild( node, name )`: a layer no accessor declares names nothing.
+#[test]
+fn sub_build_layer() {
+    assert_body(
+        "sub_build",
+        vec4_join(vec![
+            sub_build("LAYER", || x().mul(2.0).to_var("inner")),
+            x().to_var("outer"),
+            float(0.0),
+            float(1.0),
+        ]),
+    );
+}
+
+/// `overrideNode( target, value, node )`, whose callback may read the target.
+#[test]
+fn override_node_in_a_graph() {
+    let kept = x().mul(2.0);
+    let reads_itself = {
+        let kept = kept.clone();
+        NodeOverride::new(move |_| kept.add(5.0))
+    };
+    let node = vec4_join(vec![
+        override_node(kept.clone(), y(), kept.add(1.0)),
+        override_node(kept.clone(), reads_itself, kept.mul(3.0)),
+        kept,
+        float(1.0),
+    ]);
+    assert_body("override_node", node);
+}
+
+/// `overrideNodes( [ … ] )`: a `null` value leaves its target alone.
+#[test]
+fn override_nodes_in_a_graph() {
+    let (a, b) = (x().mul(2.0), y().mul(3.0));
+    let sum = a.add(b.clone());
+    let node = override_nodes(vec![(a, Some((&b).into())), (b, None)], sum);
+    let ours = fragment(vec4_join(vec![node, float(0.0), float(0.0), float(1.0)]));
+    let theirs = const_as_var(&body(&fixture("override_nodes")), "nodeVar0");
+    assert_eq!(body(&ours), theirs);
+}
+
+/// `material.contextNode = overrideNodes( [ … ] )`.
+#[test]
+fn override_nodes_on_a_material() {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(vec4_join(vec![
+        normal_view().add(position_view_direction()),
+        float(1.0),
+    ]));
+    material.context_overrides = Some(
+        OverrideNodes::default()
+            .with(normal_view(), vec3_join(vec![uv(), float(0.0)]))
+            .with(
+                position_view_direction(),
+                NodeOverride::new(|_| vec3_join(vec![float(0.0), uv()])),
+            ),
+    );
+    let flow = setup(&material, &SetupContext::default(), None);
+    assert_body_of(
+        "override_context",
+        NodeBuilder::new().build(&flow).fragment_wgsl,
+    );
+}
+
+/// `replaceDefaultUV( callback, node )` reaches a tap made before it, hands
+/// the callback the texture, and leaves a tap with its own uv.
+#[test]
+fn replace_default_uv_callback() {
+    let map = Texture::new(16, 16, None);
+    let own = texture_uv(&map, uv().add(0.5));
+    let sum = texture(&map).add(own);
+    assert_body(
+        "replace_default_uv",
+        replace_default_uv_with(
+            |source| match source {
+                TextureSource::Texture2D(map) => uv().mul(map.size().0 as f64),
+                other => panic!("not the texture: {other:?}"),
+            },
+            sum,
+        ),
+    );
+}
+
+/// `mx_frame()` — `MaterialXNodes.js`: `frameId`.
+#[test]
+fn mx_frame_is_the_frame_id() {
+    assert_body(
+        "mx_frame",
+        vec4_join(vec![
+            three_rs::nodes::materialx::mx_frame().to(Type::F32),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+        ]),
+    );
+}
+
+/// `builder.shaderStage`, as an override's callback reads it.
+#[test]
+fn shader_stage_in_a_callback() {
+    let target = x().mul(2.0);
+    let node = override_node(
+        target.clone(),
+        NodeOverride::new(|builder| match builder.shader_stage() {
+            NodeShaderStage::Fragment => float(0.25),
+            stage => panic!("built in {}", stage.as_str()),
+        }),
+        target,
+    );
+    let ours = body(&fragment(vec4_join(vec![
+        node,
+        float(0.0),
+        float(0.0),
+        float(1.0),
+    ])));
+    assert!(ours.contains("vec4<f32>( 0.25, 0.0, 0.0, 1.0 )"), "{ours}");
+}
+
+/// The `@group` a uniform block is bound at.
+fn group_of(wgsl: &str, block: &str) -> u32 {
+    let at = wgsl
+        .find(&format!("var<uniform> {block} :"))
+        .unwrap_or_else(|| panic!("no block {block}:\n{wgsl}"));
+    let group = wgsl[..at].rsplit("@group(").next().unwrap();
+    group.split(')').next().unwrap().trim().parse().unwrap()
+}
+
+/// `uniformGroup()`, `sharedUniformGroup()` and `frameGroup`: each names a
+/// block of its own, bound in the order of its `order`.
+#[test]
+fn uniform_groups_are_blocks_in_order() {
+    let value = |v: f64| uniform_value(Type::F32, vec![v]);
+    let ours = fragment(vec4_join(vec![
+        value(1.0).set_group(uniform_group("late", 2, NodeUpdateType::Object)),
+        value(2.0).set_group(shared_uniform_group("early", -1, NodeUpdateType::Render)),
+        value(3.0).set_group(frame_group()).add(value(4.0)),
+        value(5.0).set_group(uniform_group("plain", 1, NodeUpdateType::Object)),
+    ]));
+    let theirs = fixture("uniform_groups");
+    assert_body_of("uniform_groups", ours.clone());
+    let order = ["early", "frame", "object", "plain", "late"];
+    for wgsl in [&ours, &theirs] {
+        let groups: Vec<_> = order.iter().map(|block| group_of(wgsl, block)).collect();
+        assert!(groups.is_sorted_by(|a, b| a < b), "{groups:?}\n{wgsl}");
+    }
+}
+
+/// `convertToTexture( sampleNode )` is the `SampleNode`: its callback runs at
+/// the uv asked for, with no render target between.
+#[test]
+fn convert_to_texture_keeps_a_sample_node() {
+    let made = || sample(|uv| vec4_join(vec![uv, float(0.0), float(1.0)]));
+    let at = || uv().mul(2.0);
+    let direct = fragment(made().sample(at()));
+    let converted = three_rs::nodes::display::convert_to_texture(made()).sample(at());
+    assert_eq!(fragment(converted), direct);
+    assert!(!direct.contains("textureSample"), "{direct}");
 }

@@ -60,7 +60,7 @@ use crate::nodes::tsl::{
     abs, block, call, depth_texture_load, depth_texture_load_transformed, discard, dot, dpdx, dpdy,
     epsilon, exp, float, floor, fwidth, get_view_position, if_then, int, ivec2, length, luminance,
     max, mix, screen_coordinate, shader_fn, smoothstep, sqrt, struct_get, struct_new, struct_type,
-    texture_load, texture_load_transformed, texture_size, texture_uv, to_const, to_var,
+    texture_default, texture_load, texture_load_transformed, texture_size, to_const, to_var,
     to_var_intent, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec3, vec3_join, vec4_join,
     ENV_RAY_LENGTH, ENV_RAY_LENGTH_THRESHOLD,
 };
@@ -328,7 +328,7 @@ impl TemporalReprojectNode {
         let flicker_suppression = Uniform::new(Type::F32, vec![1.0]);
 
         let seed_quad = QuadMesh::new(seed_material(beauty, &resolution.node));
-        let node = to_var(None, texture_uv(&resolve.texture(), uv()));
+        let node = to_var(None, texture_default(&resolve.texture()));
 
         let mut state = TemporalReprojectState {
             beauty: beauty.clone(),

@@ -59,8 +59,8 @@ use crate::nodes::tsl::{
     abs, block, boolean, break_loop, call, ceil, cross, discard, dot, float, fract,
     get_view_position, half_pi, if_else, if_then, interleaved_gradient_noise, loop_options, max,
     output_struct, pass_depth_texture_uv, pi, property, rand, screen_coordinate, shader_fn, sign,
-    sqrt, texture_uv, to_const, to_var, uint, uniform_settable, uv, vec2, vec2_join, vec3,
-    vec3_join, vec4, vec4_join,
+    sqrt, texture_default, texture_uv, to_const, to_var, uint, uniform_settable, uv, vec2,
+    vec2_join, vec3, vec3_join, vec4, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -302,12 +302,12 @@ impl SsgiNode {
     /// `ssgiNode.getAONode()`, read at `uv()` as the scalar three's
     /// `RedFormat` texture node gives the composite.
     pub fn ao_node(&self) -> NodeRef {
-        texture_uv(&self.ao_texture(), uv()).x()
+        texture_default(&self.ao_texture()).x()
     }
 
     /// `ssgiNode.getGINode().rgb`, read at `uv()`.
     pub fn gi_node(&self) -> NodeRef {
-        texture_uv(&self.gi_texture(), uv()).xyz()
+        texture_default(&self.gi_texture()).xyz()
     }
 
     /// `ssgiNode.useTemporalFiltering = value` — rotate the slices and

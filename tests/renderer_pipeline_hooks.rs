@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use three_rs::nodes::tsl::vec4;
+use three_rs::nodes::tsl::{on_after_render_pipeline, on_before_render_pipeline, vec4};
 use three_rs::{OrthographicCamera, RenderCamera, RenderPipeline, Renderer, RendererParameters};
 
 #[test]
@@ -91,4 +91,45 @@ fn hooks_run_in_order_around_the_draw() {
     );
     assert_eq!(*jittered.borrow(), vec![true, true]);
     assert_eq!(camera.borrow().projection_matrix(), unjittered);
+}
+
+/// `OnBeforeRenderPipeline` / `OnAfterRenderPipeline` as nodes of the output
+/// graph. The pipeline learns of them while its quad is built, inside the
+/// first render, so that render runs the after-hook only.
+#[test]
+fn event_nodes_run_around_the_draw() {
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(16.0, 16.0);
+    renderer.info_mut().auto_reset = false;
+    renderer.info_mut().reset();
+    let calls = renderer.info().render.calls;
+
+    let log: Rc<RefCell<Vec<(&'static str, u64)>>> = Rc::default();
+    let hook = |name: &'static str| {
+        let log = log.clone();
+        move |renderer: &mut Renderer| {
+            log.borrow_mut().push((name, renderer.info().render.calls));
+        }
+    };
+    let mut pipeline = RenderPipeline::new();
+    pipeline.output_node = Some(
+        vec4(1.0, 0.0, 0.0, 1.0)
+            .bypass(on_before_render_pipeline(hook("before")))
+            .bypass(on_after_render_pipeline(hook("after"))),
+    );
+    for _ in 0..3 {
+        pipeline.render(&mut renderer);
+    }
+    assert_eq!(
+        *log.borrow(),
+        vec![
+            ("after", calls + 1),
+            ("before", calls + 1),
+            ("after", calls + 2),
+            ("before", calls + 2),
+            ("after", calls + 3),
+        ]
+    );
 }

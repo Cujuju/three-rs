@@ -14,8 +14,12 @@
 //! `OnAfterRenderPipeline` events: closures run around the quad's draw, which
 //! is where `TRAANode` jitters the camera and clears the jitter again.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use crate::materials::{render_output, MeshBasicNodeMaterial, ToneMapping};
-use crate::nodes::NodeRef;
+use crate::nodes::node::{PipelineCallback, PipelineEvents};
+use crate::nodes::{ContextValue, NodeRef};
 use crate::objects::QuadMesh;
 
 use super::Renderer;
@@ -43,9 +47,11 @@ pub struct RenderPipeline {
     /// `needsUpdate` set alongside, so a steady frame's program is a cache
     /// hit rather than a rebuild.
     built_for: Option<(usize, bool, ToneMapping)>,
-    /// `_contextData.onBeforePipelineCallbacks`.
+    /// `_contextData.on…PipelineCallbacks`, from the output graph's nodes.
+    events: Rc<PipelineEvents>,
+    /// [`on_before_render`](Self::on_before_render)'s hooks.
     before_render: Vec<RenderPipelineHook>,
-    /// `_contextData.onAfterPipelineCallbacks`.
+    /// [`on_after_render`](Self::on_after_render)'s hooks.
     after_render: Vec<RenderPipelineHook>,
     /// `renderPipelineState.viewOffsetOwner !== undefined` — whether a node
     /// already jitters this pipeline's camera. See
@@ -71,6 +77,7 @@ impl RenderPipeline {
             built_for: None,
             before_render: Vec::new(),
             after_render: Vec::new(),
+            events: Rc::default(),
             view_offset_owned: false,
         }
     }
@@ -80,12 +87,10 @@ impl RenderPipeline {
     /// before the renderer's tone mapping is neutralised. Hooks run in the
     /// order they were added.
     ///
-    /// three collects these from `EventNode`s while the pipeline's quad
-    /// material builds, into a context that `_updateContext()` recreates, so a
-    /// new `outputNode` drops the old hooks and its own nodes register fresh
-    /// ones. The port has no builder context to collect into: the node that
-    /// needs a hook (TRAA, issue #165) adds it here when it is built, and it
-    /// stays for the pipeline's life.
+    /// This one stays for the pipeline's life. The node form,
+    /// [`on_before_render_pipeline`](crate::nodes::tsl::on_before_render_pipeline),
+    /// belongs to the output graph it is part of, as three's does: a new
+    /// `outputNode` drops it.
     pub fn on_before_render(&mut self, hook: RenderPipelineHook) {
         self.before_render.push(hook);
     }
@@ -121,11 +126,19 @@ impl RenderPipeline {
         let tone_mapping = renderer.tone_mapping;
         let built_for = (output_node.key(), self.output_color_transform, tone_mapping);
         if self.built_for != Some(built_for) {
-            self.quad_mesh.material.fragment_node = Some(if self.output_color_transform {
+            let fragment_node = if self.output_color_transform {
                 render_output(output_node, tone_mapping)
             } else {
                 output_node
+            };
+            // A new context has empty callback arrays, which the quad's build
+            // fills from the graph's event nodes.
+            self.events = Rc::default();
+            self.quad_mesh.material.context_node = Some(ContextValue {
+                pipeline_events: Some(self.events.clone()),
+                ..ContextValue::default()
             });
+            self.quad_mesh.material.fragment_node = Some(fragment_node);
             self.quad_mesh.material.set_needs_update();
             self.built_for = Some(built_for);
         }
@@ -133,6 +146,7 @@ impl RenderPipeline {
         for hook in &mut self.before_render {
             hook(renderer);
         }
+        run_events(&self.events.before, renderer);
 
         // `renderer.toneMapping = NoToneMapping; renderer.outputColorSpace =
         // workingColorSpace;` — restored after the draw.
@@ -142,5 +156,15 @@ impl RenderPipeline {
         for hook in &mut self.after_render {
             hook(renderer);
         }
+        run_events(&self.events.after, renderer);
+    }
+}
+
+/// `for ( const callback of this._contextData.on…Callbacks ) callback()`. The
+/// list is copied first: a callback may build materials.
+fn run_events(events: &RefCell<Vec<PipelineCallback>>, renderer: &mut Renderer) {
+    let callbacks = events.borrow().clone();
+    for callback in callbacks {
+        callback(renderer);
     }
 }

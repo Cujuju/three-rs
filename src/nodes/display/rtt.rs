@@ -30,7 +30,7 @@
 //! was removed in 0.2.0 (`docs/api.md` decision 10).
 
 use crate::materials::MeshBasicNodeMaterial;
-use crate::nodes::tsl::{texture_uv, uv};
+use crate::nodes::tsl::{texture_uv, uv, SampleNode};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -75,20 +75,45 @@ pub fn rtt(node: NodeRef) -> RttNode {
 
 /// `convertToTexture( node )` — three.js' "make sure this is a texture" helper.
 ///
-/// Upstream it returns its argument untouched when the node is already a
-/// texture or sample node, and `passNode.getTextureNode()` for a pass. The port
-/// leaves the texture and pass cases to the type system — a
-/// [`PassNode`](crate::renderer::PassNode) hands out its own texture node and a
-/// `NodeRef` that is already a texture is already a texture — so this is a
-/// spelling of [`rtt`] that says why the caller wants it.
-///
-/// It does not pass a [`SampleNode`](crate::nodes::tsl::SampleNode) through:
-/// one converted to a `NodeRef` and handed here is drawn into the target at
-/// `uv()` and sampled from there, where three would sample the callback
-/// directly. Call the `SampleNode`'s own `sample( uv )` instead
-/// (`docs/nodes.md` §70.4).
-pub fn convert_to_texture(node: NodeRef) -> RttNode {
-    rtt(node)
+/// What it returns depends on what it is given, as in three
+/// ([`ConvertToTexture`]): a [`SampleNode`] is returned untouched, a
+/// [`PassNode`](crate::renderer::PassNode) gives its texture node, and any
+/// other node is drawn into an [`rtt`]. Three also returns a `TextureNode`
+/// untouched; the port's is a `NodeRef` like any other, so a caller that has
+/// one uses it as it is.
+pub fn convert_to_texture<T: ConvertToTexture>(node: T) -> T::Output {
+    node.convert_to_texture()
+}
+
+/// The argument of [`convert_to_texture`].
+pub trait ConvertToTexture {
+    /// The texture-like node the argument becomes.
+    type Output;
+    /// `convertToTexture( this )`.
+    fn convert_to_texture(self) -> Self::Output;
+}
+
+impl ConvertToTexture for NodeRef {
+    type Output = RttNode;
+    fn convert_to_texture(self) -> RttNode {
+        rtt(self)
+    }
+}
+
+/// `if ( node.isSampleNode ) return node`.
+impl ConvertToTexture for SampleNode {
+    type Output = SampleNode;
+    fn convert_to_texture(self) -> SampleNode {
+        self
+    }
+}
+
+/// `if ( node.isPassNode ) return node.getTextureNode()`.
+impl ConvertToTexture for &crate::renderer::PassNode {
+    type Output = NodeRef;
+    fn convert_to_texture(self) -> NodeRef {
+        self.texture_node(crate::renderer::OUTPUT_ATTACHMENT)
+    }
 }
 
 /// A node that holds an [`RttNode`] for as long as the graph holds it.

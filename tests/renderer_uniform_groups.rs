@@ -1,0 +1,62 @@
+//! When a named uniform group's block is written: `NodeManager.updateGroup()`.
+//! `tests/nodes_tsl_batch.rs` checks the shader against three's.
+//!
+//! Builds a `Renderer`, so it needs a GPU adapter.
+
+use std::rc::Rc;
+
+use three_rs::geometries::plane_geometry;
+use three_rs::nodes::tsl::{float, frame_group, uniform_group, uniform_settable, vec4_join};
+use three_rs::nodes::{NodeUpdateType, Type};
+use three_rs::{
+    Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters, Scene,
+    ToneMapping,
+};
+
+const SIZE: u32 = 8;
+
+/// Red comes from a group nothing updates, green from `frame_group()` and
+/// blue from the object group. All three values change every frame.
+#[test]
+fn a_group_is_written_when_its_update_type_says_so() {
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(SIZE as f64, SIZE as f64);
+    renderer.tone_mapping = ToneMapping::None;
+
+    let manual = uniform_group("manual", 0, NodeUpdateType::None);
+    let (red, set_red) = uniform_settable(Type::F32, vec![0.0]);
+    let (green, set_green) = uniform_settable(Type::F32, vec![0.0]);
+    let (blue, set_blue) = uniform_settable(Type::F32, vec![0.0]);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(vec4_join(vec![
+        red.set_group(manual),
+        green.set_group(frame_group()),
+        blue,
+        float(1.0),
+    ]));
+    let scene = Scene::new();
+    scene.add(&Mesh::new(
+        Rc::new(plane_geometry(10.0, 10.0, 1, 1)),
+        material,
+    ));
+    let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 10.0);
+    camera.node.borrow_mut().position.z = 2.0;
+
+    let mut frame = |value: f64| {
+        for cell in [&set_red, &set_green, &set_blue] {
+            cell.set(vec![value]);
+        }
+        renderer.render(&scene, &mut camera);
+        let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+        let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+        [0, 1, 2].map(|channel| pixels[centre + channel])
+    };
+    const ON: u8 = 255;
+    assert_eq!(frame(0.0), [0, 0, 0]);
+    assert_eq!(frame(1.0), [0, ON, ON]);
+    manual.needs_update();
+    assert_eq!(frame(1.0), [ON, ON, ON]);
+    assert_eq!(frame(0.0), [ON, 0, 0]);
+}

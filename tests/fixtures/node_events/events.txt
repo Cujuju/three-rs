@@ -1,0 +1,46 @@
+# frame
+before-frame left left-material
+before-material left left-material
+before-object left left-material
+frame left left-material
+material left left-material
+object left left-material
+after-object left left-material
+before-object right right-material
+object right right-material
+after-object right right-material
+before-material left left-material
+before-object left left-material
+material left left-material
+object left left-material
+after-object left left-material
+before-object right right-material
+object right right-material
+after-object right right-material
+# frame
+before-frame left left-material
+before-material left left-material
+before-object left left-material
+frame left left-material
+material left left-material
+object left left-material
+after-object left left-material
+before-object right right-material
+object right right-material
+after-object right right-material
+before-material left left-material
+before-object left left-material
+material left left-material
+object left left-material
+after-object left left-material
+before-object right right-material
+object right right-material
+after-object right right-material
+# pipeline
+after-pipeline
+# pipeline
+before-pipeline
+after-pipeline
+# pipeline
+before-pipeline
+after-pipeline

@@ -193,6 +193,22 @@ have their own sections after the release they ship with. The format follows [Ke
   `add_geometry_reserved`. Deleted ids are reused. Methods that take an
   instance id now panic on one that is out of range or deleted, where three.js
   throws, and `add_geometry` refuses a mismatched `normalized`.
+- **TSL flow and scope nodes** (#81): `stack()` with `if_` / `else_if` /
+  `else_` / `switch` / `case` / `default_case`, `switch()`, `stack_body()` and
+  `to_stack()`, `parameter()`, `overloading_fn()`, `sub_build()`, `cache()`,
+  `mx_frame()`, and a public `bitcast()`.
+- **Any node can be overridden** (#81): `override_node()`, `override_nodes()`
+  and `OverrideNodes::with()` replace a node throughout a graph or a
+  material, by a node or by a `NodeOverride` callback of the builder, which
+  can read `NodeBuilder::shader_stage()`. `replace_default_uv_with()` takes
+  three.js' callback form.
+- **Uniform groups** (#81): `uniform_group()`, `shared_uniform_group()`,
+  `frame_group()` and `NodeRef::set_group()` give uniforms a block of their
+  own, written once a frame, a render or a draw, or on `needs_update()`.
+- **`builtinGIContext`** (#81): `PassNode::set_context_gi( ao, gi )`.
+- **`NodeFrame.object` and `.material`** (#81): `NodeFrameState::object()` and
+  `material()` in an update callback, and `on_before_render_pipeline()` /
+  `on_after_render_pipeline()` as nodes of a pipeline's output graph.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -408,6 +424,14 @@ have their own sections after the release they ship with. The format follows [Ke
   `PlaneHelper::plane` an `Rc<RefCell<Plane>>` and `PlaneHelper::size` an
   `Rc<Cell<f64>>`. Calls to `helper.update_matrix_world( force )` still work and
   are no longer needed each frame.
+- `to_var_intent()` is the value itself until something is assigned to it, as
+  three.js' `toVarIntent()` is; it used to declare a var always (#81).
+- `replace_default_uv()` reaches the taps of a pass's or an effect's output,
+  and taps made before it, not only `texture()` calls made inside it (#81).
+- **Breaking: `UniformGroup` has a `Named` variant** (#93), for the groups of
+  `uniform_group()`. A `match` that lists every variant has to handle it.
+- `convert_to_texture()` is generic: a `SampleNode` comes back as it is and a
+  `&PassNode` as its texture node; a `NodeRef` still gives an `RttNode` (#81).
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

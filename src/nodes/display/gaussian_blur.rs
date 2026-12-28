@@ -15,8 +15,8 @@
 use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::{
-    block, float, premultiply_alpha, texture_uv, texture_with_uv, to_var, uniform_settable,
-    unpremultiply_alpha, uv, vec2,
+    block, float, premultiply_alpha, texture_default, texture_uv, texture_with_uv, to_var,
+    uniform_settable, unpremultiply_alpha, uv, vec2,
 };
 use crate::nodes::NodeRef;
 use crate::objects::QuadMesh;
@@ -214,7 +214,7 @@ impl GaussianBlurNode {
         // `uvNode` — `uv()` for every texture the port hands in — wrapped in
         // the var three's `TempNode` promotion gives a node read more than
         // once.
-        let node = to_var(None, texture_uv(&vertical.texture(), uv()));
+        let node = to_var(None, texture_default(&vertical.texture()));
 
         Self {
             map: map.clone(),

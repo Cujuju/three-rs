@@ -14,7 +14,7 @@ use crate::math::Color;
 use crate::nodes::tsl::{
     block, call, camera_projection_matrix, camera_view_matrix, cube_texture, cube_texture_level,
     custom, float, inline_fn, material_color, material_metalness_value, mix, position_world,
-    reflect_vector, screen_size, texture, texture_uv, to_varying, uv, vec2, vec4_join,
+    reflect_vector, screen_size, texture, texture_default, to_varying, uv, vec2, vec4_join,
 };
 use crate::nodes::{ContextValue, CustomNode, NodeBuilder, NodeRef, Type};
 use crate::objects::Scene;
@@ -257,9 +257,8 @@ impl CustomNode for RetroTextureNode {
         Type::Vec4
     }
 
-    fn setup(&self, builder: &NodeBuilder) -> NodeRef {
-        let coord = builder.context("getUV").unwrap_or_else(uv);
-        texture_uv(&self.pass.texture(), coord)
+    fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
+        texture_default(&self.pass.texture())
     }
 }
 
