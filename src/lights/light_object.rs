@@ -230,7 +230,7 @@ impl LightObject {
     ///
     /// **Divergence**: three sets the aspect after the frame's shadow maps are
     /// drawn, so a change reaches a cast shadow one frame late there.
-    pub(crate) fn update_spot_projection(&mut self) {
+    pub(crate) fn update_spot_projection(&mut self, custom: Option<&mut LightShadow>) {
         if !self.kind.is_spot() {
             return;
         }
@@ -243,7 +243,7 @@ impl LightObject {
             })
         });
         let (angle, distance) = (self.angle, self.distance);
-        if let Some(shadow) = self.shadow.as_deref_mut() {
+        if let Some(shadow) = custom.or(self.shadow.as_deref_mut()) {
             if let Some(aspect) = projector_aspect {
                 shadow.aspect = aspect;
             }
@@ -630,7 +630,7 @@ mod tests {
         let mut obj = node.borrow_mut();
         let light = obj.light_mut().unwrap();
         let aspect = |light: &mut LightObject| {
-            light.update_spot_projection();
+            light.update_spot_projection(None);
             light.shadow.as_ref().unwrap().aspect
         };
         assert_eq!(aspect(light), 1.0);

@@ -12,10 +12,15 @@
 use std::rc::Rc;
 
 use super::{
-    block, call, float, if_then, inverse_sqrt, join, length, mat3_join, material_anisotropy_vector,
-    max, shader_fn, texture, to_var, to_var_intent, vec2, vec2_join, vec3, vec3_join,
+    block, call, custom, float, if_then, inverse_sqrt, join, length, mat3_join,
+    material_anisotropy_vector, max, shader_fn, texture, to_var, to_var_intent, vec2, vec2_join,
+    vec3, vec3_join,
 };
+use crate::core::ObjectRef;
+use crate::lights::{LightKind, LightShadow};
+use crate::materials::lighting_model::{LightingModel, LightingNode};
 use crate::materials::MeshBasicNodeMaterial;
+use crate::nodes::lighting::{LightRef, LightingContextNode, LightsNode, ShadowNode};
 use crate::nodes::node::{FnDef, Lazy, NodeRef, Type};
 
 /// `RECIPROCAL_PI` — `MathNode.js`: `float( 1 / Math.PI )`.
@@ -477,24 +482,94 @@ pub fn ltc_evaluate_volume(
 // lights (`lighting/LightsNode.js`)
 // ---------------------------------------------------------------------------
 
-/// `lights( [ light1, light2 ] )` — the light set for
-/// [`MeshBasicNodeMaterial::lights_node`], three's `material.lightsNode =
-/// lights( [ … ] )`.
+/// `lights( [ light1, light2 ] )` — a [`LightsNode`] over the lights given,
+/// for [`MeshBasicNodeMaterial::lights_node`] or [`lighting_context`].
 ///
-/// Three returns a `LightsNode` over the light objects. Here a light is owned
-/// by the scene rather than shared through an `Rc`, so the set is indices into
-/// the renderer's light list (scene-traversal order), and it is a plain
-/// `Vec<usize>` the material holds rather than a node a graph can use.
+/// A light can be in the scene or not. One that is not is lit and shadowed all
+/// the same, but nothing updates its `matrixWorld`: call
+/// [`update_matrix_world`](crate::core::ObjectRef::update_matrix_world) on it
+/// after moving it. A `usize` names a light by its index in the scene's list,
+/// which is in creation order.
 ///
 /// ```
+/// use three_rs::lights::PointLight;
 /// use three_rs::materials::MeshBasicNodeMaterial;
+/// use three_rs::math::Color;
 /// use three_rs::nodes::tsl::lights;
 ///
-/// let mut material = MeshBasicNodeMaterial::new();
+/// let mut material = MeshBasicNodeMaterial::phong();
 /// // Lit by the first and third lights of the scene only.
 /// material.lights_node = Some(lights([0, 2]));
-/// assert_eq!(material.lights_node, Some(vec![0, 2]));
+/// // Lit by this light, whatever the scene holds.
+/// let lamp = PointLight::new(Color::from_hex(0xffffff), 10.0, 0.0);
+/// material.lights_node = Some(lights([&lamp]));
 /// ```
-pub fn lights(lights: impl IntoIterator<Item = usize>) -> Vec<usize> {
-    lights.into_iter().collect()
+pub fn lights(lights: impl IntoIterator<Item = impl Into<LightRef>>) -> LightsNode {
+    LightsNode::new(lights.into_iter().map(Into::into).collect())
+}
+
+/// `lightingContext( lightsNode, lightingModel, materialLightings,
+/// backdropNode, backdropAlphaNode )` — `LightingContextNode`: the light
+/// `lighting_model` reflects from `lights`, as a `vec3` any graph can use.
+///
+/// The accumulators are its own, so it can sit in a material that is itself
+/// lit. `material_lightings` run after the lights. `backdrop` replaces the
+/// diffuse sum, or mixes over it by `backdrop_alpha`. A `None` model takes no
+/// light at all: the node is then the `outgoingLight` property as it stands.
+///
+/// **Divergence** (`docs/nodes.md` §40.5): three falls back to the
+/// `lightingModel` of an enclosing context; pass it here instead.
+pub fn lighting_context(
+    lights: LightsNode,
+    lighting_model: Option<Rc<dyn LightingModel>>,
+    material_lightings: Vec<Rc<dyn LightingNode>>,
+    backdrop: Option<NodeRef>,
+    backdrop_alpha: Option<NodeRef>,
+) -> NodeRef {
+    match lighting_model {
+        Some(lighting_model) => custom(LightingContextNode {
+            lights,
+            lighting_model,
+            material_lightings,
+            backdrop,
+            backdrop_alpha,
+        }),
+        None => lights.into(),
+    }
+}
+
+/// `shadow( light, shadow )` — `ShadowNode`: the light's shadow factor where
+/// the fragment is, 1 in the light and 0 in full shadow, as a `vec3` that
+/// `renderer.shadowMap.transmitted` can tint.
+///
+/// The node renders its own shadow map, before the first draw of each
+/// `render()` that reads it, and asks for neither `castShadow` on the light nor
+/// `receiveShadow` on the object. `shadow` replaces `light.shadow` for this
+/// node alone. With `renderer.shadowMap.enabled` off the factor is 1.
+///
+/// The light need not be in the scene; see [`lights`] for its `matrixWorld`. A
+/// point light takes the cube map of [`point_shadow`].
+///
+/// # Panics
+///
+/// If `light` is not a light, or neither it nor the call has a shadow.
+pub fn shadow(light: &ObjectRef, shadow: Option<LightShadow>) -> NodeRef {
+    custom(ShadowNode::new(light, shadow))
+}
+
+/// `pointShadow( light, shadow )` — `PointShadowNode`: [`shadow`] for a point
+/// light, from a cube map of the six directions around it.
+///
+/// # Panics
+///
+/// If `light` is not a point light.
+pub fn point_shadow(light: &ObjectRef, shadow: Option<LightShadow>) -> NodeRef {
+    assert!(
+        light
+            .borrow()
+            .light()
+            .is_some_and(|light| light.kind == LightKind::Point),
+        "three-rs: point_shadow() needs a point light"
+    );
+    custom(ShadowNode::new(light, shadow))
 }

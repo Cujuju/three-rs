@@ -669,6 +669,9 @@ pub struct UniformContext<'a> {
     /// The lights of the pass, in `Scene.lights` order. Borrowed so the context
     /// stays `Copy` and can be spread with `..camera_uniforms` per draw.
     pub lights: &'a [LightState],
+    /// The lights the draw's own node graph names, by their index in the
+    /// uniform sources; no scene light has one of these.
+    pub slot_lights: &'a [(usize, LightState)],
     /// `Morph.js`' `base` uniform: `1 - Σ morphTargetInfluences`.
     pub morph_base: f64,
     /// `mesh.morphTargetInfluences` — the `uniformArray` contents.
@@ -787,6 +790,7 @@ impl Default for UniformContext<'_> {
             frame_id: 0,
             tone_mapping_exposure: 1.0,
             lights: &[],
+            slot_lights: &[],
             morph_base: 1.0,
             morph_influences: &[],
             bind_matrix: Matrix4::identity(),
@@ -804,6 +808,20 @@ impl Default for UniformContext<'_> {
 }
 
 impl UniformContext<'_> {
+    /// The light `UniformSource::Light*( index )` names, if the draw has it.
+    pub(crate) fn light(&self, index: usize) -> Option<&LightState> {
+        self.slot_lights
+            .iter()
+            .find(|(slot, _)| *slot == index)
+            .map(|(_, light)| light)
+            .or_else(|| self.lights.get(index))
+    }
+
+    fn light_at(&self, index: usize) -> &LightState {
+        self.light(index)
+            .unwrap_or_else(|| panic!("three-rs: a draw reads light {index}, which it has not got"))
+    }
+
     /// `Object3DNode.update()` for the vector and scalar scopes: of the drawn
     /// object's `matrixWorld`, or of `object`'s when the node names one.
     fn object_3d(
@@ -1086,7 +1104,7 @@ impl UniformContext<'_> {
                 UniformSource::CameraNear => vec![self.camera_near as f32],
                 UniformSource::CameraFar => vec![self.camera_far as f32],
                 UniformSource::LightColorIntensity(i) => {
-                    let light = &self.lights[*i];
+                    let light = self.light_at(*i);
                     vec![
                         light.color.r as f32,
                         light.color.g as f32,
@@ -1094,13 +1112,13 @@ impl UniformContext<'_> {
                     ]
                 }
                 UniformSource::LightWorldPosition(i) => {
-                    let p = self.lights[*i].world_position;
+                    let p = self.light_at(*i).world_position;
                     vec![p.x as f32, p.y as f32, p.z as f32]
                 }
-                UniformSource::LightCutoffDistance(i) => vec![self.lights[*i].distance as f32],
-                UniformSource::LightDecay(i) => vec![self.lights[*i].decay as f32],
+                UniformSource::LightCutoffDistance(i) => vec![self.light_at(*i).distance as f32],
+                UniformSource::LightDecay(i) => vec![self.light_at(*i).decay as f32],
                 UniformSource::LightViewPosition(i) => {
-                    let p = self.lights[*i].view_position;
+                    let p = self.light_at(*i).view_position;
                     vec![p.x as f32, p.y as f32, p.z as f32]
                 }
                 // `Morph.js`' `OnObjectUpdate`: `base.value = 1 - Σ influences`
@@ -1128,43 +1146,43 @@ impl UniformContext<'_> {
                     self.velocity.previous_camera_view.to_f32_array().to_vec()
                 }
                 UniformSource::LightTargetPosition(i) => {
-                    let p = self.lights[*i].target_position;
+                    let p = self.light_at(*i).target_position;
                     vec![p.x as f32, p.y as f32, p.z as f32]
                 }
                 UniformSource::LightGroundColor(i) => {
-                    let c = self.lights[*i].ground_color;
+                    let c = self.light_at(*i).ground_color;
                     vec![c.r as f32, c.g as f32, c.b as f32]
                 }
-                UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
-                UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
+                UniformSource::LightConeCos(i) => vec![self.light_at(*i).cone_cos as f32],
+                UniformSource::LightPenumbraCos(i) => vec![self.light_at(*i).penumbra_cos as f32],
                 UniformSource::LightHalfWidth(i) => {
-                    let v = self.lights[*i].half_width;
+                    let v = self.light_at(*i).half_width;
                     vec![v.x as f32, v.y as f32, v.z as f32]
                 }
                 UniformSource::LightHalfHeight(i) => {
-                    let v = self.lights[*i].half_height;
+                    let v = self.light_at(*i).half_height;
                     vec![v.x as f32, v.y as f32, v.z as f32]
                 }
                 UniformSource::ShadowMatrix(i) => {
-                    self.lights[*i].shadow_matrix.to_f32_array().to_vec()
+                    self.light_at(*i).shadow_matrix.to_f32_array().to_vec()
                 }
                 UniformSource::ShadowCameraNear(i) => {
-                    vec![self.lights[*i].shadow_camera_near as f32]
+                    vec![self.light_at(*i).shadow_camera_near as f32]
                 }
-                UniformSource::ShadowCameraFar(i) => vec![self.lights[*i].shadow_camera_far as f32],
-                UniformSource::ShadowBias(i) => vec![self.lights[*i].shadow_bias as f32],
+                UniformSource::ShadowCameraFar(i) => vec![self.light_at(*i).shadow_camera_far as f32],
+                UniformSource::ShadowBias(i) => vec![self.light_at(*i).shadow_bias as f32],
                 UniformSource::ShadowNormalBias(i) => {
-                    vec![self.lights[*i].shadow_normal_bias as f32]
+                    vec![self.light_at(*i).shadow_normal_bias as f32]
                 }
-                UniformSource::ShadowRadius(i) => vec![self.lights[*i].shadow_radius as f32],
+                UniformSource::ShadowRadius(i) => vec![self.light_at(*i).shadow_radius as f32],
                 UniformSource::ShadowBlurSamples(i) => {
-                    vec![self.lights[*i].shadow_blur_samples as f32]
+                    vec![self.light_at(*i).shadow_blur_samples as f32]
                 }
                 UniformSource::ShadowMapSize(i) => {
-                    let s = self.lights[*i].shadow_map_size;
+                    let s = self.light_at(*i).shadow_map_size;
                     vec![s.x as f32, s.y as f32]
                 }
-                UniformSource::ShadowIntensity(i) => vec![self.lights[*i].shadow_intensity as f32],
+                UniformSource::ShadowIntensity(i) => vec![self.light_at(*i).shadow_intensity as f32],
                 UniformSource::ToneMappingExposure => vec![self.tone_mapping_exposure as f32],
                 UniformSource::Value(values) => values.iter().map(|&v| v as f32).collect(),
                 // Read per draw, so `sampleWeight.value = …` between two

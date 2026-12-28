@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - lights, lightingContext, shadow and pointShadow as nodes</title>
+		<meta charset="utf-8">
+		<style>
+			body { margin: 0; }
+			canvas { display: block; }
+		</style>
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the WGSL and pixels of graphs that hold a light can be gated in
+			tests/nodes_lighting_nodes_wgsl.rs and tests/renderer_lighting_nodes.rs
+			(issue #89).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs lighting_nodes \
+			    --html tools/dump-pages/lighting_nodes.html \
+			    --out target/dumps/lighting_nodes
+
+			One receiver and one caster per scene, drawn into a 4 x 2 grid of
+			square tiles, left to right then top to bottom. Only the last two
+			scenes hold a light; the others reach theirs through a node alone.
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { float, lightingContext, lights, normalView, pointShadow, shadow, vec3 } from 'three/tsl';
+
+			const TILE = 200;
+			const COLUMNS = 4;
+
+			class DiffuseModel extends THREE.LightingModel {
+
+				direct( { lightDirection, lightColor, reflectedLight } ) {
+
+					const irradiance = normalView.dot( lightDirection ).clamp().mul( lightColor );
+					reflectedLight.directDiffuse.addAssign( irradiance );
+
+				}
+
+				indirect( builder ) {
+
+					const { irradiance, ambientOcclusion, reflectedLight } = builder.context;
+					reflectedLight.indirectDiffuse.addAssign( irradiance.mul( ambientOcclusion ) );
+
+				}
+
+			}
+
+			function place( light ) {
+
+				light.position.set( 0, 5, 4 );
+				light.castShadow = true;
+				light.shadow.mapSize.set( 512, 512 );
+				light.shadow.bias = - 0.0005;
+				light.shadow.camera.near = 0.5;
+				light.shadow.camera.far = 25;
+				light.updateMatrixWorld();
+				return light;
+
+			}
+
+			function directional( intensity = 0.8 ) {
+
+				const light = new THREE.DirectionalLight( 0xffffff, intensity );
+				light.shadow.camera.left = light.shadow.camera.bottom = - 6;
+				light.shadow.camera.right = light.shadow.camera.top = 6;
+				return place( light );
+
+			}
+
+			function point( intensity = 20 ) {
+
+				return place( new THREE.PointLight( 0xffffff, intensity, 25 ) );
+
+			}
+
+			function makeScene( name, material, sceneLight = null ) {
+
+				const scene = new THREE.Scene();
+				if ( sceneLight !== null ) scene.add( sceneLight );
+
+				material.name = name;
+				const receiver = new THREE.Mesh( new THREE.PlaneGeometry( 10, 10 ), material );
+				receiver.receiveShadow = true;
+				scene.add( receiver );
+
+				const caster = new THREE.Mesh( new THREE.BoxGeometry( 0.9, 0.9, 0.4 ), new THREE.MeshBasicNodeMaterial( { color: 0x000000 } ) );
+				caster.position.set( 1, 2.5, 2 );
+				caster.castShadow = true;
+				scene.add( caster );
+
+				return scene;
+
+			}
+
+			const colored = ( colorNode ) => {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.colorNode = colorNode;
+				return material;
+
+			};
+
+			const selective = new THREE.MeshLambertNodeMaterial();
+			selective.lightsNode = lights( [ directional( 2 ) ] );
+
+			const emissive = new THREE.MeshLambertNodeMaterial( { color: 0x808080 } );
+			emissive.emissiveNode = lightingContext( lights( [ point( 5 ) ] ), new DiffuseModel() );
+
+			const backdrop = new THREE.MeshLambertNodeMaterial( { color: 0x808080 } );
+			backdrop.backdropNode = lightingContext( lights( [ point( 5 ) ] ), new DiffuseModel() );
+			backdrop.backdropAlphaNode = float( 0.5 );
+
+			const scenes = [
+				makeScene( 'ShadowNode', colored( vec3( shadow( directional() ) ) ) ),
+				makeScene( 'PointShadowNode', colored( vec3( pointShadow( point() ) ) ) ),
+				makeScene( 'LightingContext', colored( lightingContext( lights( [ directional(), point( 5 ) ] ), new DiffuseModel() ) ) ),
+				makeScene( 'LightingMaterial', colored( lightingContext(
+					lights( [ directional() ] ),
+					new DiffuseModel(),
+					[ new THREE.IrradianceNode( vec3( 0.5, 0.25, 0 ) ), new THREE.AONode( float( 0.5 ) ) ],
+					vec3( 0, 0, 1 ),
+					float( 0.25 )
+				) ) ),
+				makeScene( 'LightsNoModel', colored( lightingContext( lights( [ directional() ] ) ).add( vec3( 0.25 ) ) ) ),
+				makeScene( 'LightsSelective', selective ),
+				makeScene( 'LightingEmissive', emissive, directional( 1 ) ),
+				makeScene( 'LightingBackdrop', backdrop, directional( 1 ) )
+			];
+
+			const camera = new THREE.OrthographicCamera( - 4, 4, 4, - 4, 0.1, 20 );
+			camera.position.set( 0, 0, 10 );
+			camera.lookAt( 0, 0, 0 );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.shadowMap.enabled = true;
+			renderer.setPixelRatio( 1 );
+			renderer.setSize( TILE * COLUMNS, TILE * 2 );
+			renderer.autoClear = false;
+			renderer.setAnimationLoop( () => {
+
+				scenes.forEach( ( scene, index ) => {
+
+					renderer.setViewport( ( index % COLUMNS ) * TILE, Math.floor( index / COLUMNS ) * TILE, TILE, TILE );
+					renderer.render( scene, camera );
+
+				} );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

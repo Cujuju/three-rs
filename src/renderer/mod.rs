@@ -25,10 +25,11 @@ mod render_target_3d;
 mod renderer_state;
 mod renderer_utils;
 mod screen_reads;
+mod shadow_targets;
 mod ssaa_pass;
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -66,6 +67,10 @@ pub use renderer_utils::{
 };
 pub use ssaa_pass::SsaaPassNode;
 
+#[doc(hidden)]
+pub use shadow_targets::SlotTargets;
+use shadow_targets::{slot_states, ShadowScene, ShadowTargets};
+
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::{
     merged_f32_byte_ranges, BufferGeometry, BufferKey, Group, InterleavedBuffer, Layers, ObjectRef,
@@ -74,14 +79,14 @@ use crate::core::{
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
-    LightKind, LightObject, LightShadow, ShadowCamera, ShadowFilter, ShadowFilterMap,
-    ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
+    LightKind, LightObject, LightShadow, ShadowCamera, ShadowMapType, CUBE_DIRECTIONS, CUBE_UPS,
 };
 use crate::materials::phong::{LightDesc, ShadowMap};
 use crate::materials::spot_light::{SpotLightMapIds, SpotLightMaps};
 use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Side, ToneMapping};
 use crate::math::{Color, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
+use crate::nodes::lighting::{merge_read, LightRead, LightingInputs};
 use crate::nodes::node::{BufferSource, TextureSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::StorageArray;
@@ -771,6 +776,8 @@ impl VariantOwner {
 /// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
 struct CachedProgram {
     program: Rc<NodeProgram>,
+    /// Its key in [`MaterialStates::light_reads`].
+    base_key: u64,
     /// `Renderer::node_frame.frame_id` when this variant was last drawn.
     /// Used when `MaterialStates::evict_per_variant` is set or `light_maps` is
     /// not empty.
@@ -839,6 +846,10 @@ struct MaterialStates {
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
     /// wrap modes.
     by_dynamic_key: HashMap<u64, CachedProgram>,
+    /// The lights the programs built under a dynamic key name in their own
+    /// graph, by that key. Those programs are kept under a second hash, which
+    /// adds what [`LightingInputs::key`] says of those lights.
+    light_reads: HashMap<u64, Vec<LightRead>>,
 }
 
 /// Upload-compatibility key for [`Renderer::texture_2d_uploads`].
@@ -1197,17 +1208,6 @@ impl ClearOps {
             stencil: true,
         }
     }
-}
-
-/// `ShadowNode`'s VSM state for one light: the two `RGFormat` /
-/// `HalfFloatType` blur targets and the quad materials that fill them. Built
-/// once, like three's, so the materials keep their ids and the programs stay
-/// cached.
-struct VsmPasses {
-    vertical: RenderTarget,
-    horizontal: RenderTarget,
-    vertical_material: MeshBasicNodeMaterial,
-    horizontal_material: MeshBasicNodeMaterial,
 }
 
 /// `viewport.minDepth` and `viewport.maxDepth` where nothing sets them.
@@ -1631,18 +1631,14 @@ pub struct Renderer {
     /// light's index in the render list — `light.shadow.map` in three.js. Filled
     /// by the shadow pass, before any material setup reads it.
     shadow_maps: HashMap<usize, ShadowMap>,
-    /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
-    /// pass draws into, kept across frames because `ShadowNode` allocates it
-    /// once. Beside each, the id of the light's own depth texture
-    /// (`LightShadow::depth_texture`) it draws into, if it does.
-    shadow_targets: HashMap<usize, (Option<usize>, RenderTarget)>,
-    /// `PointShadowNode.setupRenderTarget()`'s cube render target: the
-    /// `CubeDepthTexture` the shader samples plus the colour attachment the
-    /// pass needs and nothing samples.
-    cube_shadow_targets: HashMap<usize, (CubeDepthTexture, wgpu::Texture)>,
-    /// `ShadowNode.vsmShadowMapVertical` / `vsmShadowMapHorizontal` and the
-    /// two `NodeMaterial`s that blur into them, per VSM-shadowed light.
-    vsm_passes: HashMap<usize, VsmPasses>,
+    /// `light.shadow.map` — what each scene light's shadow passes draw into,
+    /// kept across frames because `ShadowNode` allocates it once.
+    shadow_targets: HashMap<usize, Rc<ShadowTargets>>,
+    /// The same, for the lights node graphs name.
+    slot_targets: SlotTargets,
+    /// The scene being rendered, for the shadows a node graph's own lights
+    /// render from inside a draw.
+    shadow_scene: Option<Rc<ShadowScene>>,
 
     /// Whether the device enabled `FLOAT32_FILTERABLE`; see `new()`.
     float32_filterable: bool,
@@ -2012,10 +2008,10 @@ impl Renderer {
             shadow_map_enabled: false,
             shadow_map_type: ShadowMapType::default(),
             shadow_map_transmitted: false,
-            vsm_passes: HashMap::new(),
             shadow_maps: HashMap::new(),
             shadow_targets: HashMap::new(),
-            cube_shadow_targets: HashMap::new(),
+            slot_targets: SlotTargets::default(),
+            shadow_scene: None,
             float32_filterable,
             info: Info::new(),
         }
@@ -2574,6 +2570,21 @@ impl Renderer {
     /// The body of [`render`](Self::render) and [`compile`](Self::compile),
     /// once the matrix updates have run.
     fn render_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera, mode: PassMode) {
+        let shadow_scene = Rc::new(ShadowScene::new(scene, camera, mode));
+        let outer = self.shadow_scene.replace(shadow_scene.clone());
+        self.render_scene_lit(scene, camera, &shadow_scene, mode);
+        self.shadow_scene = outer;
+    }
+
+    /// [`render_scene`](Self::render_scene) with the scene in place for the
+    /// shadow passes.
+    fn render_scene_lit(
+        &mut self,
+        scene: &Scene,
+        camera: &dyn RenderCamera,
+        shadow_scene: &ShadowScene,
+        mode: PassMode,
+    ) {
         // `DirectRenderPipeline`'s `getOutput` hook, which every material of
         // this render carries into its own setup. three.js makes the decision
         // inside the closure — `if ( renderer.isOutputTarget === false && … )
@@ -2698,6 +2709,7 @@ impl Renderer {
                     // and `normal` bands show the environment because of this;
                     // with the MRT dropped they would show the clear colour.
                     mrt: mrt_context.clone(),
+                    lighting: self.lighting_inputs(false),
                     ..SetupContext::default()
                 },
                 fog: None,
@@ -2741,7 +2753,7 @@ impl Renderer {
         // because `LightDesc.shadow_map` is what decides whether a Phong
         // program carries the filter at all.
         if self.outline_selection.is_none() {
-            self.render_shadows(scene, &render_list, camera, mode);
+            self.render_shadows(&render_list, shadow_scene);
         }
 
         // `LightsNode`'s list, as the materials see it: the kind decides which
@@ -2782,6 +2794,17 @@ impl Renderer {
                 .position(|light| ObjectRef::ptr_eq(light, &context.light))
                 .map(|index| (index, context.shadow.clone()))
         });
+
+        let mut lighting = self.lighting_inputs(false);
+        lighting.scene_lights = render_list
+            .lights
+            .iter()
+            .map(|light| light.borrow().id)
+            .collect();
+        lighting.context_shadow = self
+            .context_shadow
+            .as_ref()
+            .map(|context| (context.light.borrow().id, context.shadow.clone()));
 
         // `NodeManager.getFogNode( scene )`, once per render: `scene.fogNode`
         // if set, else the node `updateFog()` builds for `scene.fog` — which
@@ -3209,6 +3232,10 @@ impl Renderer {
                     geometry_attributes: geometry.attribute_descs(),
                     float32_filterable: self.float32_filterable,
                     rect_area_ltc_version,
+                    lighting: LightingInputs {
+                        receive_shadow: object.receive_shadow,
+                        ..lighting.clone()
+                    },
                 },
                 // `NodeManager.getFogNode( scene )`: `scene.fogNode ||
                 // this.get( scene ).fogNode` — an explicit fog node wins over
@@ -3461,486 +3488,395 @@ impl Renderer {
     /// background item, no fog (`ShadowMaterial.fog = false`), no output pass
     /// and its own uniform context, so none of the state three.js has to put
     /// back is ever read.
-    fn render_shadows(
-        &mut self,
-        scene: &Scene,
-        render_list: &RenderList,
-        camera: &dyn RenderCamera,
-        mode: PassMode,
-    ) {
+    fn render_shadows(&mut self, render_list: &RenderList, scene: &ShadowScene) {
         if !self.shadow_map_enabled {
             return;
         }
 
+        for (index, node) in render_list.lights.iter().enumerate() {
+            let (cube_depth, targets) = {
+                let mut object = node.borrow_mut();
+                if !object.cast_shadow {
+                    continue;
+                }
+                let light = object
+                    .light_mut()
+                    .expect("three-rs: the light list only holds lights");
+                let Some(shadow) = light.shadow.as_mut() else {
+                    continue;
+                };
+                // A custom `shadowNode` supplies the whole factor without a map.
+                if let Some(shadow_node) = &shadow.shadow_node {
+                    self.shadow_maps
+                        .insert(index, ShadowMap::Node(shadow_node.clone()));
+                    continue;
+                }
+
+                // A display node may already hold the light's depth texture.
+                let cube_depth =
+                    (light.kind == LightKind::Point).then(|| shadow.point_depth_texture());
+                let targets = self.scene_shadow_targets(index, shadow.depth_texture.as_ref());
+                (cube_depth, targets)
+            };
+            let map = self.render_light_shadow(index, node, None, cube_depth, &targets, scene);
+            self.shadow_maps.insert(index, map);
+        }
+    }
+
+    /// `ShadowNode.updateShadow()` for the light named `index` in its uniforms:
+    /// its casters into `targets`, or, for a point light, into `cube_depth`.
+    /// `own_shadow` is a `ShadowNode`'s shadow when it is not the light's.
+    fn render_light_shadow(
+        &mut self,
+        index: usize,
+        node: &ObjectRef,
+        own_shadow: Option<&RefCell<LightShadow>>,
+        cube_depth: Option<CubeDepthTexture>,
+        targets: &ShadowTargets,
+        scene: &ShadowScene,
+    ) -> ShadowMap {
+        // `PointShadowNode.renderShadow()` — six faces into a cube map.
+        if let Some(cube_depth) = cube_depth {
+            return self.render_point_shadow(node, own_shadow, cube_depth, targets, scene);
+        }
+        let mode = scene.mode;
         // `Renderer.render()`: `PCFSoftShadowMap` has been removed and is
         // rendered as `PCFShadowMap`.
         let shadow_type = self.shadow_map_type.resolved();
+        // `shadow.camera.updateProjectionMatrix()` (`ShadowNode.setup()`)
+        // and `shadow.updateMatrices( light )` (`ShadowNode.renderShadow()`).
+        let shadow = {
+            let mut object = node.borrow_mut();
+            let light_position = LightObject::world_position(&object.matrix_world);
+            let light = object
+                .light_mut()
+                .expect("three-rs: the light list only holds lights");
+            let target_position = light.target_world_position();
+            let mut own_shadow = own_shadow.map(RefCell::borrow_mut);
+            light.update_spot_projection(own_shadow.as_deref_mut());
+            let shadow = own_shadow
+                .as_deref_mut()
+                .or(light.shadow.as_deref_mut())
+                .expect("three-rs: only a light with a shadow renders one");
+            shadow.camera.update_projection_matrix();
+            shadow.update_matrices(light_position, target_position);
+            shadow.clone()
+        };
+        let map_size = shadow.map_size;
+        let projection = shadow.camera.projection_matrix();
+        let view = shadow.camera.matrix_world_inverse();
+        let world = shadow.camera.matrix_world();
+        let vsm = shadow_type == ShadowMapType::Vsm;
 
-        for (index, node) in render_list.lights.iter().enumerate() {
-            // `AnalyticLightNode.setupShadow()`: a `shadow.shadowNode` is the
-            // light's whole shadow factor. It is not a `ShadowNode`, so
-            // nothing renders a map for it.
-            let custom_shadow_node = {
-                let object = node.borrow();
-                object
-                    .cast_shadow
-                    .then(|| {
-                        object
-                            .light()
-                            .and_then(|l| l.shadow.as_ref())
-                            .and_then(|s| s.shadow_node.clone())
-                    })
-                    .flatten()
-            };
-            if let Some(shadow_node) = custom_shadow_node {
-                self.shadow_maps.insert(index, ShadowMap::Node(shadow_node));
-                continue;
-            }
+        let (width, height) = (map_size.x as u32, map_size.y as u32);
+        let target = targets.planar(map_size);
+        if mode == PassMode::Draw {
+            target.set_size(width, height);
+        }
+        // `ShadowNode.setupShadow()`: `LinearFilter` only for
+        // `PCFShadowMap` (the comparison sampler then gives four
+        // bilinear-weighted comparisons per tap), `NearestFilter`
+        // otherwise.
+        let depth_filter = if shadow_type == ShadowMapType::Pcf {
+            TextureFilter::Linear
+        } else {
+            TextureFilter::Nearest
+        };
+        target
+            .depth_texture()
+            .expect("three-rs: the shadow target has a depth texture")
+            .set_filters(depth_filter, depth_filter);
 
-            // `PointShadowNode.renderShadow()` — six faces into a cube map.
-            let is_point = {
-                let object = node.borrow();
-                object.cast_shadow
-                    && object
-                        .light()
-                        .is_some_and(|l| l.kind == LightKind::Point && l.shadow.is_some())
-            };
-            if is_point {
-                self.render_point_shadow(index, node, scene, camera, mode);
-                continue;
-            }
-
-            // `shadow.camera.updateProjectionMatrix()` (`ShadowNode.setup()`)
-            // and `shadow.updateMatrices( light )` (`ShadowNode.renderShadow()`).
-            let prepared = {
-                let mut object = node.borrow_mut();
-                if !object.cast_shadow {
-                    None
-                } else {
-                    let light_position = LightObject::world_position(&object.matrix_world);
-                    let light = object
-                        .light_mut()
-                        .expect("three-rs: the light list only holds lights");
-                    let target_position = light.target_world_position();
-                    light.update_spot_projection();
-                    light.shadow.as_mut().map(|shadow| {
-                        shadow.camera.update_projection_matrix();
-                        shadow.update_matrices(light_position, target_position);
-                        (
-                            shadow.map_size,
-                            shadow.camera.projection_matrix(),
-                            shadow.camera.matrix_world_inverse(),
-                            shadow.camera.matrix_world(),
-                            // `clone()` drops the handle, so it travels apart.
-                            shadow.depth_texture.clone(),
-                            shadow.clone(),
-                        )
-                    })
-                }
-            };
-            let Some((map_size, projection, view, world, light_depth, shadow)) = prepared else {
-                continue;
-            };
-            let vsm = shadow_type == ShadowMapType::Vsm;
-
-            // `ShadowNode.setupRenderTarget()`: an `rgba8unorm` colour target
-            // — sampled only with `shadowMap.transmitted`, where it holds each
-            // caster's `castShadowNode` — plus the `depth24plus`
-            // `ShadowDepthTexture` every `textureSampleCompare` reads.
-            let (width, height) = (map_size.x as u32, map_size.y as u32);
-            // A light whose map a display node reads names the texture to
-            // draw into. A target cached for this index with another is stale.
-            let light_depth_id = light_depth.as_ref().map(DepthTexture::id);
-            if self
-                .shadow_targets
-                .get(&index)
-                .is_some_and(|(id, _)| *id != light_depth_id)
-            {
-                self.shadow_targets.remove(&index);
-                // The VSM blur reads the replaced target's depth texture.
-                self.vsm_passes.remove(&index);
-            }
-            let (_, target) = self
-                .shadow_targets
-                .entry(index)
-                .or_insert_with(|| {
-                    let target = RenderTarget::new_with_options(
-                        width,
-                        height,
-                        RenderTargetOptions {
-                            texture_type: TextureType::UnsignedByte,
-                            samples: 0,
-                            depth_buffer: true,
-                            min_filter: TextureFilter::Linear,
-                            mag_filter: TextureFilter::Linear,
-                        },
-                    )
-                    .expect("three-rs: the shadow target is an UnsignedByte colour type");
-                    let depth = light_depth.unwrap_or_default();
-                    // The light's texture may have the size of an older target.
-                    depth.inner().borrow_mut().gpu = None;
-                    depth.set_filters(TextureFilter::Linear, TextureFilter::Linear);
-                    target.set_depth_texture(depth);
-                    (light_depth_id, target)
-                })
-                .clone();
-            if mode == PassMode::Draw {
-                target.set_size(width, height);
-            }
-            // `ShadowNode.setupShadow()`: `LinearFilter` only for
-            // `PCFShadowMap` (the comparison sampler then gives four
-            // bilinear-weighted comparisons per tap), `NearestFilter`
-            // otherwise.
-            let depth_filter = if shadow_type == ShadowMapType::Pcf {
-                TextureFilter::Linear
-            } else {
-                TextureFilter::Nearest
-            };
-            target
-                .depth_texture()
-                .expect("three-rs: the shadow target has a depth texture")
-                .set_filters(depth_filter, depth_filter);
-
-            // `renderer.render( scene, shadow.camera )` — a full
-            // `_projectObject` walk against the shadow camera's own frustum,
-            // then `getShadowRenderObjectFunction`'s `object.castShadow` filter.
-            let mut shadow_list = RenderList::new();
+        // `renderer.render( scene, shadow.camera )` — a full
+        // `_projectObject` walk against the shadow camera's own frustum,
+        // then `getShadowRenderObjectFunction`'s `object.castShadow` filter.
+        let mut shadow_list = RenderList::new();
+        if let Some(root) = &scene.root {
             project_object(
-                &scene.node,
+                root,
                 &ProjectCamera::from_parts(
-                    camera.layers(),
+                    scene.layers,
                     &projection,
                     &view,
                     &world,
                     shadow.camera.zoom(),
-                    camera.coordinate_system(),
+                    scene.coordinate_system,
                     self.clip_distances,
                 ),
                 0.0,
                 &mut shadow_list,
                 self.sort_objects,
             );
-            shadow_list.sort();
+        }
+        shadow_list.sort();
 
-            let shadow_batch_camera = crate::objects::BatchCamera {
-                projection_matrix: projection,
-                matrix_world_inverse: view,
-                matrix_world: world,
-                coordinate_system: match &shadow.camera {
-                    ShadowCamera::Perspective(c) => c.coordinate_system,
-                    ShadowCamera::Orthographic(c) => c.coordinate_system,
-                },
-                far: shadow.camera.far(),
-            };
+        let shadow_batch_camera = crate::objects::BatchCamera {
+            projection_matrix: projection,
+            matrix_world_inverse: view,
+            matrix_world: world,
+            coordinate_system: match &shadow.camera {
+                ShadowCamera::Perspective(c) => c.coordinate_system,
+                ShadowCamera::Orthographic(c) => c.coordinate_system,
+            },
+            far: shadow.camera.far(),
+        };
 
-            let mut items = Vec::with_capacity(shadow_list.len());
-            for item in shadow_list.items() {
-                if mode == PassMode::Draw {
-                    let mut object = item.node.borrow_mut();
-                    if object.cast_shadow || (vsm && object.receive_shadow) {
-                        if let Some(batched) = object.payload.batched_mesh_mut() {
-                            // The shadow material is never `wireframe`.
-                            batched.on_before_render_array(
-                                &item.matrix_world,
-                                &shadow_batch_camera,
-                                &[],
-                                false,
-                            );
-                        }
+        let mut items = Vec::with_capacity(shadow_list.len());
+        for item in shadow_list.items() {
+            if mode == PassMode::Draw {
+                let mut object = item.node.borrow_mut();
+                if object.cast_shadow || (vsm && object.receive_shadow) {
+                    if let Some(batched) = object.payload.batched_mesh_mut() {
+                        // The shadow material is never `wireframe`.
+                        batched.on_before_render_array(
+                            &item.matrix_world,
+                            &shadow_batch_camera,
+                            &[],
+                            false,
+                        );
                     }
                 }
-                let object = item.node.borrow();
-                // `getShadowRenderObjectFunction`: VSM also draws the objects
-                // that only *receive* a shadow, so their own depth is in the
-                // moments they are compared against.
-                if !(object.cast_shadow || (vsm && object.receive_shadow)) {
-                    continue;
-                }
-                // A `Line` casts a shadow in three.js too — the shadow pass is
-                // an ordinary `renderer.render()` with `overrideMaterial` — so
-                // it goes through the same plumbing, topology and all.
-                let geometry = object
-                    .geometry()
-                    .expect("three-rs: the render list only holds drawables")
-                    .clone();
-                let source = item.material(&object).unwrap_or(&self.default_material);
-                // The shadow material is never `wireframe`, so neither is the
-                // draw.
-                let primitive = Primitive::of(&object, &geometry, false);
-                let instance_matrix = object
-                    .instance_matrix()
-                    .map(InstancedBufferAttribute::snapshot);
-                let instance_color = object
-                    .instance_color()
-                    .map(InstancedBufferAttribute::snapshot);
-                let instance_count = geometry
-                    .draw_instance_count()
-                    .unwrap_or_else(|| object.instance_count());
+            }
+            let object = item.node.borrow();
+            // `getShadowRenderObjectFunction`: VSM also draws the objects
+            // that only *receive* a shadow, so their own depth is in the
+            // moments they are compared against.
+            if !(object.cast_shadow || (vsm && object.receive_shadow)) {
+                continue;
+            }
+            // A `Line` casts a shadow in three.js too — the shadow pass is
+            // an ordinary `renderer.render()` with `overrideMaterial` — so
+            // it goes through the same plumbing, topology and all.
+            let geometry = object
+                .geometry()
+                .expect("three-rs: the render list only holds drawables")
+                .clone();
+            let source = item.material(&object).unwrap_or(&self.default_material);
+            // The shadow material is never `wireframe`, so neither is the
+            // draw.
+            let primitive = Primitive::of(&object, &geometry, false);
+            let instance_matrix = object
+                .instance_matrix()
+                .map(InstancedBufferAttribute::snapshot);
+            let instance_color = object
+                .instance_color()
+                .map(InstancedBufferAttribute::snapshot);
+            let instance_count = geometry
+                .draw_instance_count()
+                .unwrap_or_else(|| object.instance_count());
 
-                // The shadow pass is `renderer.render()` with an
-                // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
-                // runs `skinning( object )` for a skinned caster: its shadow is
-                // the posed mesh, not the bind pose. This pass runs ahead of the
-                // main item loop, so the skeleton is brought up to date here;
-                // the main loop's call is then a claimed no-op.
-                let skeleton = object
-                    .payload
-                    .skinned_mesh()
-                    .and_then(|mesh| mesh.skeleton.clone());
-                if mode == PassMode::Draw {
-                    if let Some(skeleton) = &skeleton {
-                        update_skeleton(&mut self.node_frame, skeleton);
-                    }
+            // The shadow pass is `renderer.render()` with an
+            // `overrideMaterial`, and `NodeMaterial.setupPosition()` still
+            // runs `skinning( object )` for a skinned caster: its shadow is
+            // the posed mesh, not the bind pose. This pass runs ahead of the
+            // main item loop, so the skeleton is brought up to date here;
+            // the main loop's call is then a claimed no-op.
+            let skeleton = object
+                .payload
+                .skinned_mesh()
+                .and_then(|mesh| mesh.skeleton.clone());
+            if mode == PassMode::Draw {
+                if let Some(skeleton) = &skeleton {
+                    update_skeleton(&mut self.node_frame, skeleton);
                 }
-                let skin = object.payload.skinned_mesh().and_then(|mesh| {
-                    let skeleton = skeleton.as_ref()?.borrow();
-                    let bone_matrices = if mode == PassMode::Draw {
-                        skeleton.bone_matrices.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    Some((
-                        crate::nodes::skinning::SkinEntry {
-                            bones: skeleton.bones.len(),
-                            previous: false,
-                        },
-                        mesh.bind_matrix,
-                        mesh.bind_matrix_inverse,
-                        bone_matrices,
-                    ))
-                });
-
-                let (batch, sub_draws) = batch_draw_data(&object, mode);
-                let shadow_material = materials::shadow_material_for(source, shadow_type);
-                let shadow_key =
-                    MaterialKey::of(source).variant(shadow_variant(shadow_material.side));
-                items.push(Renderable {
-                    object: Some(item.node.clone()),
-                    geometry: geometry.clone(),
-                    material: shadow_material,
-                    key: shadow_key,
-                    variant_owner: None,
-                    setup: SetupContext {
-                        // A shadow camera is never an `ArrayCamera`; a
-                        // directional light's is an `OrthographicCamera`.
-                        array_cameras: 0,
-                        orthographic: matches!(shadow.camera, ShadowCamera::Orthographic(_)),
-                        environment: None,
-                        lighting_disabled: false,
-                        viewport_opaque_mip: None,
-                        // `InstanceNode.setup()` branches on the `instanceMatrix`
-                        // array length, not the draw count (see the main pass).
-                        instance_count: instance_matrix.as_ref().map(|a| a.count()),
-                        instanced: instance_matrix.is_some(),
-                        instance_color: instance_color.as_ref().map(|a| a.count()),
-                        // The shadow pass draws into the shadow map, which is
-                        // `renderer.isOutputTarget === false`: no hook.
-                        output: None,
-                        // No `builtinAOContext` on a depth-only draw: the
-                        // shadow material is never lit, so three's dead
-                        // `AmbientOcclusion` assignment would change nothing.
-                        ambient_occlusion: None,
-                        // A `ClippingGroup` with `clipShadows` clips the
-                        // shadow draw too; the walk left the others out.
-                        clipping: item.clipping.clone(),
-                        lights: Vec::new(),
-                        // The shadow pass does not carry morph targets yet:
-                        // nothing in the ladder both morphs and casts a shadow.
-                        morph: None,
-                        skin: skin.as_ref().map(|s| s.0),
-                        batch,
-                        // A fat line does not cast a shadow: three's shadow
-                        // material takes the plain MVP path, which the quad
-                        // geometry is not in.
-                        sprite: false,
-                        points: false,
-                        // A shadow pass renders into a depth-only target; MRT
-                        // is a colour-attachment feature and three.js's
-                        // `renderer._mrt` is null for it either way.
-                        mrt: None,
-                        // `shadow_material()` leaves `vertexColors` false, so
-                        // the shadow program never reads the attribute.
-                        vertex_color_size: 0,
-                        // `builder.isFlatShading()`, for a position node that
-                        // reads the normal.
-                        geometry_missing_normal: !geometry.has_attribute("normal"),
-                        // What `AttributeNode` checks: a cast-shadow or
-                        // position node that reads `tangent` gets the
-                        // attribute, or a zero on a geometry without one.
-                        has_tangent_attribute: geometry.has_attribute("tangent"),
-                        geometry_attributes: geometry.attribute_descs(),
-                        float32_filterable: self.float32_filterable,
-                        rect_area_ltc_version: 0,
+            }
+            let skin = object.payload.skinned_mesh().and_then(|mesh| {
+                let skeleton = skeleton.as_ref()?.borrow();
+                let bone_matrices = if mode == PassMode::Draw {
+                    skeleton.bone_matrices.clone()
+                } else {
+                    Vec::new()
+                };
+                Some((
+                    crate::nodes::skinning::SkinEntry {
+                        bones: skeleton.bones.len(),
+                        previous: false,
                     },
-                    fog: None,
-                    model_world: item.matrix_world,
-                    instance_matrix,
-                    instance_color,
-                    instance_count,
-                    morph_influences: Vec::new(),
-                    morph_base: 1.0,
-                    bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
-                    bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
-                    object_center: Vector2::new(0.5, 0.5),
-                    bone_matrices: skin.map(|s| s.3).unwrap_or_default(),
-                    previous_bone_matrices: Vec::new(),
-                    primitive,
-                    sub_draws,
-                    texture_overrides: Vec::new(),
-                    group: item.group,
-                });
+                    mesh.bind_matrix,
+                    mesh.bind_matrix_inverse,
+                    bone_matrices,
+                ))
+            });
+
+            let (batch, sub_draws) = batch_draw_data(&object, mode);
+            let shadow_material = materials::shadow_material_for(source, shadow_type);
+            let shadow_key = MaterialKey::of(source).variant(shadow_variant(shadow_material.side));
+            items.push(Renderable {
+                object: Some(item.node.clone()),
+                geometry: geometry.clone(),
+                material: shadow_material,
+                key: shadow_key,
+                variant_owner: None,
+                setup: SetupContext {
+                    // A shadow camera is never an `ArrayCamera`; a
+                    // directional light's is an `OrthographicCamera`.
+                    array_cameras: 0,
+                    orthographic: matches!(shadow.camera, ShadowCamera::Orthographic(_)),
+                    environment: None,
+                    lighting_disabled: false,
+                    viewport_opaque_mip: None,
+                    // `InstanceNode.setup()` branches on the `instanceMatrix`
+                    // array length, not the draw count (see the main pass).
+                    instance_count: instance_matrix.as_ref().map(|a| a.count()),
+                    instanced: instance_matrix.is_some(),
+                    instance_color: instance_color.as_ref().map(|a| a.count()),
+                    // The shadow pass draws into the shadow map, which is
+                    // `renderer.isOutputTarget === false`: no hook.
+                    output: None,
+                    // No `builtinAOContext` on a depth-only draw: the
+                    // shadow material is never lit, so three's dead
+                    // `AmbientOcclusion` assignment would change nothing.
+                    ambient_occlusion: None,
+                    // A `ClippingGroup` with `clipShadows` clips the
+                    // shadow draw too; the walk left the others out.
+                    clipping: item.clipping.clone(),
+                    lights: Vec::new(),
+                    // The shadow pass does not carry morph targets yet:
+                    // nothing in the ladder both morphs and casts a shadow.
+                    morph: None,
+                    skin: skin.as_ref().map(|s| s.0),
+                    batch,
+                    // A fat line does not cast a shadow: three's shadow
+                    // material takes the plain MVP path, which the quad
+                    // geometry is not in.
+                    sprite: false,
+                    points: false,
+                    // A shadow pass renders into a depth-only target; MRT
+                    // is a colour-attachment feature and three.js's
+                    // `renderer._mrt` is null for it either way.
+                    mrt: None,
+                    // `shadow_material()` leaves `vertexColors` false, so
+                    // the shadow program never reads the attribute.
+                    vertex_color_size: 0,
+                    // `builder.isFlatShading()`, for a position node that
+                    // reads the normal.
+                    geometry_missing_normal: !geometry.has_attribute("normal"),
+                    // What `AttributeNode` checks: a cast-shadow or
+                    // position node that reads `tangent` gets the
+                    // attribute, or a zero on a geometry without one.
+                    has_tangent_attribute: geometry.has_attribute("tangent"),
+                    geometry_attributes: geometry.attribute_descs(),
+                    float32_filterable: self.float32_filterable,
+                    rect_area_ltc_version: 0,
+                    lighting: self.caster_lighting_inputs(),
+                },
+                fog: None,
+                model_world: item.matrix_world,
+                instance_matrix,
+                instance_color,
+                instance_count,
+                morph_influences: Vec::new(),
+                morph_base: 1.0,
+                bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
+                bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
+                object_center: Vector2::new(0.5, 0.5),
+                bone_matrices: skin.map(|s| s.3).unwrap_or_default(),
+                previous_bone_matrices: Vec::new(),
+                primitive,
+                sub_draws,
+                texture_overrides: Vec::new(),
+                group: item.group,
+            });
+        }
+
+        match mode {
+            PassMode::Draw => {
+                let uniforms = UniformContext {
+                    camera_projection: projection,
+                    camera_projection_inverse: {
+                        let mut inverse = projection;
+                        inverse.invert();
+                        inverse
+                    },
+                    camera_view: view,
+                    camera_world: world,
+                    camera_near: shadow.camera.near(),
+                    camera_far: shadow.camera.far(),
+                    time: self.node_frame.time,
+                    delta_time: self.node_frame.delta_time,
+                    frame_id: self.node_frame.frame_id as u32,
+                    ..Default::default()
+                };
+
+                let pass_target = self.render_target_pass(&target);
+                let light_owner = node.downgrade();
+                self.draw(
+                    &items,
+                    uniforms,
+                    &pass_target,
+                    ClearOps::all([0.0, 0.0, 0.0, 0.0]),
+                    Some(&light_owner),
+                );
             }
-
-            match mode {
-                PassMode::Draw => {
-                    let uniforms = UniformContext {
-                        camera_projection: projection,
-                        camera_projection_inverse: {
-                            let mut inverse = projection;
-                            inverse.invert();
-                            inverse
-                        },
-                        camera_view: view,
-                        camera_world: world,
-                        camera_near: shadow.camera.near(),
-                        camera_far: shadow.camera.far(),
-                        time: self.node_frame.time,
-                        delta_time: self.node_frame.delta_time,
-                        frame_id: self.node_frame.frame_id as u32,
-                        ..Default::default()
-                    };
-
-                    let pass_target = self.render_target_pass(&target);
-                    let light_owner = node.downgrade();
-                    self.draw(
-                        &items,
-                        uniforms,
-                        &pass_target,
-                        ClearOps::all([0.0, 0.0, 0.0, 0.0]),
-                        Some(&light_owner),
-                    );
-                }
-                PassMode::Compile => {
-                    let format = self.render_target_pass_format(&target);
-                    let light_owner = node.downgrade();
-                    self.compile_items(&items, &format, &light_owner);
-                }
+            PassMode::Compile => {
+                let format = self.render_target_pass_format(&target);
+                let light_owner = node.downgrade();
+                self.compile_items(&items, &format, &light_owner);
             }
+        }
 
+        if vsm {
             let depth = target
                 .depth_texture()
                 .expect("three-rs: the shadow target has a depth texture");
-            let filter = ShadowFilter::of(shadow_type, shadow.filter_node.as_ref());
-            let shadow_map = if vsm {
-                // `ShadowNode.vsmPass()`, and the filter reads the second
-                // pass's target instead of the depth texture.
-                let moments = self.render_vsm_passes(index, node, &depth, &shadow, mode);
-                ShadowMap::Filtered {
-                    map: ShadowFilterMap::Moments(moments),
-                    filter,
-                }
-            } else if matches!(filter, ShadowFilter::Pcf) {
-                ShadowMap::Planar(depth)
-            } else {
-                ShadowMap::Filtered {
-                    map: ShadowFilterMap::Depth(depth),
-                    filter,
-                }
-            };
-            // `ShadowNode.setupShadow()`: with `shadowMap.transmitted` the
-            // receivers also sample `shadowMap.texture`, the colour target
-            // the pass above cleared to `( 0, 0, 0, 0 )` and drew into.
-            let shadow_map = if self.shadow_map_transmitted {
-                ShadowMap::Transmitted {
-                    map: Box::new(shadow_map),
-                    color: target.texture(),
-                }
-            } else {
-                shadow_map
-            };
-            self.shadow_maps.insert(index, shadow_map);
+            self.render_vsm_passes(index, node, &depth, &shadow, targets, mode);
         }
+        targets.planar_map(
+            index,
+            map_size,
+            shadow_type,
+            shadow.filter_node.as_ref(),
+            self.shadow_map_transmitted,
+        )
     }
 
     /// `ShadowNode.vsmPass( renderer )`: the vertical blur of the shadow
     /// map's depth into `VSMVertical`, then the horizontal blur of that into
     /// `VSMHorizontal`, each a `QuadMesh` render into an `RGFormat` /
-    /// `HalfFloatType` target with no depth buffer. Returns the
-    /// `VSMHorizontal` texture the `VSMShadowFilter` samples.
+    /// `HalfFloatType` target with no depth buffer.
     fn render_vsm_passes(
         &mut self,
         index: usize,
         light: &ObjectRef,
         depth: &DepthTexture,
         shadow: &LightShadow,
+        targets: &ShadowTargets,
         mode: PassMode,
-    ) -> Texture {
+    ) {
         let (width, height) = (shadow.map_size.x as u32, shadow.map_size.y as u32);
-        let passes = self.vsm_passes.entry(index).or_insert_with(|| {
-            // `builder.createRenderTarget( w, h, { format: RGFormat, type:
-            // HalfFloatType, depthBuffer: false } )`.
-            let target = || {
-                let target = RenderTarget::new_with_options(
-                    width,
-                    height,
-                    RenderTargetOptions {
-                        texture_type: TextureType::HalfFloat,
-                        samples: 0,
-                        depth_buffer: false,
-                        min_filter: TextureFilter::Linear,
-                        mag_filter: TextureFilter::Linear,
-                    },
-                )
-                .expect("three-rs: HalfFloat is a colour type");
-                target.set_rg_format();
-                target
-            };
-            let vertical = target();
-            let horizontal = target();
-            let mut vertical_material = MeshBasicNodeMaterial::new();
-            vertical_material.name = "VSMVertical".into();
-            vertical_material.fragment_node = Some(crate::lights::vsm_pass_vertical(index, depth));
-            let mut horizontal_material = MeshBasicNodeMaterial::new();
-            horizontal_material.name = "VSMHorizontal".into();
-            horizontal_material.fragment_node = Some(crate::lights::vsm_pass_horizontal(
-                index,
-                &vertical.texture(),
-            ));
-            VsmPasses {
-                vertical,
-                horizontal,
-                vertical_material,
-                horizontal_material,
+        let steps = targets.with_vsm(index, depth, shadow.map_size, |passes| {
+            if mode == PassMode::Draw {
+                passes.vertical.set_size(width, height);
+                passes.horizontal.set_size(width, height);
             }
+            // The key comes from the stored material, before the per-draw
+            // clone: `clone()` mints a fresh `MaterialId`, and a key taken from
+            // the copy would rebuild both programs every frame.
+            [
+                (&passes.vertical, &passes.vertical_material),
+                (&passes.horizontal, &passes.horizontal_material),
+            ]
+            .map(|(target, material)| {
+                (
+                    target.clone(),
+                    MaterialKey::of(material).variant(VARIANT_QUAD),
+                    material.clone(),
+                )
+            })
         });
-        if mode == PassMode::Draw {
-            passes.vertical.set_size(width, height);
-            passes.horizontal.set_size(width, height);
-        }
-        // The key comes from the stored material, before the per-draw clone:
-        // `clone()` mints a fresh `MaterialId`, and a key taken from the copy
-        // would rebuild both programs every frame.
-        let steps = [
-            (
-                passes.vertical.clone(),
-                MaterialKey::of(&passes.vertical_material).variant(VARIANT_QUAD),
-                passes.vertical_material.clone(),
-            ),
-            (
-                passes.horizontal.clone(),
-                MaterialKey::of(&passes.horizontal_material).variant(VARIANT_QUAD),
-                passes.horizontal_material.clone(),
-            ),
-        ];
-        let moments = passes.horizontal.texture();
 
         // The passes read `blurSamples`, `radius` and `mapSize` of this light
         // only, through the same `Shadow*( index )` uniforms the lit
         // materials use.
-        let mut lights = vec![LightState::default(); index + 1];
-        lights[index].shadow_radius = shadow.radius;
-        lights[index].shadow_blur_samples = shadow.blur_samples as f64;
-        lights[index].shadow_map_size = shadow.map_size;
+        let blurred = [(
+            index,
+            LightState {
+                shadow_radius: shadow.radius,
+                shadow_blur_samples: shadow.blur_samples as f64,
+                shadow_map_size: shadow.map_size,
+                ..LightState::default()
+            },
+        )];
 
         // `QuadMesh.render()`: each blur is a fullscreen pass.
         self.with_fullscreen_pass(true, |renderer| {
@@ -3981,7 +3917,7 @@ impl Renderer {
                 match mode {
                     PassMode::Draw => {
                         let uniforms = UniformContext {
-                            lights: &lights,
+                            slot_lights: &blurred,
                             ..renderer.quad_camera_uniforms()
                         };
                         let pass_target = renderer.render_target_pass(&target);
@@ -4009,7 +3945,6 @@ impl Renderer {
                 }
             }
         });
-        moments
     }
 
     /// `PointShadowNode.renderShadow()` + `PointLightShadow.updateMatrices()`:
@@ -4018,34 +3953,33 @@ impl Renderer {
     /// `PerspectiveCamera( 90, 1, near, far )` looking down `CUBE_DIRECTIONS`.
     fn render_point_shadow(
         &mut self,
-        index: usize,
         node: &ObjectRef,
-        scene: &Scene,
-        camera: &dyn RenderCamera,
-        mode: PassMode,
-    ) {
+        own_shadow: Option<&RefCell<LightShadow>>,
+        light_depth_texture: CubeDepthTexture,
+        targets: &ShadowTargets,
+        scene: &ShadowScene,
+    ) -> ShadowMap {
+        let mode = scene.mode;
         // `PointLightShadow.updateMatrices( light )`: `far = light.distance ||
         // camera.far`, `shadowMatrix.makeTranslation( - lightPositionWorld )`.
         let shadow_type = self.shadow_map_type.resolved();
-        let (light_world_position, near, far, light_depth_texture, filter_node) = {
+        let (light_world_position, near, far, filter_node) = {
             let mut object = node.borrow_mut();
             let light_world_position = LightObject::world_position(&object.matrix_world);
             let light = object
                 .light_mut()
                 .expect("three-rs: the light list only holds lights");
             let distance = light.distance;
-            let shadow = light
-                .shadow
-                .as_mut()
+            let mut own_shadow = own_shadow.map(RefCell::borrow_mut);
+            let shadow = own_shadow
+                .as_deref_mut()
+                .or(light.shadow.as_deref_mut())
                 .expect("three-rs: a point light carries a PointLightShadow");
             shadow.update_point_matrices(light_world_position, distance);
             (
                 light_world_position,
                 shadow.camera.near(),
                 shadow.camera.far(),
-                // `shadow.map.depthTexture` — the light's own handle, which a
-                // display node (`GodraysNode`) may already hold.
-                shadow.point_depth_texture(),
                 shadow.filter_node.clone(),
             )
         };
@@ -4056,9 +3990,10 @@ impl Renderer {
         // In `Compile` mode no GPU textures are allocated or touched.
         let (depth_texture, color) = match mode {
             PassMode::Draw => {
-                let cached = self
-                    .cube_shadow_targets
-                    .get(&index)
+                let cached = targets
+                    .cube
+                    .borrow()
+                    .as_ref()
                     .filter(|(depth_texture, _)| depth_texture.id() == light_depth_texture.id())
                     .cloned();
                 let (depth_texture, color) = cached.unwrap_or_else(|| {
@@ -4098,7 +4033,7 @@ impl Renderer {
                         view_formats: &[],
                     });
                     let entry = (depth_texture, color);
-                    self.cube_shadow_targets.insert(index, entry.clone());
+                    targets.cube.replace(Some(entry.clone()));
                     entry
                 });
                 (depth_texture, Some(color))
@@ -4140,21 +4075,23 @@ impl Renderer {
             // then `getShadowRenderObjectFunction`'s `object.castShadow`
             // filter.
             let mut face_list = RenderList::new();
-            project_object(
-                &scene.node,
-                &ProjectCamera::from_parts(
-                    camera.layers(),
-                    &face_camera.projection_matrix,
-                    &face_camera.matrix_world_inverse,
-                    &face_camera.node.borrow().matrix_world,
-                    face_camera.zoom,
-                    camera.coordinate_system(),
-                    self.clip_distances,
-                ),
-                0.0,
-                &mut face_list,
-                self.sort_objects,
-            );
+            if let Some(root) = &scene.root {
+                project_object(
+                    root,
+                    &ProjectCamera::from_parts(
+                        scene.layers,
+                        &face_camera.projection_matrix,
+                        &face_camera.matrix_world_inverse,
+                        &face_camera.node.borrow().matrix_world,
+                        face_camera.zoom,
+                        scene.coordinate_system,
+                        self.clip_distances,
+                    ),
+                    0.0,
+                    &mut face_list,
+                    self.sort_objects,
+                );
+            }
             face_list.sort();
 
             let face_batch_camera = crate::objects::BatchCamera {
@@ -4268,6 +4205,7 @@ impl Renderer {
                         geometry_attributes: geometry.attribute_descs(),
                         float32_filterable: self.float32_filterable,
                         rect_area_ltc_version: 0,
+                        lighting: self.caster_lighting_inputs(),
                     },
                     fog: None,
                     model_world: item.matrix_world,
@@ -4370,22 +4308,30 @@ impl Renderer {
             }
         }
 
-        // `PointShadowNode.getShadowFilterFn( type )`: `BasicPointShadowFilter`
-        // for `BasicShadowMap`, `PointShadowFilter` for everything else — VSM
-        // included — unless the light brings its own `filterNode`.
-        let filter = match (filter_node, shadow_type) {
-            (Some(filter), _) => ShadowFilter::Custom(filter),
-            (None, ShadowMapType::Basic) => ShadowFilter::Basic,
-            (None, _) => ShadowFilter::Pcf,
-        };
-        let shadow_map = match filter {
-            ShadowFilter::Pcf => ShadowMap::Cube(depth_texture),
-            filter => ShadowMap::Filtered {
-                map: ShadowFilterMap::Cube(depth_texture),
-                filter,
-            },
-        };
-        self.shadow_maps.insert(index, shadow_map);
+        ShadowTargets::cube_map(depth_texture, shadow_type, filter_node.as_ref())
+    }
+
+    /// What the renderer tells a light named by a draw's own node graph; the
+    /// scene's part of it is empty.
+    fn lighting_inputs(&self, receive_shadow: bool) -> LightingInputs {
+        LightingInputs {
+            receive_shadow,
+            shadow_map_enabled: self.shadow_map_enabled,
+            shadow_map_type: self.shadow_map_type.resolved(),
+            shadow_map_transmitted: self.shadow_map_transmitted,
+            slot_targets: self.slot_targets.clone(),
+            ..LightingInputs::default()
+        }
+    }
+
+    /// The same for a shadow pass, where a graph reads every shadow as 1: a
+    /// caster cannot sample the map it is drawn into, which three attempts
+    /// (`docs/nodes.md` §40.5).
+    fn caster_lighting_inputs(&self) -> LightingInputs {
+        LightingInputs {
+            shadow_map_enabled: false,
+            ..self.lighting_inputs(false)
+        }
     }
 
     /// `Renderer._renderScene()`'s render-list half: `renderList.begin()`,
@@ -4453,6 +4399,7 @@ impl Renderer {
                 orthographic: true,
                 // `QuadGeometry` has a position and a uv.
                 geometry_missing_normal: true,
+                lighting: self.lighting_inputs(false),
                 ..SetupContext::default()
             },
             model_world: Matrix4::identity(),
@@ -4630,7 +4577,11 @@ impl Renderer {
                 .as_ref()
                 .map(ObjectRef::downgrade)
                 .unwrap_or_else(|| fallback_owner.clone());
-            let _ = self.compile_item_pipeline(item, format, PassMode::Compile, Some(&owner));
+            if let Some((program, _)) =
+                self.compile_item_pipeline(item, format, PassMode::Compile, Some(&owner))
+            {
+                self.compile_slot_shadows(&program.light_reads);
+            }
         }
     }
 
@@ -4873,6 +4824,10 @@ impl Renderer {
                 self.update_node(entry);
             }
 
+            // After the updates above, which place the shadow cameras.
+            let mut slot_lights = slot_states(&node.light_reads, &camera_uniforms.camera_view);
+            slot_lights.extend_from_slice(camera_uniforms.slot_lights);
+
             // `frame.object` for the draw's object-update nodes. Read-only
             // for the length of the draw's binding build, which is the whole
             // of three's `nodeFrame.updateBefore*`/`update*` window.
@@ -4899,6 +4854,7 @@ impl Renderer {
             let uniforms = UniformContext {
                 velocity,
                 previous_bone_matrices: &item.previous_bone_matrices,
+                slot_lights: &slot_lights,
                 object: object.as_deref(),
                 occluded: occluded.as_ref(),
                 model_world: item.model_world,
@@ -6354,6 +6310,7 @@ impl Renderer {
                 depends_on_samples: false,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
+                light_reads: HashMap::new(),
             });
         if (states.version, states.source_version) != (item.key.version, source_version) {
             // The programs this state named start their grace window now;
@@ -6364,6 +6321,7 @@ impl Renderer {
                 }
             }
             states.by_dynamic_key.clear();
+            states.light_reads.clear();
             states.compile_owners.clear();
             states.version = item.key.version;
             states.source_version = source_version;
@@ -6383,7 +6341,12 @@ impl Renderer {
                 }
             }
         }
-        let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
+        let base_key = dynamic_key_for(multisampled && states.depends_on_samples);
+        let with_lights = |base_key: u64, reads: Option<&Vec<LightRead>>| match reads {
+            Some(reads) => hash_of(&(base_key, item.setup.lighting.key(reads))),
+            None => base_key,
+        };
+        let dynamic_key = with_lights(base_key, states.light_reads.get(&base_key));
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
             if mode == PassMode::Draw {
                 entry.last_used = frames;
@@ -6453,10 +6416,18 @@ impl Renderer {
             }
         }
         states.depends_on_samples |= node.depends_on_samples;
+        let base_key = dynamic_key_for(multisampled && states.depends_on_samples);
+        if !node.light_reads.is_empty() {
+            let reads = states.light_reads.entry(base_key).or_default();
+            for read in &node.light_reads {
+                merge_read(reads, read);
+            }
+        }
         states.by_dynamic_key.insert(
-            dynamic_key_for(multisampled && states.depends_on_samples),
+            with_lights(base_key, states.light_reads.get(&base_key)),
             CachedProgram {
                 program: node.clone(),
+                base_key,
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 compile_owners,
                 variant_owner: item.variant_owner.clone(),
@@ -6465,6 +6436,20 @@ impl Renderer {
                     .lights
                     .iter()
                     .map(|light| (light.spot.light.clone(), light.spot.ids()))
+                    .chain(
+                        node.light_reads
+                            .iter()
+                            .filter(|read| read.own_index)
+                            .filter_map(|read| {
+                                let source = &read.slot.light;
+                                let object = source.borrow();
+                                let light = object.light()?;
+                                light
+                                    .kind
+                                    .is_spot()
+                                    .then(|| (source.downgrade(), light.spot_maps(source).ids()))
+                            }),
+                    )
                     .filter(|(_, ids)| *ids != SpotLightMapIds::default())
                     .collect(),
                 holds_passes: mode == PassMode::Draw,
@@ -6780,7 +6765,7 @@ impl Renderer {
         // `LightProbeNode.lightProbe` — the probe's coefficients times its
         // intensity, which `LightProbeNode.update()` copies in every frame.
         if let BufferSource::LightProbe(index) = source {
-            let sh = uniforms.lights.get(*index).map_or([[0.0; 4]; 9], |l| l.sh);
+            let sh = uniforms.light(*index).map_or([[0.0; 4]; 9], |l| l.sh);
             return self.slot_buffer(
                 slot,
                 "three-rs lightProbe",
@@ -9275,6 +9260,10 @@ impl Renderer {
                     entry.compile_owners.retain(|_, owner| owner.is_alive());
                     !entry.compile_owners.is_empty()
                 });
+                let programs = &states.by_dynamic_key;
+                states
+                    .light_reads
+                    .retain(|key, _| programs.values().any(|entry| entry.base_key == *key));
                 return !states.by_dynamic_key.is_empty();
             }
 
@@ -10708,17 +10697,28 @@ fn gather_light_state(
     camera_view: &Matrix4,
     shadow_map_enabled: bool,
 ) -> LightState {
+    let shadow_rendered = object.cast_shadow && shadow_map_enabled;
+    light_state(object, None, camera_view, shadow_rendered)
+}
+
+/// [`gather_light_state`] with the shadow a `ShadowNode` was given in place of
+/// the light's.
+fn light_state(
+    object: &mut crate::core::Object3D,
+    mut own_shadow: Option<&mut LightShadow>,
+    camera_view: &Matrix4,
+    shadow_rendered: bool,
+) -> LightState {
     let matrix_world = object.matrix_world;
     let world_position = LightObject::world_position(&matrix_world);
-    let shadow_rendered = object.cast_shadow && shadow_map_enabled;
     let light = object
         .light_mut()
         .expect("three-rs: the light list only holds lights");
 
     if !shadow_rendered {
         let target_position = light.target_world_position();
-        light.update_spot_projection();
-        if let Some(shadow) = light.shadow.as_deref_mut() {
+        light.update_spot_projection(own_shadow.as_deref_mut());
+        if let Some(shadow) = own_shadow.as_deref_mut().or(light.shadow.as_deref_mut()) {
             shadow.update_matrices(world_position, target_position);
         }
     }
@@ -10732,7 +10732,7 @@ fn gather_light_state(
         (crate::math::Vector3::ZERO, crate::math::Vector3::ZERO)
     };
 
-    let shadow = light.shadow.as_deref();
+    let shadow = own_shadow.as_deref().or(light.shadow.as_deref());
     LightState {
         color: light.color_intensity(),
         view_position,

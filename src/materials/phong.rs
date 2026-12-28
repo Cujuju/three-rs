@@ -235,12 +235,22 @@ pub(crate) fn setup_light(
     received_shadow_position: Option<&NodeRef>,
     out: &mut Vec<NodeRef>,
 ) -> Option<(NodeRef, NodeRef)> {
+    setup_light_into(light, received_shadow_position, &irradiance(), out)
+}
+
+/// [`setup_light`] over a lighting context's own `irradiance`.
+pub(crate) fn setup_light_into(
+    light: &LightDesc,
+    received_shadow_position: Option<&NodeRef>,
+    irradiance: &NodeRef,
+    out: &mut Vec<NodeRef>,
+) -> Option<(NodeRef, NodeRef)> {
     let index = light.index;
 
     match light.kind {
         // `AmbientLightNode.setup()` — `irradiance += lightColor`.
         LightKind::Ambient => {
-            out.push(irradiance().assign(irradiance().add(light_color_intensity(index))));
+            out.push(irradiance.assign(irradiance.add(light_color_intensity(index))));
             return None;
         }
         // `HemisphereLightNode.setup()`: a sky/ground mix by the world
@@ -254,7 +264,7 @@ pub(crate) fn setup_light(
                 light_color_intensity(index),
                 hemi_diffuse_weight,
             );
-            out.push(irradiance().assign(irradiance().add(value)));
+            out.push(irradiance.assign(irradiance.add(value)));
             return None;
         }
         // `LightProbeNode.setup()` — `irradiance += getShIrradianceAt(
@@ -262,7 +272,7 @@ pub(crate) fn setup_light(
         // intensity on the CPU.
         LightKind::Probe => {
             let value = get_sh_irradiance_at(normal_world(), &light_probe_sh(index));
-            out.push(irradiance().assign(irradiance().add(value)));
+            out.push(irradiance.assign(irradiance.add(value)));
             return None;
         }
         // `RectAreaLightNode.setupDirect()` returns `undefined`; PBR and

@@ -18,6 +18,7 @@ use std::rc::Rc;
 use three_rs::addons::controls::OrbitControls;
 use three_rs::core::ObjectRef;
 use three_rs::materials::lighting_model::{DirectLightData, LightingBuilder, LightingModel};
+use three_rs::nodes::{tsl, LightsNode};
 use three_rs::testing::DeterministicRandom;
 use three_rs::utils::date_now_ms;
 use three_rs::{
@@ -73,7 +74,7 @@ pub fn init() -> App {
         let material = MeshBasicNodeMaterial {
             color_node: Some(Color::from_hex(hex).into()),
             // `lights()` — an empty `LightsNode`: "ignore scene lights".
-            lights_node: Some(Vec::new()),
+            lights_node: Some(LightsNode::default()),
             ..Default::default()
         };
 
@@ -94,9 +95,7 @@ pub fn init() -> App {
 
     //light nodes ( selective lights )
 
-    // `lights( [ light1, light2, light3 ] )` — indices into the renderer's
-    // light list, which is scene-traversal order.
-    let all_lights_node = vec![0, 1, 2];
+    let all_lights_node = tsl::lights(&lights);
 
     // points
 

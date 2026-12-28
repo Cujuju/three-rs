@@ -21,11 +21,12 @@
 //! `docs/nodes.md` §40.
 
 use std::fmt::Debug;
+use std::rc::Rc;
 
 use super::phong::{self, LightDesc};
 use crate::lights::LightKind;
 use crate::nodes::tsl::*;
-use crate::nodes::{NodeRef, RectAreaLightNode};
+use crate::nodes::{NodeRef, RectAreaLightNode, Type};
 use crate::textures::Texture;
 
 /// `LightingContextNode.getContext().reflectedLight` — the four accumulators,
@@ -111,7 +112,17 @@ pub struct LightingBuilder<'a> {
     pub stack: Vec<NodeRef>,
     /// The four running accumulators every light's contribution is added to.
     pub reflected_light: ReflectedLight,
+    /// `context.irradiance`: what the ambient, hemisphere and probe lights
+    /// add up to, for `indirect()` to read.
+    pub irradiance: NodeRef,
+    /// `context.ambientOcclusion`, 1 until an [`AoNode`] multiplies it.
+    pub ambient_occlusion: NodeRef,
+    /// `context.radiance`.
+    pub radiance: NodeRef,
+    /// `context.iblIrradiance`.
+    pub ibl_irradiance: NodeRef,
     lights: &'a [LightDesc],
+    material_lightings: &'a [Rc<dyn LightingNode>],
     received_shadow_position: Option<&'a NodeRef>,
     float32_filterable: bool,
 }
@@ -126,7 +137,8 @@ impl LightingBuilder<'_> {
     /// is built in `LightsNode` order, punctual lights ending in
     /// `lightingModel.direct()` and rect area lights in
     /// `lightingModel.direct_rect_area()`. Ambient, hemisphere and probe
-    /// lights add to `irradiance` instead.
+    /// lights add to `irradiance` instead. The context's `materialLightings`
+    /// follow the lights.
     pub fn setup_lights<M: LightingModel + ?Sized>(&mut self, model: &M) {
         for light in self.lights {
             if light.kind == LightKind::RectArea {
@@ -138,9 +150,12 @@ impl LightingBuilder<'_> {
                 model.direct_rect_area(&data, self);
                 continue;
             }
-            let Some((light_direction, light_color)) =
-                phong::setup_light(light, self.received_shadow_position, &mut self.stack)
-            else {
+            let Some((light_direction, light_color)) = phong::setup_light_into(
+                light,
+                self.received_shadow_position,
+                &self.irradiance,
+                &mut self.stack,
+            ) else {
                 continue;
             };
             let data = DirectLightData {
@@ -150,6 +165,38 @@ impl LightingBuilder<'_> {
             };
             model.direct(&data, self);
         }
+        for lighting in self.material_lightings {
+            lighting.setup(self);
+        }
+    }
+}
+
+/// `LightingNode`: an entry of [`lighting_context`](crate::nodes::tsl::lighting_context)'s
+/// `materialLightings`, which adds to the context's accumulators.
+pub trait LightingNode: Debug {
+    /// `setup( builder )`.
+    fn setup(&self, builder: &mut LightingBuilder);
+}
+
+/// `IrradianceNode`: adds its node to `irradiance`.
+#[derive(Clone, Debug)]
+pub struct IrradianceNode(pub NodeRef);
+
+impl LightingNode for IrradianceNode {
+    fn setup(&self, builder: &mut LightingBuilder) {
+        let irradiance = builder.irradiance.clone();
+        builder.push(irradiance.assign(irradiance.add(self.0.clone())));
+    }
+}
+
+/// `AONode`: multiplies `ambientOcclusion` by its node.
+#[derive(Clone, Debug)]
+pub struct AoNode(pub NodeRef);
+
+impl LightingNode for AoNode {
+    fn setup(&self, builder: &mut LightingBuilder) {
+        let ao = builder.ambient_occlusion.clone();
+        builder.push(ao.assign(ao.mul(self.0.clone())));
     }
 }
 
@@ -179,11 +226,36 @@ pub trait LightingModel: Debug {
     fn indirect(&self, _builder: &mut LightingBuilder) {}
 }
 
-/// `LightsNode.setup()` with a `lightingModel` in the context: `start()`,
-/// the `totalDiffuse` / `totalSpecular` / `outgoingLight` tail, `finish()`.
-/// Returns the `outgoingLight` property. `backdrop` is the material's
-/// `backdropNode` blend over `directDiffuse + indirectDiffuse`, the identity
-/// without one.
+/// `LightsNode.setup()`'s backdrop: `backdrop` over `base`, mixed by `alpha`
+/// when there is one. `base` unchanged without a backdrop.
+///
+/// A `vec4` backdrop (a viewport texture tap) makes the `mix` a `vec4` one,
+/// over `vec4( base, 1 )`, as three's type promotion has it.
+pub(crate) fn backdrop_blend(
+    backdrop: Option<&NodeRef>,
+    alpha: Option<&NodeRef>,
+    base: NodeRef,
+) -> NodeRef {
+    let Some(backdrop) = backdrop else {
+        return base;
+    };
+    let blended = match alpha {
+        Some(alpha) if backdrop.ty().components() == 4 => mix(
+            vec4_join(vec![base, float(1.0)]),
+            backdrop.clone(),
+            alpha.clone(),
+        ),
+        Some(alpha) => mix(base, backdrop.clone(), alpha.clone()),
+        None => backdrop.clone(),
+    };
+    match blended.ty() {
+        Type::Vec3 => blended,
+        Type::Vec4 => blended.xyz(),
+        _ => blended.to(Type::Vec3),
+    }
+}
+
+/// A material's `LightsNode`, over the accumulators every built-in flow shares.
 pub(crate) fn lights_node(
     model: &dyn LightingModel,
     lights: &[LightDesc],
@@ -192,14 +264,59 @@ pub(crate) fn lights_node(
     backdrop: &dyn Fn(NodeRef) -> NodeRef,
     out: &mut Vec<NodeRef>,
 ) -> NodeRef {
-    let mut builder = LightingBuilder {
+    let builder = LightingBuilder {
         stack: Vec::new(),
         reflected_light: ReflectedLight::new(),
+        irradiance: irradiance(),
+        ambient_occlusion: ambient_occlusion(),
+        radiance: radiance(),
+        ibl_irradiance: ibl_irradiance(),
         lights,
+        material_lightings: &[],
         received_shadow_position,
         float32_filterable,
     };
+    run(model, builder, backdrop, out)
+}
 
+/// `LightingContextNode`: a `LightsNode` over accumulators of its own, so it
+/// can sit inside a material that is itself lit.
+pub(crate) fn lighting_context(
+    model: &dyn LightingModel,
+    lights: &[LightDesc],
+    material_lightings: &[Rc<dyn LightingNode>],
+    received_shadow_position: Option<&NodeRef>,
+    float32_filterable: bool,
+    backdrop: &dyn Fn(NodeRef) -> NodeRef,
+    out: &mut Vec<NodeRef>,
+) -> NodeRef {
+    let zero = |name| vec3(0.0, 0.0, 0.0).to_var(name);
+    let builder = LightingBuilder {
+        stack: Vec::new(),
+        reflected_light: ReflectedLight::new(),
+        irradiance: zero("irradiance"),
+        ambient_occlusion: float(1.0).to_var("ambientOcclusion"),
+        radiance: zero("radiance"),
+        ibl_irradiance: zero("iblIrradiance"),
+        lights,
+        material_lightings,
+        received_shadow_position,
+        float32_filterable,
+    };
+    run(model, builder, backdrop, out)
+}
+
+/// `LightsNode.setup()` with a `lightingModel` in the context: `start()`,
+/// the `totalDiffuse` / `totalSpecular` / `outgoingLight` tail, `finish()`.
+/// Returns the `outgoingLight` property. `backdrop` is the material's
+/// `backdropNode` blend over `directDiffuse + indirectDiffuse`, the identity
+/// without one.
+fn run(
+    model: &dyn LightingModel,
+    mut builder: LightingBuilder<'_>,
+    backdrop: &dyn Fn(NodeRef) -> NodeRef,
+    out: &mut Vec<NodeRef>,
+) -> NodeRef {
     model.start(&mut builder);
 
     let ReflectedLight {

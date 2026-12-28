@@ -258,7 +258,7 @@ which sections describe it.
 | deferred at rung 4 | graded by | described in |
 |---|---|---|
 | Phong / Standard / Physical lighting models | `webgpu_lights_phong` (rung 5), `webgpu_lights_physical` (rung 8), and the physical lobes on the glTF pages | §7 (normal maps, from rung 5), §8 (the divergences); the lobes in §25 (sheen), §26 (anisotropy, transmission), §34 (clearcoat), §54 (diffuse roughness) and §95 (iridescence); a user `LightingModel` in §40 |
-| lights themselves | the same pages, `webgpu_lights_selective`, `webgpu_lightprobe` | `lights_node()` in §40, `lights( [ … ] )` in §78, `LightProbeNode` in §60 |
+| lights themselves | the same pages, `webgpu_lights_selective`, `webgpu_lightprobe` | `lights_node()` in §40, `lights( [ … ] )`, `lightingContext`, `shadow` and `pointShadow` in a graph in §40.5, `LightProbeNode` in §60 |
 | shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity` | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §44 (`webgpu_skinning_points`) |
 | tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
@@ -3921,6 +3921,54 @@ frustum holds it, and it is then drawn for every sub-camera.
   (multiview) path and its render-bundle path are not ported.
   `object.layers.test( subCamera.layers )` always passes, because the port
   has no layers.
+
+### 40.5 Lights in a graph: `lights`, `lightingContext`, `shadow`, `pointShadow`
+
+A graph can hold a light (issue #89). `src/nodes/lighting.rs` has the nodes and
+`src/renderer/shadow_targets.rs` the maps they render. Both are gated against
+`tools/dump-pages/lighting_nodes.html`: the WGSL in
+`tests/nodes_lighting_nodes_wgsl.rs`, the frame in
+`tests/renderer_lighting_nodes.rs`.
+
+* **Setup is deferred.** `lighting_context()` and `shadow()` are `CustomNode`s.
+  They are set up when `NodeBuilder` reaches them, in the material's own
+  context, which carries the lights (`NodeLighting`).
+* **Slots.** Light uniforms are addressed by index. A light a graph names has a
+  `LightSlot`, whose index starts at 2³¹, above any scene index. All graphs that
+  name one light share its slot, like `_lightsNodeRef`. A light that is in the
+  scene being drawn resolves to the scene's index and shares its shadow map.
+* **Maps.** A slot's map renders in `updateBefore`, once per `render()`, before
+  the first draw that samples it. The maps belong to the renderer, not to the
+  slot, so two renderers can share a light. They go when the light's last graph
+  does. `shadow( light, custom )` always has a slot and map of its own.
+* **Program key.** Most graphs read no light and are keyed as before. A program
+  that does records which (`NodeProgram::light_reads`), and its material's
+  later lookups add those lights' kind, scene index, `castShadow`, filter and
+  the renderer's shadow state to the key.
+* **Names.** A nested context declares a second `directDiffuse`, `irradiance`
+  and so on. A `toVar( name )` whose name another node has taken is renamed
+  `name_1`, as in three.
+
+Divergences:
+
+* **A shadow pass reads every shadow in a graph as 1.** Under `VSMShadowMap`
+  receivers are drawn into the map too. If a receiver's `colorNode` reads that
+  same shadow, three samples the map it is drawing into, WebGPU rejects the
+  command buffer, and the pass is lost. The cost is that a caster's alpha or
+  mask cannot depend on another light's `shadow()`.
+* **`shadow()` with `shadowMap.enabled` off is 1.** Three logs an error and
+  builds nothing.
+* **`shadow( light, custom )` samples with `custom.matrix`.** Three renders the
+  map with `custom` but reads `light.shadow.matrix`.
+* **`shadow( pointLight )` is `pointShadow( pointLight )`.** Three builds the
+  planar node for it.
+* **`lightingContext` takes its model as an argument only.** Three falls back to
+  the `lightingModel` of the enclosing context. The built-in Phong and
+  Physical models are not `LightingModel`s here, so they cannot be passed.
+* **A light outside the scene is not updated by it.** Call
+  `update_matrix_world( true )` after moving one, as in three.
+* **`shadowPositionWorld` is written before the light**, not at its first read.
+  It copies a varying, so the value is the same.
 
 ## 41. Sprites: `userData`, `Sprite.count`, and fog in the material's scope (`webgpu_sprites`, `webgpu_instance_sprites`)
 
@@ -7687,15 +7735,10 @@ inline. It now calls this function. The `dump_wgsl` output was identical
 before and after the change, and `webgpu_loader_gltf_anisotropy` renders
 through it. Both cases are gated.
 
-### 78.3 `lights` returns indices
+### 78.3 `lights`
 
-Three's `lights( [ light1, light2 ] )` builds a `LightsNode` over the light
-objects, and `material.lightsNode` holds it. The scene owns the port's
-lights, which are not `Rc`s, so `lights( [ 0, 2 ] )` collects indices into
-the renderer's light list. It returns the `Vec<usize>` that
-`MeshBasicNodeMaterial::lights_node` already held. The result is not a node,
-so a graph cannot use it, and the row is Partial. `webgpu_lights_selective`
-now builds its two light sets with it.
+`lights( [ … ] )` began here as a list of indices into the scene's lights. It
+is a `LightsNode` since §40.5, which still takes indices.
 
 ### 78.4 Gating functions that declare vars
 

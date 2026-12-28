@@ -11,6 +11,7 @@ use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::lights::LightKind;
+use crate::nodes::lighting::{push_lighting, LightingInputs, NodeLighting};
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
@@ -156,6 +157,9 @@ pub struct SetupContext {
     /// LTC library when the draw has a rect area light (0 otherwise), so
     /// calling `set_ltc` invalidates cached programs.
     pub rect_area_ltc_version: u64,
+    /// What a light named by the material's own graph depends on. It hashes to
+    /// nothing: the renderer keys it only for a program that reads such a light.
+    pub lighting: LightingInputs,
 }
 
 impl SetupContext {
@@ -532,6 +536,13 @@ pub fn setup(
     ctx: &SetupContext,
     fog: Option<&FogNode>,
 ) -> MaterialFlow {
+    // `builder.lightsNode`, for the lights the material and its graph name.
+    let _lighting = push_lighting(NodeLighting::new(
+        ctx.lighting.clone(),
+        ctx.lights.clone(),
+        ctx.float32_filterable,
+        material.received_shadow_position_node.clone(),
+    ));
     // `builder.geometry.hasAttribute( 'tangent' )` — installed first, because
     // the material's normal node below already reads the TBN frame.
     // `builder.camera.isOrthographicCamera`, which `positionViewDirection`
@@ -1703,35 +1714,19 @@ fn outgoing_without_lighting(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// backdropNode !== null )` arm on an unlit one —
 /// `vec3( backdropAlpha ? mix( base, backdrop, backdropAlpha ) : backdrop )`.
 /// `base` unchanged without a backdrop.
-///
-/// A `vec4` backdrop (a viewport texture tap) makes the `mix` a `vec4` one,
-/// over `vec4( base, 1 )`, as three's type promotion has it.
 fn backdrop_blend(material: &MeshBasicNodeMaterial, base: NodeRef) -> NodeRef {
-    let Some(backdrop) = &material.backdrop_node else {
-        return base;
-    };
-    let blended = match &material.backdrop_alpha_node {
-        Some(alpha) if backdrop.ty().components() == 4 => mix(
-            vec4_join(vec![base, float(1.0)]),
-            backdrop.clone(),
-            alpha.clone(),
-        ),
-        Some(alpha) => mix(base, backdrop.clone(), alpha.clone()),
-        None => backdrop.clone(),
-    };
-    to_vec3(blended)
+    crate::materials::lighting_model::backdrop_blend(
+        material.backdrop_node.as_ref(),
+        material.backdrop_alpha_node.as_ref(),
+        base,
+    )
 }
 
 /// `LightsNode`'s list as one material sees it: the scene's lights, or the
 /// selective subset the material's `lights( [ … ] )` node names.
 fn material_lights(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Vec<LightDesc> {
     match &material.lights_node {
-        Some(subset) => ctx
-            .lights
-            .iter()
-            .filter(|light| subset.contains(&light.index))
-            .cloned()
-            .collect(),
+        Some(lights) => lights.resolve(),
         None => ctx.lights.clone(),
     }
 }

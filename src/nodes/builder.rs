@@ -17,6 +17,7 @@ use std::rc::Rc;
 use crate::core::{AttributeDesc, AttributeLayout};
 
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode, UpdateReference};
+use super::lighting::{LightRead, NodeLighting};
 use super::node::{
     BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer,
     Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup, UniformNode,
@@ -404,6 +405,8 @@ pub struct NodeProgram {
     /// The bound [`TextureSource`]s whose texture can be swapped. The node that
     /// fills the one they hold is looked up at every draw.
     pub(crate) texture_slots: Vec<TextureSource>,
+    /// The lights the material's own graph names, scene lights included.
+    pub(crate) light_reads: Vec<LightRead>,
 }
 
 impl NodeProgram {
@@ -641,6 +644,9 @@ pub(crate) struct BuildContext {
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
     pub(crate) extra: HashMap<&'static str, NodeRef>,
+    /// `builder.lightsNode` and what else a lighting node reads off the
+    /// builder.
+    pub(crate) lighting: Option<Rc<NodeLighting>>,
     /// `uniformFlow`: [`uniform_flow`](super::tsl::uniform_flow)'s key. A
     /// two-branch `select()` built under it is WGSL's `select()`.
     pub(crate) uniform_flow: bool,
@@ -667,6 +673,7 @@ impl Default for BuildContext {
             alpha_to_coverage_samples: false,
             multisampled: false,
             extra: HashMap::new(),
+            lighting: None,
             uniform_flow: false,
             node_name: None,
         }
@@ -774,6 +781,8 @@ struct StageState {
     indent: usize,
     decls: Vec<(String, String)>,
     declared: HashSet<String>,
+    /// The name each named [`Node::Var`] was declared under, by node.
+    var_names: HashMap<usize, String>,
     attributes: Vec<AttributeSlot>,
     builtins: Vec<Builtin>,
     /// `WGSLNodeBuilder.enableSubGroups()` has run for this stage: its
@@ -1466,6 +1475,27 @@ impl NodeBuilder {
             s.decls.push((name.clone(), ty));
         }
         name
+    }
+
+    /// `NodeBuilder.registerDeclaration()`: `name`, or `name_1`, `name_2`, …
+    /// when something else in the stage has it. A function's own locals keep
+    /// the name they ask for.
+    fn unique_var_name(&mut self, node: &NodeRef, name: &str) -> String {
+        if !self.fn_scopes.is_empty() {
+            return name.to_string();
+        }
+        let stage = &mut self.stages[self.stage.index()];
+        if let Some(known) = stage.var_names.get(&node.key()) {
+            return known.clone();
+        }
+        let mut unique = name.to_string();
+        let mut index = 1;
+        while stage.declared.contains(&unique) {
+            unique = format!("{name}_{index}");
+            index += 1;
+        }
+        stage.var_names.insert(node.key(), unique.clone());
+        unique
     }
 
     /// The name of a [`Node::VarIntent`]: a `nodeVarN` like
@@ -3328,7 +3358,13 @@ impl NodeBuilder {
                     Some(layout) if v.ty == Type::Void => {
                         self.declare_var_typed(v.name.as_deref(), layout.name.to_string())
                     }
-                    _ => self.declare_var(v.name.as_deref(), v.ty),
+                    _ => {
+                        let name = v
+                            .name
+                            .as_deref()
+                            .map(|name| self.unique_var_name(node, name));
+                        self.declare_var(name.as_deref(), v.ty)
+                    }
                 };
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(CacheKey::node(node), name.clone());
@@ -4373,6 +4409,18 @@ impl NodeBuilder {
                 }
             }
         }
+        // `ShadowNode.updateBefore()`, for the maps this graph's lights own.
+        let light_reads = flow
+            .context
+            .as_ref()
+            .and_then(|context| context.lighting.as_ref())
+            .map_or_else(Vec::new, |lighting| lighting.reads());
+        for read in light_reads.iter().filter(|read| read.own_map) {
+            self.add_update_node(UpdateNode::new(
+                UpdateReference::shared(&read.slot),
+                read.slot.clone(),
+            ));
+        }
         let [update_before, update, update_after] = std::mem::take(&mut self.update_nodes);
         let reads_velocity = groups.iter().flatten().any(|binding| match binding {
             BindingDesc::Uniforms { members, .. } => members.iter().any(|member| {
@@ -4404,6 +4452,7 @@ impl NodeBuilder {
             reads_velocity,
             depends_on_samples: self.depends_on_samples.get(),
             texture_slots,
+            light_reads,
         }
     }
 

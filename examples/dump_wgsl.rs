@@ -233,7 +233,7 @@ fn main() {
             ambient_occlusion: None,
             clipping: None,
             float32_filterable: false,
-            rect_area_ltc_version: 0,
+            ..SetupContext::default()
         },
     );
 
@@ -830,7 +830,7 @@ fn main() {
     let grey = Color::from_hex(0x555555);
 
     let mut left = MeshBasicNodeMaterial::phong(grey);
-    left.lights_node = Some(vec![0]);
+    left.lights_node = Some(lights([0]));
     left.specular_node = Some(texture(&alpha_texture));
     show_fog("phong_left", &left, four.clone(), Some(&fog));
 
@@ -840,7 +840,7 @@ fn main() {
     show_fog("phong_centre", &centre, four.clone(), Some(&fog));
 
     let mut right = MeshBasicNodeMaterial::phong(grey);
-    right.lights_node = Some(vec![1]);
+    right.lights_node = Some(lights([1]));
     right.specular_node = Some(mix(
         Color::from_hex(0x0000FF),
         Color::from_hex(0xFF0000),
@@ -2655,7 +2655,7 @@ fn dump_room_environment() {
         }
     }
     let mut custom_points = MeshBasicNodeMaterial::points();
-    custom_points.lights_node = Some(vec![0, 1, 2]);
+    custom_points.lights_node = Some(lights([0, 1, 2]));
     custom_points.lighting_model = Some(std::rc::Rc::new(CustomLightingModel));
     show(
         "lights_custom_points",
@@ -2677,7 +2677,7 @@ fn dump_room_environment() {
     // and the empty `lights()` — three's `m01`.
     let mut custom_sphere = MeshBasicNodeMaterial::new();
     custom_sphere.color_node = Some(Color::from_hex(0xffaa00).into());
-    custom_sphere.lights_node = Some(Vec::new());
+    custom_sphere.lights_node = Some(three_rs::nodes::LightsNode::default());
     show(
         "lights_custom_sphere",
         &custom_sphere,
