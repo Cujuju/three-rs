@@ -52,6 +52,7 @@ three-rs/renderer_shadow_material
 three-rs/renderer_shadow_position
 three-rs/renderer_shared_texture
 three-rs/renderer_sprites
+three-rs/renderer_store_multisampled
 three-rs/renderer_texture_updates
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes
