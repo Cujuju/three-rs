@@ -200,6 +200,14 @@ pub enum Error {
         /// What was wrong with the input.
         reason: String,
     },
+    /// A geometry lacks what an addon that rewrites it needs, such as a
+    /// `position` attribute.
+    InvalidGeometry {
+        /// The three.js name of the operation that failed.
+        operation: &'static str,
+        /// What the geometry lacks.
+        reason: String,
+    },
     /// A caller-supplied external GPU vertex buffer was rejected (missing
     /// `VERTEX` usage, zero size or too small, invalid vertex format or
     /// stride, or replacing a buffer that is not externally backed).
@@ -361,6 +369,9 @@ impl fmt::Display for Error {
             }
             Self::MergeGeometry { reason } => write!(f, "THREE.BufferGeometryUtils: {reason}"),
             Self::Addon { name, reason } => write!(f, "THREE.{name}: {reason}"),
+            Self::InvalidGeometry { operation, reason } => {
+                write!(f, "THREE.{operation}: {reason}")
+            }
             Self::ExternalBuffer { reason } => write!(f, "external GPU buffer: {reason}"),
             Self::MissingSkeleton { object } => {
                 write!(f, "object {object:?} has no skeleton to retarget")

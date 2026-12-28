@@ -1674,6 +1674,8 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             storage: Backing::Storage(storage),
             item_size,
             normalized: false,
+            packed: false,
+            original_box: None,
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced,
@@ -1722,6 +1724,9 @@ pub struct BufferAttribute {
     /// `BufferAttribute.normalized` — integer data read as `0..1` (or
     /// `-1..1`) floats, by the GPU and by the `get_*`/`set_*` accessors.
     pub normalized: bool,
+    /// GeometryCompressionUtils marks its output and retains object-space bounds for positions.
+    pub(crate) packed: bool,
+    pub(crate) original_box: Option<Box<super::BoundingBox>>,
     /// `BufferAttribute.version` — bumped by
     /// [`set_needs_update`](Self::set_needs_update). An interleaved view uses
     /// its buffer's instead.
@@ -1771,6 +1776,8 @@ impl BufferAttribute {
             storage: Backing::Own(RefCell::new(array)),
             item_size,
             normalized,
+            packed: false,
+            original_box: None,
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
@@ -1838,6 +1845,8 @@ impl BufferAttribute {
             storage: Backing::Interleaved { data, offset },
             item_size,
             normalized,
+            packed: false,
+            original_box: None,
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
@@ -1869,6 +1878,8 @@ impl BufferAttribute {
             })),
             item_size,
             normalized,
+            packed: false,
+            original_box: None,
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: false,
@@ -2304,6 +2315,8 @@ impl BufferAttribute {
         self.name = source.name.clone();
         self.usage = source.usage;
         self.gpu_type = source.gpu_type;
+        self.packed = source.packed;
+        self.original_box.clone_from(&source.original_box);
         self
     }
 
@@ -2587,6 +2600,8 @@ impl Clone for BufferAttribute {
             storage_revision: 0,
             item_size: self.item_size,
             normalized: self.normalized,
+            packed: self.packed,
+            original_box: self.original_box.clone(),
             version: Cell::new(0),
             update_ranges: RefCell::new(Vec::new()),
             instanced: self.instanced,
