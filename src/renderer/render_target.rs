@@ -1,6 +1,6 @@
 //! Port of `three.js/src/core/RenderTarget.js` (the subset rungs 1–2 need).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::error::Error;
@@ -93,6 +93,27 @@ impl Default for RenderTargetOptions {
     }
 }
 
+/// `storeMultisampledColorBuffer` and its depth and stencil siblings: which
+/// multisampled attachments outlive the pass that drew them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StoreMultisampled {
+    pub color: bool,
+    pub depth: bool,
+    pub stencil: bool,
+}
+
+impl StoreMultisampled {
+    /// Every aspect kept, `RenderTarget`'s default.
+    pub(crate) const ALL: Self = Self {
+        color: true,
+        depth: true,
+        stencil: true,
+    };
+}
+
+/// `RenderContext.clearColorValue` before any auto-clear has set it.
+pub(crate) const INITIAL_CLEAR_COLOR: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
+
 #[derive(Debug)]
 pub(crate) struct RenderTargetInner {
     pub width: u32,
@@ -100,10 +121,17 @@ pub(crate) struct RenderTargetInner {
     pub samples: u32,
     pub texture_type: TextureType,
     pub depth_buffer: bool,
-    /// `renderTarget.stencilBuffer` — set only on the renderer's own
-    /// framebuffer target, from `renderer.stencil`; the auto-allocated depth
-    /// buffer then has a stencil aspect.
+    /// `renderTarget.stencilBuffer` — the auto-allocated depth buffer has a
+    /// stencil aspect. The renderer's own framebuffer target takes it from
+    /// `renderer.stencil`.
     pub stencil_buffer: bool,
+    /// `renderTarget.resolveColorBuffer`.
+    pub resolve_color_buffer: bool,
+    /// `renderTarget.storeMultisampled{Color,Depth,Stencil}Buffer`.
+    pub store: StoreMultisampled,
+    /// `renderContext.clearColorValue` — what a discarded colour attachment
+    /// is cleared to by a pass that does not auto-clear.
+    pub clear_color_value: Rc<Cell<[f64; 4]>>,
     pub min_filter: TextureFilter,
     pub mag_filter: TextureFilter,
     /// A `DepthTexture` the application attached, which it can then sample.
@@ -206,6 +234,9 @@ impl RenderTarget {
             texture_type: options.texture_type,
             depth_buffer: options.depth_buffer,
             stencil_buffer: false,
+            resolve_color_buffer: true,
+            store: StoreMultisampled::ALL,
+            clear_color_value: Rc::new(Cell::new(INITIAL_CLEAR_COLOR)),
             min_filter: options.min_filter,
             mag_filter: options.mag_filter,
             depth_texture: None,
@@ -257,7 +288,13 @@ impl RenderTarget {
         )
         .expect("three-rs: the source target's texture type is already a colour type");
         clone.0.borrow().texture.set_format(inner.texture.format());
-        clone.0.borrow_mut().texture_name = inner.texture_name.clone();
+        {
+            let mut cloned = clone.0.borrow_mut();
+            cloned.texture_name = inner.texture_name.clone();
+            cloned.stencil_buffer = inner.stencil_buffer;
+            cloned.resolve_color_buffer = inner.resolve_color_buffer;
+            cloned.store = inner.store;
+        }
         if inner.depth_texture.is_some() {
             clone.set_depth_texture(DepthTexture::new());
         }
@@ -578,6 +615,97 @@ impl RenderTarget {
         self.0.borrow().depth_buffer
     }
 
+    /// `renderTarget.stencilBuffer`.
+    pub fn stencil_buffer(&self) -> bool {
+        self.0.borrow().stencil_buffer
+    }
+
+    /// `renderTarget.stencilBuffer = value`, `false` by default: whether the
+    /// depth buffer the renderer allocates for this target has a stencil
+    /// aspect. An attached [`DepthTexture`]'s own format decides instead.
+    pub fn set_stencil_buffer(&self, stencil_buffer: bool) {
+        if self.stencil_buffer() != stencil_buffer {
+            self.update_attachments(|inner| {
+                inner.stencil_buffer = stencil_buffer;
+                if inner.depth.take().is_some() && inner.depth_texture.is_none() {
+                    inner.depth_initialized = false;
+                }
+            });
+        }
+    }
+
+    /// `renderTarget.resolveColorBuffer`.
+    pub fn resolve_color_buffer(&self) -> bool {
+        self.0.borrow().resolve_color_buffer
+    }
+
+    /// `renderTarget.resolveColorBuffer = value`, `true` by default. With
+    /// `false` a multisampled pass leaves the sampleable textures untouched.
+    pub fn set_resolve_color_buffer(&self, resolve: bool) {
+        self.0.borrow_mut().resolve_color_buffer = resolve;
+    }
+
+    /// `renderTarget.storeMultisampledColorBuffer`.
+    pub fn store_multisampled_color_buffer(&self) -> bool {
+        self.0.borrow().store.color
+    }
+
+    /// `renderTarget.storeMultisampledColorBuffer = value`, `true` by default.
+    ///
+    /// `false` discards the multisampled colour once it is resolved, and lets
+    /// the GPU keep it in tile memory only. Every pass into the target then
+    /// starts from a clear, whatever `auto_clear` says. Keep it `true` when a
+    /// pass must add to earlier contents or reads the framebuffer midway.
+    ///
+    /// No effect on a target with `samples <= 1`.
+    pub fn set_store_multisampled_color_buffer(&self, store: bool) {
+        self.update_attachments(|inner| inner.store.color = store);
+    }
+
+    /// `renderTarget.storeMultisampledDepthBuffer`.
+    pub fn store_multisampled_depth_buffer(&self) -> bool {
+        self.0.borrow().store.depth
+    }
+
+    /// `renderTarget.storeMultisampledDepthBuffer = value`, `true` by default:
+    /// [`set_store_multisampled_color_buffer`](Self::set_store_multisampled_color_buffer)
+    /// for depth. Keep it `true` when a shader samples the depth texture,
+    /// which reads the multisampled data directly.
+    pub fn set_store_multisampled_depth_buffer(&self, store: bool) {
+        self.update_attachments(|inner| inner.store.depth = store);
+    }
+
+    /// `renderTarget.storeMultisampledStencilBuffer`.
+    pub fn store_multisampled_stencil_buffer(&self) -> bool {
+        self.0.borrow().store.stencil
+    }
+
+    /// `renderTarget.storeMultisampledStencilBuffer = value`, `true` by
+    /// default: the stencil aspect's
+    /// [`set_store_multisampled_depth_buffer`](Self::set_store_multisampled_depth_buffer).
+    pub fn set_store_multisampled_stencil_buffer(&self, store: bool) {
+        self.update_attachments(|inner| inner.store.stencil = store);
+    }
+
+    /// A texture's usage is fixed at creation, so drop the attachments that
+    /// `edit` turns transient or back. The others keep their contents.
+    fn update_attachments(&self, edit: impl FnOnce(&mut RenderTargetInner)) {
+        let mut inner = self.0.borrow_mut();
+        let (color, depth) = (inner.transient_color(), inner.transient_depth());
+        edit(&mut inner);
+        if inner.transient_color() != color {
+            inner.msaa = None;
+            inner.msaa_extra.clear();
+        }
+        if inner.transient_depth() != depth {
+            inner.depth = None;
+            inner.depth_initialized = false;
+            if let Some(depth_texture) = &inner.depth_texture {
+                depth_texture.inner().borrow_mut().gpu = None;
+            }
+        }
+    }
+
     /// `renderTarget.texture`.
     pub fn texture(&self) -> Texture {
         self.0.borrow().texture.clone()
@@ -652,9 +780,22 @@ impl RenderTarget {
     }
 }
 
+impl RenderTargetInner {
+    /// `useTransientColorAttachment` for the multisampled colour textures.
+    pub(crate) fn transient_color(&self) -> bool {
+        self.samples > 1 && !self.store.color
+    }
+
+    /// `useTransientDepthAttachment`: one texture holds both aspects, so a
+    /// stored stencil keeps the depth in memory too.
+    pub(crate) fn transient_depth(&self) -> bool {
+        self.samples > 1 && !self.store.depth && (!self.stencil_buffer || !self.store.stencil)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::output_type;
+    use super::{output_type, RenderTarget, RenderTargetOptions};
     use crate::nodes::Type;
     use wgpu::TextureFormat as F;
 
@@ -681,5 +822,60 @@ mod tests {
         ] {
             assert_eq!(output_type(format), ty, "{format:?}");
         }
+    }
+
+    fn target(samples: u32) -> RenderTarget {
+        RenderTarget::new_with_options(
+            4,
+            4,
+            RenderTargetOptions {
+                samples,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// `WebGPUTextureUtils.createTexture()`'s `useTransientColorAttachment`
+    /// and `useTransientDepthAttachment`, over every flag combination.
+    #[test]
+    fn transient_attachments_follow_the_store_flags() {
+        for bits in 0..16u32 {
+            let [color, depth, stencil, stencil_buffer] = [0, 1, 2, 3].map(|i| bits >> i & 1 == 1);
+            for samples in [0, 1, 4] {
+                let target = target(samples);
+                target.set_stencil_buffer(stencil_buffer);
+                target.set_store_multisampled_color_buffer(color);
+                target.set_store_multisampled_depth_buffer(depth);
+                target.set_store_multisampled_stencil_buffer(stencil);
+                let inner = target.inner().borrow();
+                assert_eq!(inner.transient_color(), samples == 4 && !color);
+                assert_eq!(
+                    inner.transient_depth(),
+                    samples == 4 && !depth && !(stencil_buffer && stencil),
+                );
+            }
+        }
+    }
+
+    /// The constructor's defaults, and `copy()` carrying each flag.
+    #[test]
+    fn store_flags_default_on_and_are_cloned() {
+        let source = target(4);
+        assert!(source.store_multisampled_color_buffer());
+        assert!(source.store_multisampled_depth_buffer());
+        assert!(source.store_multisampled_stencil_buffer());
+        assert!(source.resolve_color_buffer());
+        assert!(!source.stencil_buffer());
+
+        source.set_store_multisampled_depth_buffer(false);
+        source.set_resolve_color_buffer(false);
+        source.set_stencil_buffer(true);
+        let clone = source.clone_target();
+        assert!(clone.store_multisampled_color_buffer());
+        assert!(!clone.store_multisampled_depth_buffer());
+        assert!(clone.store_multisampled_stencil_buffer());
+        assert!(!clone.resolve_color_buffer());
+        assert!(clone.stencil_buffer());
     }
 }

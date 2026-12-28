@@ -54,6 +54,28 @@ have their own sections after the release they ship with. The format follows [Ke
   implements.
 - **`OrbitControls`: `pan`, `dolly_in`, `dolly_out`, `rotate_left`, `rotate_up`,
   `set_cursor_style` and `cursor_icon`; `FlyControls::take_events`** (#78).
+- **Per-target multisampled store flags** (#81):
+  `RenderTarget::set_store_multisampled_color_buffer`, `_depth_buffer` and
+  `_stencil_buffer`, `set_resolve_color_buffer` and `set_stencil_buffer`, as in
+  three.js r187. An MSAA attachment that is not stored is cleared at the start
+  of each pass and allocated as transient memory. The store and resolve
+  flags default to `true`, as before, and the stencil buffer to `false`.
+- **`CanvasTarget`, `Renderer::set_canvas_target` and `canvas_target`** (#81): one
+  renderer can fill several canvases, each with its own size, pixel ratio,
+  viewport, scissor and contents. Also `Renderer::pixel_ratio`,
+  `set_drawing_buffer_size` and `set_viewport_with_depth`.
+- **`Renderer::copy_framebuffer_to_texture` and
+  `copy_framebuffer_to_depth_texture`** (#81): copy what the last render left in
+  the current render target or canvas, whole or a `FramebufferRectangle` of it.
+  Failures are `Error::FramebufferCopy`.
+- **`ReadbackBuffer`, `Renderer::read_buffer` and `read_buffer_into`** (#81):
+  `getArrayBufferAsync()` over a byte range of any storage attribute, into fresh
+  bytes or a staging buffer the caller reuses, with `_async` forms for the
+  browser. `info().memory` counts the live buffers and their size.
+- **`Texture::storage_array` (`StorageArrayTexture`)** (#81), written with
+  `texture_store_layer` and read with `StorageTextureNode::load_layer` or
+  `texture_array`. Also `Texture::set_mipmaps_auto_update`,
+  `Texture::set_array_size` and `Data3DTexture::set_size`.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
@@ -216,6 +238,12 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`TransformControls::disconnect()` stops every `on_pointer_*` handler** (#78)
   until `Controls::connect`, as removing the listeners does in three.js. It
   used to stop only the drag.
+- **`Renderer::set_size` keeps the scissor, and a new `set_pixel_ratio` resets the
+  viewport** (#81), as three.js r187 does. Call `set_scissor` after a resize if the
+  scissor test is on. Setting the current pixel ratio again no longer clears
+  the canvas.
+- **Breaking: `TextureKind::Storage { dim3 }` is now `{ dimension }`**, a
+  `wgpu::TextureViewDimension`, and `Node::TextureStore` has a `layer` (#81).
 - **Cloned 2D `Texture`s share one GPU upload** (#22): uploaded 2D and
   compressed clones from `Texture::clone_texture` now share one `wgpu::Texture`
   when their image content and upload settings match (sampler state, UV

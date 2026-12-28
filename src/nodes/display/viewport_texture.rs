@@ -149,7 +149,7 @@ impl CustomNode for ViewportTextureNode {
             } => {
                 let shared = self.name == VIEWPORT_SHARED_TEXTURE_NODE;
                 if shared || !renderer.screen_read_requested(texture.id()) {
-                    renderer.copy_framebuffer_to_texture(texture, *generate_mipmaps);
+                    renderer.request_framebuffer_copy(texture, *generate_mipmaps);
                 }
             }
             Framebuffer::Depth {
@@ -160,7 +160,7 @@ impl CustomNode for ViewportTextureNode {
                     .iter()
                     .any(|depth| renderer.screen_read_requested(depth.id()))
                 {
-                    renderer.copy_framebuffer_to_depth_texture(single, multisampled);
+                    renderer.request_framebuffer_depth_copy(single, multisampled);
                 }
             }
         }

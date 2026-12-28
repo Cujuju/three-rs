@@ -4,8 +4,10 @@
 //! texture, read back.
 
 mod bindings;
+mod canvas_target;
 pub mod cube_render_target;
 mod direct_render_pipeline;
+mod framebuffer_copy;
 mod info;
 mod mipmap;
 mod occlusion;
@@ -14,6 +16,7 @@ pub mod pmrem;
 /// Additive seam for the interactive viewer; see `present.rs`.
 mod present;
 mod programs;
+mod readback;
 mod reflector;
 mod render_list;
 mod render_pipeline;
@@ -23,6 +26,7 @@ mod screen_reads;
 mod ssaa_pass;
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -30,8 +34,11 @@ use bindings::{
     BindGroupKey, DrawKey, LayoutKey, Occurrences, Resource, SamplerKey, Serial, Serials, SlotKey,
     SlotOwner,
 };
+pub use canvas_target::CanvasTarget;
+use canvas_target::{CanvasFramebuffer, ParkedCanvas};
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
+pub use framebuffer_copy::FramebufferRectangle;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
 pub use pass::{
@@ -43,6 +50,7 @@ use programs::{
     ComputeProgramGpu, ExtraColorTarget, PipelineKey, Program, MAX_EXTRA_COLOR_ATTACHMENTS,
 };
 pub use programs::{LightState, UniformContext};
+pub use readback::{ReadbackBuffer, ReadbackSource, ReadbackView};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
@@ -260,22 +268,6 @@ impl GeometryGpu {
             .find(|(candidate, _, _)| *candidate == key)
             .map(|(_, buffer, _)| buffer)
     }
-}
-
-/// The stand-in for the renderer's canvas / default framebuffer: a colour
-/// texture at drawing-buffer size, plus the MSAA texture the `antialias` option
-/// asks for.
-struct CanvasTarget {
-    width: u32,
-    height: u32,
-    sample_count: u32,
-    /// `None` between `set_canvas_texture` and the next `prepare_canvas`, so
-    /// swapping drops the previous texture immediately while keeping MSAA/depth.
-    color: Option<wgpu::Texture>,
-    msaa: Option<wgpu::Texture>,
-    /// `Renderer.depth` is `true` by default, so a canvas pass gets a depth
-    /// buffer, in [`depth_buffer_format`].
-    depth: Option<wgpu::Texture>,
 }
 
 /// The two fields of `WebGPUPipelineUtils._getPrimitiveState()` that come from
@@ -836,6 +828,8 @@ struct Texture2DKey {
     flip_y: bool,
     has_mipmaps: bool,
     mip_level_count: u32,
+    /// Whether the upload generates the levels past the first.
+    auto_mipmaps: bool,
     placeholder: bool,
 }
 
@@ -856,6 +850,7 @@ impl Texture2DKey {
             flip_y,
             has_mipmaps,
             mip_level_count,
+            auto_mipmaps: mip_level_count > 1 && !has_mipmaps && inner.mipmaps_auto_update,
             placeholder,
         }
     }
@@ -1013,9 +1008,61 @@ struct PassTarget {
     /// `RenderContext.viewportValue` — the rectangle of this target the pass is
     /// confined to, already in the target's pixels and already floored.
     viewport: Rect,
+    /// `renderContext.viewportValue.minDepth` and `.maxDepth`.
+    viewport_depth: [f32; 2],
     /// `RenderContext.scissorValue`, present only when the scissor test is on
     /// (`RenderContext.scissor`).
     scissor: Option<Rect>,
+    discard: Discard,
+}
+
+/// `WebGPUBackend.beginRender()`'s `discardColor`, `discardDepth` and
+/// `discardStencil`: the attachments this pass clears first and discards last.
+#[derive(Clone, Default)]
+struct Discard {
+    color: bool,
+    depth: bool,
+    stencil: bool,
+    /// The target's `renderContext.clearColorValue`.
+    clear_color_value: Rc<Cell<[f64; 4]>>,
+}
+
+impl Discard {
+    fn of(inner: &render_target::RenderTargetInner) -> Self {
+        let multisampled = inner.samples > 1;
+        Self {
+            color: multisampled && !inner.store.color,
+            depth: multisampled && !inner.store.depth,
+            stencil: multisampled && !inner.store.stencil,
+            clear_color_value: inner.clear_color_value.clone(),
+        }
+    }
+
+    /// Whether a pass with this depth attachment discards anything.
+    fn any(&self, depth_format: Option<wgpu::TextureFormat>) -> bool {
+        self.color
+            || depth_format
+                .is_some_and(|format| self.depth || (self.stencil && format.has_stencil_aspect()))
+    }
+}
+
+fn store_op(discard: bool) -> wgpu::StoreOp {
+    if discard {
+        wgpu::StoreOp::Discard
+    } else {
+        wgpu::StoreOp::Store
+    }
+}
+
+/// Usage of a multisampled attachment, `stored` being what it needs besides
+/// `RENDER_ATTACHMENT` when it outlives its pass.
+fn attachment_usage(transient: bool, stored: wgpu::TextureUsages) -> wgpu::TextureUsages {
+    wgpu::TextureUsages::RENDER_ATTACHMENT
+        | if transient {
+            wgpu::TextureUsages::TRANSIENT_ATTACHMENT
+        } else {
+            stored
+        }
 }
 
 /// Whether the shared scene-walk path is executing a real render or
@@ -1075,6 +1122,9 @@ impl PassTarget {
 #[derive(Clone, Copy, Debug, Default)]
 struct ClearOps {
     color: Option<[f64; 4]>,
+    /// `renderContext.clearColorValue`, which an auto-clear sets even with
+    /// `autoClearColor` off. `None` keeps the target's last one.
+    color_value: Option<[f64; 4]>,
     depth: bool,
     /// `RenderContext.clearStencil`, to `clearStencilValue` 0. Read only on a
     /// pass whose depth buffer has a stencil aspect
@@ -1087,6 +1137,7 @@ impl ClearOps {
     fn all(color: [f64; 4]) -> Self {
         Self {
             color: Some(color),
+            color_value: Some(color),
             depth: true,
             stencil: true,
         }
@@ -1103,6 +1154,9 @@ struct VsmPasses {
     vertical_material: MeshBasicNodeMaterial,
     horizontal_material: MeshBasicNodeMaterial,
 }
+
+/// `viewport.minDepth` and `viewport.maxDepth` where nothing sets them.
+const FULL_DEPTH_RANGE: [f32; 2] = [0.0, 1.0];
 
 /// A viewport or scissor rectangle in a pass target's own pixels, with its
 /// origin at the **top-left**.
@@ -1191,25 +1245,12 @@ pub struct Renderer {
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
     clip_distances: bool,
-    pixel_ratio: f64,
-    width: f64,
-    height: f64,
 
     /// `Renderer._clearColor`: black, and `alpha` defaults to `true` so the
     /// clear alpha is 0. That zero alpha is the whole effect at rung 9 — a mask
     /// scene has `background === null`, so its render target clears to
     /// `(0, 0, 0, 0)` and the untouched texels are transparent.
     clear_color: [f64; 4],
-
-    /// `CanvasTarget._viewport` — `new Vector4( 0, 0, width, height )` in
-    /// *logical* pixels; the pass rectangle is this times the pixel ratio. See
-    /// [`Renderer::set_viewport`] for the origin.
-    viewport: Vector4,
-    /// `CanvasTarget._scissor`, applied only when [`Renderer::scissor_test`] is
-    /// on.
-    scissor: Vector4,
-    /// `CanvasTarget._scissorTest`.
-    scissor_test: bool,
 
     /// `Renderer.autoClear`, default true — whether `render()` clears the
     /// target it draws into before the first object. A second `render()` into
@@ -1291,9 +1332,12 @@ pub struct Renderer {
     /// item's `z` alone and the lists keep traversal order.
     pub sort_objects: bool,
 
-    canvas: Option<CanvasTarget>,
-    /// Host-supplied canvas colour texture from [`Renderer::set_canvas_texture`].
-    canvas_texture: Option<wgpu::Texture>,
+    /// `Renderer._canvasTarget`: the canvas' size, viewport and scissor.
+    canvas_target: CanvasTarget,
+    /// What `canvas_target` was last drawn into.
+    canvas: Option<CanvasFramebuffer>,
+    /// `canvas` and `frame_buffer_target` of the other canvas targets.
+    parked_canvases: Vec<ParkedCanvas>,
     render_target: Option<RenderTarget>,
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
@@ -1432,6 +1476,8 @@ pub struct Renderer {
     ///
     /// [`buffers`]: Self::buffers
     storage_buffers: HashMap<usize, Serial<wgpu::Buffer>>,
+    /// The live [`ReadbackBuffer`]s this renderer has read into.
+    readback_buffers: readback::ReadbackTally,
     /// Each draw's uniform groups, bone matrices and morph influences, one
     /// persistent buffer per (draw, group, binding) that
     /// every frame writes into rather than re-creating. Keyed on ids, see
@@ -1564,8 +1610,8 @@ pub struct RendererParameters {
     /// target get a stencil aspect: `depth24plus-stencil8` in place of
     /// `depth24plus`, which `WebGPUUtils.getCurrentDepthStencilFormat()`
     /// picks. Off by default, as in three.js; a material's `stencil_*`
-    /// fields only take effect with it on. A render target's own depth buffer
-    /// never has one (three's `RenderTarget.stencilBuffer` is not ported).
+    /// fields only take effect with it on. A render target has its own
+    /// [`RenderTarget::set_stencil_buffer`].
     pub stencil: bool,
 }
 
@@ -1815,15 +1861,7 @@ impl Renderer {
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
             clip_distances,
-            pixel_ratio: 1.0,
-            width: 300.0,
-            height: 150.0,
             clear_color: [0.0, 0.0, 0.0, 0.0],
-            // `new CanvasTarget()`: the viewport and the scissor start as the
-            // whole canvas, which `setSize()` then keeps in step.
-            viewport: Vector4::new(0.0, 0.0, 300.0, 150.0),
-            scissor: Vector4::new(0.0, 0.0, 300.0, 150.0),
-            scissor_test: false,
             auto_clear: true,
             auto_clear_color: true,
             auto_clear_depth: true,
@@ -1838,8 +1876,9 @@ impl Renderer {
             outline_selection: None,
             camera_layers: None,
             sort_objects: true,
+            canvas_target: CanvasTarget::default(),
             canvas: None,
-            canvas_texture: None,
+            parked_canvases: Vec::new(),
             render_target: None,
             active_mipmap_level: 0,
             mrt: None,
@@ -1885,6 +1924,7 @@ impl Renderer {
             attribute_buffers: HashMap::new(),
             interleaved_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
+            readback_buffers: Default::default(),
             slot_buffers: HashMap::new(),
             views: HashMap::new(),
             samplers: HashMap::new(),
@@ -1934,29 +1974,38 @@ impl Renderer {
         self.device.features()
     }
 
-    /// `renderer.setPixelRatio( pixelRatio )`.
+    /// `renderer.setPixelRatio( pixelRatio )`: a new ratio also resets the
+    /// viewport to the whole canvas, as `CanvasTarget.setPixelRatio()` does.
     pub fn set_pixel_ratio(&mut self, pixel_ratio: f64) {
-        self.pixel_ratio = pixel_ratio;
-        self.canvas = None;
+        self.canvas_target.set_pixel_ratio(pixel_ratio);
+        self.sync_canvas();
     }
 
-    /// `renderer.setSize( width, height )` — also resets the viewport and
-    /// scissor to the whole canvas, as `CanvasTarget.setSize()` does.
+    /// `renderer.getPixelRatio()`.
+    pub fn pixel_ratio(&self) -> f64 {
+        self.canvas_target.pixel_ratio()
+    }
+
+    /// `renderer.setSize( width, height )` — also resets the viewport to the
+    /// whole canvas, as `CanvasTarget.setSize()` does. The scissor stays.
     pub fn set_size(&mut self, width: f64, height: f64) {
-        self.width = width;
-        self.height = height;
-        // `CanvasTarget.setSize()` ends in `this.setViewport( 0, 0, width,
-        // height )` and `setScissor` with the same rectangle.
-        self.viewport = Vector4::new(0.0, 0.0, width, height);
-        self.scissor = Vector4::new(0.0, 0.0, width, height);
-        self.canvas = None;
+        self.canvas_target.set_size(width, height);
+        self.sync_canvas();
+    }
+
+    /// `renderer.setDrawingBufferSize( width, height, pixelRatio )`: the size
+    /// in logical pixels and the pixel ratio at once.
+    pub fn set_drawing_buffer_size(&mut self, width: f64, height: f64, pixel_ratio: f64) {
+        self.canvas_target
+            .set_drawing_buffer_size(width, height, pixel_ratio);
+        self.sync_canvas();
     }
 
     /// Makes the canvas draw into `texture` instead of one the renderer
     /// allocates. `None` goes back.
     ///
-    /// Nearest three.js equivalent: `CanvasTarget` (whose colour texture is
-    /// the host canvas). The texture must be `Rgba8Unorm`, 2D, single-sample,
+    /// This is [`CanvasTarget::set_texture`] on the current canvas target. The
+    /// texture must be `Rgba8Unorm`, 2D, single-sample,
     /// single-mip, single-layer, match the drawing buffer's size, and include
     /// `RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`.
     ///
@@ -1977,19 +2026,14 @@ impl Renderer {
     /// above; [`read_canvas_pixels`](Self::read_canvas_pixels) returns
     /// [`Error::CanvasTexture`] instead.
     pub fn set_canvas_texture(&mut self, texture: Option<wgpu::Texture>) {
-        if self.canvas_texture == texture {
-            return;
-        }
-        self.canvas_texture = texture;
-        if let Some(canvas) = &mut self.canvas {
-            canvas.color = None;
-        }
+        self.canvas_target.set_texture(texture);
+        self.sync_canvas();
     }
 
     /// `renderer.getSize( target )`: the canvas size in logical pixels, as
     /// [`set_size`](Self::set_size) last set it.
     pub fn size(&self) -> (f64, f64) {
-        (self.width, self.height)
+        self.canvas_target.size()
     }
 
     /// `renderer.setViewport( x, y, width, height )` — the rectangle of the
@@ -2007,42 +2051,54 @@ impl Renderer {
     /// [`RenderTarget::set_viewport`] instead, so a target tiled into several
     /// views needs no renderer state at all.
     pub fn set_viewport(&mut self, x: f64, y: f64, width: f64, height: f64) {
-        self.viewport = Vector4::new(x, y, width, height);
+        self.canvas_target.set_viewport(x, y, width, height);
+    }
+
+    /// `renderer.setViewport( x, y, width, height, minDepth, maxDepth )`; see
+    /// [`CanvasTarget::set_viewport_with_depth`].
+    pub fn set_viewport_with_depth(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        min_depth: f32,
+        max_depth: f32,
+    ) {
+        self.canvas_target
+            .set_viewport_with_depth(x, y, width, height, min_depth, max_depth);
     }
 
     /// `renderer.getViewport( target )`, in logical pixels.
     pub fn viewport(&self) -> Vector4 {
-        self.viewport
+        self.canvas_target.viewport()
     }
 
     /// `renderer.setScissor( x, y, width, height )`, in logical pixels and with
     /// [`set_viewport`](Self::set_viewport)'s origin. Only applied while
     /// [`set_scissor_test`](Self::set_scissor_test) is on.
     pub fn set_scissor(&mut self, x: f64, y: f64, width: f64, height: f64) {
-        self.scissor = Vector4::new(x, y, width, height);
+        self.canvas_target.set_scissor(x, y, width, height);
     }
 
     /// `renderer.getScissor( target )`.
     pub fn scissor(&self) -> Vector4 {
-        self.scissor
+        self.canvas_target.scissor()
     }
 
     /// `renderer.setScissorTest( boolean )`.
     pub fn set_scissor_test(&mut self, scissor_test: bool) {
-        self.scissor_test = scissor_test;
+        self.canvas_target.set_scissor_test(scissor_test);
     }
 
     /// `renderer.getScissorTest()`.
     pub fn scissor_test(&self) -> bool {
-        self.scissor_test
+        self.canvas_target.scissor_test()
     }
 
     /// `Renderer.getDrawingBufferSize()`.
     pub fn drawing_buffer_size(&self) -> (u32, u32) {
-        (
-            (self.width * self.pixel_ratio).floor() as u32,
-            (self.height * self.pixel_ratio).floor() as u32,
-        )
+        self.canvas_target.drawing_buffer_size()
     }
 
     /// Rebuilds this renderer on `instance`, carrying over everything an
@@ -2220,6 +2276,7 @@ impl Renderer {
 
         let clear = ClearOps {
             color: color.then_some(self.clear_color),
+            color_value: Some(self.clear_color),
             depth,
             stencil,
         };
@@ -3127,6 +3184,7 @@ impl Renderer {
         let mut clear = if self.auto_clear || force_clear {
             ClearOps {
                 color: self.auto_clear_color.then_some(clear_color),
+                color_value: Some(clear_color),
                 depth: self.auto_clear_depth,
                 // `renderer.autoClearStencil`, which the port keeps at its
                 // default of true.
@@ -3846,6 +3904,7 @@ impl Renderer {
                             &pass_target,
                             ClearOps {
                                 color: Some([0.0, 0.0, 0.0, 0.0]),
+                                color_value: None,
                                 depth: false,
                                 stencil: false,
                             },
@@ -4174,7 +4233,9 @@ impl Renderer {
                         // One cube face is drawn whole; `PointShadowNode` sets no
                         // viewport of its own.
                         viewport: Rect::full(size, size),
+                        viewport_depth: FULL_DEPTH_RANGE,
                         scissor: None,
+                        discard: Discard::default(),
                     };
 
                     let uniforms = UniformContext {
@@ -4319,6 +4380,7 @@ impl Renderer {
         let clear = if self.auto_clear {
             ClearOps {
                 color: self.auto_clear_color.then_some(self.clear_color),
+                color_value: Some(self.clear_color),
                 depth: self.auto_clear_depth,
                 stencil: true,
             }
@@ -4363,8 +4425,8 @@ impl Renderer {
             // the canvas target's viewport and scissor, in physical pixels.
             // Without this the scene would be drawn over the whole internal
             // texture and only the *blit* would be clipped.
-            let (viewport, scissor) = (self.viewport, self.scissor);
-            let pixel_ratio = self.pixel_ratio;
+            let (viewport, scissor) = (self.viewport(), self.scissor());
+            let pixel_ratio = self.pixel_ratio();
             target.set_viewport(
                 viewport.x * pixel_ratio,
                 viewport.y * pixel_ratio,
@@ -4377,7 +4439,7 @@ impl Renderer {
                 scissor.z * pixel_ratio,
                 scissor.w * pixel_ratio,
             );
-            target.set_scissor_test(self.scissor_test);
+            target.set_scissor_test(self.scissor_test());
             Some(target)
         } else {
             self.render_target.clone()
@@ -4478,7 +4540,7 @@ impl Renderer {
                 None => (name0 != OUTPUT_ATTACHMENT).then_some(None),
             });
         let depth_format = if let Some(depth_texture) = &inner.depth_texture {
-            Some(depth_texture.gpu_format())
+            Some(depth_texture.attachment_format())
         } else if inner.depth_buffer {
             Some(depth_buffer_format(inner.stencil_buffer))
         } else {
@@ -4790,8 +4852,8 @@ impl Renderer {
                 // dimensions, `VIEWPORT` the rectangle the pass is confined to.
                 viewport_size: Vector2::new(target.width as f64, target.height as f64),
                 viewport: target.viewport.to_vector4(),
-                screen_dpr: self.pixel_ratio,
-                point_size_scale: 0.5 * self.height,
+                screen_dpr: self.pixel_ratio(),
+                point_size_scale: 0.5 * self.canvas_target.size().1,
                 clipping: item.setup.clipping.as_deref(),
                 ..camera_uniforms
             };
@@ -4949,6 +5011,13 @@ impl Renderer {
             .collect();
         copies.sort_by_key(|(index, _)| *index);
         let first_copy = copies.first().map_or(draws.len(), |(index, _)| *index);
+        // Each segment after a copy loads what the one before it stored. Three
+        // documents the flags as `true` for these passes and does not check.
+        assert!(
+            copies.is_empty() || !target.discard.any(target.depth_format),
+            "three-rs: a pass that copies the framebuffer midway (transmission, \
+             viewportTexture()) needs the render target's store_multisampled_* flags to be true"
+        );
 
         // `WebGPUBackend.beginRender()`: a query set when any draw of this
         // scene pass has an `occlusionTest`. Only the first segment records
@@ -5036,31 +5105,39 @@ impl Renderer {
         // which `OITPassNode` sets on both of its targets).
         // `webgpu_multiple_rendertargets` shows the default: its `normal` half
         // is black where the knot is not, not the scene's `0x222222`.
-        let load_for = |index: usize, default: [f64; 4]| match clear.color {
-            Some(_) => {
-                let color = target
-                    .clear_colors
-                    .get(index)
-                    .copied()
-                    .flatten()
-                    .unwrap_or(default);
-                wgpu::LoadOp::Clear(wgpu::Color {
-                    r: color[0],
-                    g: color[1],
-                    b: color[2],
-                    a: color[3],
-                })
-            }
-            None => wgpu::LoadOp::Load,
-        };
-        let load = load_for(0, clear.color.unwrap_or_default());
+        let discard = &target.discard;
+        if let Some(value) = clear.color_value {
+            discard.clear_color_value.set(value);
+        }
+        let load_for =
+            |index: usize, default: [f64; 4]| match clear.color.is_some() || discard.color {
+                true => {
+                    let color = target
+                        .clear_colors
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(default);
+                    wgpu::LoadOp::Clear(wgpu::Color {
+                        r: color[0],
+                        g: color[1],
+                        b: color[2],
+                        a: color[3],
+                    })
+                }
+                false => wgpu::LoadOp::Load,
+            };
+        let first_clear = clear
+            .color
+            .unwrap_or_else(|| discard.clear_color_value.get());
+        let load = load_for(0, first_clear);
         let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
             view: &target.color,
             depth_slice: None,
             resolve_target: target.resolve.as_ref(),
             ops: wgpu::Operations {
                 load,
-                store: wgpu::StoreOp::Store,
+                store: store_op(discard.color),
             },
         })];
         for (index, (view, resolve)) in target.extra_colors.iter().enumerate() {
@@ -5070,7 +5147,7 @@ impl Renderer {
                 resolve_target: resolve.as_ref(),
                 ops: wgpu::Operations {
                     load: load_for(index + 1, [0.0, 0.0, 0.0, 1.0]),
-                    store: wgpu::StoreOp::Store,
+                    store: store_op(discard.color),
                 },
             }));
         }
@@ -5083,25 +5160,25 @@ impl Renderer {
                     view,
                     depth_ops: Some(wgpu::Operations {
                         // `Renderer._clearDepth` is 1.
-                        load: if clear.depth {
+                        load: if clear.depth || discard.depth {
                             wgpu::LoadOp::Clear(1.0)
                         } else {
                             wgpu::LoadOp::Load
                         },
-                        store: wgpu::StoreOp::Store,
+                        store: store_op(discard.depth),
                     }),
                     // `WebGPUBackend.beginRender()`: a stencil aspect gets
-                    // `stencilLoadOp` from `clearStencil` and is stored.
+                    // `stencilLoadOp` from `clearStencil`.
                     stencil_ops: target
                         .depth_format
                         .is_some_and(|format| format.has_stencil_aspect())
                         .then_some(wgpu::Operations {
-                            load: if clear.stencil {
+                            load: if clear.stencil || discard.stencil {
                                 wgpu::LoadOp::Clear(0)
                             } else {
                                 wgpu::LoadOp::Load
                             },
-                            store: wgpu::StoreOp::Store,
+                            store: store_op(discard.stencil),
                         }),
                 }
             }),
@@ -5115,13 +5192,21 @@ impl Renderer {
         // the whole attachment, which is what the full-target rectangle
         // resolves to, so every existing caller is bit-identical.
         let vp = target.viewport;
+        let [min_depth, max_depth] = target.viewport_depth;
+        // `renderContext.viewport` compares the rectangle alone, so three
+        // skips `setViewport()`, depth range included, for the whole target.
+        let [pass_min_depth, pass_max_depth] = if vp == Rect::full(target.width, target.height) {
+            FULL_DEPTH_RANGE
+        } else {
+            target.viewport_depth
+        };
         pass.set_viewport(
             vp.x as f32,
             vp.y as f32,
             vp.width as f32,
             vp.height as f32,
-            0.0,
-            1.0,
+            pass_min_depth,
+            pass_max_depth,
         );
         if let Some(sc) = target.scissor {
             pass.set_scissor_rect(sc.x, sc.y, sc.width, sc.height);
@@ -5171,7 +5256,7 @@ impl Renderer {
             // viewport stays set, as it does in three.js.
             for sub in &draw.sub_cameras {
                 let [x, y, width, height] = sub.viewport;
-                pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                pass.set_viewport(x, y, width, height, min_depth, max_depth);
                 if let Some((index, group)) = &sub.camera_index {
                     pass.set_bind_group(*index, group, &[]);
                 }
@@ -5598,14 +5683,7 @@ impl Renderer {
             components * 4,
             "three-rs: read_storage_buffer does not unpick a padded element stride"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -5618,52 +5696,8 @@ impl Renderer {
             Type::U32,
             "three-rs: read_storage_buffer_u32 reads u32 arrays"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
-    }
-
-    /// Copy a whole GPU buffer into a `MAP_READ` staging buffer and map it —
-    /// `getArrayBufferAsync()`, blocking.
-    fn read_buffer(&mut self, buffer: &wgpu::Buffer) -> Result<Vec<u8>, Error> {
-        let size = buffer.size();
-
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("three-rs storage readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("three-rs storage readback"),
-            });
-        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
-        self.queue.submit(Some(encoder.finish()));
-
-        let slice = staging.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        let bytes = slice
-            .get_mapped_range()
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?
-            .to_vec();
-        staging.unmap();
-        Ok(bytes)
     }
 
     /// Reads the canvas's colour attachment back as `(width, height, rgba8)`.
@@ -5703,31 +5737,7 @@ impl Renderer {
         &self,
         readback: PendingReadback,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
-        let slice = readback.buffer.slice(..);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            slice.map_async(wgpu::MapMode::Read, |_| {});
-            self.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|e| Error::Readback {
-                    reason: e.to_string(),
-                })?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let mapped = MapFuture::default();
-            let done = mapped.state.clone();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let mut state = done.borrow_mut();
-                state.0 = Some(result);
-                if let Some(waker) = state.1.take() {
-                    waker.wake();
-                }
-            });
-            mapped.await.map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        }
+        self.map_read_async(readback.buffer.slice(..)).await?;
         readback.finish()
     }
 
@@ -5740,13 +5750,14 @@ impl Renderer {
         // would *discard* the frame a multisampled pass had just drawn — which
         // is every frame of a page whose last pass is the scene itself rather
         // than the single-sampled output quad (`webgpu_tsl_interoperability`).
+        self.sync_canvas();
         if self
             .canvas
             .as_ref()
             .and_then(|c| c.color.as_ref())
             .is_none()
         {
-            if let Some(texture) = &self.canvas_texture {
+            if let Some(texture) = &self.canvas_target.state().texture {
                 let (width, height) = self.drawing_buffer_size();
                 check_canvas_texture(texture, width, height)?;
             }
@@ -6407,7 +6418,7 @@ impl Renderer {
         viewports: &[Vector4],
     ) -> Vec<SubCameraDraw> {
         let pixel_ratio = if self.render_target.is_none() {
-            self.pixel_ratio
+            self.pixel_ratio()
         } else {
             1.0
         };
@@ -6747,8 +6758,7 @@ impl Renderer {
         &mut self,
         attribute: &crate::core::IndirectStorageBufferAttribute,
     ) -> Result<Vec<u32>, Error> {
-        let buffer = self.indirect_buffer(attribute).gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(attribute, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -6956,12 +6966,10 @@ impl Renderer {
             }
             TextureSource::Storage(texture, _) => {
                 let TextureKind::Storage {
-                    format,
-                    dim3: false,
-                    ..
+                    format, dimension, ..
                 } = kind
                 else {
-                    unreachable!("three-rs: 2D storage binding has a 2D storage TextureKind");
+                    unreachable!("three-rs: a storage binding has a storage TextureKind");
                 };
                 let gpu = self.ensure_texture_2d(texture);
                 if gpu.format() != format && texture.format() == format {
@@ -6972,10 +6980,12 @@ impl Renderer {
                     );
                 }
                 // `if ( binding.store === true ) textureData.needsMipmap = true`.
-                if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
-                    entry.needs_mipmap = true;
+                if texture.borrow().mipmaps_auto_update {
+                    if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
+                        entry.needs_mipmap = true;
+                    }
                 }
-                (texture.id(), gpu, None)
+                (texture.id(), gpu, Some(dimension))
             }
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => {
                 let gpu = self.ensure_data3d_texture(data);
@@ -7102,8 +7112,11 @@ impl Renderer {
     /// `generateMipmaps = true`, so the mips the kernel's `textureStore` left
     /// stale are rebuilt from mip 0 before the first draw that samples them.
     fn update_storage_mipmaps(&mut self, texture: &Texture) {
-        if !texture.is_storage() || !texture.borrow().generate_mipmaps {
-            return;
+        {
+            let inner = texture.borrow();
+            if !(inner.is_storage && inner.generate_mipmaps && inner.mipmaps_auto_update) {
+                return;
+            }
         }
         let Some(entry) = self.textures_2d.get_mut(&texture.id()) else {
             return;
@@ -7417,7 +7430,9 @@ impl Renderer {
         }
         // `create_texture_2d_upload` omits `RENDER_ATTACHMENT` when manual
         // mipmaps are supplied, so `generate_mipmaps` skips them automatically.
-        self.generate_mipmaps(gpu);
+        if texture.borrow().mipmaps_auto_update {
+            self.generate_mipmaps(gpu);
+        }
         self.info.build.textures_uploaded += 1;
         true
     }
@@ -8022,7 +8037,11 @@ impl Renderer {
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are
         // skipped even when the flag is on.
-        if dst_texture.borrow().generate_mipmaps {
+        let regenerate = {
+            let inner = dst_texture.borrow();
+            inner.generate_mipmaps && inner.mipmaps_auto_update
+        };
+        if regenerate {
             self.generate_mipmaps(&destination);
         }
     }
@@ -8999,6 +9018,8 @@ impl Renderer {
         self.interleaved_buffers
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();
+        self.sweep_readback_buffers();
+        self.sweep_parked_canvases();
 
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
@@ -9608,7 +9629,10 @@ impl Renderer {
         });
 
         let (color, resolve) = match &inner.msaa {
-            Some(msaa) => (msaa.create_view(&Default::default()), Some(single)),
+            Some(msaa) => (
+                msaa.create_view(&Default::default()),
+                inner.resolve_color_buffer.then_some(single),
+            ),
             None => (single, None),
         };
 
@@ -9622,7 +9646,10 @@ impl Renderer {
             .map(|(index, (_, texture))| {
                 let single = texture.with_gpu(|gpu| gpu.create_view(&Default::default()));
                 match inner.msaa_extra.get(index) {
-                    Some(msaa) => (msaa.create_view(&Default::default()), Some(single)),
+                    Some(msaa) => (
+                        msaa.create_view(&Default::default()),
+                        inner.resolve_color_buffer.then_some(single),
+                    ),
                     None => (single, None),
                 }
             })
@@ -9682,6 +9709,7 @@ impl Renderer {
                 (inner.width >> level).max(1),
                 (inner.height >> level).max(1),
             ),
+            viewport_depth: FULL_DEPTH_RANGE,
             scissor: inner.scissor_test.then(|| {
                 Rect::of(
                     mip_rect(inner.scissor, level),
@@ -9690,6 +9718,7 @@ impl Renderer {
                     (inner.height >> level).max(1),
                 )
             }),
+            discard: Discard::of(&inner),
         }
     }
 
@@ -9698,12 +9727,8 @@ impl Renderer {
         let sample_count = self.current_samples().max(1);
         self.prepare_canvas(needs_depth, sample_count);
 
-        let (viewport, scissor, scissor_test, pixel_ratio) = (
-            self.viewport,
-            self.scissor,
-            self.scissor_test,
-            self.pixel_ratio,
-        );
+        let state = self.canvas_target.state();
+        let pixel_ratio = state.pixel_ratio;
         let canvas = self
             .canvas
             .as_ref()
@@ -9739,9 +9764,12 @@ impl Renderer {
             sample_count: canvas.sample_count,
             width: canvas.width,
             height: canvas.height,
-            viewport: Rect::of(viewport, pixel_ratio, canvas.width, canvas.height),
-            scissor: scissor_test
-                .then(|| Rect::of(scissor, pixel_ratio, canvas.width, canvas.height)),
+            viewport: Rect::of(state.viewport, pixel_ratio, canvas.width, canvas.height),
+            viewport_depth: state.viewport_depth,
+            scissor: state
+                .scissor_test
+                .then(|| Rect::of(state.scissor, pixel_ratio, canvas.width, canvas.height)),
+            discard: Discard::default(),
         }
     }
 
@@ -9749,8 +9777,10 @@ impl Renderer {
     /// `sample_count` is `Renderer.currentSamples` for it: both the canvas depth
     /// buffer and the canvas MSAA texture are created on demand and then kept.
     fn prepare_canvas(&mut self, needs_depth: bool, sample_count: u32) {
+        self.sync_canvas();
         let (width, height) = self.drawing_buffer_size();
-        if let Some(texture) = &self.canvas_texture {
+        let host = self.canvas_target.state().texture.clone();
+        if let Some(texture) = &host {
             if let Err(error) = check_canvas_texture(texture, width, height) {
                 panic!("three-rs: {error}");
             }
@@ -9761,12 +9791,13 @@ impl Renderer {
                 && canvas.height == height
                 && canvas.sample_count == sample_count
             {
-                let color = canvas.color.is_none().then(|| match &self.canvas_texture {
+                let color = canvas.color.is_none().then(|| match &host {
                     Some(texture) => texture.clone(),
                     None => create_canvas_color(&self.device, width, height),
                 });
-                let depth = (needs_depth && canvas.depth.is_none())
-                    .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+                let depth = (needs_depth && canvas.depth.is_none()).then(|| {
+                    self.create_depth_buffer(width, height, sample_count, self.stencil, false)
+                });
                 let canvas = self
                     .canvas
                     .as_mut()
@@ -9781,7 +9812,7 @@ impl Renderer {
             }
         }
 
-        let color = match &self.canvas_texture {
+        let color = match &host {
             Some(texture) => texture.clone(),
             None => create_canvas_color(&self.device, width, height),
         };
@@ -9804,12 +9835,14 @@ impl Renderer {
         });
 
         let depth = needs_depth
-            .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+            .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil, false));
 
-        self.canvas = Some(CanvasTarget {
+        self.canvas = Some(CanvasFramebuffer {
             width,
             height,
             sample_count,
+            resizes: self.canvas_target.state().resizes,
+            host,
             color: Some(color),
             msaa,
             depth,
@@ -9823,6 +9856,7 @@ impl Renderer {
         height: u32,
         sample_count: u32,
         stencil: bool,
+        transient: bool,
     ) -> wgpu::Texture {
         self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs depth buffer"),
@@ -9836,7 +9870,7 @@ impl Renderer {
             dimension: wgpu::TextureDimension::D2,
             format: depth_buffer_format(stencil),
             // `COPY_SRC` for `viewportDepthTexture()`'s copy.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: attachment_usage(transient, wgpu::TextureUsages::COPY_SRC),
             view_formats: &[],
         })
     }
@@ -9919,7 +9953,7 @@ impl Renderer {
                 sample_count,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: attachment_usage(inner.transient_color(), wgpu::TextureUsages::empty()),
                 view_formats: &[],
             }));
         }
@@ -9944,7 +9978,10 @@ impl Renderer {
                         sample_count,
                         dimension: wgpu::TextureDimension::D2,
                         format: texture.format(),
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        usage: attachment_usage(
+                            inner.transient_color(),
+                            wgpu::TextureUsages::empty(),
+                        ),
                         view_formats: &[],
                     })
                 })
@@ -9952,12 +9989,18 @@ impl Renderer {
         }
 
         if inner.depth_texture.is_none() && inner.depth_buffer && inner.depth.is_none() {
-            inner.depth =
-                Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
+            inner.depth = Some(self.create_depth_buffer(
+                width,
+                height,
+                sample_count,
+                inner.stencil_buffer,
+                inner.transient_depth(),
+            ));
         }
 
         if let Some(depth_texture) = &inner.depth_texture {
             let format = depth_texture.gpu_format();
+            let transient = inner.transient_depth();
             let mut depth = depth_texture.inner().borrow_mut();
             if depth.gpu.is_none() {
                 depth.width = width;
@@ -9973,14 +10016,16 @@ impl Renderer {
                     sample_count,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | if depth.copyable {
-                            wgpu::TextureUsages::COPY_DST
-                        } else {
-                            wgpu::TextureUsages::empty()
-                        },
+                    usage: attachment_usage(
+                        transient,
+                        wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | if depth.copyable {
+                                wgpu::TextureUsages::COPY_DST
+                            } else {
+                                wgpu::TextureUsages::empty()
+                            },
+                    ),
                     view_formats: &[],
                 }));
             }

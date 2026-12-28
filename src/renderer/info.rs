@@ -133,6 +133,13 @@ pub struct MemoryCounts {
     /// WGSL share one. A program goes once nothing has named it for a few
     /// frames (issue #237), so this falls as well as rises.
     pub programs: usize,
+    /// `info.memory.readbackBuffers`: the live [`ReadbackBuffer`]s this
+    /// renderer has read into. A dropped one leaves at the next render or read.
+    ///
+    /// [`ReadbackBuffer`]: crate::ReadbackBuffer
+    pub readback_buffers: usize,
+    /// `info.memory.readbackBuffersSize`: their `maxByteLength`s, in bytes.
+    pub readback_buffers_size: u64,
 }
 
 impl Info {

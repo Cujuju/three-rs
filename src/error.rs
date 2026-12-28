@@ -139,6 +139,12 @@ pub enum Error {
         /// What wgpu said.
         reason: String,
     },
+    /// `Renderer::copy_framebuffer_to_texture` cannot make the copy it was
+    /// asked for.
+    FramebufferCopy {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// The texture given to `Renderer::set_canvas_texture` cannot be the canvas,
     /// for example because its size is not the drawing buffer's.
     CanvasTexture {
@@ -300,6 +306,7 @@ impl fmt::Display for Error {
             ),
             Self::Device(source) => write!(f, "cannot create the device: {source}"),
             Self::Readback { reason } => write!(f, "cannot read pixels back: {reason}"),
+            Self::FramebufferCopy { reason } => write!(f, "cannot copy the framebuffer: {reason}"),
             Self::CanvasTexture { reason } => write!(f, "canvas texture {reason}"),
             Self::ComputeDispatch { count, workgroup_size } => write!(f,
                 "cannot dispatch {count} invocations with workgroup size {workgroup_size:?} within the device and u32 index limits"),

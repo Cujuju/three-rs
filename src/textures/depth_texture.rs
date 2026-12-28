@@ -206,6 +206,13 @@ impl DepthTexture {
         }
     }
 
+    /// The format it has as an attachment: a framebuffer copy keeps its
+    /// source's, stencil aspect included.
+    pub(crate) fn attachment_format(&self) -> wgpu::TextureFormat {
+        let allocated = self.0.borrow().gpu.as_ref().map(|gpu| gpu.format());
+        allocated.unwrap_or_else(|| self.gpu_format())
+    }
+
     /// `texture.id` — unique per texture, stable for its lifetime.
     pub fn id(&self) -> usize {
         self.1.get()

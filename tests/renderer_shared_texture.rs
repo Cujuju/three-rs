@@ -442,6 +442,27 @@ fn non_splitting_and_splitting_settings(renderer: &mut Renderer, camera: &mut Or
         assert_eq!(with_mips.with_gpu(|g| g.mip_level_count()), 3);
         assert_eq!(no_mips.with_gpu(|g| g.mip_level_count()), 1);
     }
+    clear_scene(renderer, camera);
+
+    // mipmaps_auto_update splits too: the clone's levels stay empty.
+    {
+        let auto = solid_texture(RED);
+        auto.set_generate_mipmaps(true);
+        auto.set_min_filter(MinFilter::LinearMipmapLinear);
+        let manual = auto.clone_texture();
+        manual.set_mipmaps_auto_update(false);
+
+        let scene = Scene::new();
+        for (tex, x) in [(&auto, -0.5), (&manual, 0.5)] {
+            let mut mat = MeshBasicNodeMaterial::new();
+            mat.color_node = Some(texture_level(tex, uv(), float(1.0)));
+            scene.add(&quad_mesh(mat, x, 0.0, 1.0));
+        }
+        renderer.render(&scene, &mut *camera);
+        assert!(!same_gpu(&auto, &manual));
+        assert_eq!(pixel(renderer, 8, 16), [255, 0, 0], "generated level");
+        assert_eq!(pixel(renderer, 24, 16), [0, 0, 0], "level never written");
+    }
 }
 
 /// `set_mipmaps` without `set_needs_update()` changes nothing already drawn.

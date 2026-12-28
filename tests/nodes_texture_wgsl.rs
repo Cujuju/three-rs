@@ -161,7 +161,7 @@ fn compute_texture_kernel_matches_three() {
         [TextureKind::Storage {
             format: wgpu::TextureFormat::Rgba8Unorm,
             access: three_rs::nodes::StorageAccess::WriteOnly,
-            dim3: false,
+            dimension: wgpu::TextureViewDimension::D2,
         }]
     );
 }
@@ -318,7 +318,7 @@ fn storage_3d_texture_is_written_and_sampled() {
         [TextureKind::Storage {
             format: wgpu::TextureFormat::Rgba8Unorm,
             access: StorageAccess::WriteOnly,
-            dim3: true,
+            dimension: wgpu::TextureViewDimension::D3,
         }]
     );
 

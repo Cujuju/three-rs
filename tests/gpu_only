@@ -18,6 +18,7 @@ three-rs/pmrem_scene
 three-rs/renderer_background_cache
 three-rs/renderer_batched_mesh_culled
 three-rs/renderer_blending
+three-rs/renderer_canvas_target
 three-rs/renderer_canvas_texture
 three-rs/renderer_host_canvas
 three-rs/renderer_compile
@@ -31,6 +32,7 @@ three-rs/renderer_depth_material
 three-rs/renderer_env_map_params
 three-rs/renderer_external_buffer
 three-rs/renderer_external_device
+three-rs/renderer_framebuffer_copy
 three-rs/renderer_gltf_primitives
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
@@ -44,6 +46,7 @@ three-rs/renderer_pipeline_hooks
 three-rs/renderer_points
 three-rs/renderer_polygon_offset
 three-rs/renderer_program_cache
+three-rs/renderer_readback_buffer
 three-rs/renderer_rect_area_light
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
@@ -52,6 +55,8 @@ three-rs/renderer_shadow_material
 three-rs/renderer_shadow_position
 three-rs/renderer_shared_texture
 three-rs/renderer_sprites
+three-rs/renderer_storage_textures
+three-rs/renderer_store_multisampled
 three-rs/renderer_texture_updates
 three-rs/renderer_textures
 three-rs/renderer_typed_attributes

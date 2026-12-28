@@ -194,9 +194,10 @@ pub use objects::{
     Payload, Points, QuadMesh, Scene, SceneFog, Sprite,
 };
 pub use renderer::{
-    depth_pass, pass, pass_texture, BuildCounts, CameraRef, ComputeCounts, CubeRenderTarget,
-    DirectRenderPipeline, Info, MemoryCounts, PassNode, RenderCounts, RenderPipeline, RenderTarget,
-    Renderer, RendererParameters, SceneRef, SsaaPassNode, BACKENDS,
+    depth_pass, pass, pass_texture, BuildCounts, CameraRef, CanvasTarget, ComputeCounts,
+    CubeRenderTarget, DirectRenderPipeline, FramebufferRectangle, Info, MemoryCounts, PassNode,
+    ReadbackBuffer, RenderCounts, RenderPipeline, RenderTarget, Renderer, RendererParameters,
+    SceneRef, SsaaPassNode, BACKENDS,
 };
 pub use textures::{
     CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,
