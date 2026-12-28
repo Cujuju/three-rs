@@ -13,11 +13,11 @@ use three_rs::addons::helpers::RectAreaLightHelper;
 use three_rs::core::ObjectRef;
 use three_rs::geometries::plane_geometry;
 use three_rs::helpers::{Box3Helper, PlaneHelper, SkeletonHelper};
-use three_rs::lights::{IESSpotLight, ProjectorLight, SpotLight, SpotLightColorNode};
+use three_rs::lights::{IESSpotLight, LightKind, ProjectorLight, SpotLight, SpotLightColorNode};
 use three_rs::math::{Box3, Plane};
 use three_rs::nodes::tsl::vec3;
 use three_rs::objects::{Bone, Group};
-use three_rs::textures::Texture;
+use three_rs::textures::{MinFilter, Texture, TextureFilter};
 use three_rs::{
     Color, Mesh, MeshBasicNodeMaterial, OrthographicCamera, RectAreaLight, Renderer,
     RendererParameters, Scene, ToneMapping, Vector3,
@@ -119,6 +119,58 @@ fn a_spot_light_projects_its_map_and_a_color_node_wins_over_it() {
         Some(SpotLightColorNode::new(|_| vec3(1.0, 0.0, 1.0)));
     let noded = render(&mut renderer, &scene);
     assert_eq!(at(&noded, -0.5, -0.5), [255, 0, 255], "colorNode");
+}
+
+#[test]
+fn a_changed_filter_rebuilds_the_lit_program() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    // Flat colours when nearest, a gradient when linear. The profile is too dim
+    // to saturate the surface, which would hide its gradient.
+    let map = Texture::data_rgba8(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+    let profile = Texture::data_r8(4, 1, &[100, 0, 0, 0]);
+    for (light, texture) in [
+        (SpotLight::new(Color::from_hex(0xffffff), INTENSITY), map),
+        (
+            IESSpotLight::new(Color::from_hex(0xffffff), INTENSITY),
+            profile,
+        ),
+    ] {
+        {
+            let mut object = light.borrow_mut();
+            let light = object.light_mut().unwrap();
+            match light.kind {
+                LightKind::IesSpot => light.ies_map = Some(texture.clone()),
+                _ => light.map = Some(texture.clone()),
+            }
+        }
+        let scene = lit_scene(&light);
+        let nearest = render(&mut renderer, &scene);
+        texture.set_min_filter(MinFilter::Linear);
+        texture.set_mag_filter(TextureFilter::Linear);
+        texture.set_needs_update();
+        let linear = render(&mut renderer, &scene);
+        assert_ne!(nearest, linear, "{:?}", light.borrow().object_type);
+    }
+}
+
+#[test]
+fn replaced_maps_are_released_while_the_material_stays_in_use() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let light = SpotLight::new(Color::from_hex(0xffffff), INTENSITY);
+    let scene = lit_scene(&light);
+    // Longer than the renderer keeps an unused entry, twice over.
+    let mut held = Vec::new();
+    for _ in 0..24 {
+        light.borrow_mut().light_mut().unwrap().map = Some(four_colors());
+        render(&mut renderer, &scene);
+        held.push(renderer.texture_cache_lens().0);
+    }
+    assert_eq!(
+        held[11], held[23],
+        "textures held after each frame: {held:?}"
+    );
 }
 
 #[test]

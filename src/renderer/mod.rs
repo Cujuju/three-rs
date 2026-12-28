@@ -771,8 +771,13 @@ impl VariantOwner {
 struct CachedProgram {
     program: Rc<NodeProgram>,
     /// `Renderer::node_frame.frame_id` when this variant was last drawn.
-    /// Used when `MaterialStates::evict_per_variant` is set.
+    /// Used when `MaterialStates::evict_per_variant` or `names_light_maps` is
+    /// set.
     last_used: u64,
+    /// Whether this variant holds a light's map, profile or colour node. The
+    /// light can replace them while the material stays in use, so the variant
+    /// ages out alone.
+    names_light_maps: bool,
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
@@ -6339,10 +6344,12 @@ impl Renderer {
         }
         let dynamic_key = dynamic_key_for(multisampled && states.depends_on_samples);
         if let Some(entry) = states.by_dynamic_key.get_mut(&dynamic_key) {
+            if mode == PassMode::Draw {
+                entry.last_used = frames;
+            }
             if states.evict_per_variant {
                 match mode {
                     PassMode::Draw => {
-                        entry.last_used = frames;
                         if let Some(owner) = owner {
                             entry.compile_owners.remove(&owner.address());
                         }
@@ -6412,6 +6419,7 @@ impl Renderer {
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 compile_owners,
                 variant_owner: item.variant_owner.clone(),
+                names_light_maps: item.setup.lights.iter().any(|light| !light.spot.is_empty()),
                 holds_passes: mode == PassMode::Draw,
             },
         );
@@ -9224,6 +9232,17 @@ impl Renderer {
 
             if states.last_used >= cutoff {
                 states.compile_owners.retain(|_, owner| owner.is_alive());
+                let precompiled = !states.compile_owners.is_empty();
+                states.by_dynamic_key.retain(|_, entry| {
+                    let undrawn = entry.last_used == 0;
+                    let keep = !entry.names_light_maps
+                        || entry.last_used >= cutoff
+                        || (undrawn && precompiled);
+                    if !keep && std::mem::take(&mut entry.holds_passes) {
+                        entry.program.release_registered_updates();
+                    }
+                    keep
+                });
                 return true;
             }
             // A pass over an owner's own scene would keep that owner, and so

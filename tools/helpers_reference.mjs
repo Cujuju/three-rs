@@ -16,21 +16,15 @@
 // which is where `Box3Helper`, `PlaneHelper`, `SkeletonHelper` and
 // `RectAreaLightHelper` run their `updateMatrixWorld` overrides.
 //
-// `RectAreaLightHelper.js` imports the bare specifier `'three'`, which node
-// cannot resolve out of a checkout, so a temporary copy of it points at the
-// checkout's ES build. Nothing in the checkout is modified.
-//
 // Each scenario's inputs are spelled out here and again in the Rust test; a
 // change to one is a change to both.
 
-import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 
 const threeDir = process.argv[ 2 ] || process.env.THREE_JS_DIR || path.join( os.homedir(), 'src/vendor/three.js' );
-const buildUrl = pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href;
-const THREE = await import( buildUrl );
+const THREE = await import( pathToFileURL( path.join( threeDir, 'build/three.module.js' ) ).href );
 
 // The port tracks three.js at the pinned commit (5f610f5); another revision's
 // helpers are not the reference.
@@ -46,28 +40,7 @@ const {
 	CameraHelper,
 } = THREE;
 
-async function importAddon( file ) {
-
-	const source = fs
-		.readFileSync( path.join( threeDir, 'examples/jsm', file ), 'utf8' )
-		.replace( /from 'three'/g, `from '${ buildUrl }'` );
-	const directory = fs.mkdtempSync( path.join( os.tmpdir(), 'three-rs-helpers-' ) );
-	const copy = path.join( directory, path.basename( file ).replace( /\.js$/, '.mjs' ) );
-	fs.writeFileSync( copy, source );
-
-	try {
-
-		return await import( pathToFileURL( copy ).href );
-
-	} finally {
-
-		fs.rmSync( directory, { recursive: true } );
-
-	}
-
-}
-
-const { RectAreaLightHelper } = await importAddon( 'helpers/RectAreaLightHelper.js' );
+const { RectAreaLightHelper } = await import( pathToFileURL( path.join( threeDir, 'examples/jsm/helpers/RectAreaLightHelper.js' ) ).href );
 
 function material( m ) {
 

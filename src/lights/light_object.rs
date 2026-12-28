@@ -627,7 +627,7 @@ mod tests {
         let node = ProjectorLight::new(Color::from_hex(0xffffff), 1.0);
         let mut obj = node.borrow_mut();
         let light = obj.light_mut().unwrap();
-        let mut aspect = |light: &mut LightObject| {
+        let aspect = |light: &mut LightObject| {
             light.update_spot_projection();
             light.shadow.as_ref().unwrap().aspect
         };
