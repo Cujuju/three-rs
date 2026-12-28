@@ -62,14 +62,12 @@ fn retro_pass_reflects_the_environment() {
     let mut pipeline = RenderPipeline::new();
     pipeline.output_node = Some(retro.node());
 
-    // Precompiled, the programs still read the converted map; and `dispose()`
-    // before the first frame does not leave them on the empty one.
+    // Precompiled, the programs still read the converted map.
     retro.pass().compile(&mut renderer);
-    retro.dispose();
 
     // A pixel off the centre, clear of the light's specular highlight.
-    let mut pixel = |what: &str| {
-        pipeline.render(&mut renderer);
+    let mut pixel = |renderer: &mut Renderer, what: &str| {
+        pipeline.render(renderer);
         let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
         let i = ((20 * SIZE + 20) * 4) as usize;
         let rgb = [pixels[i], pixels[i + 1], pixels[i + 2]];
@@ -77,17 +75,17 @@ fn retro_pass_reflects_the_environment() {
         rgb
     };
 
-    let [r, g, b] = pixel("metalness 0");
+    let [r, g, b] = pixel(&mut renderer, "metalness 0");
     assert!(r > 100 && g == r && b == r, "no reflection: {r} {g} {b}");
 
     // A uniform, so no `needsUpdate`.
     edit(&|material| material.metalness = 1.0);
-    let red = pixel("metalness 1, red scene.environment");
+    let red = pixel(&mut renderer, "metalness 1, red scene.environment");
     assert!(red[0] > 100 && red[1] < 40 && red[2] < 40, "{red:?}");
 
     // The cached retro material follows the scene's new environment.
     scene.borrow_mut().environment = Some(environment([0, 255, 0]).handle());
-    let green = pixel("green scene.environment");
+    let green = pixel(&mut renderer, "green scene.environment");
     assert!(
         green[1] > 100 && green[0] < 40 && green[2] < 40,
         "{green:?}"
@@ -99,7 +97,7 @@ fn retro_pass_reflects_the_environment() {
     grey_map.set_color_space(ColorSpace::Srgb);
     let grey_environment = PmremEnvironment::from_equirectangular(&grey_map);
     scene.borrow_mut().environment = Some(grey_environment.handle());
-    let grey = pixel("sRGB grey scene.environment");
+    let grey = pixel(&mut renderer, "sRGB grey scene.environment");
     assert!((100..115).contains(&grey[0]), "{grey:?}");
 
     // `scene.overrideMaterial` is what is drawn, so its map is converted.
@@ -110,7 +108,7 @@ fn retro_pass_reflects_the_environment() {
     ));
     scene.borrow_mut().environment = Some(environment([255, 0, 0]).handle());
     edit(&|material| material.kind = MaterialKind::Basic);
-    let overridden = pixel("red scene.environment, override material");
+    let overridden = pixel(&mut renderer, "red scene.environment, override material");
     assert!(overridden[0] > 100 && overridden[1] < 40, "{overridden:?}");
     scene.borrow_mut().override_material = None;
     edit(&|material| {
@@ -123,10 +121,26 @@ fn retro_pass_reflects_the_environment() {
         material.pmrem_env = Some(environment([0, 0, 255]).handle());
         material.set_needs_update();
     });
-    let blue = pixel("blue envMap");
+    let blue = pixel(&mut renderer, "blue envMap");
     assert!(blue[2] > 100 && blue[0] < 40 && blue[1] < 40, "{blue:?}");
 
-    // `dispose()` drops the cache; the next frame makes it again.
+    // `dispose()` drops the cache; the next frame makes it again, also from
+    // programs compiled before it.
     retro.dispose();
-    assert_eq!(pixel("after dispose()"), blue);
+    assert_eq!(pixel(&mut renderer, "after dispose()"), blue);
+    retro.dispose();
+    retro.pass().compile(&mut renderer);
+    retro.dispose();
+    assert_eq!(pixel(&mut renderer, "after compile(), dispose()"), blue);
+
+    // Each `dispose()` lets go of the programs and cubes before it, though the
+    // source material is drawn every frame.
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        retro.dispose();
+        pixel(&mut renderer, "disposed again");
+        pixel(&mut renderer, "and swept");
+        held.push(renderer.info().memory.textures);
+    }
+    assert!(held.iter().all(|count| *count == held[0]), "{held:?}");
 }

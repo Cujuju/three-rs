@@ -6,7 +6,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::materials::environment::PmremHandle;
 use crate::materials::{MaterialKind, MeshBasicNodeMaterial};
@@ -146,7 +146,7 @@ impl RetroPassNode {
         let function = Rc::new(RetroFunction {
             affine_distortion: options.affine_distortion,
             filter_textures: Cell::new(options.filter_textures),
-            id: Cell::new(next_id()),
+            id: RefCell::new(Rc::new(next_id())),
             materials: RefCell::default(),
             environments: RefCell::default(),
         });
@@ -199,7 +199,7 @@ impl RetroPassNode {
         self.function.materials.borrow_mut().clear();
         self.function.environments.borrow_mut().clear();
         // The programs built so far hold the dropped cubes.
-        self.function.id.set(next_id());
+        *self.function.id.borrow_mut() = Rc::new(next_id());
     }
 
     /// `retroPass.filterTextures = value`: whether classic materials'
@@ -355,8 +355,8 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
 struct RetroFunction {
     affine_distortion: Option<NodeRef>,
     filter_textures: Cell<bool>,
-    /// Part of the retro programs' key; a new one drops them all.
-    id: Cell<usize>,
+    /// Part of the retro programs' key, and their owner: a new one drops them.
+    id: RefCell<Rc<usize>>,
     /// `this._materialCache`, on the source material's id.
     materials: RefCell<HashMap<usize, RetroMaterial>>,
     /// `CubeMapNode`'s `_cache`: the cube made of each equirectangular map,
@@ -596,6 +596,10 @@ impl RenderObjectFunction for RetroFunction {
     }
 
     fn variant(&self) -> u64 {
-        (self.id.get() as u64) << 1 | u64::from(self.filter_textures.get())
+        (**self.id.borrow() as u64) << 1 | u64::from(self.filter_textures.get())
+    }
+
+    fn owner(&self) -> Weak<usize> {
+        Rc::downgrade(&self.id.borrow())
     }
 }

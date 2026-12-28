@@ -359,6 +359,10 @@ pub(crate) trait RenderObjectFunction {
     /// What tags the derived material's cache key, so that its programs are
     /// told apart from the source material's own: the function's identity.
     fn variant(&self) -> u64;
+
+    /// What the derived materials' programs live for: once it is dropped they
+    /// are evicted, however often the source material is drawn.
+    fn owner(&self) -> Weak<usize>;
 }
 
 /// What a [`RenderObjectFunction`] is told about a draw.
@@ -698,14 +702,17 @@ impl ComputeEntry {
     }
 }
 
-/// Weak handle to the asset behind a shared-material background variant.
-/// Once dropped, its never-reused id can never be queried again.
+/// Weak handle to what a variant was made for: the asset behind a background,
+/// or a render-object function. Once dropped, its never-reused id can never be
+/// queried again.
 #[derive(Clone)]
 enum VariantOwner {
     Node(Weak<crate::nodes::node::Node>),
     Environment(
         Weak<dyn Fn(crate::nodes::NodeRef, crate::nodes::NodeRef) -> crate::nodes::NodeRef>,
     ),
+    /// [`RenderObjectFunction::owner`].
+    RenderObjectFunction(Weak<usize>),
 }
 
 impl VariantOwner {
@@ -713,6 +720,7 @@ impl VariantOwner {
         match self {
             VariantOwner::Node(w) => w.strong_count() > 0,
             VariantOwner::Environment(w) => w.strong_count() > 0,
+            VariantOwner::RenderObjectFunction(w) => w.strong_count() > 0,
         }
     }
 }
@@ -726,8 +734,8 @@ struct CachedProgram {
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
     compile_owners: HashMap<usize, WeakObjectRef>,
-    /// Weak handle to the background node or environment node behind this
-    /// variant; once dropped, the variant can never hit again and is evicted.
+    /// Weak handle to what this variant was made for; once dropped, the
+    /// variant can never hit again and is evicted.
     variant_owner: Option<VariantOwner>,
     /// Whether `program` owns the passes behind its textures: set by a draw,
     /// cleared when the material (or variant) goes stale. A program from
@@ -2884,7 +2892,7 @@ impl Renderer {
             // `this._currentRenderObjectFunction( object, scene, camera,
             // geometry, material, … )`: a pass's function draws the item with
             // a material of its own, keyed on the source's.
-            let (material, key) = match &self.render_object_function {
+            let (material, key, variant_owner) = match &self.render_object_function {
                 Some(function) => (
                     function.material(&RenderObjectSource {
                         material: &material,
@@ -2897,8 +2905,9 @@ impl Renderer {
                         function.variant(),
                         key.variant,
                     ))),
+                    Some(VariantOwner::RenderObjectFunction(function.owner())),
                 ),
-                None => (material, key),
+                None => (material, key, None),
             };
 
             let renderable = Renderable {
@@ -2911,7 +2920,7 @@ impl Renderer {
                 // `MeshStandardNodeMaterial` in an environment scene and in the
                 // real scene — already gets two programs.
                 key,
-                variant_owner: None,
+                variant_owner,
                 setup: SetupContext {
                     array_cameras: camera.sub_cameras().len(),
                     orthographic: camera.is_orthographic_camera(),
@@ -8949,18 +8958,18 @@ impl Renderer {
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
         self.node_builder_states.retain(|_, states| {
+            states.by_dynamic_key.retain(|_, entry| {
+                let owned = entry
+                    .variant_owner
+                    .as_ref()
+                    .is_none_or(VariantOwner::is_alive);
+                if !owned && std::mem::take(&mut entry.holds_passes) {
+                    entry.program.release_registered_updates();
+                }
+                owned
+            });
             if states.evict_per_variant {
                 states.by_dynamic_key.retain(|_, entry| {
-                    if entry
-                        .variant_owner
-                        .as_ref()
-                        .is_some_and(|owner| !owner.is_alive())
-                    {
-                        if std::mem::take(&mut entry.holds_passes) {
-                            entry.program.release_registered_updates();
-                        }
-                        return false;
-                    }
                     if entry.last_used >= cutoff {
                         entry.compile_owners.retain(|_, owner| owner.is_alive());
                         return true;
