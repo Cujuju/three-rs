@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | nodes | 141 | 113 | 19 | 4 | 5 | 83% |
 | tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
-| addons/loaders | 71 | 16 | 3 | 52 | 0 | 23% |
+| addons/loaders | 71 | 21 | 3 | 47 | 0 | 30% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **970** | **89** | **140** | **120** | **81%** |
+| **total** | **1319** | **975** | **89** | **135** | **120** | **81%** |
 
 TSL by family:
 
@@ -644,7 +644,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-71 rows: 16 Present, 3 Partial, 52 Absent, 0 N.A.
+71 rows: 21 Present, 3 Partial, 47 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -676,18 +676,18 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LWOLoader` | Absent | — | — |  |
 | `MD2Loader` | Absent | — | — |  |
 | `MDDLoader` | Absent | — | — |  |
-| `MTLLoader` | Absent | — | — |  |
+| `MTLLoader` | Partial | MtlLoader (src/loaders/mtl_loader.rs:48) | tests/loaders_models.rs, tests/loaders_obj.rs (oracles against three under node) | `disp` and `-mm` not applied: no displacementMap (#79) |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
 | `NRRDLoader` | Absent | — | — |  |
-| `OBJLoader` | Partial | ObjLoader (src/loaders/obj_loader.rs:67) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) | faces only: `l`/`p` elements and the points fallback are refused; no setMaterials (no MTLLoader); usemtl names not carried onto materials |
-| `PCDLoader` | Absent | — | — |  |
+| `OBJLoader` | Present | ObjLoader (src/loaders/obj_loader.rs:58) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) |  |
+| `PCDLoader` | Present | PcdLoader (src/loaders/pcd_loader.rs:43) | tests/loaders_models.rs (oracle against three under node) |  |
 | `PDBLoader` | Absent | — | — |  |
-| `PLYLoader` | Absent | — | — |  |
+| `PLYLoader` | Present | PlyLoader (src/loaders/ply_loader.rs:39) | tests/loaders_models.rs (oracle against three under node) |  |
 | `PVRLoader` | Present | PvrLoader (src/loaders/pvr_loader.rs:37) | tests/loaders_images.rs (oracle against three's parse under node) | v2 and v3; PVRTC parses, WebGPU has no format for it |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
 | `SPLATLoader` | Absent | — | — |  |
 | `SPZLoader` | Absent | — | — |  |
-| `STLLoader` | Absent | — | — |  |
+| `STLLoader` | Present | StlLoader (src/loaders/stl_loader.rs:50) | tests/loaders_models.rs (oracle against three under node) |  |
 | `SVGLoader` | Absent | — | — |  |
 | `TDSLoader` | Absent | — | — |  |
 | `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:49) | tests/loaders_images.rs (oracle against three's parse under node) |  |
@@ -699,7 +699,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `VOXLoader` | Absent | — | — |  |
 | `VRMLLoader` | Absent | — | — |  |
 | `VTKLoader` | Absent | — | — |  |
-| `XYZLoader` | Absent | — | — |  |
+| `XYZLoader` | Present | XyzLoader (src/loaders/xyz_loader.rs:18) | tests/loaders_models.rs (oracle against three under node) |  |
 | `ColladaComposer` | Absent | — | — |  |
 | `ColladaParser` | Absent | — | — |  |
 | `IFFParser` | Absent | — | — |  |

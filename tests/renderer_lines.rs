@@ -274,3 +274,30 @@ fn the_same_four_vertices_as_a_line_strip_do_join() {
         );
     }
 }
+
+/// `new LineSegments( geometry, [ red, green ] )`: each geometry group is drawn
+/// with the material its `materialIndex` names.
+#[test]
+fn line_segment_groups_pick_their_material() {
+    let segments = [(Y0, 1), (Y1, 0)];
+    let mut geometry = BufferGeometry::new();
+    geometry.set_from_points(
+        &segments
+            .map(|(y, _)| [Vector3::new(X0, y, 0.0), Vector3::new(X1, y, 0.0)])
+            .concat(),
+    );
+    for (i, (_, material_index)) in segments.iter().enumerate() {
+        geometry.add_group(i * 2, 2, *material_index);
+    }
+    let materials = [0xff0000, 0x00ff00]
+        .map(|hex| MeshBasicNodeMaterial::line(Color::from_hex(hex)))
+        .to_vec();
+    let pixels = render(|scene| {
+        scene.add(&LineSegments::with_materials(Rc::new(geometry), materials));
+    });
+
+    for column in (column_of(X0) + 1)..column_of(X1) {
+        assert_eq!(rgb(&pixels, column, row_of(Y0)), [0, 255, 0], "{column}");
+        assert_eq!(rgb(&pixels, column, row_of(Y1)), [255, 0, 0], "{column}");
+    }
+}

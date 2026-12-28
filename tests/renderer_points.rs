@@ -29,7 +29,7 @@
 
 use std::rc::Rc;
 
-use three_rs::core::BufferGeometry;
+use three_rs::core::{BufferAttribute, BufferGeometry};
 use three_rs::nodes::tsl::{float, instance_index, position_local, vec2, vec3, vec3_join};
 use three_rs::nodes::Type;
 use three_rs::{
@@ -205,6 +205,55 @@ fn count_is_the_instance_count() {
         .map(|i| Vector3::new(origin.x + STEP * i as f64, origin.y, origin.z))
         .collect();
     assert_exactly(&pixels, &expected, "one vertex, eight instances");
+}
+
+/// `new Points( geometry, [ red, green ] )`: each geometry group is drawn with
+/// the material its `materialIndex` names, and vertices in no group are not
+/// drawn. What an OBJ point cloud with two `usemtl`s loads as.
+#[test]
+fn groups_pick_their_material() {
+    let points = grid(0.5);
+    let (first, second, ungrouped) = (10, 20, points.len() - 30);
+    let coloured = |hex| {
+        let mut material = PointsNodeMaterial::points();
+        material.color = Color::from_hex(hex);
+        material
+    };
+    let pixels = render(|scene| {
+        let mut geometry = BufferGeometry::new();
+        geometry.set_from_points(&points);
+        geometry.add_group(0, first, 1);
+        geometry.add_group(first, second, 0);
+        scene.add(&Points::with_materials(
+            Rc::new(geometry),
+            vec![coloured(0xff0000), coloured(0x00ff00)],
+        ));
+    });
+
+    let expected = std::iter::repeat_n([0, 255, 0], first)
+        .chain(std::iter::repeat_n([255, 0, 0], second))
+        .chain(std::iter::repeat_n([0, 0, 0], ungrouped));
+    for (point, colour) in points.iter().zip(expected) {
+        let (column, row) = pixel_of(point);
+        assert_eq!(rgb(&pixels, column, row), colour, "({column}, {row})");
+    }
+}
+
+/// A `Float64Array` position, which a PLY file with `double` coordinates loads
+/// as, reaches the GPU as 32-bit floats.
+#[test]
+fn float64_positions_draw() {
+    let points = grid(0.5);
+    let array = points.iter().flat_map(|p| [p.x, p.y, p.z]).collect();
+    let pixels = render(|scene| {
+        let mut geometry = BufferGeometry::new();
+        geometry.set_attribute("position", BufferAttribute::float64(array, 3));
+        scene.add(&Points::new(
+            Rc::new(geometry),
+            PointsNodeMaterial::points(),
+        ));
+    });
+    assert_exactly(&pixels, &points, "Float64Array positions");
 }
 
 // ---------------------------------------------------------------------------
