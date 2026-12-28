@@ -379,7 +379,12 @@ fn mtl_load_reads_textures_beside_the_file() {
     let url = three_js_dir().join("examples/models/obj/female02/female02.mtl");
     let mut creator = MtlLoader::new().load(url.to_str().unwrap()).unwrap();
     creator.preload().unwrap();
-    assert!(creator.materials.values().any(|m| m.map.is_some()));
+    let maps: Vec<_> = creator
+        .materials
+        .values()
+        .filter_map(|m| m.map.as_ref())
+        .collect();
+    assert!(!maps.is_empty() && maps.iter().all(|map| map.borrow().width > 1));
 
     let mut missing = MtlLoader::new().parse("newmtl a\nmap_Kd nowhere.png\n", "no/such/");
     let map = missing.create("a").unwrap().map.unwrap();
