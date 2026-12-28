@@ -334,3 +334,35 @@ fn marching_cubes_respects_replaced_outputs_until_init() {
         }
     }
 }
+
+#[test]
+fn marching_cubes_survives_copy_on_write_and_direct_replacement() {
+    const TRIANGLES: usize = 1000;
+    let mut cubes = MarchingCubes::new(14, MeshBasicNodeMaterial::new(), true, true, TRIANGLES);
+    let shadow = ShadowMesh::new(&cubes.node).unwrap();
+    {
+        let mut node = cubes.node.borrow_mut();
+        let geometry = Rc::make_mut(&mut node.mesh_mut().unwrap().geometry);
+        *geometry.get_attribute_mut("uv").unwrap() = BufferAttribute::uint8(vec![7; 2], 2, true);
+    }
+    cubes.add_ball(0.5, 0.5, 0.5, 1.2, 12.0, None);
+    cubes.update();
+    assert!(cubes.count() > 0);
+    {
+        let node = cubes.node.borrow();
+        let geometry = node.geometry().unwrap();
+        assert_eq!(geometry.draw_range.get().count, Some(cubes.count()));
+        assert_eq!(
+            *geometry.uv().unwrap().data(),
+            TypedArray::from(vec![7u8; 2])
+        );
+        assert!(!Rc::ptr_eq(
+            geometry,
+            shadow.node.borrow().geometry().unwrap()
+        ));
+    }
+    cubes.init(14);
+    let node = cubes.node.borrow();
+    let geometry = node.geometry().unwrap();
+    assert_eq!(geometry.uv().unwrap().array().len(), TRIANGLES * 3 * 2);
+}

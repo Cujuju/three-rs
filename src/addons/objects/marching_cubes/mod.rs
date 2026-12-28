@@ -59,8 +59,8 @@ struct EdgeVertices {
 
 /// The attribute arrays one `update()` fills.
 struct Output<'a> {
-    positions: RefMut<'a, Vec<f32>>,
-    normals: RefMut<'a, Vec<f32>>,
+    positions: Option<RefMut<'a, Vec<f32>>>,
+    normals: Option<RefMut<'a, Vec<f32>>>,
     uvs: Option<RefMut<'a, Vec<f32>>>,
     colors: Option<RefMut<'a, Vec<f32>>>,
     flat_shading: bool,
@@ -98,12 +98,12 @@ impl Output<'_> {
         for (i, &edge) in triangle.iter().enumerate() {
             let vertex = count + i;
             let position = edges.positions[edge];
-            store(&mut self.positions, vertex, position);
-            store(
-                &mut self.normals,
-                vertex,
-                flat_normal.unwrap_or(edges.normals[edge]),
-            );
+            if let Some(positions) = &mut self.positions {
+                store(positions, vertex, position);
+            }
+            if let Some(normals) = &mut self.normals {
+                store(normals, vertex, flat_normal.unwrap_or(edges.normals[edge]));
+            }
             if let Some(uvs) = &mut self.uvs {
                 store(uvs, vertex, [position[0], position[2]]);
             }
@@ -176,15 +176,6 @@ impl MarchingCubes {
 
         if let Some(geometry) = self.node.borrow().geometry() {
             geometry.restore_generated_attributes();
-            for (_, attribute) in geometry.generated_attributes() {
-                if attribute.is_external() {
-                    continue;
-                }
-                if let crate::core::TypedArray::F32(values) = &mut *attribute.data_mut() {
-                    values.fill(0.0);
-                }
-                attribute.set_needs_update();
-            }
         }
     }
 
@@ -384,6 +375,7 @@ impl MarchingCubes {
                 let (_, attribute) = geometry
                     .generated_attributes()
                     .find(|(key, _)| *key == name)?;
+                let attribute = attribute?;
                 if attribute.is_external() {
                     return None;
                 }
@@ -393,12 +385,9 @@ impl MarchingCubes {
                 })
                 .ok()
             };
-            let (Some(positions), Some(normals)) = (array("position"), array("normal")) else {
-                return;
-            };
             let mut output = Output {
-                positions,
-                normals,
+                positions: array("position"),
+                normals: array("normal"),
                 uvs: array("uv"),
                 colors: array("color"),
                 flat_shading,

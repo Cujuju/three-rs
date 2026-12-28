@@ -3,7 +3,7 @@
 //! [`buffer_attribute`](super::buffer_attribute)) plus an optional index
 //! [`BufferAttribute`].
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -240,49 +240,86 @@ struct CachedBounds {
     bounding_sphere: BoundingSphere,
 }
 
-/// Procedural meshes keep writing their original arrays even when callers
-/// replace the visible attribute. Only replacements need extra storage.
+/// A procedural output retains its layout across replacement and copy-on-write.
+/// The generator can reinstall it through a shared geometry during reinitialization.
 #[derive(Debug)]
-struct AttributeSlot {
-    attribute: BufferAttribute,
-    generated: bool,
-    replacement: Option<Box<Replacement>>,
+struct Generated {
+    id: Option<usize>,
+    item_size: usize,
+    length: usize,
+    restored: OnceCell<BufferAttribute>,
 }
 
 #[derive(Debug)]
-struct Replacement {
-    active: Cell<bool>,
+struct AttributeSlot {
     attribute: Option<BufferAttribute>,
+    generated: Option<Box<Generated>>,
 }
 
 impl AttributeSlot {
     fn plain(attribute: BufferAttribute) -> Self {
         Self {
-            attribute,
-            generated: false,
-            replacement: None,
+            attribute: Some(attribute),
+            generated: None,
         }
     }
 
     fn visible(&self) -> Option<&BufferAttribute> {
-        match &self.replacement {
-            Some(r) if r.active.get() => r.attribute.as_ref(),
-            _ => Some(&self.attribute),
+        self.generated
+            .as_ref()
+            .and_then(|g| g.restored.get())
+            .or(self.attribute.as_ref())
+    }
+
+    fn visible_mut(&mut self) -> &mut Option<BufferAttribute> {
+        if let Some(g) = &mut self.generated {
+            if let Some(attribute) = g.restored.take() {
+                g.id = Some(attribute.id.get());
+                self.attribute = Some(attribute);
+            }
+        }
+        &mut self.attribute
+    }
+
+    fn output(&self) -> Option<&BufferAttribute> {
+        let g = self.generated.as_ref()?;
+        g.restored
+            .get()
+            .or_else(|| self.attribute.as_ref().filter(|a| g.id == Some(a.id.get())))
+    }
+
+    fn restore(&self) {
+        let Some(g) = &self.generated else { return };
+        if let Some(attribute) = self.output() {
+            let mut data = attribute.data_mut();
+            match &mut *data {
+                super::TypedArray::F32(values) if values.len() == g.length => values.fill(0.0),
+                _ => *data = super::TypedArray::F32(vec![0.0; g.length]),
+            }
+            attribute.set_needs_update();
+        } else {
+            g.restored
+                .get_or_init(|| BufferAttribute::new(vec![0.0; g.length], g.item_size));
         }
     }
 
-    fn visible_mut(&mut self) -> Option<&mut BufferAttribute> {
-        match &mut self.replacement {
-            Some(r) if r.active.get() => r.attribute.as_mut(),
-            _ => Some(&mut self.attribute),
-        }
-    }
-
-    fn replace(&mut self, attribute: Option<BufferAttribute>) {
-        self.replacement = Some(Box::new(Replacement {
-            active: Cell::new(true),
+    fn clone_with(&self, buffers: &mut HashMap<usize, Rc<InterleavedBuffer>>) -> Self {
+        let attribute = self.visible().map(|a| a.clone_with(buffers));
+        let generated = self.generated.as_ref().map(|g| {
+            Box::new(Generated {
+                id: attribute
+                    .as_ref()
+                    .filter(|_| self.output().is_some())
+                    .map(|a| a.id.get()),
+                item_size: g.item_size,
+                length: g.length,
+                restored: OnceCell::new(),
+            })
+        });
+        Self {
             attribute,
-        }));
+            generated,
+        }
     }
 }
 
@@ -361,13 +398,9 @@ impl BufferGeometry {
     pub(crate) fn clone_without_index(&self) -> Self {
         let mut buffers: HashMap<usize, Rc<InterleavedBuffer>> = HashMap::new();
         let attributes = self
-            .attributes()
-            .map(|(name, attribute)| {
-                (
-                    name.to_owned(),
-                    AttributeSlot::plain(attribute.clone_with(&mut buffers)),
-                )
-            })
+            .attributes
+            .iter()
+            .map(|(name, slot)| (name.clone(), slot.clone_with(&mut buffers)))
             .collect();
         let morph_attributes = self
             .morph_attributes
@@ -467,7 +500,7 @@ impl BufferGeometry {
         self.attributes
             .iter_mut()
             .find(|(key, _)| key == name)
-            .and_then(|(_, slot)| slot.visible_mut())
+            .and_then(|(_, slot)| slot.visible_mut().as_mut())
     }
 
     /// `BufferGeometry.setAttribute( name, attribute )`.
@@ -475,8 +508,7 @@ impl BufferGeometry {
         self.invalidate_bounds();
         match self.attributes.iter_mut().find(|(key, _)| key == name) {
             // a JS object keeps the key's original position on reassignment
-            Some((_, slot)) if slot.generated => slot.replace(Some(attribute)),
-            Some((_, slot)) => slot.attribute = attribute,
+            Some((_, slot)) => *slot.visible_mut() = Some(attribute),
             None => self
                 .attributes
                 .push((name.to_string(), AttributeSlot::plain(attribute))),
@@ -492,10 +524,8 @@ impl BufferGeometry {
             if key != name {
                 return true;
             }
-            if slot.generated {
-                slot.replace(None);
-            }
-            slot.generated
+            *slot.visible_mut() = None;
+            slot.generated.is_some()
         });
         self
     }
@@ -515,28 +545,34 @@ impl BufferGeometry {
     /// Registers a procedural output at construction, before sharing the geometry.
     pub(crate) fn add_generated_attribute(&mut self, name: &str, attribute: BufferAttribute) {
         debug_assert!(!self.has_attribute(name));
+        let generated = Generated {
+            id: Some(attribute.id.get()),
+            item_size: attribute.item_size,
+            length: attribute.array().len(),
+            restored: OnceCell::new(),
+        };
         self.attributes.push((
             name.to_owned(),
             AttributeSlot {
-                generated: true,
-                ..AttributeSlot::plain(attribute)
+                attribute: Some(attribute),
+                generated: Some(Box::new(generated)),
             },
         ));
     }
 
-    pub(crate) fn generated_attributes(&self) -> impl Iterator<Item = (&str, &BufferAttribute)> {
+    pub(crate) fn generated_attributes(
+        &self,
+    ) -> impl Iterator<Item = (&str, Option<&BufferAttribute>)> {
         self.attributes
             .iter()
-            .filter(|(_, slot)| slot.generated)
-            .map(|(name, slot)| (name.as_str(), &slot.attribute))
+            .filter(|(_, slot)| slot.generated.is_some())
+            .map(|(name, slot)| (name.as_str(), slot.output()))
     }
 
-    /// Reinstall the original buffers for every mesh sharing this geometry.
+    /// Reinstall the original layouts for every mesh sharing this geometry.
     pub(crate) fn restore_generated_attributes(&self) {
         for (_, slot) in &self.attributes {
-            if let Some(replacement) = &slot.replacement {
-                replacement.active.set(false);
-            }
+            slot.restore();
         }
         *self.bounds.borrow_mut() = None;
     }
@@ -1179,7 +1215,9 @@ mod tests {
         assert_eq!(*shared.uv().unwrap().array(), vec![0.0; 2]);
         assert!(copy.uv().unwrap().normalized);
         assert!(!copy.has_attribute("color"));
-        assert_eq!(copy.generated_attributes().count(), 0);
+        copy.restore_generated_attributes();
+        assert_eq!(*copy.uv().unwrap().array(), vec![0.0; 2]);
+        assert!(copy.has_attribute("color"));
     }
 
     fn triangle() -> BufferGeometry {
