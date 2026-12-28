@@ -627,7 +627,7 @@ impl RenderTarget {
         if self.stencil_buffer() != stencil_buffer {
             self.update_attachments(|inner| {
                 inner.stencil_buffer = stencil_buffer;
-                if inner.depth.take().is_some() {
+                if inner.depth.take().is_some() && inner.depth_texture.is_none() {
                     inner.depth_initialized = false;
                 }
             });

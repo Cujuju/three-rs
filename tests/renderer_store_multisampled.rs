@@ -181,6 +181,7 @@ fn multisampled_attachments_follow_their_store_flags() {
 
     // An attached depth texture is not reallocated for a stencil buffer.
     let attached = target(4);
+    rig.twice(&attached, &fill, &fill);
     attached.set_depth_texture(DepthTexture::new());
     rig.twice(&attached, &fill, &fill);
     attached.set_stencil_buffer(true);
