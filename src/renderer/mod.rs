@@ -55,6 +55,7 @@ pub use programs::{LightState, UniformContext};
 pub use readback::{ReadbackBuffer, ReadbackSource, ReadbackView};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
+pub(crate) use render_target::RenderTargetInner;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
 pub use render_target_3d::RenderTarget3D;
 pub use renderer_utils::{
@@ -4543,6 +4544,11 @@ impl Renderer {
             }
         }
 
+        // Either target can draw first after a shared depth texture is replaced.
+        let mut clear = clear;
+        if let Some(depth) = target.as_ref().and_then(RenderTarget::depth_texture) {
+            clear.depth |= std::mem::take(&mut depth.inner().borrow_mut().needs_clear);
+        }
         self.draw(items, camera_uniforms, &pass_target, clear, fallback_owner);
 
         if use_frame_buffer_target {
@@ -10241,6 +10247,7 @@ impl Renderer {
             if depth.gpu.is_none() {
                 depth.width = width;
                 depth.height = height;
+                depth.needs_clear = true;
                 depth.gpu = Some(self.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("three-rs depth texture"),
                     size: wgpu::Extent3d {

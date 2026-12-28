@@ -73,7 +73,7 @@ impl RenderTarget3D {
     /// `renderTarget.setSize( width, height, depth )`. The two-argument
     /// [`RenderTarget::set_size`] makes the depth 1, three's default.
     pub fn set_size(&self, width: u32, height: u32, depth: u32) {
-        self.0.resize(width, height, depth, false);
+        self.0.resize(width, height, depth);
     }
 
     /// `renderTarget.clone()`: the same descriptor with textures of its own.

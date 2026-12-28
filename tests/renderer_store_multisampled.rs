@@ -1,5 +1,5 @@
 //! `RenderTarget.storeMultisampledColorBuffer`, `…DepthBuffer`,
-//! `…StencilBuffer` and `resolveColorBuffer` on the GPU.
+//! `…StencilBuffer`, `resolveColorBuffer` and attached depth lifetime on the GPU.
 //!
 //! A discarded attachment is cleared by the next pass even when nothing asks
 //! for a clear (`WebGPUBackend.beginRender()`), which is what makes the flag
@@ -85,8 +85,71 @@ fn target(samples: u32) -> RenderTarget {
     RenderTarget::new_with_options(SIZE, SIZE, options).unwrap()
 }
 
+fn attached_depth_after_resize(rig: &mut Rig) {
+    let depth = DepthTexture::new();
+    let owner = RenderTarget::new(SIZE / 2, SIZE / 2);
+    owner.set_depth_texture(depth.clone());
+    let borrower = RenderTarget::new(SIZE / 2, SIZE / 2);
+    borrower.set_depth_texture(depth);
+    let near_left = quad(RED, -1.0, NEAR, |_| {});
+    let far = quad(GREEN, 0.0, FAR, |_| {});
+
+    rig.renderer.set_render_target(Some(owner.clone()));
+    rig.renderer.auto_clear = false;
+    rig.renderer.render(&near_left, &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    owner.set_size(SIZE, SIZE);
+    rig.renderer.set_render_target(Some(owner.clone()));
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    let resized = rig.halves(&owner);
+
+    // Resizing the borrower must leave the owner's newly written depth intact.
+    rig.renderer.set_clear_color(color(BLUE), 1.0);
+    rig.renderer.auto_clear = true;
+    rig.renderer.set_render_target(Some(owner.clone()));
+    rig.renderer.render(&near_left, &mut rig.camera);
+    borrower.set_size(SIZE, SIZE);
+    rig.renderer.auto_clear = false;
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    let preserved = rig.halves(&owner);
+
+    // The warmed borrower draws first after the owner replaces the backing.
+    rig.renderer.auto_clear = true;
+    rig.renderer.set_render_target(Some(borrower.clone()));
+    rig.renderer.render(&Scene::new(), &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    owner.set_size(SIZE / 2, SIZE / 2);
+    owner.set_size(SIZE, SIZE);
+    rig.renderer.auto_clear = false;
+    rig.renderer.set_render_target(Some(borrower.clone()));
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    let borrower_first = rig.halves(&borrower);
+
+    // A warmed borrower must load the owner's valid depth on subsequent draws.
+    rig.renderer.auto_clear = true;
+    rig.renderer.set_render_target(Some(borrower.clone()));
+    rig.renderer.render(&Scene::new(), &mut rig.camera);
+    rig.renderer.set_render_target(Some(owner));
+    rig.renderer.render(&near_left, &mut rig.camera);
+    rig.renderer.set_render_target(Some(borrower.clone()));
+    rig.renderer.auto_clear = false;
+    rig.renderer.render(&far, &mut rig.camera);
+    rig.renderer.set_render_target(None);
+    rig.renderer.auto_clear = true;
+    assert_eq!(rig.halves(&borrower), [BLUE, GREEN], "shared depth");
+    assert_eq!(
+        (preserved, borrower_first),
+        ([RED, GREEN], [GREEN, GREEN]),
+        "owner after borrower resize, borrower after owner resize"
+    );
+    assert_eq!(resized, [GREEN, GREEN], "fresh depth after resize");
+}
+
 #[test]
-fn multisampled_attachments_follow_their_store_flags() {
+fn render_target_attachment_lifetimes() {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
     camera.node.borrow_mut().position.z = 5.0;
     camera.update_matrix_world();
@@ -94,6 +157,8 @@ fn multisampled_attachments_follow_their_store_flags() {
         renderer: Renderer::new(RendererParameters::default()).unwrap(),
         camera,
     };
+
+    attached_depth_after_resize(&mut rig);
 
     // Colour: the first pass fills everything, the second only the left half.
     let fill = quad(RED, 0.0, NEAR, |_| {});
