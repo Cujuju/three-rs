@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>node foundation probe</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			// Arrays, buffer attributes, references, `builtin()`, `SetNode`,
+			// `NormalMapNode` and `ToneMappingNode`, one material each: see
+			// `tests/nodes_foundation.rs`.
+
+			import * as THREE from 'three/webgpu';
+			import {
+				array, bufferAttribute, builtin, dynamicBufferAttribute, float, instancedBufferAttribute, instancedDynamicBufferAttribute,
+				int, materialNormal, materialReference, normalMap, reference, referenceBuffer, rendererReference, texture, toneMapping, uniformArray, uv, vec2, vec3, vec4
+			} from 'three/tsl';
+
+			const probes = [];
+			const probe = ( name, build, configure = null ) => probes.push( [ name, build, configure ] );
+
+			const x = () => uv().x;
+			const y = () => uv().y;
+			const index = () => int( x().mul( 2 ) );
+			const map = () => new THREE.DataTexture( new Uint8Array( 4 ), 1, 1 );
+			const settings = { level: 0.5, tint: new THREE.Color( 0.25, 0.5, 0.75 ), nested: { offset: new THREE.Vector2( 1, 2 ) }, weights: [ 1, 2, 3 ], matrices: new Float32Array( 32 ) };
+
+			probe( 'uniform_array_float', () => vec4( uniformArray( [ 1, 2, 3 ] ).element( index() ), 0, 0, 1 ) );
+			probe( 'uniform_array_int', () => vec4( float( uniformArray( [ 1, - 2, 3 ], 'int' ).element( index() ) ), 0, 0, 1 ) );
+			probe( 'uniform_array_uint', () => vec4( float( uniformArray( [ 1, 2, 3 ], 'uint' ).element( index() ) ), 0, 0, 1 ) );
+			probe( 'uniform_array_vec2', () => vec4( uniformArray( [ new THREE.Vector2( 1, 2 ), new THREE.Vector2( 3, 4 ) ] ).element( index() ), 0, 1 ) );
+			probe( 'uniform_array_vec4', () => uniformArray( [ new THREE.Vector4( 1, 2, 3, 4 ), new THREE.Vector4( 5, 6, 7, 8 ) ] ).element( index() ) );
+			probe( 'uniform_array_color', () => vec4( uniformArray( [ new THREE.Color( 1, 0, 0 ), new THREE.Color( 0, 1, 0 ) ] ).element( index() ), 1 ) );
+			probe( 'uniform_array_ivec2', () => vec4( vec2( uniformArray( [ new THREE.Vector2( 1, 2 ), new THREE.Vector2( 3, 4 ) ], 'ivec2' ).element( index() ) ), 0, 1 ) );
+			probe( 'uniform_array_uvec3', () => vec4( vec3( uniformArray( [ new THREE.Vector3( 1, 2, 3 ) ], 'uvec3' ).element( index() ) ), 1 ) );
+			probe( 'uniform_array_mat2', () => vec4( uniformArray( [ new THREE.Matrix2(), new THREE.Matrix2() ] ).element( index() ).mul( uv() ), 0, 1 ) );
+			probe( 'uniform_array_mat3', () => vec4( uniformArray( [ new THREE.Matrix3(), new THREE.Matrix3() ] ).element( index() ).mul( vec3( uv(), 1 ) ), 1 ) );
+			probe( 'uniform_array_mat4', () => uniformArray( [ new THREE.Matrix4(), new THREE.Matrix4() ] ).element( index() ).mul( vec4( uv(), 0, 1 ) ) );
+
+			probe( 'array_nodes', () => vec4( array( [ x(), y(), float( 0.5 ) ] ).element( index() ), 0, 0, 1 ) );
+			probe( 'array_vectors', () => vec4( array( [ vec3( uv(), 1 ), vec3( 1, 2, 3 ) ] ).element( index() ), 1 ) );
+			probe( 'array_shared', () => {
+
+				const values = array( [ x(), y() ] );
+				return vec4( values.element( 0 ), values.element( 1 ), values.element( index() ), 1 );
+
+			} );
+			probe( 'array_empty', () => vec4( array( 'vec3', 4 ).element( index() ), 1 ) );
+			probe( 'array_splat', () => vec4( x().toArray( 3 ).element( index() ), 0, 0, 1 ) );
+			probe( 'array_mixed', () => vec4( array( [ x(), int( 2 ) ] ).element( index() ), 0, 0, 1 ) );
+
+			probe( 'set_x', () => vec4( uv(), 0, 1 ).setX( y() ) );
+			probe( 'set_xy', () => vec4( uv(), 0, 1 ).setXY( vec2( 1, 2 ) ) );
+			probe( 'set_yz', () => vec4( uv(), 0, 1 ).setYZ( x() ) );
+			probe( 'set_zy_sorted', () => vec4( uv(), 0, 1 ).setZY( vec2( 1, 2 ) ) );
+			probe( 'set_xz', () => vec4( uv(), 0, 1 ).setXZ( vec2( 3, 4 ) ) );
+			probe( 'set_int_target', () => vec4( uv(), 0, 1 ).setW( int( 1 ) ) );
+			probe( 'set_shared', () => {
+
+				const value = vec4( uv(), 0, 1 ).setZ( 0.5 );
+				return value.add( value );
+
+			} );
+
+			probe( 'buffer_attribute', () => vec4( bufferAttribute( new Float32Array( 12 ), 'vec3' ), 1 ) );
+			probe( 'buffer_attribute_object', () => vec4( bufferAttribute( new THREE.BufferAttribute( new Uint8Array( 16 ), 4, true ) ).xyz, 1 ) );
+			probe( 'buffer_attribute_int', () => vec4( float( bufferAttribute( new THREE.BufferAttribute( new Int32Array( 4 ), 1 ) ) ), 0, 0, 1 ) );
+			probe( 'buffer_attribute_views', () => {
+
+				const data = new Float32Array( 20 );
+				return vec4( bufferAttribute( data, 'vec2', 5, 0 ), bufferAttribute( data, 'vec2', 5, 3 ) );
+
+			} );
+			probe( 'dynamic_buffer_attribute', () => vec4( dynamicBufferAttribute( new Float32Array( 8 ), 'vec2' ), 0, 1 ) );
+			probe( 'instanced_buffer_attribute', () => vec4( instancedBufferAttribute( new THREE.InstancedBufferAttribute( new Float32Array( 3 ), 3 ) ), 0.5 ) );
+			probe( 'instanced_dynamic_mat3', () => vec4( instancedDynamicBufferAttribute( new Float32Array( 9 ), 'mat3' ).mul( vec3( uv(), 1 ) ), 1 ) );
+			probe( 'instanced_dynamic_mat4', () => instancedDynamicBufferAttribute( new Float32Array( 16 ), 'mat4' ).mul( vec4( uv(), 0, 1 ) ) );
+
+			probe( 'reference_object', () => vec4( reference( 'position', 'vec3' ), reference( 'renderOrder', 'float' ) ) );
+			probe( 'reference_path', () => vec4( reference( 'position.x', 'float' ), reference( 'userData.level', 'float' ), 0, 1 ) );
+			probe( 'reference_explicit', () => vec4( reference( 'tint', 'color', settings ), reference( 'level', 'float', settings ).mul( 2 ) ) );
+			probe( 'reference_nested', () => vec4( reference( 'nested.offset', 'vec2', settings ), 0, 1 ) );
+			probe( 'reference_array', () => vec4( reference( 'weights', 'float', settings ).element( index() ), 0, 0, 1 ) );
+			probe( 'reference_buffer', () => referenceBuffer( 'matrices', 'mat4', 2, settings ).element( index() ).mul( vec4( uv(), 0, 1 ) ) );
+			probe( 'reference_shared', () => {
+
+				const level = reference( 'level', 'float', settings );
+				return vec4( level, level, level.mul( 2 ), 1 );
+
+			} );
+			probe( 'reference_texture', () => reference( 'map', 'texture', { map: map() } ) );
+			probe( 'renderer_reference', () => vec4( rendererReference( 'toneMappingExposure', 'float' ), 0, 0, 1 ) );
+			probe( 'material_reference', () => vec4( materialReference( 'color', 'color' ), materialReference( 'opacity', 'float' ).add( 0.5 ) ) );
+			probe( 'material_reference_texture', () => materialReference( 'map', 'texture' ).mul( 0.5 ), ( material ) => ( material.map = map() ) );
+
+			probe( 'builtin_name', () => vec4( builtin( 'output.color.x' ), 0, 0, 1 ) );
+
+			const normalProbe = ( name, scale, configure ) => probe( name, () => {
+
+				const node = normalMap( vec3( uv(), 1 ), scale() );
+				configure( node );
+				return vec4( node, 1 );
+
+			} );
+			normalProbe( 'normal_map_object', () => null, ( node ) => ( node.normalMapType = THREE.ObjectSpaceNormalMap ) );
+			normalProbe( 'normal_map_object_scaled', () => vec2( 0.5, 0.25 ), ( node ) => ( node.normalMapType = THREE.ObjectSpaceNormalMap ) );
+			normalProbe( 'normal_map_rg', () => null, ( node ) => ( node.unpackNormalMode = THREE.NormalRGPacking ) );
+			normalProbe( 'normal_map_rg_scaled', () => vec2( 0.5, 0.25 ), ( node ) => ( node.unpackNormalMode = THREE.NormalRGPacking ) );
+			probe( 'normal_map_ga', () => {
+
+				const node = normalMap( vec4( uv(), x(), 1 ) );
+				node.unpackNormalMode = THREE.NormalGAPacking;
+				return vec4( node, 1 );
+
+			} );
+			const materialNormalProbe = ( name, configure ) => probe( name, () => vec4( materialNormal, 1 ), ( material ) => {
+
+				material.normalMap = map();
+				material.normalMapType = THREE.TangentSpaceNormalMap;
+				material.normalScale = new THREE.Vector2( 1, 1 );
+				configure( material );
+
+			} );
+			materialNormalProbe( 'material_normal_flat', ( material ) => {
+
+				material.flatShading = true;
+				material.side = THREE.DoubleSide;
+
+			} );
+			materialNormalProbe( 'material_normal_object', ( material ) => ( material.normalMapType = THREE.ObjectSpaceNormalMap ) );
+			materialNormalProbe( 'material_normal_rg', ( material ) => ( material.normalMap = new THREE.DataTexture( new Uint8Array( 2 ), 1, 1, THREE.RGFormat ) ) );
+
+			probe( 'tone_mapping_none', () => toneMapping( THREE.NoToneMapping, float( 1 ), vec4( uv(), 0.25, 1 ) ) );
+			probe( 'tone_mapping_linear', () => toneMapping( THREE.LinearToneMapping, float( 2 ), vec4( uv(), 0, 1 ) ) );
+			probe( 'tone_mapping_custom', () => toneMapping( THREE.CustomToneMapping, float( 2 ), vec4( uv(), 0, 1 ) ) );
+
+			init();
+
+			async function init() {
+
+				const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+				camera.position.z = 8;
+				const scene = new THREE.Scene();
+				const geometry = new THREE.PlaneGeometry();
+
+				probes.forEach( ( [ name, build, configure ], i ) => {
+
+					const material = new THREE.MeshBasicNodeMaterial();
+					material.name = name;
+					if ( configure ) configure( material );
+					material.fragmentNode = build();
+					const mesh = new THREE.Mesh( geometry, material );
+					mesh.userData.level = 0.5;
+					mesh.position.set( ( i % 9 ) - 4, Math.floor( i / 9 ) - 3, 0 );
+					mesh.renderOrder = i;
+					mesh.frustumCulled = false;
+					scene.add( mesh );
+
+				} );
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.library.addToneMapping( ( color, exposure ) => color.mul( exposure ).add( 0.125 ), THREE.CustomToneMapping );
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+				renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+			}
+
+		</script>
+	</body>
+</html>

@@ -547,6 +547,17 @@ pub enum UniformSource {
     /// the callback receives the object itself and answers from whatever the
     /// application keyed to it. See `docs/nodes.md` §18.
     ObjectUpdate(ObjectUpdate),
+    /// `materialReference( property, type )` — a property of the material
+    /// being drawn, by three's name; see
+    /// [`ReferenceObject`](crate::nodes::ReferenceObject).
+    MaterialReference {
+        /// The property's path in three's spelling.
+        property: Rc<str>,
+        /// The type it is read as.
+        ty: Type,
+    },
+    /// `rendererReference( property, type )`.
+    RendererReference(crate::nodes::RendererProperty),
     /// A uniform that holds a *reference* to an application object and reads
     /// it when the buffer is written: three's `uniform( skinnedMesh.bindMatrix
     /// )` (the `Matrix4` itself, not a copy of its elements) and
@@ -813,6 +824,7 @@ impl UniformSource {
             | UniformSource::Value(_)
             | UniformSource::Settable(_)
             | UniformSource::ObjectUpdate(_)
+            | UniformSource::MaterialReference { .. }
             | UniformSource::Live(_) => UpdateType::Object,
             _ => UpdateType::Render,
         }
@@ -964,6 +976,18 @@ pub enum BufferSource {
     /// elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// `referenceBuffer( property, type, count )` over the object being drawn:
+    /// already padded elements, rewritten per draw.
+    ObjectUpdate(ObjectUpdate),
+    /// `BufferAttributeNode` over a `BufferAttribute` the application made.
+    /// Only ever a vertex buffer; the format, stride and offset are the
+    /// attribute's.
+    VertexAttribute {
+        /// The attribute the shader reads.
+        attribute: AttributeRef,
+        /// `DynamicDrawUsage`: uploaded once per pass.
+        dynamic: bool,
+    },
     /// `buffer( value, type, count )` — the application's own array, uploaded
     /// when its version moves.
     Value(BufferValue),
@@ -1133,6 +1157,17 @@ impl PartialEq for SkeletonRef {
     }
 }
 
+/// The attribute behind [`BufferSource::VertexAttribute`], compared by
+/// identity.
+#[derive(Clone)]
+pub struct AttributeRef(pub(crate) Rc<crate::core::BufferAttribute>);
+
+impl PartialEq for AttributeRef {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// One member of a [`StructLayout`] — an entry of `struct( { … } )`'s object.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructMember {
@@ -1254,6 +1289,46 @@ pub struct InstanceBuffer {
     /// `StorageBufferAttribute` read through `.toAttribute()`, which is not an
     /// `InstancedBufferAttribute`. `false` for everything else here.
     pub per_vertex: bool,
+}
+
+impl InstanceBuffer {
+    /// `GPUVertexBufferLayout.arrayStride`.
+    pub(crate) fn array_stride(&self) -> u64 {
+        match &self.source {
+            BufferSource::VertexAttribute { attribute, .. } => {
+                attribute.0.desc("", 0).array_stride()
+            }
+            _ => (self.item_size * std::mem::size_of::<f32>()) as u64,
+        }
+    }
+
+    /// The byte offset of the component `offset` 32-bit words into an item.
+    pub(crate) fn byte_offset(&self, offset: usize) -> u64 {
+        let item = match &self.source {
+            BufferSource::VertexAttribute { attribute, .. } => attribute.0.desc("", 0).offset(),
+            _ => 0,
+        };
+        item + (offset * std::mem::size_of::<f32>()) as u64
+    }
+
+    /// Whether both bind as one vertex buffer: two views of one
+    /// `InterleavedBuffer` do, as do two nodes over one attribute.
+    pub(crate) fn same_vertex_buffer(&self, other: &Self) -> bool {
+        match (&self.source, &other.source) {
+            (
+                BufferSource::VertexAttribute { attribute, dynamic },
+                BufferSource::VertexAttribute {
+                    attribute: other_attribute,
+                    dynamic: other_dynamic,
+                },
+            ) => {
+                dynamic == other_dynamic
+                    && self.per_vertex == other.per_vertex
+                    && attribute.0.buffer_key() == other_attribute.0.buffer_key()
+            }
+            _ => self.id == other.id,
+        }
+    }
 }
 
 /// `BufferNode` — `buffer( array, type, count )`.
@@ -2058,6 +2133,32 @@ pub enum Node {
     },
     /// A WGSL builtin input.
     Builtin(Builtin),
+    /// `BuiltinNode` — a name written into the shader as it is.
+    NamedBuiltin {
+        /// The WGSL name.
+        name: Rc<str>,
+    },
+    /// `ArrayNode` — `array( [ node, … ] )`, whose elements are nodes.
+    /// [`ConstArray`](Node::ConstArray) is the literal one.
+    Array {
+        /// The array's element type.
+        element_ty: Type,
+        /// The number of elements.
+        count: usize,
+        /// The elements; `None` fills the array with the type's default.
+        values: Option<Vec<NodeRef>>,
+    },
+    /// `SetNode` — `source` with `len` components from `start` on replaced.
+    Set {
+        /// The vector the other components come from.
+        source: NodeRef,
+        /// The first component replaced.
+        start: usize,
+        /// How many components are replaced.
+        len: usize,
+        /// The new components.
+        value: NodeRef,
+    },
     /// `ComputeNode` used as a value — `Fn( () => { …; return x } )().compute(
     /// count )` set as a material's `positionNode`. Outside the compute stage
     /// it generates `output` (`properties.outputComputeNode`); the kernel
@@ -2545,6 +2646,9 @@ impl NodeRef {
             Node::AttributeOr { attribute, .. } => attribute.ty(),
             Node::InstancedAttribute { ty, .. } => *ty,
             Node::Builtin(b) => b.ty(),
+            Node::NamedBuiltin { .. } => Type::F32,
+            Node::Array { element_ty, .. } => *element_ty,
+            Node::Set { source, .. } => source.ty(),
             Node::Var(v) => v.ty,
             Node::VarIntent(v) => v.ty,
             Node::DefaultUv { uv, .. } => uv.ty(),
@@ -2747,6 +2851,11 @@ impl std::hash::Hash for UniformSource {
             // moves between draws while the program stays one program.
             UniformSource::Settable(cell) => cell.hash(state),
             UniformSource::Live(value) => value.hash(state),
+            UniformSource::MaterialReference { property, ty } => {
+                property.hash(state);
+                ty.hash(state);
+            }
+            UniformSource::RendererReference(property) => property.hash(state),
             _ => {}
         }
     }
@@ -2787,6 +2896,11 @@ impl std::hash::Hash for BufferSource {
             BufferSource::InstancedAttribute(attribute)
             | BufferSource::PreviousInstancedAttribute(attribute) => {
                 attribute.address().hash(state)
+            }
+            BufferSource::ObjectUpdate(update) => update.hash(state),
+            BufferSource::VertexAttribute { attribute, dynamic } => {
+                (Rc::as_ptr(&attribute.0) as usize).hash(state);
+                dynamic.hash(state);
             }
             BufferSource::InstanceMatrix
             | BufferSource::PreviousInstanceMatrix
@@ -2907,6 +3021,14 @@ impl std::fmt::Debug for BufferSource {
                 .finish(),
             BufferSource::LightProbe(index) => f.debug_tuple("LightProbe").field(index).finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::ObjectUpdate(update) => {
+                f.debug_tuple("ObjectUpdate").field(update).finish()
+            }
+            BufferSource::VertexAttribute { attribute, dynamic } => f
+                .debug_struct("VertexAttribute")
+                .field("count", &attribute.0.count())
+                .field("dynamic", dynamic)
+                .finish(),
         }
     }
 }

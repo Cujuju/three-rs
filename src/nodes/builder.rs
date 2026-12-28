@@ -10,11 +10,15 @@
 //! the statements left to right, letting each node emit the lines it needs
 //! before the line that uses it.
 
+mod arrays;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::core::{AttributeDesc, AttributeLayout};
+
+use crate::textures::Texture;
 
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode, UpdateReference};
 use super::lighting::{LightRead, NodeLighting};
@@ -484,19 +488,16 @@ impl NodeProgram {
                     }
                 }
                 AttributeSource::Instance { buffer, offset } => {
-                    let id = Rc::as_ptr(buffer) as *const u8 as usize;
                     let existing = out.iter_mut().find(|desc| match &desc.source {
-                        VertexBufferSource::Instance(other) => {
-                            Rc::as_ptr(other) as *const u8 as usize == id
-                        }
+                        VertexBufferSource::Instance(other) => other.same_vertex_buffer(buffer),
                         VertexBufferSource::Geometry(_) => false,
                     });
-                    let entry = (location, slot.ty, (*offset * 4) as u64, slot.format);
+                    let entry = (location, slot.ty, buffer.byte_offset(*offset), slot.format);
                     match existing {
                         Some(desc) => desc.attributes.push(entry),
                         None => out.push(VertexBufferDesc {
                             source: VertexBufferSource::Instance(buffer.clone()),
-                            array_stride: (buffer.item_size * 4) as u64,
+                            array_stride: buffer.array_stride(),
                             instanced: !buffer.per_vertex,
                             attributes: vec![entry],
                         }),
@@ -1043,6 +1044,8 @@ pub struct NodeBuilder {
     geometry_has_normal: bool,
     /// [`MaterialFlow::needs_previous_data`] for the flow being built.
     needs_previous_data: bool,
+    /// [`MaterialFlow::material_textures`] for the flow being built.
+    material_textures: Vec<(&'static str, Texture)>,
     /// [`MaterialFlow::geometry_attributes`] for the flow being built.
     geometry_attributes: Vec<AttributeDesc>,
     /// [`MaterialFlow::clip_distances`] for the flow being built.
@@ -1080,6 +1083,17 @@ fn struct_layout_of(node: &NodeRef) -> Option<Rc<super::node::StructLayout>> {
         Node::Block { result, .. } => struct_layout_of(result),
         Node::Var(v) | Node::VarIntent(v) => struct_layout_of(&v.value),
         _ => None,
+    }
+}
+
+/// A variable inherits the full WGSL type of its initializer.
+fn variable_type(v: &super::node::VarDef) -> String {
+    if let Some((element_ty, count)) = v.value.array_shape() {
+        return arrays::array_type(element_ty, count);
+    }
+    match struct_layout_of(&v.value) {
+        Some(layout) if v.ty == Type::Void => layout.name.to_string(),
+        _ => wgsl::type_name(v.ty).to_string(),
     }
 }
 
@@ -1180,6 +1194,7 @@ impl NodeBuilder {
             geometry_has_tangent: true,
             geometry_has_normal: true,
             needs_previous_data: false,
+            material_textures: Vec::new(),
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             weak_texture_updates: false,
@@ -1503,6 +1518,7 @@ impl NodeBuilder {
             | Node::Attribute { .. }
             | Node::InstancedAttribute { .. }
             | Node::Builtin(_)
+            | Node::NamedBuiltin { .. }
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
             Node::Compute { output, .. } => vec![output.clone()],
@@ -1524,6 +1540,8 @@ impl NodeBuilder {
             Node::Cast { node, .. } => vec![node.clone()],
             Node::Neg { node, .. } => vec![node.clone()],
             Node::Join { args, .. } => args.clone(),
+            Node::Array { values, .. } => values.iter().flatten().cloned().collect(),
+            Node::Set { source, value, .. } => vec![value.clone(), source.clone()],
             Node::Element { node, index, .. } => vec![node.clone(), index.clone()],
             Node::Texture { uv, mode, .. } => {
                 let mut v = vec![uv.clone()];
@@ -2366,6 +2384,14 @@ impl NodeBuilder {
         self.generate(stmt)
     }
 
+    /// The map `property` names on the material being built.
+    pub(crate) fn material_texture(&self, property: &str) -> Option<Texture> {
+        self.material_textures
+            .iter()
+            .find(|(name, _)| *name == property)
+            .map(|(_, map)| map.clone())
+    }
+
     fn usage_of(&self, node: &NodeRef) -> u32 {
         let key = node.key();
         self.usage_owner(node)
@@ -2395,9 +2421,11 @@ impl NodeBuilder {
             // `negate()` is `MathNode.NEGATE`, so it is shared like any
             // other math node (`GodraysNode`'s ray-plane `t`, read three
             // times).
-            Node::Op { .. } | Node::Math { .. } | Node::Neg { .. } | Node::Join { .. } => {
-                self.usage_of(node) > 1
-            }
+            Node::Op { .. }
+            | Node::Math { .. }
+            | Node::Neg { .. }
+            | Node::Join { .. }
+            | Node::Set { .. } => self.usage_of(node) > 1,
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
             Node::Call { def, .. } if def.layout => self.usage_of(node) > 1,
@@ -3700,7 +3728,7 @@ impl NodeBuilder {
                 let buffer = buffer.clone();
                 let index = index.clone();
                 let name = self.buffer_snippet(&buffer);
-                let idx = self.generate(&index);
+                let idx = self.element_index(&index);
                 format!("{name}.value[ {idx} ]")
             }
 
@@ -3738,7 +3766,7 @@ impl NodeBuilder {
                     .push(AttributeSlot {
                         name: name.clone(),
                         ty: *ty,
-                        format: float_vertex_format(*ty),
+                        format: instance_vertex_format(buffer, *ty),
                         source: AttributeSource::Instance {
                             buffer: buffer.clone(),
                             offset: *offset,
@@ -3748,6 +3776,10 @@ impl NodeBuilder {
             }
 
             Node::Builtin(_) => self.generate_builtin(node),
+            Node::NamedBuiltin { name } => name.to_string(),
+
+            Node::Array { .. } => self.generate_array(node),
+            Node::Set { .. } => self.generate_set(node),
 
             Node::Property { name, ty } => {
                 let ty = *ty;
@@ -3764,21 +3796,11 @@ impl NodeBuilder {
             Node::Var(v) => {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
-                // A struct value's var is declared as the struct:
-                // `ggxReflectionSample( … ).toVar()` is `nodeVar66 =
-                // nodeVar65;` with `var nodeVar66 : StructType0;`.
-                let name = match struct_layout_of(&v.value) {
-                    Some(layout) if v.ty == Type::Void => {
-                        self.declare_var_typed(v.name.as_deref(), layout.name.to_string())
-                    }
-                    _ => {
-                        let name = v
-                            .name
-                            .as_deref()
-                            .map(|name| self.unique_var_name(node, name));
-                        self.declare_var(name.as_deref(), v.ty)
-                    }
-                };
+                let name = v
+                    .name
+                    .as_deref()
+                    .map(|name| self.unique_var_name(node, name));
+                let name = self.declare_var_typed(name.as_deref(), variable_type(&v));
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(self.cache_key(node), name.clone());
                 name
@@ -3792,13 +3814,7 @@ impl NodeBuilder {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
                 let name = self.local_var_name(v.name.as_deref());
-                // A struct value's var is declared as the struct, as a hoisted
-                // var is: `TemporalReprojectNode`'s specular neighbourhood is
-                // `var nodeVar39 : StructType2 = nodeVar37;`.
-                let ty = match struct_layout_of(&v.value) {
-                    Some(layout) if v.ty == Type::Void => layout.name.to_string(),
-                    _ => wgsl::type_name(v.ty).to_string(),
-                };
+                let ty = variable_type(&v);
                 self.emit(format!("var {name} : {ty} = {snippet};"));
                 self.cache_put(self.cache_key(node), name.clone());
                 name
@@ -3869,13 +3885,7 @@ impl NodeBuilder {
             } => {
                 let (inner, index) = (inner.clone(), index.clone());
                 let snippet = self.generate(&inner);
-                // `ArrayElementNode.generate()` builds a non-integer index as
-                // `'uint'`, so a float index comes out as `u32( … )`.
-                let idx = if index.ty() == Type::F32 {
-                    self.format(&index, Type::U32)
-                } else {
-                    self.generate(&index)
-                };
+                let idx = self.element_index(&index);
                 format!("{snippet}[ {idx} ]")
             }
 
@@ -4380,6 +4390,9 @@ pub struct MaterialFlow {
     /// `builder.needsPreviousData()`: the pass's MRT has a `velocity` output.
     /// `false` in [`MaterialFlow::new`].
     pub needs_previous_data: bool,
+    /// The material's maps by three's property name, for
+    /// `materialReference( name, 'texture' )`.
+    pub(crate) material_textures: Vec<(&'static str, Texture)>,
     /// The geometry's attributes as
     /// [`BufferGeometry::attribute_descs`](crate::core::BufferGeometry::attribute_descs)
     /// lists them — `builder.geometry.getAttribute( name )`, which
@@ -4399,6 +4412,19 @@ pub struct MaterialFlow {
     /// the nodes that are only set up there: [`CustomNode`]s and inline
     /// `Fn()` bodies. `None` for a hand-made flow.
     pub(crate) context: Option<BuildContext>,
+}
+
+/// The format of one `ty` view of `buffer`: a `bufferAttribute()` of a vector
+/// or scalar has its attribute's own, a matrix column is always `f32`.
+fn instance_vertex_format(buffer: &InstanceBuffer, ty: Type) -> wgpu::VertexFormat {
+    match &buffer.source {
+        BufferSource::VertexAttribute { attribute, .. }
+            if attribute.0.item_size == ty.components() =>
+        {
+            attribute.0.desc("", 0).vertex_format()
+        }
+        _ => float_vertex_format(ty),
+    }
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -4443,6 +4469,7 @@ impl MaterialFlow {
             geometry_has_tangent: true,
             geometry_has_normal: true,
             needs_previous_data: false,
+            material_textures: Vec::new(),
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             context: None,
@@ -4689,6 +4716,7 @@ impl NodeBuilder {
         self.geometry_has_tangent = flow.geometry_has_tangent;
         self.geometry_has_normal = flow.geometry_has_normal;
         self.needs_previous_data = flow.needs_previous_data;
+        self.material_textures.clone_from(&flow.material_textures);
         self.geometry_attributes
             .clone_from(&flow.geometry_attributes);
         self.clip_distances = flow.clip_distances;
@@ -4797,16 +4825,26 @@ impl NodeBuilder {
         // `InstanceBuffer`. Buffer *identity* is deliberately not hashed — it
         // changes every frame for the instance matrix, and the per-draw program
         // (not the cached one) is what resolves resources.
-        for slot in &attributes {
+        for (location, slot) in attributes.iter().enumerate() {
             slot.name.hash(&mut hasher);
             slot.ty.hash(&mut hasher);
             slot.format.hash(&mut hasher);
             match &slot.source {
                 AttributeSource::Geometry(geometry) => geometry.hash(&mut hasher),
                 AttributeSource::Instance { buffer, offset } => {
-                    buffer.item_size.hash(&mut hasher);
+                    buffer.array_stride().hash(&mut hasher);
                     buffer.per_vertex.hash(&mut hasher);
-                    offset.hash(&mut hasher);
+                    buffer.byte_offset(*offset).hash(&mut hasher);
+                    // The first slot bound through the same vertex buffer.
+                    attributes[..location]
+                        .iter()
+                        .position(|other| match &other.source {
+                            AttributeSource::Instance { buffer: other, .. } => {
+                                other.same_vertex_buffer(buffer)
+                            }
+                            AttributeSource::Geometry(_) => false,
+                        })
+                        .hash(&mut hasher);
                 }
             }
         }

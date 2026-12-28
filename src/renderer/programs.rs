@@ -552,6 +552,10 @@ pub struct UniformContext<'a> {
     /// drawn — see [`crate::nodes::NodeFrame`]. `None` outside a scene pass
     /// and before a query has resolved.
     pub occluded: Option<&'a std::collections::HashSet<u32>>,
+    /// The material being drawn, for [`UniformSource::MaterialReference`].
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
+    /// The renderer's properties, for [`UniformSource::RendererReference`].
+    pub renderer_properties: crate::nodes::reference::RendererProperties,
     /// `renderObject.clippingContext` — the planes the clipping buffers
     /// ([`BufferSource::ClippingIntersection`] / [`BufferSource::ClippingUnion`])
     /// hold for this draw.
@@ -717,6 +721,8 @@ pub struct UniformContext<'a> {
 impl Default for UniformContext<'_> {
     fn default() -> Self {
         Self {
+            material: None,
+            renderer_properties: Default::default(),
             camera_projection: Matrix4::identity(),
             camera_view: Matrix4::identity(),
             camera_world: Matrix4::identity(),
@@ -815,7 +821,7 @@ impl Default for UniformContext<'_> {
     }
 }
 
-impl UniformContext<'_> {
+impl<'a> UniformContext<'a> {
     /// The light `UniformSource::Light*( index )` names, if the draw has it.
     pub(crate) fn light(&self, index: usize) -> Option<&LightState> {
         self.slot_lights
@@ -901,6 +907,16 @@ impl UniformContext<'_> {
         }
     }
 
+    /// `nodeFrame` as an object-update node of this draw sees it.
+    pub(crate) fn node_frame(&self) -> crate::nodes::NodeFrame<'a> {
+        crate::nodes::NodeFrame {
+            object: self.object.expect(
+                "three-rs: an object-update uniform is only reachable from a draw that has a render object",
+            ),
+            occluded: self.occluded,
+        }
+    }
+
     /// `Bindings.updateBinding()`: the bytes of one generated uniform struct,
     /// each member written at the offset the builder gave it.
     pub fn bytes(&self, members: &[UniformMember], size: u32) -> Vec<u8> {
@@ -908,18 +924,10 @@ impl UniformContext<'_> {
 
         for member in members {
             let offset = member.offset as usize;
-            // A multi-row dispatch can exceed the exact integer range of
-            // f32. Write baked u32 uniforms (including the tail guard)
-            // directly from their original f64 values.
-            if let UniformSource::Value(values) = &member.source {
-                if member.ty.component_type() == Type::U32 {
-                    for (slot, &v) in values.iter().enumerate() {
-                        let start = offset + slot * 4;
-                        data[start..start + 4].copy_from_slice(&(v as u32).to_ne_bytes());
-                    }
-                    continue;
-                }
-            }
+            // Keep integers exact through serialization, including live object IDs.
+            let mut write = |values: &[f64]| {
+                write_uniform_words(&mut data[offset..], member.ty, values);
+            };
             let values: Vec<f32> = match &member.source {
                 UniformSource::CameraProjectionMatrix => {
                     self.camera_projection.to_f32_array().to_vec()
@@ -961,7 +969,9 @@ impl UniformContext<'_> {
                 UniformSource::MaterialRefractionRatio => {
                     vec![self.material_refraction_ratio as f32]
                 }
-                UniformSource::CameraNormalMatrix => Matrix3::identity().to_padded_f32_array().to_vec(),
+                UniformSource::CameraNormalMatrix => {
+                    Matrix3::identity().to_padded_f32_array().to_vec()
+                }
                 UniformSource::HighpModelViewMatrix => {
                     let mut model_view = Matrix4::identity();
                     model_view.multiply_matrices(&self.camera_view, &self.model_world);
@@ -974,7 +984,9 @@ impl UniformContext<'_> {
                     normal_matrix.get_normal_matrix(&model_view);
                     normal_matrix.to_padded_f32_array().to_vec()
                 }
-                UniformSource::Object3D { scope, object } => self.object_3d(*scope, object.as_ref()),
+                UniformSource::Object3D { scope, object } => {
+                    self.object_3d(*scope, object.as_ref())
+                }
                 UniformSource::MaterialEnvIntensity => vec![self.material_env_intensity as f32],
                 UniformSource::MaterialAoMapIntensity => {
                     vec![self.material_ao_map_intensity as f32]
@@ -1139,11 +1151,9 @@ impl UniformContext<'_> {
                 UniformSource::ObjectCenter => {
                     vec![self.object_center.x as f32, self.object_center.y as f32]
                 }
-                UniformSource::PreviousModelWorldMatrix => self
-                    .velocity
-                    .previous_model_world
-                    .to_f32_array()
-                    .to_vec(),
+                UniformSource::PreviousModelWorldMatrix => {
+                    self.velocity.previous_model_world.to_f32_array().to_vec()
+                }
                 UniformSource::VelocityProjectionMatrix => {
                     self.velocity.current_projection.to_f32_array().to_vec()
                 }
@@ -1177,7 +1187,9 @@ impl UniformContext<'_> {
                 UniformSource::ShadowCameraNear(i) => {
                     vec![self.light_at(*i).shadow_camera_near as f32]
                 }
-                UniformSource::ShadowCameraFar(i) => vec![self.light_at(*i).shadow_camera_far as f32],
+                UniformSource::ShadowCameraFar(i) => {
+                    vec![self.light_at(*i).shadow_camera_far as f32]
+                }
                 UniformSource::ShadowBias(i) => vec![self.light_at(*i).shadow_bias as f32],
                 UniformSource::ShadowNormalBias(i) => {
                     vec![self.light_at(*i).shadow_normal_bias as f32]
@@ -1190,29 +1202,39 @@ impl UniformContext<'_> {
                     let s = self.light_at(*i).shadow_map_size;
                     vec![s.x as f32, s.y as f32]
                 }
-                UniformSource::ShadowIntensity(i) => vec![self.light_at(*i).shadow_intensity as f32],
+                UniformSource::ShadowIntensity(i) => {
+                    vec![self.light_at(*i).shadow_intensity as f32]
+                }
                 UniformSource::ToneMappingExposure => vec![self.tone_mapping_exposure as f32],
-                UniformSource::Value(values) => values.iter().map(|&v| v as f32).collect(),
-                // Read per draw, so `sampleWeight.value = …` between two
-                // `render_quad()` calls reaches the second one's buffer.
-                UniformSource::Settable(cell) => cell.get().iter().map(|&v| v as f32).collect(),
-                // Read when the buffer is written, from the object it names.
-                UniformSource::Live(value) => value.get().iter().map(|&v| v as f32).collect(),
-                // `Node.update( frame )` for a `NodeUpdateType.OBJECT` node,
-                // run here rather than in a separate pre-pass because here is
-                // where three runs it too: `Bindings.updateBindings()` calls
-                // `nodeFrame.updateBeforeNode`/`updateNode` for the render
-                // object whose buffer it is about to write.
-                UniformSource::ObjectUpdate(update) => update
-                    .value(&crate::nodes::NodeFrame {
-                        object: self.object.expect(
-                            "three-rs: an object-update uniform is only reachable from a draw that has a render object",
-                        ),
-                        occluded: self.occluded,
-                    })
-                    .iter()
-                    .map(|&v| v as f32)
-                    .collect(),
+                UniformSource::Value(values) => {
+                    write(values);
+                    continue;
+                }
+                UniformSource::Settable(cell) => {
+                    write(&cell.get());
+                    continue;
+                }
+                UniformSource::Live(value) => {
+                    write(&value.get());
+                    continue;
+                }
+                UniformSource::MaterialReference { property, ty } => {
+                    let material = self
+                        .material
+                        .expect("three-rs: materialReference() is only readable from a material");
+                    write(&crate::nodes::tsl::material_reference_value(
+                        material, property, *ty,
+                    ));
+                    continue;
+                }
+                UniformSource::RendererReference(property) => {
+                    write(&[self.renderer_properties[*property as usize]]);
+                    continue;
+                }
+                UniformSource::ObjectUpdate(update) => {
+                    write(&update.value(&self.node_frame()));
+                    continue;
+                }
             };
 
             if member.ty.component_type() == Type::U32 {
@@ -1229,6 +1251,30 @@ impl UniformContext<'_> {
         }
 
         data
+    }
+}
+
+/// The bytes of `count` `element_ty` elements of a uniform array, from
+/// components already padded to its stride; missing ones are zero.
+pub(crate) fn uniform_array_bytes(element_ty: Type, count: usize, values: &[f64]) -> Vec<u8> {
+    let mut bytes = vec![0; count * element_ty.components() * size_of::<u32>()];
+    write_uniform_words(&mut bytes, element_ty, values);
+    bytes
+}
+
+fn write_uniform_words(bytes: &mut [u8], element_ty: Type, values: &[f64]) {
+    let word = match element_ty.component_type() {
+        Type::U32 => |v: f64| (v as u32).to_ne_bytes(),
+        Type::I32 => |v: f64| (v as i32).to_ne_bytes(),
+        _ => |v: f64| (v as f32).to_ne_bytes(),
+    };
+    for (slot, &value) in bytes
+        .as_chunks_mut::<{ size_of::<u32>() }>()
+        .0
+        .iter_mut()
+        .zip(values)
+    {
+        slot.copy_from_slice(&word(value));
     }
 }
 
