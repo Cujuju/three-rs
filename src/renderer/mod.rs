@@ -7,6 +7,7 @@ mod bindings;
 mod canvas_target;
 pub mod cube_render_target;
 mod direct_render_pipeline;
+mod framebuffer_copy;
 mod info;
 mod mipmap;
 mod occlusion;
@@ -37,6 +38,7 @@ pub use canvas_target::CanvasTarget;
 use canvas_target::{CanvasFramebuffer, ParkedCanvas};
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
+pub use framebuffer_copy::FramebufferRectangle;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
 pub use pass::{

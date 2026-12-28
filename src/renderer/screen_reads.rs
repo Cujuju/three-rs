@@ -101,7 +101,7 @@ impl BoundRead {
 }
 
 /// Make `gpu` the texture behind `texture`.
-fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
+pub(super) fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
     if texture.has_gpu() && texture.with_gpu(|current| current == gpu) {
         return;
     }
@@ -112,7 +112,7 @@ fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
 
 /// Make `gpu` the texture behind `depth`. The type follows the source, as
 /// three's `updateTexture( framebufferTexture, { renderTarget } )` does.
-fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
+pub(super) fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
     let texture_type = match gpu.format() {
         wgpu::TextureFormat::Depth32Float => TextureType::Float,
         _ => TextureType::UnsignedInt,
@@ -128,12 +128,12 @@ fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
 
 /// What a destination has to match to be used again.
 #[derive(Clone, Copy, PartialEq)]
-struct DestinationShape {
-    width: u32,
-    height: u32,
-    format: wgpu::TextureFormat,
-    mip_level_count: u32,
-    sample_count: u32,
+pub(super) struct DestinationShape {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) mip_level_count: u32,
+    pub(super) sample_count: u32,
 }
 
 impl Destinations {
@@ -225,11 +225,7 @@ impl Renderer {
     ///
     /// Outside a pass — nothing to copy from — the texture still gets a GPU
     /// texture, 1×1, so that the draw that binds it has something to bind.
-    pub(crate) fn copy_framebuffer_to_texture(
-        &mut self,
-        texture: &Texture,
-        generate_mipmaps: bool,
-    ) {
+    pub(crate) fn request_framebuffer_copy(&mut self, texture: &Texture, generate_mipmaps: bool) {
         let (width, height, format, copy) = match &self.screen_reads {
             Some(reads) => (reads.width, reads.height, reads.color_format, reads.color),
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
@@ -265,9 +261,9 @@ impl Renderer {
 
     /// `renderer.copyFramebufferToTexture( depthTexture )` — the depth
     /// attachment, for `viewportDepthTexture()`. As
-    /// [`copy_framebuffer_to_texture`](Self::copy_framebuffer_to_texture),
+    /// [`request_framebuffer_copy`](Self::request_framebuffer_copy),
     /// into `multisampled` when the pass is.
-    pub(crate) fn copy_framebuffer_to_depth_texture(
+    pub(crate) fn request_framebuffer_depth_copy(
         &mut self,
         single: &DepthTexture,
         multisampled: &DepthTexture,
@@ -327,15 +323,22 @@ impl Renderer {
             .screen_reads
             .as_ref()
             .and_then(|reads| reads.target.clone());
+        self.framebuffer_copy_destination(id, owner, target, shape, label)
+    }
+
+    /// This renderer's texture for framebuffer copies into the texture `id`,
+    /// one for each `target` it is given.
+    pub(super) fn framebuffer_copy_destination(
+        &mut self,
+        id: usize,
+        owner: TextureOwner,
+        target: Option<(usize, TextureOwner)>,
+        shape: DestinationShape,
+        label: &'static str,
+    ) -> wgpu::Texture {
         let key = (id, target.as_ref().map(|(id, _)| *id));
         if let Some(gpu) = self.screen_read_textures.get(&key, shape) {
             return gpu;
-        }
-        let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
-        // The mip pass draws into each level, and WebGPU asks for the usage
-        // on every multisampled texture.
-        if shape.mip_level_count > 1 || shape.sample_count > 1 {
-            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
         }
         let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -348,7 +351,11 @@ impl Renderer {
             sample_count: shape.sample_count,
             dimension: wgpu::TextureDimension::D2,
             format: shape.format,
-            usage,
+            // `WebGPUTextureUtils.createTexture()`: a copy can be drawn into.
+            usage: wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         self.screen_read_textures.insert(

@@ -32,6 +32,7 @@ three-rs/renderer_depth_material
 three-rs/renderer_env_map_params
 three-rs/renderer_external_buffer
 three-rs/renderer_external_device
+three-rs/renderer_framebuffer_copy
 three-rs/renderer_gltf_primitives
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
