@@ -1172,7 +1172,7 @@ Partial: none.
 | `textureBicubic` | Present | texture_bicubic (src/nodes/tsl.rs:4502) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
 | `texture` | Present | texture (src/nodes/tsl.rs:3056) | tests/nodes_texture_wgsl.rs, webgpu_materials (graded) |  |
 | `uniformTexture` | Present | uniform_texture (src/nodes/tsl/uniform_texture.rs:36) | tests/nodes_display_nodes_wgsl.rs (uniform_textures_do_not_merge), tests/renderer_viewport_depth.rs (uniform_texture_swaps_without_a_build) | takes the first texture; three also takes none |
-| `textureLoad` | Present | texture_load, texture_load_level (src/nodes/tsl.rs:6352), texture_load_texel, texture_load_array, texture_load_array_level, depth_texture_load | tests/nodes_display_nodes_wgsl.rs (texture_load_takes_a_level), webgpu_mesh_batch (graded) | separate functions by texture kind (see also `texture3DLoad`); the renderer uploads one level of a DataArrayTexture |
+| `textureLoad` | Present | texture_load, texture_load_level (src/nodes/tsl.rs:6389), texture_load_texel, texture_load_array, texture_load_array_level, depth_texture_load | tests/nodes_display_nodes_wgsl.rs (texture_load_takes_a_level), webgpu_mesh_batch (graded) | separate functions by texture kind (see also `texture3DLoad`); the renderer uploads one level of a DataArrayTexture |
 | `textureLevel` | Present | texture_level (src/nodes/tsl.rs:3422) | webgpu_equirectangular (graded) |  |
 | `sampler` | Present | sampler (src/nodes/tsl/uniform_texture.rs:171) | tests/nodes_display_nodes_wgsl.rs (samplers_are_wgsl_arguments) | takes the Texture, not a texture node |
 | `samplerComparison` | Present | sampler_comparison (src/nodes/tsl/uniform_texture.rs:177) | tests/nodes_display_nodes_wgsl.rs (samplers_are_wgsl_arguments) | takes the DepthTexture, not a texture node |
@@ -1464,7 +1464,7 @@ Partial: none.
 | `posterize` | Present | posterize (src/nodes/tsl.rs:4858) | webgpu_backdrop (graded) |  |
 | `frontFacing` | Present | front_facing (src/nodes/tsl.rs:2062) | webgpu_tsl_angular_slicing (graded) |  |
 | `faceDirection` | Present | face_direction (src/nodes/tsl.rs:2067) | indirect: used by src/nodes/tsl.rs |  |
-| `negateOnBackSide` | Present | negate_on_back_side (src/nodes/tsl.rs:258) | tests/nodes_display_nodes_wgsl.rs (negate_on_back_side_reads_the_material) |  |
+| `negateOnBackSide` | Present | negate_on_back_side (src/nodes/tsl.rs:260) | tests/nodes_display_nodes_wgsl.rs (negate_on_back_side_reads_the_material) |  |
 | `directionToFaceDirection` | Present | direction_to_face_direction (src/nodes/tsl.rs:231) | tests/nodes_tsl_batch.rs (direction_to_face_direction_matches, direction_to_face_direction_single_sided_matches) | takes the material side, which three reads from the builder (docs/nodes.md §68.3) |
 | `normalMap` | Present | normal_map_scaled (src/nodes/tsl.rs:1470) | indirect: used by src/materials/node_material.rs |  |
 | `premultiplyAlpha` | Present | premultiply_alpha (src/nodes/tsl.rs:4689) | indirect: used by src/nodes/display/gaussian_blur.rs |  |
