@@ -75,8 +75,8 @@ use shadow_targets::{slot_states, ShadowScene, ShadowTargets};
 
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::{
-    merged_f32_byte_ranges, BufferGeometry, BufferKey, Group, InterleavedBuffer, Layers, ObjectRef,
-    UpdateRange, UploadPlan, Usage, WeakObjectRef,
+    merged_f32_byte_ranges, BufferAttribute, BufferGeometry, BufferKey, Group, InterleavedBuffer,
+    Layers, ObjectRef, UpdateRange, UploadPlan, Usage, WeakObjectRef,
 };
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
@@ -245,6 +245,13 @@ struct InterleavedBufferEntry {
     buffer: wgpu::Buffer,
     version: u32,
     owner: Weak<InterleavedBuffer>,
+}
+
+/// The GPU buffer of a `bufferAttribute()` whose attribute owns its array.
+struct VertexAttributeBuffer {
+    buffer: wgpu::Buffer,
+    version: u32,
+    owner: Weak<BufferAttribute>,
 }
 
 /// One geometry's uploaded index buffer and the attribute identity/version it
@@ -1666,6 +1673,9 @@ pub struct Renderer {
     /// The `DynamicDrawUsage` buffers this pass has uploaded, so that draws
     /// sharing one upload it once: three's `Geometries.attributeCall`.
     dynamic_uploads: HashSet<BufferKey>,
+    /// `bufferAttribute()` buffers over attributes that own their array, keyed
+    /// by [`BufferKey`]; swept like `interleaved_buffers`.
+    vertex_attribute_buffers: HashMap<BufferKey, VertexAttributeBuffer>,
     /// `instancedArray()` storage, keyed by `BufferId`. Unlike [`buffers`] this
     /// is **never** aged out and never re-uploaded: the buffer *is* the state —
     /// a compute pass writes it and the next frame reads what it wrote — so
@@ -2122,6 +2132,7 @@ impl Renderer {
             attribute_buffers: HashMap::new(),
             interleaved_buffers: HashMap::new(),
             dynamic_uploads: HashSet::new(),
+            vertex_attribute_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
             readback_buffers: Default::default(),
             slot_buffers: HashMap::new(),
@@ -5007,6 +5018,8 @@ impl Renderer {
             let has_material_env = has_material_env_map(&item.material);
             let uniforms = UniformContext {
                 velocity,
+                material: Some(&item.material),
+                renderer_properties: self.reference_properties(),
                 previous_bone_matrices: &item.previous_bone_matrices,
                 slot_lights: &slot_lights,
                 object: object.as_deref(),
@@ -5816,6 +5829,7 @@ impl Renderer {
         // the `NodeFrame`'s, which the last `render()` advanced.
         let uniforms = UniformContext {
             time: self.node_frame.time,
+            renderer_properties: self.reference_properties(),
             ..Default::default()
         };
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);
@@ -6951,16 +6965,17 @@ impl Renderer {
                 wgpu::BufferUsages::UNIFORM,
             );
         }
-        // A `uniformArray()` over an array the application changes, read now.
-        if let BufferSource::Live(value) = source {
-            let mut data = vec![0f32; count * 4];
-            for (out, v) in data.iter_mut().zip(value.get()) {
-                *out = v as f32;
-            }
+        // A `uniformArray()` or `referenceBuffer()`, read now.
+        let live = match source {
+            BufferSource::Live(value) => Some(value.get()),
+            BufferSource::ObjectUpdate(update) => Some(update.value(&uniforms.node_frame())),
+            _ => None,
+        };
+        if let Some(values) = live {
             return self.slot_buffer(
                 slot,
                 "three-rs live uniformArray",
-                bytemuck::cast_slice(&data),
+                &programs::uniform_array_bytes(element_ty, count, &values),
                 wgpu::BufferUsages::UNIFORM,
             );
         }
@@ -7089,6 +7104,9 @@ impl Renderer {
         instance_matrix: &Option<InstanceData>,
         instance_color: &Option<InstanceData>,
     ) -> wgpu::Buffer {
+        if let BufferSource::VertexAttribute { attribute, dynamic } = &buffer.source {
+            return self.vertex_attribute_buffer(&attribute.0, *dynamic);
+        }
         let id = buffer.id.get();
         // `bufferNode.toAttribute()`: the storage buffer a kernel writes,
         // bound as a vertex buffer — one GPU buffer under both names, keyed on
@@ -7133,6 +7151,8 @@ impl Renderer {
             BufferSource::MorphInfluences
             | BufferSource::LightProbe(_)
             | BufferSource::Live(_)
+            | BufferSource::ObjectUpdate(_)
+            | BufferSource::VertexAttribute { .. }
             | BufferSource::BoneMatrices
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
@@ -7145,7 +7165,9 @@ impl Renderer {
             | BufferSource::Struct { .. }
             | BufferSource::StorageData { .. }
             | BufferSource::SkeletonBoneMatrices(_) => {
-                unreachable!("three-rs: this buffer source is resolved by node_buffer")
+                unreachable!(
+                    "three-rs: this buffer source is resolved by node_buffer or instance_buffer"
+                )
             }
             BufferSource::InstanceMatrix => {
                 let attribute = instance_matrix
@@ -8843,12 +8865,85 @@ impl Renderer {
         usage == Usage::DynamicDraw && self.dynamic_uploads.insert(key)
     }
 
+    /// `Attributes.update()` for a `bufferAttribute()`: the attribute's
+    /// buffer, written when its version moved or, for `DynamicDrawUsage`,
+    /// once per pass.
+    fn vertex_attribute_buffer(
+        &mut self,
+        attribute: &Rc<BufferAttribute>,
+        dynamic: bool,
+    ) -> wgpu::Buffer {
+        if let Some(data) = attribute.data_buffer() {
+            self.sync_interleaved_buffer(data, dynamic);
+            return self.interleaved_buffers[&data.id()].buffer.clone();
+        }
+        let key = attribute
+            .buffer_key()
+            .expect("three-rs: bufferAttribute() refuses external attributes");
+        let usage = if dynamic {
+            Usage::DynamicDraw
+        } else {
+            attribute.usage
+        };
+        let dynamic = self.dynamic_upload_due(usage, key);
+        let version = attribute.version();
+        let byte_len = attribute.upload_byte_len() as u64;
+        let existing = self
+            .vertex_attribute_buffers
+            .get(&key)
+            .filter(|entry| entry.buffer.size() == byte_len);
+        let buffer = match existing {
+            Some(entry) if entry.version == version && !dynamic => return entry.buffer.clone(),
+            Some(entry) => {
+                self.write_upload_plan(&entry.buffer, attribute.upload_plan());
+                entry.buffer.clone()
+            }
+            None => self.create_buffer_init(
+                "three-rs bufferAttribute",
+                &attribute.upload_bytes(),
+                wgpu::BufferUsages::VERTEX,
+            ),
+        };
+        attribute.clear_update_ranges();
+        self.info.build.buffers_written += 1;
+        self.vertex_attribute_buffers.insert(
+            key,
+            VertexAttributeBuffer {
+                buffer: buffer.clone(),
+                version,
+                owner: Rc::downgrade(attribute),
+            },
+        );
+        buffer
+    }
+
+    /// The renderer's own properties as `rendererReference()` reads them.
+    fn reference_properties(&self) -> crate::nodes::reference::RendererProperties {
+        use crate::nodes::RendererProperty as P;
+        let flag = |on: bool| f64::from(u8::from(on));
+        let mut values = [0.0; P::COUNT];
+        values[P::ToneMappingExposure as usize] = self.tone_mapping_exposure;
+        values[P::AutoClear as usize] = flag(self.auto_clear);
+        values[P::AutoClearColor as usize] = flag(self.auto_clear_color);
+        values[P::AutoClearDepth as usize] = flag(self.auto_clear_depth);
+        values[P::Opaque as usize] = flag(self.opaque);
+        values[P::Transparent as usize] = flag(self.transparent);
+        values[P::SortObjects as usize] = flag(self.sort_objects);
+        values
+    }
+
     /// Create or refresh the one GPU buffer shared by every view and geometry
     /// referencing `data`, clearing `data`'s update ranges after upload.
-    fn sync_interleaved_buffer(&mut self, data: &Rc<InterleavedBuffer>) {
+    /// `dynamic` writes even when the version has not moved.
+    fn sync_interleaved_buffer(&mut self, data: &Rc<InterleavedBuffer>, dynamic: bool) {
         let id = data.id();
         let version = data.version();
-        let dynamic = self.dynamic_upload_due(data.usage, BufferKey::Interleaved(id));
+        let usage = if dynamic {
+            Usage::DynamicDraw
+        } else {
+            data.usage
+        };
+        let dynamic = self.dynamic_upload_due(usage, BufferKey::Interleaved(id));
         if let Some(entry) = self.interleaved_buffers.get(&id) {
             if entry.version == version && !dynamic {
                 return;
@@ -8918,7 +9013,7 @@ impl Renderer {
                 continue;
             }
             if let Some(data) = attribute.data_buffer() {
-                self.sync_interleaved_buffer(data);
+                self.sync_interleaved_buffer(data, false);
                 continue;
             }
             if buffers.iter().any(|(k, _, _)| *k == key) {
@@ -9076,7 +9171,7 @@ impl Renderer {
             }
             if key.is_none() || attribute.data_buffer().is_some() {
                 if let Some(data) = attribute.data_buffer().filter(|d| !d.is_external()) {
-                    self.sync_interleaved_buffer(data);
+                    self.sync_interleaved_buffer(data, false);
                 }
                 if name == "position" {
                     let count = attribute.count() as u32;
@@ -9435,6 +9530,8 @@ impl Renderer {
         self.geometries
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.interleaved_buffers
+            .retain(|_, entry| entry.owner.strong_count() > 0);
+        self.vertex_attribute_buffers
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();
         self.sweep_readback_buffers();

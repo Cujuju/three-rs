@@ -606,11 +606,9 @@ fn setup_overridden(
             &material.bump_map,
         ) {
             (Some(node), _, _) => Some(node.clone()),
-            (None, Some(map), _) => Some(normal_map_typed(
-                map,
-                material_normal_scale(),
-                material.normal_map_type,
-            )),
+            (None, Some(map), _) => Some(in_sub_build("NORMAL", || {
+                material_normal_map(material, map)
+            })),
             (None, None, Some(bump)) => Some(bump_map(bump, material_bump_scale())),
             (None, None, None) => None,
         }
@@ -888,6 +886,9 @@ fn setup_inner(
         geometry_has_tangent: ctx.has_tangent_attribute,
         geometry_has_normal: !ctx.geometry_missing_normal,
         needs_previous_data,
+        material_textures: crate::nodes::reference::material_textures(material)
+            .map(|(name, map)| (name, map.clone()))
+            .collect(),
         geometry_attributes: ctx.geometry_attributes.clone(),
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         context: Some(crate::nodes::builder::current_context(Clone::clone)),
@@ -1226,6 +1227,10 @@ pub fn tone_mapping_node(mode: ToneMapping, exposure: NodeRef, color: NodeRef) -
         ]),
         ToneMapping::Cineon => vec4_join(vec![
             cineon_tone_mapping(color.clone().rgb(), exposure),
+            color.a(),
+        ]),
+        ToneMapping::Custom(operator) => vec4_join(vec![
+            operator.apply(color.clone().rgb(), exposure),
             color.a(),
         ]),
     }

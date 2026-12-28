@@ -22,7 +22,7 @@ use super::node::{
     SettableValue, Type, UniformGroup, UniformGroupNode, UniformNode, UniformSource, VarDef,
     VaryingDef, SHARED_GROUP_ORDER,
 };
-use crate::materials::{MeshBasicNodeMaterial, NormalMapType, Side};
+use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Matrix3};
 use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
@@ -34,12 +34,16 @@ pub use super::display::color_space::{
 pub use super::display::viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use super::node::{Interpolation, TextureSource};
 
+mod arrays;
 mod bsdf;
 mod buffer;
+mod buffer_attributes;
 mod depth_aware_blur;
 mod gpgpu;
 mod instancing;
 mod lighting;
+mod normal_map;
+mod references;
 mod rnoise;
 mod specular_helpers;
 mod stack;
@@ -47,13 +51,18 @@ mod uniform_texture;
 mod utils;
 mod wrappers;
 pub use super::batch::batch_indirect_index;
+pub use arrays::*;
 pub use bsdf::*;
 pub use buffer::*;
+pub use buffer_attributes::*;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
 pub(crate) use instancing::instance_transform;
 pub use instancing::{instance, instanced_mesh, InstanceAttribute};
 pub use lighting::*;
+pub use normal_map::*;
+pub(crate) use references::material_reference_value;
+pub use references::*;
 pub use rnoise::*;
 pub use specular_helpers::*;
 pub use stack::*;
@@ -323,7 +332,7 @@ pub fn custom(node: impl CustomNode + 'static) -> NodeRef {
 }
 
 /// `subBuild( node, name )` — build `f`'s nodes inside the named layer.
-fn in_sub_build<R>(layer: &'static str, f: impl FnOnce() -> R) -> R {
+pub(crate) fn in_sub_build<R>(layer: &'static str, f: impl FnOnce() -> R) -> R {
     let _layer = push_context(|cx| cx.sub_build = Some(layer));
     f()
 }
@@ -2167,94 +2176,6 @@ pub fn tbn_view_matrix() -> NodeRef {
     node
 }
 
-/// Port of `NormalMapNode` for `TangentSpaceNormalMap` with no scale:
-/// `normalize( TBNViewMatrix * ( texel * 2 - 1 ).xyz )`.
-///
-/// The whole expression is built inside the `NORMAL` sub-build layer, the way
-/// `NodeMaterial.setup()` wraps `setupNormal()` in `subBuild( …, 'NORMAL' )`:
-/// that is what stops `normalView` inside the TBN frame from recursing into
-/// this node, and what prefixes the four vars the layer names.
-pub fn normal_map(node: impl Into<NodeRef>) -> NodeRef {
-    let texel = node.into();
-    in_sub_build("NORMAL", || {
-        tbn_view_matrix()
-            .mul(texel.mul(2.0).sub(1.0).xyz())
-            .normalize()
-    })
-}
-
-/// `normalMap( node, scale )` — the `scaleNode` branch of `NormalMapNode`:
-/// `vec3( ( texel * 2 - 1 ).xy * scale, ( texel * 2 - 1 ).z )` through the TBN.
-///
-/// The unpacked texel is read twice, so it lands in a var of its own; the
-/// no-scale [`normal_map`] reads it once and does not.
-pub fn normal_map_scaled(node: impl Into<NodeRef>, scale: NodeRef) -> NodeRef {
-    let texel = node.into();
-    in_sub_build("NORMAL", || normal_map_scaled_unlayered(texel, scale))
-}
-
-/// [`normal_map_scaled`] outside the `NORMAL` layer — `NormalMapNode` as it
-/// builds in a graph `setupNormal()` does not wrap, such as a
-/// `fragmentNode`'s [`material_normal`].
-fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
-    let scale = normal_map_scale(scale);
-    let unpacked = to_var(None, texel.mul(2.0).sub(1.0));
-    tbn_view_matrix()
-        .mul(vec3_join(vec![unpacked.xy().mul(scale), unpacked.z()]))
-        .normalize()
-}
-
-/// `NormalMapNode`'s scale: the TBN frame is not negated under
-/// `builder.isFlatShading()`, so the scale is.
-fn normal_map_scale(scale: NodeRef) -> NodeRef {
-    if current_context(|cx| cx.flat_shading) {
-        negated_on_back_side(scale)
-    } else {
-        scale
-    }
-}
-
-/// Whether `materialNormal` unpacks the map with `NormalRGPacking`:
-/// `RGFormat`, `RED_GREEN_RGTC2_Format` or `RG11_EAC_Format`. The compressed
-/// two sample as a `vec4`, so the texel's type does not tell.
-fn is_rg_packed(map: &Texture, texel: &NodeRef) -> bool {
-    texel.ty().components() == 2
-        || matches!(
-            map.format(),
-            wgpu::TextureFormat::Bc5RgUnorm | wgpu::TextureFormat::EacRg11Unorm
-        )
-}
-
-/// `materialNormal`'s normal-map arm for a whole map: `NormalMapNode` with the
-/// material's `normalMapType`, and `NormalRGPacking` for a two-channel format.
-pub(crate) fn normal_map_typed(map: &Texture, scale: NodeRef, ty: NormalMapType) -> NodeRef {
-    in_sub_build("NORMAL", || normal_map_typed_unlayered(map, scale, ty))
-}
-
-fn normal_map_typed_unlayered(map: &Texture, scale: NodeRef, ty: NormalMapType) -> NodeRef {
-    let texel = texture(map);
-    match ty {
-        NormalMapType::TangentSpace if is_rg_packed(map, &texel) => {
-            let packed = to_var(None, texel.mul(2.0).sub(1.0));
-            let unpacked = to_var(None, unpack_normal(packed.xy()));
-            tbn_view_matrix()
-                .mul(vec3_join(vec![
-                    unpacked.xy().mul(normal_map_scale(scale)),
-                    unpacked.z(),
-                ]))
-                .normalize()
-        }
-        NormalMapType::TangentSpace => normal_map_scaled_unlayered(texel, scale),
-        NormalMapType::ObjectSpace => {
-            let unpacked = to_var(None, texel.mul(2.0).sub(1.0).to(Type::Vec4));
-            transform_normal_to_view(vec3_join(vec![
-                unpacked.xy().mul(normal_map_scale(scale)),
-                unpacked.z(),
-            ]))
-        }
-    }
-}
-
 /// `sqrt( x )`.
 pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
     let x = x.into();
@@ -2576,11 +2497,6 @@ impl NodeRef {
         swizzle(self.clone(), "w")
     }
 
-    /// `vec4( node.x, node.y, z, node.w )` — `SetNode` for `.setZ()`.
-    pub fn set_z(&self, z: impl Into<NodeRef>) -> NodeRef {
-        join(Type::Vec4, vec![self.x(), self.y(), z.into(), self.w()])
-    }
-
     // --- conversion ---
     /// `type( node )` — cast to another type, a no-op if `node` is already `ty`.
     pub fn to(&self, ty: Type) -> NodeRef {
@@ -2593,37 +2509,21 @@ impl NodeRef {
         })
     }
 
-    /// `m.element( i )` — a matrix column, or a vector component.
+    /// An array element, matrix column or vector component at a fixed index.
     pub fn element(&self, index: usize) -> NodeRef {
-        let ty = match self.ty() {
-            Type::Mat4 => Type::Vec4,
-            Type::Mat3 => Type::Vec3,
-            Type::Mat2 => Type::Vec2,
-            other => other.component_type(),
-        };
-        NodeRef::new(Node::Element {
-            node: self.clone(),
-            index: constant(Type::U32, vec![index as f64]),
-            ty,
-        })
+        self.element_node(constant(Type::U32, vec![index as f64]))
     }
 
-    /// `array( … ).element( node )`.
+    /// An array element, matrix column or vector component at a shader index.
     pub fn element_node(&self, index: NodeRef) -> NodeRef {
-        let ty = match self.ty() {
-            Type::Mat4 => Type::Vec4,
-            Type::Mat3 => Type::Vec3,
-            Type::Mat2 => Type::Vec2,
-            // An `array< T, N >`'s element is a whole `T`; indexing anything
-            // else is a *vector component*, so it is one scalar
-            // (`ArrayElementNode.getNodeType()` over `getElementType()`).
-            // Without the distinction a `vec2`'s `[ 0 ]` claims to be a
-            // `vec2`, which `NodeBuilder.format()` then swizzles down —
-            // `nodeVar1[ 0 ].x`, which three does not emit.
-            other if matches!(self.node(), Node::ConstArray { .. } | Node::ArrayVar { .. }) => {
-                other
-            }
-            other => other.component_type(),
+        let ty = match self.array_shape() {
+            Some((element_ty, _)) => element_ty,
+            None => match self.ty() {
+                Type::Mat4 => Type::Vec4,
+                Type::Mat3 => Type::Vec3,
+                Type::Mat2 => Type::Vec2,
+                other => other.component_type(),
+            },
         };
         NodeRef::new(Node::Element {
             node: self.clone(),
@@ -3191,6 +3091,11 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
         cx.material_side = material.side;
         cx.flat_shading = material.flat_shading;
     });
+    // Outside NORMAL, MeshBasicNodeMaterial.setupNormal flips even a flat normal.
+    if material.kind == crate::materials::MaterialKind::Basic {
+        let normal = negated_on_back_side(normal_view_geometry());
+        return with_material_normal(Some(normal), material.flat_shading, material.side, f);
+    }
     f()
 }
 
@@ -3204,9 +3109,7 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
 pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || {
         match (&material.normal_map, &material.bump_map) {
-            (Some(map), _) => {
-                normal_map_typed_unlayered(map, material_normal_scale(), material.normal_map_type)
-            }
+            (Some(map), _) => material_normal_map(material, map),
             (None, Some(bump)) => {
                 bump_map_unlayered(|texture| texture(bump).x(), material_bump_scale())
             }
@@ -3220,7 +3123,12 @@ pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// `normalView`. Side and flat shading as for [`material_normal`].
 pub fn material_clearcoat_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || match &material.clearcoat_normal_map {
-        Some(map) => normal_map_scaled_unlayered(texture(map), material_clearcoat_normal_scale()),
+        Some(map) => normal_map_unlayered(
+            texture(map),
+            Some(material_clearcoat_normal_scale()),
+            crate::materials::NormalMapType::TangentSpace,
+            NormalPacking::None,
+        ),
         None => normal_view(),
     })
 }
@@ -5236,7 +5144,7 @@ pub fn bump_map_with(
 }
 
 /// [`bump_map_with`] outside the `NORMAL` layer — see
-/// [`normal_map_scaled_unlayered`].
+/// [`normal_map_unlayered`].
 fn bump_map_unlayered(
     height: impl Fn(&dyn Fn(&Texture) -> NodeRef) -> NodeRef,
     scale: NodeRef,
@@ -6382,133 +6290,6 @@ pub fn storage_barrier() -> NodeRef {
 /// (`src/nodes/gpgpu/BarrierNode.js:112`): `textureBarrier();`, compute only.
 pub fn texture_barrier() -> NodeRef {
     NodeRef::new(Node::Barrier { scope: "texture" })
-}
-
-/// `uniformArray( values )` — a constant array in a uniform block, one
-/// `vec4<f32>` per element (`UniformArrayNode.getPaddedType()`).
-///
-/// Held by the caller like a [`StorageArray`], because its identity is the
-/// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
-/// the *same* `NodeBuffer_N` binding.
-#[derive(Clone)]
-pub struct UniformArray(Rc<BufferNode>);
-
-/// `uniformArray( [ Vector3, … ] )`.
-///
-/// Three takes the element type from `value[ 0 ]`; the port takes the three
-/// components explicitly, since a `Vec<Vector3>` is the only shape the ladder
-/// asks for. Each element is padded to a `vec4` and read back as its `.xyz`,
-/// exactly as `UniformArrayElementNode.generate()` formats it.
-pub fn uniform_array_vec3(values: &[[f64; 3]]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for v in values {
-        padded.extend([v[0] as f32, v[1] as f32, v[2] as f32, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-    }))
-}
-
-/// `uniformArray( [ Vector2, … ] )` — each element padded to a `vec4` and
-/// read back as its `.xy` (`UniformArrayElementNode.generate()`):
-/// `DepthOfFieldNode`'s two bokeh kernels.
-pub fn uniform_array_vec2(values: &[[f64; 2]]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for v in values {
-        padded.extend([v[0] as f32, v[1] as f32, 0.0, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-    }))
-}
-
-/// `uniformArray( [ 1.0, 1.5, … ] )` — an array of floats, each padded to a
-/// `vec4` and read back as its `.x` (`UniformArrayElementNode.generate()`).
-pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for &v in values {
-        padded.extend([v as f32, 0.0, 0.0, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-    }))
-}
-
-impl UniformArray {
-    /// `.element( i )` — `NodeBuffer_N.value[ i ].xyz`.
-    pub fn element(&self, index: usize) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index: constant(Type::U32, vec![index as f64]),
-        })
-        .xyz()
-    }
-
-    /// `.element( i )` on a `Vector2` array — `NodeBuffer_N.value[ i ].xy`,
-    /// the index a node (a loop's `i`).
-    pub fn element_xy(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .xy()
-    }
-
-    /// `.element( i )` on a `Vector3` array with a node index (a loop's `i`)
-    /// — `NodeBuffer_N.value[ i ].xyz`.
-    pub fn element_xyz(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .xyz()
-    }
-
-    /// `.element( i )` on a float array — `NodeBuffer_N.value[ i ].x`, the
-    /// index a node (a loop's `i`, or a `u32` constant).
-    pub fn element_x(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .x()
-    }
-}
-
-/// `uniformArray( array )` over a `Vector3` array the application keeps
-/// changing — `LightProbeHelper`'s `uniformArray( lightProbe.sh.coefficients
-/// )`. `read` returns the elements already padded, four floats each, and is
-/// called every draw; `count` is the element count the WGSL declares.
-pub(crate) fn uniform_array_live(
-    count: usize,
-    read: impl Fn() -> Vec<f64> + 'static,
-) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
-        element_ty: Type::Vec4,
-        count,
-    }))
-}
-
-/// `LightProbeNode.lightProbe` — the nine coefficients, times the light's
-/// intensity, of the probe at `index` of the renderer's light list.
-pub(crate) fn light_probe_sh(index: usize) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::LightProbe(index),
-        element_ty: Type::Vec4,
-        count: 9,
-    }))
 }
 
 /// `getShIrradianceAt( normal, shCoefficients )` — the irradiance an order-2

@@ -16,6 +16,7 @@ pub mod node;
 pub mod pmrem_node;
 pub mod pmrem_utils;
 mod rect_area_light;
+pub(crate) mod reference;
 pub mod reflector_node;
 pub mod skinning;
 pub mod tsl;
@@ -36,3 +37,4 @@ pub use node::{
     UniformGroupNode, UniformSource, UpdateType,
 };
 pub use rect_area_light::RectAreaLightNode;
+pub use reference::{ReferenceObject, ReferenceValue, RendererProperty};

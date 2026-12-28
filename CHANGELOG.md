@@ -8,6 +8,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Node references, arrays and buffer attributes** (#81): `reference`,
+  `reference_buffer`, `material_reference` and `renderer_reference`,
+  `buffer_attribute` / `dynamic_buffer_attribute` /
+  `instanced_dynamic_buffer_attribute`, `builtin( name )`, `array()`,
+  component `set()`, integer, vector and matrix `uniform_array` elements,
+  object-space and two-channel normal maps, and `ToneMapping::Custom`.
 - **Lights in a node graph** (#89): `lighting_context` lights any graph with a
   `LightingModel` and a set of lights, and `shadow` and `point_shadow` give a
   light's shadow factor from a map the node renders itself. The lights need not

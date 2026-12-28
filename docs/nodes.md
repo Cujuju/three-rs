@@ -10232,3 +10232,47 @@ Other differences include the following.
   `object` and `render` groups (#94).
 - **The device's limit applies.** Each group in use takes a bind group, and
   WebGPU guarantees four (`maxBindGroups`).
+
+## 103. References, arrays, buffer attributes and `NormalMapNode`'s modes (issue #81)
+
+`tests/fixtures/nodes_foundation/probe.html` holds one small material per
+feature. `tests/nodes_foundation.rs` compares `main` and the declared types of
+each with three's; `tests/renderer_node_references.rs` draws them and reads the
+canvas back.
+
+### 103.1 The port
+
+| three | port |
+|---|---|
+| `reference( name, type )` | `reference`: the object being drawn |
+| `reference( name, type, object )` | `reference_of`, `reference_array`, `reference_texture`: any `ReferenceObject` |
+| `referenceBuffer( name, type, count[, object] )` | `reference_buffer`, `reference_buffer_of` |
+| `materialReference( name, type )` | `material_reference`, `material_reference_texture` |
+| `rendererReference( name, type )` | `renderer_reference` over `RendererProperty` |
+| `uniformArray( values, type )` | `uniform_array( type, components )`, `set_values` |
+| `array( [ … ] )`, `array( type, count )` | `array`, `array_of_type`, `to_array` |
+| `node.setXY( … )` | `node.set( "xy", … )` |
+| `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute` | the same names over `&Rc<BufferAttribute>` |
+| `normalMap( node, scale )` with `normalMapType`, `unpackNormalMode` | `normal_map_with( node, scale, NormalMapType, NormalPacking )` |
+| `renderer.library.addToneMapping( fn, mode )` | `ToneMapping::Custom( CustomToneMapping::new( fn ) )` |
+
+A property path is looked up by name at each update, so a `serde_json::Value`
+or a type that implements `ReferenceObject` can stand in for a JavaScript
+object.
+
+A dynamic buffer attribute is written again without a version bump, as
+`Attributes.update()` does for `DynamicDrawUsage`.
+
+### 103.2 Divergences
+
+- `reference()` is several functions, because the Rust type of the result
+  depends on whether the property is a number, a list or a texture.
+- A `reference_texture` is read once. Replacing the owner's texture later does
+  not re-point the node; three re-reads it. `material_reference_texture` does
+  follow each material's own map.
+- A property that does not exist panics and names itself; three does not check.
+- A custom tone mapping travels in the `ToneMapping` value. There is no
+  renderer-wide library to register it with.
+- `NormalPacking` on an object-space map is ignored, as in three, but without
+  its console error.
+- A value read twice is a `var`, not a `let` (§8).
