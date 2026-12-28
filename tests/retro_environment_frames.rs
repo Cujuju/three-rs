@@ -60,6 +60,9 @@ fn retro_pass_reflects_the_environment() {
     let mut pipeline = RenderPipeline::new();
     pipeline.output_node = Some(retro.node());
 
+    // Precompiled, the programs still read the converted map.
+    retro.pass().compile(&mut renderer);
+
     // A pixel off the centre, clear of the light's specular highlight.
     let mut pixel = |what: &str| {
         pipeline.render(&mut renderer);

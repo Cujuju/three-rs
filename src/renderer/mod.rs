@@ -1474,8 +1474,7 @@ pub struct Renderer {
     shadow_maps: HashMap<usize, ShadowMap>,
     /// `light.shadow.map` — the `RenderTarget` each spot/directional shadow
     /// pass draws into, kept across frames because `ShadowNode` allocates it
-    /// once.
-    /// Beside each, the id of the light's own depth texture
+    /// once. Beside each, the id of the light's own depth texture
     /// (`LightShadow::depth_texture`) it draws into, if it does.
     shadow_targets: HashMap<usize, (Option<usize>, RenderTarget)>,
     /// `PointShadowNode.setupRenderTarget()`'s cube render target: the

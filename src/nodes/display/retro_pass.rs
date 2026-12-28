@@ -18,7 +18,7 @@ use crate::nodes::tsl::{
 };
 use crate::nodes::{ContextValue, CustomNode, NodeBuilder, NodeRef, Type};
 use crate::objects::Scene;
-use crate::renderer::cube_render_target::from_equirectangular_texture;
+use crate::renderer::cube_render_target::{cube_for_equirectangular, render_equirectangular};
 use crate::renderer::pmrem::PmremSource;
 use crate::renderer::{
     CameraRef, PassNode, PassOptions, RenderObjectFunction, RenderObjectSource, Renderer, SceneRef,
@@ -358,7 +358,13 @@ struct RetroFunction {
     materials: RefCell<HashMap<usize, RetroMaterial>>,
     /// `CubeMapNode`'s `_cache`: the cube made of each equirectangular map,
     /// on the map's id.
-    environments: RefCell<HashMap<usize, CubeTexture>>,
+    environments: RefCell<HashMap<usize, ConvertedMap>>,
+}
+
+/// An equirectangular map's cube, and whether it has been drawn into.
+struct ConvertedMap {
+    cube: CubeTexture,
+    drawn: bool,
 }
 
 /// What `_materialCache` keeps: the nodes of a source's retro material, and
@@ -383,16 +389,24 @@ fn reflects(material: &MeshBasicNodeMaterial) -> bool {
 }
 
 impl RetroFunction {
-    /// `new CubeMapNode( texture( envMap ) )`'s cube. `None` for an
-    /// equirectangular map [`prepare`](RenderObjectFunction::prepare) has not
-    /// seen.
-    fn environment_cube(&self, handle: &PmremHandle) -> Option<CubeTexture> {
+    /// `new CubeMapNode( texture( envMap ) )`'s cube. An equirectangular
+    /// map's is made here and drawn by
+    /// [`prepare`](RenderObjectFunction::prepare), so that
+    /// [`PassNode::compile`] can build with it before any render.
+    fn environment_cube(&self, handle: &PmremHandle) -> CubeTexture {
         match &handle.source {
             Some(PmremSource::Equirectangular(map)) => {
-                self.environments.borrow().get(&map.id()).cloned()
+                let mut environments = self.environments.borrow_mut();
+                let converted = environments
+                    .entry(map.id())
+                    .or_insert_with(|| ConvertedMap {
+                        cube: cube_for_equirectangular(map),
+                        drawn: false,
+                    });
+                converted.cube.clone()
             }
-            Some(PmremSource::Cube(cube)) => Some(cube.clone()),
-            None => Some(handle.texture.clone()),
+            Some(PmremSource::Cube(cube)) => cube.clone(),
+            None => handle.texture.clone(),
         }
     }
 
@@ -401,12 +415,17 @@ impl RetroFunction {
         let Some(PmremSource::Equirectangular(map)) = &handle.source else {
             return;
         };
-        if self.environments.borrow().contains_key(&map.id()) {
+        let cube = self.environment_cube(handle);
+        let drawn = self
+            .environments
+            .borrow_mut()
+            .get_mut(&map.id())
+            .is_some_and(|converted| std::mem::replace(&mut converted.drawn, true));
+        if drawn {
             return;
         }
-        let cube = from_equirectangular_texture(&mut renderer.reset_state(), map)
+        render_equirectangular(&mut renderer.reset_state(), map, &cube)
             .expect("three-rs: an environment cube is a colour type");
-        self.environments.borrow_mut().insert(map.id(), cube);
     }
 
     /// `const envMap = material.envMap || scene.environment` as the cube to
@@ -417,11 +436,11 @@ impl RetroFunction {
         scene_environment: Option<&PmremHandle>,
     ) -> Option<CubeTexture> {
         let Some(own) = material.pmrem_env.take() else {
-            return self.environment_cube(scene_environment?);
+            return scene_environment.map(|handle| self.environment_cube(handle));
         };
         // The property copy hands the Phong material `envMap` as well, which
         // its `BasicEnvironmentNode` multiplies in.
-        material.env_map = self.environment_cube(&own);
+        material.env_map = Some(self.environment_cube(&own));
         material.env_map.clone()
     }
 
