@@ -361,6 +361,12 @@ have their own sections after the release they ship with. The format follows [Ke
   indexing past its samples.
 - **Cloning an external texture keeps its `wgpu::Texture`** (#82); drawing the
   clone used to panic.
+- **A node made after another was dropped no longer misses its update** (#73):
+  the per-frame and per-render guards of passes, `rtt()`s, custom nodes, compute
+  nodes and skeletons are kept under never-reused ids instead of heap addresses,
+  so a new one that lands on a freed address in the same frame still updates.
+  `CustomNode::update_reference()` answers an `UpdateReference`, made from the
+  shared object with `UpdateReference::shared()`.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

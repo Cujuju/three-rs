@@ -504,7 +504,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `NodeCache` | Present | NodeCache (src/nodes/builder.rs:439) | all *_wgsl gates | r187 nodeConstN sharing not followed #156 |
 | `NodeCode` | Present | CodeDef / StageState.codes (src/nodes/code.rs:31, src/nodes/builder.rs:617) | webgpu_tsl_interoperability |  |
 | `NodeError` | N.A. | — | — | JS diagnostics |
-| `NodeFrame` | Present | NodeFrame (src/nodes/node.rs:459), frame.rs | tests/nodes_frame.rs | some passes not yet on NodeFrame #210 |
+| `NodeFrame` | Present | NodeFrame (src/nodes/node.rs:577), NodeFrameState (src/nodes/frame.rs:254) | tests/nodes_frame.rs; src/nodes/frame.rs unit tests | guards are kept under never-reused ids, as three's `WeakMap`s are under the node; some passes not yet on NodeFrame #210 |
 | `NodeFunctionInput` | Present | CodeDef.params (src/nodes/code.rs:31) | webgpu_tsl_interoperability |  |
 | `NodeUniform` | Present | UniformMember (src/nodes/builder.rs:106) | all *_wgsl gates |  |
 | `NodeVar` | Present | VarDef (src/nodes/node.rs:1111) | all *_wgsl gates |  |

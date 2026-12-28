@@ -17,11 +17,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use three_rs::core::BufferAttribute;
 use three_rs::nodes::tsl::{
     custom, on_after_object_update, on_before_frame_update, on_before_material_update,
     on_before_object_update, on_frame_update, on_material_update, on_object_update, vec4,
 };
 use three_rs::nodes::{CustomNode, NodeBuilder, NodeRef, NodeUpdateType, Type};
+use three_rs::objects::{Bone, Skeleton, SkinnedMesh};
 use three_rs::{
     box_geometry, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, RenderTarget, Renderer,
     RendererParameters, Scene,
@@ -205,4 +207,55 @@ fn event_hooks_run_at_their_phase() {
         "{first:?}"
     );
     assert!(first.iter().all(|(_, f)| *f == first_frame), "{first:?}");
+}
+
+/// A skinned mesh made after a drawn one was dropped is posed in the same
+/// frame (#73). Nothing keeps a drawn skeleton, so a later one can be
+/// allocated where it was; the `WeakMap` `SkinningNode` guards
+/// `skeleton.update()` with keys on the skeleton and cannot confuse the two.
+#[test]
+fn a_skeleton_made_after_another_was_dropped_is_posed_in_the_same_frame() {
+    const MESHES: usize = 16;
+
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    renderer.set_pixel_ratio(1.0);
+    renderer.set_size(16.0, 16.0);
+    let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 10.0);
+    camera.node.borrow_mut().position.z = 4.0;
+
+    let mut geometry = box_geometry(1.0, 1.0, 1.0, 1, 1, 1);
+    let count = geometry.position().unwrap().count();
+    geometry.set_attribute("skinIndex", BufferAttribute::new(vec![0.0; count * 4], 4));
+    geometry.set_attribute(
+        "skinWeight",
+        BufferAttribute::new([1.0, 0.0, 0.0, 0.0].repeat(count), 4),
+    );
+    let geometry = Rc::new(geometry);
+
+    // Renders into a target do not end the frame.
+    renderer.set_render_target(Some(RenderTarget::new(16, 16)));
+    let mut frames = Vec::new();
+    for index in 1..=MESHES {
+        let mesh = SkinnedMesh::new(geometry.clone(), MeshBasicNodeMaterial::new());
+        let bone = Bone::new();
+        mesh.add(&bone);
+        let skeleton = Rc::new(RefCell::new(Skeleton::new(vec![bone.clone()], None)));
+        SkinnedMesh::bind(&mesh, skeleton.clone(), None);
+        // Small enough to stay in view.
+        let x = index as f64 / 64.0;
+        bone.borrow_mut().position.x = x;
+
+        let scene = Scene::new();
+        scene.add(&mesh);
+        renderer.render(&scene, &mut camera);
+        frames.push(renderer.node_frame().frame_id);
+        // `boneMatrices[ 0 ]`'s translation.
+        assert_eq!(
+            skeleton.borrow().bone_matrices[12],
+            x as f32,
+            "mesh {index}"
+        );
+    }
+    assert!(frames.iter().all(|id| *id == frames[0]), "{frames:?}");
 }

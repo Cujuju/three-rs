@@ -10525,17 +10525,16 @@ fn gather_light_state(
 /// `SkinningNode.update( frame )`: `if ( _frameId.get( skeleton ) ===
 /// frame.frameId ) return;` then `skeleton.update()` — once per frame per
 /// skeleton, whether a draw or a `computeSkinning()` kernel reads it first.
-/// The guard is the node frame's, under the skeleton's address. A free
+/// The guard is the node frame's, under the skeleton's identity. A free
 /// function so it borrows the node frame and nothing else of the renderer.
 fn update_skeleton(
     node_frame: &mut crate::nodes::NodeFrameState,
     skeleton: &Rc<std::cell::RefCell<crate::objects::Skeleton>>,
 ) {
-    use crate::nodes::frame::UpdatePhase;
-    let key = Rc::as_ptr(skeleton) as *const u8 as usize;
+    use crate::nodes::frame::{UpdatePhase, UpdateReference};
     if let Some(claim) = node_frame.claim(
         UpdatePhase::Update,
-        key,
+        UpdateReference::shared(skeleton),
         crate::nodes::NodeUpdateType::Frame,
     ) {
         // `skeletonData.previousBoneMatrices.set( skeleton.boneMatrices )`,
@@ -10742,5 +10741,32 @@ mod tests {
             shadow_matrix_uniform(disabled),
             expected_spot_matrix(Vector3::new(3.0, 4.0, 5.0), angle, 0.0)
         );
+    }
+
+    /// `SkinningNode`'s `_frameId` is a `WeakMap` on the skeleton: one made
+    /// after another was dropped is posed in the same frame (#73).
+    #[test]
+    fn a_skeleton_never_inherits_a_dropped_skeletons_guard() {
+        use crate::objects::Skeleton;
+
+        let mut frame = crate::nodes::NodeFrameState::default();
+        let previous = frame.begin_render(0.0);
+        for i in 0..64 {
+            let bone = crate::core::Object3D::new_node();
+            let skeleton = Rc::new(std::cell::RefCell::new(Skeleton::new(
+                vec![bone.clone()],
+                Some(vec![Matrix4::identity()]),
+            )));
+            let x = f64::from(i) + 1.0;
+            bone.borrow_mut().matrix_world.elements[12] = x;
+            update_skeleton(&mut frame, &skeleton);
+            assert_eq!(skeleton.borrow().bone_matrices[12], x as f32);
+
+            // A second draw in the frame finds this skeleton already posed.
+            bone.borrow_mut().matrix_world.elements[12] = -1.0;
+            update_skeleton(&mut frame, &skeleton);
+            assert_eq!(skeleton.borrow().bone_matrices[12], x as f32);
+        }
+        frame.end_render(previous, true);
     }
 }

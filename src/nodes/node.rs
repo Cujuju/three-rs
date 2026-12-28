@@ -1521,7 +1521,7 @@ pub trait CustomNode {
     /// `Node.updateReference( frame )`: what the once-a-frame or once-a-render
     /// guard on the update methods is keyed on. Nodes that answer the same
     /// value share one update. `None` keys it on the node itself.
-    fn update_reference(&self) -> Option<usize> {
+    fn update_reference(&self) -> Option<crate::nodes::UpdateReference> {
         None
     }
 

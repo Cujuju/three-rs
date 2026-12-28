@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use crate::core::{AttributeDesc, AttributeLayout};
 
-use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
+use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode, UpdateReference};
 use super::node::{
     BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef, InstanceBuffer,
     Interpolation, Node, NodeRef, SampleMode, TextureSource, Type, UniformGroup, UniformNode,
@@ -1026,7 +1026,7 @@ impl NodeBuilder {
         // A `ComputeNode` outside the compute stage is its output and nothing
         // else, so it neither counts nor is counted.
         if let Node::Compute { flow, output } = node.node() {
-            self.add_update_node(UpdateNode::new(flow.clone()));
+            self.add_update_node(UpdateNode::new(UpdateReference::node(node), flow.clone()));
             let output = output.clone();
             self.analyze(&output);
             return;
@@ -1320,10 +1320,10 @@ impl NodeBuilder {
     /// [`CustomNode::setup`], once per node per data cache.
     fn custom_output(&mut self, node: &NodeRef, custom: &Rc<dyn CustomNode>) -> NodeRef {
         let custom = custom.clone();
-        self.add_update_node(UpdateNode::with_reference(
+        self.add_update_node(UpdateNode::new(
             custom
                 .update_reference()
-                .unwrap_or(Rc::as_ptr(&custom) as *const u8 as usize),
+                .unwrap_or_else(|| UpdateReference::node(node)),
             Rc::new(crate::nodes::node::CustomUpdate(custom.clone())),
         ));
         self.output_of(node, |builder| custom.setup(builder))
@@ -4977,5 +4977,67 @@ mod tests {
             assert_eq!(current_context(|cx| cx.sub_build), Some("NORMAL"));
         }
         assert_eq!(current_context(|cx| cx.sub_build), None);
+    }
+
+    /// One frame in which each node from `make` is built, updated and dropped
+    /// before the next is made: every one has to get its own guard (#73).
+    fn assert_dropped_nodes_leave_no_guard(make: impl Fn() -> NodeRef) {
+        use crate::nodes::frame::{NodeFrameState, UpdatePhase};
+        use crate::nodes::NodeUpdateType;
+
+        let mut frame = NodeFrameState::default();
+        let previous = frame.begin_render(0.0);
+        for i in 0..64 {
+            let mut builder = NodeBuilder::new();
+            builder.analyze(&make());
+            let [before, ..] = &builder.update_nodes;
+            assert_eq!(before.len(), 1);
+            let claim = frame
+                .claim(
+                    UpdatePhase::Before,
+                    before[0].reference,
+                    NodeUpdateType::Frame,
+                )
+                .unwrap_or_else(|| panic!("node {i} was taken for a dropped one"));
+            frame.settle(claim, true);
+        }
+        frame.end_render(previous, true);
+    }
+
+    #[test]
+    fn a_custom_node_never_inherits_a_dropped_nodes_guard() {
+        use crate::nodes::tsl::on_before_frame_update;
+        assert_dropped_nodes_leave_no_guard(|| on_before_frame_update(|_| {}));
+    }
+
+    /// A `viewportTexture()` is guarded under its framebuffer, not itself.
+    #[test]
+    fn a_viewport_texture_never_inherits_a_dropped_framebuffers_guard() {
+        use crate::nodes::display::viewport_texture;
+        assert_dropped_nodes_leave_no_guard(viewport_texture);
+    }
+
+    #[test]
+    fn viewport_copies_follow_the_nodes_update_reference() {
+        use crate::nodes::display::{viewport_opaque_mip_texture, viewport_shared_texture};
+
+        let mut builder = NodeBuilder::new();
+        builder.analyze(&viewport_opaque_mip_texture());
+        builder.analyze(&viewport_opaque_mip_texture());
+        // One copy for the common opaque framebuffer.
+        assert_eq!(builder.update_nodes[0].len(), 1);
+
+        builder.analyze(&viewport_shared_texture());
+        builder.analyze(&viewport_shared_texture());
+        // Each shared node copies the scene as it stands at its own draw.
+        assert_eq!(builder.update_nodes[0].len(), 3);
+    }
+
+    #[test]
+    fn a_compute_node_never_inherits_a_dropped_nodes_guard() {
+        use crate::nodes::{tsl::compute_node, ComputeFlow};
+        assert_dropped_nodes_leave_no_guard(|| {
+            compute_node(ComputeFlow::new(Vec::new(), 1), float(1.0))
+        });
     }
 }

@@ -5502,7 +5502,13 @@ the renderer rather than the frame, and reads the clock back through
 * **Guards.** `NodeFrameState::claim()` and `settle()` split three's three
   `update*Node()` methods at the call. `claim` takes the before-stamp early,
   and `settle` puts it back on `false`, or writes the late stamp for the
-  other two phases. `OBJECT` always runs.
+  other two phases. `OBJECT` always runs. Three's maps are `WeakMap`s keyed
+  on the node, so a guard cannot outlive its node. The port's are keyed on an
+  `UpdateReference`, an id that is never reused: `NodeRef::key()` for a graph
+  node, and an id recorded beside a `Weak` for a pass's state, a skeleton or
+  the object `CustomNode::update_reference()` names.
+  An address would let a node made after another was dropped inherit its
+  guard and miss its update for that frame (#73).
 * **Skeletons.** `skeleton.update()` (`SkinningNode.update()`) runs behind the
   `FRAME` guard of the update map, keyed on the skeleton. This replaces the
   renderer's `frame_skeletons` set, and the compute path replaces
@@ -5606,6 +5612,10 @@ it, matching what three's `setup()` does during graph analysis;
   each. They check the phase order, `FRAME` once per frame, `RENDER` once per
   render and `OBJECT` per draw. They also check that a phase returning
   `false` runs again, and that a nested render restores the render id.
+* For each kind of guarded object (custom node, compute node, pass,
+  viewport framebuffer, skeleton), a unit test makes, updates and drops 64 in one frame and checks
+  that every one updates. `tests/nodes_frame.rs` does the same with skinned
+  meshes through a real `Renderer`.
 * `tests/nodes_frame.rs` (GPU, not in CI's no-GPU list) drives the same
   pattern through a real `Renderer`. It uses one `CustomNode` shared by two
   meshes, a render into a target, then a render to the canvas, over two
