@@ -428,3 +428,28 @@ fn impossible_compressed_textures_are_refused() {
     };
     assert!(huge.into_texture().is_err());
 }
+
+/// A few bytes a channel must not turn into gigabytes for a block of them.
+#[test]
+fn an_exr_block_of_countless_channels_is_refused() {
+    const LIST_SIZE_AT: usize = 24;
+    const X_MAX_AT: usize = 141;
+    const EXTRA_CHANNELS: usize = 1021;
+    // A name, `HALF`, `pLinear` and a sampling of one each way.
+    const CHANNEL: &[u8] = b"Z\0\x01\0\0\0\0\0\0\0\x01\0\0\0\x01\0\0\0";
+
+    let mut bytes = std::fs::read(path("b44.exr")).expect("a file");
+    bytes[X_MAX_AT..X_MAX_AT + 4].copy_from_slice(&65535u32.to_le_bytes());
+    let size = u32::from_le_bytes(bytes[LIST_SIZE_AT..LIST_SIZE_AT + 4].try_into().unwrap());
+    let extra = CHANNEL.repeat(EXTRA_CHANNELS);
+    let list_end = LIST_SIZE_AT + 4 + size as usize - 1;
+    let size = size + extra.len() as u32;
+    bytes[LIST_SIZE_AT..LIST_SIZE_AT + 4].copy_from_slice(&size.to_le_bytes());
+    bytes.splice(list_end..list_end, extra);
+
+    let error = ExrLoader::new().parse(&bytes).expect_err("a 4 GiB block");
+    assert!(
+        error.to_string().contains("a block is too large"),
+        "{error}"
+    );
+}

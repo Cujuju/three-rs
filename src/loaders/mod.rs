@@ -76,8 +76,17 @@ pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
 
 /// The most a decoded image may take: 16384x8192 texels of four floats, as wide
-/// as common adapters allow. A damaged header can ask for far more.
-const MAX_DECODED_BYTES: usize = 1 << 31;
+/// as common adapters allow, or what an allocation can be on a 32-bit target.
+/// A damaged header can ask for far more.
+const MAX_DECODED_BYTES: usize = {
+    const LARGEST_IMAGE: usize = 1 << 31;
+    const LARGEST_ALLOCATION: usize = isize::MAX as usize;
+    if LARGEST_IMAGE < LARGEST_ALLOCATION {
+        LARGEST_IMAGE
+    } else {
+        LARGEST_ALLOCATION
+    }
+};
 
 /// A buffer whose length is the product of `sizes`, or `None` if it would pass
 /// [`MAX_DECODED_BYTES`] or there is no memory for it.

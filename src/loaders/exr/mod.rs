@@ -517,13 +517,19 @@ impl<'a> Decoder<'a> {
         let size = reader.u32()? as usize;
         let data = reader.take(size, 1)?;
         let texel: usize = self.channels.iter().map(|c| c.pixel_type.bytes()).sum();
+        let block_bytes = area
+            .columns
+            .checked_mul(texel)
+            .and_then(|line| line.checked_mul(area.lines))
+            .filter(|bytes| *bytes <= super::MAX_DECODED_BYTES)
+            .ok_or_else(|| error("a block is too large"))?;
         let line_bytes = area.columns * texel;
-        let raw = if size < area.lines * line_bytes {
+        let raw = if size < block_bytes {
             self.decompress(data, area)?
         } else {
             Cow::Borrowed(data)
         };
-        if raw.len() < area.lines * line_bytes {
+        if raw.len() < block_bytes {
             return Err(error("a block is shorter than its texels"));
         }
 
@@ -587,8 +593,9 @@ impl<'a> Decoder<'a> {
         let mut planes = Vec::with_capacity(self.channels.len());
         let mut rest = &data[..];
         for channel in self.channels {
-            let (plane, after) = rest
-                .split_at_checked(total * channel.pixel_type.bytes())
+            let (plane, after) = total
+                .checked_mul(channel.pixel_type.bytes())
+                .and_then(|bytes| rest.split_at_checked(bytes))
                 .ok_or_else(|| error("a deep line is shorter than its samples"))?;
             planes.push((plane, channel.pixel_type));
             rest = after;
