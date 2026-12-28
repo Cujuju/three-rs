@@ -115,6 +115,21 @@ have their own sections after the release they ship with. The format follows [Ke
   same constants as three.js, and `Error` gains `TextureLoader`.
   All seven loaders use the shared loading manager. `load_data()` reads
   compressed mipmaps even for PVRTC, which WebGPU cannot sample.
+- **`LOD`** (#84): `Lod` nodes with `add_level`, `remove_level`, hysteresis,
+  `copy` / `clone_node` and raycasting. The renderer updates the level for each
+  camera it projects with, zoom and shadow cameras included, unless
+  `auto_update` is off.
+- **`RenderTarget3D`** (#84): a render target whose attachments are
+  `Data3DTexture`s, MRT included, drawn into one depth slice at a time with
+  `Renderer::set_render_target_face( target, slice, level )` and read back with
+  `Renderer::read_render_target_face_pixels`.
+- **`RendererUtils`** (#84): `save_renderer_state`, `reset_renderer_state`,
+  `restore_renderer_state` and their scene and combined forms, for an
+  application's own nested renders.
+- **`FrustumArray` and `Clock`** (#84), and the rest of `MathUtils`:
+  `generate_uuid`, `rand_int`, `rand_float`, `rand_float_spread`,
+  `seeded_random`, `set_quaternion_from_proper_euler`, `normalize` and
+  `denormalize`. `testing::pin_random` pins the random ones.
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with

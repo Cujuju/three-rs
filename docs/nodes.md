@@ -3272,8 +3272,8 @@ way (`trunc` then `rem_euclid( 256 )`).
   for the sky's gradient and MaterialX's `mx_noise_vec3` with the time, which
   are other issues. The storage-3D path has a WGSL and naga test but no
   graded frame until that rung lands.
-* **The unfilterable 3-D sample** (§31.3) and **`RenderTarget3D`** and
-  **KTX2** volumes, the last two out of the issue's scope.
+* **The unfilterable 3-D sample** (§31.3) and **KTX2** volumes, the last out
+  of the issue's scope.
 
 ## 32. Shadow filters, `filterNode` / `shadowNode`, and VSM (`webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`)
 
@@ -3885,7 +3885,7 @@ frustum holds it, and it is then drawn for every sub-camera.
   sets the pipeline, bind groups and vertex buffers once. Then, for each
   sub-camera, it sets the viewport, rebinds the `cameraIndex` group and calls
   `issue_draw()` (the old draw body).
-* **Culling.** `ProjectCamera::sub_frustums` is `FrustumArray`: an object is
+* **Culling.** `ProjectCamera::frustum_array` is `FrustumArray`: an object is
   kept if any sub-frustum holds its bounding sphere.
 * **`camera.viewport`.** `PerspectiveCamera::viewport` is
   `Option<Vector4>`, in CSS pixels with a top-left origin as in three.

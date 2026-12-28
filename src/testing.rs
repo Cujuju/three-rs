@@ -58,6 +58,14 @@ impl DeterministicRandom {
     }
 }
 
+/// The harness' `Math.random` injection for `MathUtils`' random helpers
+/// (`rand_float()`, `generate_uuid()`, …): `Some` makes this thread draw from
+/// the given generator, `None` restores the real one. The renderer's own
+/// `range()` draws keep their separate sequence.
+pub fn pin_random(random: Option<DeterministicRandom>) {
+    crate::utils::random::pin(random);
+}
+
 /// The harness' clock injection: pins [`crate::utils::now_ms`] (`performance
 /// .now()`) and [`crate::utils::date_now_ms`] (`Date.now()`) to `ms`, or
 /// restores the real clocks with `None`.

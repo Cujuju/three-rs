@@ -6,14 +6,14 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 
 | area | rows | Present | Partial | Absent | N.A. | Present of applicable |
 |---|---|---|---|---|---|---|
-| math | 29 | 27 | 2 | 0 | 0 | 93% |
-| core | 29 | 22 | 1 | 3 | 3 | 85% |
+| math | 29 | 29 | 0 | 0 | 0 | 100% |
+| core | 29 | 25 | 1 | 0 | 3 | 96% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 19 | 0 | 0 | 2 | 100% |
 | animation | 14 | 14 | 0 | 0 | 0 | 100% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
-| objects | 14 | 11 | 1 | 1 | 1 | 85% |
+| objects | 14 | 12 | 1 | 0 | 1 | 92% |
 | lights | 11 | 8 | 1 | 2 | 0 | 73% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 16 | 3 | 52 | 0 | 23% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 24 | 6 | 51 | 23 | 30% |
-| **total** | **1319** | **964** | **91** | **144** | **120** | **80%** |
+| **total** | **1319** | **970** | **89** | **140** | **120** | **81%** |
 
 TSL by family:
 
@@ -105,12 +105,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BezierInterpolant` | Present | bezier_interpolant / InterpolationMode::Bezier (src/math/interpolants/bezier.rs:14) | tests/animation_keyframe_track.rs | ported in 0.4.0 (#372) |
 | `Interpolant` | Present | Interpolant<I> (src/math/interpolant.rs:110) | tests/math_interpolant.rs |  |
 | `Triangle` | Present | Triangle (src/math/triangle.rs:10) | tests/math_triangle.rs |  |
-| `MathUtils` | Partial | math_utils fns (src/math/math_utils.rs:16) | tests/math_math_utils.rs | no generateUUID/randInt/randFloat/randFloatSpread/seededRandom/setQuaternionFromProperEuler/normalize/denormalize |
+| `MathUtils` | Present | math_utils fns (src/math/math_utils.rs:21) | tests/math_math_utils.rs | the random helpers share one seam, `testing::pin_random`; `normalize`/`denormalize` take an `ArrayKind`, the proper Euler order an enum |
 | `Spherical` | Present | Spherical (src/math/spherical.rs:8) | tests/math_spherical.rs |  |
 | `Cylindrical` | Present | Cylindrical (src/math/cylindrical.rs:7) | tests/math_cylindrical.rs |  |
 | `Plane` | Present | Plane (src/math/plane.rs:9) | tests/math_plane.rs |  |
 | `Frustum` | Present | Frustum (src/math/frustum.rs:9) | tests/math_frustum.rs |  |
-| `FrustumArray` | Partial | crate-private ProjectCamera.sub_frustums (src/renderer/render_list.rs:152) | webgpu_camera_array | behaviour inlined in culling; no public type |
+| `FrustumArray` | Present | FrustumArray (src/math/frustum_array.rs:11) | tests/math_frustum_array.rs, webgpu_camera_array |  |
 | `Sphere` | Present | Sphere (src/math/sphere.rs:9) | tests/math_sphere.rs |  |
 | `Ray` | Present | Ray (src/math/ray.rs:8) | tests/math_ray.rs |  |
 | `Matrix4` | Present | Matrix4 (src/math/matrix4.rs:24) | tests/math_matrix4.rs |  |
@@ -145,7 +145,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Int8BufferAttribute` | Present | BufferAttribute::int8 (src/core/buffer_attribute.rs:1732) | tests/core_buffer_attribute.rs |  |
 | `BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1679) | tests/core_buffer_attribute.rs, tests/renderer_typed_attributes.rs, tests/renderer_update_ranges.rs, tests/renderer_external_buffer.rs | typed arrays, normalized, `updateRanges`, and caller-owned `BufferAttribute::external` / `external_instanced` GPU buffers (#3); `usage` (tests/renderer_attribute_usage.rs) |
 | `RenderTarget` | Present | RenderTarget (src/renderer/render_target.rs:122) | webgpu_rtt, webgpu_multiple_rendertargets |  |
-| `RenderTarget3D` | Absent | — | — | not ported |
+| `RenderTarget3D` | Present | RenderTarget3D (src/renderer/render_target_3d.rs:23) | tests/renderer_render_target_3d.rs, QUnit port in the module | drawn with `Renderer::set_render_target_face( target, slice, level )`; one mip level, and no MSAA, which WebGPU cannot resolve into a 3-D texture |
 | `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:438) is the node counterpart |
 | `UniformsGroup` | N.A. | — | — | WebGL-only |
 | `InstancedBufferGeometry` | Present | BufferGeometry.instance_count (src/core/buffer_geometry.rs:287) | webgpu_struct_drawindirect, tests/nodes_instanced_attributes.rs, tests/renderer_attribute_usage.rs | a field on BufferGeometry, not a type; `Infinity` is `BufferGeometry::ALL_INSTANCES` |
@@ -159,9 +159,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Raycaster` | Present | Raycaster (src/core/raycaster.rs:179) | tests/core_raycaster.rs; webgpu_lines_fat_raycasting | no reversed-depth cases |
 | `Layers` | Present | Layers (src/core/layers.rs:12) | tests/core_layers.rs; webgpu_layers |  |
 | `EventDispatcher` | Partial | typed per dispatcher: SceneEvent + ObjectRef::add_event_listener (src/core/events.rs) | tests/core_event_dispatcher.rs, tests/core_object3d.rs | no string-keyed dispatcher by design (docs/api.md decision 12); the mixer's `loop`/`finished` are a drained `MixerEvent` queue (#326); `OrbitControls`' are a drained `ControlsEvent` queue |
-| `Clock` | Absent | — | — | deprecated r183; Timer ported instead |
+| `Clock` | Present | Clock (src/core/clock.rs:10) | tests/core_clock.rs | deprecated in r183, as in three; prefer `Timer` |
 | `Timer` | Present | Timer (src/core/timer.rs:26) | webgpu_shadowmap, webgpu_deferred, webgpu_loader_gltf | no connect()/page-visibility (DOM) |
-| `RendererUtils` | Absent | — | — | state save/restore inlined privately; no public API; comment only: src/nodes/display/bloom.rs:468, src/nodes/display/rtt.rs:221 |
+| `RendererUtils` | Present | save/reset/restore functions (src/renderer/renderer_utils.rs:44) | unit tests in the module and src/renderer/renderer_state.rs, tests/renderer_render_target_3d.rs | `backgroundNode` is saved with `background`, one field in the port |
 | `TSL` | Present | nodes::tsl module (src/nodes/tsl.rs:1) | webgpu_tsl_* graded examples | coverage per node rows |
 
 ## geometries
@@ -271,7 +271,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `Sprite` | Present | Sprite (src/objects/sprite.rs:53) | tests/objects_sprite.rs; webgpu_sprites |  |
-| `LOD` | Absent | — | — | not ported (docs/scene-graph.md:453); comment only: src/core/raycaster.rs:290 |
+| `LOD` | Present | Lod (src/objects/lod.rs:40) | tests/objects_lod.rs, unit tests in src/renderer/render_list.rs | no `toJSON`, which no `Object3D` here has |
 | `SkinnedMesh` | Present | SkinnedMesh (src/objects/skinned_mesh.rs:29) | tests/objects_skinned_mesh.rs (posed bounds and culling vs three 5f610f5), tests/renderer_compile.rs; webgpu_skinning |  |
 | `Skeleton` | Present | Skeleton (src/objects/skeleton.rs:13) | tests/objects_skinned_mesh.rs; webgpu_skinning |  |
 | `Bone` | Present | Bone (src/objects/bone.rs:10) | tests/objects_skinned_mesh.rs; webgpu_skinning |  |

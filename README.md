@@ -41,16 +41,15 @@ three.js export, its verdict and the test or graded example that checks it.
 `Quaternion`, `Euler`, `Color` with `ColorManagement`, `Box2`/`Box3`,
 `Sphere`, `Plane`, `Ray`, `Line3`, `Triangle`, `Frustum`, `Spherical`,
 `Cylindrical`, `SphericalHarmonics3` and the interpolants, each with its
-QUnit port. `MathUtils` has the interpolation and power-of-two helpers but
-not the random, UUID or `normalize` ones, and there is no
-`BezierInterpolant`. The `Object3D` scene graph with layers, typed scene
+QUnit port. `MathUtils` and `FrustumArray` are whole too; there is
+no `BezierInterpolant`. The `Object3D` scene graph with layers, typed scene
 events and render hooks; `BufferGeometry` with groups, draw ranges, morph
 and instanced attributes; typed `BufferAttribute`s (every array type three
-uses, `normalized`) and interleaved buffers; `Raycaster` and `Timer`. All
+uses, `normalized`) and interleaved buffers; `Raycaster`, `Timer` and `Clock`. All
 the cameras (perspective, orthographic, array, cube, stereo), `Scene`, `Fog`
 and `FogExp2`. The objects: `Mesh`, `Sprite`, `Points`, `Line`,
 `LineSegments`, `InstancedMesh`, `BatchedMesh`, `SkinnedMesh` with
-`Skeleton` and `Bone`, `Group` and `ClippingGroup`; not `LOD`. The core
+`Skeleton` and `Bone`, `Group`, `ClippingGroup` and `LOD`. The core
 helpers (axes, arrow, grid, polar grid, box, `Box3`, plane, camera,
 skeleton, and the directional, hemisphere, point and spot light helpers).
 

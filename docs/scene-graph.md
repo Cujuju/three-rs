@@ -486,9 +486,14 @@ context its descendants are drawn with, as `_projectObject` does through
 `material.clippingPlanes` is `WebGLRenderer`-only in three, so it is not
 ported.
 
+A `LOD` node (`Payload::Lod`) whose `auto_update` is on picks its level as the
+walk reaches it, for the camera the walk is for: the main camera first, then
+each shadow camera, as in three. Its associated functions
+(`Lod::add_level( &lod, … )`) take the node, because the levels are children.
+
 Still missing:
 
-- No `LOD` or `BundleGroup` arm in `project_object`.
+- No `BundleGroup` arm in `project_object`.
 - No multi-material meshes: a mesh holds one material, so the
   `geometry.groups` arm that picks `material[ group.materialIndex ]` is absent.
 - Sprite fog reads the mesh `positionView` rather than the sprite's billboarded

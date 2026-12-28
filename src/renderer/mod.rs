@@ -21,7 +21,9 @@ mod reflector;
 mod render_list;
 mod render_pipeline;
 mod render_target;
+mod render_target_3d;
 mod renderer_state;
+mod renderer_utils;
 mod screen_reads;
 mod ssaa_pass;
 
@@ -54,6 +56,13 @@ pub use readback::{ReadbackBuffer, ReadbackSource, ReadbackView};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
+pub use render_target_3d::RenderTarget3D;
+pub use renderer_utils::{
+    reset_renderer_and_scene_state, reset_renderer_state, reset_scene_state,
+    restore_renderer_and_scene_state, restore_renderer_state, restore_scene_state,
+    save_renderer_and_scene_state, save_renderer_state, save_scene_state, SavedRendererState,
+    SavedSceneState,
+};
 pub use ssaa_pass::SsaaPassNode;
 
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
@@ -995,6 +1004,9 @@ struct PassTarget {
     /// MSAA and the attachment otherwise. `copyFramebufferToTexture()` copies
     /// out of it, which an MSAA texture cannot be.
     color_texture: Option<wgpu::Texture>,
+    /// `colorAttachment.depthSlice`: the slice a 3-D target's pass draws
+    /// into, `None` for every 2-D attachment.
+    depth_slice: Option<u32>,
     depth: Option<wgpu::TextureView>,
     /// The depth attachment's texture, which `viewportDepthTexture()`'s
     /// `copyFramebufferToTexture()` copies out of. `None` where there is no
@@ -1094,6 +1106,20 @@ impl PassFormat {
 }
 
 impl PassTarget {
+    /// Where a copy out of the colour attachment starts. Three's
+    /// `copyFramebufferToTexture()` copies slice 0 of a 3-D target whatever
+    /// slice is bound; the port copies the slice the pass draws into.
+    fn color_copy_source<'a>(&self, texture: &'a wgpu::Texture) -> wgpu::TexelCopyTextureInfo<'a> {
+        wgpu::TexelCopyTextureInfo {
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: self.depth_slice.unwrap_or(0),
+            },
+            ..texture.as_image_copy()
+        }
+    }
+
     fn format(&self) -> PassFormat {
         let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
         for (slot, extra) in extra_color_targets
@@ -1349,6 +1375,9 @@ pub struct Renderer {
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
     active_mipmap_level: u32,
+    /// `Renderer._activeCubeFace` — the depth slice of a
+    /// [`RenderTarget3D`] a pass draws into.
+    active_cube_face: u32,
     /// `Renderer._mrt` — the MRT configuration the *pass* sets, which
     /// `NodeMaterial.setup()` merges each material's own `mrtNode` over.
     /// The pass's `updateBefore()` sets it from its own `set_mrt` and
@@ -1895,6 +1924,7 @@ impl Renderer {
             parked_canvases: Vec::new(),
             render_target: None,
             active_mipmap_level: 0,
+            active_cube_face: 0,
             mrt: None,
             frame_buffer_target: None,
             opaque_frame: None,
@@ -2188,8 +2218,29 @@ impl Renderer {
         render_target: Option<RenderTarget>,
         active_mipmap_level: u32,
     ) {
+        self.set_render_target_face(render_target, 0, active_mipmap_level);
+    }
+
+    /// `renderer.setRenderTarget( target, activeCubeFace, activeMipmapLevel )`.
+    ///
+    /// For a [`RenderTarget3D`] the face is the depth slice the passes that
+    /// follow draw into; the render pass panics when it is past the target's
+    /// depth. A 2-D target ignores it. A cube target is not a [`RenderTarget`]
+    /// here: [`CubeRenderTarget`] has its own capture.
+    pub fn set_render_target_face(
+        &mut self,
+        render_target: Option<RenderTarget>,
+        active_cube_face: u32,
+        active_mipmap_level: u32,
+    ) {
         self.render_target = render_target;
+        self.active_cube_face = active_cube_face;
         self.active_mipmap_level = active_mipmap_level;
+    }
+
+    /// `renderer.getActiveCubeFace()`.
+    pub fn active_cube_face(&self) -> u32 {
+        self.active_cube_face
     }
 
     /// `renderer.getActiveMipmapLevel()`.
@@ -2207,6 +2258,13 @@ impl Renderer {
     /// `renderer.getMRT()`.
     pub fn mrt(&self) -> Option<crate::nodes::MrtNode> {
         self.mrt.clone()
+    }
+
+    fn mrt_context(&self) -> Option<MrtContext> {
+        Some(MrtContext::for_target(
+            self.mrt.clone()?,
+            self.render_target.as_ref()?,
+        ))
     }
 
     /// `velocity.setProjectionMatrix( projectionMatrix )`: the projection the
@@ -2526,12 +2584,7 @@ impl Renderer {
         // `velocity` output. (Three also honours a per-object `useVelocity`
         // flag, which the port has no field for.)
         let needs_previous_data = self.mrt.as_ref().is_some_and(|mrt| mrt.has("velocity"));
-        let mrt_context = match (&self.render_target, &self.mrt) {
-            (Some(render_target), Some(node)) => {
-                Some(MrtContext::for_target(node.clone(), render_target))
-            }
-            _ => None,
-        };
+        let mrt_context = self.mrt_context();
 
         // The skybox first, exactly where `renderList.unshift()` puts it.
         // What `Background.update()` builds the material's `colorNode` from is
@@ -3526,6 +3579,8 @@ impl Renderer {
                     camera.layers(),
                     &projection,
                     &view,
+                    &world,
+                    shadow.camera.zoom(),
                     camera.coordinate_system(),
                     self.clip_distances,
                 ),
@@ -4053,6 +4108,8 @@ impl Renderer {
                     camera.layers(),
                     &face_camera.projection_matrix,
                     &face_camera.matrix_world_inverse,
+                    &face_camera.node.borrow().matrix_world,
+                    face_camera.zoom,
                     camera.coordinate_system(),
                     self.clip_distances,
                 ),
@@ -4220,6 +4277,7 @@ impl Renderer {
                         clear_colors: Vec::new(),
                         resolve: None,
                         color_texture: None,
+                        depth_slice: None,
                         depth: Some(depth_view),
                         depth_texture: None,
                         color_format: wgpu::TextureFormat::Rgba8Unorm,
@@ -4347,6 +4405,7 @@ impl Renderer {
             // `QuadMesh` draws through its own
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
+                mrt: self.mrt_context(),
                 orthographic: true,
                 // `QuadGeometry` has a position and a uv.
                 geometry_missing_normal: true,
@@ -4532,9 +4591,13 @@ impl Renderer {
     fn render_target_pass_format(&self, render_target: &RenderTarget) -> PassFormat {
         let inner = render_target.inner().borrow();
         let mut extra_color_targets = [None; MAX_EXTRA_COLOR_ATTACHMENTS];
-        for (slot, (name, texture)) in extra_color_targets.iter_mut().zip(&inner.extra_textures) {
+        for (index, (slot, (name, _))) in extra_color_targets
+            .iter_mut()
+            .zip(&inner.extra_textures)
+            .enumerate()
+        {
             *slot = Some(ExtraColorTarget {
-                format: texture.format(),
+                format: inner.color_format(index + 1),
                 blend: self
                     .mrt
                     .as_ref()
@@ -4558,8 +4621,8 @@ impl Renderer {
             None
         };
         PassFormat {
-            color_format: inner.texture.format(),
-            color_attachments: 1 + inner.extra_textures.len() as u32,
+            color_format: inner.color_format(0),
+            color_attachments: inner.color_count() as u32,
             extra_color_targets,
             color_blend,
             depth_format,
@@ -5145,7 +5208,7 @@ impl Renderer {
         let load = load_for(0, first_clear);
         let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
             view: &target.color,
-            depth_slice: None,
+            depth_slice: target.depth_slice,
             resolve_target: target.resolve.as_ref(),
             ops: wgpu::Operations {
                 load,
@@ -5155,7 +5218,7 @@ impl Renderer {
         for (index, (view, resolve)) in target.extra_colors.iter().enumerate() {
             color_attachments.push(Some(wgpu::RenderPassColorAttachment {
                 view,
-                depth_slice: None,
+                depth_slice: target.depth_slice,
                 resolve_target: resolve.as_ref(),
                 ops: wgpu::Operations {
                     load: load_for(index + 1, [0.0, 0.0, 0.0, 1.0]),
@@ -5717,7 +5780,7 @@ impl Renderer {
     /// wasm32 cannot — see [`read_canvas_pixels_async`](Self::read_canvas_pixels_async).
     pub fn read_canvas_pixels(&mut self) -> Result<(u32, u32, Vec<u8>), Error> {
         let (texture, width, height) = self.canvas_color()?;
-        self.read_texture_pixels(&texture, width, height)
+        self.read_texture_pixels(&texture, 0, width, height)
     }
 
     /// [`read_canvas_pixels`](Self::read_canvas_pixels) for a caller that
@@ -5735,7 +5798,7 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         {
             let (texture, width, height) = self.canvas_color()?;
-            let readback = self.submit_readback(&texture, width, height)?;
+            let readback = self.submit_readback_at(&texture, 0, 0, width, height)?;
             self.await_readback(readback).await
         }
     }
@@ -5809,10 +5872,10 @@ impl Renderer {
 
         let inner = render_target.inner().borrow();
         let (width, height) = (inner.width, inner.height);
-        let texture = inner.texture.with_gpu(|gpu| gpu.clone());
+        let texture = inner.color_gpu(0);
         drop(inner);
 
-        self.read_texture_pixels(&texture, width, height)
+        self.read_texture_pixels(&texture, 0, width, height)
     }
 
     /// `renderer.readRenderTargetPixelsAsync( renderTarget, x, y, width,
@@ -5824,8 +5887,7 @@ impl Renderer {
     /// Blocking, where three's is a promise, as every readback here is
     /// natively. The whole attachment is copied and the rectangle cut out of
     /// it on the CPU; three copies only the rectangle, which is a cost and not
-    /// a difference in the bytes. `faceIndex` is not taken: no rung reads a
-    /// cube target back.
+    /// a difference in the bytes.
     pub fn read_render_target_pixels(
         &mut self,
         render_target: &RenderTarget,
@@ -5835,18 +5897,46 @@ impl Renderer {
         height: u32,
         texture_index: usize,
     ) -> Result<Vec<u8>, Error> {
+        self.read_render_target_face_pixels(render_target, x, y, width, height, texture_index, 0)
+    }
+
+    /// `renderer.readRenderTargetPixelsAsync( renderTarget, x, y, width,
+    /// height, textureIndex, faceIndex )`: as
+    /// [`read_render_target_pixels`](Self::read_render_target_pixels), from
+    /// depth slice `face_index` of a [`RenderTarget3D`]. A 2-D target has
+    /// face 0 alone.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_render_target_face_pixels(
+        &mut self,
+        render_target: &RenderTarget,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        texture_index: usize,
+        face_index: u32,
+    ) -> Result<Vec<u8>, Error> {
         self.prepare_render_target(render_target);
 
-        let textures = render_target.textures();
-        let Some(texture) = textures.get(texture_index) else {
-            return Err(Error::Readback {
-                reason: format!(
-                    "renderTarget.textures[ {texture_index} ] does not exist ({} attachments)",
-                    textures.len()
-                ),
-            });
+        let texture = {
+            let inner = render_target.inner().borrow();
+            let count = inner.color_count();
+            if texture_index >= count {
+                return Err(Error::Readback {
+                    reason: format!(
+                        "renderTarget.textures[ {texture_index} ] does not exist \
+                         ({count} attachments)"
+                    ),
+                });
+            }
+            inner.color_gpu(texture_index)
         };
-        let texture = texture.with_gpu(|gpu| gpu.clone());
+        let faces = texture.depth_or_array_layers();
+        if face_index >= faces {
+            return Err(Error::Readback {
+                reason: format!("face {face_index} is past the target's {faces} face(s)"),
+            });
+        }
         let (full_width, full_height) = render_target.size();
         if x + width > full_width || y + height > full_height {
             return Err(Error::Readback {
@@ -5857,7 +5947,8 @@ impl Renderer {
             });
         }
 
-        let (_, _, pixels) = self.read_texture_pixels(&texture, full_width, full_height)?;
+        let (_, _, pixels) =
+            self.read_texture_pixels(&texture, face_index, full_width, full_height)?;
         if (x, y, width, height) == (0, 0, full_width, full_height) {
             return Ok(pixels);
         }
@@ -5888,7 +5979,7 @@ impl Renderer {
 
         let inner = render_target.inner().borrow();
         let (width, height) = (inner.width, inner.height);
-        let texture = inner.texture.with_gpu(|gpu| gpu.clone());
+        let texture = inner.color_gpu(0);
         drop(inner);
 
         let format = texture.format();
@@ -5898,7 +5989,7 @@ impl Renderer {
             });
         }
 
-        let (width, height, bytes) = self.read_texture_bytes(&texture, width, height)?;
+        let (width, height, bytes) = self.read_texture_bytes(&texture, 0, width, height)?;
         let pixels = bytes
             .as_chunks::<2>()
             .0
@@ -5914,6 +6005,7 @@ impl Renderer {
     fn read_texture_pixels(
         &self,
         texture: &wgpu::Texture,
+        layer: u32,
         width: u32,
         height: u32,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
@@ -5927,7 +6019,7 @@ impl Renderer {
             });
         }
 
-        self.read_texture_bytes(texture, width, height)
+        self.read_texture_bytes(texture, layer, width, height)
     }
 
     /// Mip 0 of `texture` copied back as tightly packed, top-down bytes in the
@@ -5935,10 +6027,11 @@ impl Renderer {
     fn read_texture_bytes(
         &self,
         texture: &wgpu::Texture,
+        layer: u32,
         width: u32,
         height: u32,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
-        let readback = self.submit_readback(texture, width, height)?;
+        let readback = self.submit_readback_at(texture, 0, layer, width, height)?;
 
         let slice = readback.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
@@ -6065,21 +6158,10 @@ impl Renderer {
         self.submit_readback_at(&texture, mip_level, layer, size, size)
     }
 
-    /// The first half of every readback: a `MAP_READ` buffer, the copy of
-    /// mip 0 of `texture` into it, submitted. The caller maps the buffer and
-    /// waits in whichever way its platform allows, then calls
-    /// [`PendingReadback::finish`].
-    fn submit_readback(
-        &self,
-        texture: &wgpu::Texture,
-        width: u32,
-        height: u32,
-    ) -> Result<PendingReadback, Error> {
-        self.submit_readback_at(texture, 0, 0, width, height)
-    }
-
-    /// [`submit_readback`](Self::submit_readback) of mip `mip_level`, array
-    /// layer `layer`.
+    /// The first half of every readback: a `MAP_READ` buffer, the copy of mip
+    /// `mip_level`, array layer or depth slice `layer`, of `texture` into it,
+    /// submitted. The caller maps the buffer and waits in whichever way its
+    /// platform allows, then calls [`PendingReadback::finish`].
     fn submit_readback_at(
         &self,
         texture: &wgpu::Texture,
@@ -7154,33 +7236,13 @@ impl Renderer {
     /// `generateMipmaps` false, `Storage3DTexture` sets `mipmapsAutoUpdate =
     /// false`, and three's mipmap pass does not draw into 3-D textures.
     fn ensure_data3d_texture(&mut self, texture: &Data3DTexture) -> wgpu::Texture {
-        let (width, height, depth) = texture.size();
-        let format = texture.format();
-        let storage = texture.is_storage();
         if !texture.has_gpu() {
-            let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
-            if storage {
-                self.assert_storage_format(format);
-                usage |= wgpu::TextureUsages::STORAGE_BINDING;
-            }
-            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("three-rs data 3d texture"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: depth,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D3,
-                format,
-                usage,
-                view_formats: &[],
-            });
-            texture.set_gpu(gpu);
+            self.create_data3d_texture(texture);
         }
 
         if texture.needs_upload() {
+            let (width, height, depth) = texture.size();
+            let format = texture.format();
             let bytes_per_texel = format
                 .block_copy_size(None)
                 .expect("three-rs: the 3D texture format has no single block size");
@@ -7215,6 +7277,57 @@ impl Renderer {
         }
 
         texture.with_gpu(|gpu| gpu.clone())
+    }
+
+    /// `WebGPUTextureUtils.createTexture()` for a 3-D texture: the empty GPU
+    /// texture, with the usages its kind needs.
+    fn create_data3d_texture(&self, texture: &Data3DTexture) {
+        let (width, height, depth) = texture.size();
+        let format = texture.format();
+        let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+        if texture.is_storage() {
+            self.assert_storage_format(format);
+            usage |= wgpu::TextureUsages::STORAGE_BINDING;
+        }
+        if texture.borrow().is_render_target {
+            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        }
+        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs data 3d texture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: depth,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format,
+            usage,
+            view_formats: &[],
+        });
+        // wgpu 30 tracks initialization per view. Clearing one depth slice marks
+        // the whole volume initialized, so explicitly clear every slice once.
+        if texture.borrow().is_render_target {
+            let view = gpu.create_view(&Default::default());
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            for slice in 0..depth {
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: Some(slice),
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            }
+            self.queue.submit(Some(encoder.finish()));
+        }
+        texture.set_gpu(gpu);
     }
 
     /// `WebGPUTextureUtils`' storage check: a storage texture must be in a
@@ -9597,7 +9710,11 @@ impl Renderer {
     /// `renderer.copyFramebufferToTexture( framebufferTexture )` plus the
     /// `generateMipmaps` the mip variant asks for. The source is the resolved
     /// attachment, because an MSAA texture cannot be copied from.
-    fn copy_framebuffer_to_opaque_frame(&mut self, source: &wgpu::Texture, texture: &Texture) {
+    fn copy_framebuffer_to_opaque_frame(
+        &mut self,
+        source: wgpu::TexelCopyTextureInfo,
+        texture: &Texture,
+    ) {
         let gpu = texture.with_gpu(|gpu| gpu.clone());
         let mut encoder = self
             .device
@@ -9605,11 +9722,11 @@ impl Renderer {
                 label: Some("three-rs copyFramebufferToTexture"),
             });
         encoder.copy_texture_to_texture(
-            source.as_image_copy(),
+            source,
             gpu.as_image_copy(),
             wgpu::Extent3d {
-                width: gpu.width().min(source.width()),
-                height: gpu.height().min(source.height()),
+                width: gpu.width().min(source.texture.width()),
+                height: gpu.height().min(source.texture.height()),
                 depth_or_array_layers: 1,
             },
         );
@@ -9674,13 +9791,28 @@ impl Renderer {
              depth buffer, no depth texture, no MSAA (samples <= 1) and no extra MRT \
              attachments; per-level depth and MSAA textures are not ported",
         );
-        let single = inner.texture.with_gpu(|gpu| {
-            gpu.create_view(&wgpu::TextureViewDescriptor {
+        // `renderTarget.isRenderTarget3D`: `depthSlice = activeCubeFace`.
+        let depth_slice = inner.volumes.first().map(|volume| {
+            let (_, _, depth) = volume.size();
+            assert!(
+                self.active_cube_face < depth,
+                "three-rs: active cube face {} is past the 3D render target's {depth} slice(s)",
+                self.active_cube_face,
+            );
+            assert!(
+                inner.samples <= 1 && inner.mip_level_count == 1,
+                "three-rs: a 3D render target needs samples <= 1 and one mip level; WebGPU \
+                 cannot resolve into a 3D texture"
+            );
+            self.active_cube_face
+        });
+        let single = inner
+            .color_gpu(0)
+            .create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: level,
                 mip_level_count: Some(1),
                 ..Default::default()
-            })
-        });
+            });
 
         let (color, resolve) = match &inner.msaa {
             Some(msaa) => (
@@ -9693,21 +9825,19 @@ impl Renderer {
         // `renderTarget.textures` past the first. Under `antialias: true`
         // each one is drawn into its own multisampled texture and resolved
         // into the sampleable attachment, exactly as attachment 0 is.
-        let extra_colors: Vec<(wgpu::TextureView, Option<wgpu::TextureView>)> = inner
-            .extra_textures
-            .iter()
-            .enumerate()
-            .map(|(index, (_, texture))| {
-                let single = texture.with_gpu(|gpu| gpu.create_view(&Default::default()));
-                match inner.msaa_extra.get(index) {
-                    Some(msaa) => (
-                        msaa.create_view(&Default::default()),
-                        inner.resolve_color_buffer.then_some(single),
-                    ),
-                    None => (single, None),
-                }
-            })
-            .collect();
+        let extra_colors: Vec<(wgpu::TextureView, Option<wgpu::TextureView>)> =
+            (0..inner.extra_textures.len())
+                .map(|index| {
+                    let single = inner.color_gpu(index + 1).create_view(&Default::default());
+                    match inner.msaa_extra.get(index) {
+                        Some(msaa) => (
+                            msaa.create_view(&Default::default()),
+                            inner.resolve_color_buffer.then_some(single),
+                        ),
+                        None => (single, None),
+                    }
+                })
+                .collect();
         let extra_color_targets: Vec<ExtraColorTarget> =
             format.extra_color_targets.into_iter().flatten().collect();
         let name0 = inner
@@ -9745,7 +9875,8 @@ impl Renderer {
             color_blend: format.color_blend,
             clear_colors,
             resolve,
-            color_texture: Some(inner.texture.with_gpu(|gpu| gpu.clone())),
+            color_texture: Some(inner.color_gpu(0)),
+            depth_slice,
             depth,
             depth_texture,
             color_format: format.color_format,
@@ -9811,6 +9942,7 @@ impl Renderer {
             clear_colors: Vec::new(),
             resolve,
             color_texture: Some(canvas_color.clone()),
+            depth_slice: None,
             depth: depth.clone(),
             depth_texture: canvas.depth.clone(),
             color_format: CANVAS_FORMAT,
@@ -9935,9 +10067,17 @@ impl Renderer {
         let (width, height) = (inner.width, inner.height);
         let sample_count = inner.samples.max(1);
 
-        let format = inner.texture.format();
+        let format = inner.color_format(0);
 
-        if !inner.texture.has_gpu() {
+        for volume in &inner.volumes {
+            if !volume.has_gpu() {
+                self.create_data3d_texture(volume);
+            }
+        }
+
+        // A 3-D target draws into its volumes alone.
+        let planar = inner.volumes.is_empty();
+        if planar && !inner.texture.has_gpu() {
             inner
                 .texture
                 .set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
@@ -9972,7 +10112,7 @@ impl Renderer {
         // zero-initialised contents, which is what the graded first frame of
         // `webgpu_postprocessing_difference` sees.
         for (name, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
-            if !texture.has_gpu() {
+            if planar && !texture.has_gpu() {
                 texture.set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("three-rs render target attachment"),
                     size: wgpu::Extent3d {

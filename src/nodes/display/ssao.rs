@@ -364,13 +364,8 @@ impl NodeUpdate for SsaoState {
         }
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.
-        let previous_target = renderer.render_target();
-        let previous_mrt = renderer.mrt();
-        let previous_auto_clear = renderer.auto_clear;
-        let previous_clear_color = renderer.clear_color();
-        let previous_clear_alpha = renderer.clear_alpha();
-        renderer.set_mrt(None);
-        renderer.auto_clear = true;
+        // Its drop is `RendererUtils.restoreRendererState()`.
+        let mut renderer = renderer.reset_state();
 
         // `setSize( renderer.getDrawingBufferSize() )`.
         let (width, height) = renderer.drawing_buffer_size();
@@ -402,12 +397,6 @@ impl NodeUpdate for SsaoState {
             renderer.set_render_target(Some(self.ao_target.clone()));
             renderer.render_quad(&self.blur_vertical_quad);
         }
-
-        // `RendererUtils.restoreRendererState( renderer, _rendererState )`.
-        renderer.set_render_target(previous_target);
-        renderer.set_mrt(previous_mrt);
-        renderer.set_clear_color(previous_clear_color, previous_clear_alpha);
-        renderer.auto_clear = previous_auto_clear;
         true
     }
 }

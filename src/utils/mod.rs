@@ -2,6 +2,7 @@
 //! three.js counterpart because in three.js it is the browser: `time`, which
 //! is `performance.now()` and `Date.now()`.
 
+pub(crate) mod random;
 pub mod sort_utils;
 pub(crate) mod time;
 
