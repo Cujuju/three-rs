@@ -28,8 +28,8 @@
 //! - materials three shares between objects are equal copies here, as a
 //!   material is part of its object;
 //! - `usemap` and unexpected lines are skipped without a `console.warn`;
-//! - `Loader`'s `manager`, `path`, `requestHeader` and `withCredentials` are
-//!   not here, and `load()` is synchronous.
+//! - `load()` is synchronous. Use [`ConfigureLoader::configured`] on
+//!   [`ObjLoader`] or set loader options directly on [`ObjMaterialsLoader`].
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -37,7 +37,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 use super::js_text::{is_js_whitespace, parse_float, parse_int, split_whitespace_runs, trim};
-use super::MaterialCreator;
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
+use super::{ConfigureLoader, MaterialCreator};
 use crate::core::{BufferAttribute, BufferGeometry, ObjectRef};
 use crate::error::Error;
 use crate::materials::{MaterialKind, MeshBasicNodeMaterial};
@@ -60,6 +61,7 @@ pub struct ObjLoader;
 /// An `OBJLoader` with a material library, from [`ObjLoader::set_materials`].
 #[derive(Clone)]
 pub struct ObjMaterialsLoader {
+    base: LoaderBase,
     /// `loader.materials`. `create()` caches in it, as it does upstream.
     materials: RefCell<MaterialCreator>,
 }
@@ -514,6 +516,16 @@ fn for_primitive(material: MeshBasicNodeMaterial, primitive: Primitive) -> MeshB
     target
 }
 
+impl ConfigureLoader for ObjLoader {
+    type Output = Obj;
+
+    fn load_with(&self, base: &LoaderBase, url: &Path) -> Result<Obj, Error> {
+        base.load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+            self.parse(&decode_text(bytes))
+        })
+    }
+}
+
 impl ObjLoader {
     /// `new OBJLoader()`.
     pub fn new() -> Self {
@@ -524,13 +536,14 @@ impl ObjLoader {
     /// gives a loader to use in this one's place.
     pub fn set_materials(&self, materials: MaterialCreator) -> ObjMaterialsLoader {
         ObjMaterialsLoader {
+            base: LoaderBase::default(),
             materials: RefCell::new(materials),
         }
     }
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Obj, Error> {
-        self.parse(&read(path.as_ref())?)
+        self.load_with(&LoaderBase::default(), path.as_ref())
     }
 
     /// `loader.parse( text )`.
@@ -539,21 +552,21 @@ impl ObjLoader {
     }
 }
 
+impl_loader!(ObjMaterialsLoader);
+
 impl ObjMaterialsLoader {
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Obj, Error> {
-        self.parse(&read(path.as_ref())?)
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(&decode_text(bytes))
+            })
     }
 
     /// `loader.parse( text )`.
     pub fn parse(&self, text: &str) -> Result<Obj, Error> {
         parse(text, Some(&self.materials))
     }
-}
-
-fn read(path: &Path) -> Result<String, Error> {
-    let bytes = crate::io::read(path)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// `loader.parse( text )`, with `loader.materials`.

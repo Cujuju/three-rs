@@ -9,14 +9,15 @@
 //! Textures are read when a material is made. One that cannot be read is
 //! logged and replaced by one zeroed texel, as upstream draws it, so the
 //! model still loads.
-//! [`MtlLoader::set_texture_loader`] stands in for `manager.getHandler( url )`.
+//! [`MtlLoader::set_texture_loader`] overrides the manager’s texture handlers.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::js_text::{parse_float, split_whitespace_runs, trim};
-use super::TextureLoader;
+use super::loader::{decode_text, impl_loader, path_url, LoaderBase, ParseFailure};
+use super::{ConfigureLoader, LoadingManager, TextureLoader};
 use crate::error::Error;
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::{Color, ColorSpace};
@@ -43,14 +44,12 @@ pub struct MtlMaterialOptions {
 /// `new MTLLoader()`.
 #[derive(Clone, Default)]
 pub struct MtlLoader {
-    /// `loader.path`, put in front of the `load()` URL and, unless
-    /// `resource_path` is set, of the texture names.
-    pub path: String,
-    /// `loader.resourcePath`, put in front of the texture names.
-    pub resource_path: String,
+    base: LoaderBase,
     material_options: MtlMaterialOptions,
     load_texture: Option<LoadTexture>,
 }
+
+impl_loader!(MtlLoader);
 
 impl MtlLoader {
     /// `new MTLLoader()`.
@@ -64,9 +63,8 @@ impl MtlLoader {
         self
     }
 
-    /// The loader for the materials' textures, given their resolved URL:
-    /// `manager.getHandler( url )` without the manager. By default
-    /// [`TextureLoader::load`]. An error from `load` is `create()`'s.
+    /// Override the manager's texture handlers. Errors from this callback
+    /// propagate to [`MaterialCreator::create`].
     pub fn set_texture_loader(
         &mut self,
         load: impl Fn(&str) -> Result<Texture, Error> + 'static,
@@ -77,19 +75,23 @@ impl MtlLoader {
 
     /// `loader.loadAsync( url )`, synchronously. Textures are looked up beside
     /// the file unless `path` or `resource_path` says otherwise.
-    pub fn load(&self, url: &str) -> Result<MaterialCreator, Error> {
-        let bytes = crate::io::read(Path::new(&format!("{}{url}", self.path)))?;
-        let base = if self.path.is_empty() {
-            // `LoaderUtils.extractUrlBase( url )`
-            url.rfind('/').map_or("./", |at| &url[..=at])
+    pub fn load(&self, url: impl AsRef<Path>) -> Result<MaterialCreator, Error> {
+        let url = url.as_ref();
+        let path = if self.base.path.as_os_str().is_empty() {
+            url.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
         } else {
-            &self.path
+            &self.base.path
         };
-        Ok(self.parse(&String::from_utf8_lossy(&bytes), base))
+        self.base
+            .load_file(url, ParseFailure::GivenUrl, |_, bytes| {
+                Ok(self.parse(&decode_text(bytes), path))
+            })
     }
 
     /// `loader.parse( text, path )`.
-    pub fn parse(&self, text: &str, path: &str) -> MaterialCreator {
+    pub fn parse(&self, text: &str, path: impl AsRef<Path>) -> MaterialCreator {
         // Lines before the first `newmtl` go to an object nothing refers to.
         let mut materials: Vec<(String, Properties)> = Vec::new();
         let mut current: Option<usize> = None;
@@ -136,13 +138,14 @@ impl MtlLoader {
             convert(info, &self.material_options);
         }
 
-        let base_url = if self.resource_path.is_empty() {
-            path
+        let base_url = if self.base.resource_path.as_os_str().is_empty() {
+            path.as_ref().to_owned()
         } else {
-            &self.resource_path
+            self.base.resource_path.clone()
         };
         MaterialCreator {
-            base_url: base_url.to_string(),
+            manager: self.base.manager.clone(),
+            base_url,
             options: self.material_options,
             load_texture: self.load_texture.clone(),
             infos: materials,
@@ -186,7 +189,8 @@ fn convert(info: &mut Properties, options: &MtlMaterialOptions) {
 /// asked for.
 #[derive(Clone)]
 pub struct MaterialCreator {
-    base_url: String,
+    manager: LoadingManager,
+    base_url: PathBuf,
     options: MtlMaterialOptions,
     load_texture: Option<LoadTexture>,
     /// `materialsInfo`, in the object's key order.
@@ -349,14 +353,23 @@ impl MaterialCreator {
             material.displacement_scale = scale;
         }
 
-        let url = self.resolve_url(&params.url);
-        let texture = match &self.load_texture {
-            Some(load) => load(&url)?,
-            None => TextureLoader::new().load(&url).unwrap_or_else(|error| {
-                eprintln!("THREE.MTLLoader: {error}");
-                // What the renderer draws upstream for a texture with no image.
-                Texture::new(1, 1, Some(vec![0; 4]))
-            }),
+        let path = self.resolve_url(&params.url);
+        let url = path_url(&path);
+        let texture = if let Some(load) = &self.load_texture {
+            load(&url)?
+        } else if let Some(handler) = self.manager.get_handler(&url) {
+            *handler
+                .load_any(&path)?
+                .downcast::<Texture>()
+                .map_err(|_| Error::image(&path, "MTL texture handler did not return a Texture"))?
+        } else {
+            TextureLoader
+                .load_with(&LoaderBase::new(self.manager.clone()), &path)
+                .unwrap_or_else(|error| {
+                    eprintln!("THREE.MTLLoader: {error}");
+                    // What the renderer draws upstream for a texture with no image.
+                    Texture::new(1, 1, Some(vec![0; 4]))
+                })
         };
         texture.set_repeat(params.scale.0, params.scale.1);
         texture.set_offset(params.offset.0, params.offset.1);
@@ -370,15 +383,15 @@ impl MaterialCreator {
     }
 
     /// `resolveURL( baseUrl, url )`.
-    fn resolve_url(&self, url: &str) -> String {
+    fn resolve_url(&self, url: &str) -> PathBuf {
         let is_absolute = ["http://", "https://"].iter().any(|scheme| {
             url.get(..scheme.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
         });
         if url.is_empty() || is_absolute {
-            url.to_string()
+            PathBuf::from(url)
         } else {
-            format!("{}{url}", self.base_url)
+            self.base_url.join(url)
         }
     }
 }

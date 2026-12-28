@@ -11,6 +11,7 @@ use std::path::Path;
 
 use super::data_view::DataView;
 use super::js_text::{is_js_whitespace, parse_float};
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use crate::core::{BufferAttribute, BufferGeometry};
 use crate::error::Error;
 use crate::math::{Color, ColorSpace};
@@ -47,17 +48,24 @@ pub struct Stl {
 
 /// `new STLLoader()`.
 #[derive(Debug, Clone, Default)]
-pub struct StlLoader;
+pub struct StlLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(StlLoader);
 
 impl StlLoader {
     /// `new STLLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<Stl, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes)
+            })
     }
 
     /// `loader.parse( data )`. Data shorter than a binary header and facet

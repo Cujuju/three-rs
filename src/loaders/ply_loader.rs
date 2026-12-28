@@ -21,6 +21,7 @@ use std::path::Path;
 
 use super::data_view::DataView;
 use super::js_text::{parse_float, parse_int_auto, split_whitespace_runs, trim};
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use crate::core::{ArrayKind, BufferAttribute, BufferGeometry, TypedArray};
 use crate::error::Error;
 use crate::math::{Color, ColorSpace};
@@ -37,11 +38,14 @@ fn error(reason: impl Into<String>) -> Error {
 /// `new PLYLoader()`.
 #[derive(Debug, Clone, Default)]
 pub struct PlyLoader {
+    base: LoaderBase,
     /// `propertyNameMapping`.
     property_names: HashMap<String, String>,
     /// `customPropertyMapping`, in insertion order.
     custom_properties: Vec<(String, Vec<String>)>,
 }
+
+impl_loader!(PlyLoader);
 
 impl PlyLoader {
     /// `new PLYLoader()`.
@@ -81,7 +85,10 @@ impl PlyLoader {
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<BufferGeometry, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes)
+            })
     }
 
     /// `loader.parse( data )`.

@@ -19,6 +19,7 @@ use std::rc::Rc;
 
 use super::data_view::DataView;
 use super::js_text::{is_js_whitespace, parse_float, parse_int, parse_int_auto, trim};
+use super::loader::{impl_loader, LoaderBase, ParseFailure};
 use crate::core::{ArrayKind, BufferAttribute, BufferGeometry, ObjectRef, TypedArray};
 use crate::error::Error;
 use crate::materials::MeshBasicNodeMaterial;
@@ -39,8 +40,9 @@ fn error(reason: impl Into<String>) -> Error {
 }
 
 /// `new PCDLoader()`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PcdLoader {
+    base: LoaderBase,
     /// `loader.littleEndian`: the byte order of binary data.
     pub little_endian: bool,
 }
@@ -51,17 +53,23 @@ impl Default for PcdLoader {
     }
 }
 
+impl_loader!(PcdLoader);
+
 impl PcdLoader {
     /// `new PCDLoader()`.
     pub fn new() -> Self {
         Self {
+            base: LoaderBase::default(),
             little_endian: true,
         }
     }
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<ObjectRef, Error> {
-        self.parse(&crate::io::read(path.as_ref())?)
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                self.parse(bytes)
+            })
     }
 
     /// `loader.parse( data )`: a `Points` object.

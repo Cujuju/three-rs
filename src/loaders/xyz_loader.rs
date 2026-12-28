@@ -9,24 +9,31 @@
 use std::path::Path;
 
 use super::js_text::{parse_float, split_whitespace_runs, trim};
+use super::loader::{decode_text, impl_loader, LoaderBase, ParseFailure};
 use crate::core::{BufferAttribute, BufferGeometry};
 use crate::error::Error;
 use crate::math::{Color, ColorSpace};
 
 /// `new XYZLoader()`.
 #[derive(Debug, Clone, Default)]
-pub struct XyzLoader;
+pub struct XyzLoader {
+    base: LoaderBase,
+}
+
+impl_loader!(XyzLoader);
 
 impl XyzLoader {
     /// `new XYZLoader()`.
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
 
     /// `loader.loadAsync( url )`, synchronously.
     pub fn load<P: AsRef<Path>>(&self, path: P) -> Result<BufferGeometry, Error> {
-        let bytes = crate::io::read(path.as_ref())?;
-        Ok(self.parse(&String::from_utf8_lossy(&bytes)))
+        self.base
+            .load_file(path.as_ref(), ParseFailure::GivenUrl, |_, bytes| {
+                Ok(self.parse(&decode_text(bytes)))
+            })
     }
 
     /// `loader.parse( text )`.

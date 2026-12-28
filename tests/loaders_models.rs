@@ -14,7 +14,7 @@ use std::rc::Rc;
 use serde_json::{json, Value};
 use three_rs::core::{BufferAttribute, BufferGeometry, TypedArray};
 use three_rs::loaders::{
-    MtlLoader, MtlMaterialOptions, PcdLoader, PlyLoader, StlLoader, XyzLoader,
+    Loader, MtlLoader, MtlMaterialOptions, PcdLoader, PlyLoader, StlLoader, XyzLoader,
 };
 use three_rs::materials::{MeshBasicNodeMaterial, Side};
 use three_rs::math::{Color, ColorSpace};
@@ -355,7 +355,7 @@ fn mtl_matches_three() {
             });
         }
         if let Some(path) = options["resourcePath"].as_str() {
-            loader.resource_path = path.to_string();
+            loader = loader.set_resource_path(path);
         }
 
         let mut creator = loader.parse(&String::from_utf8_lossy(data), "base/");
