@@ -244,6 +244,21 @@ fn pcd_point_counts_are_bounded_by_the_data() {
     let loader = PcdLoader::new();
     assert!(loader.parse(header("x", 0).as_bytes()).is_err());
     assert!(loader.parse(header("other", 4).as_bytes()).is_ok());
+
+    // Two compressed bytes that claim to be 4 GiB.
+    let mut compressed = b"\nFIELDS x\nSIZE 4\nTYPE F\nPOINTS 1\nDATA binary_compressed\n".to_vec();
+    compressed.extend([2, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0]);
+    assert!(loader.parse(&compressed).is_err());
+}
+
+/// An element without properties takes no data, so its count bounds nothing.
+#[test]
+fn ply_elements_without_properties_are_skipped() {
+    for format in ["ascii", "binary_little_endian"] {
+        let text =
+            format!("ply\nformat {format} 1.0\nelement vertex 18446744073709551615\nend_header\n");
+        let _ = PlyLoader::new().parse(text.as_bytes());
+    }
 }
 
 /// JSON has no NaN; `gen.mjs` spells it.
@@ -357,8 +372,8 @@ fn mtl_matches_three() {
     });
 }
 
-/// `load()` finds the textures beside the library, and a missing one is an
-/// error naming it.
+/// `load()` finds the textures beside the library, and a missing one leaves
+/// the material with one zeroed texel.
 #[test]
 fn mtl_load_reads_textures_beside_the_file() {
     let url = three_js_dir().join("examples/models/obj/female02/female02.mtl");
@@ -367,6 +382,6 @@ fn mtl_load_reads_textures_beside_the_file() {
     assert!(creator.materials.values().any(|m| m.map.is_some()));
 
     let mut missing = MtlLoader::new().parse("newmtl a\nmap_Kd nowhere.png\n", "no/such/");
-    let error = missing.create("a").unwrap_err().to_string();
-    assert!(error.contains("no/such/nowhere.png"), "{error}");
+    let map = missing.create("a").unwrap().map.unwrap();
+    assert_eq!(map.borrow().data, Some(vec![0; 4]));
 }

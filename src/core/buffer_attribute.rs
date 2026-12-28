@@ -2347,7 +2347,7 @@ impl BufferAttribute {
         for k in 0..count {
             let item = indices.map_or(k, |indices| indices[k]);
             for c in 0..n {
-                let from = offset + item * stride + c;
+                let from = item.saturating_mul(stride).saturating_add(offset + c);
                 if from < source.len() {
                     out.copy_element(k * n + c, &source, from);
                 } else {

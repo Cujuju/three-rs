@@ -244,10 +244,15 @@ fn decompress_lzf(input: &[u8], out_length: usize) -> Result<Vec<u8>, Error> {
     const LITERAL_LIMIT: u8 = 1 << 5;
     /// The 3-bit length that means another length byte follows.
     const LONG_LENGTH: usize = 7;
+    /// The best a block can do: 3 bytes that repeat 264, or 88 for one.
+    const MAX_EXPANSION: usize = 88;
 
     let too_small = || error("Output buffer is not large enough");
     let invalid = || error("Invalid compressed data");
 
+    if out_length > input.len().saturating_mul(MAX_EXPANSION) {
+        return Err(invalid());
+    }
     let mut out: Vec<u8> = Vec::new();
     let mut at = 0;
     loop {

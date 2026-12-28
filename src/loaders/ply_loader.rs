@@ -87,7 +87,12 @@ impl PlyLoader {
     /// `loader.parse( data )`.
     pub fn parse(&self, data: &[u8]) -> Result<BufferGeometry, Error> {
         let (header_text, header_length) = extract_header_text(data);
-        let header = self.parse_header(&header_text)?;
+        let mut header = self.parse_header(&header_text)?;
+        // Without properties there is nothing to read, however many the file
+        // declares.
+        header
+            .elements
+            .retain(|element| !element.properties.is_empty());
         let mut buffer = Buffer {
             custom: vec![Vec::new(); self.custom_properties.len()],
             ..Buffer::default()

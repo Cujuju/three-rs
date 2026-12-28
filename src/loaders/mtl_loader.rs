@@ -10,9 +10,10 @@
 //! `displacementMap`. A `disp` texture is not loaded, and `-mm` is only taken
 //! out of the texture's name.
 //!
-//! Textures are read when a material is made and a missing one is an error,
-//! where upstream logs it and draws without. [`MtlLoader::set_texture_loader`]
-//! stands in for `manager.getHandler( url )`.
+//! Textures are read when a material is made. One that cannot be read is
+//! logged and replaced by one zeroed texel, as upstream draws it, so the
+//! model still loads.
+//! [`MtlLoader::set_texture_loader`] stands in for `manager.getHandler( url )`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -69,7 +70,7 @@ impl MtlLoader {
 
     /// The loader for the materials' textures, given their resolved URL:
     /// `manager.getHandler( url )` without the manager. By default
-    /// [`TextureLoader::load`].
+    /// [`TextureLoader::load`]. An error from `load` is `create()`'s.
     pub fn set_texture_loader(
         &mut self,
         load: impl Fn(&str) -> Result<Texture, Error> + 'static,
@@ -212,7 +213,7 @@ impl MaterialCreator {
     }
 
     /// `creator.getIndex( materialName )`: its place in
-    /// [`get_as_array`](Self::get_as_array).
+    /// [`get_as_array`](Self::get_as_array), known here before that is called.
     pub fn get_index(&self, material_name: &str) -> Option<usize> {
         self.names().position(|name| name == material_name)
     }
@@ -343,7 +344,11 @@ impl MaterialCreator {
         let url = self.resolve_url(&params.url);
         let texture = match &self.load_texture {
             Some(load) => load(&url)?,
-            None => TextureLoader::new().load(&url)?,
+            None => TextureLoader::new().load(&url).unwrap_or_else(|error| {
+                eprintln!("THREE.MTLLoader: {error}");
+                // What the renderer draws upstream for a texture with no image.
+                Texture::new(1, 1, Some(vec![0; 4]))
+            }),
         };
         texture.set_repeat(params.scale.0, params.scale.1);
         texture.set_offset(params.offset.0, params.offset.1);
