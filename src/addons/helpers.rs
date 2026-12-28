@@ -1,4 +1,9 @@
-//! Port of `three.js/examples/jsm/helpers/LightProbeHelperGPU.js`.
+//! Ports of `three.js/examples/jsm/helpers/`: `LightProbeHelperGPU.js` here,
+//! the vertex normal and tangent helpers in their own file.
+
+mod vertex_helpers;
+
+pub use vertex_helpers::{VertexNormalsHelper, VertexTangentsHelper};
 
 use crate::core::ObjectRef;
 use crate::geometries::sphere_geometry;

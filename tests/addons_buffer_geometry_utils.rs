@@ -327,10 +327,10 @@ fn parse_geometry(value: &Value) -> BufferGeometry {
         );
     }
     let dr = value["drawRange"].as_array().unwrap();
-    geometry.draw_range = DrawRange {
+    geometry.draw_range.set(DrawRange {
         start: dr[0].as_u64().unwrap() as usize,
         count: dr[1].as_u64().map(|n| n as usize),
-    };
+    });
     geometry
 }
 
@@ -518,7 +518,11 @@ fn check_geometry(actual: &BufferGeometry, expected: &Value, allow_f16_as_u16: b
         start: dr[0].as_u64().unwrap() as usize,
         count: dr[1].as_u64().map(|n| n as usize),
     };
-    assert_eq!(actual.draw_range, expected_draw_range, "{label}: drawRange");
+    assert_eq!(
+        actual.draw_range.get(),
+        expected_draw_range,
+        "{label}: drawRange"
+    );
 
     // Check attribute names and order verbatim.
     let expected_attrs = expected["attributes"].as_array().unwrap();

@@ -1,6 +1,6 @@
 //! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` (at 5f610f5):
-//! [`merge_geometries`], [`merge_attributes`], [`merge_vertices`] and
-//! [`to_triangles_draw_mode`].
+//! [`merge_geometries`], [`merge_attributes`], [`merge_vertices`],
+//! [`to_triangles_draw_mode`] and [`merge_groups`].
 //!
 //! Where three.js logs with `console.error` and returns `null`, or throws on
 //! missing required attributes, the port returns
@@ -562,6 +562,61 @@ pub fn merge_vertices(geometry: &BufferGeometry, tolerance: f64) -> Result<Buffe
 
     result.set_index(&new_indices);
     Ok(result)
+}
+
+/// `BufferGeometryUtils.mergeGroups( geometry )` — sorts the groups by
+/// `material_index`, reorders the index to match, and joins neighbours that
+/// share a material, so each material is drawn once.
+///
+/// A non-indexed geometry gets an index. One without groups is left as it is,
+/// with a warning, as in three.js.
+///
+/// # Panics
+///
+/// If a group reaches past the end of the index, or the geometry has neither
+/// an index nor a `position`.
+pub fn merge_groups(geometry: &mut BufferGeometry) {
+    if geometry.groups.is_empty() {
+        eprintln!(
+            "THREE.BufferGeometryUtils.mergeGroups(): No groups are defined. Nothing to merge."
+        );
+        return;
+    }
+
+    // Sort groups by material index.
+    let mut groups = std::mem::take(&mut geometry.groups);
+    groups.sort_by_key(|group| (group.material_index, group.start));
+
+    // Create an index for non-indexed geometries, in whole triangles.
+    let index: Vec<u32> = match &geometry.index {
+        Some(index) => (0..index.count()).map(|i| index.get_x(i) as u32).collect(),
+        None => {
+            let count = geometry
+                .position()
+                .expect("three-rs: mergeGroups needs an index or a position attribute")
+                .count();
+            (0..count.next_multiple_of(3) as u32).collect()
+        }
+    };
+
+    // Sort the index.
+    let new_indices: Vec<u32> = groups
+        .iter()
+        .flat_map(|group| &index[group.start..group.start + group.count])
+        .copied()
+        .collect();
+    geometry.set_index(&new_indices);
+
+    // Update the groups' starts, joining equal materials.
+    let mut start = 0;
+    for mut group in groups {
+        group.start = start;
+        start += group.count;
+        match geometry.groups.last_mut() {
+            Some(last) if last.material_index == group.material_index => last.count += group.count,
+            _ => geometry.groups.push(group),
+        }
+    }
 }
 
 fn attr_count(attribute: &BufferAttribute) -> usize {

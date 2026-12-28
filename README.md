@@ -127,14 +127,18 @@ examples import: `controls` (all nine of three's controls classes and their
 leaves drawing them to the application), `lines` (fat lines:
 `LineSegmentsGeometry`, `LineGeometry`, `LineSegments2`, `Line2`),
 `text_geometry`, `curve_modifier_gpu` (`Flow`), `lights`
-(`LightProbeGenerator`), `helpers` (`LightProbeHelper`), `objects`
-(`SkyMesh`, `WaterMesh`, `Water2Mesh`), `camera_utils`, `improved_noise`,
-`simplex_noise`, `raymarching` (`RaymarchingBox`), `textures`
-(`FlakesTexture`), `geometry_utils` (`hilbert3D` only) and
-`buffer_geometry_utils` (merging geometries, attributes and vertices).
-`RoomEnvironment` is in `environments`, `SortUtils`' radix sort in `utils`,
-and the `tsl/display` effect nodes in `nodes::display` (above). They live in
-the root crate for the harness reason given under [Addons](#addons).
+(`LightProbeGenerator`), `helpers` (`LightProbeHelper`,
+`VertexNormalsHelper`, `VertexTangentsHelper`), `objects` (`SkyMesh`,
+`WaterMesh`, `Water2Mesh`, `MarchingCubes`, `ShadowMesh`, `GroundedSkybox`),
+`misc` (`Gyroscope`, `RollerCoaster`), `scene_utils`, `scene_optimizer`,
+`color_utils`, `camera_utils`, `improved_noise`, `simplex_noise`,
+`raymarching` (`RaymarchingBox`), `textures` (`FlakesTexture`),
+`geometry_utils` (`hilbert3D` only) and `buffer_geometry_utils` (merging
+geometries, attributes, vertices and groups). `RoomEnvironment`,
+`ColorEnvironment` and `DebugEnvironment` are in `environments`,
+`SortUtils`' radix sort in `utils`, and the `tsl/display` effect nodes in
+`nodes::display` (above). They live in the root crate for the harness reason
+given under [Addons](#addons).
 
 **Loaders.** glTF/GLB: every accessor type, skins, animations, cameras
 (perspective and orthographic), `KHR_lights_punctual` (point, spot and
