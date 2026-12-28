@@ -77,8 +77,8 @@ fn reverse_painter_sort_stable(a: &RenderItem, b: &RenderItem) -> Ordering {
         .then_with(|| a.id.cmp(&b.id))
 }
 
-/// `class RenderList`, minus the bundles, the transmissive double pass and the
-/// occlusion-query bookkeeping.
+/// `class RenderList`, minus the bundles and the occlusion-query bookkeeping.
+/// `transparentDoublePass` is `transparent` filtered, where the draws are listed.
 #[derive(Default)]
 pub(crate) struct RenderList {
     /// `RenderList.opaque`.

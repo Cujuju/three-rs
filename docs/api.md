@@ -340,11 +340,10 @@ fail before its first frame. `unsupported_fields()` lists them all.
 The single source for what each kind reads is `MaterialKind::table()` in
 `src/materials/fields.rs`: an exhaustive `match` that gives every kind its
 fragment flow, the fields that flow reads and the fields it is loud about.
-`materials::setup()` picks the flow and gates
-the Basic environment map and the Physical extensions on it;
-`unsupported_fields()` is the loud list filtered by what the material sets;
-the renderer's warning adds the accessor-only maps under
-one registry. A no-GPU test in the same file builds every kind with each field
+`materials::setup()` picks the flow and gates the environment map and the
+Physical extensions on it; `unsupported_fields()` is the loud list filtered by
+what the material sets, and the renderer warns with it. A no-GPU test in the
+same file builds every kind with each field
 set and checks that the program shows the field exactly when the table says
 the kind reads it. The tables below summarise it; where they disagree, the
 code wins. Before the table the flow was an `if`/`else` chain whose last arm
@@ -368,24 +367,20 @@ Loud:
 
 | Field | On | Why |
 |---|---|---|
-| `env_map` | anything but Basic | The Basic flow's `BasicEnvironmentNode` is the only reader. Phong and Lambert wrap the same node in their own lighting model, which is not ported; a PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube. |
+| `env_map` | anything but Basic, Phong and Lambert | Those three wrap it in `BasicEnvironmentNode`; a PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube, and Toon has no environment in three either. |
 | `pmrem_env` | anything but Standard / Physical | Only `PhysicalLightingModel` reads a PMREM. |
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
 
-`light_map` and Phong's `specular_map` are read only by an accessor
-(`material_light_map`, `material_specular_strength`) in a node the
-application builds, not by any kind's own flow. The renderer says so once per
-material; `check_supported()` passes them.
-
-The table also records one known gap the other way. Three's
-`MeshBasicNodeMaterial.setupNormal()` returns the geometry normal, so a Basic
-material's normal and bump maps and `normal_node` never reach its env-map
-reflect vector; the port's Basic flow reads the material normal there, so
-they do. Basic's row declares them, with the deviation noted beside it.
+Issue #80 then closed the maps and inputs this section used to list as gaps:
+the light, specular and displacement maps, `combine`, `normal_map_type`, the
+Physical maps, `physical_nodes` and dispersion. `docs/nodes.md` §99 has what
+each reads. A Basic material's normal and bump maps and `normal_node` are
+ignored there, because three's `MeshBasicNodeMaterial.setupNormal()` returns
+the geometry normal.
 
 Not fields, so nothing to be loud about: three.js properties the struct does
 not have at all — `clippingPlanes` (`WebGLRenderer`-only in three; planes
-come from a `ClippingGroup`), `sheenColorMap` / `sheenRoughnessMap`, `dithering`. (`wireframe` and the scalar `alpha_test` are fields and are
+come from a `ClippingGroup`), `dithering`. (`wireframe` and the scalar `alpha_test` are fields and are
 honoured; `alpha_test_node` is the node form of the latter.)
 Setting one is a compile error, which is louder than a log line. A field
 three's own class for that kind lacks — `clearcoat` on a Standard material,
@@ -624,6 +619,9 @@ the closure's argument types.
   that node's payload. The renderer is `&Renderer`, not `&mut`: the hook runs
   inside a render, and the port records a pass's draws only after every
   before-hook of the pass has run, so a hook cannot draw or start a render.
+  A transmissive `DoubleSide` object's hooks run once for its back faces and
+  once for its front ones, as in three; three also turns `material.side` for
+  each call, where the port's material keeps `Side::Double`.
 - `Scene::on_before_render` / `on_after_render` are a `SceneRenderHook`:
   `Fn(&Renderer, &Scene, &dyn RenderCamera, Option<&RenderTarget>)`, three's
   `( renderer, scene, camera, renderTarget )`. The target is the one the

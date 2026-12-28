@@ -21,6 +21,7 @@
 //!
 //! What is not here: fields every kind treats alike — the flow-replacing
 //! nodes (`fragment_node`, `vertex_node`, `output_node`, `position_node`,
+//! `displacement_map` with its scale and bias,
 //! `cast_shadow_position_node`, `mask_node`, `mask_shadow_node`, `depth_node`,
 //! `mrt_node`, the context and lighting overrides), `fog`, and the pipeline
 //! state (`side`, blending, depth, stencil, `wireframe`). A field three's own
@@ -37,9 +38,6 @@ pub(crate) enum Field {
     Color,
     Opacity,
     Reflectivity,
-    /// Read by no kind's flow, only by `refract_view`; the test checks no
-    /// kind's program shows it.
-    #[cfg_attr(not(test), allow(dead_code))]
     RefractionRatio,
     EnvMap,
     PmremEnv,
@@ -68,8 +66,6 @@ pub(crate) enum Field {
     AoMap,
     AoMapIntensity,
     LightMap,
-    /// Read only with `light_map`, which only an accessor reads.
-    #[cfg_attr(not(test), allow(dead_code))]
     LightMapIntensity,
     SpecularMap,
     BumpMap,
@@ -128,12 +124,40 @@ pub(crate) enum Field {
     BackdropAlphaNode,
     MetalnessNode,
     RoughnessNode,
+    Combine,
+    ShininessNode,
+    AoNode,
+    NormalMapType,
+    Matcap,
+    SheenColorMap,
+    SheenRoughnessMap,
+    DiffuseRoughnessMap,
+    SpecularIntensityMap,
+    Dispersion,
+    ClearcoatNode,
+    ClearcoatRoughnessNode,
+    ClearcoatNormalNode,
+    DiffuseRoughnessNode,
+    SheenNode,
+    SheenRoughnessNode,
+    IridescenceNode,
+    IridescenceIorNode,
+    IridescenceThicknessNode,
+    SpecularIntensityNode,
+    SpecularColorNode,
+    IorNode,
+    TransmissionNode,
+    ThicknessNode,
+    AttenuationDistanceNode,
+    AttenuationColorNode,
+    DispersionNode,
+    AnisotropyNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 89] = {
+    pub(crate) const ALL: [Field; 117] = {
         use Field::*;
         [
             Color,
@@ -225,6 +249,34 @@ impl Field {
             BackdropAlphaNode,
             MetalnessNode,
             RoughnessNode,
+            Combine,
+            ShininessNode,
+            AoNode,
+            NormalMapType,
+            Matcap,
+            SheenColorMap,
+            SheenRoughnessMap,
+            DiffuseRoughnessMap,
+            SpecularIntensityMap,
+            Dispersion,
+            ClearcoatNode,
+            ClearcoatRoughnessNode,
+            ClearcoatNormalNode,
+            DiffuseRoughnessNode,
+            SheenNode,
+            SheenRoughnessNode,
+            IridescenceNode,
+            IridescenceIorNode,
+            IridescenceThicknessNode,
+            SpecularIntensityNode,
+            SpecularColorNode,
+            IorNode,
+            TransmissionNode,
+            ThicknessNode,
+            AttenuationDistanceNode,
+            AttenuationColorNode,
+            DispersionNode,
+            AnisotropyNode,
         ]
     };
 
@@ -321,12 +373,40 @@ impl Field {
             BackdropAlphaNode => "backdropAlphaNode",
             MetalnessNode => "metalnessNode",
             RoughnessNode => "roughnessNode",
+            Combine => "combine",
+            ShininessNode => "shininessNode",
+            AoNode => "aoNode",
+            NormalMapType => "normalMapType",
+            Matcap => "matcap",
+            SheenColorMap => "sheenColorMap",
+            SheenRoughnessMap => "sheenRoughnessMap",
+            DiffuseRoughnessMap => "diffuseRoughnessMap",
+            SpecularIntensityMap => "specularIntensityMap",
+            Dispersion => "dispersion",
+            ClearcoatNode => "clearcoatNode",
+            ClearcoatRoughnessNode => "clearcoatRoughnessNode",
+            ClearcoatNormalNode => "clearcoatNormalNode",
+            DiffuseRoughnessNode => "diffuseRoughnessNode",
+            SheenNode => "sheenNode",
+            SheenRoughnessNode => "sheenRoughnessNode",
+            IridescenceNode => "iridescenceNode",
+            IridescenceIorNode => "iridescenceIORNode",
+            IridescenceThicknessNode => "iridescenceThicknessNode",
+            SpecularIntensityNode => "specularIntensityNode",
+            SpecularColorNode => "specularColorNode",
+            IorNode => "iorNode",
+            TransmissionNode => "transmissionNode",
+            ThicknessNode => "thicknessNode",
+            AttenuationDistanceNode => "attenuationDistanceNode",
+            AttenuationColorNode => "attenuationColorNode",
+            DispersionNode => "dispersionNode",
+            AnisotropyNode => "anisotropyNode",
         }
     }
 
     /// Whether `material` sets the field. Only an optional field — a map or
-    /// a node — can be unset, so only one of those can be [`loud`](KindTable::loud)
-    /// or [accessor-only](ACCESSOR_ONLY); a value field always reads as set.
+    /// a node — can be unset, so only one of those can be
+    /// [`loud`](KindTable::loud); a value field always reads as set.
     pub(crate) fn is_set(self, material: &MeshBasicNodeMaterial) -> bool {
         use Field::*;
         let m = material;
@@ -370,6 +450,31 @@ impl Field {
             BackdropAlphaNode => m.backdrop_alpha_node.is_some(),
             MetalnessNode => m.metalness_node.is_some(),
             RoughnessNode => m.roughness_node.is_some(),
+            ShininessNode => m.shininess_node.is_some(),
+            AoNode => m.ao_node.is_some(),
+            Matcap => m.matcap.is_some(),
+            SheenColorMap => m.sheen_color_map.is_some(),
+            SheenRoughnessMap => m.sheen_roughness_map.is_some(),
+            DiffuseRoughnessMap => m.diffuse_roughness_map.is_some(),
+            SpecularIntensityMap => m.specular_intensity_map.is_some(),
+            ClearcoatNode => m.physical_nodes.clearcoat.is_some(),
+            ClearcoatRoughnessNode => m.physical_nodes.clearcoat_roughness.is_some(),
+            ClearcoatNormalNode => m.physical_nodes.clearcoat_normal.is_some(),
+            DiffuseRoughnessNode => m.physical_nodes.diffuse_roughness.is_some(),
+            SheenNode => m.physical_nodes.sheen.is_some(),
+            SheenRoughnessNode => m.physical_nodes.sheen_roughness.is_some(),
+            IridescenceNode => m.physical_nodes.iridescence.is_some(),
+            IridescenceIorNode => m.physical_nodes.iridescence_ior.is_some(),
+            IridescenceThicknessNode => m.physical_nodes.iridescence_thickness.is_some(),
+            SpecularIntensityNode => m.physical_nodes.specular_intensity.is_some(),
+            SpecularColorNode => m.physical_nodes.specular_color.is_some(),
+            IorNode => m.physical_nodes.ior.is_some(),
+            TransmissionNode => m.physical_nodes.transmission.is_some(),
+            ThicknessNode => m.physical_nodes.thickness.is_some(),
+            AttenuationDistanceNode => m.physical_nodes.attenuation_distance.is_some(),
+            AttenuationColorNode => m.physical_nodes.attenuation_color.is_some(),
+            DispersionNode => m.physical_nodes.dispersion.is_some(),
+            AnisotropyNode => m.physical_nodes.anisotropy.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -419,21 +524,13 @@ impl Field {
             | DashOffset
             | SizeAttenuation
             | WorldUnits
-            | Dashed => true,
+            | Dashed
+            | Combine
+            | NormalMapType
+            | Dispersion => true,
         }
     }
 }
-
-/// The fields no built-in flow applies but an accessor reads: `lightMap`
-/// through [`material_light_map`](crate::nodes::tsl::material_light_map) and
-/// Phong's `specularMap` through
-/// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
-/// in a node the application builds. No kind [`reads`](KindTable::reads)
-/// them; they are not [`loud`](KindTable::loud) either, so
-/// [`check_supported`](MeshBasicNodeMaterial::check_supported) passes them,
-/// but [`warn_unsupported`] says once per material that the flow leaves them
-/// out.
-pub(crate) const ACCESSOR_ONLY: [Field; 2] = [Field::LightMap, Field::SpecularMap];
 
 /// Which fragment flow a kind takes when it has no `fragment_node`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,15 +594,30 @@ const DIFFUSE: &[Field] = &[
 ];
 /// `setupAmbientOcclusion()`, which every flow runs; only Basic's and the lit
 /// flows' lighting then reads `AmbientOcclusion`.
-const AO: &[Field] = &[AoMap, AoMapIntensity];
+const AO: &[Field] = &[AoMap, AoMapIntensity, AoNode];
 /// `setupNormal()`: the material normal the lit flows shade with.
 const NORMAL: &[Field] = &[
     FlatShading,
     NormalNode,
     NormalMap,
     NormalScale,
+    NormalMapType,
     BumpMap,
     BumpScale,
+];
+/// `setupLightMap()`: `BasicLightMapNode` on Basic, `IrradianceNode` on the
+/// other lit kinds.
+const LIGHT_MAP: &[Field] = &[LightMap, LightMapIntensity];
+/// `BasicEnvironmentNode` and `BasicLightingModel.finish()`, which Basic,
+/// Phong and Lambert share. The refraction ratio counts under a
+/// `CubeRefraction` map.
+const BASIC_ENVIRONMENT: &[Field] = &[
+    EnvMap,
+    EnvMapRotation,
+    Reflectivity,
+    RefractionRatio,
+    Combine,
+    SpecularMap,
 ];
 /// `setupLighting()`'s backdrop blend into `totalDiffuse`.
 const BACKDROP: &[Field] = &[BackdropNode, BackdropAlphaNode];
@@ -515,7 +627,7 @@ const UNLIT_EMISSIVE: &[Field] = &[EmissiveNode];
 /// and the intensity.
 const LIT_EMISSIVE: &[Field] = &[EmissiveNode, Emissive, EmissiveIntensity, EmissiveMap];
 /// `MeshPhongNodeMaterial.setupVariants()`'s Blinn-Phong properties.
-const PHONG_SPECULAR: &[Field] = &[Specular, Shininess, SpecularNode];
+const PHONG_SPECULAR: &[Field] = &[Specular, Shininess, SpecularNode, ShininessNode];
 /// `MeshStandardNodeMaterial`: metalness, roughness and the PMREM
 /// environment `PhysicalLightingModel` samples.
 const STANDARD: &[Field] = &[
@@ -561,6 +673,29 @@ const PHYSICAL: &[Field] = &[
     ThicknessMap,
     AttenuationDistance,
     AttenuationColor,
+    SheenColorMap,
+    SheenRoughnessMap,
+    DiffuseRoughnessMap,
+    SpecularIntensityMap,
+    Dispersion,
+    ClearcoatNode,
+    ClearcoatRoughnessNode,
+    ClearcoatNormalNode,
+    DiffuseRoughnessNode,
+    SheenNode,
+    SheenRoughnessNode,
+    IridescenceNode,
+    IridescenceIorNode,
+    IridescenceThicknessNode,
+    SpecularIntensityNode,
+    SpecularColorNode,
+    IorNode,
+    TransmissionNode,
+    ThicknessNode,
+    AttenuationDistanceNode,
+    AttenuationColorNode,
+    DispersionNode,
+    AnisotropyNode,
 ];
 
 /// `LineDashedNodeMaterial` and dashed `Line2NodeMaterial` dash properties
@@ -585,43 +720,71 @@ impl MaterialKind {
         match self {
             MaterialKind::Basic => KindTable {
                 flow: Flow::Unlit,
-                // `MeshBasicNodeMaterial.setupEnvironment()`'s
-                // `BasicEnvironmentNode`, blended by `reflectivity`. Its
-                // reflect vector reads the material normal, so `NORMAL` is in
-                // too, though only with an `env_map` set. Three's
-                // `MeshBasicNodeMaterial.setupNormal()` returns the geometry
-                // normal ("not affected by normal and bump maps"), so there
-                // the normal and bump maps and `normalNode` would not count.
+                // `setupNormal()` returns the geometry normal ("not affected
+                // by normal and bump maps"), so of `NORMAL` only flat shading
+                // reaches the env map's reflect vector.
                 reads: &[
                     DIFFUSE,
                     AO,
+                    LIGHT_MAP,
                     UNLIT_EMISSIVE,
                     BACKDROP,
-                    &[EnvMap, EnvMapRotation, Reflectivity],
-                    NORMAL,
+                    BASIC_ENVIRONMENT,
+                    &[FlatShading],
                 ],
                 loud: &[PmremEnv],
             },
             MaterialKind::Phong => KindTable {
                 flow: Flow::Phong { specular: true },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, PHONG_SPECULAR],
-                // Phong and Lambert wrap the same environment node in their
-                // own lighting model, which is not ported.
-                loud: &[EnvMap, PmremEnv],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    BASIC_ENVIRONMENT,
+                    PHONG_SPECULAR,
+                ],
+                loud: &[PmremEnv],
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP],
-                loud: &[EnvMap, PmremEnv],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    BASIC_ENVIRONMENT,
+                ],
+                loud: &[PmremEnv],
             },
             MaterialKind::Toon => KindTable {
                 flow: Flow::Phong { specular: false },
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, &[GradientMap]],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    &[GradientMap],
+                ],
                 loud: &[EnvMap, PmremEnv],
             },
             MaterialKind::Standard => KindTable {
                 flow: Flow::Physical,
-                reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, STANDARD],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    STANDARD,
+                ],
                 // A plain cube three would PMREM on the fly; the port takes
                 // a PMREM through `pmrem_env` (or `scene.environment`).
                 loud: &[EnvMap],
@@ -631,6 +794,7 @@ impl MaterialKind {
                 reads: &[
                     DIFFUSE,
                     AO,
+                    LIGHT_MAP,
                     NORMAL,
                     LIT_EMISSIVE,
                     BACKDROP,
@@ -701,14 +865,20 @@ impl MaterialKind {
                 reads: &[DIFFUSE, AO, NORMAL, UNLIT_EMISSIVE, BACKDROP],
                 loud: &[EnvMap, PmremEnv],
             },
+            MaterialKind::Matcap => KindTable {
+                flow: Flow::Unlit,
+                // `setupVariants()`' `matcapUV` reads the material normal.
+                // `MeshMatcapMaterial` has no `envMap` to be loud about.
+                reads: &[DIFFUSE, AO, NORMAL, UNLIT_EMISSIVE, BACKDROP, &[Matcap]],
+                loud: &[],
+            },
         }
     }
 }
 
 /// The renderer's "loud" warning, said once per material and field on
 /// stderr when the material's program is built: the kind's
-/// [`unsupported_fields`](MeshBasicNodeMaterial::unsupported_fields) and the
-/// [`ACCESSOR_ONLY`] maps it sets. One registry for both.
+/// [`unsupported_fields`](MeshBasicNodeMaterial::unsupported_fields).
 pub(crate) fn warn_unsupported(id: usize, material: &MeshBasicNodeMaterial) {
     thread_local! {
         static WARNED: std::cell::RefCell<std::collections::HashSet<(usize, &'static str)>> =
@@ -733,20 +903,13 @@ pub(crate) fn warn_unsupported(id: usize, material: &MeshBasicNodeMaterial) {
                 );
             }
         }
-        for field in material.accessor_only_fields() {
-            if warned.insert((id, field)) {
-                eprintln!(
-                    "three-rs: material {id} ({label}): {field} is set, but the built-in lighting flow does not apply it; only the materialLightMap / materialSpecularStrength accessors read it",
-                );
-            }
-        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::Field::{self, *};
-    use super::{MaterialKind, ACCESSOR_ONLY};
+    use super::MaterialKind;
     use crate::materials::environment::PmremHandle;
     use crate::materials::{setup, MeshBasicNodeMaterial, SetupContext};
     use crate::math::{Color as Rgb, Vector2};
@@ -754,10 +917,10 @@ mod tests {
     use crate::nodes::node::UniformSource as U;
     use crate::nodes::tsl::{float, texture};
     use crate::nodes::{NodeBuilder, NodeProgram};
-    use crate::textures::{CubeTexture, Image, Texture};
+    use crate::textures::{CubeTexture, Image, Mapping, Texture};
     use std::collections::{BTreeSet, HashMap};
 
-    const KINDS: [MaterialKind; 12] = [
+    const KINDS: [MaterialKind; 13] = [
         MaterialKind::Basic,
         MaterialKind::Phong,
         MaterialKind::Lambert,
@@ -770,6 +933,7 @@ mod tests {
         MaterialKind::LineDashed,
         MaterialKind::Toon,
         MaterialKind::Shadow,
+        MaterialKind::Matcap,
     ];
 
     /// One distinct texture per field: a map field binds its own, a node
@@ -778,6 +942,8 @@ mod tests {
     struct Markers {
         textures: HashMap<Field, Texture>,
         cubes: HashMap<Field, CubeTexture>,
+        /// An `envMap` with `CubeRefractionMapping`.
+        refraction: CubeTexture,
     }
 
     impl Markers {
@@ -789,7 +955,10 @@ mod tests {
                         .collect(),
                 )
             };
+            let refraction = cube();
+            refraction.set_mapping(Mapping::CubeRefraction);
             Markers {
+                refraction,
                 textures: Field::ALL
                     .iter()
                     .map(|&field| (field, Texture::new(4, 4, None)))
@@ -826,6 +995,7 @@ mod tests {
             MaterialKind::Line2 => MeshBasicNodeMaterial::line2(white),
             MaterialKind::LineDashed => MeshBasicNodeMaterial::line_dashed(white),
             MaterialKind::Shadow => MeshBasicNodeMaterial::shadow(),
+            MaterialKind::Matcap => MeshBasicNodeMaterial::matcap(None),
         }
     }
 
@@ -880,40 +1050,51 @@ mod tests {
 
     /// The fields that have to be set for `field` to mean anything on
     /// `kind`: a scale with its map, a clearcoat layer's map with the layer
-    /// on. Basic reads the material normal only along the env map's reflect
-    /// vector, so its normal fields need the env map too.
+    /// on. Basic reads a normal, and Basic and Lambert a specular strength,
+    /// only where they blend an env map.
     fn requires(kind: MaterialKind, field: Field) -> Vec<Field> {
         let mut fields = match field {
-            Reflectivity => vec![EnvMap],
+            Reflectivity | Combine => vec![EnvMap],
             EnvMapIntensity => vec![PmremEnv],
             EnvMapRotation => match kind {
-                MaterialKind::Basic => vec![EnvMap],
+                MaterialKind::Basic | MaterialKind::Phong | MaterialKind::Lambert => vec![EnvMap],
                 _ => vec![PmremEnv],
             },
             AoMapIntensity => vec![AoMap],
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
-            NormalScale => vec![NormalMap],
-            ClearcoatRoughness | ClearcoatMap | ClearcoatRoughnessMap | ClearcoatNormalMap => {
-                vec![Clearcoat]
-            }
+            NormalScale | NormalMapType => vec![NormalMap],
+            ClearcoatRoughness
+            | ClearcoatMap
+            | ClearcoatRoughnessMap
+            | ClearcoatNormalMap
+            | ClearcoatRoughnessNode
+            | ClearcoatNormalNode => vec![Clearcoat],
             ClearcoatNormalScale => vec![Clearcoat, ClearcoatNormalMap],
-            SheenColor | SheenRoughness => vec![Sheen],
+            SheenColor | SheenRoughness | SheenColorMap | SheenRoughnessMap
+            | SheenRoughnessNode => vec![Sheen],
+            DiffuseRoughnessMap => vec![DiffuseRoughness],
             AnisotropyRotation | AnisotropyMap => vec![Anisotropy],
-            IridescenceIor | IridescenceThicknessRange | IridescenceThicknessMap => {
-                vec![Iridescence]
-            }
-            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor => {
-                vec![Transmission]
-            }
+            IridescenceIor
+            | IridescenceThicknessRange
+            | IridescenceThicknessMap
+            | IridescenceIorNode
+            | IridescenceThicknessNode => vec![Iridescence],
+            TransmissionMap
+            | Thickness
+            | ThicknessMap
+            | AttenuationDistance
+            | AttenuationColor
+            | Dispersion
+            | ThicknessNode
+            | AttenuationDistanceNode
+            | AttenuationColorNode
+            | DispersionNode => vec![Transmission],
             BackdropAlphaNode => vec![BackdropNode],
             _ => Vec::new(),
         };
-        if kind == MaterialKind::Basic
-            && matches!(
-                field,
-                FlatShading | NormalNode | NormalMap | NormalScale | BumpMap | BumpScale
-            )
+        if matches!(kind, MaterialKind::Basic | MaterialKind::Lambert)
+            && matches!(field, FlatShading | SpecularMap)
         {
             fields.push(EnvMap);
         }
@@ -941,7 +1122,11 @@ mod tests {
             Color => m.color = c,
             Opacity => m.opacity = 0.5,
             Reflectivity => m.reflectivity = 0.5,
-            RefractionRatio => m.refraction_ratio = 0.5,
+            // Only a refraction map reads the ratio.
+            RefractionRatio => {
+                m.env_map = Some(t.refraction.clone());
+                m.refraction_ratio = 0.5;
+            }
             EnvMap => m.env_map = Some(t.cubes[&EnvMap].clone()),
             PmremEnv => {
                 m.pmrem_env = Some(PmremHandle {
@@ -1033,6 +1218,48 @@ mod tests {
             BackdropAlphaNode => m.backdrop_alpha_node = t.node(field).map(|n| n.x()),
             MetalnessNode => m.metalness_node = t.node(field).map(|n| n.x()),
             RoughnessNode => m.roughness_node = t.node(field).map(|n| n.x()),
+            Combine => m.combine = crate::materials::Combine::Add,
+            NormalMapType => m.normal_map_type = crate::materials::NormalMapType::ObjectSpace,
+            Dispersion => m.dispersion = 1.0,
+            ShininessNode => m.shininess_node = t.node(field).map(|n| n.x()),
+            AoNode => m.ao_node = t.node(field).map(|n| n.x()),
+            Matcap => m.matcap = t.map(field),
+            SheenColorMap => m.sheen_color_map = t.map(field),
+            SheenRoughnessMap => m.sheen_roughness_map = t.map(field),
+            DiffuseRoughnessMap => m.diffuse_roughness_map = t.map(field),
+            SpecularIntensityMap => m.specular_intensity_map = t.map(field),
+            ClearcoatNode => m.physical_nodes.clearcoat = t.node(field).map(|n| n.x()),
+            ClearcoatRoughnessNode => {
+                m.physical_nodes.clearcoat_roughness = t.node(field).map(|n| n.x())
+            }
+            ClearcoatNormalNode => {
+                m.physical_nodes.clearcoat_normal = t.node(field).map(|n| n.xyz())
+            }
+            DiffuseRoughnessNode => {
+                m.physical_nodes.diffuse_roughness = t.node(field).map(|n| n.x())
+            }
+            SheenNode => m.physical_nodes.sheen = t.node(field).map(|n| n.xyz()),
+            SheenRoughnessNode => m.physical_nodes.sheen_roughness = t.node(field).map(|n| n.x()),
+            IridescenceNode => m.physical_nodes.iridescence = t.node(field).map(|n| n.x()),
+            IridescenceIorNode => m.physical_nodes.iridescence_ior = t.node(field).map(|n| n.x()),
+            IridescenceThicknessNode => {
+                m.physical_nodes.iridescence_thickness = t.node(field).map(|n| n.x())
+            }
+            SpecularIntensityNode => {
+                m.physical_nodes.specular_intensity = t.node(field).map(|n| n.x())
+            }
+            SpecularColorNode => m.physical_nodes.specular_color = t.node(field).map(|n| n.xyz()),
+            IorNode => m.physical_nodes.ior = t.node(field).map(|n| n.x()),
+            TransmissionNode => m.physical_nodes.transmission = t.node(field).map(|n| n.x()),
+            ThicknessNode => m.physical_nodes.thickness = t.node(field).map(|n| n.x()),
+            AttenuationDistanceNode => {
+                m.physical_nodes.attenuation_distance = t.node(field).map(|n| n.x())
+            }
+            AttenuationColorNode => {
+                m.physical_nodes.attenuation_color = t.node(field).map(|n| n.xyz())
+            }
+            DispersionNode => m.physical_nodes.dispersion = t.node(field).map(|n| n.x()),
+            AnisotropyNode => m.physical_nodes.anisotropy = t.node(field).map(|n| n.xy()),
         }
     }
 
@@ -1094,9 +1321,9 @@ mod tests {
             DashSize => Probe::Uniform(&[U::MaterialLineDashSize]),
             GapSize => Probe::Uniform(&[U::MaterialLineGapSize]),
             DashOffset => Probe::Uniform(&[U::MaterialLineDashOffset]),
-            AlphaHash | FlatShading | VertexColors | SizeAttenuation | WorldUnits | Dashed => {
-                Probe::Changes
-            }
+            Dispersion => Probe::Uniform(&[U::MaterialDispersion]),
+            AlphaHash | FlatShading | VertexColors | SizeAttenuation | WorldUnits | Dashed
+            | Combine | NormalMapType => Probe::Changes,
             _ => Probe::Texture,
         }
     }
@@ -1216,7 +1443,7 @@ mod tests {
     }
 
     /// A loud field is one the kind does not read and that a material can
-    /// leave unset; an accessor-only map is read by no kind.
+    /// leave unset.
     #[test]
     fn loud_fields_are_optional_and_unread() {
         let t = Markers::new();
@@ -1228,9 +1455,6 @@ mod tests {
                 assert!(!field.is_set(&material), "{kind:?}: {field:?}");
                 set(&mut material, field, &t);
                 assert!(field.is_set(&material), "{kind:?}: {field:?}");
-            }
-            for field in ACCESSOR_ONLY {
-                assert!(!table.reads(field), "{kind:?} reads {field:?}");
             }
         }
         assert!(Field::ALL.windows(2).all(|pair| pair[0] < pair[1]));
@@ -1244,21 +1468,26 @@ mod tests {
         for kind in KINDS {
             let mut material = material(kind);
             assert!(material.unsupported_fields().is_empty(), "{kind:?}");
-            for field in [EnvMap, PmremEnv, BackdropNode, LightMap, SpecularMap] {
+            for field in [
+                EnvMap,
+                PmremEnv,
+                BackdropNode,
+                LightMap,
+                SpecularMap,
+                Matcap,
+            ] {
                 set(&mut material, field, &t);
             }
             let expected: &[&str] = match kind {
-                MaterialKind::Basic => &["envMap (PMREM)"],
+                MaterialKind::Basic | MaterialKind::Phong | MaterialKind::Lambert => {
+                    &["envMap (PMREM)"]
+                }
+                MaterialKind::Matcap => &[],
                 MaterialKind::Standard | MaterialKind::Physical => &["envMap"],
                 MaterialKind::Normal => &["envMap", "envMap (PMREM)", "backdropNode"],
                 _ => &["envMap", "envMap (PMREM)"],
             };
             assert_eq!(material.unsupported_fields(), expected, "{kind:?}");
-            assert_eq!(
-                material.accessor_only_fields(),
-                ["lightMap", "specularMap"],
-                "{kind:?}"
-            );
         }
     }
 }

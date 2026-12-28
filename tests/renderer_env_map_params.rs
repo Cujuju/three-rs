@@ -21,7 +21,6 @@ use std::sync::Mutex;
 use three_rs::geometries::plane_geometry;
 use three_rs::math::{Color, Euler};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
-use three_rs::nodes::tsl::vec3;
 use three_rs::textures::{CubeTexture, Image};
 use three_rs::{
     Background, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, OrthographicCamera,
@@ -435,12 +434,11 @@ fn quad_mesh_material_uses_its_own_env_map_rotation() {
     let _gpu = gpu();
     let mut renderer = renderer();
 
+    // The quad's geometry has no normals, so it reflects about its flat one.
     let mut mat = MeshBasicNodeMaterial::new();
     mat.color = Color::new(1.0, 1.0, 1.0);
     mat.env_map = Some(directional_cube());
     mat.reflectivity = 1.0;
-    // The quad's geometry has no normals, so the reflection needs one.
-    mat.normal_node = Some(vec3(0.0, 0.0, 1.0));
     let mut quad = QuadMesh::new(mat);
 
     let mut face = |rotation: Euler| {

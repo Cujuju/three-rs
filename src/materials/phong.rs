@@ -438,7 +438,7 @@ pub(crate) fn ambient_lights(indices: &[usize], out: &mut Vec<NodeRef>) {
 pub(crate) fn direct_light(
     light: &LightDesc,
     received_shadow_position: Option<&NodeRef>,
-    specular: bool,
+    specular_strength: Option<&NodeRef>,
     out: &mut Vec<NodeRef>,
 ) {
     let Some((light_direction, light_color)) = setup_light(light, received_shadow_position, out)
@@ -455,10 +455,15 @@ pub(crate) fn direct_light(
         direct_diffuse()
             .assign(direct_diffuse().add(irr.clone().mul(brdf_lambert(diffuse_color().xyz())))),
     );
-    if specular {
+    // `new PhongLightingModel( false )` — Lambert — has no specular lobe.
+    if let Some(strength) = specular_strength {
         out.push(
-            direct_specular()
-                .assign(direct_specular().add(irr.mul(brdf_blinn_phong(light_direction)).mul(1.0))),
+            direct_specular().assign(
+                direct_specular().add(
+                    irr.mul(brdf_blinn_phong(light_direction))
+                        .mul(strength.clone()),
+                ),
+            ),
         );
     }
 }

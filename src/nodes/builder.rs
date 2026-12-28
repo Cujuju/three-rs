@@ -407,6 +407,17 @@ pub struct NodeProgram {
 }
 
 impl NodeProgram {
+    /// Whether a stage samples `texture`.
+    pub(crate) fn samples(&self, texture: &crate::textures::Texture) -> bool {
+        self.groups.iter().flatten().any(|binding| {
+            matches!(
+                binding,
+                BindingDesc::Texture { source: TextureSource::Texture2D(bound), .. }
+                    if bound.id() == texture.id()
+            )
+        })
+    }
+
     /// Own the passes behind this program's textures while it is being drawn,
     /// so they keep updating after the caller drops its `PassNode`.
     pub(crate) fn hold_registered_updates(&self) {
@@ -1148,6 +1159,10 @@ impl NodeBuilder {
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
             Node::Compute { output, .. } => vec![output.clone()],
+            Node::AttributeOr {
+                attribute,
+                fallback,
+            } => vec![self.present(attribute, fallback)],
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
             Node::VarIntent(v) => vec![v.value.clone()],
@@ -1806,18 +1821,30 @@ impl NodeBuilder {
     /// A helper so the `format!` stays out of `generate`'s frame.
     #[inline(never)]
     fn missing_attribute(&self, name: &str, ty: Type) -> Option<String> {
-        let known = !self.geometry_attributes.is_empty();
-        let missing = (name == "tangent" && !self.geometry_has_tangent)
-            || (known
-                && !self
-                    .geometry_attributes
-                    .iter()
-                    .any(|desc| desc.name == name));
-        if !missing {
+        if !self.lacks_attribute(name) {
             return None;
         }
         eprintln!("three-rs: AttributeNode: Vertex attribute \"{name}\" not found on geometry.");
         Some(wgsl::default_constant(ty))
+    }
+
+    /// Whether the geometry is known not to have `name`.
+    fn lacks_attribute(&self, name: &str) -> bool {
+        let known = !self.geometry_attributes.is_empty();
+        (name == "tangent" && !self.geometry_has_tangent)
+            || (known
+                && !self
+                    .geometry_attributes
+                    .iter()
+                    .any(|desc| desc.name == name))
+    }
+
+    /// The side of a [`Node::AttributeOr`] this geometry builds.
+    fn present(&self, attribute: &NodeRef, fallback: &NodeRef) -> NodeRef {
+        match attribute.node() {
+            Node::Attribute { name, .. } if self.lacks_attribute(name) => fallback.clone(),
+            _ => attribute.clone(),
+        }
     }
 
     /// `AttributeNode.generate()` in the vertex stage: declare the input in
@@ -3197,6 +3224,14 @@ impl NodeBuilder {
                     return self.attribute_varying(node);
                 }
                 self.geometry_attribute(name, *ty)
+            }
+
+            Node::AttributeOr {
+                attribute,
+                fallback,
+            } => {
+                let present = self.present(attribute, fallback);
+                self.generate(&present)
             }
 
             Node::InstancedAttribute { buffer, offset, ty } => {

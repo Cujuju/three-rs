@@ -8,6 +8,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Material maps, node inputs, matcap and dispersion** (#80): `light_map`,
+  `specular_map`, `displacement_map` (with scale and bias, in shadows too) and
+  `normal_map_type` now take effect; `env_map` also on Phong and Lambert, with
+  `combine` and refraction mapping (`CubeTexture::set_mapping`). Physical gains
+  `sheen_color_map`, `sheen_roughness_map`, `specular_intensity_map`,
+  `diffuse_roughness_map`, `dispersion` and the `physical_nodes` inputs. New
+  `ao_node`, `shininess_node`, `shadow_side` and `MeshMatcapNodeMaterial`.
+  (Breaking for `MeshBasicNodeMaterial` literals without `..` and exhaustive
+  matches on `MaterialKind`, which adds `Matcap`.)
 - **Retroreflection, and anisotropic highlights under direct lights** (#80):
   adds `retroreflectivity` and `retroreflectivity_node` to physical materials.
   An anisotropic physical material now stretches the highlight of a direct
@@ -232,6 +241,19 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **A lit Standard or Physical material in a scene with no lights** is black
+  plus its emissive colour, as in three.js, not its full diffuse colour (#80).
+- **Clearcoat no longer darkens sheen**: the coat attenuates the base lobes and
+  sheen is added after it, as in three.js (#80).
+- **Basic materials ignore `normal_map`, `bump_map` and `normal_node`**, as
+  three.js' `MeshBasicNodeMaterial` does; use Lambert or Phong for a
+  normal-mapped reflection (#80).
+- **A geometry with no `normal` attribute shades flat**, as in three.js, and
+  **`Scene::override_material`** takes each object's displacement, alpha test,
+  alpha map, transparency and `position_node` (#80).
+- **A transmissive `DoubleSide` material** draws its back faces ahead of the
+  transparent objects even when it is not `transparent`, and **changing `side`**
+  updates the back-face normal without `set_needs_update()` (#80).
 - **`BatchedMesh` is culled by its instances' bounds** (#71): adds
   `BatchedMesh::bounding_box`, `bounding_sphere`, `compute_bounding_box()` and
   `compute_bounding_sphere()`. The first cull computes a missing sphere, where

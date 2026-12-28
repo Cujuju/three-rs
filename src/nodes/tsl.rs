@@ -20,7 +20,7 @@ use super::node::{
     LiveValue, Node, NodeRef, Object3DScope, SampleMode, SettableValue, Type, UniformGroup,
     UniformNode, UniformSource, VarDef, VaryingDef,
 };
-use crate::materials::{MeshBasicNodeMaterial, Side};
+use crate::materials::{MeshBasicNodeMaterial, NormalMapType, Side};
 use crate::math::{Color, Matrix3};
 use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
@@ -242,17 +242,6 @@ pub(crate) fn with_orthographic_camera<R>(orthographic: bool, f: impl FnOnce() -
     f()
 }
 
-/// `builder.material.side` alone, for the window in which
-/// `NodeMaterial.setupNormal()` builds the material's normal node. three.js
-/// calls `setupNormal()` lazily from inside the build, so the side is already
-/// in scope there; the port builds the node up front and so has to open the
-/// scope explicitly, or a `DoubleSide` material's TBN frame would be built
-/// front-sided and then cached.
-pub(crate) fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
-    let _side = push_context(|cx| cx.material_side = side);
-    f()
-}
-
 /// `negateOnBackSide( vector )` — `FrontFacingNode.js`: `vector` as is for a
 /// front-sided material, negated for a back-sided one, and scaled by
 /// `faceDirection` for a double-sided one. The side is that of the material
@@ -268,7 +257,7 @@ pub fn negate_on_back_side(vector: impl Into<NodeRef>) -> NodeRef {
 /// `faceDirection`, so only the back-facing fragments flip. `normalView` and
 /// the tangent frame both go through it, which is why a `DoubleSide` material's
 /// dump multiplies three vectors by the same `( f32( isFront ) * 2 - 1 )`.
-fn negated_on_back_side(vector: NodeRef) -> NodeRef {
+pub(crate) fn negated_on_back_side(vector: NodeRef) -> NodeRef {
     match current_context(|cx| cx.material_side) {
         Side::Front => vector,
         Side::Back => vector.mul(float(-1.0)),
@@ -2045,10 +2034,62 @@ pub fn normal_map_scaled(node: impl Into<NodeRef>, scale: NodeRef) -> NodeRef {
 /// builds in a graph `setupNormal()` does not wrap, such as a
 /// `fragmentNode`'s [`material_normal`].
 fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
+    let scale = normal_map_scale(scale);
     let unpacked = to_var(None, texel.mul(2.0).sub(1.0));
     tbn_view_matrix()
         .mul(vec3_join(vec![unpacked.xy().mul(scale), unpacked.z()]))
         .normalize()
+}
+
+/// `NormalMapNode`'s scale: the TBN frame is not negated under
+/// `builder.isFlatShading()`, so the scale is.
+fn normal_map_scale(scale: NodeRef) -> NodeRef {
+    if current_context(|cx| cx.flat_shading) {
+        negated_on_back_side(scale)
+    } else {
+        scale
+    }
+}
+
+/// Whether `materialNormal` unpacks the map with `NormalRGPacking`:
+/// `RGFormat`, `RED_GREEN_RGTC2_Format` or `RG11_EAC_Format`. The compressed
+/// two sample as a `vec4`, so the texel's type does not tell.
+fn is_rg_packed(map: &Texture, texel: &NodeRef) -> bool {
+    texel.ty().components() == 2
+        || matches!(
+            map.format(),
+            wgpu::TextureFormat::Bc5RgUnorm | wgpu::TextureFormat::EacRg11Unorm
+        )
+}
+
+/// `materialNormal`'s normal-map arm for a whole map: `NormalMapNode` with the
+/// material's `normalMapType`, and `NormalRGPacking` for a two-channel format.
+pub(crate) fn normal_map_typed(map: &Texture, scale: NodeRef, ty: NormalMapType) -> NodeRef {
+    in_sub_build("NORMAL", || normal_map_typed_unlayered(map, scale, ty))
+}
+
+fn normal_map_typed_unlayered(map: &Texture, scale: NodeRef, ty: NormalMapType) -> NodeRef {
+    let texel = texture(map);
+    match ty {
+        NormalMapType::TangentSpace if is_rg_packed(map, &texel) => {
+            let packed = to_var(None, texel.mul(2.0).sub(1.0));
+            let unpacked = to_var(None, unpack_normal(packed.xy()));
+            tbn_view_matrix()
+                .mul(vec3_join(vec![
+                    unpacked.xy().mul(normal_map_scale(scale)),
+                    unpacked.z(),
+                ]))
+                .normalize()
+        }
+        NormalMapType::TangentSpace => normal_map_scaled_unlayered(texel, scale),
+        NormalMapType::ObjectSpace => {
+            let unpacked = to_var(None, texel.mul(2.0).sub(1.0).to(Type::Vec4));
+            transform_normal_to_view(vec3_join(vec![
+                unpacked.xy().mul(normal_map_scale(scale)),
+                unpacked.z(),
+            ]))
+        }
+    }
 }
 
 /// `sqrt( x )`.
@@ -2882,6 +2923,36 @@ accessor!(
     )
 );
 accessor!(
+    /// `materialReference( 'displacementScale', 'float' )`.
+    pub(crate) material_displacement_scale,
+    uniform(
+        UniformSource::MaterialDisplacementScale,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
+    /// `materialReference( 'displacementBias', 'float' )`.
+    pub(crate) material_displacement_bias,
+    uniform(
+        UniformSource::MaterialDisplacementBias,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
+    /// `materialDispersion` — `MeshPhysicalMaterial.dispersion`.
+    material_dispersion,
+    uniform(
+        UniformSource::MaterialDispersion,
+        Type::F32,
+        UniformGroup::Object,
+        None
+    )
+);
+accessor!(
     /// `materialPointSize` — `PointsMaterial.size`, read from
     /// [`MeshBasicNodeMaterial::size`].
     material_point_size,
@@ -2924,7 +2995,9 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
 pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || {
         match (&material.normal_map, &material.bump_map) {
-            (Some(map), _) => normal_map_scaled_unlayered(texture(map), material_normal_scale()),
+            (Some(map), _) => {
+                normal_map_typed_unlayered(map, material_normal_scale(), material.normal_map_type)
+            }
             (None, Some(bump)) => {
                 bump_map_unlayered(|texture| texture(bump).x(), material_bump_scale())
             }
@@ -3272,9 +3345,16 @@ accessor!(
     to_varying(Some("positionPrevious"), position_geometry())
 );
 accessor!(
-    /// `normalLocal`.
+    /// `normalLocal` — the `normal` attribute, or `vec3( 0, 1, 0 )` on a
+    /// geometry without one.
     normal_local,
-    to_var(Some("normalLocal"), normal_geometry())
+    to_var(
+        Some("normalLocal"),
+        NodeRef::new(Node::AttributeOr {
+            attribute: normal_geometry(),
+            fallback: vec3(0.0, 1.0, 0.0),
+        })
+    )
 );
 accessor!(
     /// `modelViewMatrix` — [`mediump_model_view_matrix`] in a var.
@@ -3968,21 +4048,32 @@ pub fn normal_world() -> NodeRef {
     NORMAL_WORLD.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
-accessor!(
-    /// `normalWorldGeometry`.
-    normal_world_geometry,
-    to_var(
-        Some("normalWorldGeometry"),
-        to_varying(
-            Some("v_normalWorldGeometry"),
-            vec4_join(vec![normal_view_geometry(), float(0.0)])
-                .mul(camera_view_matrix())
-                .xyz()
-                .normalize()
-        )
-        .normalize()
-    )
-);
+/// `normalWorldGeometry` — [`normal_view_geometry`] in world space, through a
+/// varying unless the material is flat shaded: `normalFlat` takes screen
+/// derivatives, which the vertex stage has none of.
+pub fn normal_world_geometry() -> NodeRef {
+    thread_local! {
+        static CELL: RefCell<HashMap<bool, NodeRef>> = RefCell::new(HashMap::new());
+    }
+    let flat = current_context(|cx| cx.flat_shading);
+    if let Some(node) = CELL.with(|m| m.borrow().get(&flat).cloned()) {
+        return node;
+    }
+    let node = outside_sub_build(|| {
+        let normal = vec4_join(vec![normal_view_geometry(), float(0.0)])
+            .mul(camera_view_matrix())
+            .xyz()
+            .normalize();
+        let normal = if flat {
+            normal
+        } else {
+            to_varying(Some("v_normalWorldGeometry"), normal)
+        };
+        to_var(Some("normalWorldGeometry"), normal.normalize())
+    });
+    CELL.with(|m| m.borrow_mut().insert(flat, node.clone()));
+    node
+}
 /// `modelViewProjection` — `builder.context.setupModelViewProjection()`.
 pub fn model_view_projection() -> NodeRef {
     position_view_pair().1
@@ -4078,6 +4169,13 @@ prop!(
     /// `shininess` — `MeshPhongNodeMaterial`'s specular exponent property.
     shininess,
     "Shininess",
+    Type::F32
+);
+prop!(
+    /// `dispersion` — `MeshPhysicalNodeMaterial`'s `KHR_materials_dispersion`
+    /// property.
+    dispersion,
+    "Dispersion",
     Type::F32
 );
 prop!(
@@ -4370,9 +4468,9 @@ lighting_var!(
 );
 
 thread_local! {
-    /// `clearcoatNormalView`'s node per `setupClearcoatNormal` value, the
-    /// clearcoat twin of `NORMAL_VIEW`.
-    static CLEARCOAT_NORMAL_VIEW: RefCell<HashMap<Option<usize>, NodeRef>> =
+    /// `clearcoatNormalView`'s node per normal it holds, the clearcoat twin
+    /// of `NORMAL_VIEW`.
+    static CLEARCOAT_NORMAL_VIEW: RefCell<HashMap<usize, NodeRef>> =
         RefCell::new(HashMap::new());
 }
 
@@ -4391,15 +4489,13 @@ pub(crate) fn with_clearcoat_normal<R>(normal: Option<NodeRef>, f: impl FnOnce()
 /// a bumpy base, which is the whole look of `webgpu_clearcoat`'s carbon fibre
 /// and car paint.
 pub fn clearcoat_normal_view() -> NodeRef {
-    let value = current_context(|cx| cx.setup_clearcoat_normal.clone());
-    let key = value.as_ref().map(|v| v.key());
+    let value = current_context(|cx| cx.setup_clearcoat_normal.clone())
+        .unwrap_or_else(|| in_sub_build("NORMAL", normal_view));
+    let key = value.key();
     if let Some(node) = CLEARCOAT_NORMAL_VIEW.with(|m| m.borrow().get(&key).cloned()) {
         return node;
     }
-    let node = to_var(
-        Some("clearcoatNormalView"),
-        value.unwrap_or_else(|| in_sub_build("NORMAL", normal_view)),
-    );
+    let node = to_var(Some("clearcoatNormalView"), value);
     CLEARCOAT_NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
@@ -7620,6 +7716,28 @@ mod tests {
         ];
         for (format, ty) in cases {
             assert_eq!(texture_type_for_format(format), ty, "{format:?}");
+        }
+    }
+
+    /// `normalFlat` takes screen derivatives, which the vertex stage lacks, so
+    /// `normalWorldGeometry` is a varying only under smooth shading.
+    #[test]
+    fn the_flat_world_normal_stays_in_the_fragment_stage() {
+        for flat in [false, true, false] {
+            let mut material = MeshBasicNodeMaterial::new();
+            material.flat_shading = flat;
+            material.color_node = Some(with_material_normal(None, flat, Side::Front, || {
+                normal_world_geometry()
+            }));
+            let flow = crate::materials::setup(
+                &material,
+                &crate::materials::SetupContext::default(),
+                None,
+            );
+            let program = crate::nodes::NodeBuilder::new().build(&flow);
+            let vertex = &program.vertex_wgsl;
+            assert_eq!(vertex.contains("v_normalWorldGeometry"), !flat, "{vertex}");
+            assert!(!vertex.contains("dpdx"), "{vertex}");
         }
     }
 

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - material maps and node inputs</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			gated in tests/nodes_material_maps_wgsl.rs. One material per scene:
+			light, specular, environment, displacement, matcap and normal maps,
+			MeshPhysicalMaterial's maps and node inputs, and dispersion.
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs material_maps \
+			    --html tools/dump-pages/material_maps.html \
+			    --out target/dumps/material_maps
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { float, vec2, vec3 } from 'three/tsl';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.z = 4;
+
+			const sphere = new THREE.SphereGeometry( 1, 16, 8 );
+
+			// A texture per property: MaterialNode caches its taps by property,
+			// so a shared one would not say which map a line reads.
+			function map( format = THREE.RGBAFormat ) {
+
+				const channels = format === THREE.RGFormat ? 2 : 4;
+				const texture = new THREE.DataTexture( new Uint8Array( 16 * channels ).fill( 128 ), 4, 4, format );
+				texture.magFilter = texture.minFilter = THREE.LinearFilter;
+				texture.needsUpdate = true;
+				return texture;
+
+			}
+
+			function cube( mapping ) {
+
+				const images = [];
+				for ( let i = 0; i < 6; i ++ ) {
+
+					const canvas = document.createElement( 'canvas' );
+					canvas.width = canvas.height = 4;
+					canvas.getContext( '2d' ).fillRect( 0, 0, 4, 4 );
+					images.push( canvas );
+
+				}
+
+				const texture = new THREE.CubeTexture( images, mapping );
+				texture.needsUpdate = true;
+				return texture;
+
+			}
+
+			const scenes = [];
+
+			function add( name, material, { lit = true, shadow = false, geometry = sphere } = {} ) {
+
+				const scene = new THREE.Scene();
+				material.name = name;
+				const mesh = new THREE.Mesh( geometry, material );
+				mesh.castShadow = mesh.receiveShadow = shadow;
+				scene.add( mesh );
+
+				if ( lit ) {
+
+					const light = new THREE.DirectionalLight( 0xffffff, 1 );
+					light.position.set( 1, 1, 1 );
+					light.castShadow = shadow;
+					scene.add( light );
+
+				}
+
+				scenes.push( scene );
+
+			}
+
+			add( 'BasicLightMap', new THREE.MeshBasicMaterial( { lightMap: map(), aoMap: map() } ), { lit: false } );
+			add( 'BasicEnvAdd', new THREE.MeshBasicMaterial( { envMap: cube( THREE.CubeRefractionMapping ), combine: THREE.AddOperation, specularMap: map() } ), { lit: false } );
+			add( 'LambertEnvMix', new THREE.MeshLambertMaterial( { envMap: cube(), combine: THREE.MixOperation, lightMap: map() } ) );
+			add( 'PhongMaps', new THREE.MeshPhongMaterial( { envMap: cube(), specularMap: map(), lightMap: map(), displacementMap: map() } ) );
+			add( 'PhongLightMapOnly', new THREE.MeshPhongMaterial( { lightMap: map() } ), { lit: false } );
+			add( 'ToonLightMap', new THREE.MeshToonMaterial( { lightMap: map() } ) );
+			add( 'StandardLightMap', new THREE.MeshStandardMaterial( { lightMap: map(), aoMap: map() } ) );
+			add( 'Matcap', new THREE.MeshMatcapMaterial( { matcap: map() } ), { lit: false } );
+			add( 'MatcapDefault', new THREE.MeshMatcapMaterial(), { lit: false } );
+			add( 'NormalObjectSpace', new THREE.MeshNormalMaterial( { normalMap: map(), normalMapType: THREE.ObjectSpaceNormalMap } ), { lit: false } );
+			add( 'NormalRG', new THREE.MeshNormalMaterial( { normalMap: map( THREE.RGFormat ) } ), { lit: false } );
+			add( 'NormalFlatDouble', new THREE.MeshNormalMaterial( { normalMap: map(), flatShading: true, side: THREE.DoubleSide } ), { lit: false } );
+
+			add( 'PhysicalMaps', new THREE.MeshPhysicalMaterial( {
+				sheen: 1, sheenColorMap: map(), sheenRoughnessMap: map(),
+				diffuseRoughness: 0.5, diffuseRoughnessMap: map(), specularIntensityMap: map()
+			} ) );
+
+			const nodes = new THREE.MeshPhysicalNodeMaterial();
+			nodes.iorNode = float( 1.4 );
+			nodes.specularIntensityNode = float( 0.9 );
+			nodes.specularColorNode = vec3( 0.8, 0.7, 0.6 );
+			nodes.diffuseRoughnessNode = float( 0.3 );
+			nodes.clearcoatNode = float( 0.5 );
+			nodes.clearcoatRoughnessNode = float( 0.25 );
+			nodes.clearcoatNormalNode = vec3( 0, 0, 1 );
+			nodes.sheenNode = vec3( 0.1, 0.2, 0.3 );
+			nodes.sheenRoughnessNode = float( 0.35 );
+			nodes.iridescenceNode = float( 0.45 );
+			nodes.iridescenceIORNode = float( 1.6 );
+			nodes.iridescenceThicknessNode = float( 250 );
+			nodes.aoNode = float( 0.75 );
+			add( 'PhysicalNodes', nodes );
+
+			const volume = new THREE.MeshPhysicalNodeMaterial( { dispersion: 5 } );
+			volume.transmissionNode = float( 0.95 );
+			volume.thicknessNode = float( 0.15 );
+			volume.attenuationDistanceNode = float( 3 );
+			volume.attenuationColorNode = vec3( 0.9, 0.8, 0.7 );
+			add( 'Dispersion', volume );
+
+			add( 'DisplacedCaster', new THREE.MeshLambertMaterial( { displacementMap: map(), shadowSide: THREE.FrontSide } ), { shadow: true } );
+
+			// No lights at all: `setupOutgoingLight()` stands.
+			add( 'StandardUnlit', new THREE.MeshStandardMaterial(), { lit: false } );
+			add( 'PhongUnlit', new THREE.MeshPhongMaterial(), { lit: false } );
+
+			// Two channels in a format that samples as a vec4.
+			const bc5 = new THREE.CompressedTexture( [ { data: new Uint8Array( 16 ), width: 4, height: 4 } ], 4, 4, THREE.RED_GREEN_RGTC2_Format );
+			bc5.needsUpdate = true;
+			add( 'NormalBC5', new THREE.MeshNormalMaterial( { normalMap: bc5 } ), { lit: false } );
+
+			// No normal attribute: `builder.isFlatShading()` without `flatShading`.
+			const bare = sphere.clone();
+			bare.deleteAttribute( 'normal' );
+			add( 'BasicEnvNoNormals', new THREE.MeshBasicMaterial( { envMap: cube() } ), { lit: false, geometry: bare } );
+
+			add( 'ClearcoatFlatDouble', new THREE.MeshPhysicalMaterial( {
+				clearcoat: 1, clearcoatNormalMap: map(), flatShading: true, side: THREE.DoubleSide
+			} ) );
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.shadowMap.enabled = true;
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				for ( const scene of scenes ) renderer.render( scene, camera );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

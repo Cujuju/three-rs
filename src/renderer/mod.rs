@@ -22,6 +22,7 @@ mod renderer_state;
 mod screen_reads;
 mod ssaa_pass;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -483,6 +484,8 @@ struct MaterialKey {
     id: usize,
     version: u32,
     variant: u64,
+    /// The source material's id and version, for an override's draw.
+    source: Option<(usize, u32)>,
 }
 
 impl MaterialKey {
@@ -491,6 +494,7 @@ impl MaterialKey {
             id: material.id.get(),
             version: material.version,
             variant: 0,
+            source: None,
         }
     }
 
@@ -528,6 +532,42 @@ const VARIANT_FRONT_SIDE: u64 = 5;
 /// `MaterialKey::variant` (hashed with the function's own variant and the
 /// draw's) for a material a [`RenderObjectFunction`] derived.
 const VARIANT_RENDER_OBJECT_FUNCTION: u64 = 7;
+
+/// `MaterialKey::variant` (hashed with the source material's id) for [`scene_material`]'s override.
+const VARIANT_OVERRIDE: u64 = 10;
+
+/// One draw of a scene pass, before its material and uniforms are gathered.
+struct SceneDraw<'a> {
+    item: &'a RenderItem,
+    /// The side drawn in place of the material's own.
+    side: Option<Side>,
+    /// Whether this is the first draw of its `renderObject()` call.
+    first: bool,
+}
+
+/// The material `scene` draws an object with, whose own is `source`:
+/// `scene.overrideMaterial`, with `source`'s values copied on, or `source`.
+fn scene_material<'a>(
+    scene: &Scene,
+    source: &'a MeshBasicNodeMaterial,
+) -> Cow<'a, MeshBasicNodeMaterial> {
+    match &scene.override_material {
+        Some(material) => Cow::Owned(material.overriding(source)),
+        None => Cow::Borrowed(source),
+    }
+}
+
+/// [`scene_material`]'s key. The copied map and node change the program, so an
+/// override has one per source material.
+fn scene_material_key(scene: &Scene, source: &MeshBasicNodeMaterial) -> MaterialKey {
+    match &scene.override_material {
+        Some(material) => MaterialKey {
+            source: Some((source.id.get(), source.version)),
+            ..MaterialKey::of(material).variant(hash_of(&(VARIANT_OVERRIDE, source.id.get())))
+        },
+        None => MaterialKey::of(source),
+    }
+}
 
 /// How [`Renderer::render`] holds its camera: a mutable borrow the caller
 /// lends for the call, or a `RefCell` the caller shares with a pass, which
@@ -744,12 +784,15 @@ struct CachedProgram {
 }
 
 /// One material's built programs — `NodeManager.nodeBuilderCache`'s entries
-/// for one `material.id`, at one `material.version`. The per-draw resolution
+/// for one `material.id`, at one `material.version`, and for an override's
+/// draws for one source material and its version as well. The per-draw resolution
 /// of bind groups and vertex buffers reads the binding descriptions off these,
 /// so they are the material's own, never another material's that happens to
 /// share the compiled `Program`.
 struct MaterialStates {
     version: u32,
+    /// The source material's version, for an override's draws.
+    source_version: Option<u32>,
     /// `Renderer::node_frame.frame_id` when this material was last drawn.
     /// Kept at the material level for user materials, so drawing one variant
     /// keeps them all.
@@ -1300,7 +1343,8 @@ pub struct Renderer {
     /// node builder; see `node_builder_state()`. Aged out by
     /// [`CACHE_GRACE_FRAMES`], a contract consumers rely on (`docs/api.md`
     /// decision 13).
-    node_builder_states: HashMap<usize, MaterialStates>,
+    /// Keyed by `material.id` and, for an override's draws, the source's id.
+    node_builder_states: HashMap<(usize, Option<usize>), MaterialStates>,
     /// Three's `NodeFrame`: the clock (`time`, `deltaTime`, `frameId`,
     /// `renderId`) and the update maps behind the `NodeUpdateType` guards.
     ///
@@ -2638,29 +2682,82 @@ impl Renderer {
             }
         }
 
+        // `Renderer._renderScene()`'s two gated calls, one `render_object` per
+        // `renderObject()`. That splits a transparent `DoubleSide` material
+        // into a `BackSide` draw (pass id `'backSide'`) and a `FrontSide` one.
+        let mut draws: Vec<SceneDraw> = Vec::new();
+        let (mut transmits, mut transmits_back) = (false, false);
+        {
+            let mut render_object = |item, source_side: Option<Side>| {
+                let item: &RenderItem = item;
+                let object = item.node.borrow();
+                let source = item.material(&object).unwrap_or(&self.default_material);
+                // `OITPassNode`'s two render-object functions test the item's
+                // own material, ahead of the override.
+                if self.oit.is_some_and(|oit| !oit.draws(source)) {
+                    return;
+                }
+                let (material, is_source) = match &self.outline_selection {
+                    Some(selection) => match selection.material_for(&object) {
+                        Some(material) => (Cow::Borrowed(material), false),
+                        None => return,
+                    },
+                    None => (
+                        scene_material(scene, source),
+                        scene.override_material.is_none(),
+                    ),
+                };
+                // The double pass turns the source's side, which no other
+                // material sees.
+                let side = source_side.filter(|_| is_source);
+                let drawn_side = side.unwrap_or(material.side);
+                // `material.transparent === true && material.side ===
+                // DoubleSide && material.forceSinglePass === false`.
+                let split = material.transparent
+                    && drawn_side == Side::Double
+                    && !material.force_single_pass;
+                if material.uses_transmission() {
+                    transmits = true;
+                    transmits_back |= split || drawn_side == Side::Back;
+                }
+                let mut draw = |side, first| draws.push(SceneDraw { item, side, first });
+                if split {
+                    draw(Some(Side::Back), true);
+                    draw(Some(Side::Front), false);
+                } else {
+                    draw(side, true);
+                }
+            };
+            if self.opaque {
+                for item in &render_list.opaque {
+                    render_object(item, None);
+                }
+            }
+            if self.transparent {
+                // `_renderTransparents()`: the back faces of every
+                // double-pass item, then the whole list with their front ones.
+                let double_pass = |item: &RenderItem| {
+                    item.material(&item.node.borrow())
+                        .is_some_and(|material| material.needs_double_pass())
+                };
+                for item in render_list.transparent.iter().filter(|i| double_pass(i)) {
+                    render_object(item, Some(Side::Back));
+                }
+                for item in &render_list.transparent {
+                    render_object(item, double_pass(item).then_some(Side::Front));
+                }
+            }
+        }
+
         // `viewportOpaqueMipTexture()` is one texture per renderer, made when
-        // the scene first holds something transmissive. Creating it here —
+        // the scene first draws something transmissive. Creating it here —
         // ahead of the item walk, which borrows `self` for the default
         // material — is what `ViewportTextureNode`'s constructor does; the
         // *copy* into it happens mid-pass, in `draw()`.
         //
         // `viewportBackSideTexture` is the same again for the materials drawn
         // with `side === BackSide`: those set so, and the back halves of the
-        // transparent `DoubleSide` split below.
-        let (mut transmits, mut transmits_back) = (false, false);
-        for item in render_list.items() {
-            let object = item.node.borrow();
-            let Some(material) = scene.override_material.as_ref().or(item.material(&object)) else {
-                continue;
-            };
-            if material.transmission > 0.0 {
-                transmits = true;
-                transmits_back |= material.side == Side::Back
-                    || (material.transparent
-                        && material.side == Side::Double
-                        && !material.force_single_pass);
-            }
-        }
+        // `DoubleSide` ones above.
         let (width, height) = self.drawing_buffer_size();
         let opaque_frame = transmits.then(|| materials::transmission::OpaqueFrame {
             texture: self.opaque_frame_texture(false, width, height),
@@ -2668,60 +2765,6 @@ impl Renderer {
         let back_side_frame = transmits_back.then(|| materials::transmission::OpaqueFrame {
             texture: self.opaque_frame_texture(true, width, height),
         });
-
-        // `Renderer._renderScene()`'s two gated calls, plus
-        // `_renderObjectDirect()`'s split of a transparent `DoubleSide`
-        // material into a `BackSide` draw (pass id `'backSide'`) and a
-        // `FrontSide` one, per object and in list order. Note this is *not*
-        // `RenderList.transparentDoublePass`, which needs `transmission > 0`
-        // and draws the whole back-side list before the whole front-side one.
-        let mut draws: Vec<(&RenderItem, Option<Side>)> = Vec::new();
-        if self.opaque {
-            draws.extend(render_list.opaque.iter().map(|item| (item, None)));
-        }
-        if self.transparent {
-            for item in &render_list.transparent {
-                let object = item.node.borrow();
-                let material = match &self.outline_selection {
-                    Some(selection) => match selection.material_for(&object) {
-                        Some(material) => material,
-                        None => continue,
-                    },
-                    None => scene
-                        .override_material
-                        .as_ref()
-                        .or(item.material(&object))
-                        .unwrap_or(&self.default_material),
-                };
-                // `material.transparent === true && material.side ===
-                // DoubleSide && material.forceSinglePass === false`.
-                let split = material.transparent
-                    && material.side == Side::Double
-                    && !material.force_single_pass;
-                drop(object);
-                if split {
-                    draws.push((item, Some(Side::Back)));
-                    draws.push((item, Some(Side::Front)));
-                } else {
-                    draws.push((item, None));
-                }
-            }
-        }
-
-        // `OITPassNode`'s two render-object functions, which three calls per
-        // render item *before* `renderObject()` splits a `DoubleSide`
-        // material in two — so both halves go, or neither.
-        if let Some(oit) = self.oit {
-            draws.retain(|(item, _)| {
-                let object = item.node.borrow();
-                let material = scene
-                    .override_material
-                    .as_ref()
-                    .or(item.material(&object))
-                    .unwrap_or(&self.default_material);
-                oit.draws(material)
-            });
-        }
 
         // `object.onBeforeRender( ... )`, which `renderObject()` calls once
         // per item that the render-object function passes on — before the
@@ -2735,7 +2778,7 @@ impl Renderer {
             Vec::new()
         };
 
-        for (item, side) in draws {
+        for SceneDraw { item, side, .. } in draws {
             let object = item.node.borrow();
             // `renderItem.geometry` / `renderItem.material` — a `Mesh`, an
             // `InstancedMesh` or a `Line`, all of which `_projectObject()`
@@ -2755,16 +2798,16 @@ impl Renderer {
             // other side of the selection and draw the rest with the pass's
             // own material (`resetSceneState()` has cleared
             // `scene.overrideMaterial` for them).
-            let material: &MeshBasicNodeMaterial = match &self.outline_selection {
+            let source = item.material(&object).unwrap_or(&self.default_material);
+            let (material, key) = match &self.outline_selection {
                 Some(selection) => match selection.material_for(&object) {
-                    Some(material) => material,
+                    Some(material) => (Cow::Borrowed(material), MaterialKey::of(material)),
                     None => continue,
                 },
-                None => scene
-                    .override_material
-                    .as_ref()
-                    .or(item.material(&object))
-                    .unwrap_or(&self.default_material),
+                None => (
+                    scene_material(scene, source),
+                    scene_material_key(scene, source),
+                ),
             };
 
             let primitive = Primitive::of(&object, &geometry, material.wireframe);
@@ -2867,8 +2910,12 @@ impl Renderer {
                 Some(Side::Front) => VARIANT_FRONT_SIDE,
                 _ => 0,
             };
-            let key = MaterialKey::of(material).variant(side_variant);
-            let mut material = material.clone();
+            // An override already has a variant, its source's.
+            let key = match key.variant {
+                0 => key.variant(side_variant),
+                variant => key.variant(hash_of(&(variant, side_variant))),
+            };
+            let mut material = material.into_owned();
             if let Some(side) = side {
                 material.side = side;
             }
@@ -2882,7 +2929,8 @@ impl Renderer {
             // texture per side for the whole pass, handed to whichever
             // materials transmit. `draw()` copies each before the first draw
             // that reads it.
-            let item_opaque_frame = (material.transmission > 0.0)
+            let item_opaque_frame = material
+                .uses_transmission()
                 .then(|| match material.side {
                     Side::Back => back_side_frame.clone(),
                     _ => opaque_frame.clone(),
@@ -3190,27 +3238,15 @@ impl Renderer {
     }
 
     /// The items of this pass whose object has an `on_before_render` or
-    /// `on_after_render`, once each (a split `DoubleSide` item is two draws
-    /// but one `renderObject()` call), with the group the draw uses. Skips
-    /// what the outline pass's render-object function does not draw.
+    /// `on_after_render`, once per `renderObject()` call (a split `DoubleSide`
+    /// item is two draws of one call), with the group the draw uses.
     #[inline(never)]
-    fn hooked_items(
-        &self,
-        draws: &[(&RenderItem, Option<Side>)],
-    ) -> Vec<(ObjectRef, Option<Group>)> {
+    fn hooked_items(&self, draws: &[SceneDraw]) -> Vec<(ObjectRef, Option<Group>)> {
         let mut hooked = Vec::new();
-        for (item, side) in draws {
-            if *side == Some(Side::Front) {
-                continue;
-            }
+        for SceneDraw { item, .. } in draws.iter().filter(|draw| draw.first) {
             let object = item.node.borrow();
             if object.on_before_render.is_none() && object.on_after_render.is_none() {
                 continue;
-            }
-            if let Some(selection) = &self.outline_selection {
-                if selection.material_for(&object).is_none() {
-                    continue;
-                }
             }
             drop(object);
             hooked.push((item.node.clone(), item.group));
@@ -3577,9 +3613,9 @@ impl Renderer {
                         // `shadow_material()` leaves `vertexColors` false, so
                         // the shadow program never reads the attribute.
                         vertex_color_size: 0,
-                        // A shadow material is `MeshBasicNodeMaterial`: it has
-                        // no roughness, so the flag cannot reach any code.
-                        geometry_missing_normal: false,
+                        // `builder.isFlatShading()`, for a position node that
+                        // reads the normal.
+                        geometry_missing_normal: !geometry.has_attribute("normal"),
                         // What `AttributeNode` checks: a cast-shadow or
                         // position node that reads `tangent` gets the
                         // attribute, or a zero on a geometry without one.
@@ -3773,6 +3809,8 @@ impl Renderer {
                     // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
                     setup: SetupContext {
                         orthographic: true,
+                        // `QuadGeometry` has a position and a uv.
+                        geometry_missing_normal: true,
                         ..SetupContext::default()
                     },
                     model_world: Matrix4::identity(),
@@ -4063,9 +4101,9 @@ impl Renderer {
                         // `shadow_material()` leaves `vertexColors` false, so
                         // the shadow program never reads the attribute.
                         vertex_color_size: 0,
-                        // A shadow material is `MeshBasicNodeMaterial`: it has
-                        // no roughness, so the flag cannot reach any code.
-                        geometry_missing_normal: false,
+                        // `builder.isFlatShading()`, for a position node that
+                        // reads the normal.
+                        geometry_missing_normal: !geometry.has_attribute("normal"),
                         // What `AttributeNode` checks: a cast-shadow or
                         // position node that reads `tangent` gets the
                         // attribute, or a zero on a geometry without one.
@@ -4252,6 +4290,8 @@ impl Renderer {
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
                 orthographic: true,
+                // `QuadGeometry` has a position and a uv.
+                geometry_missing_normal: true,
                 ..SetupContext::default()
             },
             model_world: Matrix4::identity(),
@@ -4586,24 +4626,6 @@ impl Renderer {
         // Empty — every pass with nothing transmissive — is one pass, byte
         // for byte what it was.
         let mut transmission_copies: Vec<(usize, Texture)> = Vec::new();
-        if target.color_texture.is_some() {
-            for (index, item) in items.iter().enumerate() {
-                let Some(frame) = item
-                    .setup
-                    .viewport_opaque_mip
-                    .as_ref()
-                    .filter(|_| item.material.transmission > 0.0)
-                else {
-                    continue;
-                };
-                if !transmission_copies
-                    .iter()
-                    .any(|(_, texture)| texture.id() == frame.texture.id())
-                {
-                    transmission_copies.push((index, frame.texture.clone()));
-                }
-            }
-        }
 
         // The copy requests this pass's draws make; see `screen_reads.rs`.
         let outer_screen_reads = self.screen_reads.replace(screen_reads::ScreenReads::new(
@@ -4629,6 +4651,20 @@ impl Renderer {
                 continue;
             };
             let program_key = node.cache_key;
+
+            // Off the built program: a transmissive material whose
+            // `fragment_node` replaces the lighting reads no frame.
+            if let Some(frame) = item
+                .setup
+                .viewport_opaque_mip
+                .as_ref()
+                .filter(|frame| target.color_texture.is_some() && node.samples(&frame.texture))
+            {
+                let id = frame.texture.id();
+                if !transmission_copies.iter().any(|(_, copy)| copy.id() == id) {
+                    transmission_copies.push((draws.len(), frame.texture.clone()));
+                }
+            }
 
             // `nodes.updateBefore( renderObject )`: a `ComputeNode` the
             // material reads as a value dispatches itself, and a pass whose
@@ -4732,6 +4768,9 @@ impl Renderer {
                     .filter(|_| item.object.is_some() && !has_material_env)
                     .unwrap_or_else(|| env_rotation_matrix(&item.material.env_map_rotation)),
                 material_light_map_intensity: item.material.light_map_intensity,
+                material_displacement_scale: item.material.displacement_scale,
+                material_displacement_bias: item.material.displacement_bias,
+                material_dispersion: item.material.dispersion,
                 material_point_size: item.material.size,
                 // `MaterialProperties.js` (`materialEnvIntensity`):
                 // `material.envMap ? material.envMapIntensity :
@@ -5234,6 +5273,8 @@ impl Renderer {
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
             setup: SetupContext {
                 orthographic: true,
+                // `QuadGeometry` has a position and a uv.
+                geometry_missing_normal: true,
                 ..SetupContext::default()
             },
             model_world: Matrix4::identity(),
@@ -6134,6 +6175,7 @@ impl Renderer {
         let dynamic_key_for = |multisampled: bool| {
             hash_of(&(
                 item.key.variant,
+                item.material.side,
                 &item.setup,
                 &item.fog,
                 output_components,
@@ -6143,20 +6185,22 @@ impl Renderer {
             ))
         };
 
-        let evict_per_variant = self.evicts_per_variant(item.key.id);
+        let (source_id, source_version) = item.key.source.unzip();
+        let evict_per_variant = self.evicts_per_variant(source_id.unwrap_or(item.key.id));
         let frames = self.node_frame.frame_id;
         let states = self
             .node_builder_states
-            .entry(item.key.id)
+            .entry((item.key.id, source_id))
             .or_insert_with(|| MaterialStates {
                 version: item.key.version,
+                source_version,
                 last_used: if mode == PassMode::Draw { frames } else { 0 },
                 evict_per_variant,
                 depends_on_samples: false,
                 compile_owners: HashMap::new(),
                 by_dynamic_key: HashMap::new(),
             });
-        if states.version != item.key.version {
+        if (states.version, states.source_version) != (item.key.version, source_version) {
             // The programs this state named start their grace window now;
             // see `ProgramEntry::last_named`.
             for entry in states.by_dynamic_key.values() {
@@ -6167,6 +6211,7 @@ impl Renderer {
             states.by_dynamic_key.clear();
             states.compile_owners.clear();
             states.version = item.key.version;
+            states.source_version = source_version;
         }
         if !states.evict_per_variant {
             match mode {
@@ -9143,7 +9188,8 @@ impl Renderer {
         (self.textures_2d.len(), self.texture_2d_uploads.len())
     }
 
-    /// Entries in `NodeManager.nodeBuilderCache` — one per live `material.id`.
+    /// Entries in `NodeManager.nodeBuilderCache` — one per live `material.id`,
+    /// and per source material of an override.
     #[doc(hidden)]
     pub fn material_cache_len(&self) -> usize {
         self.node_builder_states.len()

@@ -380,6 +380,7 @@ impl Physical {
     pub fn start(
         features: PhysicalFeatures,
         opaque_frame: Option<&transmission::OpaqueFrame>,
+        dispersion: bool,
         out: &mut Vec<NodeRef>,
     ) -> Self {
         if features.sheen {
@@ -410,6 +411,7 @@ impl Physical {
                     normal_world(),
                     v,
                     position_world(),
+                    dispersion,
                     environment_brdf,
                 ),
             );
@@ -464,21 +466,10 @@ impl Physical {
         }
     }
 
-    /// `PhysicalLightingModel.finish()` — the sheen lobe is added to the
-    /// outgoing light after `setupLighting()` has summed the four
-    /// accumulators, and the clearcoat branch then attenuates that base lobe
-    /// by the coat's Fresnel and adds the coat's own specular on top.
+    /// `PhysicalLightingModel.finish()` — the coat's Fresnel attenuates the
+    /// summed base lobes and its own specular is added, then the sheen lobe is
+    /// added unattenuated.
     pub fn finish(&self, out: &mut Vec<NodeRef>) {
-        if self.features.sheen {
-            out.push(
-                outgoing_light().assign(
-                    outgoing_light()
-                        .add(sheen_specular_direct())
-                        .add(sheen_specular_indirect()),
-                ),
-            );
-        }
-
         if self.features.clearcoat {
             let dot_nvcc = clearcoat_normal_view()
                 .dot(position_view_direction())
@@ -490,6 +481,16 @@ impl Physical {
                     .mul(clearcoat()),
             );
             out.push(outgoing_light().assign(value));
+        }
+
+        if self.features.sheen {
+            out.push(
+                outgoing_light().assign(
+                    outgoing_light()
+                        .add(sheen_specular_direct())
+                        .add(sheen_specular_indirect()),
+                ),
+            );
         }
     }
 
