@@ -206,6 +206,22 @@ fn a_hidden_light_keeps_the_pass_behind_its_map() {
 }
 
 #[test]
+fn a_detached_light_may_stay_borrowed_across_renders() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let light = SpotLight::new(Color::from_hex(0xffffff), INTENSITY);
+    light.borrow_mut().light_mut().unwrap().map = Some(four_colors());
+    let scene = lit_scene(&light);
+    render(&mut renderer, &scene);
+
+    scene.remove(&light);
+    let _editing = light.borrow_mut();
+    for _ in 0..10 {
+        render(&mut renderer, &scene);
+    }
+}
+
+#[test]
 fn an_ies_profile_shapes_the_cone() {
     let _gpu = gpu();
     let mut renderer = renderer();

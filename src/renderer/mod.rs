@@ -790,13 +790,16 @@ struct CachedProgram {
 }
 
 impl CachedProgram {
-    /// Whether every light named still holds the maps this was built with.
+    /// Whether every light named still holds the maps this was built with. A
+    /// light the caller has borrowed counts as unchanged until a later sweep.
     fn light_maps_are_current(&self) -> bool {
         self.light_maps.iter().all(|(light, ids)| {
             light.upgrade().is_some_and(|node| {
-                node.borrow()
-                    .light()
-                    .is_some_and(|light| light.spot_maps(&node).ids() == *ids)
+                node.try_borrow().map_or(true, |object| {
+                    object
+                        .light()
+                        .is_some_and(|light| light.spot_maps(&node).ids() == *ids)
+                })
             })
         })
     }
