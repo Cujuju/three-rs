@@ -83,14 +83,17 @@ too because it exercises two skins and a split mesh.
 3. **Images/textures**: decode PNG/JPEG through `TextureLoader` (its API takes a
    path, not bytes — that needs a `from_bytes` entry point). Today only the bytes
    and the mimeType come out.
-4. **Primitive dedup + groups**: three.js' `createPrimitiveKey` shares a geometry
-   between primitives and the task's "groups when a primitive is split" follows
-   from that. Not ported; each primitive gets its own geometry and its own child
-   node, named after the mesh (`mesh`, `mesh_1`, …).
-5. Not ported at all: extensions other than `SUPPORTED_EXTENSIONS` (AVIF
-   textures), `GLTFMeshStandardSGMaterial`, `Mesh`/`Points`/`Line` modes (everything is
-   treated as `TRIANGLES`).
-6. **meshopt** (`EXT_meshopt_compression`, issue #173): a compressed bufferView
+4. **Shared meshes, primitive dedup, modes, instancing** (issue #66): done.
+   Nodes naming one mesh are clones sharing its geometry (`Mesh`,
+   `Mesh_instance_1`, …), primitives with one `createPrimitiveKey` share a
+   geometry, `primitive.mode` picks `Mesh`, `Line` or `Points`, and
+   `EXT_mesh_gpu_instancing` makes `InstancedMesh`es. `tests/gltf_meshes.rs`
+   compares the scenes with three's own, live.
+5. Not ported: `EXT_texture_avif`, `KHR_materials_dispersion`, the physical
+   maps no material field holds, and a node's `extras.pivot`.
+6. **meshopt** (`EXT_meshopt_compression`, issue #173, and
+   `KHR_meshopt_compression`, whose v1 vertex codec and `COLOR` filter are
+   ported from meshoptimizer 1.1): a compressed bufferView
    is decoded the first time it is read, by `src/loaders/meshopt.rs`: the
    vertex and index codecs from the `meshopt-rs` crate, the four filters ported
    from meshoptimizer 1.1's SIMD kernels (the crate's quaternion filter is

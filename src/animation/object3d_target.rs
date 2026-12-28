@@ -138,6 +138,9 @@ pub struct SceneResolver {
     skeleton: Option<Rc<RefCell<Skeleton>>>,
     /// `node.id` to that node's `morphTargetInfluences`.
     morph_target_influences: HashMap<u32, Rc<RefCell<Vec<f64>>>>,
+    /// `node.id` to the ids of that node's clones in other scenes, which the
+    /// node's id key also names.
+    clones: HashMap<u32, Vec<u32>>,
 }
 
 impl SceneResolver {
@@ -147,6 +150,7 @@ impl SceneResolver {
             root,
             skeleton: None,
             morph_target_influences: HashMap::new(),
+            clones: HashMap::new(),
         }
     }
 
@@ -167,6 +171,11 @@ impl SceneResolver {
         self.morph_target_influences
             .insert(node.borrow().id, influences);
         self
+    }
+
+    /// Let the id key of `source` find `clone` under a root without `source`.
+    pub(crate) fn add_clone(&mut self, source: u32, clone: u32) {
+        self.clones.entry(source).or_default().push(clone);
     }
 
     /// `PropertyBinding.findNode( root, nodeName )`.
@@ -197,10 +206,13 @@ impl SceneResolver {
             .strip_prefix(UNNAMED_NODE_KEY_PREFIX)
             .and_then(|s| s.parse::<u32>().ok())
         {
-            if self.root.borrow().id == id {
-                return Some(self.root.clone());
-            }
-            return search_node_subtree_by_id(&self.root.children(), id);
+            let clones = self.clones.get(&id).into_iter().flatten().copied();
+            return std::iter::once(id).chain(clones).find_map(|id| {
+                if self.root.borrow().id == id {
+                    return Some(self.root.clone());
+                }
+                search_node_subtree_by_id(&self.root.children(), id)
+            });
         }
 
         None

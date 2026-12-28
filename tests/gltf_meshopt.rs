@@ -1,4 +1,4 @@
-//! `EXT_meshopt_compression` against three.js' own `MeshoptDecoder`.
+//! `EXT_meshopt_compression` and `KHR_meshopt_compression` against three.js' own `MeshoptDecoder`.
 //!
 //! `tools/meshopt_reference.mjs` runs `GLTFLoader` + `MeshoptDecoder` (the
 //! WebAssembly build of meshoptimizer 1.1 three.js ships) under node. Two
@@ -16,7 +16,8 @@
 //! * Sweeps of the codecs and filters over inputs the two assets do not
 //!   reach: every 8-bit octahedral `x, y`, random 16-bit octahedral,
 //!   quaternion and exponential words, the `INDICES` mode, which neither
-//!   asset uses, and the widest stride. The stream is encoded here with
+//!   asset uses, the `COLOR` filter, the version 1 vertex codec (random
+//!   streams built here), and the widest stride. The other streams are encoded here with
 //!   `meshopt-rs`, decoded by three.js' decoder and by the port, and the
 //!   bytes compared exactly.
 //!
@@ -523,6 +524,7 @@ fn sweep(what: &str, encoded: &[u8], count: usize, stride: usize, mode: Mode, fi
         Filter::Octahedral => "OCTAHEDRAL",
         Filter::Quaternion => "QUATERNION",
         Filter::Exponential => "EXPONENTIAL",
+        Filter::Color => "COLOR",
     };
     let (count_arg, stride_arg) = (count.to_string(), stride.to_string());
     let Some(stdout) = node(&[
@@ -733,4 +735,151 @@ fn indices_mode() {
             Filter::None,
         );
     }
+}
+
+/// A valid version 1 vertex stream of random bytes: every control mode, bit
+/// width and channel, whatever they decode to.
+fn random_v1(random: &mut Random, count: usize, stride: usize) -> Vec<u8> {
+    let mut stream = vec![0xa1];
+    let block = ((8192 / stride) & !15).min(256);
+    let mut left = count;
+    while left > 0 {
+        let vertices = left.min(block);
+        left -= vertices;
+        let control = random.bytes(stride / 4);
+        stream.extend(&control);
+        for plane in 0..stride {
+            let mode = (control[plane / 4] >> (plane % 4 * 2)) & 3;
+            match mode {
+                3 => stream.extend(random.bytes(vertices)),
+                2 => {}
+                _ => {
+                    let groups = vertices.div_ceil(16);
+                    let header = random.bytes(groups.div_ceil(4));
+                    stream.extend(&header);
+                    for group in 0..groups {
+                        let selector = (header[group / 4] >> (group % 4 * 2)) & 3;
+                        let bits = [0, 1, 2, 4, 8][(mode + selector) as usize];
+                        let packed = random.bytes(bits * 2);
+                        stream.extend(&packed);
+                        if (1..8).contains(&bits) {
+                            let sentinel = (1u8 << bits) - 1;
+                            let literals = packed
+                                .iter()
+                                .flat_map(|byte| (0..8 / bits).map(move |i| byte >> (i * bits)))
+                                .filter(|value| value & sentinel == sentinel)
+                                .count();
+                            stream.extend(random.bytes(literals));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let tail = stride + stride / 4;
+    stream.extend(random.bytes(24usize.saturating_sub(tail)));
+    stream.extend(random.bytes(stride));
+    // Channels 0 (bytes), 1 (shorts) and 2 (XOR, with its rotation).
+    stream.extend((0..stride / 4).map(|i| [0x00, 0x01, 0x02, 0x72, 0xf2][(i + count) % 5]));
+    stream
+}
+
+/// `KHR_meshopt_compression`'s version 1 vertex codec, over whole and partial
+/// blocks and byte groups.
+#[test]
+fn attributes_v1() {
+    let mut random = Random(0x6a09_e667_f3bc_c908);
+    for (stride, count) in [
+        (4, 1),
+        (4, 700),
+        (8, 257),
+        (12, 33),
+        (16, 1024),
+        (20, 16),
+        (64, 300),
+        (256, 70),
+    ] {
+        let encoded = random_v1(&mut random, count, stride);
+        let what = format!("v1-{stride}-{count}");
+        sweep(
+            &what,
+            &encoded,
+            count,
+            stride,
+            Mode::Attributes,
+            Filter::None,
+        );
+
+        // Cut short, one byte long, or with a channel no codec has.
+        let decode = |stream: &[u8]| {
+            decode_gltf_buffer(count, stride, stream, Mode::Attributes, Filter::None)
+        };
+        assert!(decode(&encoded[..encoded.len() - 1]).is_err(), "{what}");
+        assert!(decode(&encoded[..1]).is_err(), "{what}");
+        let mut channel = encoded.clone();
+        *channel.last_mut().unwrap() = 3;
+        assert!(decode(&channel).is_err(), "{what}");
+    }
+}
+
+/// `COLOR` over every alpha of 8 bits and random bytes at both widths.
+#[test]
+fn color() {
+    let mut random = Random(0xbb67_ae85_84ca_a73b);
+    let mut data = random.bytes(4 * 4096);
+    for (i, v) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        v[3] = i as u8;
+    }
+    let (mode, filter) = (Mode::Attributes, Filter::Color);
+    sweep(
+        "color-8",
+        &encode_vertices::<4>(&data),
+        4096,
+        4,
+        mode,
+        filter,
+    );
+    let mut data = random.bytes(8 * 4096);
+    // Alphas of every bit width, zero included.
+    for (i, v) in data.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        let alpha = u16::from_le_bytes([v[6], v[7]]).checked_shr(i as u32 % 17);
+        v[6..].copy_from_slice(&alpha.unwrap_or(0).to_le_bytes());
+    }
+    sweep(
+        "color-16",
+        &encode_vertices::<8>(&data),
+        4096,
+        8,
+        mode,
+        filter,
+    );
+}
+
+/// The same asset under the `KHR_` name, fallback buffer included.
+#[test]
+fn khr_meshopt_compression_reads_as_ext() {
+    let path = asset("coffeemat.glb");
+    if !path.exists() {
+        return;
+    }
+    let mut glb = std::fs::read(&path).unwrap();
+    let (ext, khr) = (b"EXT_meshopt_compression", b"KHR_meshopt_compression");
+    let mut renamed = 0;
+    for at in 0..glb.len() - ext.len() {
+        if glb[at..].starts_with(ext) {
+            glb[at..at + khr.len()].copy_from_slice(khr);
+            renamed += 1;
+        }
+    }
+    assert!(renamed > 0);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("coffeemat-khr.glb");
+    std::fs::write(&file, glb).unwrap();
+    assert_eq!(
+        GltfLoader::meshopt_buffer_views(&file).unwrap(),
+        GltfLoader::meshopt_buffer_views(&path).unwrap()
+    );
+    assert_eq!(
+        GltfLoader::accessors(&file).unwrap(),
+        GltfLoader::accessors(&path).unwrap()
+    );
 }

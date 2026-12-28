@@ -56,6 +56,38 @@ pub struct SkinnedMesh {
     pub morph_target_dictionary: Vec<(String, usize)>,
 }
 
+/// `SkinnedMesh.normalizeSkinWeights()` on a geometry nothing shares yet.
+pub(crate) fn normalize_geometry_skin_weights(geometry: &mut BufferGeometry) {
+    let Some(skin_weight) = geometry.get_attribute_mut("skinWeight") else {
+        return;
+    };
+
+    let mut vector = Vector4::default();
+
+    for i in 0..skin_weight.count() {
+        vector.set(
+            skin_weight.get_x(i),
+            skin_weight.get_y(i),
+            skin_weight.get_z(i),
+            skin_weight.get_w(i),
+        );
+
+        let scale = 1.0 / vector.manhattan_length();
+
+        if scale.is_finite() {
+            vector.multiply_scalar(scale);
+        } else {
+            // fix gltf files with all zero weights
+            vector.set(1.0, 0.0, 0.0, 0.0);
+        }
+
+        skin_weight.set_x(i, vector.x);
+        skin_weight.set_y(i, vector.y);
+        skin_weight.set_z(i, vector.z);
+        skin_weight.set_w(i, vector.w);
+    }
+}
+
 impl SkinnedMesh {
     /// `new SkinnedMesh( geometry, material )`, as a scene-graph [`ObjectRef`].
     #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
@@ -152,37 +184,11 @@ impl SkinnedMesh {
     /// the geometry out of the `Rc` (three.js mutates in place; an `Rc` shared
     /// with the renderer cannot be).
     pub fn normalize_skin_weights(&mut self) {
-        let mut geometry = (*self.mesh.geometry).clone();
-
-        let Some(skin_weight) = geometry.get_attribute_mut("skinWeight") else {
+        if !self.mesh.geometry.has_attribute("skinWeight") {
             return;
-        };
-
-        let mut vector = Vector4::default();
-
-        for i in 0..skin_weight.count() {
-            vector.set(
-                skin_weight.get_x(i),
-                skin_weight.get_y(i),
-                skin_weight.get_z(i),
-                skin_weight.get_w(i),
-            );
-
-            let scale = 1.0 / vector.manhattan_length();
-
-            if scale.is_finite() {
-                vector.multiply_scalar(scale);
-            } else {
-                // fix gltf files with all zero weights
-                vector.set(1.0, 0.0, 0.0, 0.0);
-            }
-
-            skin_weight.set_x(i, vector.x);
-            skin_weight.set_y(i, vector.y);
-            skin_weight.set_z(i, vector.z);
-            skin_weight.set_w(i, vector.w);
         }
-
+        let mut geometry = (*self.mesh.geometry).clone();
+        normalize_geometry_skin_weights(&mut geometry);
         self.mesh.geometry = Rc::new(geometry);
     }
 

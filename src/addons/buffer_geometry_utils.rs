@@ -1,5 +1,6 @@
 //! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` (at 5f610f5):
-//! [`merge_geometries`], [`merge_attributes`] and [`merge_vertices`].
+//! [`merge_geometries`], [`merge_attributes`], [`merge_vertices`] and
+//! [`to_triangles_draw_mode`].
 //!
 //! Where three.js logs with `console.error` and returns `null`, or throws on
 //! missing required attributes, the port returns
@@ -700,4 +701,42 @@ fn append_typed_array(dst: &mut TypedArray, src: &TypedArray, count: usize) {
         (TypedArray::U32(d), TypedArray::U32(s)) => d.extend_from_slice(&s[..count]),
         _ => unreachable!("three-rs: merge_attributes validated matching ArrayKind"),
     }
+}
+
+/// The `drawMode` [`to_triangles_draw_mode`] converts from: the triangle
+/// layouts that are not a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawMode {
+    /// `TriangleStripDrawMode`.
+    TriangleStrip,
+    /// `TriangleFanDrawMode`.
+    TriangleFan,
+}
+
+/// `BufferGeometryUtils.toTrianglesDrawMode( geometry, drawMode )` — rewrites
+/// the index of a strip or fan as a triangle list, in place, and drops the
+/// groups. Every second triangle of a strip is reversed to keep its winding.
+///
+/// A geometry with neither an index nor a `position` is left as it is.
+/// three.js' `TrianglesDrawMode` argument, a warning and a no-op, has no
+/// [`DrawMode`].
+pub fn to_triangles_draw_mode(geometry: &mut BufferGeometry, draw_mode: DrawMode) {
+    let index: Vec<u32> = match (&geometry.index, geometry.get_attribute("position")) {
+        (Some(index), _) => (0..index.count()).map(|i| index.get_x(i) as u32).collect(),
+        (None, Some(position)) => (0..position.count() as u32).collect(),
+        (None, None) => return,
+    };
+
+    let indices: Vec<u32> = index
+        .windows(3)
+        .enumerate()
+        .flat_map(|(i, triangle)| match draw_mode {
+            DrawMode::TriangleFan => [index[0], triangle[1], triangle[2]],
+            DrawMode::TriangleStrip if i % 2 == 0 => [triangle[0], triangle[1], triangle[2]],
+            DrawMode::TriangleStrip => [triangle[2], triangle[1], triangle[0]],
+        })
+        .collect();
+
+    geometry.set_index(&indices);
+    geometry.clear_groups();
 }

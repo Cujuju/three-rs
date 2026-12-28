@@ -212,6 +212,8 @@ pub enum GltfError {
     /// A `KHR_lights_punctual` light `type` that is not `"directional"`,
     /// `"point"`, or `"spot"`.
     UnsupportedLightType(String),
+    /// A `primitive.mode` that is not one of glTF's seven, as JSON.
+    UnsupportedPrimitiveMode(String),
     /// A cycle in `nodes[*].children`.
     CyclicNodeHierarchy {
         /// A node index on the cycle.
@@ -332,6 +334,7 @@ impl fmt::Display for GltfError {
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
             Self::UnsupportedLightType(name) => write!(f, "unexpected light type: {name}"),
+            Self::UnsupportedPrimitiveMode(mode) => write!(f, "primitive mode unsupported: {mode}"),
             Self::CyclicNodeHierarchy { node } => {
                 write!(f, "cyclic node hierarchy at node {node}")
             }

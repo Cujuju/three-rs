@@ -17,6 +17,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
 
 use three_rs::core::TypedArray;
 use three_rs::loaders::draco::{DracoArray, DracoPrimitive};
@@ -224,6 +225,19 @@ fn widened(e: &Expected) -> Vec<f64> {
         .collect()
 }
 
+/// `SkinnedMesh.normalizeSkinWeights()`, which `loadMesh` runs on the shared
+/// geometry and the reference script leaves out.
+fn normalize_weights(weights: &mut [f64]) {
+    for weight in weights.as_chunks_mut::<4>().0 {
+        let length: f64 = weight.iter().map(|v| v.abs()).sum();
+        *weight = if length == 0.0 {
+            [1.0, 0.0, 0.0, 0.0]
+        } else {
+            weight.map(|v| (v / length) as f32 as f64)
+        };
+    }
+}
+
 fn check(name: &str) {
     let Some(expected) = reference(name) else {
         return;
@@ -324,6 +338,10 @@ fn check(name: &str) {
         };
         let at = format!("{name} mesh {m} primitive {p} (loaded)");
         let geometry = &primitive.geometry;
+        let skinned = gltf
+            .primitives
+            .iter()
+            .any(|other| other.skin.is_some() && Rc::ptr_eq(&other.geometry, geometry));
 
         match (&geometry.index, &want.index) {
             (Some(got), Some(want)) => match &*got.data() {
@@ -347,9 +365,11 @@ fn check(name: &str) {
                 let data = attribute.data();
                 (0..data.len()).map(|i| data.get(i)).collect()
             };
-            if let Some(failure) =
-                compare(&format!("{at} {attribute_name}"), &widened(e), &got, false)
-            {
+            let mut want = widened(e);
+            if skinned && attribute_name == "skinWeight" {
+                normalize_weights(&mut want);
+            }
+            if let Some(failure) = compare(&format!("{at} {attribute_name}"), &want, &got, false) {
                 panic!("{failure}");
             }
         }

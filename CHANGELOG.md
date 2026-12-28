@@ -25,6 +25,18 @@ have their own sections after the release they ship with. The format follows [Ke
   `texture_load_array_level`; `pass_texture`; and a public
   `negate_on_back_side`. `ColorSpace` gains `DisplayP3`, `LinearDisplayP3` and
   `LinearRec2020`, which convert colours but are not output spaces.
+- **glTF shared meshes, primitive modes, instancing and more** (#66):
+  nodes naming one mesh are now clones that share its geometry, named
+  `Mesh`, `Mesh_instance_1`, … as in three.js, and primitives with the same
+  accessors share one geometry. `GltfLoader` honours `primitive.mode`
+  (`Points`, `Line`, line segments, and strips and fans converted to
+  triangles; an unknown mode is `GltfError::UnsupportedPrimitiveMode`),
+  every sampler filter and wrapping, `EXT_mesh_gpu_instancing`,
+  `EXT_materials_bump` and `KHR_meshopt_compression`. Adds
+  `buffer_geometry_utils::to_triangles_draw_mode`. An image that does not
+  decode leaves its texture unset, as in three.js, instead of failing the
+  load. A line loop is a `Line` closed by its index, since `WebGPURenderer`
+  has no `LineLoop`. (Breaking for `GltfMaterial` literals.)
 - **Drawn and live textures (`CanvasTexture` / `VideoTexture` / `VideoFrameTexture`)** (#13):
   documents CPU-drawn and per-frame RGBA8 uploads (`Texture::new` +
   `Texture::set_data`, matching `CanvasTexture`'s defaults) with
