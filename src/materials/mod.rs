@@ -2,7 +2,7 @@
 //! material is a `NodeMaterial`, so this is the only material path.
 
 pub(crate) mod blending;
-mod dfg_lut;
+pub(crate) mod dfg_lut;
 pub mod environment;
 pub(crate) mod fields;
 pub mod lighting_model;
@@ -562,6 +562,16 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhysicalMaterial.anisotropyMap` — its red and green channels give
     /// the per-texel anisotropy strength and rotation.
     pub anisotropy_map: Option<Texture>,
+    /// `MeshPhysicalMaterial.retroreflectivity`, from 0 to 1 — how much of the
+    /// specular lobe is evaluated about the reflected view, sending light back
+    /// towards its source. Above 0 it adds the retroreflective lobe to the
+    /// program, so crossing 0 needs
+    /// [`set_needs_update`](Self::set_needs_update).
+    pub retroreflectivity: f64,
+    /// `MeshPhysicalNodeMaterial.retroreflectivityNode` — replaces
+    /// [`retroreflectivity`](Self::retroreflectivity), and turns the lobe on
+    /// whatever that field holds.
+    pub retroreflectivity_node: Option<NodeRef>,
     /// `MeshPhysicalMaterial.iridescence` — `KHR_materials_iridescence`'s
     /// strength. `iridescence > 0` is `MeshPhysicalNodeMaterial.useIridescence`,
     /// the flag that turns on `evalIridescence` and the iridescent F0 in
@@ -909,6 +919,8 @@ impl Default for MeshBasicNodeMaterial {
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
             anisotropy_map: None,
+            retroreflectivity: 0.0,
+            retroreflectivity_node: None,
             iridescence: 0.0,
             iridescence_ior: 1.3,
             iridescence_thickness_range: [100.0, 400.0],

@@ -4648,6 +4648,7 @@ impl Renderer {
                 material_normal_scale: item.material.normal_scale,
                 material_anisotropy: item.material.anisotropy,
                 material_anisotropy_rotation: item.material.anisotropy_rotation,
+                material_retroreflectivity: item.material.retroreflectivity,
                 material_clearcoat: item.material.clearcoat,
                 material_clearcoat_roughness: item.material.clearcoat_roughness,
                 material_clearcoat_normal_scale: item.material.clearcoat_normal_scale,
@@ -6130,7 +6131,7 @@ impl Renderer {
             return entry.program.clone();
         }
 
-        materials::fields::warn_unsupported(item.key.id, &item.material, &item.setup);
+        materials::fields::warn_unsupported(item.key.id, &item.material);
 
         // `PassNode.setup()`, generalized: sync every registered pass's
         // render-target sample count with the renderer's before this build,

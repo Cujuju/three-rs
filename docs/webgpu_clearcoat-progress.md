@@ -30,7 +30,7 @@ confirms they did not move. The barn lamp has a clearcoat but also no light.
 
 | area | what |
 | --- | --- |
-| `src/materials/physical.rs` | `direct()`'s clearcoat branch; `brdf_ggx_on()`, `BRDF_GGX` with its `roughness` and `normalView` arguments |
+| `src/materials/physical.rs` | `direct()`'s clearcoat branch; `BRDF_GGX` (now `src/nodes/tsl/bsdf.rs`) with its `roughness` and `normalView` arguments |
 | `src/nodes/tsl.rs` | `clearcoat_normal_view()` falls back to the `NORMAL` sub-build's `normalView`, not the normal-mapped one |
 | `src/materials/mod.rs`, `node_material.rs` | `clearcoat_map`, `clearcoat_roughness_map`; the rest of the issue's field audit (`docs/api.md` §7) |
 | `src/loaders/gltf_loader.rs` | `clearcoatTexture`, `clearcoatRoughnessTexture`; the derivative-tangent flip of `clearcoatNormalScale.y` |

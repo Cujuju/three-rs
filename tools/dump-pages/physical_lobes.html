@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - direct physical lobes and BSDF functions</title>
+		<meta charset="utf-8">
+		<style>body { margin: 0; }</style>
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a page for tools/dump-webgpu.mjs --html. It draws
+			the direct lobes of PhysicalLightingModel no example reaches (anisotropic
+			GGX, retroreflection, iridescence under a light), a finite
+			attenuationDistance, and the BSDF functions called from a graph.
+			tests/nodes_physical_lobes_wgsl.rs gates the WGSL and
+			tests/physical_lobes_frame.rs the frame.
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs physical_lobes \
+			    --html tools/dump-pages/physical_lobes.html \
+			    --out target/dumps/physical_lobes
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { BRDF_GGX, D_GGX, DFGLUT, EnvironmentBRDF, V_GGX_SmithCorrelated, float, uv, vec3, vec4 } from 'three/tsl';
+
+			const camera = new THREE.PerspectiveCamera( 40, 800 / 500, 0.1, 100 );
+			camera.position.set( 0, 0, 10 );
+
+			const scene = new THREE.Scene();
+			scene.background = new THREE.Color( 0x808080 );
+
+			const light = new THREE.DirectionalLight( 0xffffff, 3 );
+			light.position.set( 2, 3, 4 );
+			scene.add( light );
+
+			const sphere = new THREE.SphereGeometry( 0.9, 64, 32 );
+			const plane = new THREE.PlaneGeometry( 1.8, 1.8 );
+
+			const add = ( name, geometry, material, column, row ) => {
+
+				material.name = name;
+				const mesh = new THREE.Mesh( geometry, material );
+				mesh.position.set( ( column - 2 ) * 2.1, ( 1 - row ) * 2.2, 0 );
+				scene.add( mesh );
+
+			};
+
+			const physical = ( parameters ) => new THREE.MeshPhysicalNodeMaterial( { color: 0xcc8844, roughness: 0.4, metalness: 0.5, ...parameters } );
+			const graph = ( node ) => {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.fragmentNode = node;
+				return material;
+
+			};
+
+			const anisotropic = { anisotropy: 0.8, anisotropyRotation: 0.5 };
+			const film = { iridescence: 1, iridescenceIOR: 1.5, iridescenceThicknessRange: [ 100, 400 ] };
+
+			add( 'Isotropic', sphere, physical(), 0, 0 );
+			add( 'Anisotropic', sphere, physical( anisotropic ), 1, 0 );
+			add( 'AnisotropicIridescent', sphere, physical( { ...anisotropic, ...film } ), 2, 0 );
+			add( 'Retroreflective', sphere, physical( { retroreflectivity: 0.75 } ), 3, 0 );
+			add( 'RetroreflectiveAnisotropicIridescent', sphere, physical( { ...anisotropic, ...film, retroreflectivity: 0.75 } ), 4, 0 );
+
+			const retroreflectivityNode = physical();
+			retroreflectivityNode.retroreflectivityNode = uv().x;
+			add( 'RetroreflectivityNode', sphere, retroreflectivityNode, 0, 1 );
+
+			const glass = { color: 0xffffff, roughness: 0.1, metalness: 0, transmission: 1, thickness: 1.5, attenuationColor: new THREE.Color( 0.2, 0.6, 0.9 ) };
+			add( 'Attenuated', sphere, physical( { ...glass, attenuationDistance: 0.75 } ), 1, 1 );
+			add( 'Unattenuated', sphere, physical( glass ), 2, 1 );
+
+			const x = uv().x, y = uv().y;
+			const lightDirection = vec3( x, y, 1 ).normalize();
+
+			add( 'GgxTerms', plane, graph( vec4( D_GGX( { alpha: x, dotNH: y } ), V_GGX_SmithCorrelated( { alpha: x, dotNL: y, dotNV: float( 0.5 ) } ), 0, 1 ) ), 3, 1 );
+			add( 'DfgLut', plane, graph( vec4( DFGLUT( { roughness: x, dotNV: y } ), 0, 1 ) ), 4, 1 );
+			add( 'EnvironmentBrdf', plane, graph( vec4( EnvironmentBRDF( { dotNV: y, specularColor: vec3( 0.04, 0.5, 1 ), specularF90: float( 1 ), roughness: x } ), 1 ) ), 0, 2 );
+			add( 'BrdfGgx', plane, graph( vec4( BRDF_GGX( { lightDirection, f0: vec3( 0.04, 0.5, 1 ), f90: float( 1 ), roughness: x } ), 1 ) ), 1, 2 );
+			add( 'BrdfGgxFrame', plane, graph( vec4( BRDF_GGX( { lightDirection, f0: vec3( 0.04, 0.5, 1 ), f90: float( 1 ), roughness: x, normalView: vec3( 0, 0.6, 0.8 ), viewDirection: vec3( 0.6, 0, 0.8 ) } ), 1 ) ), 2, 2 );
+
+			const renderer = new THREE.WebGPURenderer( { antialias: false } );
+			renderer.setPixelRatio( 1 );
+			renderer.setSize( 800, 500 );
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

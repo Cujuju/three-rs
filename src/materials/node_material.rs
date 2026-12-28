@@ -5,7 +5,7 @@
 use super::environment;
 use super::fields::{Field, Flow};
 use super::phong::{self, LightDesc};
-use super::physical::{self, Physical};
+use super::physical::{self, Physical, PhysicalFeatures};
 use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
@@ -1856,7 +1856,7 @@ fn setup_standard(
 
     // `MeshPhysicalNodeMaterial.setupVariants()`, after
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
-    // iridescence, then anisotropy.
+    // retroreflection, iridescence, then anisotropy.
     //
     // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
     // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
@@ -1896,6 +1896,18 @@ fn setup_standard(
     if use_sheen {
         fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
         fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+    }
+
+    // RETROREFLECTION — `useRetroreflection` is `retroreflectivity > 0 ||
+    // retroreflectivityNode !== null`.
+    let use_retroreflection = table.reads(Field::Retroreflectivity)
+        && (material.retroreflectivity > 0.0 || material.retroreflectivity_node.is_some());
+    if use_retroreflection {
+        let value = material
+            .retroreflectivity_node
+            .clone()
+            .unwrap_or_else(material_retroreflectivity);
+        fragment.push(retroreflectivity().assign(value));
     }
 
     // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
@@ -2014,10 +2026,14 @@ fn setup_standard(
     // material runs the chain even with no light and no environment.
     let outgoing = if scene_lighting && (environment.is_some() || has_ao || !lights.is_empty()) {
         let model = Physical::start(
-            use_sheen,
-            use_clearcoat,
-            use_diffuse_roughness,
-            use_iridescence,
+            PhysicalFeatures {
+                clearcoat: use_clearcoat,
+                sheen: use_sheen,
+                iridescence: use_iridescence,
+                anisotropy: use_anisotropy,
+                retroreflection: use_retroreflection,
+                diffuse_roughness: use_diffuse_roughness,
+            },
             opaque_frame,
             fragment,
         );

@@ -5,9 +5,8 @@
 //!   ([`KindTable::flow`]) and gates the fields only some kinds read on it
 //!   (the Basic environment map, the Physical extensions);
 //! - [`MeshBasicNodeMaterial::unsupported_fields`] is its
-//!   [`loud`](KindTable::loud) list filtered by what is set, and
-//!   [`warn_unsupported`] adds its [`draw`](KindTable::draw) rules, the ones
-//!   only a draw can judge, under one warning registry;
+//!   [`loud`](KindTable::loud) list filtered by what is set, which
+//!   [`warn_unsupported`] says once per material;
 //! - a no-GPU test builds every kind's program with each field set alone
 //!   (over the fields it needs) and checks that the field shows in the
 //!   program — binds its uniform or its own texture, or changes the WGSL —
@@ -30,8 +29,6 @@
 
 use super::MaterialKind;
 use super::MeshBasicNodeMaterial;
-use crate::lights::LightKind;
-use crate::materials::node_material::SetupContext;
 
 /// A field of [`MeshBasicNodeMaterial`] that some kinds read and others do
 /// not. Each variant is the field of the same name in `snake_case`.
@@ -95,6 +92,8 @@ pub(crate) enum Field {
     Anisotropy,
     AnisotropyRotation,
     AnisotropyMap,
+    Retroreflectivity,
+    RetroreflectivityNode,
     Iridescence,
     IridescenceIor,
     IridescenceThicknessRange,
@@ -134,7 +133,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 87] = {
+    pub(crate) const ALL: [Field; 89] = {
         use Field::*;
         [
             Color,
@@ -190,6 +189,8 @@ impl Field {
             Anisotropy,
             AnisotropyRotation,
             AnisotropyMap,
+            Retroreflectivity,
+            RetroreflectivityNode,
             Iridescence,
             IridescenceIor,
             IridescenceThicknessRange,
@@ -284,6 +285,8 @@ impl Field {
             Anisotropy => "anisotropy",
             AnisotropyRotation => "anisotropyRotation",
             AnisotropyMap => "anisotropyMap",
+            Retroreflectivity => "retroreflectivity",
+            RetroreflectivityNode => "retroreflectivityNode",
             Iridescence => "iridescence",
             IridescenceIor => "iridescenceIor",
             IridescenceThicknessRange => "iridescenceThicknessRange",
@@ -350,6 +353,7 @@ impl Field {
             NormalMap => m.normal_map.is_some(),
             SpecularColorMap => m.specular_color_map.is_some(),
             AnisotropyMap => m.anisotropy_map.is_some(),
+            RetroreflectivityNode => m.retroreflectivity_node.is_some(),
             IridescenceThicknessMap => m.iridescence_thickness_map.is_some(),
             ClearcoatNormalMap => m.clearcoat_normal_map.is_some(),
             TransmissionMap => m.transmission_map.is_some(),
@@ -397,6 +401,7 @@ impl Field {
             | NormalScale
             | Anisotropy
             | AnisotropyRotation
+            | Retroreflectivity
             | Iridescence
             | IridescenceIor
             | IridescenceThicknessRange
@@ -452,43 +457,6 @@ pub(crate) enum Flow {
     Shadow,
 }
 
-/// A rule only a draw can judge, because it depends on the scene or the
-/// object as well as the material.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DrawRule {
-    /// The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`,
-    /// `D_GGX_Anisotropic`) is not ported, so under a point, spot or
-    /// directional light the highlight would be the isotropic one. The
-    /// indirect bent normal is ported, which is why `anisotropy` is in
-    /// Physical's [`reads`](KindTable::reads) and an unlit page is quiet.
-    DirectAnisotropy,
-}
-
-impl DrawRule {
-    /// The fields this rule says `material` sets but the draw ignores.
-    fn unsupported(
-        self,
-        material: &MeshBasicNodeMaterial,
-        setup: &SetupContext,
-    ) -> Vec<&'static str> {
-        let mut fields = Vec::new();
-        match self {
-            DrawRule::DirectAnisotropy => {
-                let direct_light = setup.lights.iter().any(|light| {
-                    matches!(
-                        light.kind,
-                        LightKind::Point | LightKind::Spot | LightKind::Directional
-                    )
-                });
-                if material.anisotropy > 0.0 && direct_light && material.lights {
-                    fields.push("anisotropy (under a direct light)");
-                }
-            }
-        }
-        fields
-    }
-}
-
 /// One kind's row of the declaration: see [`MaterialKind::table`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct KindTable {
@@ -503,8 +471,6 @@ pub(crate) struct KindTable {
     /// this list filtered by what the material sets. Every one is optional
     /// ([`Field::is_set`]) and none is in `reads`.
     pub loud: &'static [Field],
-    /// The rules only a draw can judge; [`warn_unsupported`] runs them.
-    pub draw: &'static [DrawRule],
 }
 
 impl KindTable {
@@ -587,6 +553,8 @@ const PHYSICAL: &[Field] = &[
     Anisotropy,
     AnisotropyRotation,
     AnisotropyMap,
+    Retroreflectivity,
+    RetroreflectivityNode,
     Transmission,
     TransmissionMap,
     Thickness,
@@ -633,7 +601,6 @@ impl MaterialKind {
                     NORMAL,
                 ],
                 loud: &[PmremEnv],
-                draw: &[],
             },
             MaterialKind::Phong => KindTable {
                 flow: Flow::Phong { specular: true },
@@ -641,19 +608,16 @@ impl MaterialKind {
                 // Phong and Lambert wrap the same environment node in their
                 // own lighting model, which is not ported.
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
                 reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Toon => KindTable {
                 flow: Flow::Phong { specular: false },
                 reads: &[DIFFUSE, AO, NORMAL, LIT_EMISSIVE, BACKDROP, &[GradientMap]],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Standard => KindTable {
                 flow: Flow::Physical,
@@ -661,7 +625,6 @@ impl MaterialKind {
                 // A plain cube three would PMREM on the fly; the port takes
                 // a PMREM through `pmrem_env` (or `scene.environment`).
                 loud: &[EnvMap],
-                draw: &[],
             },
             MaterialKind::Physical => KindTable {
                 flow: Flow::Physical,
@@ -675,7 +638,6 @@ impl MaterialKind {
                     PHYSICAL,
                 ],
                 loud: &[EnvMap],
-                draw: &[DrawRule::DirectAnisotropy],
             },
             MaterialKind::Normal => KindTable {
                 flow: Flow::Normal,
@@ -684,7 +646,6 @@ impl MaterialKind {
                 reads: &[&[Opacity, OpacityNode, AlphaMap], AO, NORMAL],
                 // No lighting step for a backdrop blend to sit in.
                 loud: &[EnvMap, PmremEnv, BackdropNode],
-                draw: &[],
             },
             MaterialKind::Sprite => KindTable {
                 flow: Flow::Unlit,
@@ -697,7 +658,6 @@ impl MaterialKind {
                     &[ScaleNode, RotationNode, Rotation, SizeAttenuation],
                 ],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Points => KindTable {
                 flow: Flow::Unlit,
@@ -712,7 +672,6 @@ impl MaterialKind {
                     &[ScaleNode, RotationNode, SizeNode, Size, SizeAttenuation],
                 ],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Line2 => KindTable {
                 flow: Flow::Unlit,
@@ -726,14 +685,12 @@ impl MaterialKind {
                     DASHED,
                 ],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::LineDashed => KindTable {
                 flow: Flow::Unlit,
                 // `LineDashedNodeMaterial.setupVariants()`.
                 reads: &[DIFFUSE, AO, UNLIT_EMISSIVE, BACKDROP, DASHED],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
             MaterialKind::Shadow => KindTable {
                 flow: Flow::Shadow,
@@ -743,7 +700,6 @@ impl MaterialKind {
                 // `setupLighting()`'s backdrop and `emissiveNode` tail.
                 reads: &[DIFFUSE, AO, NORMAL, UNLIT_EMISSIVE, BACKDROP],
                 loud: &[EnvMap, PmremEnv],
-                draw: &[],
             },
         }
     }
@@ -751,19 +707,14 @@ impl MaterialKind {
 
 /// The renderer's "loud" warning, said once per material and field on
 /// stderr when the material's program is built: the kind's
-/// [`unsupported_fields`](MeshBasicNodeMaterial::unsupported_fields), its
-/// [`draw`](KindTable::draw) rules judged against this draw, and the
-/// [`ACCESSOR_ONLY`] maps it sets. One registry for all three.
-pub(crate) fn warn_unsupported(id: usize, material: &MeshBasicNodeMaterial, setup: &SetupContext) {
+/// [`unsupported_fields`](MeshBasicNodeMaterial::unsupported_fields) and the
+/// [`ACCESSOR_ONLY`] maps it sets. One registry for both.
+pub(crate) fn warn_unsupported(id: usize, material: &MeshBasicNodeMaterial) {
     thread_local! {
         static WARNED: std::cell::RefCell<std::collections::HashSet<(usize, &'static str)>> =
             std::cell::RefCell::new(std::collections::HashSet::new());
     }
-    let table = material.kind.table();
-    let mut fields = material.unsupported_fields();
-    for rule in table.draw {
-        fields.extend(rule.unsupported(material, setup));
-    }
+    let fields = material.unsupported_fields();
     let label = format!(
         "{:?}{}",
         material.kind,
@@ -1045,6 +996,8 @@ mod tests {
             Anisotropy => m.anisotropy = 1.0,
             AnisotropyRotation => m.anisotropy_rotation = 1.0,
             AnisotropyMap => m.anisotropy_map = t.map(field),
+            Retroreflectivity => m.retroreflectivity = 0.5,
+            RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
             Iridescence => m.iridescence = 1.0,
             IridescenceIor => m.iridescence_ior = 1.5,
             IridescenceThicknessRange => m.iridescence_thickness_range = [200.0, 300.0],
@@ -1121,6 +1074,7 @@ mod tests {
             SpecularColor => Probe::Uniform(&[U::MaterialSpecularColor]),
             NormalScale => Probe::Uniform(&[U::MaterialNormalScale]),
             Anisotropy | AnisotropyRotation => Probe::Uniform(&[U::MaterialAnisotropyVector]),
+            Retroreflectivity => Probe::Uniform(&[U::MaterialRetroreflectivity]),
             Iridescence => Probe::Uniform(&[U::MaterialIridescence]),
             IridescenceIor => Probe::Uniform(&[U::MaterialIridescenceIor]),
             IridescenceThicknessRange => Probe::Uniform(&[
@@ -1305,36 +1259,5 @@ mod tests {
                 "{kind:?}"
             );
         }
-    }
-
-    /// The draw-time rules: Physical's anisotropy under a direct light, and
-    /// a Points material's size on a `Sprite`.
-    #[test]
-    fn draw_rules_need_the_draw() {
-        let lit = context(MaterialKind::Physical);
-        let unlit = SetupContext::default();
-        let mut physical = material(MaterialKind::Physical);
-        physical.anisotropy = 1.0;
-        let unsupported = |material: &MeshBasicNodeMaterial, setup: &SetupContext| {
-            let table = material.kind.table();
-            table
-                .draw
-                .iter()
-                .flat_map(|rule| rule.unsupported(material, setup))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            unsupported(&physical, &lit),
-            ["anisotropy (under a direct light)"]
-        );
-        assert!(unsupported(&physical, &unlit).is_empty());
-        let mut standard = material(MaterialKind::Standard);
-        standard.anisotropy = 1.0;
-        assert!(unsupported(&standard, &lit).is_empty());
-
-        let on_sprite = context(MaterialKind::Points);
-        let points = material(MaterialKind::Points);
-        assert!(unsupported(&points, &on_sprite).is_empty());
-        assert!(unsupported(&points, &unlit).is_empty());
     }
 }

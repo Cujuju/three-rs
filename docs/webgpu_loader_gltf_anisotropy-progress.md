@@ -72,7 +72,7 @@ GUI knob at its default; this page is the one that needs it.
 * **Writing the anisotropic GGX anyway.** `D_GGX_Anisotropic` and
   `V_GGX_SmithCorrelated_Anisotropic` sit behind `direct()`, and this scene has
   no lights, so nothing on the ladder would grade them. An unverified lobe in
-  the lighting model is worse than a missing one. §26.5.
+  the lighting model is worse than a missing one. Since ported, with a lit gate: `docs/nodes.md` §97.
 * **A separate transmission render target.** Three reuses the canvas's own
   resolved colour texture and mips it in place; a second target would have
   meant a second resolve and a different frame from the dump's.
@@ -85,7 +85,8 @@ GUI knob at its default; this page is the one that needs it.
 
 ## What was left out
 
-* The anisotropic GGX (above), and with it `AlphaT`'s effect on direct light.
+* The anisotropic GGX (above), and with it `AlphaT`'s effect on direct light;
+  since ported.
 * Double-pass transmission (`side === DoubleSide`): the lamp's glass is
   single-sided.
 * Dispersion, iridescence, sheen and retroreflection — other flags of the same

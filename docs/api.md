@@ -339,11 +339,11 @@ fail before its first frame. `unsupported_fields()` lists them all.
 
 The single source for what each kind reads is `MaterialKind::table()` in
 `src/materials/fields.rs`: an exhaustive `match` that gives every kind its
-fragment flow, the fields that flow reads, the fields it is loud about, and
-the rules only a draw can judge. `materials::setup()` picks the flow and gates
+fragment flow, the fields that flow reads and the fields it is loud about.
+`materials::setup()` picks the flow and gates
 the Basic environment map and the Physical extensions on it;
 `unsupported_fields()` is the loud list filtered by what the material sets;
-the renderer's warning adds the draw rules and the accessor-only maps under
+the renderer's warning adds the accessor-only maps under
 one registry. A no-GPU test in the same file builds every kind with each field
 set and checks that the program shows the field exactly when the table says
 the kind reads it. The tables below summarise it; where they disagree, the
@@ -371,7 +371,6 @@ Loud:
 | `env_map` | anything but Basic | The Basic flow's `BasicEnvironmentNode` is the only reader. Phong and Lambert wrap the same node in their own lighting model, which is not ported; a PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube. |
 | `pmrem_env` | anything but Standard / Physical | Only `PhysicalLightingModel` reads a PMREM. |
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
-| `anisotropy` | Physical, lit by a point, spot or directional light (a draw rule) | The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`, `D_GGX_Anisotropic`) is not ported, so the direct highlight would be the isotropic one. The indirect bent normal is ported, which is why an unlit anisotropic page such as `webgpu_loader_gltf_anisotropy` is quiet. |
 
 `light_map` and Phong's `specular_map` are read only by an accessor
 (`material_light_map`, `material_specular_strength`) in a node the

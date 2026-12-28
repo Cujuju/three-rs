@@ -605,6 +605,8 @@ pub struct UniformContext<'a> {
     /// `.clearcoat` / `.clearcoatRoughness` / `.clearcoatNormalScale`.
     pub material_anisotropy: f64,
     pub material_anisotropy_rotation: f64,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    pub material_retroreflectivity: f64,
     pub material_clearcoat: f64,
     pub material_clearcoat_roughness: f64,
     pub material_clearcoat_normal_scale: Vector2,
@@ -743,6 +745,7 @@ impl Default for UniformContext<'_> {
             material_normal_scale: Vector2::new(1.0, 1.0),
             material_anisotropy: 0.0,
             material_anisotropy_rotation: 0.0,
+            material_retroreflectivity: 0.0,
             material_clearcoat: 0.0,
             material_clearcoat_roughness: 0.0,
             material_transmission: 0.0,
@@ -1009,6 +1012,9 @@ impl UniformContext<'_> {
                 ],
                 // `MaterialProperties.js`: `materialAnisotropyVector` is set
                 // from the pair, not carried as two uniforms.
+                UniformSource::MaterialRetroreflectivity => {
+                    vec![self.material_retroreflectivity as f32]
+                }
                 UniformSource::MaterialAnisotropyVector => vec![
                     (self.material_anisotropy * self.material_anisotropy_rotation.cos()) as f32,
                     (self.material_anisotropy * self.material_anisotropy_rotation.sin()) as f32,

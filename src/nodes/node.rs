@@ -222,6 +222,8 @@ pub enum UniformSource {
     /// `materialAnisotropyVector` — `MeshPhysicalMaterial.anisotropy` and
     /// `.anisotropyRotation` as one `vec2( a * cos( r ), a * sin( r ) )`.
     MaterialAnisotropyVector,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    MaterialRetroreflectivity,
     /// `MeshPhysicalMaterial.clearcoat` / `.clearcoatRoughness` /
     /// `.clearcoatNormalScale`.
     MaterialClearcoat,
@@ -687,6 +689,7 @@ impl UniformSource {
             | UniformSource::MaterialSheenColor
             | UniformSource::MaterialSheenRoughness
             | UniformSource::MaterialDiffuseRoughness
+            | UniformSource::MaterialRetroreflectivity
             | UniformSource::MaterialIridescence
             | UniformSource::MaterialIridescenceIor
             | UniformSource::MaterialIridescenceThicknessMax
