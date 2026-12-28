@@ -1,3 +1,6 @@
+#[path = "paths.rs"]
+mod paths;
+
 use super::*;
 use std::path::{Path, PathBuf};
 use three_rs::loaders::LoadedObject;
