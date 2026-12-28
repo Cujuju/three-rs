@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use super::{
-    call, cube_texture, default_uv, float, inline_fn, reflect_vector, refract_vector,
-    sample_mode_for, texture, texture_node, texture_type_for, uniform, uv, vec3_join,
+    call, cube_texture, default_uv, float, inline_fn, reflect_vector, refract_vector, texture,
+    texture_node, texture_type_for, uniform, uv, vec3_join,
 };
 use crate::math::Matrix3;
 use crate::nodes::node::{
@@ -62,7 +62,7 @@ impl UniformTextureNode {
         texture_node(
             TextureSource::Uniform2D(self.slot.clone()),
             uv,
-            sample_mode_for(&map),
+            SampleMode::Sample,
             texture_type_for(&map),
         )
     }
@@ -78,11 +78,17 @@ impl UniformTextureNode {
     ///
     /// If the shader would have to read the new texture differently: only one
     /// is an array or read without a sampler (`NearestFilter` both ways), the
-    /// channel counts differ, or the wrapping does with no sampler to hold it.
+    /// channel counts differ, or float32 fallback could change the load or wrapping.
     pub fn set_value(&self, map: &Texture) {
         let shape = |t: &Texture| {
-            let wrapping = t.is_unfilterable().then(|| t.wrapping());
-            (t.is_array(), wrapping, texture_type_for(t))
+            let nearest = t.is_unfilterable();
+            let may_load = nearest || crate::textures::is_float32_format(t.format());
+            (
+                t.is_array(),
+                nearest,
+                may_load.then(|| t.wrapping()),
+                texture_type_for(t),
+            )
         };
         assert_eq!(
             shape(&self.slot.get()),

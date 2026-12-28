@@ -279,6 +279,12 @@ pub enum TextureKind {
 }
 
 impl TextureKind {
+    /// Gather and explicit WGSL parameters can request a sampler even for
+    /// a binding whose ordinary taps use `textureLoad`.
+    pub(crate) fn needs_non_filtering_sampler(self) -> bool {
+        matches!(self, Self::Depth2D | Self::FloatData2D | Self::Float2DArray)
+    }
+
     /// The declared WGSL type of the texture variable.
     pub(crate) fn wgsl(self) -> &'static str {
         match self {
@@ -475,17 +481,6 @@ pub(crate) const INVERSE_MAT3_SNIPPET: &str = "fn tsl_inverse_mat3( m : mat3x3<f
 /// `WGSLNodeBuilder.generateTextureLoad()` for the non-filterable path: the
 /// texel coordinate is the UV through the texture's wrap function
 /// ([`wrap_function_2d`]), scaled by `textureDimensions` and clamped.
-pub(crate) fn texture_load(texture: &str, wrap: &str, uv: &str, dims: &str) -> String {
-    format!(
-        "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
-         vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
-         u32( 0 ) )"
-    )
-}
-
-/// [`texture_load`] at an explicit level: `generateTextureLod()` with the
-/// level node's snippet, which the `textureLoad` template wraps in `u32( … )`
-/// (`u32( 0.0 )` for `.level( 0 )`), and with an array layer when there is one.
 pub(crate) fn texture_load_level(
     texture: &str,
     wrap: &str,
@@ -515,16 +510,6 @@ pub(crate) fn texture_load_layer(texture: &str, coord: &str, layer: &str, level:
 /// `WGSLNodeBuilder.generateTextureDimension()`. A multisampled texture has
 /// exactly one level and WGSL gives `textureDimensions` no level overload for
 /// one, so three (and this) drop the argument there.
-pub(crate) fn texture_dimensions(texture: &str, kind: TextureKind) -> String {
-    if kind == TextureKind::DepthMultisampled2D {
-        format!("textureDimensions( {texture} )")
-    } else {
-        format!("textureDimensions( {texture}, u32( 0 ) )")
-    }
-}
-
-/// [`texture_dimensions`] at an explicit level — `generateTextureDimension(
-/// texture, property, levelSnippet )`'s `u32( level )`.
 pub(crate) fn texture_dimensions_level(texture: &str, kind: TextureKind, level: &str) -> String {
     if kind == TextureKind::DepthMultisampled2D {
         format!("textureDimensions( {texture} )")

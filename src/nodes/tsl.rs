@@ -4757,8 +4757,8 @@ fn default_uv(map: &Texture) -> NodeRef {
 /// makes a filtered `textureSample` a `textureSampleLevel`. Both keys are
 /// read from the context in force when the tap is made — a material's
 /// [`context_node`](crate::materials::MeshBasicNodeMaterial::context_node)
-/// during its setup, or a [`context`] around an inline body. An unfilterable
-/// map keeps its `textureLoad`, which already reads level 0.
+/// during its setup, or a [`context`] around an inline body. The builder resolves
+/// the tap to a wrapped load when the texture cannot be filtered.
 pub fn texture(map: &Texture) -> NodeRef {
     let source = TextureSource::Texture2D(map.clone());
     let (get_uv, callback, level) = current_context(|cx| {
@@ -4776,10 +4776,7 @@ pub fn texture(map: &Texture) -> NodeRef {
                 uv: default_uv(map),
             })
         });
-    let mode = match (sample_mode_for(map), level) {
-        (SampleMode::Sample, Some(level)) => SampleMode::Level(level),
-        (mode, _) => mode,
-    };
+    let mode = level.map_or(SampleMode::Sample, SampleMode::Level);
     texture_node(
         source,
         transformed_uv(uv, (0, map.id()), live_uv_matrix(map)),
@@ -4798,7 +4795,7 @@ pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture2D(map.clone()),
         transformed_uv(coord, (0, map.id()), live_uv_matrix(map)),
-        sample_mode_for(map),
+        SampleMode::Sample,
         texture_type_for(map),
     )
 }
@@ -5064,24 +5061,10 @@ fn texture_type_for_format(format: wgpu::TextureFormat) -> Type {
     let length = match format.components() {
         1 => 1,
         2 => 2,
+        3 => 3,
         _ => 4,
     };
     Type::vector_of(component, length)
-}
-
-/// `WGSLNodeBuilder.generateTextureSample`'s choice for a colour texture:
-/// an unfilterable map ([`Texture::is_unfilterable`]) is bound with no
-/// sampler and read with `textureLoad`; everything else is `textureSample`.
-/// Every 2D-map entry point goes through this, because the sampler binding
-/// the builder declares is decided by the same predicate and a
-/// `textureSample` against a sampler that was never declared is a shader
-/// compile error, not wrong pixels.
-fn sample_mode_for(map: &Texture) -> SampleMode {
-    if map.is_unfilterable() {
-        SampleMode::Load
-    } else {
-        SampleMode::Sample
-    }
 }
 
 /// `triplanarTexture( textureX, textureY, textureZ, scale )` —
@@ -5185,7 +5168,7 @@ pub fn texture_grad(map: &Texture, coord: NodeRef, grad_x: NodeRef, grad_y: Node
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::Grad(grad_x, grad_y),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 
@@ -5261,7 +5244,7 @@ pub fn texture_level(map: &Texture, coord: NodeRef, level: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::Level(level),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 
@@ -5272,7 +5255,7 @@ pub fn texture_bias(map: &Texture, coord: NodeRef, bias: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::Bias(bias),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 
@@ -5288,7 +5271,7 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::SampleLayer(layer),
-        Type::Vec4,
+        texture_type_for(map),
     )
 }
 
@@ -5588,7 +5571,7 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture2D(map.clone()),
         coord,
-        sample_mode_for(map),
+        SampleMode::Sample,
         texture_type_for(map),
     )
 }
@@ -7833,6 +7816,8 @@ mod tests {
             (F::R32Uint, Type::U32),
             (F::R32Sint, Type::I32),
             (F::Rg16Float, Type::Vec2),
+            (F::Rgb9e5Ufloat, Type::Vec3),
+            (F::Rg11b10Ufloat, Type::Vec3),
             (F::Rg32Uint, Type::UVec2),
             (F::Rgba8Unorm, Type::Vec4),
             (F::Rgba16Uint, Type::UVec4),

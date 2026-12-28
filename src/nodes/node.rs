@@ -17,7 +17,7 @@ use crate::math::{Color, Matrix4, Vector2, Vector3};
 use crate::objects::InstanceData;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DepthTexture,
-    Texture,
+    Texture, Wrapping,
 };
 
 /// A WGSL value type. Three carries these as strings (`'vec3'`); the closed set
@@ -1407,6 +1407,22 @@ impl<T: Clone> TextureSlot<T> {
 }
 
 impl TextureSource {
+    /// `WGSLNodeBuilder.isUnfilterable()`: wrapping baked into a colour
+    /// tap, or `None` when the sampler supplies it at draw time.
+    pub(crate) fn load_wrapping(&self, float32_filterable: bool) -> Option<(Wrapping, Wrapping)> {
+        let fallback = |format| !float32_filterable && crate::textures::is_float32_format(format);
+        match self {
+            Self::Texture2D(t) => {
+                (t.is_unfilterable() || fallback(t.format())).then(|| t.wrapping())
+            }
+            Self::DataArray(t) => {
+                (t.is_unfilterable() || fallback(t.format())).then(|| t.wrapping())
+            }
+            Self::Uniform2D(slot) => Self::Texture2D(slot.get()).load_wrapping(float32_filterable),
+            _ => None,
+        }
+    }
+
     /// The texture's id — `Texture.id`, whichever class it is.
     pub(crate) fn id(&self) -> usize {
         match self {
@@ -2923,20 +2939,11 @@ impl std::hash::Hash for TextureSource {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::mem::discriminant(self).hash(state);
         match self {
-            // Identity only, as `Node.getCacheKey()` takes a texture's uuid.
-            // The format, colour space, filters, wrapping and anisotropy are
-            // *not* here: the compiled program's layout reads only the
-            // binding's `kind` and `visibility` (`programs::layout_entry`),
-            // and the view and sampler built from those fields are resolved
-            // per draw. Neither the image data nor the `gpu` handle either —
-            // the key must not move when the texture is uploaded. A layer tap
-            // is the exception: its filters pick `textureLoad` or
-            // `textureSample`, which a 2-D tap's `SampleMode` already tells.
+            // The builder resolves taps against the current filters. The
+            // generated WGSL and binding kind also key the compiled program.
             TextureSource::Texture2D(texture) => {
                 texture.id().hash(state);
-                if texture.is_array() {
-                    texture.is_unfilterable().hash(state);
-                }
+                texture.is_unfilterable().hash(state);
             }
             TextureSource::Depth(texture) | TextureSource::ShadowMap(texture) => {
                 texture.id().hash(state)

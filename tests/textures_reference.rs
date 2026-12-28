@@ -205,3 +205,70 @@ fn array_layer_wgsl_matches_three_js() {
     let expected = snippet("linear", texture_name(&wgsl));
     assert!(wgsl.contains(&expected), "no {expected} in\n{wgsl}");
 }
+
+#[test]
+fn float_and_packed_taps_match_three_js() {
+    use three_rs::nodes::tsl::texture_uv;
+    use three_rs::nodes::Type;
+    use wgpu::TextureFormat as F;
+
+    let Some(reference) = reference() else { return };
+    let map = Texture::data_r32float(1, 1, &[0.]);
+    let layers = DataArrayTexture::with_format(vec![0; 16], 1, 1, 2, F::Rg32Float);
+    layers.set_min_filter(MinFilter::Linear);
+    layers.set_mag_filter(TextureFilter::Linear);
+    let packed = |format| {
+        let texture = Texture::new(1, 1, Some(vec![0; 4]));
+        texture.set_format(format);
+        texture_uv(&texture, uv())
+    };
+    for (key, tap, enabled) in [
+        ("float", texture_uv(&map, uv()), false),
+        ("floatLinear", texture_uv(&map, uv()), true),
+        ("array", data_array_texture(&layers, uv(), int(1)), false),
+        (
+            "arrayLinear",
+            data_array_texture(&layers, uv(), int(1)),
+            true,
+        ),
+        ("rgb9e5", packed(F::Rgb9e5Ufloat), false),
+        ("rg11b10", packed(F::Rg11b10Ufloat), false),
+    ] {
+        let vendor = &reference["taps"][key];
+        let ty = match tap.ty() {
+            Type::F32 => "float",
+            Type::Vec2 => "vec2",
+            Type::Vec3 => "vec3",
+            other => panic!("{key}: {other:?}"),
+        };
+        assert_eq!(vendor["nodeType"], ty);
+        let mut material = MeshBasicNodeMaterial::new();
+        material.color_node = Some(tap.to(Type::Vec4));
+        let flow = setup(&material, &SetupContext::default(), None);
+        let wgsl = NodeBuilder::new()
+            .with_float32_filterable(enabled)
+            .build(&flow)
+            .fragment_wgsl;
+        let name = wgsl
+            .split_once(" : texture_2d")
+            .unwrap()
+            .0
+            .rsplit(' ')
+            .next()
+            .unwrap();
+        let mut expected = vendor["wgsl"]
+            .as_str()
+            .unwrap()
+            .replace("MAP", name)
+            .replace("UV", "nodeVarying0")
+            .replace("LAYER", "1");
+        if expected.contains("DIMS") {
+            let dims = assigned(&wgsl, &format!("textureDimensions( {name}, u32( 0 ) )"));
+            expected = expected
+                .replace("DIMS", dims)
+                .replace("WRAP", "tsl_coord_clampS_clampT_2d");
+        }
+        assert!(wgsl.contains(&expected), "{key}: no {expected} in\n{wgsl}");
+        assert_eq!(wgsl.contains(" : sampler;"), expected.contains("_sampler"));
+    }
+}

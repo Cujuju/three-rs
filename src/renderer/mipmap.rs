@@ -4,27 +4,34 @@
 
 pub struct MipmapShader {
     pub module: wgpu::ShaderModule,
-    pub layout: wgpu::BindGroupLayout,
 }
 
 impl MipmapShader {
     pub fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("shaders/mipmap.wgsl"));
 
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        Self { module }
+    }
+
+    fn layout(device: &wgpu::Device, filterable: bool) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("three-rs mipmap bindings"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ty: wgpu::BindingType::Sampler(if filterable {
+                        wgpu::SamplerBindingType::Filtering
+                    } else {
+                        wgpu::SamplerBindingType::NonFiltering
+                    }),
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type: wgpu::TextureSampleType::Float { filterable },
                         view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
@@ -41,9 +48,7 @@ impl MipmapShader {
                     count: None,
                 },
             ],
-        });
-
-        Self { module, layout }
+        })
     }
 }
 
@@ -52,10 +57,11 @@ pub fn create_mipmap_pipeline(
     device: &wgpu::Device,
     shader: &MipmapShader,
     format: wgpu::TextureFormat,
+    filterable: bool,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("three-rs mipmap pipeline layout"),
-        bind_group_layouts: &[Some(&shader.layout)],
+        bind_group_layouts: &[Some(&MipmapShader::layout(device, filterable))],
         immediate_size: 0,
     });
 

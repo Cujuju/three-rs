@@ -119,8 +119,8 @@ impl DataArrayTexture {
     /// 16-bit normalized format is ever filtered.
     ///
     /// Filtering a 32-bit float format needs
-    /// [`wgpu::Features::FLOAT32_FILTERABLE`]. Without it the first draw panics,
-    /// as for a 2-D [`Texture`](super::Texture); three.js falls back to nearest.
+    /// [`wgpu::Features::FLOAT32_FILTERABLE`]. Without it, the shader reads
+    /// the nearest texel with `textureLoad`, as for a 2-D [`Texture`](super::Texture).
     ///
     /// Panics if `format` is block-compressed or depth, or `data` is not exactly
     /// `width * height * depth` texels of it.

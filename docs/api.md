@@ -233,11 +233,10 @@ textures.
   `Queue` are refcounted handles, so the host keeps its own clones and goes on
   using them.
 
-  The one capability question this raises is `FLOAT32_FILTERABLE`, which
-  sdf-text's `r32float` atlas needs. With an adopted device the adapter's
-  feature set says nothing about what was actually enabled, so the renderer
-  reads `device.features()` and asserts at the point of use; the doc comment
-  tells a host that wants sdf-text to request it.
+  The renderer reads `FLOAT32_FILTERABLE` from the adopted device. Request
+  it for linear filtering of float32 maps such as sdf-text's atlas. Otherwise
+  2D and array samples use wrapped nearest texels and mip generation uses
+  nearest filtering. The texture's own settings are unchanged.
 
 - **`Texture::external( gpu, color_space )`** — three.js's `ExternalTexture`.
   Size and format come off the `wgpu::Texture` so they cannot drift from it;
@@ -322,8 +321,7 @@ textures.
   renderer keeps its own MSAA and depth buffers, so swapping same-size textures
   every frame rebuilds nothing. A texture that cannot be the canvas is
   `Error::CanvasTexture` from `read_canvas_pixels()`; `render()` returns
-  nothing, so there it is an assert at the point of use, as for
-  `FLOAT32_FILTERABLE`.
+  nothing, so there it is an assert at the point of use.
 
 ## 7. A material field the port does not read says so
 

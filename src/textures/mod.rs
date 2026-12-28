@@ -61,3 +61,13 @@ impl TextureId {
         self.0
     }
 }
+
+/// The colour formats that need `FLOAT32_FILTERABLE` to be filtered.
+pub(crate) fn is_float32_format(format: wgpu::TextureFormat) -> bool {
+    matches!(
+        format,
+        wgpu::TextureFormat::R32Float
+            | wgpu::TextureFormat::Rg32Float
+            | wgpu::TextureFormat::Rgba32Float
+    )
+}

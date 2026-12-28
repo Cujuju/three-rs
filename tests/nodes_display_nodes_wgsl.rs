@@ -338,3 +338,12 @@ fn uniform_texture_refuses_other_wrapping_without_a_sampler() {
     };
     uniform_texture(&nearest(Wrapping::ClampToEdge)).set_value(&nearest(Wrapping::Repeat));
 }
+
+#[test]
+#[should_panic(expected = "needs a different shader")]
+fn uniform_texture_preserves_float32_fallback_wrapping() {
+    let a = Texture::data_r32float(1, 1, &[0.]);
+    let b = Texture::data_r32float(1, 1, &[1.]);
+    b.set_wrapping(Wrapping::Repeat, Wrapping::ClampToEdge);
+    uniform_texture(&a).set_value(&b);
+}
