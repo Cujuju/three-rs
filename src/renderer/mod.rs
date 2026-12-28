@@ -168,6 +168,11 @@ struct BufferEntry {
     data: Option<Rc<Vec<f32>>>,
 }
 
+/// Different declarations can read one matrix attribute as a uniform and a
+/// vertex buffer. Both must see the same upload when update ranges are consumed.
+const INSTANCE_MATRIX_USAGE: wgpu::BufferUsages =
+    wgpu::BufferUsages::UNIFORM.union(wgpu::BufferUsages::VERTEX);
+
 /// An `InstancedBufferAttribute`'s GPU buffer — `instanceMatrix`,
 /// `instanceColor` — with the attribute version it last wrote, keyed on the
 /// attribute's id and the buffer usage. three.js' `Attributes` entry: written
@@ -7096,24 +7101,24 @@ impl Renderer {
                 let attribute = instance_matrix
                     .as_ref()
                     .expect("three-rs: instanceMatrix needs an InstancedMesh");
-                self.matrix_buffer(attribute, usage)
+                self.matrix_buffer(attribute)
             }
             BufferSource::PreviousInstanceMatrix => {
                 let attribute = instance_matrix
                     .as_ref()
                     .expect("three-rs: instanceMatrix needs an InstancedMesh");
-                self.previous_attribute_buffer(attribute, usage)
+                self.previous_attribute_buffer(attribute)
             }
             BufferSource::InstancedAttribute(attribute) => {
                 let attribute = live_instances(attribute, count);
                 if attribute.item_size == Type::Mat4.components() {
-                    self.matrix_buffer(&attribute, usage)
+                    self.matrix_buffer(&attribute)
                 } else {
                     self.attribute_buffer("three-rs instance()", &attribute, usage)
                 }
             }
             BufferSource::PreviousInstancedAttribute(attribute) => {
-                self.previous_attribute_buffer(&live_instances(attribute, count), usage)
+                self.previous_attribute_buffer(&live_instances(attribute, count))
             }
             BufferSource::Value(value) => {
                 let bytes = value.bytes();
@@ -9716,35 +9721,32 @@ impl Renderer {
         )
     }
 
-    fn matrix_buffer(
-        &mut self,
-        attribute: &InstanceData,
-        usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
-        let key = (attribute.id, usage);
+    fn matrix_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
+        let key = (attribute.id, INSTANCE_MATRIX_USAGE);
         let cached = self.attribute_buffers.get(&key);
         if cached.is_some_and(|entry| entry.version == attribute.version) {
-            return self.attribute_buffer("three-rs instanceMatrix", attribute, usage);
+            return self.attribute_buffer(
+                "three-rs instanceMatrix",
+                attribute,
+                INSTANCE_MATRIX_USAGE,
+            );
         }
         // Capture the upload before attribute_buffer consumes the ranges.
         let matrices =
             uploaded_matrices(cached.and_then(|entry| entry.matrices.as_ref()), attribute);
-        let buffer = self.attribute_buffer("three-rs instanceMatrix", attribute, usage);
+        let buffer =
+            self.attribute_buffer("three-rs instanceMatrix", attribute, INSTANCE_MATRIX_USAGE);
         self.attribute_buffers.get_mut(&key).unwrap().matrices = Some(matrices);
         buffer
     }
 
     /// [`attribute_buffer`](Self::attribute_buffer) of `getPreviousInstance()`'s
     /// clone of `attribute`.
-    fn previous_attribute_buffer(
-        &mut self,
-        attribute: &InstanceData,
-        usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
+    fn previous_attribute_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
         // Either binding may be resolved first.
-        self.matrix_buffer(attribute, usage);
+        self.matrix_buffer(attribute);
         let mut uploaded = attribute.clone();
-        uploaded.array = self.attribute_buffers[&(attribute.id, usage)]
+        uploaded.array = self.attribute_buffers[&(attribute.id, INSTANCE_MATRIX_USAGE)]
             .matrices
             .as_ref()
             .unwrap()
@@ -9754,7 +9756,11 @@ impl Renderer {
             .node_frame
             .velocity
             .previous_instances(frame_id, &uploaded);
-        self.attribute_buffer("three-rs previousInstanceMatrix", &previous, usage)
+        self.attribute_buffer(
+            "three-rs previousInstanceMatrix",
+            &previous,
+            INSTANCE_MATRIX_USAGE,
+        )
     }
 
     /// [`attribute_buffer`](Self::attribute_buffer) over any array of 32-bit

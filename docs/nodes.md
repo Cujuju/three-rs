@@ -10110,7 +10110,8 @@ for `instance()`; before, an instance that moved wrote the velocity of a still
 one. `VelocityState::previous_instances` keeps the arrays by attribute and rolls
 them once per frame. Full uploads share the attribute's `Rc`. Partial uploads
 patch only the ranges written to the device, so pending CPU edits stay out of
-velocity history.
+velocity history. Uniform and interleaved declarations sharing one matrix
+attribute read the same GPU buffer, so either draw can consume the ranges.
 
 Three's previous matrices for a storage attribute are a clone of its CPU array,
 so what a kernel wrote is not in them. The port keeps that.

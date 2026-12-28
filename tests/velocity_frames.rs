@@ -252,19 +252,24 @@ fn partial_instance_upload(renderer: Renderer) -> Renderer {
 fn instances_placed_by_a_node(mut renderer: Renderer) -> Renderer {
     /// 64-byte matrices past `maxUniformBufferBindingSize`.
     const MANY: usize = 1100;
-    for count in [1, MANY] {
+    // A second declaration after growth uses vertex attributes. Exercise both draw orders.
+    for (count, shared_order) in [(1, None), (MANY, None), (1, Some(1.0)), (1, Some(-1.0))] {
         let identity = Matrix4::identity().elements.map(|e| e as f32);
         let matrices = Rc::new(RefCell::new(InstancedBufferAttribute::new(
             identity.repeat(count),
             16,
         )));
-        let mut material = MeshBasicNodeMaterial::new();
-        material.position_node = Some(block(
-            vec![instance(matrices.clone(), None)],
-            position_local(),
-        ));
-        let mesh = Mesh::new(plane(), material);
-        mesh.borrow_mut().mesh_mut().unwrap().count = Some(count);
+        let placed_mesh = || {
+            let mut material = MeshBasicNodeMaterial::new();
+            material.position_node = Some(block(
+                vec![instance(matrices.clone(), None)],
+                position_local(),
+            ));
+            let mesh = Mesh::new(plane(), material);
+            mesh.borrow_mut().mesh_mut().unwrap().count = Some(count);
+            mesh
+        };
+        let mesh = placed_mesh();
         let scene = Scene::new();
         scene.add(&mesh);
         let mut rig = Rig::new(renderer, scene);
@@ -273,6 +278,12 @@ fn instances_placed_by_a_node(mut renderer: Renderer) -> Renderer {
             rig.renderer.render(&rig.scene, &mut rig.camera);
             *matrices.borrow_mut() =
                 InstancedBufferAttribute::new(identity.repeat(MANY), identity.len());
+        }
+        if let Some(order) = shared_order {
+            let behind = placed_mesh();
+            behind.borrow_mut().position.z = -1.0;
+            behind.borrow_mut().render_order = order;
+            rig.scene.add(&behind);
         }
         assert_near(rig.frame(), [0.0, 0.0], "instance()'s first frame");
         if count == 1 {

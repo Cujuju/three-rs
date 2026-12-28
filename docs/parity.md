@@ -1338,11 +1338,11 @@ Partial: `builtin`, `referenceBuffer`.
 | `clipping` | Present | clipping (src/nodes/clipping.rs:175, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `clippingAlpha` | Present | clipping_alpha (src/nodes/clipping.rs:216, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `hardwareClipping` | Present | hardware_clipping (src/nodes/clipping.rs:262, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupHardwareClipping() from a `ClippingGroup`, as in three; not public |
-| `tangentViewFrame` | Present | tangent_view_frame (src/nodes/tsl.rs:3796) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
-| `bitangentViewFrame` | Present | bitangent_view_frame (src/nodes/tsl.rs:3801) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `tangentViewFrame` | Present | tangent_view_frame (src/nodes/tsl.rs:3803) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `bitangentViewFrame` | Present | bitangent_view_frame (src/nodes/tsl.rs:3808) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `buffer` | Present | buffer (src/nodes/tsl/buffer.rs:48) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs | a `UniformBuffer` handle; `update()` rewrites the array, and types without a 16-byte uniform stride are refused |
 | `builtin` | Partial | Builtin enum (src/nodes/node.rs) | — | closed enum; no arbitrary builtin(name) |
-| `cameraIndex` | Present | camera_index (src/nodes/tsl.rs:2629) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `cameraIndex` | Present | camera_index (src/nodes/tsl.rs:2636) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `cameraNear` | Present | camera_near (src/nodes/tsl.rs:2453) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) |  |
 | `cameraFar` | Present | camera_far (src/nodes/tsl.rs:2463) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) |  |
 | `cameraProjectionMatrix` | Present | camera_projection_matrix (src/nodes/tsl.rs:2079) | webgpu_materials (graded) |  |
@@ -1351,7 +1351,7 @@ Partial: `builtin`, `referenceBuffer`.
 | `cameraWorldMatrix` | Present | camera_world_matrix (src/nodes/tsl.rs:2099) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `cameraNormalMatrix` | Present | camera_normal_matrix (src/nodes/tsl.rs:2480) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) | identity, as WebGPURenderer writes it; no ArrayCamera element |
 | `cameraPosition` | Present | camera_position (src/nodes/tsl.rs:2109) | webgpu_tsl_earth (graded) |  |
-| `cameraViewport` | Present | camera_viewport (src/nodes/tsl.rs:2647) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `cameraViewport` | Present | camera_viewport (src/nodes/tsl.rs:2654) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `vertexColor` | Present | vertex_color (src/nodes/tsl.rs:2020) | webgpu_loader_gltf_transmission (graded, COLOR_0 vec4) |  |
 | `instanceColor` | Present | instance_color (src/nodes/tsl.rs:4133) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `instance` | Present | instance (src/nodes/tsl/instancing.rs:156) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs, tests/velocity_frames.rs | a statement for `block( … )`; uniform, attribute and storage matrices |
@@ -1521,11 +1521,11 @@ Partial: none.
 | `textureStore` | Present | texture_store (src/nodes/tsl.rs:3224) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
 | `numWorkgroups` | Present | num_workgroups (src/nodes/tsl.rs:2057) | indirect: used by src/nodes/builder.rs |  |
 | `workgroupId` | Present | workgroup_id (src/nodes/tsl.rs:2042) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `globalId` | Present | global_id (src/nodes/tsl.rs:2746) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
-| `localId` | Present | local_id (src/nodes/tsl.rs:2741) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `globalId` | Present | global_id (src/nodes/tsl.rs:2753) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `localId` | Present | local_id (src/nodes/tsl.rs:2748) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `subgroupSize` | Present | subgroup_size (src/nodes/tsl.rs:2439) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | declared only in a kernel that uses subgroups (docs/nodes.md §8, §84.2) |
 | `workgroupBarrier` | Present | workgroup_barrier (src/nodes/tsl.rs:3997) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `storageBarrier` | Present | storage_barrier (src/nodes/tsl.rs:6168) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs | WGSL and workgroup readback, no subgroup feature required |
+| `storageBarrier` | Present | storage_barrier (src/nodes/tsl.rs:6175) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs | WGSL and workgroup readback, no subgroup feature required |
 | `textureBarrier` | Present | texture_barrier (src/nodes/tsl.rs:5335) | tests/nodes_tsl_batch.rs |  |
 | `workgroupArray` | Present | workgroup_array (src/nodes/tsl.rs:3967) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `atomicFunc` | Present | atomic_func (src/nodes/tsl.rs:5242) | tests/nodes_tsl_batch.rs |  |
