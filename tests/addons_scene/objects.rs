@@ -366,3 +366,35 @@ fn marching_cubes_survives_copy_on_write_and_direct_replacement() {
     let geometry = node.geometry().unwrap();
     assert_eq!(geometry.uv().unwrap().array().len(), TRIANGLES * 3 * 2);
 }
+
+#[test]
+fn marching_cubes_does_not_write_into_copied_arrays() {
+    const TRIANGLES: usize = 1000;
+    let mut cubes = MarchingCubes::new(14, MeshBasicNodeMaterial::new(), true, true, TRIANGLES);
+    let colors = vec![7.0; TRIANGLES * 3 * 3];
+    {
+        let mut node = cubes.node.borrow_mut();
+        let geometry = Rc::get_mut(&mut node.mesh_mut().unwrap().geometry).unwrap();
+        geometry
+            .get_attribute_mut("uv")
+            .unwrap()
+            .copy(&BufferAttribute::new(vec![7.0; 3], 3));
+        geometry
+            .get_attribute_mut("color")
+            .unwrap()
+            .copy(&BufferAttribute::new(colors.clone(), 3));
+    }
+    cubes.add_ball(0.5, 0.5, 0.5, 1.2, 12.0, None);
+    cubes.update();
+    {
+        let node = cubes.node.borrow();
+        let geometry = node.geometry().unwrap();
+        assert_eq!(*geometry.uv().unwrap().array(), vec![7.0; 3]);
+        assert_eq!(*geometry.get_attribute("color").unwrap().array(), colors);
+    }
+    cubes.init(14);
+    let node = cubes.node.borrow();
+    let geometry = node.geometry().unwrap();
+    assert_eq!(geometry.uv().unwrap().item_size, 2);
+    assert_eq!(geometry.uv().unwrap().count(), TRIANGLES * 3);
+}

@@ -244,7 +244,7 @@ struct CachedBounds {
 /// The generator can reinstall it through a shared geometry during reinitialization.
 #[derive(Debug)]
 struct Generated {
-    id: Option<usize>,
+    storage: Option<(usize, usize)>,
     item_size: usize,
     length: usize,
     restored: OnceCell<BufferAttribute>,
@@ -274,7 +274,7 @@ impl AttributeSlot {
     fn visible_mut(&mut self) -> &mut Option<BufferAttribute> {
         if let Some(g) = &mut self.generated {
             if let Some(attribute) = g.restored.take() {
-                g.id = Some(attribute.id.get());
+                g.storage = Some(attribute.storage_identity());
                 self.attribute = Some(attribute);
             }
         }
@@ -283,9 +283,11 @@ impl AttributeSlot {
 
     fn output(&self) -> Option<&BufferAttribute> {
         let g = self.generated.as_ref()?;
-        g.restored
-            .get()
-            .or_else(|| self.attribute.as_ref().filter(|a| g.id == Some(a.id.get())))
+        g.restored.get().or_else(|| {
+            self.attribute
+                .as_ref()
+                .filter(|a| g.storage == Some(a.storage_identity()))
+        })
     }
 
     fn restore(&self) {
@@ -307,10 +309,10 @@ impl AttributeSlot {
         let attribute = self.visible().map(|a| a.clone_with(buffers));
         let generated = self.generated.as_ref().map(|g| {
             Box::new(Generated {
-                id: attribute
+                storage: attribute
                     .as_ref()
                     .filter(|_| self.output().is_some())
-                    .map(|a| a.id.get()),
+                    .map(BufferAttribute::storage_identity),
                 item_size: g.item_size,
                 length: g.length,
                 restored: OnceCell::new(),
@@ -546,7 +548,7 @@ impl BufferGeometry {
     pub(crate) fn add_generated_attribute(&mut self, name: &str, attribute: BufferAttribute) {
         debug_assert!(!self.has_attribute(name));
         let generated = Generated {
-            id: Some(attribute.id.get()),
+            storage: Some(attribute.storage_identity()),
             item_size: attribute.item_size,
             length: attribute.array().len(),
             restored: OnceCell::new(),

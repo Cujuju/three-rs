@@ -1670,6 +1670,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
         Self {
             id: AttributeId::next(),
             name: String::new(),
+            storage_revision: 0,
             storage: Backing::Storage(storage),
             item_size,
             normalized: false,
@@ -1714,6 +1715,8 @@ pub struct BufferAttribute {
     /// `Rc<BufferGeometry>` and three.js mutates attribute data in place
     /// (issue #47).
     storage: Backing,
+    // copy() replaces the backing array without changing the attribute id or upload version.
+    storage_revision: usize,
     /// `BufferAttribute.itemSize` — the number of values per vertex.
     pub item_size: usize,
     /// `BufferAttribute.normalized` — integer data read as `0..1` (or
@@ -1764,6 +1767,7 @@ impl BufferAttribute {
         Self {
             id: AttributeId::next(),
             name: String::new(),
+            storage_revision: 0,
             storage: Backing::Own(RefCell::new(array)),
             item_size,
             normalized,
@@ -1830,6 +1834,7 @@ impl BufferAttribute {
         Self {
             id: AttributeId::next(),
             name: String::new(),
+            storage_revision: 0,
             storage: Backing::Interleaved { data, offset },
             item_size,
             normalized,
@@ -1856,6 +1861,7 @@ impl BufferAttribute {
         Ok(Self {
             id: AttributeId::next(),
             name: String::new(),
+            storage_revision: 0,
             storage: Backing::External(RefCell::new(ExternalGpuBuffer {
                 buffer: gpu,
                 kind,
@@ -2272,6 +2278,11 @@ impl BufferAttribute {
         self
     }
 
+    /// Identifies the current backing across whole-attribute replacement and `copy()`.
+    pub(crate) fn storage_identity(&self) -> (usize, usize) {
+        (self.id.get(), self.storage_revision)
+    }
+
     /// `BufferAttribute.copy( source )` — array (copied), item size and
     /// `normalized`; not the id, not the version. An interleaved view copies
     /// its buffer reference and offset (`InterleavedBufferAttribute` has no
@@ -2286,6 +2297,7 @@ impl BufferAttribute {
             Backing::Storage(storage) => Backing::Own(RefCell::new(storage.array.borrow().clone())),
             Backing::External(ext) => Backing::External(RefCell::new(ext.borrow().clone())),
         };
+        self.storage_revision += 1;
         self.item_size = source.item_size;
         self.normalized = source.normalized;
         self.instanced = source.instanced;
@@ -2572,6 +2584,7 @@ impl Clone for BufferAttribute {
             id: AttributeId::next(),
             name: self.name.clone(),
             storage,
+            storage_revision: 0,
             item_size: self.item_size,
             normalized: self.normalized,
             version: Cell::new(0),
