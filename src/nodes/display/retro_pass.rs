@@ -281,7 +281,9 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.alpha_test_node,
         &m.emissive_node,
         &m.mask_node,
+        &m.mask_shadow_node,
         &m.cast_shadow_node,
+        &m.cast_shadow_position_node,
         &m.received_shadow_position_node,
         &m.specular_node,
         &m.normal_node,
@@ -306,6 +308,8 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.light_map_node,
         &m.clearcoat_node,
         &m.clearcoat_roughness_node,
+        &m.retroreflectivity_node,
+        &m.dispersion_node,
         &m.depth_node,
     ]
     .iter()

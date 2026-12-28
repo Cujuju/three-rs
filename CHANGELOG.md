@@ -8,23 +8,30 @@ have their own sections after the release they ship with. The format follows [Ke
 
 Breaking: the three.js pin moves from 5f610f5 (r187) to the r188 tag
 (ef8cc643), which has 254 `webgpu_*` pages where the old one had 231. The
-existing ports follow r188, and 59 more pages are ported.
+existing ports follow r188, and 91 more pages are ported.
 
 ### Added
 
 - **Graded pages**, by what they needed:
   - Volumes: `webgpu_volume_cloud`, `webgpu_volume_fire`,
-    `webgpu_volume_lighting`, `webgpu_compute_texture_3d`.
+    `webgpu_volume_lighting`, `webgpu_compute_texture_3d`,
+    `webgpu_volume_aurora`, `webgpu_volume_caustics`,
+    `webgpu_volume_lighting_traa`.
   - Global illumination: `webgpu_lightprobes`, `webgpu_lightprobes_complex`,
     `webgpu_vxgi`.
   - Lights and shadows: `webgpu_lights_ies_spotlight`,
     `webgpu_lights_projector`, `webgpu_lights_spotlight`,
-    `webgpu_shadow_contact`, `webgpu_shadowmap_array`, `webgpu_shadowmap_csm`.
+    `webgpu_shadow_contact`, `webgpu_shadowmap_array`, `webgpu_shadowmap_csm`,
+    `webgpu_lights_dynamic`, `webgpu_lights_sunlight`, `webgpu_caustics`,
+    `webgpu_lensflares`.
   - Materials: `webgpu_materials_displacementmap`,
     `webgpu_materials_envmaps_groundprojected`, `webgpu_materials_lightmap`,
     `webgpu_materials_sss`, `webgpu_tsl_wood`, `webgpu_cubemap_adjustments`,
-    `webgpu_cubemap_dynamic`, `webgpu_parallax_uv`, `webgpu_sandbox`.
-  - Video: `webgpu_materials_video`, `webgpu_video_frame`.
+    `webgpu_cubemap_dynamic`, `webgpu_parallax_uv`, `webgpu_sandbox`,
+    `webgpu_materials_retroreflection`, `webgpu_loader_gltf_dispersion`,
+    `webgpu_tsl_occlusion_dither`.
+  - Video: `webgpu_materials_video`, `webgpu_video_frame`,
+    `webgpu_video_panorama`.
   - Fog, reflection and the screen: `webgpu_backdrop_area`,
     `webgpu_backdrop_water`, `webgpu_custom_fog`,
     `webgpu_custom_fog_scattering`, `webgpu_particles_soft`,
@@ -32,12 +39,15 @@ existing ports follow r188, and 59 more pages are ported.
     `webgpu_reflection_roughness`, `webgpu_postprocessing_fog`,
     `webgpu_postprocessing_ssr_animation`,
     `webgpu_postprocessing_ssr_stochastic`, `webgpu_mrt_mask`,
-    `webgpu_tonemapping`.
+    `webgpu_tonemapping`, `webgpu_color_grading`.
   - Geometry, compute and textures: `webgpu_compute_geometry`,
     `webgpu_compute_particles_rain`, `webgpu_compute_particles_snow`,
     `webgpu_lines_fat_wireframe`, `webgpu_morphtargets_face`,
     `webgpu_skinning_instancing`, `webgpu_textures_2d-array`,
-    `webgpu_tsl_procedural_terrain`.
+    `webgpu_tsl_procedural_terrain`, `webgpu_compute_prefix_sum`,
+    `webgpu_compute_water`, `webgpu_geometry_loft`, `webgpu_unwrap`.
+  - Many objects: `webgpu_lod_transition`, `webgpu_performance`,
+    `webgpu_performance_renderbundle`.
 
   `webgpu_postprocessing`, `webgpu_postprocessing_dof`,
   `webgpu_postprocessing_sss` and `webgpu_water` were ported before and are
@@ -46,7 +56,9 @@ existing ports follow r188, and 59 more pages are ported.
   `webgpu_backdrop_area`, `_backdrop_water`, `_volume_cloud`, `_volume_fire`,
   `_compute_particles_snow`, the cubemap, custom fog, compute texture and
   reflection pages, `_tsl_procedural_terrain` and `_tsl_wood` start from
-  Kam's PR #367.
+  Kam's PR #367. `webgpu_geometry_loft` starts from Kam's port too, and the
+  pages with two canvases (`_camera_logarithmicdepthbuffer`,
+  `_reversed_depth_buffer`) draw them the way #367 does.
 
 - **Pages ported but not graded**, because three.js fails its own reference
   for them on the grading machine: `webgpu_baking_lightprobes`,
@@ -56,14 +68,24 @@ existing ports follow r188, and 59 more pages are ported.
   `webgpu_lights_pointlights`, `webgpu_lights_rectarealight`,
   `webgpu_materials_matcap`, `webgpu_postprocessing_ssgi_ballpool`,
   `webgpu_postprocessing_ssr_mirror`, `webgpu_rendertarget_2d-array_3d`,
-  `webgpu_skinning_instancing_individual`, `webgpu_storage_buffer` and
-  `webgpu_tsl_vfx_tornado`. `docs/parity.md` has both scores for each.
+  `webgpu_skinning_instancing_individual`, `webgpu_storage_buffer`,
+  `webgpu_tsl_vfx_tornado`, `webgpu_camera_logarithmicdepthbuffer`,
+  `webgpu_compute_cloth`, `webgpu_compute_particles_fluid`,
+  `webgpu_compute_sort_bitonic`, `webgpu_loader_texture_ktx2`,
+  `webgpu_materials_envmaps_bpcem`, `webgpu_materials_node_instance`,
+  `webgpu_materialx_noise`, `webgpu_reversed_depth_buffer`,
+  `webgpu_tsl_compute_attractors_particles`, `webgpu_tsl_noise_smoothing`,
+  `webgpu_tsl_vfx_linkedparticles` and `webgpu_volume_lighting_rectarea`.
+  `docs/parity.md` has both scores for each.
 
 - **Lights.** `RectAreaLight`, `IesSpotLight`, `ProjectorLight` and
   `SunLight` with its cascades; a spot light's `map`, `color_node` and
   `aspect`; `LightShadow::auto_update` and `needs_update`. `ShadowBaseNode`
   lets a node own a light's shadow, and `addons::csm` and `addons::shadows`
-  use it for cascaded and tiled shadow maps.
+  use it for cascaded and tiled shadow maps. `Renderer::lighting` takes a
+  `DynamicLighting`, whose light counts can change without a new pipeline.
+  `LightShadow::map_type` is `shadow.mapType`, `RectAreaLight` lights a
+  `VolumeNodeMaterial`, and `shadow_cascade_data()` reads a sun's cascades.
 - **Global illumination.** `LightProbeGrid`, its bake and
   `LightProbeGridVoxelBaker` (`addons::lighting`), and voxel cone tracing
   (`addons::vxgi`). `PassNode::set_context_indirect_diffuse` and
@@ -71,17 +93,25 @@ existing ports follow r188, and 59 more pages are ported.
   In a browser the probe bake fails: it draws into the layers of a 3D
   texture, and wgpu 30.0.1's web backend does not pass the depth slice on.
   `tools/web_gate.skip` lists the two graded pages that need it.
+  `LightMapper` bakes a lightmap, with `SeamStitchGenerator` and
+  `GutterFillGenerator` for its charts; direct lights cast no shadows in it.
 - **Materials.** `VolumeNodeMaterial`, `MeshMatcapNodeMaterial`,
   `MeshSSSNodeMaterial`, `ShadowNodeMaterial` and `WoodNodeMaterial`.
   Displacement maps, `shadow_side`, `geometry_node`, `clearcoat_node` and
   `clearcoat_roughness_node`; light and specular maps, which only TSL could
-  read before, are applied by the materials.
+  read before, are applied by the materials. `dispersion` and
+  `retroreflectivity` with their nodes, `env_node`,
+  `cast_shadow_position_node` and `mask_shadow_node`. `NodeMaterialInstance`
+  shares one material's program between objects, and `material_reference()`
+  reads a value of whichever material is being drawn.
 - **Loaders.** `ExrLoader` (uncompressed, RLE, ZIPS and ZIP), `FbxLoader`
   (ASCII static meshes), `FileLoader`, `IesLoader`, `ObjectLoader` and
-  `PlyLoader`, and `unzip_sync`. `BufferGeometryLoader` reads groups.
+  `PlyLoader`, and `unzip_sync`. `BufferGeometryLoader` reads groups, and
+  `GltfLoader` reads `KHR_materials_dispersion`.
 - **Video.** `VideoTexture` and `VideoFrameTexture`, over an MP4 demuxer and
-  an H.264 decoder written for this crate (`media`). It decodes Constrained
-  Baseline only.
+  an H.264 decoder written for this crate (`media`), which decodes Constrained
+  Baseline only, and a WebM demuxer and a VP8 decoder. `media::Canvas2d` and
+  `Path2d` draw what a page draws into a 2D canvas.
 - **Array and 3D render targets.** `RenderTarget::new_3d`, layers with
   `RenderTarget::set_depth`, and `Renderer::set_render_target_layer`.
   `Texture::data_array` with `texture_layer()`, and `texture_3d_sample()`.
@@ -89,22 +119,38 @@ existing ports follow r188, and 59 more pages are ported.
   and `cube_texture_bicubic()`.
 - **Instancing.** `InstancedMesh::set_morph_at`, `SkinnedMesh`'s
   `instance_matrix`, and bones read from a bone texture.
+- **Many objects.** `Lod`, with `lod_transition()` and `lod_dither()` to fade
+  between levels. `BundleGroup` records its draws into a render bundle.
+  `Object3D::is_static` is `Object3D.static`: a static object is not refreshed
+  once it is drawn.
 - **Addons.** `ForestGenerator`, `TerrainGenerator` and `TreeGenerator`,
   `ProgressiveLightMap`, `potpack`, `unwrap_uvs`, `remap_attribute`,
   `TextureHelper`, `get_ground_projected_normal`, `voronoi_noise`,
   `curl_noise`, `bayer16`, `soft_particles`, `trace_linear` and
   `reprojected_beauty`. `OrbitControls` drives an orthographic camera.
+  `Impostor`, `ImpostorAtlas`, `impostor_blend_linear` and
+  `impostor_blend_dither`; `LensflareMesh`; `ColorGrading`, without its panel;
+  `loft_geometry`; `BitonicSort` and `PrefixSum` over storage buffers;
+  `merge_vertices` and `halton`.
 - **TSL**, new at r188 or missing before: `atomic_exchange`,
   `bump_map_with_normal`, `depth`, `depth_to_view_z`, `loop_while`,
   `loop_options_update`, `orthonormal_basis`, `pack_normal_to_octahedral` and
   its inverse, `projection_depth`, `r_sequence`, `safe_half_float`,
   `texture_3d_load_level`, `texture_matrix`, `to_private_var`,
-  `uniform_texture` and `velocity_view_z`.
+  `uniform_texture`, `velocity_view_z`, `hierarchical_hashed_weyl`,
+  `mx_hextile_coord`, `mx_hextile_compute_blend_weights`, `return_void`,
+  `instanced_struct_array`, `uniform_array_vec3_settable`,
+  `with_material_side`, `StorageArray::view` and `StorageTextureNode::size`.
 - **Renderer.** `Renderer::dithering`, `update_frame` and
   `write_storage_buffer`; a half-float canvas through
   `RendererParameters::output_type`, `ColorSpace::ExtendedSrgb` and
   `read_canvas_pixels_rgba16f`. `PmremEnvironment::rebuild_from_scene`,
   `Mesh::get_vertex_attribute` and `SeededRandom`.
+  `RendererParameters::logarithmic_depth_buffer` and `reversed_depth_buffer`;
+  the post-processing nodes do not read a logarithmic depth.
+  `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
+  `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
+  `RenderCamera`.
 
 ### Changed
 
@@ -136,12 +182,32 @@ existing ports follow r188, and 59 more pages are ported.
   indirect table is per render. Batches cast shadows.
 - **`Line` and `Points` raycast thresholds** are in world units.
 - **`AnimationMixer::set_time`** counts loops from the start.
+- **`Node::Return`** (breaking): its `value` is an `Option<NodeRef>`, `None`
+  for the `return;` that `return_void()` writes. `SetupContext` has a new
+  public field, `light_data`.
+- **`traa()` and `taau()`** draw a pre pass for depth and velocity before the
+  scene, as r188 does.
+- **`normal_view()`** in a graph made before its material follows that
+  material's side and flat shading.
+- **`alpha_to_coverage`** with an alpha test smooths the edge over a pixel
+  instead of cutting it.
+- **A JPEG with an ICC profile** is converted to sRGB, as a browser does.
+- **A material's own `vertex_node`** is evaluated once in the vertex shader.
+- The device asks for `FLOAT32_BLENDABLE` where the adapter has it.
 
 ### Fixed
 
 - A shadow caster's `position_node` and morph targets move its shadow.
 - A texture whose size changes after its first upload is re-created.
 - The viewport depth read works under MSAA.
+- A `LightProbeGrid` is known to the renderer by a number that is never used
+  again, not by its address. A grid allocated where a dropped one had been was
+  drawn with the dropped grid's atlas and uniforms.
+- `if_else` and `select` take a condition that is not a bool.
+- The shadow pass has the near and far of its own camera.
+- `GaussianBlurNode` blurs a float texture in float targets, not 8-bit ones.
+- A 32-bit float 3D texture is filtered linearly where the device can.
+- `normal_view()` inside an `Fn()` body faces by the material's side.
 
 ## [0.4.0] - 2026-12-24
 

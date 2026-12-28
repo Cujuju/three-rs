@@ -263,3 +263,34 @@ fn scalar_dispatch_spills_into_y_at_the_device_limit() {
         [125_000, 1, 1]
     );
 }
+
+/// `If( … )` and `select( … )` on a number build the condition as a `bool`,
+/// as three's `ConditionalNode` does; an `f32` there is no WGSL.
+#[test]
+fn a_number_is_a_condition() {
+    use three_rs::nodes::tsl::{float, if_then, instance_index, instanced_array, uniform_settable};
+    use three_rs::nodes::{ComputeFlow, Type};
+
+    let out = instanced_array(1, Type::F32);
+    let element = || out.element(instance_index());
+    let (flag, _) = uniform_settable(Type::F32, vec![1.0]);
+    let kernel = ComputeFlow::kernel(vec![
+        if_then(flag.clone(), vec![element().assign(1.0)]),
+        element().assign(flag.select(float(2.0), element())),
+        element().assign(flag.greater_than(0.5).select(float(3.0), element())),
+    ]);
+    let wgsl = NodeBuilder::new().build_compute(&kernel).wgsl;
+    let conditions: Vec<&str> = wgsl
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("if ( "))
+        .collect();
+    assert_eq!(
+        conditions,
+        [
+            "bool( object.nodeUniform0 ) ) {",
+            "bool( object.nodeUniform0 ) ) {",
+            "( object.nodeUniform0 > 0.5 ) ) {",
+        ],
+        "{wgsl}"
+    );
+}

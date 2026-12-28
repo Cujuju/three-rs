@@ -13,14 +13,12 @@
 //!   instanced meshes and computes it when it is `null`. Here a skinned or a
 //!   batched mesh whose box has not been computed, and every instanced mesh,
 //!   uses the box of its geometry.
-//! * `directRectArea()` is not ported: a `RectAreaLight` does not light a
-//!   volume.
 //! * The WebGL branches (all steps on every ray, no `Break()`) are left out.
 
 use std::rc::Rc;
 
-use super::lighting_model::{DirectLightData, LightingBuilder, LightingModel};
-use super::phong::RayPosition;
+use super::lighting_model::{DirectLightData, DirectRectAreaData, LightingBuilder, LightingModel};
+use super::phong::{RayPosition, RectAreaLightData};
 use super::{MeshBasicNodeMaterial, Side};
 use crate::core::{BoundingBox, Object3D};
 use crate::lights::LightKind;
@@ -43,7 +41,7 @@ pub type VolumeFn = Rc<dyn Fn(&NodeRef) -> NodeRef>;
 /// let mut volume = VolumeNodeMaterial::default();
 /// volume.steps.set(vec![12.0]);
 /// volume.scattering_node = Some(Rc::new(|position_ray| {
-///     position_ray.y().negate().exp()
+///     exp(position_ray.y().negate())
 /// }));
 /// let material = volume.build();
 /// ```
@@ -410,6 +408,38 @@ impl LightingModel for VolumetricLightingModel {
             let phase = henyey_greenstein(cos_theta, anisotropy.clone());
             builder.push(direct_light.assign(direct_light.mul(phase)));
         }
+        let incoming = &self.incoming_light;
+        builder.push(incoming.assign(incoming.add(direct_light)));
+    }
+
+    /// The form factor of the rectangle seen from the point on the ray. three
+    /// raises the light's colour with it to 1.5.
+    fn direct_rect_area(&self, data: &DirectRectAreaData, builder: &mut LightingBuilder) {
+        let RectAreaLightData {
+            light_color,
+            light_position,
+            half_width,
+            half_height,
+            ..
+        } = &data.light;
+
+        // counterclockwise; light shines in local neg z direction
+        let p0 = light_position.add(half_width).sub(half_height);
+        let p1 = light_position.sub(half_width).sub(half_height);
+        let p2 = light_position.sub(half_width).add(half_height);
+        let p3 = light_position.add(half_width).add(half_height);
+
+        // `builder.context.positionView`
+        let p = match &builder.ray {
+            Some(ray) => ray.view.clone(),
+            None => position_view(),
+        };
+
+        let direct_light = light_color
+            .xyz()
+            .mul(ltc_evaluate_volume(p, p0, p1, p2, p3))
+            .pow(1.5);
+
         let incoming = &self.incoming_light;
         builder.push(incoming.assign(incoming.add(direct_light)));
     }

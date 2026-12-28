@@ -350,6 +350,11 @@ pub enum UniformSource {
     LightConeCos(usize),
     /// `SpotLightNode.penumbraCosNode` — see [`UniformSource::LightConeCos`].
     LightPenumbraCos(usize),
+    /// `AmbientLightDataNode.colorNode` — the batched ambient lights, summed.
+    LightDataColor,
+    /// `countNode` of the `DynamicLighting` data node for the lights of a
+    /// kind, and the most it can be.
+    LightDataCount(crate::lights::LightKind, usize),
     /// `RectAreaLightNode.halfWidth` — half the light's width along its
     /// local x axis, in world space.
     LightHalfWidth(usize),
@@ -408,6 +413,10 @@ pub enum UniformSource {
     MaterialSheenColor,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     MaterialSheenRoughness,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    MaterialRetroreflectivity,
+    /// `MeshPhysicalMaterial.dispersion`.
+    MaterialDispersion,
     /// `MeshPhysicalMaterial.diffuseRoughness`.
     MaterialDiffuseRoughness,
     /// `MeshPhysicalMaterial.iridescence` — `KHR_materials_iridescence`.
@@ -729,6 +738,8 @@ impl UniformSource {
             | UniformSource::MaterialSheen
             | UniformSource::MaterialSheenColor
             | UniformSource::MaterialSheenRoughness
+            | UniformSource::MaterialRetroreflectivity
+            | UniformSource::MaterialDispersion
             | UniformSource::MaterialDiffuseRoughness
             | UniformSource::MaterialIridescence
             | UniformSource::MaterialIridescenceIor
@@ -867,6 +878,16 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
+    /// `instancedArray( count | array, struct( … ) )` — an array of a
+    /// `StructTypeNode`, declared `{ value : array< StructType0 > }`. See
+    /// [`tsl::StructArray`](crate::nodes::tsl::StructArray).
+    StructArray {
+        /// The element's members.
+        layout: Rc<StructLayout>,
+        /// The typed array's bits, uploaded once, or `None` for a buffer that
+        /// starts at zero.
+        init: Option<Rc<Vec<u32>>>,
+    },
     /// `uniformArray( values )` over an array the application keeps changing
     /// — a JavaScript array the shader's owner writes into. The reader returns
     /// the elements already padded to four floats each; the buffer is rewritten
@@ -879,9 +900,27 @@ pub enum BufferSource {
         /// The reader.
         value: LiveValue,
     },
+    /// One of the arrays of a `DynamicLighting` data node, in the render
+    /// group: the pass's batched lights of a kind.
+    LightData(
+        crate::lights::LightKind,
+        crate::addons::lighting::LightDataField,
+    ),
 }
 
 impl BufferSource {
+    /// The element's layout.
+    ///
+    /// # Panics
+    ///
+    /// If this is no [`StructArray`](Self::StructArray).
+    pub(crate) fn struct_array_layout(&self) -> &Rc<StructLayout> {
+        match self {
+            BufferSource::StructArray { layout, .. } => layout,
+            _ => unreachable!("three-rs: only a struct array has members per element"),
+        }
+    }
+
     /// A `var<storage>` binding rather than a `var<uniform>` one — every
     /// `StorageBufferNode` shape the port has.
     pub(crate) fn is_storage(&self) -> bool {
@@ -892,6 +931,7 @@ impl BufferSource {
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+                | BufferSource::StructArray { .. }
         )
     }
 
@@ -922,9 +962,9 @@ impl BufferSource {
                 (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
             // `setGroup( renderGroup )` without a name: `nodeUniformN`.
-            BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
-                (UniformGroup::Render, None)
-            }
+            BufferSource::ClippingIntersection
+            | BufferSource::ClippingUnion
+            | BufferSource::LightData(..) => (UniformGroup::Render, None),
             BufferSource::RenderLive { name, .. } => (UniformGroup::Render, Some(name)),
             _ => (UniformGroup::Object, None),
         }
@@ -972,7 +1012,9 @@ pub struct StructMember {
 /// members keep their declaration order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructLayout {
-    /// The struct's name in WGSL.
+    /// The struct's name in WGSL. Empty for a `struct( members )` with no name,
+    /// which each program numbers `StructTypeN` in the order it meets them;
+    /// only a [`BufferSource::StructArray`] takes one.
     pub name: &'static str,
     /// The struct's members, in declaration order.
     pub members: Vec<StructMember>,
@@ -983,6 +1025,11 @@ impl StructLayout {
     /// `WGSLNodeBuilder.getStructMembers()`'s spelling, `atomic< u32 >` with
     /// the spaces three puts inside it.
     pub(crate) fn wgsl(&self) -> String {
+        self.wgsl_as(self.name)
+    }
+
+    /// [`wgsl`](Self::wgsl) under the name a program gave it.
+    pub(crate) fn wgsl_as(&self, name: &str) -> String {
         let members: Vec<String> = self
             .members
             .iter()
@@ -995,7 +1042,30 @@ impl StructLayout {
                 }
             })
             .collect();
-        format!("struct {} {{\n{}\n}};", self.name, members.join(",\n"))
+        format!("struct {name} {{\n{}\n}};", members.join(",\n"))
+    }
+
+    /// The stride of `array< T >` over this struct in a storage buffer, in
+    /// bytes: each member at a multiple of its alignment, and the whole rounded
+    /// up to the largest (WGSL, "Alignment and Size").
+    pub(crate) fn stride(&self) -> usize {
+        let (mut end, mut align) = (0usize, 4usize);
+        for member in &self.members {
+            let (member_align, size) = match member.ty {
+                Type::Mat2 => (8, 16),
+                Type::Mat3 => (16, 48),
+                Type::Mat4 => (16, 64),
+                ty => match ty.components() {
+                    1 => (4, 4),
+                    2 => (8, 8),
+                    3 => (16, 12),
+                    _ => (16, 16),
+                },
+            };
+            end = end.next_multiple_of(member_align) + size;
+            align = align.max(member_align);
+        }
+        end.next_multiple_of(align)
     }
 
     /// The member's index, by name — `.get( name )`.
@@ -2167,10 +2237,12 @@ pub enum Node {
     Discard,
     /// `return value;` inside an emitted `fn` — what an `If( cond, () => {
     /// return x; } )` in a `Fn()` body compiles to (`neutralToneMapping`'s
-    /// early out).
+    /// early out). With no value it is `Return()`, a bare `return;`, which can
+    /// also end a compute kernel early.
     Return {
-        /// The returned value.
-        value: NodeRef,
+        /// The returned value, or `None` for the bare `return;` a kernel's
+        /// `If( cond, () => { Return(); } )` compiles to.
+        value: Option<NodeRef>,
     },
     /// `x.not()` — `( ! x )`. A `bool`, or a `bvecN` for an `N`-vector
     /// operand (`OperatorNode.getNodeType()`'s `'!'` arm).
@@ -2202,6 +2274,17 @@ pub enum Node {
     StructMember {
         /// The struct buffer.
         buffer: Rc<BufferNode>,
+        /// The member's index in the struct's layout.
+        member: usize,
+    },
+    /// `structArray.element( i ).get( 'member' )` — `MemberNode` on an
+    /// `ArrayElementNode` of a [`BufferSource::StructArray`]:
+    /// `nodeUniformN.value[ i ].member`.
+    BufferMember {
+        /// The array of structs.
+        buffer: Rc<BufferNode>,
+        /// The element's index.
+        index: NodeRef,
         /// The member's index in the struct's layout.
         member: usize,
     },
@@ -2399,6 +2482,9 @@ impl NodeRef {
                 BufferSource::Struct { layout, .. } => layout.members[*member].ty,
                 _ => unreachable!("three-rs: a struct member is only built on a struct buffer"),
             },
+            Node::BufferMember { buffer, member, .. } => {
+                buffer.source.struct_array_layout().members[*member].ty
+            }
             // `AtomicFunctionNode.getNodeType()` is the pointer's type.
             Node::Atomic { pointer, .. } => pointer.ty(),
             Node::Workgroup(def) => def.element_ty,
@@ -2611,6 +2697,7 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::ShadowBlurSamples(i)
             | UniformSource::ShadowMapSize(i)
             | UniformSource::ShadowIntensity(i) => i.hash(state),
+            UniformSource::LightDataCount(kind, max_count) => (kind, max_count).hash(state),
             UniformSource::ShadowCascadeMatrix(i, cascade)
             | UniformSource::ShadowCascadeData(i, cascade) => (i, cascade).hash(state),
             // A baked `uniform( value )`: two materials can generate identical
@@ -2642,7 +2729,7 @@ impl std::hash::Hash for BufferSource {
             }
             // The layout is spelled into the WGSL, which the key already
             // hashes; the initial contents are a value and stay out.
-            BufferSource::Struct { layout, .. } => {
+            BufferSource::Struct { layout, .. } | BufferSource::StructArray { layout, .. } => {
                 layout.name.hash(state);
                 for member in &layout.members {
                     member.name.hash(state);
@@ -2653,6 +2740,7 @@ impl std::hash::Hash for BufferSource {
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::LightData(kind, field) => (kind, field).hash(state),
             BufferSource::RenderLive { name, value } => {
                 name.hash(state);
                 value.hash(state);
@@ -2743,6 +2831,11 @@ impl std::fmt::Debug for BufferSource {
                 .field("layout", &layout.name)
                 .field("init", &format_args!("{} words", init.len()))
                 .finish(),
+            BufferSource::StructArray { layout, init } => f
+                .debug_struct("StructArray")
+                .field("layout", &layout.members)
+                .field("init", &init.as_ref().map(|init| init.len()))
+                .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
             BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),
@@ -2764,6 +2857,9 @@ impl std::fmt::Debug for BufferSource {
                 .field("read_only", read_only)
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::LightData(kind, field) => {
+                f.debug_tuple("LightData").field(kind).field(field).finish()
+            }
             BufferSource::RenderLive { name, value } => f
                 .debug_struct("RenderLive")
                 .field("name", name)

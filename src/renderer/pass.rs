@@ -862,6 +862,15 @@ impl PassState {
         };
         self.render_target
             .set_size_keeping_depth(width, height, !self.owns_depth_texture);
+        // `PassNode._setupRenderTarget()`: `if ( renderer.reversedDepthBuffer
+        // === true ) depthTexture.type = FloatType`.
+        if renderer.reversed_depth_buffer {
+            if let Some(depth) = self.render_target.depth_texture() {
+                depth
+                    .set_type(TextureType::Float)
+                    .expect("three-rs: FloatType is a depth type");
+            }
+        }
         self.sync_samples(renderer.samples());
         self.check_shared_depth();
 

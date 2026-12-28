@@ -9,8 +9,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::TextureFilter;
-use super::TextureId;
+use super::{TextureCompareFunction, TextureFilter, TextureId};
 
 /// The state behind a [`CubeDepthTexture`] handle.
 #[derive(Debug)]
@@ -22,6 +21,8 @@ pub struct CubeDepthTextureInner {
     pub mag_filter: TextureFilter,
     /// `depthTexture.minFilter`.
     pub min_filter: TextureFilter,
+    /// `depthTexture.compareFunction`, for the comparison sampler.
+    pub compare_function: TextureCompareFunction,
     /// The GPU texture: a `depth24plus` 2D texture with six array layers,
     /// created by the renderer the first time the shadow is rendered.
     pub(crate) gpu: Option<wgpu::Texture>,
@@ -56,6 +57,7 @@ impl CubeDepthTexture {
                 size,
                 mag_filter: TextureFilter::Linear,
                 min_filter: TextureFilter::Linear,
+                compare_function: TextureCompareFunction::default(),
                 gpu: None,
             })),
             TextureId::next(),
@@ -69,6 +71,12 @@ impl CubeDepthTexture {
         let mut inner = self.0.borrow_mut();
         inner.min_filter = min_filter;
         inner.mag_filter = mag_filter;
+    }
+
+    /// `depthTexture.compareFunction = …`, as
+    /// [`DepthTexture::set_compare_function`](super::DepthTexture::set_compare_function).
+    pub(crate) fn set_compare_function(&self, compare_function: TextureCompareFunction) {
+        self.0.borrow_mut().compare_function = compare_function;
     }
 
     /// `shadow.mapSize.width` — the size of a (square) face.

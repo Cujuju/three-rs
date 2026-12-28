@@ -221,6 +221,38 @@ fn a_kernel_built_where_a_dropped_one_was_runs_its_own_program() {
     }
 }
 
+/// `renderer.compute( kernel, [ x, y, z ] )` runs those workgroups and no
+/// more, with 1 for a missing `y` or `z`, and refuses what three or WebGPU
+/// would.
+#[test]
+fn a_kernel_runs_the_workgroups_it_is_given() {
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    for (workgroups, run) in [([2, 0, 0], 8), ([3, 2, 1], 24), ([0, 1, 1], 0)] {
+        let out = instanced_array(32, Type::U32);
+        let mut flow = ComputeFlow::kernel(vec![out.element(instance_index()).assign(uint(1))]);
+        flow.workgroup_size = [4, 1, 1];
+        renderer.compute_workgroups(&flow, workgroups).unwrap();
+        let mut expected = vec![0; 32];
+        expected[..run].fill(1);
+        assert_eq!(
+            renderer.read_storage_buffer_u32(&out).unwrap(),
+            expected,
+            "{workgroups:?}"
+        );
+    }
+
+    let out = instanced_array(1, Type::U32);
+    let statements = vec![out.element(instance_index()).assign(uint(1))];
+    assert!(matches!(
+        renderer.compute_workgroups(&kernel(statements.clone(), 1), [1, 1, 1]),
+        Err(three_rs::Error::ComputeDispatchSize { count: Some(1) })
+    ));
+    assert!(matches!(
+        renderer.compute_workgroups(&ComputeFlow::kernel(statements), [1, u32::MAX, 1]),
+        Err(three_rs::Error::ComputeDispatch { .. })
+    ));
+}
+
 #[path = "../examples/webgpu_particles.rs"]
 #[allow(dead_code)]
 mod particles;

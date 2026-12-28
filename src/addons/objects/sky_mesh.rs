@@ -22,10 +22,10 @@ use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::nodes::display::{owned_by, RttNode, RttOptions};
 use crate::nodes::node::{FnDef, Lazy, SettableValue, UniformSource};
 use crate::nodes::tsl::{
-    block, call, camera_position, dot, exp, float, floor, fract, if_then, inverse_sqrt, log2,
-    loop_n, max, min_of, mix, mod_, model_view_projection, position_world, shader_fn, smoothstep,
-    time, to_const, to_temp, to_var, to_varying, uniform_render, uniform_settable, uv, vec2,
-    vec2_join, vec3, vec3s, vec4_join,
+    block, by_depth_direction, call, camera_position, dot, exp, float, floor, fract, if_then,
+    inverse_sqrt, log2, loop_n, max, min_of, mix, mod_, model_view_projection, position_world,
+    shader_fn, smoothstep, time, to_const, to_temp, to_var, to_varying, uniform_render,
+    uniform_settable, uv, vec2, vec2_join, vec3, vec3s, vec4_join,
 };
 use crate::nodes::{NodeRef, Type};
 use crate::objects::Mesh;
@@ -1115,11 +1115,25 @@ impl SkyMesh {
         material.side = Side::Back;
         material.depth_write = false;
         material.fog = false;
-        material.vertex_node = Some({
-            let position = model_view_projection();
-            let set_far = position.z().assign(position.w()); // set z to camera.far
-            block(vec![set_far], position)
-        });
+        material.vertex_node =
+            Some({
+                let position = model_view_projection();
+                // `position.z.assign( reversedDepthBuffer === true ? 0 :
+                // position.w )`, camera.far.
+                let far =
+                    {
+                        let position = position.clone();
+                        by_depth_direction(Type::F32, move |reversed| {
+                            if reversed {
+                                float(0.0)
+                            } else {
+                                position.w()
+                            }
+                        })
+                    };
+                let set_far = position.z().assign(far);
+                block(vec![set_far], position)
+            });
         material.color_node = Some(sky_node.node());
 
         let mesh = Mesh::new(Rc::new(box_geometry(1.0, 1.0, 1.0, 1, 1, 1)), material);

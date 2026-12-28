@@ -45,5 +45,3 @@ map was a flat plane and the hills shaded nothing: 1240 pixels before the fix,
 - The cursor style `drag.update()` sets.
 - The viewer drives the orbit controls but does not forward the pointer to the
   page's drag.
-- `material.castShadowPositionNode`, which would replace `positionNode` in the
-  shadow pass, has no counterpart in the port. The page does not use it.

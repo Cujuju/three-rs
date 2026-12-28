@@ -11,12 +11,16 @@
 
 use std::collections::HashMap;
 
+use three_rs::addons::controls::TransformControlsEvent;
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::LightDesc;
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::nodes::builder::with_alpha_to_coverage_samples;
 use three_rs::nodes::{ComputeFlow, NodeBuilder, NodeProgram};
 
+#[path = "../examples/webgpu_tsl_compute_attractors_particles.rs"]
+#[allow(dead_code)]
+mod attractors;
 #[path = "../examples/webgpu_compute_particles.rs"]
 #[allow(dead_code)]
 mod particles;
@@ -262,18 +266,10 @@ fn rain_materials_match_three() {
     // The drop: `billboarding( { horizontalRotation: true } )` over the
     // `positionNode`, which moves the centre it turns about.
     let program = build(&rain::rain_material(&rain), &lit());
-    // The port keeps a `vertexNode` in a var before it is returned.
-    let (flow, tail) = flow_lines(&program.vertex_wgsl)
-        .split_once("\tnodeVar8 = ")
-        .map(|(flow, tail)| (flow.to_string(), tail.to_string()))
-        .expect("three-rs: the billboard's clip position");
-    let clip = tail.lines().next().unwrap();
-    let ours = format!(
-        "{flow}{}",
-        tail[clip.len() + 1..].replace("nodeVar8;", clip)
+    assert_flow(
+        &program.vertex_wgsl,
+        include_str!("fixtures/webgpu_compute_particles_rain/rain.vert.wgsl"),
     );
-    let three = include_str!("fixtures/webgpu_compute_particles_rain/rain.vert.wgsl");
-    assert_eq!(ours, flow_lines(three));
     assert_flow(
         &program.fragment_wgsl,
         &without_unlit_model(include_str!(
@@ -383,5 +379,84 @@ fn snow_diffuse_colors_match_three() {
         let three = diffuse(three);
         assert_eq!(three.len(), count, "{three:?}");
         assert_eq!(diffuse(&build(&material, &context).fragment_wgsl), three);
+    }
+}
+
+#[test]
+fn attractors_kernels_match_three() {
+    let particles = attractors::particles();
+    // `2 ** 18 / 64`.
+    assert_kernel(
+        &particles.init_compute,
+        include_str!("fixtures/webgpu_tsl_compute_attractors_particles/initialize.compute.wgsl"),
+        4096,
+    );
+    // In the kernel three writes `particleMassMultiplier` to a function-local
+    // var first and copies that into the shared one. The local has that one
+    // reader; the port assigns the shared var directly.
+    let three =
+        include_str!("fixtures/webgpu_tsl_compute_attractors_particles/update.compute.wgsl");
+    let copy = "\tnodeVar3 = nodeVar2;\n";
+    assert_eq!(three.matches(copy).count(), 1);
+    assert_eq!(three.matches("nodeVar2").count(), 2);
+    let three = three
+        .replace(copy, "")
+        .replace("\tvar nodeVar2 : f32 = ", "\tnodeVar3 = ");
+    assert_kernel(&particles.update_compute, &three, 4096);
+}
+
+/// The sprite: the speed colour from the velocity attribute's varying, and in
+/// the vertex stage the kernel's own mass var for the scale. The rest of the
+/// vertex stage is `webgpu_sprites`' and `InstanceNode`'s.
+#[test]
+fn attractors_sprite_matches_three() {
+    let particles = attractors::particles();
+    let program = build(
+        &attractors::material(&particles),
+        &lit_by([LightKind::Ambient, LightKind::Directional]),
+    );
+    assert_flow(
+        &program.fragment_wgsl,
+        include_str!("fixtures/webgpu_tsl_compute_attractors_particles/particles.frag.wgsl"),
+    );
+    let mass = "= ( ( ( ( fn0( ( instanceIndex + 2952395u ) ) - 0.25 ) / ( 1.0 - 0.25 ) ) * ( 1.0 - 0.0 ) ) + 0.0 );";
+    for wgsl in [
+        program.vertex_wgsl.as_str(),
+        include_str!("fixtures/webgpu_tsl_compute_attractors_particles/particles.vert.wgsl"),
+    ] {
+        assert!(canonical(wgsl).contains(mass), "{wgsl}");
+    }
+}
+
+/// The page's `change` listener writes the moved attractor's own elements of
+/// the two `uniformArray`s, and no others.
+#[test]
+fn an_attractor_writes_its_own_uniform_elements() {
+    let particles = attractors::particles();
+    let mut attractors = attractors::attractors(&particles);
+    let positions = particles.attractors_positions.get();
+    let axes = particles.attractors_rotation_axes.get();
+
+    {
+        let mut reference = attractors[1].reference.borrow_mut();
+        reference.position.set(7.0, 8.0, 9.0);
+        reference.set_rotation(0.0, 0.0, std::f64::consts::FRAC_PI_2);
+    }
+    attractors[1].on_events(&[TransformControlsEvent::Change]);
+
+    let mut expected = positions.clone();
+    expected[3..6].copy_from_slice(&[7.0, 8.0, 9.0]);
+    assert_eq!(particles.attractors_positions.get(), expected);
+
+    // `+Y` turned a quarter about `Z`.
+    let mut expected = axes.clone();
+    expected[3..6].copy_from_slice(&[-1.0, 0.0, 0.0]);
+    for (got, want) in particles
+        .attractors_rotation_axes
+        .get()
+        .iter()
+        .zip(&expected)
+    {
+        assert!((got - want).abs() < 1e-12, "{got} {want}");
     }
 }

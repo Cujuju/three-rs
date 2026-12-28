@@ -88,6 +88,15 @@ pub trait RenderCamera: sealed::Sealed {
     fn matrix_world_inverse(&self) -> Matrix4;
     /// `camera.coordinateSystem`.
     fn coordinate_system(&self) -> CoordinateSystem;
+    /// `camera.reversedDepth` — whether the projection puts the near plane at
+    /// depth 1 and the far plane at 0.
+    fn reversed_depth(&self) -> bool;
+    /// `Renderer._updateCamera()`'s reversed-depth half: set
+    /// `camera._reversedDepth` and rebuild the projection, on an
+    /// [`ArrayCamera`]'s sub-cameras too. A camera stays reversed once a
+    /// renderer has reversed it, as three's does.
+    #[doc(hidden)]
+    fn use_reversed_depth(&mut self);
     /// `camera.matrixWorld`.
     fn matrix_world(&self) -> Matrix4;
     /// `camera.layers`.
@@ -99,6 +108,8 @@ pub trait RenderCamera: sealed::Sealed {
     fn far(&self) -> f64;
     /// `camera.near` — `LineSegments2`' screen-space raycast clips to it.
     fn near(&self) -> f64;
+    /// `camera.zoom`, which `LOD.update()` divides the distance by.
+    fn zoom(&self) -> f64;
     /// `camera.setViewOffset( fullWidth, fullHeight, x, y, width, height )`,
     /// which both of three's cameras implement and `updateProjectionMatrix()`s
     /// through. On the trait so a render-pipeline hook or a pass node can
@@ -164,6 +175,9 @@ impl RenderCamera for PerspectiveCamera {
     fn far(&self) -> f64 {
         self.far
     }
+    fn zoom(&self) -> f64 {
+        self.zoom
+    }
     fn near(&self) -> f64 {
         self.near
     }
@@ -184,6 +198,15 @@ impl RenderCamera for PerspectiveCamera {
     }
     fn coordinate_system(&self) -> CoordinateSystem {
         self.coordinate_system
+    }
+    fn reversed_depth(&self) -> bool {
+        self.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.reversed_depth {
+            self.reversed_depth = true;
+            self.update_projection_matrix();
+        }
     }
     fn matrix_world(&self) -> Matrix4 {
         self.node.borrow().matrix_world
@@ -214,6 +237,9 @@ impl RenderCamera for OrthographicCamera {
     fn far(&self) -> f64 {
         self.far
     }
+    fn zoom(&self) -> f64 {
+        self.zoom
+    }
     fn near(&self) -> f64 {
         self.near
     }
@@ -234,6 +260,15 @@ impl RenderCamera for OrthographicCamera {
     }
     fn coordinate_system(&self) -> CoordinateSystem {
         self.coordinate_system
+    }
+    fn reversed_depth(&self) -> bool {
+        self.reversed_depth
+    }
+    fn use_reversed_depth(&mut self) {
+        if !self.reversed_depth {
+            self.reversed_depth = true;
+            self.update_projection_matrix();
+        }
     }
     fn matrix_world(&self) -> Matrix4 {
         self.object.matrix_world

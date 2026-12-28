@@ -378,7 +378,9 @@ Textures2dArray, webgpu_textures_2d_array, "../../examples/webgpu_textures_2d-ar
 Tonemapping, webgpu_tonemapping, "../../examples/webgpu_tonemapping.rs";
 TslProceduralTerrain, webgpu_tsl_procedural_terrain, "../../examples/webgpu_tsl_procedural_terrain.rs";
 TslWood, webgpu_tsl_wood, "../../examples/webgpu_tsl_wood.rs";
+Unwrap, webgpu_unwrap, "../../examples/webgpu_unwrap.rs";
 VideoFrame, webgpu_video_frame, "../../examples/webgpu_video_frame.rs";
+VideoPanorama, webgpu_video_panorama, "../../examples/webgpu_video_panorama.rs";
 VolumeCloud, webgpu_volume_cloud, "../../examples/webgpu_volume_cloud.rs";
 VolumeFire, webgpu_volume_fire, "../../examples/webgpu_volume_fire.rs";
 VolumeLighting, webgpu_volume_lighting, "../../examples/webgpu_volume_lighting.rs";
@@ -386,6 +388,23 @@ Vxgi, webgpu_vxgi, "../../examples/webgpu_vxgi.rs";
 Water, webgpu_water, "../../examples/webgpu_water.rs";
 PostprocessingSss, webgpu_postprocessing_sss, "../../examples/webgpu_postprocessing_sss.rs";
 PostprocessingDof, webgpu_postprocessing_dof, "../../examples/webgpu_postprocessing_dof.rs";
+MaterialsRetroreflection, webgpu_materials_retroreflection, "../../examples/webgpu_materials_retroreflection.rs";
+LoaderGltfDispersion, webgpu_loader_gltf_dispersion, "../../examples/webgpu_loader_gltf_dispersion.rs";
+Caustics, webgpu_caustics, "../../examples/webgpu_caustics.rs";
+ColorGrading, webgpu_color_grading, "../../examples/webgpu_color_grading.rs";
+ComputePrefixSum, webgpu_compute_prefix_sum, "../../examples/webgpu_compute_prefix_sum.rs";
+ComputeWater, webgpu_compute_water, "../../examples/webgpu_compute_water.rs";
+GeometryLoft, webgpu_geometry_loft, "../../examples/webgpu_geometry_loft.rs";
+Lensflares, webgpu_lensflares, "../../examples/webgpu_lensflares.rs";
+LightsDynamic, webgpu_lights_dynamic, "../../examples/webgpu_lights_dynamic.rs";
+LightsSunlight, webgpu_lights_sunlight, "../../examples/webgpu_lights_sunlight.rs";
+LodTransition, webgpu_lod_transition, "../../examples/webgpu_lod_transition.rs";
+Performance, webgpu_performance, "../../examples/webgpu_performance.rs";
+PerformanceRenderBundle, webgpu_performance_renderbundle, "../../examples/webgpu_performance_renderbundle.rs";
+TslOcclusionDither, webgpu_tsl_occlusion_dither, "../../examples/webgpu_tsl_occlusion_dither.rs";
+VolumeAurora, webgpu_volume_aurora, "../../examples/webgpu_volume_aurora.rs";
+VolumeCaustics, webgpu_volume_caustics, "../../examples/webgpu_volume_caustics.rs";
+VolumeLightingTraa, webgpu_volume_lighting_traa, "../../examples/webgpu_volume_lighting_traa.rs";
 }
 
 /// Where an example's assets come from: three.js at the commit this port is
@@ -903,6 +922,10 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
                 if let Some((controls, mut camera)) = page.example.controls_and_camera() {
                     controls.pointer_down(&mut camera, &pointer_event(&event));
                 };
+                if let Example::VideoPanorama(app) = &mut page.example {
+                    let (x, y) = (event.client_x(), event.client_y());
+                    webgpu_video_panorama::pointer_down(app, f64::from(x), f64::from(y));
+                }
             },
         );
     }
@@ -919,6 +942,10 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
                 if let Some((controls, mut camera)) = page.example.controls_and_camera() {
                     controls.pointer_move(&mut camera, &pointer_event(&event));
                 };
+                if let Example::VideoPanorama(app) = &mut page.example {
+                    let (x, y) = (event.client_x(), event.client_y());
+                    webgpu_video_panorama::pointer_move(app, f64::from(x), f64::from(y));
+                }
             },
         );
     }
@@ -931,6 +958,9 @@ fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) 
             let mut page = page.borrow_mut();
             if let Some(controls) = page.example.controls() {
                 controls.pointer_up(&pointer_event(&event));
+            }
+            if let Example::VideoPanorama(app) = &mut page.example {
+                webgpu_video_panorama::pointer_up(app);
             }
         });
     }

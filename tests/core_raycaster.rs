@@ -1,12 +1,12 @@
 //! Port of `three.js/test/unit/src/core/Raycaster.tests.js`.
 //!
-//! The two `reversed depth` cases are not ported: the port's cameras have no
-//! `_reversedDepth`. The two `WebGPU coordinate system` cases run on the
-//! cameras' default, which is already `WebGPUCoordinateSystem`.
+//! The two `reversed depth` cases reverse the camera as a renderer with
+//! `reversed_depth_buffer` does. The two `WebGPU coordinate system` cases run
+//! on the cameras' default, which is already `WebGPUCoordinateSystem`.
 
 use std::rc::Rc;
 
-use three_rs::cameras::{OrthographicCamera, PerspectiveCamera};
+use three_rs::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use three_rs::core::{BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::sphere_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
@@ -242,6 +242,50 @@ fn intersect_object_orthographic_webgpu_coordinate_system() {
         raycaster.intersect_object(&behind, true).len(),
         0,
         "Sphere behind the orthographic camera is not intersected under WebGPU coordinate system."
+    );
+}
+
+#[test]
+fn intersect_object_perspective_reversed_depth() {
+    let mut camera = PerspectiveCamera::new(90.0, 1.0, 0.1, 100.0);
+    camera.use_reversed_depth();
+
+    let (front, behind) = front_and_behind();
+
+    let mut raycaster = Raycaster::default();
+    raycaster.set_from_camera(&Vector2::new(0.0, 0.0), &camera);
+
+    assert_eq!(
+        raycaster.intersect_object(&front, true).len(),
+        1,
+        "Sphere in front of the perspective camera is intersected with reversed depth."
+    );
+    assert_eq!(
+        raycaster.intersect_object(&behind, true).len(),
+        0,
+        "Sphere behind the perspective camera is not intersected with reversed depth."
+    );
+}
+
+#[test]
+fn intersect_object_orthographic_reversed_depth() {
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    camera.use_reversed_depth();
+
+    let (front, behind) = front_and_behind();
+
+    let mut raycaster = Raycaster::default();
+    raycaster.set_from_camera(&Vector2::new(0.0, 0.0), &camera);
+
+    assert_eq!(
+        raycaster.intersect_object(&front, true).len(),
+        1,
+        "Sphere in front of the orthographic camera is intersected with reversed depth."
+    );
+    assert_eq!(
+        raycaster.intersect_object(&behind, true).len(),
+        0,
+        "Sphere behind the orthographic camera is not intersected with reversed depth."
     );
 }
 

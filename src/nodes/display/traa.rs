@@ -41,11 +41,13 @@
 //! the frame's update-before list and has rendered by the time TRAA's
 //! `updateBefore()` runs (three's own command dump: scene pass, then the
 //! history restart copy, the resolve, and the depth copy). The port
-//! asks for the pass explicitly at the top of `update_before()`; the frame
-//! guard makes the pass's own later reach a no-op.
+//! asks for what fills each input at the top of `update_before()`, in that
+//! order; the frame guard makes a pass's own later reach a no-op. The order
+//! shows when the depth is a pre pass's: it has rendered, shadow maps
+//! included, before the scene pass begins.
 //!
 //! Not ported: an orthographic camera (`viewZToOrthographicDepth`), a
-//! logarithmic or reversed depth buffer, a beauty node that is an `RTTNode`
+//! logarithmic depth buffer, a beauty node that is an `RTTNode`
 //! rather than a pass attachment, and a `velocity` other than the global one
 //! (`builder.context.velocity`).
 
@@ -85,8 +87,8 @@ const MAX_VELOCITY_LENGTH: f64 = 128.0;
 /// As with the other display nodes, the inputs are the textures three's
 /// `convertToTexture()` / `getTextureNode()` would hand over: the scene pass's
 /// `output` attachment, its depth texture and its `velocity` attachment. The
-/// pass must have an MRT with `velocity` on it, and the camera must be the
-/// pass's.
+/// depth can be a pre pass's. The velocity's pass must have an MRT with
+/// `velocity` on it, and the camera must be the passes'.
 pub fn traa(
     beauty: &Texture,
     depth: &DepthTexture,
@@ -101,9 +103,12 @@ pub struct TraaNode(Rc<TraaState>);
 
 /// The node's state, shared with the renderer's update-before registry.
 pub(crate) struct TraaState {
-    /// `this.beautyNode`'s texture, whose pass renders the scene.
+    /// The depth, velocity and beauty textures, in the order `setup()` builds
+    /// their nodes, and so the order what fills them runs in.
+    inputs: [usize; 3],
+    /// `this.beautyNode`'s texture.
     beauty: Texture,
-    /// `this.depthNode.value`, the pass's depth attachment.
+    /// `this.depthNode.value`, a pass's depth attachment.
     depth: DepthTexture,
     /// `this.camera`.
     camera: Rc<RefCell<PerspectiveCamera>>,
@@ -169,6 +174,7 @@ impl TraaNode {
         let node = to_var(None, texture_uv(&resolve.texture(), uv()));
 
         let state = Rc::new(TraaState {
+            inputs: [depth.id(), velocity.id(), beauty.id()],
             beauty: beauty.clone(),
             depth: depth.clone(),
             camera,
@@ -264,9 +270,12 @@ impl NodeUpdate for TraaState {
 
     /// `TRAANode.updateBefore( frame )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
-        // The scene pass first — see the module docs.
-        if let Some(pass) = crate::nodes::frame::texture_update(self.beauty.id()) {
-            renderer.update_before_node(&pass);
+        // What fills the inputs first, in the order `setup()` builds them —
+        // see the module docs.
+        for input in self.inputs {
+            if let Some(pass) = crate::nodes::frame::texture_update(input) {
+                renderer.update_before_node(&pass);
+            }
         }
 
         {

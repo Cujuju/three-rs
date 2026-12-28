@@ -52,7 +52,7 @@ use crate::materials::{
 };
 use crate::math::{Color, ColorSpace, Euler, EulerOrder, Quaternion, Vector2, Vector3};
 use crate::objects::{Bone, Group, Line, LineSegments, Mesh, Payload, Points, Sprite};
-use crate::textures::{Image, MinFilter, Texture, TextureFilter, Wrapping};
+use crate::textures::{Image, MinFilter, Texture, TextureFilter, TextureType, Wrapping};
 
 /// three.js' `ObjectLoader`.
 #[derive(Default)]
@@ -482,6 +482,8 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
         metalness = "metalness",
         sheen = "sheen",
         sheen_roughness = "sheenRoughness",
+        retroreflectivity = "retroreflectivity",
+        dispersion = "dispersion",
         specular_intensity = "specularIntensity",
         shininess = "shininess",
         clearcoat = "clearcoat",
@@ -705,13 +707,7 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, value));
         }
     }
-    for key in [
-        "dispersion",
-        "retroreflectivity",
-        "blendColor",
-        "blendAlpha",
-        "normalMapType",
-    ] {
+    for key in ["blendColor", "blendAlpha", "normalMapType"] {
         if number(json, key)?.is_some_and(|value| value != 0.0) {
             return Err(unsupported(key, &json[key]));
         }
@@ -876,6 +872,9 @@ fn parse_object(
         if let Some(frustum_culled) = boolean(data, "frustumCulled")? {
             object.frustum_culled = frustum_culled;
         }
+        if let Some(is_static) = boolean(data, "static")? {
+            object.is_static = is_static;
+        }
         if let Some(render_order) = number(data, "renderOrder")? {
             object.render_order = render_order;
         }
@@ -924,8 +923,14 @@ fn parse_light(data: &Value, light: &mut LightObject) -> Result<(), Error> {
     if boolean(json, "autoUpdate")? == Some(false) {
         return Err(unsupported("shadow autoUpdate", &json["autoUpdate"]));
     }
-    // `UnsignedByteType`, the default
-    constant(json, "mapType", &[(1009, ())])?;
+    let map_types = [
+        (1009, TextureType::UnsignedByte),
+        (1015, TextureType::Float),
+        (1016, TextureType::HalfFloat),
+    ];
+    if let Some(map_type) = constant(json, "mapType", &map_types)? {
+        shadow.map_type = map_type;
+    }
     if let Some(intensity) = number(json, "intensity")? {
         shadow.intensity = intensity;
     }

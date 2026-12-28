@@ -75,6 +75,8 @@ pub enum TextureCompareFunction {
     /// `LessEqualCompare`, what `ShadowNode.setupRenderTarget()` sets.
     #[default]
     LessEqual,
+    /// `GreaterEqualCompare`, what it sets for a reversed depth buffer.
+    GreaterEqual,
 }
 
 /// The state behind a [`DepthTexture`] handle.
@@ -305,7 +307,11 @@ impl DepthTexture {
             });
         }
 
-        self.0.borrow_mut().texture_type = texture_type;
+        let mut inner = self.0.borrow_mut();
+        if inner.texture_type != texture_type {
+            inner.texture_type = texture_type;
+            inner.gpu = None;
+        }
 
         Ok(())
     }

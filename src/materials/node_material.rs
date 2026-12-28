@@ -2,6 +2,8 @@
 //! `setupX()` methods it dispatches to. This is where a material turns into the
 //! statements the builder flows into the two shader stages.
 
+use std::rc::Rc;
+
 use super::environment;
 use super::fields::{Field, Flow};
 use super::phong::{self, LightDesc};
@@ -9,8 +11,10 @@ use super::physical::{self, Physical};
 use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
+use crate::addons::lighting::LightDataNode;
 use crate::lights::LightKind;
 use crate::math::{ColorSpace, Transfer};
+use crate::nodes::builder::current_context;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
@@ -49,6 +53,10 @@ pub struct SetupContext {
     /// both change the generated code, so they are part of the program's cache
     /// key by construction.
     pub lights: Vec<LightDesc>,
+    /// `DynamicLightsNode._dataNodes`: the lights `DynamicLighting` reads from
+    /// uniform arrays, which `lights` then leaves out. Their number is not
+    /// here, so it is not in the program's cache key.
+    pub light_data: Vec<Rc<LightDataNode>>,
     /// `RectAreaLightNode`'s `ltc_1` and `ltc_2`, when a light in the pass is
     /// a `RectAreaLight`. Which pair it is depends on the device
     /// (`float32Filterable`), so the renderer picks it.
@@ -155,9 +163,22 @@ pub struct SetupContext {
     /// [`ClippingContext`]: crate::nodes::clipping::ClippingContext
     #[doc(hidden)]
     pub clipping: Option<std::rc::Rc<crate::nodes::clipping::ClippingContext>>,
+    /// The indices of the shadow-casting lights whose `shadow.camera` is not
+    /// orthographic, which `ShadowNode.setupShadowCoord()` branches on under a
+    /// logarithmic depth buffer. Empty without one, so it keys nothing there.
+    #[doc(hidden)]
+    pub perspective_shadows: Vec<usize>,
 }
 
 impl SetupContext {
+    /// `NodeMaterialObserver.containsNode()`'s context half: `builder.context`
+    /// holds one of the values a pass or a light replaces.
+    pub(crate) fn has_context(&self) -> bool {
+        self.ambient_occlusion.is_some()
+            || self.indirect_diffuse.is_some()
+            || self.indirect_specular.is_some()
+    }
+
     /// `builder.hasGeometryAttribute( name )`, over
     /// [`geometry_attributes`](Self::geometry_attributes).
     pub(crate) fn has_geometry_attribute(&self, name: &str) -> bool {
@@ -388,6 +409,7 @@ pub fn shadow_material_for(
     source: &MeshBasicNodeMaterial,
     shadow_type: crate::lights::ShadowMapType,
 ) -> MeshBasicNodeMaterial {
+    let source = &*source.with_synced_nodes();
     let mut material = MeshBasicNodeMaterial::new();
     material.name = "ShadowMaterial";
     material.blending = Blending::No;
@@ -414,7 +436,12 @@ pub fn shadow_material_for(
     let map = source.map.as_ref().filter(|_| uses_alpha);
     let color = source.color_node.as_ref().filter(|_| uses_alpha);
     let cast = &source.cast_shadow_node;
-    material.color_node = Some(match (color, map, &source.mask_node, cast) {
+    // `material.maskShadowNode || material.maskNode`.
+    let mask = source
+        .mask_shadow_node
+        .as_ref()
+        .or(source.mask_node.as_ref());
+    material.color_node = Some(match (color, map, mask, cast) {
         // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
         // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
         // which is a flat four-component constant rather than a join.
@@ -449,13 +476,15 @@ pub fn shadow_material_for(
     material.displacement_scale = source.displacement_scale;
     material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
-    material.mask_node = source.mask_node.clone();
-    // `if ( material.positionNode && material.positionNode.isNode )
-    // overrideMaterial.positionNode = material.positionNode`, which
-    // `renderObject()` does for every override material: what the vertex stage
-    // displaces casts its shadow from where it is drawn. (The port has no
-    // `material.castShadowPositionNode` to replace it.)
-    material.position_node = source.position_node.clone();
+    material.mask_node = mask.cloned();
+    // `material.castShadowPositionNode`, else `material.positionNode`: what
+    // the vertex stage displaces casts its shadow from where it is drawn,
+    // unless the material says otherwise.
+    material.position_node = source
+        .cast_shadow_position_node
+        .as_ref()
+        .or(source.position_node.as_ref())
+        .cloned();
     material
 }
 
@@ -576,11 +605,21 @@ fn setup_diffuse_color(
         None if material.alpha_test > 0.0 => Some(material_alpha_test()),
         None => None,
     };
-    if let Some(alpha_test) = alpha_test {
-        fragment.push(if_then(
-            diffuse_color().w().less_than_equal(alpha_test),
-            vec![discard()],
-        ));
+    //
+    // With `alphaToCoverage` the test is an edge as wide as a pixel instead,
+    // which the coverage antialiases, and only what it empties is discarded.
+    // That reads the material alone, not the samples of the target.
+    if let Some(mut alpha_test) = alpha_test {
+        let alpha = diffuse_color().w();
+        if material.alpha_to_coverage {
+            fragment.push(alpha.assign(smoothstep(
+                alpha_test.clone(),
+                alpha_test.add(fwidth(alpha.clone())),
+                alpha.clone(),
+            )));
+            alpha_test = float(0.0);
+        }
+        fragment.push(if_then(alpha.less_than_equal(alpha_test), vec![discard()]));
     }
 
     // `if ( this.alphaHash === true ) diffuseColor.a.lessThan(
@@ -641,9 +680,42 @@ pub fn setup(
     // `builder.camera.isOrthographicCamera`, which `positionViewDirection`
     // branches on, is in scope for the whole build in three.
     crate::nodes::tsl::with_orthographic_camera(ctx.orthographic, || {
+        let _shadows = (!ctx.perspective_shadows.is_empty()).then(|| {
+            crate::nodes::builder::push_context(|cx| {
+                cx.perspective_shadows = ctx.perspective_shadows.clone();
+            })
+        });
         with_tangent_attribute(ctx.has_tangent_attribute, || {
             setup_tangent(material, ctx, fog)
         })
+    })
+}
+
+/// `NodeMaterial.setupDepth()`, under the `depthWrite || depthTest` guard
+/// `setup()` puts on it, and only in a pass that has a depth buffer: `depthNode`, else the renderer's MRT's `depth`
+/// output, else — with a logarithmic depth buffer — the fragment's own depth,
+/// which is linear under an orthographic camera.
+fn setup_depth(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Option<NodeRef> {
+    if !material.depth_write && !material.depth_test {
+        return None;
+    }
+    if current_context(|cx| cx.without_depth_buffer) {
+        return None;
+    }
+    if let Some(node) = &material.depth_node {
+        return Some(node.clone());
+    }
+    let mrt = ctx.mrt.as_ref().and_then(|context| context.node.as_ref());
+    if let Some(node) = mrt.and_then(|node| node.get("depth")) {
+        return Some(node);
+    }
+    current_context(|cx| cx.logarithmic_depth_buffer).then(|| {
+        let view_z = position_view().z();
+        if ctx.orthographic {
+            view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
+        } else {
+            view_z_to_logarithmic_depth(view_z, camera_near(), camera_far())
+        }
     })
 }
 
@@ -975,14 +1047,7 @@ fn setup_inner(
 
     MaterialFlow {
         pre_vertex_statements: pre_vertex,
-        // `if ( this.depthWrite === true || this.depthTest === true )` —
-        // three's own guard on `setupDepth()`. The port carries only the
-        // explicit `depthNode` branch; the logarithmic / orthographic
-        // fallbacks want `renderer.logarithmicDepthBuffer`, which no rung sets.
-        depth: material
-            .depth_node
-            .clone()
-            .filter(|_| material.depth_write || material.depth_test),
+        depth: setup_depth(material, ctx),
         fragment_statements: fragment,
         output,
         output_assign,
@@ -1005,6 +1070,8 @@ fn setup_inner(
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         orthographic_camera: ctx.orthographic,
         has_vertex_node: material.vertex_node.is_some(),
+        material_side: material.side,
+        flat_shading: material.flat_shading,
         position_view: crate::nodes::builder::current_context(|cx| cx.setup_position_view.clone()),
     }
 }
@@ -1499,10 +1566,12 @@ fn setup_unlit_flow(
     // )`, which defaults to `lightsNode.hasLights`.
     // The model then comes from the `lightsNode.context( { lightingModel
     // } )` the example wrapped the lights in.
+    let light_data = material_light_data(material, ctx);
     let custom_lighting = material.lighting_model.as_ref().and_then(|model| {
         let lights = (material.lights && !ctx.lighting_disabled) || material.lights_node.is_some();
         let list = material_lights(material, ctx);
-        (lights && model.is_required(!list.is_empty())).then_some((model, list))
+        (lights && model.is_required(!list.is_empty() || !light_data.is_empty()))
+            .then_some((model, list))
     });
 
     // `MeshBasicNodeMaterial.lights` is true in three, so a backdrop
@@ -1511,12 +1580,14 @@ fn setup_unlit_flow(
     // path for a backdrop or an environment map — for anything else the
     // `BasicLightingModel` sum is `DiffuseColor.rgb` again, and the
     // ladder's basic dumps were matched without it.
-    let basic_lit = !ctx.lighting_disabled && !material_lights(material, ctx).is_empty();
+    let basic_lit = !ctx.lighting_disabled
+        && !(material_lights(material, ctx).is_empty() && light_data.is_empty());
 
     let outgoing = if let Some((model, lights)) = custom_lighting {
         crate::materials::lighting_model::lights_node(
             model.as_ref(),
             &lights,
+            light_data,
             ctx.ltc.as_ref(),
             material.received_shadow_position_node.as_ref(),
             &|base| backdrop_blend(material, base),
@@ -1682,6 +1753,35 @@ fn setup_phong(
             }
         }
 
+        // `DynamicLightsNode.setupLightsNode()` puts the data nodes after the
+        // lights that have a node of their own.
+        for node in material_light_data(material, ctx) {
+            node.setup(
+                None,
+                &phong::DirectTarget::default(),
+                &mut |light_direction, light_color, dynamic, body| {
+                    if material.kind == MaterialKind::Toon {
+                        toon::direct(
+                            light_direction,
+                            light_color,
+                            material.gradient_map.as_ref(),
+                            dynamic,
+                            body,
+                        );
+                    } else {
+                        phong::direct(
+                            light_direction,
+                            light_color,
+                            specular.then(|| material_specular_strength(material)),
+                            dynamic,
+                            body,
+                        );
+                    }
+                },
+                fragment,
+            );
+        }
+
         // `IrradianceNode( lightMap )`, then `AONode`, after the scene's lights
         // and before `indirect()`. A pass with lighting disabled collects no
         // `materialLightings`, so neither is there.
@@ -1759,10 +1859,23 @@ fn material_lights(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Vec<
         Some(subset) => ctx
             .lights
             .iter()
-            .filter(|light| subset.contains(&light.index))
-            .cloned()
+            .enumerate()
+            .filter(|(i, _)| subset.contains(i))
+            .map(|(_, light)| light.clone())
             .collect(),
         None => ctx.lights.clone(),
+    }
+}
+
+/// The data nodes of the scene's `DynamicLightsNode`. A `lightsNode` of the
+/// material's own takes that node's place, and `lights( [ … ] )` has none.
+fn material_light_data<'a>(
+    material: &MeshBasicNodeMaterial,
+    ctx: &'a SetupContext,
+) -> &'a [Rc<LightDataNode>] {
+    match &material.lights_node {
+        Some(_) => &[],
+        None => &ctx.light_data,
     }
 }
 
@@ -1891,8 +2004,11 @@ fn setup_standard(
     // The `float()` matters when the node is wider than a float, as a bare
     // `texture( map )` is: `DiffuseContribution` then takes `1 - map.x` on
     // every channel, not `1 - map.rgb` (`webgpu_lights_selective`, §46).
+    //
+    // It also makes a node of its own that the shader reads twice, so three
+    // hoists it into a `nodeConst` whatever is inside, a constant included.
     let metalness_node = match &material.metalness_node {
-        Some(node) => node.to_float(),
+        Some(node) => crate::nodes::tsl::to_const(None, node.to_float()),
         None => material_metalness_value(),
     };
     fragment.push(metalness().assign(metalness_node.clone()));
@@ -1958,7 +2074,7 @@ fn setup_standard(
 
     // `MeshPhysicalNodeMaterial.setupVariants()`, after
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
-    // iridescence, then anisotropy.
+    // retroreflection, iridescence, then anisotropy.
     //
     // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
     // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
@@ -2008,6 +2124,18 @@ fn setup_standard(
     if use_sheen {
         fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
         fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+    }
+
+    // RETROREFLECTION, gated on `useRetroreflection` — `this.retroreflectivity
+    // > 0 || this.retroreflectivityNode !== null`.
+    let use_retroreflection = table.reads(Field::Retroreflectivity)
+        && (material.retroreflectivity > 0.0 || material.retroreflectivity_node.is_some());
+    if use_retroreflection {
+        let value = match &material.retroreflectivity_node {
+            Some(node) => node.to_float(),
+            None => material_retroreflectivity(),
+        };
+        fragment.push(retroreflectivity().assign(value));
     }
 
     // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
@@ -2078,6 +2206,9 @@ fn setup_standard(
     } else {
         None
     };
+    // `useDispersion` — `this.dispersion > 0 || this.dispersionNode !== null`.
+    let use_dispersion = table.reads(Field::Dispersion)
+        && (material.dispersion > 0.0 || material.dispersion_node.is_some());
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
         let transmission_value = match &material.transmission_map {
@@ -2093,6 +2224,13 @@ fn setup_standard(
         fragment.push(thickness().assign(thickness_value));
         fragment.push(attenuation_distance().assign(material_attenuation_distance()));
         fragment.push(attenuation_color().assign(material_attenuation_color()));
+        if use_dispersion {
+            let value = match &material.dispersion_node {
+                Some(node) => node.to_float(),
+                None => material_dispersion(),
+            };
+            fragment.push(dispersion().assign(value));
+        }
     }
 
     fragment.push(emissive_color().assign(material_emissive_value(material)));
@@ -2107,10 +2245,17 @@ fn setup_standard(
     // lightsNode.getScope().hasLights ) )`. With neither, `setupOutgoingLight()`
     // stands as it is: `DiffuseColor.rgb`.
     let scene_lighting = material.lights && !ctx.lighting_disabled;
+    // `NodeMaterial.setupEnvironment()`: `envNode`, then `envMap`.
     let material_environment = material
-        .pmrem_env
+        .env_node
         .clone()
-        .map(environment::Environment::Pmrem);
+        .map(environment::Environment::Node)
+        .or_else(|| {
+            material
+                .pmrem_env
+                .clone()
+                .map(environment::Environment::Pmrem)
+        });
     let environment = material_environment
         .as_ref()
         .or(ctx.environment.as_ref())
@@ -2120,13 +2265,22 @@ fn setup_standard(
     } else {
         Vec::new()
     };
+    let light_data = if scene_lighting {
+        material_light_data(material, ctx)
+    } else {
+        &[]
+    };
 
     // The light map's `IrradianceNode` and the `AONode` are `materialLightings`
     // too, so a light-mapped or occluded material runs the chain even with no
     // light and no environment.
     let has_light_map = material.light_map_node.is_some() || material.light_map.is_some();
     let outgoing = if scene_lighting
-        && (environment.is_some() || has_light_map || has_ao || !lights.is_empty())
+        && (environment.is_some()
+            || has_light_map
+            || has_ao
+            || !lights.is_empty()
+            || !light_data.is_empty())
     {
         // `LightingContextNode`'s accumulators. three.js declares each at the
         // point of its first use; hoisting the zeros here is the one
@@ -2149,6 +2303,8 @@ fn setup_standard(
             use_diffuse_roughness,
             use_iridescence,
             use_anisotropy,
+            use_retroreflection,
+            use_dispersion,
             opaque_frame,
             fragment,
         );
@@ -2165,10 +2321,27 @@ fn setup_standard(
             );
         }
 
+        for node in light_data {
+            node.setup(
+                None,
+                &phong::DirectTarget::default(),
+                &mut |light_direction, light_color, dynamic, body| {
+                    model.direct_to(light_direction, light_color, dynamic, body);
+                },
+                fragment,
+            );
+        }
+
         // `EnvironmentNode` is a lighting node, so it adds to `radiance` and
         // `irradiance` after the scene's lights and before `indirect()`.
         if let Some(environment) = environment {
-            environment::setup(environment, use_anisotropy, use_clearcoat, fragment);
+            environment::setup(
+                environment,
+                use_anisotropy,
+                use_clearcoat,
+                use_retroreflection,
+                fragment,
+            );
         }
         light_map_irradiance(material, fragment);
         // `AONode( context.ambientOcclusion )`, the last entry

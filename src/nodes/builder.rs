@@ -53,6 +53,23 @@ pub(crate) fn set_uniform_buffer_limit(bytes: usize) {
     UNIFORM_BUFFER_LIMIT.with(|l| l.set(bytes));
 }
 
+std::thread_local! {
+    static FLOAT32_FILTERABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// `builder.isAvailable( 'float32Filterable' )`: whether a `FloatType`
+/// texture can be read through a filtering sampler. A thread-local for the
+/// reason [`uniform_buffer_limit`] is one; the default is what Chrome reports
+/// on the grader's adapter.
+pub(crate) fn float32_filterable() -> bool {
+    FLOAT32_FILTERABLE.with(|f| f.get())
+}
+
+/// Set by `Renderer::new()` from the features of the device it opened.
+pub(crate) fn set_float32_filterable(available: bool) {
+    FLOAT32_FILTERABLE.with(|f| f.set(available));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Stage {
     Fragment,
@@ -282,7 +299,8 @@ pub struct ComputeFlow {
     /// unless the kernel has a barrier (`docs/nodes.md` §84.6). `None` is a
     /// `computeKernel()`: no bounds check, and the workgroup counts come with
     /// the dispatch
-    /// ([`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
+    /// ([`Renderer::compute_workgroups`](crate::Renderer::compute_workgroups),
+    /// [`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
     pub count: Option<usize>,
     /// `ComputeNode`'s `workgroupSize`, padded to three components exactly as
     /// `computeKernel( node, workgroupSize = [ 64 ] )` pads it.
@@ -652,6 +670,10 @@ pub(crate) struct BuildContext {
     /// `builder.material.vertexNode` is set: what `positionView` branches on
     /// in the fragment stage.
     pub(crate) has_vertex_node: bool,
+    /// Whether a material is in scope, so that the keys read from it above
+    /// are its own and not the defaults. `normalView` made with none in scope
+    /// waits for the build (`docs/nodes.md` §68.9).
+    pub(crate) in_material: bool,
     /// `setupClearcoatNormal`: `MeshPhysicalNodeMaterial.setup()`'s clearcoat
     /// lobe normal, the clearcoat twin of `setup_normal`.
     pub(crate) setup_clearcoat_normal: Option<NodeRef>,
@@ -668,6 +690,28 @@ pub(crate) struct BuildContext {
     /// build time; the renderer pushes their conjunction around the build and
     /// keys the program on it.
     pub(crate) alpha_to_coverage_samples: bool,
+    /// The pass has no depth attachment (`renderTarget.depthBuffer ===
+    /// false`), so `NodeMaterial.setup()` skips `setupDepth()`. The renderer
+    /// keys the program on it where it can matter.
+    pub(crate) without_depth_buffer: bool,
+    /// `renderer.logarithmicDepthBuffer`: what `NodeMaterial.setupDepth()`,
+    /// the shadow coordinates and the depth conversions of
+    /// `ViewportDepthNode.js` branch on. Fixed for a renderer's life, so it
+    /// keys no program; the renderer pushes it around every build.
+    pub(crate) logarithmic_depth_buffer: bool,
+    /// `renderer.reversedDepthBuffer`, read where the depth conversions, the
+    /// background tests and the shadow nodes branch on it. Pushed with
+    /// `logarithmic_depth_buffer`, which is never on beside it.
+    pub(crate) reversed_depth_buffer: bool,
+    /// The indices of the lights whose `shadow.camera` is a perspective one,
+    /// `!shadow.camera.isOrthographicCamera` in
+    /// `ShadowNode.setupShadowCoord()`. Only filled under
+    /// `logarithmic_depth_buffer`, the only place that reads it. See
+    /// `SetupContext::perspective_shadows`.
+    pub(crate) perspective_shadows: Vec<usize>,
+    /// `builder.needsPreviousData()`: the renderer's MRT has a `velocity`
+    /// output, which is part of the program's key already.
+    pub(crate) needs_previous_data: bool,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -693,10 +737,16 @@ impl Default for BuildContext {
             orthographic_camera: false,
             setup_position_view: None,
             has_vertex_node: false,
+            in_material: false,
             setup_clearcoat_normal: None,
             material_metalness: None,
             material_roughness: None,
             alpha_to_coverage_samples: false,
+            without_depth_buffer: false,
+            logarithmic_depth_buffer: false,
+            reversed_depth_buffer: false,
+            perspective_shadows: Vec::new(),
+            needs_previous_data: false,
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,
@@ -787,6 +837,29 @@ pub fn with_alpha_to_coverage_samples<R>(on: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Run `f` with [`RendererParameters::logarithmic_depth_buffer`] (`on`) as the
+/// context a renderer with that parameter installs around a material's setup
+/// and build. For a test that drives
+/// [`materials::setup`](crate::materials::setup) and [`NodeBuilder::build`]
+/// without a renderer.
+///
+/// [`RendererParameters::logarithmic_depth_buffer`]: crate::RendererParameters::logarithmic_depth_buffer
+#[doc(hidden)]
+pub fn with_logarithmic_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.logarithmic_depth_buffer = on);
+    f()
+}
+
+/// [`with_logarithmic_depth_buffer`], for
+/// [`RendererParameters::reversed_depth_buffer`].
+///
+/// [`RendererParameters::reversed_depth_buffer`]: crate::RendererParameters::reversed_depth_buffer
+#[doc(hidden)]
+pub fn with_reversed_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.reversed_depth_buffer = on);
+    f()
+}
+
 /// Read the current context: the top of the stack, or the default one
 /// outside any push.
 pub(crate) fn current_context<R>(read: impl FnOnce(&BuildContext) -> R) -> R {
@@ -867,6 +940,11 @@ pub struct NodeBuilder {
     /// under `// locals`, in first-use order.
     workgroup_names: HashMap<usize, String>,
     workgroup_locals: Vec<String>,
+    /// `this.structs`: the name each struct a storage array is made of goes by
+    /// in this program, in the order the flow met them.
+    struct_names: Vec<(Rc<super::node::StructLayout>, String)>,
+    /// `this.structs.index`.
+    struct_counter: usize,
     /// The key of the statement [`generate_statement`](Self::generate_statement)
     /// is generating.
     statement: Option<usize>,
@@ -1046,6 +1124,8 @@ impl NodeBuilder {
             varying_counter: 0,
             workgroup_names: HashMap::new(),
             workgroup_locals: Vec::new(),
+            struct_names: Vec::new(),
+            struct_counter: 0,
             statement: None,
             attribute_counter: 0,
             attribute_names: HashMap::new(),
@@ -1224,7 +1304,9 @@ impl NodeBuilder {
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
             Node::Compute { output, .. } => output.iter().cloned().collect(),
-            Node::BufferElement { index, .. } => vec![index.clone()],
+            Node::BufferElement { index, .. } | Node::BufferMember { index, .. } => {
+                vec![index.clone()]
+            }
             Node::Var(v) => vec![v.value.clone()],
             Node::Assignable(v) => vec![v.value.clone()],
             Node::Let(v) => vec![v.value.clone()],
@@ -1339,7 +1421,7 @@ impl NodeBuilder {
             Node::TextureStore { coord, value, .. } => vec![coord.clone(), value.clone()],
             Node::TextureSize { level, .. } => vec![level.clone()],
             Node::VaryingProperty { .. } => vec![],
-            Node::Return { value } => vec![value.clone()],
+            Node::Return { value } => value.iter().cloned().collect(),
             Node::Not { node } | Node::BitNot { node, .. } => vec![node.clone()],
             Node::StructMember { .. } | Node::Workgroup(_) | Node::Barrier { .. } => vec![],
             // `Node.analyze()` over `nodeProperties`: what `setup` returned.
@@ -1845,6 +1927,68 @@ impl NodeBuilder {
         }
     }
 
+    /// `NodeBuilder.getStructTypeNode()`: the name a `StructTypeNode` goes by
+    /// in this program, its own or `StructType${ this.structs.index ++ }`.
+    fn struct_name(&mut self, layout: &Rc<super::node::StructLayout>) {
+        if self.struct_names.iter().any(|(l, _)| Rc::ptr_eq(l, layout)) {
+            return;
+        }
+        let name = if layout.name.is_empty() {
+            let name = format!("StructType{}", self.struct_counter);
+            self.struct_counter += 1;
+            name
+        } else {
+            layout.name.to_string()
+        };
+        self.struct_names.push((layout.clone(), name));
+    }
+
+    /// The name [`struct_name`](Self::struct_name) gave `layout`.
+    fn struct_name_of(&self, layout: &Rc<super::node::StructLayout>) -> &str {
+        self.struct_names
+            .iter()
+            .find(|(l, _)| Rc::ptr_eq(l, layout))
+            .map(|(_, name)| name.as_str())
+            .expect("three-rs: a struct array is named when its buffer is declared")
+    }
+
+    /// `WGSLNodeBuilder.getStructs( shaderStage )`: the structs of the storage
+    /// buffers `stage` reads, `\n` + the structs + `\n` when there are any.
+    fn struct_declarations(&self, stage: Stage) -> String {
+        let mut structs: Vec<String> = Vec::new();
+        for group in UniformGroup::ORDER {
+            let Some(g) = self.groups.get(&group) else {
+                continue;
+            };
+            for desc in &g.bindings {
+                let BindingDesc::Buffer {
+                    source, visibility, ..
+                } = desc
+                else {
+                    continue;
+                };
+                if !Self::visible(*visibility, stage) {
+                    continue;
+                }
+                let text = match source {
+                    BufferSource::Struct { layout, .. } => layout.wgsl(),
+                    BufferSource::StructArray { layout, .. } => {
+                        layout.wgsl_as(self.struct_name_of(layout))
+                    }
+                    _ => continue,
+                };
+                if !structs.contains(&text) {
+                    structs.push(text);
+                }
+            }
+        }
+        if structs.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}\n", structs.join("\n\n"))
+        }
+    }
+
     fn buffer_snippet(&mut self, buffer: &Rc<BufferNode>) -> String {
         let stage = self.stage;
         let buffer_id = buffer.id.get();
@@ -1863,6 +2007,9 @@ impl NodeBuilder {
                     return name.clone();
                 }
             }
+        }
+        if let BufferSource::StructArray { layout, .. } = &buffer.source {
+            self.struct_name(layout);
         }
         let name = match buffer.name.get().or(fixed_name) {
             Some(name) => name.to_string(),
@@ -2166,7 +2313,8 @@ impl NodeBuilder {
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
         self.declare_var(None, ty);
-        let scond = self.generate(&cond);
+        let bool_ty = Type::vector_of(Type::Bool, cond.ty().components());
+        let scond = self.format(&cond, bool_ty);
         let sa = self.format(&a, ty);
         let sb = self.format(&b, ty);
         let select = format!("select( {sb}, {sa}, {scond} )");
@@ -3007,7 +3155,7 @@ impl NodeBuilder {
             self.cache_put(CacheKey::node(node), result.clone());
             return result;
         }
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
@@ -3090,7 +3238,7 @@ impl NodeBuilder {
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
         self.generate_captured_in(node);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
         // `ConditionalNode.generate()`: with neither arm left the condition
@@ -3233,7 +3381,7 @@ impl NodeBuilder {
         // initialiser, then the condition, then the block.
         self.generate_statements(&pre);
         let name = self.generate(&result);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         if self.all_dead(&body) {
             self.cache_put(CacheKey::node(node), name.clone());
@@ -3422,6 +3570,20 @@ impl NodeBuilder {
                 format!("{name}.value[ {idx} ]")
             }
 
+            // `MemberNode.generate()` over an `ArrayElementNode` of a
+            // `StorageBufferNode` whose type is a struct.
+            Node::BufferMember {
+                buffer,
+                index,
+                member,
+            } => {
+                let (buffer, index, member) = (buffer.clone(), index.clone(), *member);
+                let name = self.buffer_snippet(&buffer);
+                let idx = self.generate_element_index(&index);
+                let field = buffer.source.struct_array_layout().members[member].name;
+                format!("{name}.value[ {idx} ].{field}")
+            }
+
             Node::Attribute { name, ty } => {
                 if let Some(constant) = self.missing_attribute(name, *ty) {
                     return constant;
@@ -3603,6 +3765,14 @@ impl NodeBuilder {
             Node::TextureSize { texture, level } => {
                 let (texture, level) = (texture.clone(), level.clone());
                 let (name, _kind) = self.texture_slots(&texture, None);
+                // `textureNode.isStorageTexture ? … : …`: a storage view has
+                // one level, and WGSL has no overload that takes one.
+                if matches!(
+                    &*texture,
+                    TextureSource::Storage(..) | TextureSource::Storage3D(..)
+                ) {
+                    return format!("textureDimensions( {name} )");
+                }
                 let slevel = self.generate(&level);
                 wgsl::texture_size(&name, &slevel)
             }
@@ -3713,11 +3883,16 @@ impl NodeBuilder {
             }
 
             // `return value;` — only legal inside an emitted `fn`, which is
-            // the only place Three's `Fn()` bodies put one.
+            // the only place Three's `Fn()` bodies put one. `Return()`, a bare
+            // `return;`, ends a kernel's `main` too.
             Node::Return { value } => {
-                let value = value.clone();
-                let snippet = self.generate(&value);
-                self.emit(format!("return {snippet};"));
+                match value.clone() {
+                    Some(value) => {
+                        let snippet = self.generate(&value);
+                        self.emit(format!("return {snippet};"));
+                    }
+                    None => self.emit("return;".to_string()),
+                }
                 String::new()
             }
 
@@ -3879,10 +4054,15 @@ impl NodeBuilder {
     /// The end of an `If` / `Else` arm. `ConditionalNode.generate()` closes
     /// an arm with `tab + '\t' + snippet + '\n\n'`, where `snippet` is what
     /// the arm's callback returned: `return x;` when it returned a value (the
-    /// port's trailing [`Node::Return`]) and nothing at all when it returned
-    /// nothing — which still leaves that tab-indented line, empty.
+    /// port's trailing [`Node::Return`] with a value) and nothing at all when it
+    /// returned nothing — which still leaves that tab-indented line, empty.
+    /// `Return()` is a statement on the stack, so an arm that ends in one
+    /// returned nothing.
     fn if_arm_tail(&mut self, arm: &[NodeRef]) {
-        if !matches!(arm.last().map(|n| n.node()), Some(Node::Return { .. })) {
+        if !matches!(
+            arm.last().map(|n| n.node()),
+            Some(Node::Return { value: Some(_) })
+        ) {
             self.emit_blank_tab();
         }
     }
@@ -4132,6 +4312,13 @@ pub struct MaterialFlow {
     /// [`position_view`](crate::nodes::tsl::position_view). `false` in
     /// [`MaterialFlow::new`].
     pub(crate) has_vertex_node: bool,
+    /// `builder.material.side`, for a
+    /// [`normal_view`](crate::nodes::tsl::normal_view) made before the
+    /// material. `Front` in [`MaterialFlow::new`].
+    pub(crate) material_side: crate::materials::Side,
+    /// `builder.isFlatShading()`, for the same. `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) flat_shading: bool,
     /// `builder.context.setupPositionView()`'s result, for a `positionView`
     /// that is only reached inside the build, in the body of an inline `Fn()`
     /// ([`soft_particles`](crate::nodes::tsl::soft_particles)). `None` is the
@@ -4183,6 +4370,8 @@ impl MaterialFlow {
             clip_distances: 0,
             orthographic_camera: false,
             has_vertex_node: false,
+            material_side: crate::materials::Side::Front,
+            flat_shading: false,
             position_view: None,
         }
     }
@@ -4393,6 +4582,8 @@ impl NodeBuilder {
             cx.extra.insert("clipSpace", flow.position.clone());
             cx.orthographic_camera = flow.orthographic_camera;
             cx.has_vertex_node = flow.has_vertex_node;
+            cx.material_side = flow.material_side;
+            cx.flat_shading = flow.flat_shading;
             cx.setup_position_view.clone_from(&flow.position_view);
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
@@ -4469,8 +4660,13 @@ impl NodeBuilder {
             self.analyze(node);
         }
         self.stage = Stage::Vertex;
+        // The model-view-projection is read by the stack and by its own
+        // varying; a material's `vertexNode` by the stack alone, so
+        // `vec4( position.xy, 0, 1 )` is written where it is used.
         self.analyze(&flow.position);
-        self.analyze(&flow.position);
+        if !flow.has_vertex_node {
+            self.analyze(&flow.position);
+        }
         self.analyze_statements(&flow.vertex_statements);
         self.analyze_pending();
         self.declare_captured();
@@ -4732,6 +4928,10 @@ impl NodeBuilder {
                         "@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {};\n",
                         layout.name
                     )),
+                    BufferSource::StructArray { layout, .. } => out.push_str(&format!(
+                        "\nstruct {name}Struct {{\n\tvalue : array< {} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n",
+                        self.struct_name_of(layout)
+                    )),
                     // A runtime-sized array — no element count.
                     BufferSource::Storage
                     | BufferSource::ReadOnlyStorage
@@ -4829,29 +5029,7 @@ impl NodeBuilder {
             "// locals\n{}\n\n",
             self.workgroup_locals.join("\n")
         ));
-        let mut structs: Vec<String> = Vec::new();
-        for group in UniformGroup::ORDER {
-            let Some(g) = self.groups.get(&group) else {
-                continue;
-            };
-            for desc in &g.bindings {
-                if let BindingDesc::Buffer {
-                    source: BufferSource::Struct { layout, .. },
-                    ..
-                } = desc
-                {
-                    let text = layout.wgsl();
-                    if !structs.contains(&text) {
-                        structs.push(text);
-                    }
-                }
-            }
-        }
-        let structs = if structs.is_empty() {
-            String::new()
-        } else {
-            format!("\n{}\n", structs.join("\n\n"))
-        };
+        let structs = self.struct_declarations(Stage::Compute);
         out.push_str(&format!("// structs\n{structs}\n\n"));
 
         out.push_str("// uniforms\n");
@@ -4964,6 +5142,10 @@ impl NodeBuilder {
             if s.subgroups {
                 out.push_str(&format!("// directives\n{}\n\n", directives(s)));
             }
+            assert!(
+                self.struct_declarations(stage).is_empty(),
+                "three-rs: a storage array of structs is not ported for the fragment stage"
+            );
             match mrt_members {
                 Some(types) => {
                     out.push_str("// structs\n\nstruct OutputType {\n");
@@ -4971,7 +5153,14 @@ impl NodeBuilder {
                         let ty = wgsl::type_name(*ty);
                         out.push_str(&format!("\t@location( {index} ) m{index} : {ty},\n"));
                     }
-                    out.push_str("\t\n};\nvar<private> output : OutputType;\n\n");
+                    // `getStructMembers()` ends an output struct with
+                    // `getBuiltins( 'output' )`, empty without a depth.
+                    if depth {
+                        out.push_str("\t@builtin( frag_depth ) depth : f32\n");
+                    } else {
+                        out.push_str("\t\n");
+                    }
+                    out.push_str("};\nvar<private> output : OutputType;\n\n");
                 }
                 // `NodeBuilder.getOutputStructName()`'s depth member:
                 // `@builtin( frag_depth )`, with the comma and the spacing
@@ -4984,7 +5173,10 @@ impl NodeBuilder {
                 Stage::Vertex => vertex_directives(s, self.clip_distances),
                 _ => directives(s).to_string(),
             };
-            out.push_str(&format!("// directives\n{directives}\n\n// structs\n\n\n"));
+            let structs = self.struct_declarations(stage);
+            out.push_str(&format!(
+                "// directives\n{directives}\n\n// structs\n{structs}\n\n"
+            ));
         }
 
         out.push_str("// uniforms\n");

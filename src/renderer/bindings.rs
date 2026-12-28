@@ -83,6 +83,14 @@ pub(super) enum SlotOwner {
     /// Sub-camera `i` of an `ArrayCamera`: its `cameraIndex` buffer, holding
     /// `i`, shared by every draw — `cameraData.indexesGPU[ i ]`.
     CameraIndex(u32),
+    /// The render group the draws of one bundle share, per program. The bundle
+    /// key names the camera and the output, and `nesting` keeps a render inside
+    /// a draw off the buffers of the pass it interrupts.
+    Bundle {
+        bundle: u64,
+        program: u64,
+        nesting: u32,
+    },
 }
 
 /// One persistent per-draw buffer: the owner, the bind group and the binding
@@ -196,14 +204,10 @@ impl SamplerKey {
                     min_filter: filter(inner.min_filter),
                     mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                     anisotropy_clamp: 1,
-                    compare: Some(match inner.compare_function {
-                        TextureCompareFunction::Less => wgpu::CompareFunction::Less,
-                        TextureCompareFunction::LessEqual => wgpu::CompareFunction::LessEqual,
-                    }),
+                    compare: Some(compare_function(inner.compare_function)),
                 }
             }
-            // `compareFunction = LessEqualCompare` makes this a comparison
-            // sampler; the filters are the shadow type's (`LinearFilter` for
+            // Its `compareFunction` makes this a comparison sampler; the filters are the shadow type's (`LinearFilter` for
             // PCF, `NearestFilter` otherwise).
             TextureSource::CubeDepth(cube) => {
                 let inner = cube.inner().borrow();
@@ -213,7 +217,7 @@ impl SamplerKey {
                     min_filter: filter(inner.min_filter),
                     mipmap_filter: wgpu::MipmapFilterMode::Nearest,
                     anisotropy_clamp: 1,
-                    compare: Some(wgpu::CompareFunction::LessEqual),
+                    compare: Some(compare_function(inner.compare_function)),
                 }
             }
             // `Data3DTexture`: wrapS/T/R and the two filters, no anisotropy
@@ -395,6 +399,15 @@ pub(super) fn padded(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
         let mut padded = bytes.to_vec();
         padded.resize(bytes.len().next_multiple_of(4), 0);
         std::borrow::Cow::Owned(padded)
+    }
+}
+
+/// `WebGPUConstants.GPUCompareFunction` for a texture's `compareFunction`.
+fn compare_function(function: TextureCompareFunction) -> wgpu::CompareFunction {
+    match function {
+        TextureCompareFunction::Less => wgpu::CompareFunction::Less,
+        TextureCompareFunction::LessEqual => wgpu::CompareFunction::LessEqual,
+        TextureCompareFunction::GreaterEqual => wgpu::CompareFunction::GreaterEqual,
     }
 }
 

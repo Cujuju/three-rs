@@ -160,10 +160,16 @@ fn tile(index: usize, tiles_x: usize, tiles_y: usize) -> (Vector2, Vector2) {
 }
 
 impl ShadowBaseNode for TileShadowNode {
-    fn update_before(&self, _camera: &dyn RenderCamera) -> Vec<ObjectRef> {
+    fn update_before(&self, camera: &dyn RenderCamera) -> Vec<ObjectRef> {
         let Some(light) = self.light.upgrade() else {
             return Vec::new();
         };
+        // The owner's shadow matrix, which `setup()` reads depth through, has the
+        // renderer's kind of depth, and so has every camera it draws with.
+        let reversed_depth = camera.reversed_depth();
+        with_shadow(&light, |shadow| {
+            shadow.camera.set_reversed_depth(reversed_depth);
+        });
         let is_new = self.lights.borrow().is_empty();
         if is_new {
             self.init(&light);
@@ -229,6 +235,7 @@ impl ShadowBaseNode for TileShadowNode {
                     bottom + y.y * height,
                     bottom + y.x * height,
                 );
+                shadow.camera.set_reversed_depth(reversed_depth);
                 shadow.camera.set_near(near);
                 shadow.camera.set_far(far);
                 shadow.camera.update_projection_matrix();

@@ -1175,9 +1175,11 @@ the first time it sees this one, which is three's `computeNode.onInit`.
 `ComputeFlow::new( statements, count )` is `.compute( count )` with three's
 default `[ 64 ]` workgroup; the other three are fields set afterwards.
 `ComputeFlow::kernel( statements )` is `computeKernel()`: no count, so no
-guard, and the workgroup counts come with the dispatch. As in three, a dispatch
-takes its size from one or the other. `compute_indirect()` refuses a counted
-flow and `compute()` a countless one, both with `Error::ComputeDispatchSize`.
+guard, and the workgroup counts come with the dispatch:
+`compute_workgroups( flow, [ x, y, z ] )` is three's
+`compute( flow, [ x, y, z ] )`. As in three, a dispatch takes its size from one
+or the other. `compute_workgroups()` and `compute_indirect()` refuse a counted
+flow and `compute()` a countless one, all with `Error::ComputeDispatchSize`.
 
 `NodeBuilder::build_compute()` mirrors `build()`: analyze, generate, assemble.
 Three things differ.
@@ -2698,7 +2700,7 @@ the glow missing. §26.6 lists the pixel counts.
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+* **Dispersion (§108), iridescence, sheen, retroreflection.** Other flags of the same
   lighting model; none is in this glTF.
 
 ### 26.6 What the pixels found
@@ -5145,9 +5147,9 @@ helper takes a one-time copy of the camera's world matrix instead. That is a
 divergence, and `webgpu_camera` never shows it: the orthographic helper is
 hidden on every frame the page draws.
 
-`camera.reversedDepth` is not on the port's cameras, so `update()` takes
-near/far from the coordinate system alone. `toneMapped: false` has no
-counterpart, as with `GridHelper`.
+`update()` takes near/far from the coordinate system and
+`camera.reversedDepth`, as three does. `toneMapped: false` has no counterpart,
+as with `GridHelper`.
 
 ### 50.4 A legacy `PointsMaterial` is opaque
 
@@ -6173,7 +6175,7 @@ arithmetic, and `tests/traa_frames.rs` allows for it.
 ### 63.3 Not ported
 
 - An orthographic camera (`viewZToOrthographicDepth`).
-- Logarithmic and reversed depth buffers.
+- A logarithmic depth buffer.
 - A beauty node that is an `RTTNode` rather than a pass attachment.
 - A `velocity` other than the global one (`builder.context.velocity`).
 - `depthThreshold`, `edgeDepthDiff` and `maxVelocityLength` as settable
@@ -6775,6 +6777,10 @@ scope. `direction_to_face_direction( vector, side )` therefore takes the side
 as a parameter. Its front, back and double-sided arms are each gated.
 The port's internal `negate_on_back_side()`, which runs inside a material's
 setup or a `material_normal` scope, still reads the side from the context.
+`normal_view()` needs no such parameter (§68.9).
+A `normalNode` a page builds from `normalView`, such as a `bumpMap()`, is built
+inside `with_material_side( side, … )`, which puts the side there. Turning the
+finished normal instead is not the same: the bump's gradient would turn too.
 
 ### 68.4 The `MaterialNode` scopes take the material
 
@@ -6857,6 +6863,27 @@ comment naming the section it relies on:
 - **`ToneMapping::Cineon`**: the node's `main` passes `color.rgb` of a
   `vec4` where the standalone probe passes a `vec3`. The gate checks that the
   call is present and compares the emitted `fn` with three's.
+
+### 68.9 `normal_view()` made before the material
+
+`normalView` is `negateOnBackSide( normalViewGeometry )`, and three reads
+`builder.material.side` when it builds it. A graph that calls `normal_view()`
+before any material exists used to get the front side's normal. Now it gets
+`NormalViewFn`, a `CustomNode` in the shape of `positionView`'s (§101), whose
+`setup()` runs in the build. The flow carries the material's `side` and
+`flat_shading` to it. Inside a material's setup, or a `material_normal` scope,
+the node is still made at once.
+
+A fixed side would not do. A double-sided transmissive material is drawn as
+two, back faces then front faces, from one graph, and so is its shadow.
+`webgpu_volume_caustics` raises `normalView.z` to a power in its emissive
+colour and its `castShadowNode`. On the back faces the unflipped `z` is
+negative and the power has no value, so the duck's back gave no light.
+
+Not covered: a material's `normalNode`, `normalMap` or `bumpMap` is not
+reached from a node made this way, as before. It reads the geometric normal
+where three reads the material's. `normal_view_geometry()` made outside a
+material is still the smooth one.
 
 ## 69. `SSGINode` (`webgpu_postprocessing_ssgi`)
 
@@ -7683,10 +7710,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`,
-  `gapSize`, `dispersion` and `retroreflectivity` are `PropertyNode`s, named
-  fragment vars that three's physical or line material assigns. In the port
-  each would be a var nothing assigns.
+- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`
+  and `gapSize` are `PropertyNode`s, named fragment vars that three's physical
+  or line material assigns. In the port each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7705,10 +7731,10 @@ The features they wait on:
   They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
   `Line2`'s `useDash` branch and its `instanceDistanceStart` /
   `instanceDistanceEnd` attributes.
-- **`dispersion` and `materialDispersion`.** They need a dispersion field and
-  the dispersion loop in `getIBLVolumeRefraction`.
-- **`retroreflectivity` and `materialRetroreflectivity`.** They need the field
-  and the retroreflective lobe in `PhysicalLightingModel.direct()`.
+
+`retroreflectivity` and `materialRetroreflectivity` came with
+`webgpu_materials_retroreflection` (§106), `dispersion` and
+`materialDispersion` with `webgpu_loader_gltf_dispersion` (§108).
 
 ### 78.1 The BRDF and LTC functions are standalone
 
@@ -8830,7 +8856,7 @@ GPU and checks the following:
 **Not ported:**
 
 - an orthographic camera;
-- a logarithmic or reversed depth buffer;
+- a logarithmic depth buffer;
 - a beauty that is an arbitrary node (three's `convertToTexture()`): pass a
   texture;
 - a `RecurrentDenoiseNode` as the history: pass its render target.
@@ -9189,7 +9215,7 @@ load callback adds it to the new scene. The port builds only that scene.
 `tools/dump-pages/taau_frames.html` draws the same frames with three's own
 node, for the numbers the test's bounds come from.
 
-Not ported: orthographic cameras, logarithmic and reversed depth, an
+Not ported: orthographic cameras, a logarithmic depth buffer, an
 `RTTNode` beauty and a velocity other than the global one.
 ## 91. `FSR1Node` (`webgpu_upscaling_fsr1`)
 
@@ -9446,8 +9472,8 @@ fingerprints match. The differences are:
 - **Single assignment.** The usual `let nodeConst` versus `nodeVar`
   difference (§8) applies.
 
-Not ported: the logarithmic-depth branches of both files (the port has no
-logarithmic depth buffer), `contextNode`, and `dispose()`.
+Not ported: the logarithmic-depth branches of both files, `contextNode`, and
+`dispose()`.
 
 The example's SSAO mode renders AO at full resolution and sets
 `scenePass.options.samples` to 4. Only the scene pass uses MSAA. The
@@ -9633,8 +9659,7 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Dispersion and retroreflection, the last
-two `PhysicalLightingModel` flags, are still off for every material.
+The port makes the same three calls.
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9759,8 +9784,8 @@ The flip is static in both: the back half writes
 
 It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
-under a light is untested. So are dispersion and the multi-object
-`transparentDoublePass` order (§96.3).
+under a light is untested. So is the multi-object `transparentDoublePass` order
+(§96.3).
 
 ## 97. Component types in operators and math methods
 
@@ -9924,8 +9949,6 @@ scene drawn by two passes has a program for each.
   `VxgiNode` builds its material again.
 - The quad's material does not take over the shared context of the material
   that reads it.
-- `renderer.reversedDepthBuffer` is not an option of this renderer, so only
-  the forward depth comparisons are ported.
 - `maxLights` stops at the eight slots of the light array.
 - The browser scales a texture to 64x64 to look triangle colours up in, with a
   filter of its own. The port averages the area under each texel. No graded
@@ -10114,3 +10137,92 @@ not have.
 `depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
 is linear under an orthographic camera, which is decided when the program is
 built, as in `ViewportDepthNode.setup()`.
+
+## 104. `Return()` and conditions that are not a `bool`
+
+`return_void()` is three's `Return()`: a bare `return;`. In a kernel it ends the
+invocation, after the count guard three writes first. `return_statement( value )`
+is still what an arm that returns a value compiles to. Both are `Node::Return`,
+whose `value` is an `Option`.
+
+`ConditionalNode.generate()` builds its condition as a `bool`, so `If( isFixed,
+… )` on a `uint` is `if ( bool( … ) )`. `If`, `IfVar` and `select()` do the same.
+A `select()` over a uniform flow takes a `bvecN` where the condition is a vector.
+
+`tests/nodes_compute_cloth_wgsl.rs` compares both with three's kernel.
+
+## 105. Arrays of structs: `instancedArray( count, struct )`
+
+`tsl::instanced_struct_array(count, &layout)` is `instancedArray( count,
+struct( … ) )`, and `instanced_struct_array_f32(&data, &layout)` the form given
+a `Float32Array`. `buffer.element(i).get("member")` is an lvalue as well as a
+value: `particleBuffer.element( i ).get( 'C' ).assign( … )` and
+`atomicAdd( cell.get( 'x' ), … )` both work. Members are laid out by WGSL's
+storage rules, padding included, which is what `StructTypeNode.getLength()`
+counts; `StructArray::stride()` is the result in bytes. `set_name()` names the
+buffer in the WGSL, as `StorageArray`'s does.
+
+A struct with no name (`struct_type("", …)`) is numbered as three numbers it,
+`StructType0` on, in the order the builder meets them. Each stage declares the
+structs it uses. Only compute and vertex stages may read such an array; the
+fragment stage asserts that none does, because no graded page needs it.
+
+An `array()` held by `to_const()` or `to_var()` is indexed whole:
+`weights.element( gx ).x` reads one component of the `vec3` element.
+
+## 106. `webgpu_materials_retroreflection`: a lobe that points back
+
+`retroreflectivity` (and `retroreflectivityNode`) blends the physical
+material's specular lobe with one aimed at the viewer:
+
+- **Each light** evaluates `BRDF_GGX` twice, the second time with
+  `viewDirection: reflect( -positionViewDirection, normalView )`, whose half
+  vector meets the normal when the light is at the eye. The two are mixed by
+  `Retroreflectivity`, and so are their Fresnel terms, which decide what is
+  left for the diffuse lobe. `brdf_ggx_on` takes the view direction for this.
+- **The environment** is read a second time along the view direction instead of
+  its reflection, bent towards the normal by `roughness⁴` as the first read is.
+
+`tests/nodes_display_wgsl.rs` compares the page's bands with three's dump.
+
+### 106.1 A reflector that only a closure holds
+
+`hashBlur( reflection )` keeps the reflector in a closure until the material is
+first built. The registry of reflectors dropped one whose default texture no
+graph held, so the page's floor lost its reflector while the night environment
+was being drawn, before the floor was. `ReflectorNode` holds the texture now.
+
+## 107. `webgpu_materials_envmaps_bpcem`: a material's own `envNode`
+
+`MeshBasicNodeMaterial::env_node` is `material.envNode`. It comes before
+`pmrem_env`, the port's stand-in for `envMap`, and before `scene.environment`,
+and its intensity is the scene's, as `envMap`'s is not.
+
+It holds an `EnvironmentNode`, a closure that is given a direction and a level.
+`pmremTexture( texture, uvNode )` is one that ignores the direction: a `uvNode`
+wins over the direction `EnvironmentNode` would have used, for the radiance and
+for the irradiance alike. The page bends `reflectVector` with
+`getParallaxCorrectNormal()` there.
+
+`tests/nodes_display_wgsl.rs` compares the page's floor with three's dump.
+
+### 107.1 An ICC profile is applied to data too
+
+`textures/lava/lavatile.jpg` is an Adobe RGB JPEG, and the page reads it as a
+roughness map with no colour space. An `<img>` is converted to sRGB while it is
+decoded all the same, which moves its red channel by up to 59 of 255.
+`src/loaders/icc.rs` does it for everything `ImageLoader` loads. It is not done
+for glTF images, for which three asks for `colorSpaceConversion: 'none'`.
+
+## 108. `webgpu_loader_gltf_dispersion`: a refraction per channel
+
+`dispersion` (`KHR_materials_dispersion`) and `dispersionNode` spread a
+transmissive material's index of refraction: red refracts at
+`ior - spread`, green at `ior` and blue at `ior + spread`, with
+`spread = ( ior - 1 ) · dispersion · 0.025`. `ibl_volume_refraction` then does
+its work three times in a `Loop`, and keeps one channel of each pass: the ray,
+its exit point on the screen, the bicubic read of the opaque copy and the
+attenuation along the ray. The alpha is the mean of the three reads. An index of
+1 has no spread, whatever the dispersion is.
+
+`tests/nodes_transmission_wgsl.rs` compares the loop with three's dump.

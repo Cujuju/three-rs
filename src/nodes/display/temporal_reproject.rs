@@ -51,8 +51,8 @@
 //! in the constructor, so it keeps the default as a quad of its own
 //! (`default_quad`) and draws it until [`NodeUpdate::set_up`] has been called.
 //!
-//! Not ported: an orthographic camera, a logarithmic or reversed depth
-//! buffer, a beauty node other than a texture (three's `convertToTexture()`
+//! Not ported: an orthographic camera, a logarithmic depth buffer,
+//! a beauty node other than a texture (three's `convertToTexture()`
 //! of an arbitrary node — pass [`convert_to_texture`](super::convert_to_texture)'s
 //! texture).
 

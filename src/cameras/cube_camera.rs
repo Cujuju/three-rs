@@ -87,6 +87,11 @@ impl CubeCamera {
         renderer.set_render_target(Some(self.render_target.face.clone()));
 
         for (layer, camera) in self.cameras.iter_mut().enumerate() {
+            // The faces share a depth buffer, and `autoClear` off leaves the
+            // last face's in it.
+            if renderer.reversed_depth_buffer && !renderer.auto_clear {
+                renderer.clear_depth();
+            }
             renderer.render(scene, camera);
             renderer.copy_to_cube_layer(
                 &self.render_target.face,
