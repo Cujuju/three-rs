@@ -8,8 +8,12 @@ pub mod animation_utils;
 pub(crate) mod binding_target;
 pub(crate) mod keyframe_track;
 pub(crate) mod object3d_target;
+pub(crate) mod property_access;
 pub mod property_binding;
 pub(crate) mod property_mixer;
+pub(crate) mod property_target;
+pub(crate) mod property_value;
+pub(crate) mod text_id;
 
 pub use animation_action::{AnimationAction, LoopMode};
 pub use animation_clip::{AnimationBlendMode, AnimationClip};

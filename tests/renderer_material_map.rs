@@ -25,6 +25,7 @@ use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::textures::Wrapping;
 use three_rs::{
     Color, Mesh, MinFilter, OrthographicCamera, Renderer, RendererParameters, Scene, Texture,
     TextureFilter,
@@ -65,6 +66,11 @@ fn checker() -> Texture {
 
 /// One quad filling the middle of the frame, drawn with the caller's material.
 fn render(material: MeshBasicNodeMaterial) -> Vec<u8> {
+    render_frames(material, &[&|| ()]).remove(0)
+}
+
+/// The same quad drawn once per step, each step run just before its frame.
+fn render_frames(material: MeshBasicNodeMaterial, steps: &[&dyn Fn()]) -> Vec<Vec<u8>> {
     let mut scene = Scene::new();
     scene.set_background(Color::from_hex(0x000000));
 
@@ -79,11 +85,17 @@ fn render(material: MeshBasicNodeMaterial) -> Vec<u8> {
     let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
     renderer.set_pixel_ratio(1.0);
     renderer.set_size(W as f64, H as f64);
-    renderer.render(&scene, &mut camera);
+    steps
+        .iter()
+        .map(|step| {
+            step();
+            renderer.render(&scene, &mut camera);
 
-    let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
-    assert_eq!((width as usize, height as usize), (W, H));
-    pixels
+            let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();
+            assert_eq!((width as usize, height as usize), (W, H));
+            pixels
+        })
+        .collect()
 }
 
 fn rgb(pixels: &[u8], column: usize, row: usize) -> [u8; 3] {
@@ -132,4 +144,22 @@ fn an_unlit_phong_material_samples_its_map() {
     assert_texel(&pixels, 1, 0, GREEN, "phong");
     assert_texel(&pixels, 0, 1, BLUE, "phong");
     assert_texel(&pixels, 1, 1, WHITE, "phong");
+}
+
+/// `map.offset` moves the texels of a material that is already built, as an
+/// animated `.map.offset` track needs.
+#[test]
+fn a_changed_offset_reaches_a_built_material() {
+    let map = checker();
+    map.set_wrapping(Wrapping::Repeat, Wrapping::Repeat);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color = Color::from_hex(0xffffff);
+    material.map = Some(map.clone());
+
+    let frames = render_frames(material, &[&|| (), &|| map.set_offset(0.5, 0.0)]);
+    assert_texel(&frames[0], 0, 0, RED, "before");
+    assert_texel(&frames[0], 1, 0, GREEN, "before");
+    assert_texel(&frames[1], 0, 0, GREEN, "after");
+    assert_texel(&frames[1], 1, 0, RED, "after");
+    assert_texel(&frames[1], 0, 1, WHITE, "after");
 }

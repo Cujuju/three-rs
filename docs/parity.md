@@ -10,7 +10,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | core | 29 | 22 | 1 | 3 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 18 | 0 | 1 | 2 | 95% |
-| animation | 14 | 13 | 1 | 0 | 0 | 93% |
+| animation | 14 | 14 | 0 | 0 | 0 | 100% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
 | objects | 14 | 11 | 1 | 1 | 1 | 85% |
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 20 | 6 | 55 | 23 | 25% |
-| **total** | **1319** | **938** | **98** | **163** | **120** | **78%** |
+| addons/other | 104 | 23 | 6 | 52 | 23 | 28% |
+| **total** | **1319** | **942** | **97** | **160** | **120** | **79%** |
 
 TSL by family:
 
@@ -222,7 +222,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## animation
 
-14 rows: 13 Present, 1 Partial, 0 Absent, 0 N.A.
+14 rows: 14 Present, 0 Partial, 0 Absent, 0 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -233,7 +233,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorKeyframeTrack` | Present | KeyframeTrack::color / TrackValueType::Color (src/animation/keyframe_track.rs:233) | tests/animation_keyframe_track.rs |  |
 | `BooleanKeyframeTrack` | Present | KeyframeTrack::boolean / TrackValueType::Bool (src/animation/keyframe_track.rs:227) | tests/animation_keyframe_track.rs |  |
 | `PropertyMixer` | Present | PropertyMixer (src/animation/property_mixer.rs:62) | tests/animation_property_mixer.rs |  |
-| `PropertyBinding` | Partial | parse_track_name (src/animation/property_binding.rs:278) + SceneResolver (src/animation/object3d_target.rs:113) | tests/animation_property_binding.rs; webgpu_skinning | binds only position/quaternion/scale/morphTargetInfluences; no material.*, bones[n], by-name morph |
+| `PropertyBinding` | Present | parse_track_name (src/animation/property_binding.rs:275) + SceneResolver (src/animation/object3d_target.rs:40) | tests/animation_property_binding.rs; tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs); webgpu_skinning | camera and `Scene` properties are registered with `add_property`; a material belongs to one mesh, so its track does too (docs/nodes.md) |
 | `KeyframeTrack` | Present | KeyframeTrack (src/animation/keyframe_track.rs:177) | tests/animation_keyframe_track.rs |  |
 | `AnimationUtils` | Present | animation_utils module fns (src/animation/animation_utils.rs:25) | tests/animation_animation_utils.rs, tests/animation_animation_clip.rs (make_clip_additive vs three r187dev, tools/animation_utils_reference.mjs), tests/gltf_cubicspline.rs | no convertArray/isTypedArray (JS-only); make_clip_additive on a glTF cubic-spline track with a reference between keys gives a value where three gives NaN |
 | `AnimationObjectGroup` | Present | AnimationObjectGroup (src/animation/animation_object_group.rs:303) | tests/animation_animation_object_group.rs |  |
@@ -759,7 +759,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-104 rows: 20 Present, 6 Partial, 55 Absent, 23 N.A.
+104 rows: 23 Present, 6 Partial, 52 Absent, 23 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -808,7 +808,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SceneUtils` | Absent | — | — |  |
 | `ShadowMapViewer` | N.A. | — | — | WebGL-only |
 | `ShadowMapViewerGPU` | Absent | — | — |  |
-| `SkeletonUtils` | Absent | — | — |  |
+| `SkeletonUtils` | Present | addons::skeleton_utils::{retarget, retarget_clip, clone} (src/addons/skeleton_utils.rs:138) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) | `clone` keeps bones outside the subtree and remaps light targets (docs/nodes.md) |
 | `SortUtils` | Present | radix_sort (src/utils/sort_utils.rs:153) | webgpu_mesh_batch |  |
 | `UVsDebug` | N.A. | — | — | DOM canvas |
 | `WebGLTextureUtils` | N.A. | — | — | WebGL-only |
@@ -834,8 +834,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Gyroscope` | Absent | — | — |  |
 | `MD2Character` | Absent | — | — |  |
 | `MD2CharacterComplex` | Absent | — | — |  |
-| `MorphAnimMesh` | Absent | — | — |  |
-| `MorphBlendMesh` | Absent | — | — |  |
+| `MorphAnimMesh` | Present | MorphAnimMesh (src/addons/morph_anim_mesh.rs:16) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) |  |
+| `MorphBlendMesh` | Present | MorphBlendMesh (src/addons/morph_blend_mesh.rs:115) | tests/animation_targets.rs (live vs three.js via tools/animation_targets_reference.mjs) | a one-frame animation holds its frame where three.js writes NaN |
 | `ProgressiveLightMap` | N.A. | — | — | WebGL-only |
 | `ProgressiveLightMapGPU` | Absent | — | — |  |
 | `RollerCoaster` | Absent | — | — |  |

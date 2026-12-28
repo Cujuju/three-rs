@@ -206,13 +206,11 @@ impl InstancedMesh {
             ..Default::default()
         };
         let mut instanced = Self {
+            // `InstancedMesh.updateMorphTargets()` is empty.
             mesh: Mesh {
-                geometry,
-                material: Some(material),
-                materials: Vec::new(),
                 morph_target_influences: Vec::new(),
-                line_segments: None,
-                count: None,
+                morph_target_dictionary: Vec::new(),
+                ..Mesh::of(geometry, Some(material))
             },
             count,
             instance_matrix: InstancedBufferAttribute::new(vec![0.0; count * 16], 16),

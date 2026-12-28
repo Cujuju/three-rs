@@ -404,6 +404,7 @@ impl LineSegments2 {
             material: Some(material),
             materials: Vec::new(),
             morph_target_influences: Vec::new(),
+            morph_target_dictionary: Vec::new(),
             line_segments: Some(LineSegments2State::default()),
             count: None,
         });

@@ -62,7 +62,8 @@ use std::collections::HashMap;
 
 use crate::animation::animation_action::{AnimationAction, LoopMode};
 use crate::animation::animation_clip::{AnimationBlendMode, AnimationClip};
-use crate::animation::binding_target::TargetResolver;
+use crate::animation::binding_target::{BindingTarget, TargetResolver};
+use crate::animation::keyframe_track::{KeyframeTrack, TrackValueType};
 use crate::animation::property_binding::parse_track_name;
 use crate::animation::property_mixer::PropertyMixer;
 use crate::math::interpolant::InterpolantData;
@@ -320,6 +321,14 @@ pub struct MixerStats {
     pub control_interpolants: (usize, usize),
 }
 
+/// Whether `track` can drive `target`. Three.js reads and writes past a track
+/// narrower than its property, into the neighbouring buffer regions, and
+/// stores a number in a string property.
+fn fits(target: &dyn BindingTarget, track: &KeyframeTrack) -> bool {
+    target.value_size() <= track.sample_value_size()
+        && target.is_text() == (track.value_type() == TrackValueType::String)
+}
+
 /// `AnimationMixer`.
 ///
 /// Three extends `EventDispatcher`; here the mixer's `'loop'` and `'finished'`
@@ -440,6 +449,13 @@ impl AnimationMixer {
                 .by_root_and_name
                 .get(&(root, track_name.clone()))
             {
+                let fits = self
+                    .bindings
+                    .get_mut(existing)
+                    .is_some_and(|mixer| fits(mixer.binding.as_ref(), track));
+                if !fits {
+                    continue;
+                }
                 if let Some(binding) = self.bindings.get_mut(existing) {
                     binding.reference_count += 1;
                 }
@@ -469,6 +485,10 @@ impl AnimationMixer {
             let Some(target) = self.roots[root.0].resolve(&parsed) else {
                 continue;
             };
+
+            if !fits(target.as_ref(), track) {
+                continue;
+            }
 
             let binding = PropertyMixer::new(target, track.value_type(), track.sample_value_size());
 

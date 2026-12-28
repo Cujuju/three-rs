@@ -470,6 +470,18 @@ differences, each verified to be pixel-neutral.
   `[mesh, armature]` roots bind to that scene's own cloned bones, and falls back
   to the original bone when a bone is absent from that scene (`Skeleton::bones`
   is non-null `Vec<ObjectRef>`).
+* **Property binding.** A material belongs to one mesh here, so a
+  `.material.*` track animates that mesh alone, where three.js animates every
+  mesh sharing the material. A whole `.rotation` track sets x, y and z and keeps
+  the order. A track narrower than its property, or of the wrong type, is
+  skipped. Cameras and `Scene` settings live outside `Object3D`; bind them with
+  `SceneResolver::add_property`.
+* **`SkeletonUtils.clone`.** A bone outside the cloned subtree stays bound to
+  the original (three.js leaves `undefined`), and a light aims at the clone
+  of a target that is its own child. Any other target stays the original.
+* **`material.version` under animation.** A `.material.*` track raises it only
+  when the program must change; three.js raises it on every write and then finds
+  the same program by its cache key.
 * **Names of reused glTF meshes.** Two unnamed nodes with the same mesh `W` give
   `W` and `W_1` here, `W_instance_0` and `W_instance_1` in three.js. The parts of
   a reused multi-primitive mesh are unique here; three.js repeats their names, so

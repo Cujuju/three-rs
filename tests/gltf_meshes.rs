@@ -255,6 +255,13 @@ impl Dump {
             if o.payload.is_mesh() {
                 assert_eq!(o.payload.morph_target_influences(), influences);
             }
+            if let Some(mesh) = o.payload.mesh() {
+                let names = match &o.payload {
+                    Payload::SkinnedMesh(skin) => &skin.morph_target_dictionary,
+                    _ => &mesh.morph_target_dictionary,
+                };
+                assert_eq!(names, &primitive.morph_target_dictionary);
+            }
             let dictionary: BTreeMap<_, _> =
                 primitive.morph_target_dictionary.iter().cloned().collect();
             out["influences"] = json!(influences);
@@ -262,8 +269,6 @@ impl Dump {
         }
         match &o.payload {
             Payload::SkinnedMesh(skin) => {
-                let dictionary = &gltf.primitive(node).unwrap().morph_target_dictionary;
-                assert_eq!(&skin.morph_target_dictionary, dictionary);
                 out["bones"] = json!(skin.skeleton.as_ref().map(|skeleton| {
                     let bones = &skeleton.borrow().bones;
                     bones
