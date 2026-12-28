@@ -14,7 +14,7 @@ use three_rs::materials::{
     quad_vertex_node, setup, shadow_material_for, MeshBasicNodeMaterial, SetupContext, Side,
 };
 use three_rs::math::Color;
-use three_rs::nodes::tsl::{float, vec4};
+use three_rs::nodes::tsl::{float, vec3, vec4};
 use three_rs::nodes::NodeBuilder;
 use three_rs::textures::{CubeDepthTexture, DepthTexture, Texture};
 
@@ -30,9 +30,13 @@ fn fragment(material: &MeshBasicNodeMaterial, ctx: SetupContext, components: u32
 fn spot(shadow_map: ShadowMap) -> SetupContext {
     SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Spot,
+            ies_map: None,
             shadow_map: Some(shadow_map),
+            probe_grid: None,
         }],
         ..SetupContext::default()
     }
@@ -131,12 +135,16 @@ fn vsm_reads_the_moments_as_a_vec2() {
 fn point(filter: ShadowFilter) -> String {
     let ctx = SetupContext {
         lights: vec![LightDesc {
+            color_node: None,
             index: 0,
+            projection: None,
             kind: LightKind::Point,
+            ies_map: None,
             shadow_map: Some(ShadowMap::Filtered {
                 map: ShadowFilterMap::Cube(CubeDepthTexture::new(512)),
                 filter,
             }),
+            probe_grid: None,
         }],
         ..SetupContext::default()
     };
@@ -306,6 +314,36 @@ fn the_colour_alpha_shapes_the_shadow_only_of_a_material_using_alpha() {
     }
 }
 
+/// A caster is drawn where `castShadowPositionNode` says, else where
+/// `positionNode` does.
+#[test]
+fn the_shadow_pass_takes_the_cast_shadow_position() {
+    let assigned = |edit: &dyn Fn(&mut MeshBasicNodeMaterial)| {
+        let mut material = MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff));
+        edit(&mut material);
+        let shadow = shadow_material_for(&material, ShadowMapType::Pcf);
+        let flow = setup(&shadow, &SetupContext::default(), None);
+        let wgsl = NodeBuilder::new().build(&flow).vertex_wgsl;
+        wgsl.lines()
+            .filter_map(|line| line.trim().strip_prefix("positionLocal = "))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let (drawn, cast) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
+    assert_eq!(assigned(&|_| {}), ["position;"]);
+    assert_eq!(
+        assigned(&|m| m.position_node = Some(drawn.clone())),
+        ["position;", "vec3<f32>( 1.0, 0.0, 0.0 );"]
+    );
+    assert_eq!(
+        assigned(&|m| {
+            m.position_node = Some(drawn.clone());
+            m.cast_shadow_position_node = Some(cast.clone());
+        }),
+        ["position;", "vec3<f32>( 0.0, 1.0, 0.0 );"]
+    );
+}
+
 /// VSM keeps the material's own side for the shadow pass; the other types
 /// flip it (`_shadowSide`).
 #[test]
@@ -319,4 +357,23 @@ fn vsm_keeps_the_side() {
         shadow_material_for(&material, ShadowMapType::Vsm).side,
         Side::Front
     );
+}
+
+/// `overrideMaterial.side = material.shadowSide ?? _shadowSide[ material.side ]`,
+/// or `?? material.side` for a VSM map.
+#[test]
+fn shadow_side_overrides_the_side_a_shadow_is_cast_from() {
+    use three_rs::lights::ShadowMapType::{Pcf, Vsm};
+    use three_rs::materials::{shadow_material_for, Side};
+
+    let mut material = three_rs::MeshBasicNodeMaterial::new();
+    assert_eq!(shadow_material_for(&material, Pcf).side, Side::Back);
+    assert_eq!(shadow_material_for(&material, Vsm).side, Side::Front);
+
+    for side in [Side::Front, Side::Back, Side::Double] {
+        material.shadow_side = Some(side);
+        for shadow_type in [Pcf, Vsm] {
+            assert_eq!(shadow_material_for(&material, shadow_type).side, side);
+        }
+    }
 }

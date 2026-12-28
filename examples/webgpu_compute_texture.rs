@@ -15,10 +15,9 @@ use std::rc::Rc;
 
 use three_rs::addons::controls::OrbitControls;
 use three_rs::nodes::tsl::{
-    float, instance_index, storage_texture, texture, texture_store, to_const, uint, vec2_join,
-    vec4_join,
+    float, instance_index, join, storage_texture, texture, texture_store, to_const, uint, vec4_join,
 };
-use three_rs::nodes::ComputeFlow;
+use three_rs::nodes::{ComputeFlow, Type};
 use three_rs::{
     plane_geometry, Color, Mesh, MeshBasicNodeMaterial, OrthographicCamera, PerspectiveCamera,
     Renderer, RendererParameters, Scene, Texture,
@@ -48,7 +47,7 @@ pub fn compute_texture(storage: &Texture) -> ComputeFlow {
     // `const posY = instanceIndex.div( width );`
     let pos_y = to_const(None, instance_index().div(uint(WIDTH)));
     // `const indexUV = uvec2( posX, posY );`
-    let index_uv = vec2_join(vec![pos_x.clone(), pos_y.clone()]);
+    let index_uv = join(Type::UVec2, vec![pos_x.clone(), pos_y.clone()]);
 
     // `const x = float( posX ).div( 50.0 );`
     let x = to_const(None, float_of(&pos_x).div(50.0));
@@ -73,7 +72,7 @@ pub fn compute_texture(storage: &Texture) -> ComputeFlow {
 
 /// `float( posX )` — a `u32` converted.
 fn float_of(v: &three_rs::nodes::NodeRef) -> three_rs::nodes::NodeRef {
-    v.to(three_rs::nodes::Type::F32)
+    v.to(Type::F32)
 }
 
 /// The plane's material: `new MeshBasicNodeMaterial( { color: 0x00ff00 } )`

@@ -169,13 +169,14 @@ impl CameraHelper {
     /// through the camera's `projectionMatrixInverse` alone (three's `_camera`
     /// has an identity world matrix — the helper's own matrix places it).
     ///
-    /// `camera.reversedDepth` is never set on the port's cameras, so the near
-    /// and far planes are the coordinate system's: `-1`/`1` under WebGL, `0`/`1`
-    /// under WebGPU.
+    /// The near and far planes are the coordinate system's, `-1`/`1` under
+    /// WebGL and `0`/`1` under WebGPU, or `1`/`0` for a camera with reversed
+    /// depth.
     pub fn update(&self, camera: &dyn RenderCamera) {
         let (w, h) = (1.0, 1.0);
 
         let (near_z, far_z) = match camera.coordinate_system() {
+            _ if camera.reversed_depth() => (1.0, 0.0),
             CoordinateSystem::WebGl => (-1.0, 1.0),
             CoordinateSystem::WebGpu => (0.0, 1.0),
         };

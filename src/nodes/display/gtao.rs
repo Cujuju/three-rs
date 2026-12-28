@@ -34,8 +34,8 @@ use crate::math::{Color, Matrix4};
 use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{FnDef, Lazy, SettableValue, TextureSource, Type};
 use crate::nodes::tsl::{
-    abs, block, call, cross, depth_texture_gather, discard, dot, float, floor, fract,
-    get_screen_position_from_clip, get_view_position, if_else, if_then, int,
+    abs, block, by_depth_direction, call, cross, depth_texture_gather, discard, dot, float, floor,
+    fract, get_screen_position_from_clip, get_view_position, if_else, if_then, int,
     interleaved_gradient_noise, is_background_depth, loop_options, mat3_join, max, mix,
     pass_depth_texture_uv, pi, rand, screen_coordinate, shader_fn, texture_size, texture_uv,
     to_const, to_var, uniform_settable, unpack_rgb_to_normal, uv, vec2, vec2_join, vec3, vec3_join,
@@ -374,10 +374,23 @@ fn ao_node(
         u.resolution_scale.less_than(1.0),
         {
             let g = to_const(None, depth_texture_gather(depth, uv_node.clone()));
-            // `maxD` is only read with a reversed depth buffer.
-            let min_d = to_const(None, g.x().min(g.y()).min(g.z().min(g.w())));
-            let (texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &min_d);
-            let mut statements = vec![g, min_d.clone(), depth_value.assign(min_d)];
+            // `d`: `minD`, or `maxD` with a reversed depth buffer. The other
+            // one is never read.
+            let nearest = {
+                let g = g.clone();
+                to_const(
+                    None,
+                    by_depth_direction(Type::F32, move |reversed| {
+                        if reversed {
+                            g.x().max(g.y()).max(g.z().max(g.w()))
+                        } else {
+                            g.x().min(g.y()).min(g.z().min(g.w()))
+                        }
+                    }),
+                )
+            };
+            let (texel, texel_uv) = gathered_texel_uv(depth, &uv_node, &g, &nearest);
+            let mut statements = vec![g, nearest.clone(), depth_value.assign(nearest)];
             statements.extend(texel);
             statements.push(normal_uv.assign(texel_uv));
             statements
@@ -724,6 +737,7 @@ impl NodeUpdate for GtaoState {
             let mut renderer = renderer.save_state();
             renderer.context_ao = None;
             renderer.context_indirect_specular = None;
+            renderer.context_indirect_diffuse = None;
             renderer.update_before_node(&pass);
         }
 

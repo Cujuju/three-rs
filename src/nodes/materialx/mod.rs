@@ -18,7 +18,9 @@ macro_rules! mx_fn {
 
 mod mx_color;
 mod mx_core;
+mod mx_hextile;
 pub(crate) mod mx_nodes;
 mod mx_noise;
 
+pub use mx_hextile::*;
 pub use mx_nodes::*;

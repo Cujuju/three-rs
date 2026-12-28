@@ -123,8 +123,5 @@ two are independent and both are in the pipeline cache key.
   `EnvironmentNode` builds. `rung-room-environment` owns the field.
 * **`OrbitControls`** reduces to the initial pose, as on every sibling:
   `camera.look_at( 0, 0, -0.2 )`.
-* **Cube mipmaps.** `dump.json` gives the 512²×6 cube `mipLevelCount: 1` and
-  the background samples it at `backgroundBlurriness = 0`, so there is no chain
-  to build. `rung-envmaps` owns cube mip levels.
 * **`KHR_materials_emissive_strength`**, `occlusionTexture.strength` and
   `TEXCOORD_n` for `n > 0` — none of them is in this asset.

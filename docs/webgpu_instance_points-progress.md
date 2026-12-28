@@ -24,7 +24,7 @@ kernel, `m01` / `m02` material) was diffed against `examples/dump_wgsl.rs`'s
 ## What was added
 
 Nothing in `src/` beyond what `webgpu_skinning_points` added (`docs/nodes.md`
-§44), apart from `nodes::builder::with_alpha_to_coverage_samples()` for
+§49), apart from `nodes::builder::with_alpha_to_coverage_samples()` for
 `dump_wgsl`. The page needs `storage_f32` + `to_attribute()` for the sizes,
 `shape_circle()` in its smoothed branch, and `setupVertexSprite()` with an
 `f32` `sizeNode`. The inset reuses `webgpu_lines_fat`'s viewport, scissor,

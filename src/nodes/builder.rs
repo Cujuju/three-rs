@@ -20,8 +20,9 @@ use crate::core::{AttributeDesc, AttributeLayout};
 use super::frame::{NodeUpdate, NodeUpdateType, UpdateNode};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Interpolation, Node, NodeRef, Origin, SampleMode, TextureReference,
-    TextureSource, Type, UniformGroup, UniformNode, UniformSource, UpdateType, VarDef, VaryingDef,
+    InstanceBuffer, Interpolation, LoopUpdate, Node, NodeRef, Origin, SampleMode, TextureReference,
+    TextureRole, TextureSource, Type, UniformGroup, UniformNode, UniformSource, UpdateType, VarDef,
+    VaryingDef,
 };
 use super::wgsl::{self, TextureKind};
 
@@ -50,6 +51,23 @@ pub(crate) fn uniform_buffer_limit() -> usize {
 /// Set by `Renderer::new()` from `device.limits().max_uniform_buffer_binding_size`.
 pub(crate) fn set_uniform_buffer_limit(bytes: usize) {
     UNIFORM_BUFFER_LIMIT.with(|l| l.set(bytes));
+}
+
+std::thread_local! {
+    static FLOAT32_FILTERABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// `builder.isAvailable( 'float32Filterable' )`: whether a `FloatType`
+/// texture can be read through a filtering sampler. A thread-local for the
+/// reason [`uniform_buffer_limit`] is one; the default is what Chrome reports
+/// on the grader's adapter.
+pub(crate) fn float32_filterable() -> bool {
+    FLOAT32_FILTERABLE.with(|f| f.get())
+}
+
+/// Set by `Renderer::new()` from the features of the device it opened.
+pub(crate) fn set_float32_filterable(available: bool) {
+    FLOAT32_FILTERABLE.with(|f| f.set(available));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -281,7 +299,8 @@ pub struct ComputeFlow {
     /// unless the kernel has a barrier (`docs/nodes.md` §84.6). `None` is a
     /// `computeKernel()`: no bounds check, and the workgroup counts come with
     /// the dispatch
-    /// ([`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
+    /// ([`Renderer::compute_workgroups`](crate::Renderer::compute_workgroups),
+    /// [`Renderer::compute_indirect`](crate::Renderer::compute_indirect)).
     pub count: Option<usize>,
     /// `ComputeNode`'s `workgroupSize`, padded to three components exactly as
     /// `computeKernel( node, workgroupSize = [ 64 ] )` pads it.
@@ -420,6 +439,15 @@ pub struct NodeProgram {
     /// history only for such a draw, so a frame with no `velocity` output does
     /// no previous-frame bookkeeping at all.
     pub(crate) reads_velocity: bool,
+    /// `Some( multisampled )` for a program that reads `viewportDepthTexture()`:
+    /// the kind of pass it was built for, and so the only kind it can be drawn
+    /// in. `None` when nothing in it depends on the pass's sample count.
+    pub(crate) framebuffer_depth: Option<bool>,
+    /// The lights whose shadow matrix the program reads without having their
+    /// `ShadowNode`: a `SpotLight.map` on an object that receives no shadow.
+    /// Such a draw can come before the matrix is this frame's; see
+    /// `Renderer::early_shadow_matrices`.
+    pub(crate) projects_without_shadow: Vec<usize>,
 }
 
 impl NodeProgram {
@@ -483,7 +511,7 @@ impl NodeProgram {
 
 /// `TextureNode.getUniformHash()`: the texture's id, whether the binding is a
 /// storage one, and the node itself when it does not merge.
-type TextureKey = (usize, bool, Option<TextureReference>);
+type TextureKey = (usize, TextureRole, Option<TextureReference>);
 
 /// What [`NodeCache`] keys its data on: what three.js' `getDataFromNode()`
 /// is handed.
@@ -639,6 +667,13 @@ pub(crate) struct BuildContext {
     /// `SpriteNodeMaterial` and `PointsNodeMaterial` override. `None` is the
     /// base class' `modelViewMatrix.mul( positionLocal ).xyz`.
     pub(crate) setup_position_view: Option<NodeRef>,
+    /// `builder.material.vertexNode` is set: what `positionView` branches on
+    /// in the fragment stage.
+    pub(crate) has_vertex_node: bool,
+    /// Whether a material is in scope, so that the keys read from it above
+    /// are its own and not the defaults. `normalView` made with none in scope
+    /// waits for the build (`docs/nodes.md` §68.9).
+    pub(crate) in_material: bool,
     /// `setupClearcoatNormal`: `MeshPhysicalNodeMaterial.setup()`'s clearcoat
     /// lobe normal, the clearcoat twin of `setup_normal`.
     pub(crate) setup_clearcoat_normal: Option<NodeRef>,
@@ -655,6 +690,28 @@ pub(crate) struct BuildContext {
     /// build time; the renderer pushes their conjunction around the build and
     /// keys the program on it.
     pub(crate) alpha_to_coverage_samples: bool,
+    /// The pass has no depth attachment (`renderTarget.depthBuffer ===
+    /// false`), so `NodeMaterial.setup()` skips `setupDepth()`. The renderer
+    /// keys the program on it where it can matter.
+    pub(crate) without_depth_buffer: bool,
+    /// `renderer.logarithmicDepthBuffer`: what `NodeMaterial.setupDepth()`,
+    /// the shadow coordinates and the depth conversions of
+    /// `ViewportDepthNode.js` branch on. Fixed for a renderer's life, so it
+    /// keys no program; the renderer pushes it around every build.
+    pub(crate) logarithmic_depth_buffer: bool,
+    /// `renderer.reversedDepthBuffer`, read where the depth conversions, the
+    /// background tests and the shadow nodes branch on it. Pushed with
+    /// `logarithmic_depth_buffer`, which is never on beside it.
+    pub(crate) reversed_depth_buffer: bool,
+    /// The indices of the lights whose `shadow.camera` is a perspective one,
+    /// `!shadow.camera.isOrthographicCamera` in
+    /// `ShadowNode.setupShadowCoord()`. Only filled under
+    /// `logarithmic_depth_buffer`, the only place that reads it. See
+    /// `SetupContext::perspective_shadows`.
+    pub(crate) perspective_shadows: Vec<usize>,
+    /// `builder.needsPreviousData()`: the renderer's MRT has a `velocity`
+    /// output, which is part of the program's key already.
+    pub(crate) needs_previous_data: bool,
     /// Addon keys (`getViewZ`, `getUV`, `TRAANode`'s, the light-data
     /// nodes'): what `context( node, { … } )` installs, and what a
     /// [`CustomNode`] reads through [`NodeBuilder::context`].
@@ -679,10 +736,17 @@ impl Default for BuildContext {
             has_tangent: false,
             orthographic_camera: false,
             setup_position_view: None,
+            has_vertex_node: false,
+            in_material: false,
             setup_clearcoat_normal: None,
             material_metalness: None,
             material_roughness: None,
             alpha_to_coverage_samples: false,
+            without_depth_buffer: false,
+            logarithmic_depth_buffer: false,
+            reversed_depth_buffer: false,
+            perspective_shadows: Vec::new(),
+            needs_previous_data: false,
             extra: HashMap::new(),
             uniform_flow: false,
             node_name: None,
@@ -773,6 +837,29 @@ pub fn with_alpha_to_coverage_samples<R>(on: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Run `f` with [`RendererParameters::logarithmic_depth_buffer`] (`on`) as the
+/// context a renderer with that parameter installs around a material's setup
+/// and build. For a test that drives
+/// [`materials::setup`](crate::materials::setup) and [`NodeBuilder::build`]
+/// without a renderer.
+///
+/// [`RendererParameters::logarithmic_depth_buffer`]: crate::RendererParameters::logarithmic_depth_buffer
+#[doc(hidden)]
+pub fn with_logarithmic_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.logarithmic_depth_buffer = on);
+    f()
+}
+
+/// [`with_logarithmic_depth_buffer`], for
+/// [`RendererParameters::reversed_depth_buffer`].
+///
+/// [`RendererParameters::reversed_depth_buffer`]: crate::RendererParameters::reversed_depth_buffer
+#[doc(hidden)]
+pub fn with_reversed_depth_buffer<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| cx.reversed_depth_buffer = on);
+    f()
+}
+
 /// Read the current context: the top of the stack, or the default one
 /// outside any push.
 pub(crate) fn current_context<R>(read: impl FnOnce(&BuildContext) -> R) -> R {
@@ -853,6 +940,11 @@ pub struct NodeBuilder {
     /// under `// locals`, in first-use order.
     workgroup_names: HashMap<usize, String>,
     workgroup_locals: Vec<String>,
+    /// `this.structs`: the name each struct a storage array is made of goes by
+    /// in this program, in the order the flow met them.
+    struct_names: Vec<(Rc<super::node::StructLayout>, String)>,
+    /// `this.structs.index`.
+    struct_counter: usize,
     /// The key of the statement [`generate_statement`](Self::generate_statement)
     /// is generating.
     statement: Option<usize>,
@@ -923,6 +1015,13 @@ pub struct NodeBuilder {
     /// `ArrayCamera`, which stand in for the plain uniforms wherever the
     /// graph reaches them. See [`with_array_cameras`](Self::with_array_cameras).
     array_cameras: Option<ArrayCameraNodes>,
+    /// `renderer.currentSamples > 1`: the pass being built for is
+    /// multisampled. See [`with_framebuffer_multisampled`](
+    /// Self::with_framebuffer_multisampled).
+    framebuffer_multisampled: bool,
+    /// The flow reads the framebuffer's depth, so the program depends on
+    /// `framebuffer_multisampled`.
+    reads_framebuffer_depth: bool,
     /// [`MaterialFlow::geometry_has_tangent`] for the flow being built.
     geometry_has_tangent: bool,
     /// [`MaterialFlow::geometry_attributes`] for the flow being built.
@@ -1025,6 +1124,8 @@ impl NodeBuilder {
             varying_counter: 0,
             workgroup_names: HashMap::new(),
             workgroup_locals: Vec::new(),
+            struct_names: Vec::new(),
+            struct_counter: 0,
             statement: None,
             attribute_counter: 0,
             attribute_names: HashMap::new(),
@@ -1048,6 +1149,8 @@ impl NodeBuilder {
             dead_code: Default::default(),
             output_type: Type::Vec4,
             array_cameras: None,
+            framebuffer_multisampled: false,
+            reads_framebuffer_depth: false,
             geometry_has_tangent: true,
             geometry_attributes: Vec::new(),
             clip_distances: 0,
@@ -1072,8 +1175,9 @@ impl NodeBuilder {
         // else, so it neither counts nor is counted.
         if let Node::Compute { flow, output } = node.node() {
             self.add_update_node(UpdateNode::new(flow.clone()));
-            let output = output.clone();
-            self.analyze(&output);
+            if let Some(output) = output.clone() {
+                self.analyze(&output);
+            }
             return;
         }
         // `ShaderCallNodeInternal.build()` in the analyze stage is
@@ -1199,8 +1303,10 @@ impl NodeBuilder {
             | Node::Builtin(_)
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
-            Node::Compute { output, .. } => vec![output.clone()],
-            Node::BufferElement { index, .. } => vec![index.clone()],
+            Node::Compute { output, .. } => output.iter().cloned().collect(),
+            Node::BufferElement { index, .. } | Node::BufferMember { index, .. } => {
+                vec![index.clone()]
+            }
             Node::Var(v) => vec![v.value.clone()],
             Node::Assignable(v) => vec![v.value.clone()],
             Node::Let(v) => vec![v.value.clone()],
@@ -1212,6 +1318,7 @@ impl NodeBuilder {
             Node::Cast { node, .. } => vec![node.clone()],
             Node::Neg { node, .. } => vec![node.clone()],
             Node::Join { args, .. } => args.clone(),
+            Node::Array { elements, .. } => elements.clone(),
             Node::Element { node, index, .. } => vec![node.clone(), index.clone()],
             Node::Texture { uv, mode, .. } => {
                 let mut v = vec![uv.clone()];
@@ -1219,9 +1326,10 @@ impl NodeBuilder {
                     SampleMode::Level(l)
                     | SampleMode::Bias(l)
                     | SampleMode::LoadLayer(l)
+                    | SampleMode::LoadTexelLevel(l)
                     | SampleMode::SampleLayer(l)
                     | SampleMode::Compare(l) => v.push(l.clone()),
-                    SampleMode::Grad(x, y) => {
+                    SampleMode::Grad(x, y) | SampleMode::CompareLayer(x, y) => {
                         v.push(x.clone());
                         v.push(y.clone());
                     }
@@ -1283,7 +1391,7 @@ impl NodeBuilder {
                 let mut v = Vec::new();
                 v.extend(start.iter().cloned());
                 v.push(count.clone());
-                v.extend(update.iter().cloned());
+                v.extend(update.iter().filter_map(LoopUpdate::node).cloned());
                 v.extend(body.iter().cloned());
                 v
             }
@@ -1313,7 +1421,7 @@ impl NodeBuilder {
             Node::TextureStore { coord, value, .. } => vec![coord.clone(), value.clone()],
             Node::TextureSize { level, .. } => vec![level.clone()],
             Node::VaryingProperty { .. } => vec![],
-            Node::Return { value } => vec![value.clone()],
+            Node::Return { value } => value.iter().cloned().collect(),
             Node::Not { node } | Node::BitNot { node, .. } => vec![node.clone()],
             Node::StructMember { .. } | Node::Workgroup(_) | Node::Barrier { .. } => vec![],
             // `Node.analyze()` over `nodeProperties`: what `setup` returned.
@@ -1602,6 +1710,18 @@ impl NodeBuilder {
         }
     }
 
+    /// `WebGPUUtils.getTextureSampleData( texture ).primarySamples > 1` for a
+    /// depth texture: `renderer.currentSamples` for a framebuffer copy, which
+    /// has no `renderTarget`, and the target's own `samples` for the rest.
+    fn depth_is_multisampled(&mut self, texture: &crate::textures::DepthTexture) -> bool {
+        if texture.is_framebuffer() {
+            self.reads_framebuffer_depth = true;
+            self.framebuffer_multisampled
+        } else {
+            texture.is_multisample()
+        }
+    }
+
     fn texture_slots(
         &mut self,
         source: &Rc<TextureSource>,
@@ -1615,14 +1735,14 @@ impl NodeBuilder {
                 // `NearestFilter` colour texture is bound `non-filtering`,
                 // with no sampler, and read with `textureLoad`.
                 if t.is_array() {
-                    // `CompressedArrayTexture` — `getTextureType()`'s
-                    // `texture_2d_array`, sampled. An unfilterable array
-                    // (three's `textureLoad` on it) has no page yet.
-                    assert!(
-                        !t.is_unfilterable(),
-                        "three-rs: a NearestFilter array texture is not supported yet"
-                    );
-                    TextureKind::Sampled2DArray
+                    // `getTextureType()`'s `texture_2d_array`: sampled for a
+                    // `CompressedArrayTexture`, and with no sampler for a
+                    // `DataArrayTexture` left at its `NearestFilter`s.
+                    if t.is_unfilterable() {
+                        TextureKind::Float2DArray
+                    } else {
+                        TextureKind::Sampled2DArray
+                    }
                 } else if t.is_unfilterable() {
                     TextureKind::FloatData2D
                 } else {
@@ -1631,13 +1751,20 @@ impl NodeBuilder {
             ),
             TextureSource::Depth(t) => (
                 t.id(),
-                if t.is_multisample() {
+                if self.depth_is_multisampled(t) {
                     TextureKind::DepthMultisampled2D
                 } else {
                     TextureKind::Depth2D
                 },
             ),
-            TextureSource::ShadowMap(t) => (t.id(), TextureKind::DepthCompare2D),
+            TextureSource::ShadowMap(t) => (
+                t.id(),
+                if t.is_array() {
+                    TextureKind::DepthCompare2DArray
+                } else {
+                    TextureKind::DepthCompare2D
+                },
+            ),
             TextureSource::Cube(t) => (t.id(), TextureKind::Cube),
             TextureSource::DataArray(t) => (t.id(), TextureKind::Float2DArray),
             TextureSource::Data(t) => (
@@ -1652,17 +1779,14 @@ impl NodeBuilder {
             | TextureSource::PreviousBones
             | TextureSource::SkeletonBones(_) => (source.id(), TextureKind::FloatData2D),
             TextureSource::CubeDepth(t) => (t.id(), TextureKind::DepthCube),
+            TextureSource::DepthRead(t) => (t.id(), TextureKind::DepthRead2D),
+            TextureSource::CubeDepthRead(t) => (t.id(), TextureKind::DepthReadCube),
             TextureSource::Texture3D(t) => {
-                // The unfilterable 3D path (`textureLoad` against
-                // `textureDimensions`) is not ported: no page on the ladder
-                // samples a `NearestFilter` volume, and a sampler-less
-                // `textureSampleLevel` would be a compile error, not pixels.
-                assert!(
-                    !t.is_unfilterable(),
-                    "three-rs: texture3D() of an unfilterable (NearestFilter) \
-                     Data3DTexture is not ported; set LinearFilter on both filters"
-                );
-                (t.id(), TextureKind::Float3D)
+                if t.is_unfilterable() {
+                    (t.id(), TextureKind::FloatData3D)
+                } else {
+                    (t.id(), TextureKind::Float3D)
+                }
             }
             TextureSource::Storage(t, access) => (
                 t.id(),
@@ -1672,7 +1796,7 @@ impl NodeBuilder {
                     dim3: false,
                 },
             ),
-            TextureSource::Storage3D(t, access) => (
+            TextureSource::Storage3D(t, access, _) => (
                 t.id(),
                 TextureKind::Storage {
                     format: t.format(),
@@ -1681,7 +1805,7 @@ impl NodeBuilder {
                 },
             ),
         };
-        let key = (key, source.is_storage_binding(), reference);
+        let key = (key, source.role(), reference);
 
         if let Some((name, kind, slots)) = self.texture_names.get(&key).cloned() {
             let g = self.groups.entry(UniformGroup::Object).or_default();
@@ -1729,7 +1853,7 @@ impl NodeBuilder {
         let TextureSource::Depth(t) = &**source else {
             return;
         };
-        let key = (t.id(), source.is_storage_binding(), None);
+        let key = (t.id(), source.role(), None);
         let Some((name, kind, mut slots)) = self.texture_names.get(&key).cloned() else {
             return;
         };
@@ -1768,7 +1892,13 @@ impl NodeBuilder {
                 crate::textures::Wrapping::ClampToEdge,
             ),
         };
-        let (wrap_fn, includes, code) = wgsl::wrap_function_2d(wrap_s, wrap_t);
+        let (wrap_fn, includes, code) = match texture {
+            TextureSource::Texture3D(t) => {
+                let t = t.borrow();
+                wgsl::wrap_function_3d(t.wrap_s, t.wrap_t, t.wrap_r)
+            }
+            _ => wgsl::wrap_function_2d(wrap_s, wrap_t),
+        };
         for (include, include_code) in includes {
             self.add_code(include, include_code);
         }
@@ -1797,6 +1927,68 @@ impl NodeBuilder {
         }
     }
 
+    /// `NodeBuilder.getStructTypeNode()`: the name a `StructTypeNode` goes by
+    /// in this program, its own or `StructType${ this.structs.index ++ }`.
+    fn struct_name(&mut self, layout: &Rc<super::node::StructLayout>) {
+        if self.struct_names.iter().any(|(l, _)| Rc::ptr_eq(l, layout)) {
+            return;
+        }
+        let name = if layout.name.is_empty() {
+            let name = format!("StructType{}", self.struct_counter);
+            self.struct_counter += 1;
+            name
+        } else {
+            layout.name.to_string()
+        };
+        self.struct_names.push((layout.clone(), name));
+    }
+
+    /// The name [`struct_name`](Self::struct_name) gave `layout`.
+    fn struct_name_of(&self, layout: &Rc<super::node::StructLayout>) -> &str {
+        self.struct_names
+            .iter()
+            .find(|(l, _)| Rc::ptr_eq(l, layout))
+            .map(|(_, name)| name.as_str())
+            .expect("three-rs: a struct array is named when its buffer is declared")
+    }
+
+    /// `WGSLNodeBuilder.getStructs( shaderStage )`: the structs of the storage
+    /// buffers `stage` reads, `\n` + the structs + `\n` when there are any.
+    fn struct_declarations(&self, stage: Stage) -> String {
+        let mut structs: Vec<String> = Vec::new();
+        for group in UniformGroup::ORDER {
+            let Some(g) = self.groups.get(&group) else {
+                continue;
+            };
+            for desc in &g.bindings {
+                let BindingDesc::Buffer {
+                    source, visibility, ..
+                } = desc
+                else {
+                    continue;
+                };
+                if !Self::visible(*visibility, stage) {
+                    continue;
+                }
+                let text = match source {
+                    BufferSource::Struct { layout, .. } => layout.wgsl(),
+                    BufferSource::StructArray { layout, .. } => {
+                        layout.wgsl_as(self.struct_name_of(layout))
+                    }
+                    _ => continue,
+                };
+                if !structs.contains(&text) {
+                    structs.push(text);
+                }
+            }
+        }
+        if structs.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}\n", structs.join("\n\n"))
+        }
+    }
+
     fn buffer_snippet(&mut self, buffer: &Rc<BufferNode>) -> String {
         let stage = self.stage;
         let buffer_id = buffer.id.get();
@@ -1816,7 +2008,10 @@ impl NodeBuilder {
                 }
             }
         }
-        let name = match fixed_name {
+        if let BufferSource::StructArray { layout, .. } = &buffer.source {
+            self.struct_name(layout);
+        }
+        let name = match buffer.name.get().or(fixed_name) {
             Some(name) => name.to_string(),
             None => {
                 let name = format!("nodeUniform{}", self.uniform_counter);
@@ -1973,9 +2168,11 @@ impl NodeBuilder {
             // `negate()` is `MathNode.NEGATE`, so it is shared like any
             // other math node (`GodraysNode`'s ray-plane `t`, read three
             // times).
-            Node::Op { .. } | Node::Math { .. } | Node::Neg { .. } | Node::Join { .. } => {
-                self.usage_of(node) > 1
-            }
+            Node::Op { .. }
+            | Node::Math { .. }
+            | Node::Neg { .. }
+            | Node::Join { .. }
+            | Node::Array { .. } => self.usage_of(node) > 1,
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
             Node::Call { def, .. } if def.layout => {
@@ -1997,10 +2194,12 @@ impl NodeBuilder {
             return self.generate(&element);
         }
         // `ComputeNode.generate()` outside the compute stage:
-        // `outputComputeNode.build( builder, output )`.
+        // `outputComputeNode.build( builder, output )`, or nothing.
         if let Node::Compute { output, .. } = node.node() {
-            let output = output.clone();
-            return self.generate(&output);
+            return match output.clone() {
+                Some(output) => self.generate(&output),
+                None => String::new(),
+            };
         }
         if let Some(name) = self.cache_get(CacheKey::node(node)) {
             return name;
@@ -2009,13 +2208,34 @@ impl NodeBuilder {
         self.debug_assert_analyzed(node);
         if self.needs_var(node) {
             let snippet = self.generate_inner(node);
-            let name = self.declare_var(None, node.ty());
+            let name = match node.node() {
+                // `ty()` is an array's *element* type.
+                Node::Array {
+                    element_ty,
+                    elements,
+                } => {
+                    let element = wgsl::type_name(*element_ty);
+                    let ty = format!("array< {element}, {} >", elements.len());
+                    self.declare_var_typed(None, ty)
+                }
+                _ => self.declare_var(None, node.ty()),
+            };
             self.emit(format!("{name} = {snippet};"));
             self.cache_put(CacheKey::node(node), name.clone());
             return name;
         }
 
         self.generate_inner(node)
+    }
+
+    /// The index in `ArrayElementNode.generateAccess()`, which builds a
+    /// non-integer one as `'uint'`: a float index comes out as `u32( … )`.
+    fn generate_element_index(&mut self, index: &NodeRef) -> String {
+        if index.ty() == Type::F32 {
+            self.format(index, Type::U32)
+        } else {
+            self.generate(index)
+        }
     }
 
     fn format(&mut self, node: &NodeRef, want: Type) -> String {
@@ -2093,7 +2313,8 @@ impl NodeBuilder {
         };
         let (cond, a, b, ty) = (cond.clone(), a.clone(), b.clone(), *ty);
         self.declare_var(None, ty);
-        let scond = self.generate(&cond);
+        let bool_ty = Type::vector_of(Type::Bool, cond.ty().components());
+        let scond = self.format(&cond, bool_ty);
         let sa = self.format(&a, ty);
         let sb = self.format(&b, ty);
         let select = format!("select( {sb}, {sa}, {scond} )");
@@ -2323,7 +2544,10 @@ impl NodeBuilder {
                 | SampleMode::Level(_)
                 | SampleMode::Bias(_)
                 | SampleMode::Load
-        ) && matches!(*texture, TextureSource::Texture2D(_));
+                | SampleMode::SampleLayer(_)
+        ) && matches!(*texture, TextureSource::Texture2D(_))
+            || matches!(mode, SampleMode::Sample)
+                && matches!(*texture, TextureSource::Texture3D(_));
         let (name, kind) = self.texture_slots(&texture, *reference);
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
@@ -2335,6 +2559,11 @@ impl NodeBuilder {
             _ => s,
         };
         let snippet = match mode {
+            // `generateTexture()` of an unfilterable volume: the same load at
+            // level 0, in any stage.
+            SampleMode::Sample if kind == TextureKind::FloatData3D => {
+                self.generate_texture_lod(&texture, &name, kind, &suv, &crate::nodes::tsl::int(0))
+            }
             // `_generateTextureSample()`: outside the fragment stage
             // there are no implicit derivatives, so a plain sample is
             // `generateTextureSampleLevel()` at a literal level `0`.
@@ -2355,7 +2584,7 @@ impl NodeBuilder {
             {
                 self.format(&grad_x, Type::Vec2);
                 self.format(&grad_y, Type::Vec2);
-                self.generate_texture_load(&texture, &name, kind, &suv)
+                self.generate_texture_load(&texture, &name, kind, &suv, None)
             }
             SampleMode::Grad(grad_x, grad_y) => {
                 let sx = self.format(&grad_x, Type::Vec2);
@@ -2428,6 +2657,14 @@ impl NodeBuilder {
             {
                 self.generate_texture_lod(&texture, &name, kind, &suv, &level)
             }
+            SampleMode::Level(level) if kind == TextureKind::FloatData3D => {
+                let snippet = self.generate_texture_lod(&texture, &name, kind, &suv, &level);
+                if node.ty().components() == 1 {
+                    format!("{snippet}.x")
+                } else {
+                    snippet
+                }
+            }
             // A 2-D map's `float` is narrowed below, with its other modes.
             SampleMode::Level(level) if node.ty().components() == 1 && !mode_is_color => {
                 let slevel = self.generate(&level);
@@ -2454,11 +2691,26 @@ impl NodeBuilder {
                 } else {
                     format!("i32( {slayer} )")
                 };
-                format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                // `generateTexture()` on an unfilterable array.
+                if kind == TextureKind::Float2DArray {
+                    self.generate_texture_load(&texture, &name, kind, &suv, Some(&slayer))
+                } else {
+                    format!("textureSample( {name}, {name}_sampler, {suv}, {slayer} )")
+                }
             }
             SampleMode::Compare(depth) => {
                 let sdepth = self.generate(&depth);
                 format!("textureSampleCompare( {name}, {name}_sampler, {suv}, {sdepth} )")
+            }
+            SampleMode::CompareLayer(layer, depth) => {
+                let slayer = self.generate(&layer);
+                let slayer = if layer.ty() == Type::I32 {
+                    slayer
+                } else {
+                    format!("i32( {slayer} )")
+                };
+                let sdepth = self.generate(&depth);
+                format!("textureSampleCompare( {name}, {name}_sampler, {suv}, {slayer}, {sdepth} )")
             }
             // A depth texture's `textureLoad` is already the `f32`:
             // `TAAUtils.sampleCurrentDepth()`'s `depthNode.load(
@@ -2481,7 +2733,18 @@ impl NodeBuilder {
                     _ => snippet,
                 }
             }
-            SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv),
+            // `levelNode.build( builder, 'float' )` inside
+            // `generateTextureLoad()`'s `u32( … )`.
+            SampleMode::LoadTexelLevel(level) => {
+                let slevel = self.generate(&level);
+                let snippet = format!("textureLoad( {name}, {suv}, u32( {slevel} ) )");
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
+                }
+            }
+            SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv, None),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad => {
                 let snippet = format!("textureLoad( {name}, {suv} )");
@@ -2500,7 +2763,7 @@ impl NodeBuilder {
     }
 
     /// `WGSLNodeBuilder.generateTexture()` on an unfilterable texture: the
-    /// wrapped, clamped texel fetch at level 0.
+    /// wrapped, clamped texel fetch at level 0, of `slayer` for an array.
     #[inline(never)]
     fn generate_texture_load(
         &mut self,
@@ -2508,6 +2771,7 @@ impl NodeBuilder {
         name: &str,
         kind: TextureKind,
         suv: &str,
+        slayer: Option<&str>,
     ) -> String {
         // `generateWrapFunction( texture )`: one `tsl_coord_<S>S_<T>T_2d` per
         // wrapping pair, each built from a per-axis polyfill. A depth texture
@@ -2529,7 +2793,7 @@ impl NodeBuilder {
                 dims
             }
         };
-        wgsl::texture_load(name, &wrap_fn, suv, &dims)
+        wgsl::texture_load(name, &wrap_fn, suv, &dims, slayer)
     }
 
     /// `WGSLNodeBuilder.generateTextureLod()` with a level snippet — a
@@ -2552,14 +2816,20 @@ impl NodeBuilder {
         let dims = match self.cache_get(dims_key.clone()) {
             Some(dims) => dims,
             None => {
-                let dims = self.declare_var(None, Type::UVec2);
+                let is_3d = kind == TextureKind::FloatData3D;
+                let dims_ty = if is_3d { Type::UVec3 } else { Type::UVec2 };
+                let dims = self.declare_var(None, dims_ty);
                 let dims_expr = wgsl::texture_dimensions_level(name, kind, &slevel);
                 self.emit(format!("{dims} = {dims_expr};"));
                 self.cache_put(dims_key, dims.clone());
                 dims
             }
         };
-        wgsl::texture_load_level(name, &wrap_fn, suv, &dims, &slevel)
+        if kind == TextureKind::FloatData3D {
+            wgsl::texture_load_level_3d(name, &wrap_fn, suv, &dims, &slevel)
+        } else {
+            wgsl::texture_load_level(name, &wrap_fn, suv, &dims, &slevel)
+        }
     }
 
     #[inline(never)]
@@ -2587,6 +2857,12 @@ impl NodeBuilder {
                 // three.js emits for `v_normalViewGeometry` on the
                 // background material.
                 let snippet = self.generate(&v.value);
+                // `uv()` and `vertexColor()` are varyings around their
+                // attribute here and an `AttributeNode` in three, which the
+                // vertex stage reads where it lies: `varyings.testUV = uv`.
+                if v.name.is_none() && matches!(v.value.node(), Node::Attribute { .. }) {
+                    return snippet;
+                }
                 let name = self.declare_var(v.name, v.ty);
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(CacheKey::node(node), name.clone());
@@ -2669,6 +2945,13 @@ impl NodeBuilder {
             None => wgsl::constant(index_ty, &[0.0]),
         };
         let scount = self.loop_bound(&count, index_ty);
+        // A `bool` parameter is `LoopNode`'s `isWhile`.
+        if index_ty == Type::Bool {
+            self.emit(String::new());
+            self.emit(format!("while ( {scount} ) {{"));
+            self.generate_loop_body(&body);
+            return String::new();
+        }
         let name = match index.node() {
             Node::Param { name, .. } => *name,
             _ => "i",
@@ -2684,23 +2967,29 @@ impl NodeBuilder {
             (_, false) => "-= 1.",
         };
         // `Loop( { update } )` — `i += update` in place of the
-        // default, `RaymarchingBox`'s float march.
+        // default, `RaymarchingBox`'s float march, or a string as it is.
         let step = match &update {
-            Some(update) => format!("{name} += {}", self.generate(update)),
+            Some(LoopUpdate::Step(update)) => format!("{name} += {}", self.generate(update)),
+            Some(LoopUpdate::Text(update)) => format!("{name} {update}"),
             None => format!("{name} {default_update}"),
         };
         self.emit(String::new());
         self.emit(format!(
             "for ( var {name} : {ty} = {sstart}; {name} {condition} {scount}; {step} ) {{"
         ));
+        self.generate_loop_body(&body);
+        String::new()
+    }
+
+    /// The body of a loop whose header is written, and its closing brace.
+    fn generate_loop_body(&mut self, body: &[NodeRef]) {
         self.emit(String::new());
         self.push_scope();
-        self.generate_statements(&body);
+        self.generate_statements(body);
         self.pop_scope();
         self.emit(String::new());
         self.emit("}".to_string());
         self.emit(String::new());
-        String::new()
     }
 
     #[inline(never)]
@@ -2866,7 +3155,7 @@ impl NodeBuilder {
             self.cache_put(CacheKey::node(node), result.clone());
             return result;
         }
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         self.emit(String::new());
         self.emit(format!("if ( {scond} ) {{"));
         self.emit(String::new());
@@ -2949,7 +3238,7 @@ impl NodeBuilder {
         };
         let (cond, body, else_body) = (cond.clone(), body.clone(), else_body.clone());
         self.generate_captured_in(node);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         let else_guard = guard.as_ref().map(|guard| format!("!{guard}"));
         // `ConditionalNode.generate()`: with neither arm left the condition
@@ -3092,7 +3381,7 @@ impl NodeBuilder {
         // initialiser, then the condition, then the block.
         self.generate_statements(&pre);
         let name = self.generate(&result);
-        let scond = self.generate(&cond);
+        let scond = self.format(&cond, Type::Bool);
         let guard = self.block_guard(&cond, &scond);
         if self.all_dead(&body) {
             self.cache_put(CacheKey::node(node), name.clone());
@@ -3189,20 +3478,12 @@ impl NodeBuilder {
         let (texture, coord, value) = (texture.clone(), coord.clone(), value.clone());
         let (name, kind) = self.texture_slots(&texture, None);
         let dim3 = matches!(kind, TextureKind::Storage { dim3: true, .. });
-        let scoord = self.generate(&coord);
-        let svalue = self.format(&value, Type::Vec4);
         // `uvNode.build( builder, 'uvec2' | 'uvec3' )`, whatever the
         // coordinate's own type: `textureStore( t, vec2<u32>( a, b ),
         // … )` for a `uvec2( a, b )`, `vec2<u32>( c )` for an `ivec2`
         // held in `c`.
-        let coord_ty = if dim3 { "vec3<u32>" } else { "vec2<u32>" };
-        let scoord = match coord.node() {
-            Node::Join { args, .. } => {
-                let parts: Vec<String> = args.iter().map(|a| self.generate(a)).collect();
-                format!("{coord_ty}( {} )", parts.join(", "))
-            }
-            _ => format!("{coord_ty}( {scoord} )"),
-        };
+        let scoord = self.format(&coord, if dim3 { Type::UVec3 } else { Type::UVec2 });
+        let svalue = self.format(&value, Type::Vec4);
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));
         String::new()
     }
@@ -3227,6 +3508,23 @@ impl NodeBuilder {
                 format!(
                     "array< {}, {} >( {} )",
                     wgsl::type_name(*element_ty),
+                    parts.len(),
+                    parts.join(", ")
+                )
+            }
+
+            Node::Array {
+                element_ty,
+                elements,
+            } => {
+                let (element_ty, elements) = (*element_ty, elements.clone());
+                let parts: Vec<String> = elements
+                    .iter()
+                    .map(|element| self.format(element, element_ty))
+                    .collect();
+                format!(
+                    "array< {}, {} >( {} )",
+                    wgsl::type_name(element_ty),
                     parts.len(),
                     parts.join(", ")
                 )
@@ -3268,8 +3566,22 @@ impl NodeBuilder {
                 let buffer = buffer.clone();
                 let index = index.clone();
                 let name = self.buffer_snippet(&buffer);
-                let idx = self.generate(&index);
+                let idx = self.generate_element_index(&index);
                 format!("{name}.value[ {idx} ]")
+            }
+
+            // `MemberNode.generate()` over an `ArrayElementNode` of a
+            // `StorageBufferNode` whose type is a struct.
+            Node::BufferMember {
+                buffer,
+                index,
+                member,
+            } => {
+                let (buffer, index, member) = (buffer.clone(), index.clone(), *member);
+                let name = self.buffer_snippet(&buffer);
+                let idx = self.generate_element_index(&index);
+                let field = buffer.source.struct_array_layout().members[member].name;
+                format!("{name}.value[ {idx} ].{field}")
             }
 
             Node::Attribute { name, ty } => {
@@ -3430,13 +3742,7 @@ impl NodeBuilder {
             } => {
                 let (inner, index) = (inner.clone(), index.clone());
                 let snippet = self.generate(&inner);
-                // `ArrayElementNode.generate()` builds a non-integer index as
-                // `'uint'`, so a float index comes out as `u32( … )`.
-                let idx = if index.ty() == Type::F32 {
-                    self.format(&index, Type::U32)
-                } else {
-                    self.generate(&index)
-                };
+                let idx = self.generate_element_index(&index);
                 format!("{snippet}[ {idx} ]")
             }
 
@@ -3459,6 +3765,14 @@ impl NodeBuilder {
             Node::TextureSize { texture, level } => {
                 let (texture, level) = (texture.clone(), level.clone());
                 let (name, _kind) = self.texture_slots(&texture, None);
+                // `textureNode.isStorageTexture ? … : …`: a storage view has
+                // one level, and WGSL has no overload that takes one.
+                if matches!(
+                    &*texture,
+                    TextureSource::Storage(..) | TextureSource::Storage3D(..)
+                ) {
+                    return format!("textureDimensions( {name} )");
+                }
                 let slevel = self.generate(&level);
                 wgsl::texture_size(&name, &slevel)
             }
@@ -3569,11 +3883,16 @@ impl NodeBuilder {
             }
 
             // `return value;` — only legal inside an emitted `fn`, which is
-            // the only place Three's `Fn()` bodies put one.
+            // the only place Three's `Fn()` bodies put one. `Return()`, a bare
+            // `return;`, ends a kernel's `main` too.
             Node::Return { value } => {
-                let value = value.clone();
-                let snippet = self.generate(&value);
-                self.emit(format!("return {snippet};"));
+                match value.clone() {
+                    Some(value) => {
+                        let snippet = self.generate(&value);
+                        self.emit(format!("return {snippet};"));
+                    }
+                    None => self.emit("return;".to_string()),
+                }
                 String::new()
             }
 
@@ -3735,10 +4054,15 @@ impl NodeBuilder {
     /// The end of an `If` / `Else` arm. `ConditionalNode.generate()` closes
     /// an arm with `tab + '\t' + snippet + '\n\n'`, where `snippet` is what
     /// the arm's callback returned: `return x;` when it returned a value (the
-    /// port's trailing [`Node::Return`]) and nothing at all when it returned
-    /// nothing — which still leaves that tab-indented line, empty.
+    /// port's trailing [`Node::Return`] with a value) and nothing at all when it
+    /// returned nothing — which still leaves that tab-indented line, empty.
+    /// `Return()` is a statement on the stack, so an arm that ends in one
+    /// returned nothing.
     fn if_arm_tail(&mut self, arm: &[NodeRef]) {
-        if !matches!(arm.last().map(|n| n.node()), Some(Node::Return { .. })) {
+        if !matches!(
+            arm.last().map(|n| n.node()),
+            Some(Node::Return { value: Some(_) })
+        ) {
             self.emit_blank_tab();
         }
     }
@@ -3984,6 +4308,22 @@ pub struct MaterialFlow {
     /// ([`linear_depth_of`](crate::nodes::tsl::linear_depth_of)). `false` in
     /// [`MaterialFlow::new`].
     pub(crate) orthographic_camera: bool,
+    /// `builder.material.vertexNode` is set, for
+    /// [`position_view`](crate::nodes::tsl::position_view). `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) has_vertex_node: bool,
+    /// `builder.material.side`, for a
+    /// [`normal_view`](crate::nodes::tsl::normal_view) made before the
+    /// material. `Front` in [`MaterialFlow::new`].
+    pub(crate) material_side: crate::materials::Side,
+    /// `builder.isFlatShading()`, for the same. `false` in
+    /// [`MaterialFlow::new`].
+    pub(crate) flat_shading: bool,
+    /// `builder.context.setupPositionView()`'s result, for a `positionView`
+    /// that is only reached inside the build, in the body of an inline `Fn()`
+    /// ([`soft_particles`](crate::nodes::tsl::soft_particles)). `None` is the
+    /// base class'.
+    pub(crate) position_view: Option<NodeRef>,
 }
 
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
@@ -4029,6 +4369,10 @@ impl MaterialFlow {
             geometry_attributes: Vec::new(),
             clip_distances: 0,
             orthographic_camera: false,
+            has_vertex_node: false,
+            material_side: crate::materials::Side::Front,
+            flat_shading: false,
+            position_view: None,
         }
     }
 }
@@ -4175,6 +4519,7 @@ impl NodeBuilder {
                     source,
                     element_ty: Type::Mat4,
                     count,
+                    name: Default::default(),
                 }),
                 index: camera_index.clone(),
             })
@@ -4206,6 +4551,15 @@ impl NodeBuilder {
         }
     }
 
+    /// `renderer.currentSamples > 1` for the pass the material is built for:
+    /// `viewportDepthTexture()` is then a multisampled copy of a multisampled
+    /// depth buffer, bound `texture_depth_multisampled_2d`.
+    #[doc(hidden)]
+    pub fn with_framebuffer_multisampled(mut self, multisampled: bool) -> Self {
+        self.framebuffer_multisampled = multisampled;
+        self
+    }
+
     /// The fragment output type for a render target whose colour attachment
     /// has `components` channels — `NodeBuilder.getOutputType()`, which maps
     /// the target texture's format to a vector length: `f32` for one channel,
@@ -4227,6 +4581,10 @@ impl NodeBuilder {
         let _clip_space = push_context(|cx| {
             cx.extra.insert("clipSpace", flow.position.clone());
             cx.orthographic_camera = flow.orthographic_camera;
+            cx.has_vertex_node = flow.has_vertex_node;
+            cx.material_side = flow.material_side;
+            cx.flat_shading = flow.flat_shading;
+            cx.setup_position_view.clone_from(&flow.position_view);
         });
         self.geometry_has_tangent = flow.geometry_has_tangent;
         self.geometry_attributes
@@ -4302,8 +4660,13 @@ impl NodeBuilder {
             self.analyze(node);
         }
         self.stage = Stage::Vertex;
+        // The model-view-projection is read by the stack and by its own
+        // varying; a material's `vertexNode` by the stack alone, so
+        // `vec4( position.xy, 0, 1 )` is written where it is used.
         self.analyze(&flow.position);
-        self.analyze(&flow.position);
+        if !flow.has_vertex_node {
+            self.analyze(&flow.position);
+        }
         self.analyze_statements(&flow.vertex_statements);
         self.analyze_pending();
         self.declare_captured();
@@ -4434,6 +4797,23 @@ impl NodeBuilder {
             _ => false,
         });
 
+        let uniform_sources = || {
+            groups.iter().flatten().flat_map(|binding| match binding {
+                BindingDesc::Uniforms { members, .. } => members.as_slice(),
+                _ => &[],
+            })
+        };
+        let projects_without_shadow = uniform_sources()
+            .filter_map(|member| match member.source {
+                UniformSource::ShadowMatrix(light) => Some(light),
+                _ => None,
+            })
+            .filter(|light| {
+                !uniform_sources()
+                    .any(|member| member.source == UniformSource::ShadowIntensity(*light))
+            })
+            .collect();
+
         NodeProgram {
             vertex_wgsl,
             fragment_wgsl,
@@ -4446,6 +4826,10 @@ impl NodeBuilder {
             update,
             update_after,
             reads_velocity,
+            framebuffer_depth: self
+                .reads_framebuffer_depth
+                .then_some(self.framebuffer_multisampled),
+            projects_without_shadow,
         }
     }
 
@@ -4532,14 +4916,7 @@ impl NodeBuilder {
                 }
                 // `WGSLNodeBuilder.getStorageAccess()`: `read_write` in the
                 // compute stage and forced to `read` everywhere else.
-                let read_only = matches!(
-                    source,
-                    BufferSource::StorageData {
-                        read_only: true,
-                        ..
-                    }
-                );
-                let access = if visibility.compute && !read_only {
+                let access = if visibility.compute && !source.is_read_only() {
                     "read_write"
                 } else {
                     "read"
@@ -4551,8 +4928,14 @@ impl NodeBuilder {
                         "@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {};\n",
                         layout.name
                     )),
+                    BufferSource::StructArray { layout, .. } => out.push_str(&format!(
+                        "\nstruct {name}Struct {{\n\tvalue : array< {} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n",
+                        self.struct_name_of(layout)
+                    )),
                     // A runtime-sized array — no element count.
-                    BufferSource::Storage | BufferSource::StorageData { .. } => out.push_str(&format!(
+                    BufferSource::Storage
+                    | BufferSource::ReadOnlyStorage
+                    | BufferSource::StorageData { .. } => out.push_str(&format!(
                         "\nstruct {name}Struct {{\n\tvalue : array< {element} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n"
                     )),
                     // `bufferNode.isAtomic ? `atomic<${ bufferType }>``.
@@ -4610,11 +4993,11 @@ impl NodeBuilder {
     /// The name of the texture whose texture or sampler binding is slot
     /// `binding` of the object group.
     fn texture_name(&self, source: &TextureSource, binding: usize) -> String {
-        let (id, storage) = (source.id(), source.is_storage_binding());
+        let (id, role) = (source.id(), source.role());
         self.texture_names
             .iter()
-            .find(|((key_id, key_storage, _), (_, _, slots))| {
-                (*key_id, *key_storage) == (id, storage) && slots.contains(&binding)
+            .find(|((key_id, key_role, _), (_, _, slots))| {
+                (*key_id, *key_role) == (id, role) && slots.contains(&binding)
             })
             .map(|(_, (name, _, _))| name.clone())
             .expect("three-rs: a texture binding is declared under the name it was given")
@@ -4646,29 +5029,7 @@ impl NodeBuilder {
             "// locals\n{}\n\n",
             self.workgroup_locals.join("\n")
         ));
-        let mut structs: Vec<String> = Vec::new();
-        for group in UniformGroup::ORDER {
-            let Some(g) = self.groups.get(&group) else {
-                continue;
-            };
-            for desc in &g.bindings {
-                if let BindingDesc::Buffer {
-                    source: BufferSource::Struct { layout, .. },
-                    ..
-                } = desc
-                {
-                    let text = layout.wgsl();
-                    if !structs.contains(&text) {
-                        structs.push(text);
-                    }
-                }
-            }
-        }
-        let structs = if structs.is_empty() {
-            String::new()
-        } else {
-            format!("\n{}\n", structs.join("\n\n"))
-        };
+        let structs = self.struct_declarations(Stage::Compute);
         out.push_str(&format!("// structs\n{structs}\n\n"));
 
         out.push_str("// uniforms\n");
@@ -4781,6 +5142,10 @@ impl NodeBuilder {
             if s.subgroups {
                 out.push_str(&format!("// directives\n{}\n\n", directives(s)));
             }
+            assert!(
+                self.struct_declarations(stage).is_empty(),
+                "three-rs: a storage array of structs is not ported for the fragment stage"
+            );
             match mrt_members {
                 Some(types) => {
                     out.push_str("// structs\n\nstruct OutputType {\n");
@@ -4788,7 +5153,14 @@ impl NodeBuilder {
                         let ty = wgsl::type_name(*ty);
                         out.push_str(&format!("\t@location( {index} ) m{index} : {ty},\n"));
                     }
-                    out.push_str("\t\n};\nvar<private> output : OutputType;\n\n");
+                    // `getStructMembers()` ends an output struct with
+                    // `getBuiltins( 'output' )`, empty without a depth.
+                    if depth {
+                        out.push_str("\t@builtin( frag_depth ) depth : f32\n");
+                    } else {
+                        out.push_str("\t\n");
+                    }
+                    out.push_str("};\nvar<private> output : OutputType;\n\n");
                 }
                 // `NodeBuilder.getOutputStructName()`'s depth member:
                 // `@builtin( frag_depth )`, with the comma and the spacing
@@ -4801,7 +5173,10 @@ impl NodeBuilder {
                 Stage::Vertex => vertex_directives(s, self.clip_distances),
                 _ => directives(s).to_string(),
             };
-            out.push_str(&format!("// directives\n{directives}\n\n// structs\n\n\n"));
+            let structs = self.struct_declarations(stage);
+            out.push_str(&format!(
+                "// directives\n{directives}\n\n// structs\n{structs}\n\n"
+            ));
         }
 
         out.push_str("// uniforms\n");

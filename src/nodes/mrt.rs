@@ -193,6 +193,12 @@ impl MrtNode {
             .map(|(_, c)| *c)
     }
 
+    /// `Object.keys( mrtNode.outputNodes )`: the names this MRT writes, in
+    /// insertion order.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.outputs.iter().map(|(name, _)| name.as_str())
+    }
+
     /// `mrtNode.has( name )`.
     pub fn has(&self, name: &str) -> bool {
         self.outputs.iter().any(|(n, _)| n == name)
@@ -204,12 +210,6 @@ impl MrtNode {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.resolve())
-    }
-
-    /// The names this MRT writes, in insertion order.
-    #[cfg(test)]
-    fn names(&self) -> impl Iterator<Item = &str> {
-        self.outputs.iter().map(|(n, _)| n.as_str())
     }
 
     /// `mrtNode.merge( other )` — `{ ...this.outputNodes, ...other.outputNodes }`,

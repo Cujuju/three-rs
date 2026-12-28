@@ -34,13 +34,14 @@ pub(crate) fn type_name(ty: Type) -> &'static str {
     }
 }
 
-/// A number as three.js writes it — `TSLBase.js`' `toFloat( value )`:
-/// `Number.isInteger( value ) ? value + '.0' : String( value )`.
+/// A number as three.js writes it — `NodeBuilder.js`' `_toFloat( value )`:
+/// `value + ( value % 1 ? '' : '.0' )`, or in exponential notation
+/// `String( value )` without its `+`: `1e30`, not `1e+30`.
 pub(crate) fn number(v: f64) -> String {
     if v == v.trunc() && v.abs() < 1e21 {
         format!("{:.1}", v)
     } else {
-        js_to_string(v)
+        js_to_string(v).replace('+', "")
     }
 }
 
@@ -244,13 +245,25 @@ pub enum TextureKind {
     /// A depth texture bound for `textureSampleCompare`: the same
     /// `texture_depth_2d`, but with a `sampler_comparison` beside it.
     DepthCompare2D,
+    /// `texture_depth_2d_array` with a `sampler_comparison`: a depth array
+    /// texture, compared one layer at a time.
+    DepthCompare2DArray,
     /// `texture_cube<f32>` — a `CubeTexture` read with `textureSample`.
     Cube,
     /// `texture_depth_cube` — a `CubeDepthTexture` read with `textureSample`.
     DepthCube,
+    /// `texture_depth_2d` with a plain, `non-filtering` sampler — a shadow map
+    /// sampled for its depth rather than compared
+    /// ([`TextureSource::DepthRead`](crate::nodes::node::TextureSource::DepthRead)).
+    DepthRead2D,
+    /// `texture_depth_cube` with the same sampler — a point light's shadow map.
+    DepthReadCube,
     /// `texture_3d<f32>` — a filterable `Data3DTexture` / `Storage3DTexture`
     /// read through `texture3D()`, with a sampler beside it.
     Float3D,
+    /// `texture_3d<f32>` for an unfilterable (`NearestFilter`) `Data3DTexture`:
+    /// no sampler, every tap a `textureLoad`.
+    FloatData3D,
     /// `texture_storage_2d<format, access>` / `texture_storage_3d<…>` — a
     /// `StorageTextureNode`. No sampler: `WGSLNodeBuilder` only adds one for
     /// a texture node that is *not* a storage texture node.
@@ -275,11 +288,14 @@ impl TextureKind {
             TextureKind::Float2DArray | TextureKind::Sampled2DArray => "texture_2d_array<f32>",
             TextureKind::FloatData2D => "texture_2d<f32>",
             TextureKind::Uint2D => "texture_2d<u32>",
-            TextureKind::Depth2D | TextureKind::DepthCompare2D => "texture_depth_2d",
+            TextureKind::Depth2D | TextureKind::DepthCompare2D | TextureKind::DepthRead2D => {
+                "texture_depth_2d"
+            }
+            TextureKind::DepthCompare2DArray => "texture_depth_2d_array",
             TextureKind::DepthMultisampled2D => "texture_depth_multisampled_2d",
             TextureKind::Cube => "texture_cube<f32>",
-            TextureKind::DepthCube => "texture_depth_cube",
-            TextureKind::Float3D => "texture_3d<f32>",
+            TextureKind::DepthCube | TextureKind::DepthReadCube => "texture_depth_cube",
+            TextureKind::Float3D | TextureKind::FloatData3D => "texture_3d<f32>",
             TextureKind::Storage { .. } => {
                 panic!("three-rs: a storage texture's type depends on the stage; use declaration()")
             }
@@ -311,7 +327,9 @@ impl TextureKind {
     /// The declared WGSL type of the sampler beside the texture.
     pub(crate) fn sampler_wgsl(self) -> &'static str {
         match self {
-            TextureKind::DepthCompare2D | TextureKind::DepthCube => "sampler_comparison",
+            TextureKind::DepthCompare2D
+            | TextureKind::DepthCompare2DArray
+            | TextureKind::DepthCube => "sampler_comparison",
             _ => "sampler",
         }
     }
@@ -325,6 +343,7 @@ impl TextureKind {
                 | TextureKind::DepthMultisampled2D
                 | TextureKind::Float2DArray
                 | TextureKind::FloatData2D
+                | TextureKind::FloatData3D
                 | TextureKind::Uint2D
                 | TextureKind::Storage { .. }
         )
@@ -373,9 +392,47 @@ pub(crate) fn wrap_function_2d(
     wrap_s: Wrapping,
     wrap_t: Wrapping,
 ) -> (String, Vec<(&'static str, &'static str)>, String) {
-    // `wrapNames` and `addWrapSnippet()`.
-    let axis = |wrap: Wrapping| {
-        match wrap {
+    let (s_name, s_fn, s_code) = wrap_axis(wrap_s);
+    let (t_name, t_fn, t_code) = wrap_axis(wrap_t);
+    let name = format!("tsl_coord_{s_name}S_{t_name}T_2d");
+    let mut includes = vec![(s_fn, s_code)];
+    if t_fn != s_fn {
+        includes.push((t_fn, t_code));
+    }
+    let code = format!(
+        "fn {name}( coord : vec2f ) -> vec2f {{\n\n\treturn vec2f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y )\n\t);\n\n}}\n"
+    );
+    (name, includes, code)
+}
+
+/// [`wrap_function_2d`] for a 3D texture, which wraps the third axis too.
+///
+/// The name says only S and T, as three's does, although the body depends on
+/// R: two volumes that differ in `wrapR` alone would share one function.
+pub(crate) fn wrap_function_3d(
+    wrap_s: Wrapping,
+    wrap_t: Wrapping,
+    wrap_r: Wrapping,
+) -> (String, Vec<(&'static str, &'static str)>, String) {
+    let (s_name, s_fn, s_code) = wrap_axis(wrap_s);
+    let (t_name, t_fn, t_code) = wrap_axis(wrap_t);
+    let (_, r_fn, r_code) = wrap_axis(wrap_r);
+    let name = format!("tsl_coord_{s_name}S_{t_name}T_3d");
+    let mut includes = vec![(s_fn, s_code)];
+    for include in [(t_fn, t_code), (r_fn, r_code)] {
+        if !includes.contains(&include) {
+            includes.push(include);
+        }
+    }
+    let code = format!(
+        "fn {name}( coord : vec3f ) -> vec3f {{\n\n\treturn vec3f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y ),\n\t\t{r_fn}( coord.z )\n\t);\n\n}}\n"
+    );
+    (name, includes, code)
+}
+
+/// `wrapNames` and `addWrapSnippet()`: one axis of a wrap function.
+fn wrap_axis(wrap: Wrapping) -> (&'static str, &'static str, &'static str) {
+    match wrap {
         Wrapping::Repeat => (
             "repeat",
             "tsl_repeatWrapping_float",
@@ -392,18 +449,6 @@ pub(crate) fn wrap_function_2d(
             "fn tsl_mirrorWrapping_float( coord: f32 ) -> f32 { let mirrored = fract( coord * 0.5 ) * 2.0; return 1.0 - abs( 1.0 - mirrored ); }",
         ),
     }
-    };
-    let (s_name, s_fn, s_code) = axis(wrap_s);
-    let (t_name, t_fn, t_code) = axis(wrap_t);
-    let name = format!("tsl_coord_{s_name}S_{t_name}T_2d");
-    let mut includes = vec![(s_fn, s_code)];
-    if t_fn != s_fn {
-        includes.push((t_fn, t_code));
-    }
-    let code = format!(
-        "fn {name}( coord : vec2f ) -> vec2f {{\n\n\treturn vec2f(\n\t\t{s_fn}( coord.x ),\n\t\t{t_fn}( coord.y )\n\t);\n\n}}\n"
-    );
-    (name, includes, code)
 }
 
 /// `WGSLNodeBuilder`'s `wgslPolyfill` entry for a `tsl_*` method name, if
@@ -452,11 +497,21 @@ pub(crate) const INVERSE_MAT3_SNIPPET: &str = "fn tsl_inverse_mat3( m : mat3x3<f
 /// `WGSLNodeBuilder.generateTextureLoad()` for the non-filterable path: the
 /// texel coordinate is the UV through the texture's wrap function
 /// ([`wrap_function_2d`]), scaled by `textureDimensions` and clamped.
-pub(crate) fn texture_load(texture: &str, wrap: &str, uv: &str, dims: &str) -> String {
+///
+/// `layer` is the `depthSnippet` of an array texture, an argument of its own
+/// between the coordinate and the level.
+pub(crate) fn texture_load(
+    texture: &str,
+    wrap: &str,
+    uv: &str,
+    dims: &str,
+    layer: Option<&str>,
+) -> String {
+    let layer = layer.map_or(String::new(), |layer| format!("{layer}, "));
     format!(
         "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
          vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
-         u32( 0 ) )"
+         {layer}u32( 0 ) )"
     )
 }
 
@@ -473,6 +528,21 @@ pub(crate) fn texture_load_level(
     format!(
         "textureLoad( {texture}, vec2<u32>( clamp( floor( {wrap}( {uv} ) * \
          vec2<f32>( {dims} ) ), vec2<f32>( 0 ), vec2<f32>( {dims} - vec2<u32>( 1, 1 ) ) ) ), \
+         u32( {level} ) )"
+    )
+}
+
+/// [`texture_load_level`] for a 3D texture.
+pub(crate) fn texture_load_level_3d(
+    texture: &str,
+    wrap: &str,
+    uv: &str,
+    dims: &str,
+    level: &str,
+) -> String {
+    format!(
+        "textureLoad( {texture}, vec3<u32>( clamp( floor( {wrap}( {uv} ) * \
+         vec3<f32>( {dims} ) ), vec3<f32>( 0 ), vec3<f32>( {dims} - vec3<u32>( 1, 1, 1 ) ) ) ), \
          u32( {level} ) )"
     )
 }

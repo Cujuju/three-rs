@@ -29,7 +29,7 @@
 //! `coffeeMug.glb` is one.
 //!
 //! The PBR material extensions `KHR_materials_anisotropy`, `_clearcoat`,
-//! `_diffuse_roughness`, `_emissive_strength`, `_ior`, `_iridescence`,
+//! `_diffuse_roughness`, `_dispersion`, `_emissive_strength`, `_ior`, `_iridescence`,
 //! `_sheen`, `_specular`, `_transmission` and `_volume` are read into
 //! [`GltfMaterial`] and onto the built material, as three's
 //! `GLTFMaterials*Extension.extendMaterialParams` do. `KHR_texture_transform`
@@ -44,11 +44,12 @@
 //! that merely uses it loads without it, as in three.
 //!
 //! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_lights_punctual`, `KHR_materials_dispersion`, `EXT_texture_avif` and
+//! `KHR_lights_punctual`, `EXT_texture_avif` and
 //! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
 //! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
-//! deduplication and the `groups` it implies, and
-//! `GLTFMeshStandardSGMaterial`.
+//! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
+//! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
+//! which load as if they were `TRIANGLES`.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -68,7 +69,7 @@ use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
 use crate::math::{Color, Matrix4, Vector2};
-use crate::objects::{Bone, Mesh, Skeleton, SkinnedMesh};
+use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
@@ -297,6 +298,10 @@ pub struct GltfMaterial {
     pub attenuation_distance: f64,
     /// `KHR_materials_volume.attenuationColor`, default white.
     pub attenuation_color: [f64; 3],
+    /// `KHR_materials_dispersion.dispersion` (default 0). `Some` is the
+    /// extension being present, which promotes the material to a
+    /// `MeshPhysicalMaterial` even at 0.
+    pub dispersion: Option<f64>,
 }
 
 /// `KHR_materials_iridescence`'s scalar factors, with the extension's own
@@ -396,6 +401,8 @@ struct MaterialVariant {
     use_derivative_tangents: bool,
     use_vertex_colors: bool,
     use_flat_shading: bool,
+    /// `mesh.isLine`, the `'LineBasicMaterial:<uuid>'` entry.
+    is_line: bool,
 }
 
 /// One glTF image. Decoding is the [`crate::loaders::TextureLoader`]'s job; this
@@ -445,6 +452,22 @@ pub struct GltfPrimitive {
     pub morph_target_influences: Rc<RefCell<Vec<f64>>>,
     /// `mesh.morphTargetDictionary`, from `meshDef.extras.targetNames`.
     pub morph_target_dictionary: Vec<(String, usize)>,
+    /// `primitive.mode`.
+    mode: usize,
+}
+
+/// `WEBGL_CONSTANTS.LINES`.
+const LINES: usize = 1;
+/// `WEBGL_CONSTANTS.LINE_STRIP`.
+const LINE_STRIP: usize = 3;
+/// `WEBGL_CONSTANTS.TRIANGLES`, the default.
+const TRIANGLES: usize = 4;
+
+impl GltfPrimitive {
+    /// `mesh.isLine` for what `loadMesh` makes of the primitive.
+    fn is_line(&self) -> bool {
+        matches!(self.mode, LINES | LINE_STRIP)
+    }
 }
 
 /// The result of a load: `GLTF` as `GLTFLoader.parse`'s callback sees it, plus
@@ -1124,6 +1147,23 @@ impl GltfLoader {
 
             let node = primitive.node.clone();
 
+            // `new LineSegments( geometry, material )` / `new Line( … )`.
+            if primitive.is_line() {
+                let is_line_segments = primitive.mode == LINES;
+                let mut object = node.borrow_mut();
+                object.object_type = if is_line_segments {
+                    "LineSegments"
+                } else {
+                    "Line"
+                };
+                object.payload = crate::objects::Payload::Line(Line {
+                    geometry: primitive.geometry.clone(),
+                    material,
+                    is_line_segments,
+                });
+                continue;
+            }
+
             let Some(skin) = primitive.skin else {
                 // `createNodeMesh` → `loadMesh`'s `new Mesh( geometry, material
                 // )`. three.js builds the mesh and `_loadNodeShallow` then
@@ -1407,6 +1447,7 @@ impl GltfLoader {
                     .enumerate()
                     .map(|(i, name)| (name, i))
                     .collect(),
+                mode: json_usize(primitive, "mode").unwrap_or(TRIANGLES),
             });
         }
 
@@ -1759,6 +1800,10 @@ impl GltfLoader {
                     material_def
                         .pointer("/extensions/KHR_materials_transmission/transmissionTexture"),
                 ),
+                // `GLTFMaterialsDispersionExtension.extendMaterialParams`
+                dispersion: material_def
+                    .pointer("/extensions/KHR_materials_dispersion")
+                    .map(|ext| ext.get("dispersion").and_then(Value::as_f64).unwrap_or(0.0)),
                 // `GLTFMaterialsVolume.extendMaterialParams`
                 thickness_factor: material_def
                     .pointer("/extensions/KHR_materials_volume")
@@ -2058,6 +2103,7 @@ impl GltfLoader {
             use_derivative_tangents: !primitive.geometry.has_attribute("tangent"),
             use_vertex_colors: primitive.geometry.has_attribute("color"),
             use_flat_shading: !primitive.geometry.has_attribute("normal"),
+            is_line: primitive.is_line(),
         };
 
         if let Some(cached) = material_cache.get(&variant) {
@@ -2068,12 +2114,19 @@ impl GltfLoader {
             .extensions
             .iter()
             .any(|name| name == "KHR_materials_unlit");
+        // `assignFinalMaterial`'s `mesh.isLine` branch copies the material
+        // into a `LineBasicMaterial`: the base `Material`'s fields, `color`
+        // and `map`. That is what an unlit material reads, and `alphaTest`.
+        let unlit = unlit || variant.is_line;
         let mut material = if unlit {
             self.build_unlit_material(texture_cache, def, textures, images)?
         } else {
             self.build_material(texture_cache, def, textures, images)?
         };
 
+        if variant.is_line && def.alpha_mode == "MASK" {
+            material.alpha_test = def.alpha_cutoff;
+        }
         if variant.use_vertex_colors {
             material.vertex_colors = true;
         }
@@ -2171,7 +2224,8 @@ impl GltfLoader {
             || material.iridescence.is_some()
             || material.clearcoat_factor.is_some()
             || material.transmission_factor.is_some()
-            || material.thickness_factor.is_some();
+            || material.thickness_factor.is_some()
+            || material.dispersion.is_some();
         let mut out = if physical {
             MeshBasicNodeMaterial::physical(
                 Color::new(r, g, b),
@@ -2338,6 +2392,11 @@ impl GltfLoader {
                 self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
             let scale = material.clearcoat_normal_scale;
             out.clearcoat_normal_scale = Vector2::new(scale, scale);
+        }
+
+        // `GLTFMaterialsDispersionExtension.extendMaterialParams`.
+        if let Some(dispersion) = material.dispersion {
+            out.dispersion = dispersion;
         }
 
         // `GLTFMaterialsTransmission` / `GLTFMaterialsVolume`.
@@ -2559,7 +2618,7 @@ fn parse_glb(data: &[u8]) -> Result<(Value, Option<Vec<u8>>), Error> {
 }
 
 /// A `data:` URI, base64 or percent-encoded.
-fn decode_data_uri(uri: &str) -> Result<Vec<u8>, Error> {
+pub(super) fn decode_data_uri(uri: &str) -> Result<Vec<u8>, Error> {
     let (header, payload) = uri
         .split_once(',')
         .ok_or_else(|| GltfError::BadDataUri(uri.to_string()))?;
@@ -2649,6 +2708,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_roughness",
+    "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_iridescence",

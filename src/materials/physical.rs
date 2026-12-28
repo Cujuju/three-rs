@@ -12,10 +12,11 @@
 use std::rc::Rc;
 
 use super::dfg_lut::dfg_lut;
-use super::environment::reflect_vector_of_roughness;
-use super::phong::{self, LightDesc};
+use super::environment::{reflect_vector_of_roughness, retro_vector_of_roughness};
+use super::phong::{self, DirectTarget, LightDesc};
 use super::transmission;
 use super::{MaterialKind, MeshBasicNodeMaterial};
+use crate::lights::LtcPair;
 use crate::nodes::node::{FnDef, Lazy, Type};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
@@ -126,12 +127,21 @@ fn d_ggx() -> Rc<FnDef> {
 /// non-iridescent path, with the default `normalView` and the material's own
 /// `roughness`.
 pub fn brdf_ggx(light_direction: NodeRef, f0: NodeRef, f90: NodeRef) -> NodeRef {
-    brdf_ggx_on(light_direction, f0, f90, roughness(), normal_view(), None)
+    brdf_ggx_on(
+        light_direction,
+        position_view_direction(),
+        f0,
+        f90,
+        roughness(),
+        normal_view(),
+        None,
+    )
 }
 
-/// `BRDF_GGX( { lightDirection, f0, f90, roughness, normalView, f,
-/// USE_IRIDESCENCE } )` — the same lobe about another surface (the clearcoat
-/// layer calls it with `clearcoatRoughness` and `clearcoatNormalView`), and,
+/// `BRDF_GGX( { lightDirection, viewDirection, f0, f90, roughness, normalView,
+/// f, USE_IRIDESCENCE } )` — the same lobe about another surface (the clearcoat
+/// layer calls it with `clearcoatRoughness` and `clearcoatNormalView`) or seen
+/// from another direction (the retroreflective lobe's), and,
 /// with `iridescence_fresnel` (`f`, `PhysicalLightingModel.iridescenceFresnel`),
 /// the `defined( USE_IRIDESCENCE )` branch that blends the Schlick Fresnel
 /// towards it by `Iridescence`. No graded page reaches that blend:
@@ -139,6 +149,7 @@ pub fn brdf_ggx(light_direction: NodeRef, f0: NodeRef, f90: NodeRef) -> NodeRef 
 /// (`docs/nodes.md` §95).
 pub(crate) fn brdf_ggx_on(
     light_direction: NodeRef,
+    view_direction: NodeRef,
     f0: NodeRef,
     f90: NodeRef,
     roughness_value: NodeRef,
@@ -152,16 +163,13 @@ pub(crate) fn brdf_ggx_on(
 
     let half_dir = light_direction
         .clone()
-        .add(position_view_direction())
+        .add(view_direction.clone())
         .normalize();
 
     let dot_nl = normal.clone().dot(light_direction).clamp(0.0, 1.0);
-    let dot_nv = normal
-        .clone()
-        .dot(position_view_direction())
-        .clamp(0.0, 1.0);
+    let dot_nv = normal.clone().dot(view_direction.clone()).clamp(0.0, 1.0);
     let dot_nh = normal.dot(half_dir.clone()).clamp(0.0, 1.0);
-    let dot_vh = position_view_direction().dot(half_dir).clamp(0.0, 1.0);
+    let dot_vh = view_direction.dot(half_dir).clamp(0.0, 1.0);
 
     let f = phong::f_schlick(f0, f90, dot_vh);
     let f = match iridescence_fresnel {
@@ -521,6 +529,15 @@ fn environment_brdf_multi_scattering() -> Rc<FnDef> {
     })
 }
 
+/// `applyIndirectCoverage( value, source )` — the RGB of an indirect source
+/// added to the value, scaled down by the coverage in the source's alpha.
+pub(super) fn apply_indirect_coverage(value: NodeRef, source: Option<&NodeRef>) -> NodeRef {
+    match source {
+        Some(source) => value.mul(source.a().one_minus()).add(source.rgb()),
+        None => value,
+    }
+}
+
 /// `multiBounceOcclusion( visibility, albedo )` — Jimenez et al. 2016,
 /// "Practical Realtime Strategies for Accurate Indirect Occlusion": the
 /// light that leaves an occluded point after bouncing between surfaces of
@@ -530,8 +547,9 @@ fn multi_bounce_occlusion(visibility: NodeRef, albedo: NodeRef) -> NodeRef {
     let b = albedo.clone().mul(-4.7951).add(0.6417);
     let c = albedo.mul(2.7552).add(0.6903);
 
-    // The `vec3` is the receiver throughout: `max( vec3, float )`.
-    a.mul(visibility.clone())
+    visibility
+        .clone()
+        .mul(a)
         .add(b)
         .mul(visibility.clone())
         .add(c)
@@ -545,8 +563,8 @@ fn multi_bounce_occlusion(visibility: NodeRef, albedo: NodeRef) -> NodeRef {
 
 /// `new PhysicalLightingModel( clearcoat, sheen, iridescence, anisotropy,
 /// transmission, dispersion, retroreflection, diffuseRoughness )`.
-/// Dispersion and retroreflection are still off for every material the
-/// ladder builds; iridescence is `MeshPhysicalNodeMaterial.useIridescence`,
+/// Dispersion only matters to [`Physical::start`]; iridescence is
+/// `MeshPhysicalNodeMaterial.useIridescence`,
 /// which `webgpu_loader_gltf_iridescence`'s lamp turns on;
 /// `sheen` is `MeshPhysicalNodeMaterial.useSheen`, which
 /// `webgpu_loader_gltf_sheen`'s fabric turns on, and clearcoat and anisotropy
@@ -574,6 +592,9 @@ pub struct Physical {
     /// `this.diffuseRoughness` — `useDiffuseRoughness`: the two diffuse
     /// terms take the EON lobe instead of Lambert's.
     pub diffuse_roughness: bool,
+    /// `this.retroreflection` — `direct()` blends the specular lobe with one
+    /// seen from the reflected view direction, by `Retroreflectivity`.
+    pub retroreflection: bool,
     /// `this.iridescenceFresnel` — `mix( dielectric, metallic, metalness )`
     /// of the two `evalIridescence` results, read only by `direct()`; `None`
     /// when the material is not iridescent.
@@ -622,7 +643,13 @@ impl Sss {
     }
 
     /// `SSSLightingModel.direct()`, short of its `super.direct()`.
-    fn direct(&self, light_direction: NodeRef, light_color: NodeRef, out: &mut Vec<NodeRef>) {
+    fn direct(
+        &self,
+        light_direction: NodeRef,
+        light_color: NodeRef,
+        direct_diffuse: &NodeRef,
+        out: &mut Vec<NodeRef>,
+    ) {
         let scattering_half = light_direction
             .add(normal_view().mul(self.distortion.clone()))
             .normalize();
@@ -636,8 +663,8 @@ impl Sss {
             .add(self.ambient.clone())
             .mul(self.color.clone())
             .xyz();
-        out.push(direct_diffuse().assign(
-            direct_diffuse().add(scattering_illu.mul(self.attenuation.clone().mul(light_color))),
+        out.push(direct_diffuse.assign(
+            direct_diffuse.add(scattering_illu.mul(self.attenuation.clone().mul(light_color))),
         ));
     }
 }
@@ -651,12 +678,15 @@ impl Physical {
     /// compensation are `toConst`, so they materialise where they are first
     /// used; the accumulators and `totalScatteringDielectric` are `toVar` and
     /// so land here.
+    #[allow(clippy::too_many_arguments)] // one flag per `PhysicalLightingModel` argument
     pub fn start(
         sheen: bool,
         clearcoat: bool,
         diffuse_roughness: bool,
         iridescence: bool,
         anisotropy: bool,
+        retroreflection: bool,
+        dispersion: bool,
         opaque_frame: Option<&transmission::OpaqueFrame>,
         out: &mut Vec<NodeRef>,
     ) -> Self {
@@ -696,6 +726,7 @@ impl Physical {
                     normal_world(),
                     v,
                     position_world(),
+                    dispersion,
                     Self::environment_brdf,
                 ),
             );
@@ -712,9 +743,13 @@ impl Physical {
 
         // `Ess` — the energy of the single-scattering lobe in a white furnace.
         let ess = dfg.x().add(dfg.y());
-        let multi_scattering_compensation = specular_color_blended()
-            .mul(ess.reciprocal().sub(1.0))
-            .add(1.0);
+        let multi_scattering_compensation = to_const(
+            Some("multiScatteringCompensation"),
+            specular_color_blended()
+                .mul(ess.reciprocal().sub(1.0))
+                .add(1.0),
+        );
+        out.push(multi_scattering_compensation.clone());
 
         let total_scattering_dielectric = to_var(
             Some("totalScatteringDielectric"),
@@ -739,6 +774,7 @@ impl Physical {
             clearcoat,
             anisotropy,
             diffuse_roughness,
+            retroreflection,
             iridescence_fresnel,
             iridescence_f0_dielectric,
             iridescence_f0_metallic,
@@ -805,10 +841,142 @@ impl Physical {
             .add(specular_f90_value.mul(fab.y()))
     }
 
+    /// `PhysicalLightingModel.directRectArea()`: the rectangle's integral
+    /// over the specular lobe, taken by transforming its corners with the
+    /// inverse LTC matrix the tables give for this roughness and view angle,
+    /// and over the diffuse one, whose matrix is the identity.
+    pub fn direct_rect_area(&self, data: &phong::RectAreaLightData, out: &mut Vec<NodeRef>) {
+        let phong::RectAreaLightData {
+            light_color,
+            light_position,
+            half_width,
+            half_height,
+            ltc_1,
+            ltc_2,
+        } = data;
+
+        // counterclockwise; light shines in local neg z direction
+        let p0 = light_position
+            .add(half_width.clone())
+            .sub(half_height.clone());
+        let p1 = light_position
+            .sub(half_width.clone())
+            .sub(half_height.clone());
+        let p2 = light_position
+            .sub(half_width.clone())
+            .add(half_height.clone());
+        let p3 = light_position
+            .add(half_width.clone())
+            .add(half_height.clone());
+
+        let evaluate = |n: NodeRef, p: NodeRef, m_inv: NodeRef| {
+            ltc_evaluate(
+                n,
+                position_view_direction(),
+                p,
+                m_inv,
+                p0.clone(),
+                p1.clone(),
+                p2.clone(),
+                p3.clone(),
+            )
+        };
+        let inverse_matrix = |t1: &NodeRef| {
+            mat3_join(vec![
+                vec3_join(vec![t1.x(), float(0.0), t1.y()]),
+                vec3(0.0, 1.0, 0.0),
+                vec3_join(vec![t1.z(), float(0.0), t1.w()]),
+            ])
+        };
+        // LTC Fresnel approximation by Stephen Hill:
+        // http://blog.selfshadow.com/publications/s2016-advances/s2016_ltc_fresnel.pdf
+        let fresnel = |f0: NodeRef, f90: NodeRef, t2: &NodeRef| {
+            f0.mul(t2.x()).add(f90.sub(f0.clone()).mul(t2.y()))
+        };
+
+        let p = to_var(None, position_view());
+        let uv = ltc_uv(normal_view(), position_view_direction(), roughness());
+        let t1 = to_var(None, texture_level(ltc_1, uv.clone(), float(0.0)));
+        let t2 = to_var(None, texture_level(ltc_2, uv, float(0.0)));
+        let m_inv = to_var(None, inverse_matrix(&t1));
+        let specular_fresnel = to_var(None, fresnel(specular_color_blended(), specular_f90(), &t2));
+
+        // `toVar()` puts each at the head of the stack, in this order,
+        // whatever reads it first.
+        out.extend([p.clone(), t1, t2, m_inv.clone(), specular_fresnel.clone()]);
+
+        out.push(
+            direct_specular().add_assign(light_color.mul(specular_fresnel).mul(evaluate(
+                normal_view(),
+                p.clone(),
+                m_inv,
+            ))),
+        );
+
+        let identity = mat3_join(vec![
+            float(1.0),
+            float(0.0),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+            float(0.0),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+        ]);
+        out.push(direct_diffuse().add_assign(
+            light_color.mul(diffuse_contribution()).mul(evaluate(
+                normal_view(),
+                p.clone(),
+                identity,
+            )),
+        ));
+
+        if self.clearcoat {
+            let ncc = clearcoat_normal_view();
+            let uv = ltc_uv(
+                ncc.clone(),
+                position_view_direction(),
+                clearcoat_roughness(),
+            );
+            let t1 = texture_level(ltc_1, uv.clone(), float(0.0));
+            let t2 = texture_level(ltc_2, uv, float(0.0));
+            // `clearcoatF0` is `vec3( 0.04 )` and `clearcoatF90` `float( 1 )`.
+            let fresnel = fresnel(vec3(0.04, 0.04, 0.04), float(1.0), &t2);
+            out.push(
+                clearcoat_specular_direct().add_assign(light_color.mul(fresnel).mul(evaluate(
+                    ncc,
+                    p,
+                    inverse_matrix(&t1),
+                ))),
+            );
+        }
+    }
+
     /// `PhysicalLightingModel.direct( { lightDirection, lightColor } )`.
     pub fn direct(&self, light_direction: NodeRef, light_color: NodeRef, out: &mut Vec<NodeRef>) {
+        self.direct_to(light_direction, light_color, &DirectTarget::default(), out);
+    }
+
+    /// [`direct`](Self::direct) with a `reflectedLight` of the caller's.
+    pub(crate) fn direct_to(
+        &self,
+        light_direction: NodeRef,
+        light_color: NodeRef,
+        reflected_light: &DirectTarget,
+        out: &mut Vec<NodeRef>,
+    ) {
+        let DirectTarget {
+            diffuse: direct_diffuse,
+            specular: direct_specular,
+        } = reflected_light;
         if let Some(sss) = &self.sss {
-            sss.direct(light_direction.clone(), light_color.clone(), out);
+            sss.direct(
+                light_direction.clone(),
+                light_color.clone(),
+                direct_diffuse,
+                out,
+            );
         }
 
         let dot_nl = normal_view().dot(light_direction.clone()).clamp(0.0, 1.0);
@@ -817,7 +985,7 @@ impl Physical {
         // green example generates exactly the WGSL it did before.
         // (Clearcoat does not assign to it either, but three's clearcoat pages
         // are the only ones that show the var, so it follows them there.)
-        let irradiance = if self.sheen || self.clearcoat {
+        let irradiance = if self.sheen || self.clearcoat || self.retroreflection {
             to_var(None, dot_nl.mul(light_color.clone()))
         } else {
             dot_nl.mul(light_color.clone())
@@ -856,6 +1024,7 @@ impl Physical {
                 clearcoat_specular_direct().assign(clearcoat_specular_direct().add(
                     cc_irradiance.mul(brdf_ggx_on(
                         light_direction.clone(),
+                        position_view_direction(),
                         vec3(0.04, 0.04, 0.04),
                         float(1.0),
                         clearcoat_roughness(),
@@ -887,7 +1056,8 @@ impl Physical {
         };
 
         let specular_brdf = brdf_ggx_on(
-            light_direction,
+            light_direction.clone(),
+            position_view_direction(),
             specular_color_blended(),
             specular_f90(),
             roughness(),
@@ -895,14 +1065,48 @@ impl Physical {
             self.iridescence_fresnel.clone(),
         );
 
+        // The lobe as the mirrored viewer would see it: its half vector meets
+        // the normal when the light sits at the eye.
+        let (f, specular_brdf) = if self.retroreflection {
+            let retro_view_direction = reflect(position_view_direction().negate(), normal_view());
+            let retro_half_dir = light_direction
+                .clone()
+                .add(retro_view_direction.clone())
+                .normalize();
+            let dot_retro_vh = retro_view_direction
+                .clone()
+                .dot(retro_half_dir)
+                .clamp(0.0, 1.0);
+            let retro_f = phong::f_schlick(specular_color(), specular_f90(), dot_retro_vh);
+            let retro_specular_brdf = brdf_ggx_on(
+                light_direction,
+                retro_view_direction,
+                specular_color_blended(),
+                specular_f90(),
+                roughness(),
+                normal_view(),
+                self.iridescence_fresnel.clone(),
+            );
+            (
+                mix(f, retro_f, retroreflectivity().saturate()),
+                mix(
+                    specular_brdf,
+                    retro_specular_brdf,
+                    retroreflectivity().saturate(),
+                ),
+            )
+        } else {
+            (f, specular_brdf)
+        };
+
         out.push(
-            direct_diffuse().assign(
-                direct_diffuse().add(irradiance.clone().mul(diffuse_brdf).mul(f.one_minus())),
+            direct_diffuse.assign(
+                direct_diffuse.add(irradiance.clone().mul(diffuse_brdf).mul(f.one_minus())),
             ),
         );
         out.push(
-            direct_specular().assign(
-                direct_specular().add(
+            direct_specular.assign(
+                direct_specular.add(
                     irradiance
                         .mul(specular_brdf)
                         .mul(self.multi_scattering_compensation.clone()),
@@ -932,7 +1136,14 @@ impl Physical {
         } else {
             normal_view()
         };
-        out.push(radiance().assign(radiance().add(radiance_along(normal, roughness()))));
+        let value = radiance_along(normal.clone(), roughness());
+        let value = if self.retroreflection {
+            let retro = radiance_at(retro_vector_of_roughness(normal, roughness()), roughness());
+            mix(value, retro, retroreflectivity().saturate())
+        } else {
+            value
+        };
+        out.push(radiance().assign(radiance().add(value)));
 
         if self.clearcoat {
             out.push(
@@ -949,7 +1160,11 @@ impl Physical {
     /// took. The occlusion is applied here, before the BRDF, and multiplied
     /// back up for the light bounced between surfaces of this albedo; the
     /// sheen lobe takes it plain.
-    pub fn indirect_diffuse(&self, out: &mut Vec<NodeRef>) {
+    ///
+    /// `source` is `getIndirectDiffuseNode( builder )`: irradiance and
+    /// coverage, laid over the occluded irradiance of both lobes and not
+    /// occluded itself.
+    pub fn indirect_diffuse(&self, source: Option<&NodeRef>, out: &mut Vec<NodeRef>) {
         let diffuse_brdf = match &self.eon_directional_albedo {
             Some(albedo) => albedo
                 .clone()
@@ -958,10 +1173,13 @@ impl Physical {
             None => brdf_lambert(diffuse_contribution()),
         };
 
-        let diffuse_irradiance = irradiance().mul(multi_bounce_occlusion(
-            ambient_occlusion(),
-            diffuse_contribution(),
-        ));
+        let diffuse_irradiance = apply_indirect_coverage(
+            irradiance().mul(multi_bounce_occlusion(
+                ambient_occlusion(),
+                diffuse_contribution(),
+            )),
+            source,
+        );
         let diffuse = to_var(
             None,
             diffuse_irradiance
@@ -977,8 +1195,7 @@ impl Physical {
             out.push(
                 sheen_specular_indirect().assign(
                     sheen_specular_indirect().add(
-                        irradiance()
-                            .mul(ambient_occlusion())
+                        apply_indirect_coverage(irradiance().mul(ambient_occlusion()), source)
                             .mul(sheen())
                             .mul(albedo.clone())
                             .mul(RECIPROCAL_PI),
@@ -1052,15 +1269,9 @@ impl Physical {
         } else {
             vec3(0.0, 0.0, 0.0)
         };
-        // `applyIndirectCoverage( value, source )`, the source a `toVar()`
-        // written at its first read.
-        let radiance = match source {
-            Some(source) => {
-                let source = to_var(None, source.clone());
-                radiance.mul(source.a().one_minus()).add(source.rgb())
-            }
-            None => radiance,
-        };
+        // The source is a `toVar()` written at its first read.
+        let source = source.map(|source| to_var(None, source.clone()));
+        let radiance = apply_indirect_coverage(radiance, source.as_ref());
         let specular = to_var(None, radiance.mul(total_scattering));
         out.push(specular.clone());
 
@@ -1131,13 +1342,19 @@ pub fn brdf_lambert(diffuse: NodeRef) -> NodeRef {
 /// One light of `LightsNode`'s list through `PhysicalLightingModel`: the
 /// ambient and hemisphere lights add to `irradiance` and are reflected through
 /// `indirectRadiance()`, the analytic ones go through `direct()` with
-/// `LightNode.setup()`'s direction/colour pair.
+/// `LightNode.setup()`'s direction/colour pair, and a `RectAreaLight` through
+/// `directRectArea()`.
 pub(crate) fn direct_light(
     model: &Physical,
     light: &LightDesc,
+    ltc: Option<&LtcPair>,
     received_shadow_position: Option<&NodeRef>,
     out: &mut Vec<NodeRef>,
 ) {
+    if let Some(data) = phong::setup_rect_area_light(light, ltc) {
+        model.direct_rect_area(&data, out);
+        return;
+    }
     if let Some((light_direction, light_color)) =
         phong::setup_light(light, received_shadow_position, out)
     {

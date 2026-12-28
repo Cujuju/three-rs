@@ -244,6 +244,22 @@ impl NodeFrameState {
         std::mem::replace(&mut self.render_id, self.renders)
     }
 
+    /// `Renderer.updateFrame( deltaTime )`: finish the open frame, if there is
+    /// one, and start the next. `deltaTime`, in seconds, replaces the time
+    /// since the last update when it is given.
+    pub(crate) fn start(&mut self, now: f64, delta_time: Option<f64>) {
+        match delta_time {
+            None => self.update(now),
+            Some(delta_time) => {
+                self.frame_id += 1;
+                self.delta_time = delta_time;
+                self.last_time = Some(now);
+                self.time += delta_time;
+            }
+        }
+        self.open = true;
+    }
+
     /// Open a frame if none is open, as the first render of one does.
     pub(crate) fn open(&mut self, now: f64) {
         if !self.open {

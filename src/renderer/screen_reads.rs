@@ -37,12 +37,12 @@ pub(super) struct ScreenReads {
     /// A colour copy is possible: the pass has a single-sampled colour
     /// texture to copy from (every pass but a cube shadow face).
     color: bool,
-    /// A depth copy is possible: the pass has a depth texture and it is
-    /// single-sampled. WebGPU copies between textures of one sample count
-    /// only, and the destination is bound as `texture_depth_2d`, so under MSAA
-    /// the copy is skipped and the reading draw sees the depth texture's
-    /// previous contents (zeros, the first time).
+    /// A depth copy is possible: the pass has a depth texture. WebGPU copies
+    /// between textures of one sample count only, so the destination takes the
+    /// pass's, and the reading draw's program was built for that kind of pass
+    /// (`NodeBuilder::with_framebuffer_multisampled`).
     depth: bool,
+    sample_count: u32,
     /// The index the draw being built will have in the pass.
     pub(super) draw_index: usize,
     /// The requests, in the order they were made.
@@ -84,6 +84,9 @@ pub(super) enum FramebufferCopy {
     OpaqueFrame(Texture),
     /// The colour attachment into this texture.
     Color(wgpu::Texture),
+    /// The part of the colour attachment at this origin that this texture
+    /// covers: `copyFramebufferToTexture( framebufferTexture, rectangle )`.
+    ColorAt(wgpu::Texture, [u32; 2]),
     /// The depth attachment into this texture.
     Depth(wgpu::Texture),
 }
@@ -96,7 +99,8 @@ impl ScreenReads {
             color_format: target.color_format,
             depth_format: target.depth_format,
             color: target.color_texture.is_some(),
-            depth: target.depth_texture.is_some() && target.sample_count == 1,
+            depth: target.depth_texture.is_some(),
+            sample_count: target.sample_count,
             draw_index: 0,
             copies: Vec::new(),
         }
@@ -116,12 +120,49 @@ impl Renderer {
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
         };
 
+        let gpu = self.framebuffer_destination(texture, width, height, format);
+        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+            reads
+                .copies
+                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
+        }
+    }
+
+    /// `renderer.copyFramebufferToTexture( framebufferTexture, position )`:
+    /// the part of the colour attachment that `texture` covers with its top
+    /// left corner at `x`, `y`, copied before the draw being built. `texture`
+    /// keeps its size. A copy that would leave the attachment, which WebGPU
+    /// rejects, is not made.
+    pub(super) fn copy_framebuffer_region(&mut self, texture: &Texture, x: u32, y: u32) {
+        let Some(reads) = &self.screen_reads else {
+            return;
+        };
+        let (width, height) = texture.size();
+        let inside = x + width <= reads.width && y + height <= reads.height;
+        let (format, copy) = (reads.color_format, reads.color && inside);
+        let gpu = self.framebuffer_destination(texture, width, height, format);
+        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+            reads
+                .copies
+                .push((reads.draw_index, FramebufferCopy::ColorAt(gpu, [x, y])));
+        }
+    }
+
+    /// The GPU texture of a colour copy's destination, which is made again
+    /// when the one `texture` has is of another size, format or renderer.
+    fn framebuffer_destination(
+        &mut self,
+        texture: &Texture,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::Texture {
         let current = texture
             .has_gpu()
             .then(|| texture.with_gpu(|gpu| gpu.clone()))
             .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
             .filter(|gpu| self.screen_read_textures.owns((false, texture.id()), gpu));
-        let gpu = match current {
+        match current {
             Some(gpu) => gpu,
             None => {
                 let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -150,12 +191,6 @@ impl Renderer {
                 );
                 gpu
             }
-        };
-
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
         }
     }
 
@@ -163,16 +198,17 @@ impl Renderer {
     /// attachment, for `viewportDepthTexture()`. As
     /// [`copy_framebuffer_to_texture`](Self::copy_framebuffer_to_texture).
     pub(crate) fn copy_framebuffer_to_depth_texture(&mut self, depth: &DepthTexture) {
-        let (width, height, format, copy) = match &self.screen_reads {
+        let (width, height, sample_count, format, copy) = match &self.screen_reads {
             Some(reads) => (
                 reads.width,
                 reads.height,
+                reads.sample_count,
                 reads
                     .depth_format
                     .unwrap_or(wgpu::TextureFormat::Depth24Plus),
                 reads.depth,
             ),
-            None => (1, 1, wgpu::TextureFormat::Depth24Plus, false),
+            None => (1, 1, 1, wgpu::TextureFormat::Depth24Plus, false),
         };
 
         let current = depth
@@ -181,6 +217,7 @@ impl Renderer {
             .gpu
             .clone()
             .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
+            .filter(|gpu| gpu.sample_count() == sample_count)
             .filter(|gpu| self.screen_read_textures.owns((true, depth.id()), gpu));
         let gpu = match current {
             Some(gpu) => gpu,
@@ -193,10 +230,15 @@ impl Renderer {
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
-                    sample_count: 1,
+                    sample_count,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    // WebGPU makes a multisampled texture only with
+                    // `RENDER_ATTACHMENT`, which `createTexture()` asks for
+                    // whatever the texture is.
+                    usage: wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 });
                 // The type follows the source, as three's `updateTexture(
@@ -245,6 +287,19 @@ impl Renderer {
                     opaque_frames.push(texture.clone());
                     continue;
                 }
+                FramebufferCopy::ColorAt(destination, [x, y]) => {
+                    if let Some(source) = target.color_texture.as_ref() {
+                        encoder.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                origin: wgpu::Origin3d { x: *x, y: *y, z: 0 },
+                                ..source.as_image_copy()
+                            },
+                            destination.as_image_copy(),
+                            destination.size(),
+                        );
+                    }
+                    continue;
+                }
                 FramebufferCopy::Color(destination) => (target.color_texture.as_ref(), destination),
                 FramebufferCopy::Depth(destination) => (target.depth_texture.as_ref(), destination),
             };
@@ -255,6 +310,7 @@ impl Renderer {
             if source.width() != destination.width()
                 || source.height() != destination.height()
                 || source.format() != destination.format()
+                || source.sample_count() != destination.sample_count()
             {
                 continue;
             }

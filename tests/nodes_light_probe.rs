@@ -25,9 +25,13 @@ fn fragment(material: &MeshBasicNodeMaterial, kinds: &[LightKind]) -> String {
             .iter()
             .enumerate()
             .map(|(index, &kind)| LightDesc {
+                color_node: None,
                 index,
+                projection: None,
                 kind,
+                ies_map: None,
                 shadow_map: None,
+                probe_grid: None,
             })
             .collect(),
         ..SetupContext::default()

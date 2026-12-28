@@ -694,6 +694,16 @@ impl ApplicationHandler for Viewer {
                         controls.pointer_up(&event);
                     }
                 }
+                if let Example::PostprocessingSsgiBallpool(app) = scene {
+                    app.pointer_down = pressed;
+                }
+                if let Example::VideoPanorama(app) = scene {
+                    if pressed {
+                        webgpu_video_panorama::pointer_down(app, self.cursor.0, self.cursor.1);
+                    } else {
+                        webgpu_video_panorama::pointer_up(app);
+                    }
+                }
             }
 
             WindowEvent::CursorMoved { position, .. } => {
@@ -704,6 +714,28 @@ impl ApplicationHandler for Viewer {
                 };
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.pointer_move(&mut camera, &event);
+                }
+                if let Example::CameraLogarithmicdepthbuffer(app) = scene {
+                    if self.dragging == Some(MouseButton::Left) {
+                        let (width, _) = app.renderer.size();
+                        webgpu_camera_logarithmicdepthbuffer::set_split(app, position.x / width);
+                    } else {
+                        webgpu_camera_logarithmicdepthbuffer::pointer_move(
+                            app, position.x, position.y,
+                        );
+                    }
+                    return;
+                }
+                if let Example::VideoPanorama(app) = scene {
+                    webgpu_video_panorama::pointer_move(app, position.x, position.y);
+                }
+                if let (Example::PostprocessingSsgiBallpool(app), Some(gpu)) = (scene, &self.gpu) {
+                    let (w, h) = (f64::from(gpu.size.0), f64::from(gpu.size.1));
+                    webgpu_postprocessing_ssgi_ballpool::pointer_move(
+                        app,
+                        2.0 * position.x / w - 1.0,
+                        1.0 - 2.0 * position.y / h,
+                    );
                 }
             }
 
@@ -728,6 +760,17 @@ impl ApplicationHandler for Viewer {
                 };
                 if let Some((controls, mut camera)) = scene.controls_and_camera() {
                     controls.wheel(&mut camera, &event);
+                }
+                if let Example::CameraLogarithmicdepthbuffer(app) = scene {
+                    webgpu_camera_logarithmicdepthbuffer::wheel(app, delta_y);
+                }
+                if let Example::LoaderTextureKtx2(app) = scene {
+                    // A document scrolls by about 40 pixels a line.
+                    let pixels = match event.delta_mode {
+                        WheelDelta::Line => event.delta_y * 40.0,
+                        _ => event.delta_y,
+                    };
+                    webgpu_loader_texture_ktx2::scroll_by(app, pixels);
                 }
             }
 
@@ -895,6 +938,7 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
         size,
         frames,
         shot,
+        film,
         orbit,
         zoom,
         pan,
@@ -960,6 +1004,14 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    // `--film DIR`: the clock steps 1/60 s a frame from 0 and every frame is
+    // saved, so the film lines up frame for frame with `tools/film.mjs`'s of
+    // the three.js page.
+    if let Some(dir) = &film {
+        std::fs::create_dir_all(dir).map_err(|error| format!("{dir}: {error}"))?;
+        three_rs::testing::reset_page();
+        three_rs::testing::pin_time(Some(0.0));
+    }
     let mut scene = Example::build(which, None);
     println!(
         "adapter: {:?}",
@@ -974,6 +1026,9 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
     // clock runs, so the example animates exactly as it does in the window.
     let mut timer = FrameTimer::new();
     for frame in 0..frames {
+        if film.is_some() {
+            three_rs::testing::pin_time(Some(f64::from(frame) * 1000.0 / 60.0));
+        }
         let t0 = Instant::now();
         scene.animate();
         scene
@@ -982,6 +1037,15 @@ fn screenshot(options: cli::Options) -> Result<(), Box<dyn std::error::Error>> {
             .poll(wgpu::PollType::wait_indefinitely())?;
         let elapsed = t0.elapsed();
         timer.record(elapsed);
+        if let Some(dir) = &film {
+            let (width, height, pixels) = scene.renderer().read_canvas_pixels()?;
+            save_png(
+                &format!("{dir}/frame_{frame:04}.png"),
+                width,
+                height,
+                &pixels,
+            )?;
+        }
         if std::env::var("VIEWER_TRACE").is_ok() {
             eprintln!("frame {frame}: {:.2} ms", elapsed.as_secs_f64() * 1e3);
         }

@@ -31,6 +31,7 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::tsl::*;
 use crate::nodes::NodeRef;
+use crate::objects::Scene;
 use crate::textures::{CubeTexture, Image, TextureOwner, TextureType};
 
 use super::cube_map_generator::{cube_material, CubeMapGenerator, CubeMapSource};
@@ -296,8 +297,9 @@ fn gaussian(
 pub(crate) struct BackgroundBlurGenerator {
     /// `this._cubeMapGenerator`.
     cube_maps: CubeMapGenerator,
-    /// `this._sourceTarget` and `this._blurMaterial`, which reads it.
-    source: Option<(CubeTexture, BlurMaterial)>,
+    /// `this._sourceTarget`, `this._blurMaterial`, which reads it, and that
+    /// material's box ([`CubeMapGenerator::box_scene`]).
+    source: Option<(CubeTexture, BlurMaterial, Scene)>,
 }
 
 impl BackgroundBlurGenerator {
@@ -328,14 +330,15 @@ impl BackgroundBlurGenerator {
             .unwrap_or_else(|| CubeTexture::render_target(kernel.size, TextureType::HalfFloat));
 
         let capture = capture_size(source);
-        if self.source.as_ref().map(|(cube, _)| cube.size().0) != Some(capture) {
+        if self.source.as_ref().map(|(cube, ..)| cube.size().0) != Some(capture) {
             let cube = CubeTexture::pmrem_render_target(capture, None);
             let blur = BlurMaterial::new(&cube);
-            self.source = Some((cube, blur));
+            let scene = self.cube_maps.box_scene(blur.material.clone());
+            self.source = Some((cube, blur, scene));
         }
-        let (cube, blur) = self
+        let (cube, blur, scene) = self
             .source
-            .as_ref()
+            .as_mut()
             .expect("three-rs: the source target was just allocated");
 
         self.cube_maps.from_texture(renderer, source, cube)?;
@@ -348,8 +351,7 @@ impl BackgroundBlurGenerator {
         blur.source_size.set(vec![kernel.source_size as f64]);
         blur.radius.set(vec![kernel.radius as f64]);
 
-        self.cube_maps
-            .render(renderer, &target, 0, &blur.material)?;
+        self.cube_maps.render(renderer, &target, 0, scene)?;
         Ok(target)
     }
 }

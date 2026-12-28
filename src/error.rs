@@ -50,11 +50,23 @@ pub enum Error {
         /// The decoder's message.
         reason: String,
     },
+    /// An OpenEXR (`.exr`) file `EXRLoader` rejected, or one stored in a way
+    /// the port does not decode.
+    Exr {
+        /// The decoder's message.
+        reason: String,
+    },
     /// A KTX 2.0 file `KTX2Loader` rejected, or one it cannot transcode for
     /// this device. `reason` is three.js' own message, less its
     /// `THREE.KTX2Loader: ` prefix.
     Ktx2 {
         /// The decoder's message.
+        reason: String,
+    },
+    /// A zip archive [`unzip_sync`](crate::addons::libs::fflate::unzip_sync)
+    /// cannot read.
+    Zip {
+        /// What is wrong with it.
         reason: String,
     },
     /// A colour lookup table `LUTCubeLoader`, `LUT3dlLoader` or
@@ -66,6 +78,17 @@ pub enum Error {
         /// The loader's message.
         reason: String,
     },
+    /// A probe range `LightProbeGrid.bake()` cannot bake. `reason` is
+    /// three.js' own message, less its `THREE.LightProbeGrid: ` prefix.
+    LightProbeGrid {
+        /// What is wrong with the range.
+        reason: &'static str,
+    },
+    /// An IES photometric profile `IesLoader` could not read.
+    Ies {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -74,10 +97,11 @@ pub enum Error {
         /// The unsupported value.
         value: String,
     },
-    /// A texture type that is not a legal depth format (`gpu_format`) or not a
-    /// legal colour format (`color_gpu_format`).
+    /// A texture type that is not a legal depth format (`gpu_format`), not a
+    /// legal colour format (`color_gpu_format`) or not a canvas format
+    /// (`canvas`, for `RendererParameters::output_type`).
     UnsupportedTextureType {
-        /// Which check failed (`gpu_format` or `color_gpu_format`).
+        /// Which check failed (`gpu_format`, `color_gpu_format` or `canvas`).
         what: &'static str,
         /// The texture type that failed it.
         texture_type: crate::textures::TextureType,
@@ -243,8 +267,12 @@ impl fmt::Display for Error {
                 write!(f, "cannot decode {}: {reason}", path.display())
             }
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
+            Self::Exr { reason } => write!(f, "THREE.EXRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
+            Self::Zip { reason } => write!(f, "cannot read the zip archive: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
+            Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),
+            Self::Ies { reason } => write!(f, "THREE.IESLoader: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }
@@ -286,7 +314,8 @@ impl fmt::Display for Error {
             Self::ComputeDispatchSize { count: None } => write!(
                 f,
                 "a kernel created without a count needs a dispatch size; \
-                 use Renderer::compute_indirect() or ComputeFlow::new()"
+                 use Renderer::compute_workgroups(), Renderer::compute_indirect() \
+                 or ComputeFlow::new()"
             ),
             Self::Unsupported { field, kind } => {
                 write!(

@@ -24,14 +24,14 @@ use three_rs::nodes::display::{
 use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{
     distance, float, get_specular_dominant_factor, ggx_reflection_sample, metalness, normal_view,
-    osc_sine, pack_normal_to_octahedral, pass_depth_texture, perspective_depth_to_view_z,
-    posterize, replace_default_uv, roughness, sample, saturation, screen_size, screen_uv,
-    texture_3d_sampled, texture_uv, time, to_var, uniform_value, unpack_octahedral_to_normal,
-    unpack_rgb_to_normal, uv, vec2, vec2_join, vec3_join, vec4_join,
+    osc_sine, pack_normal_to_octahedral, pack_normal_to_rgb, pass_depth_texture,
+    perspective_depth_to_view_z, posterize, replace_default_uv, roughness, sample, saturation,
+    screen_size, screen_uv, texture_3d_sampled, texture_uv, time, to_var, uniform_value,
+    unpack_octahedral_to_normal, unpack_rgb_to_normal, uv, vec2, vec2_join, vec3_join, vec4_join,
 };
 use three_rs::nodes::velocity::{velocity, velocity_view_z};
 use three_rs::nodes::{NodeRef, Type};
-use three_rs::textures::{DepthTexture, MinFilter, Texture, TextureFilter};
+use three_rs::textures::{DepthTexture, MinFilter, Texture, TextureFilter, TextureType};
 use three_rs::{pass, Color, PerspectiveCamera, PointLight, Scene, ToneMapping};
 
 /// One quad: the name the gate reports it by, the three.js dump file it is
@@ -304,6 +304,26 @@ pub fn display_quads() -> Vec<DisplayQuad> {
             &texture_3d_sampled(&lut.texture_3d),
             f64::from(lut.size),
             uniform_value(Type::F32, vec![1.0]),
+        )
+        .node(),
+    ));
+
+    // webgpu_color_grading `m08`: the exported table after ACES and the sRGB
+    // transfer, with the page's plain number for an intensity. The table is
+    // `FloatType`, which is still sampled through its `LinearFilter`.
+    let lut = LutCubeLoader::new()
+        .set_type(TextureType::Float)
+        .unwrap()
+        .parse("LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n")
+        .unwrap();
+    quads.push(quad(
+        "lut_3d_aces",
+        "webgpu_color_grading_m08_lut_3d.wgsl",
+        lut_3d(
+            render_output(texture_uv(&input(), uv()), ToneMapping::AcesFilmic),
+            &texture_3d_sampled(&lut.texture_3d),
+            f64::from(lut.size),
+            float(1.0),
         )
         .node(),
     ));
@@ -611,6 +631,7 @@ pub fn display_quads() -> Vec<DisplayQuad> {
     }
 
     ssr_quads(&mut quads);
+    ssgi_page_quads(&mut quads);
 
     // webgpu_postprocessing_bloom `m04`: `BloomNode`'s high pass over the
     // scene pass, its threshold and smooth width as object uniforms.
@@ -659,7 +680,6 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         40.0, 1.0, 0.1, 100.0,
     )));
     let scene_color = input();
-    let scene_diffuse = input();
     let ssgi_node = ssgi(&scene_color, &DepthTexture::new(), &input(), camera.clone());
     let mut gi = ssgi_node.quad_material();
     gi.vertex_node = Some(quad_vertex_node());
@@ -669,31 +689,10 @@ pub fn display_quads() -> Vec<DisplayQuad> {
         material: gi,
     });
 
-    // `m09`: the `RTT` quad `traa()`'s `convertToTexture()` wraps the page's
-    // composite in — `vec4( add( scenePassColor.rgb.mul( ao ),
-    // scenePassDiffuse.rgb.mul( gi.rgb ) ), scenePassColor.a )`.
-    let color = texture_uv(&scene_color, uv());
-    let composite = vec4_join(vec![
-        color.xyz().mul(ssgi_node.ao_node()).add(
-            texture_uv(&scene_diffuse, uv())
-                .xyz()
-                .mul(ssgi_node.gi_node()),
-        ),
-        color.w(),
-    ]);
-    let rtt = convert_to_texture(composite);
-    let mut composite = rtt.quad_material().clone();
-    composite.vertex_node = Some(quad_vertex_node());
-    quads.push(DisplayQuad {
-        label: "ssgi_composite",
-        fixture: "webgpu_postprocessing_ssgi_m09_rtt.wgsl",
-        material: composite,
-    });
-
     // `m12`: the page's `TRAA / Resolve`, the same material as the TRAA
     // page's — checked against this page's dump too.
     let ssgi_traa =
-        three_rs::nodes::display::traa(&rtt.texture(), &DepthTexture::new(), &input(), camera);
+        three_rs::nodes::display::traa(&input(), &DepthTexture::new(), &input(), camera);
     let mut resolve = ssgi_traa.quad_material().clone();
     resolve.vertex_node = Some(quad_vertex_node());
     quads.push(DisplayQuad {
@@ -1216,6 +1215,85 @@ fn fsr1_quads(quads: &mut Vec<DisplayQuad>) {
         ),
     ] {
         let mut material = material.clone();
+        material.vertex_node = Some(quad_vertex_node());
+        quads.push(DisplayQuad {
+            label,
+            fixture,
+            material,
+        });
+    }
+}
+
+/// The passes the r188 SSGI pages add to `ssgi()` and `traa()`.
+///
+/// webgpu_postprocessing_ssgi `m06` (and the ball pool's `m07`, the same
+/// text): `rtt( reprojectedBeauty( beautyPass, prePass ) )` over a pre-pass of
+/// 8-bit packed normals. webgpu_postprocessing_ssgi_ballpool `m09`, `m11` and
+/// `m13`: `convertToTexture( vec4( gi.rgb, ao.r ) )`, and the first and last
+/// passes of `temporalDenoise( …, { alpha: true } )` at the default quality.
+/// Its `m12` is `denoise_temporal_cover_filter`'s text, and its `m08` and
+/// `m18` are the SSGI page's `m07` and `m12`.
+fn ssgi_page_quads(quads: &mut Vec<DisplayQuad>) {
+    let camera = Rc::new(RefCell::new(PerspectiveCamera::new(40.0, 1.6, 0.1, 100.0)));
+    let scene = Rc::new(RefCell::new(Scene::new()));
+
+    let pre_pass = pass(scene.clone(), camera.clone());
+    pre_pass
+        .texture_named("output")
+        .set_texture_type(TextureType::UnsignedByte);
+    let mut pre_pass_mrt = mrt(Vec::<(String, NodeRef)>::new());
+    pre_pass_mrt.set_deferred("output", || pack_normal_to_rgb(normal_view()));
+    pre_pass_mrt.set("velocity", vec3_join(vec![velocity(), velocity_view_z()]));
+    pre_pass.set_mrt(pre_pass_mrt);
+    let velocity_map = pre_pass.texture_named("velocity");
+    velocity_map.set_texture_type(TextureType::HalfFloat);
+    let normal_map = pre_pass.texture_named("output");
+    let beauty_pass = pass(scene, camera.clone());
+    let history = rtt(reprojected_beauty(&beauty_pass, &pre_pass).node());
+
+    let gi = ssgi(
+        &history.texture(),
+        &pre_pass.depth_texture(),
+        &normal_map,
+        camera.clone(),
+    );
+    let noisy = rtt(vec4_join(vec![gi.gi_node(), gi.ao_node()]));
+    let scene_normal: SampleFn =
+        Rc::new(move |uv| unpack_rgb_to_normal(texture_uv(&normal_map, uv)));
+    let denoised = temporal_denoise(
+        &noisy.texture(),
+        DenoiseOptions {
+            depth: Some(pre_pass.depth_texture()),
+            normal: Some(scene_normal.into()),
+            camera: Some(camera),
+            velocity: Some(Rc::new(move |uv| texture_uv(&velocity_map, uv))),
+            alpha: true,
+            ..Default::default()
+        },
+    );
+
+    for (label, fixture, mut material) in [
+        (
+            "ssgi_history",
+            "webgpu_postprocessing_ssgi_m06_rtt.wgsl",
+            history.quad_material().clone(),
+        ),
+        (
+            "ssgi_ballpool_noisy",
+            "webgpu_postprocessing_ssgi_ballpool_m09_rtt.wgsl",
+            noisy.quad_material().clone(),
+        ),
+        (
+            "ssgi_ballpool_temporal",
+            "webgpu_postprocessing_ssgi_ballpool_m11_temporal.wgsl",
+            denoised.temporal_material(),
+        ),
+        (
+            "ssgi_ballpool_final",
+            "webgpu_postprocessing_ssgi_ballpool_m13_final.wgsl",
+            denoised.filter_material(1),
+        ),
+    ] {
         material.vertex_node = Some(quad_vertex_node());
         quads.push(DisplayQuad {
             label,

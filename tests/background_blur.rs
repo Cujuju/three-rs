@@ -107,6 +107,9 @@ fn both_spellings_agree(view: &mut View) {
         ]
     });
     let cube = from_equirectangular_texture(&mut view.renderer, &map).unwrap();
+    // `texture.generateMipmaps = true`, whatever the source had.
+    let side = map.size().1;
+    assert_eq!(cube.mip_level_count(), side.ilog2() + 1);
 
     let mut equirect = Scene::new();
     equirect.background = Some(Background::Equirectangular(map));

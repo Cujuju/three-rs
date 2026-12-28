@@ -460,6 +460,7 @@ impl NodeUpdate for SssState {
             let mut renderer = renderer.save_state();
             renderer.context_shadow = None;
             renderer.context_indirect_specular = None;
+            renderer.context_indirect_diffuse = None;
             renderer.update_before_node(&pass);
         }
 

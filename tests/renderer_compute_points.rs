@@ -211,3 +211,37 @@ fn clone_flow(flow: &ComputeFlow) -> ComputeFlow {
     clone.on_init = None;
     clone
 }
+
+/// `deltaTime` in a kernel is what the last `render()` measured, and `time`
+/// the sum: `webgpu_compute_particles_rain`'s ripples age by one of them in the
+/// pass where its drops take their seed from the other.
+#[test]
+fn a_kernel_reads_the_time_and_delta_time_of_the_last_render() {
+    use three_rs::nodes::tsl::{delta_time, instance_index, instanced_array, time};
+    use three_rs::nodes::Type;
+    use three_rs::{PerspectiveCamera, Renderer, RendererParameters, Scene};
+
+    let clock = instanced_array(1, Type::Vec2);
+    let element = clock.element(instance_index());
+    let kernel = ComputeFlow::new(
+        vec![element.x().assign(time()), element.y().assign(delta_time())],
+        1,
+    );
+
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_size(8.0, 8.0);
+    let scene = Scene::new();
+    let mut camera = PerspectiveCamera::new(60.0, 1.0, 0.1, 10.0);
+    let mut last = 1.0;
+    // Seconds; the clock is in milliseconds.
+    for now in [1.0, 1.25, 1.75] {
+        three_rs::testing::pin_time(Some(now * 1000.0));
+        renderer.render(&scene, &mut camera);
+        renderer.compute(&kernel).unwrap();
+        let read = renderer.read_storage_buffer(&clock).unwrap();
+        assert_eq!(read[1], (now - last) as f32, "deltaTime at {now}");
+        assert_eq!(read[0], (now - 1.0) as f32, "time at {now}");
+        last = now;
+    }
+    three_rs::testing::pin_time(None);
+}

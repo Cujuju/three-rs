@@ -49,6 +49,13 @@ pub struct Data3DTextureInner {
     /// `texture.isStorageTexture` — created with `STORAGE_BINDING` and bound
     /// as `texture_storage_3d` by `storageTexture()` / `textureStore()`.
     pub is_storage: bool,
+    /// `texture.isRenderTargetTexture` — the attachment of a
+    /// [`RenderTarget::new_3d`](crate::RenderTarget::new_3d): created with
+    /// `RENDER_ATTACHMENT`, drawn into slice by slice, never uploaded to.
+    pub is_render_target: bool,
+    /// `texture.generateMipmaps` — see
+    /// [`set_generate_mipmaps`](Data3DTexture::set_generate_mipmaps).
+    pub generate_mipmaps: bool,
     /// `texture.version`, bumped by `needsUpdate = true`.
     pub version: u32,
     uploaded: u32,
@@ -103,10 +110,10 @@ impl Data3DTexture {
     /// [`set_format`](Self::set_format) says otherwise (`texture.type =
     /// HalfFloatType` is `rgba16float`), `LinearFilter` on both filters.
     ///
-    /// `mipmapsAutoUpdate = false` and every read three makes of one goes
-    /// through `texture3D( t, null, 0 )`, i.e. level 0, so the port allocates
-    /// the one level that is ever written or read rather than the full chain
-    /// three allocates and leaves empty.
+    /// `mipmapsAutoUpdate = false`, so three allocates the full chain and leaves
+    /// all but level 0 empty unless kernels write them. The port allocates level
+    /// 0 alone until [`set_generate_mipmaps`](Self::set_generate_mipmaps) asks
+    /// for the rest.
     pub fn storage(width: u32, height: u32, depth: u32) -> Self {
         let texture = Self::with(
             None,
@@ -122,6 +129,31 @@ impl Data3DTexture {
             inner.min_filter = MinFilter::Linear;
         }
         texture
+    }
+
+    /// The `new Data3DTexture( null, width, height, depth )` a `RenderTarget3D`
+    /// puts in `renderTarget.textures`, with `_setTextureOptions()`' minifying
+    /// filter: `LinearFilter` unless the options say otherwise. The magnifying
+    /// one stays `Data3DTexture`'s own `NearestFilter` until
+    /// [`set_mag_filter`](Self::set_mag_filter).
+    pub(crate) fn render_target(
+        width: u32,
+        height: u32,
+        depth: u32,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let texture = Self::with(None, width, height, depth, format, false);
+        {
+            let mut inner = texture.0.borrow_mut();
+            inner.min_filter = MinFilter::Linear;
+            inner.is_render_target = true;
+        }
+        texture
+    }
+
+    /// `texture.isRenderTargetTexture`.
+    pub fn is_render_target(&self) -> bool {
+        self.0.borrow().is_render_target
     }
 
     fn with(
@@ -145,6 +177,8 @@ impl Data3DTexture {
                 wrap_t: Wrapping::ClampToEdge,
                 wrap_r: Wrapping::ClampToEdge,
                 is_storage,
+                is_render_target: false,
+                generate_mipmaps: false,
                 version: 1,
                 uploaded: 0,
                 gpu: None,
@@ -197,6 +231,41 @@ impl Data3DTexture {
         self.0.borrow().is_storage
     }
 
+    /// `texture.generateMipmaps = true` on a storage texture: the GPU texture
+    /// gets every level down to one texel (`Textures.getMipLevels()`), for
+    /// kernels to write through
+    /// [`StorageTextureNode::set_mip_level`](crate::nodes::tsl::StorageTextureNode::set_mip_level).
+    /// Nothing else fills them.
+    ///
+    /// # Panics
+    ///
+    /// For a texture with CPU data, whose mips three does not draw either, or
+    /// once the texture is on the GPU.
+    pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.is_storage,
+            "three-rs: only a Data3DTexture::storage() can have mipmaps"
+        );
+        assert!(
+            inner.gpu.is_none(),
+            "three-rs: the mip chain of a Data3DTexture is fixed once it is on the GPU"
+        );
+        inner.generate_mipmaps = generate_mipmaps;
+    }
+
+    /// `Textures.getMipLevels( texture, width, height )`:
+    /// `floor( log2( max( width, height ) ) ) + 1` with `generateMipmaps`, 1
+    /// without. The depth is not in it, as it is not in three's.
+    pub fn mip_level_count(&self) -> u32 {
+        let inner = self.0.borrow();
+        if inner.generate_mipmaps {
+            inner.width.max(inner.height).max(1).ilog2() + 1
+        } else {
+            1
+        }
+    }
+
     /// `texture.minFilter = value`.
     pub fn set_min_filter(&self, min_filter: MinFilter) {
         self.0.borrow_mut().min_filter = min_filter;
@@ -216,15 +285,21 @@ impl Data3DTexture {
     }
 
     /// `WGSLNodeBuilder.isUnfilterable()` for this texture: `NearestFilter` on
-    /// both filters (the `Data3DTexture` default), or a format the GPU cannot
-    /// filter.
+    /// both filters (the `Data3DTexture` default), or `isUnfilterableFormat()`:
+    /// an integer format, or a 32-bit float one on a device without
+    /// `float32-filterable`.
     pub(crate) fn is_unfilterable(&self) -> bool {
         let inner = self.0.borrow();
         let nearest =
             inner.mag_filter == TextureFilter::Nearest && inner.min_filter == MinFilter::Nearest;
+        let features = if crate::nodes::builder::float32_filterable() {
+            wgpu::Features::FLOAT32_FILTERABLE
+        } else {
+            wgpu::Features::empty()
+        };
         nearest
             || !matches!(
-                inner.format.sample_type(None, None),
+                inner.format.sample_type(None, Some(features)),
                 Some(wgpu::TextureSampleType::Float { filterable: true })
             )
     }
@@ -238,8 +313,8 @@ impl Data3DTexture {
     pub fn set_data(&self, data: Vec<u8>) {
         let mut inner = self.0.borrow_mut();
         assert!(
-            !inner.is_storage,
-            "three-rs: a Storage3DTexture is written by the GPU, not from the CPU"
+            !inner.is_storage && !inner.is_render_target,
+            "three-rs: a Storage3DTexture or a render target is written by the GPU, not from the CPU"
         );
         let expected = inner.data.as_ref().map_or(0, Vec::len);
         assert_eq!(
@@ -257,6 +332,15 @@ impl Data3DTexture {
         self.0.borrow().version
     }
 
+    /// Drops a render target's GPU texture, and takes the size the next one
+    /// will have.
+    pub(crate) fn reset_gpu(&self, width: u32, height: u32) {
+        let mut inner = self.0.borrow_mut();
+        inner.width = width;
+        inner.height = height;
+        inner.gpu = None;
+    }
+
     pub(crate) fn set_gpu(&self, gpu: wgpu::Texture) {
         self.0.borrow_mut().gpu = Some(gpu);
     }
@@ -267,10 +351,11 @@ impl Data3DTexture {
 
     /// True when the GPU texture is missing, or — for a data texture — the
     /// bytes have moved on since the last upload. A storage texture is never
-    /// uploaded to, so once it exists it is current.
+    /// uploaded to, nor is a render target's, so once one exists it is current.
     pub(crate) fn needs_upload(&self) -> bool {
         let inner = self.0.borrow();
-        inner.gpu.is_none() || (!inner.is_storage && inner.uploaded != inner.version)
+        let from_cpu = !inner.is_storage && !inner.is_render_target;
+        inner.gpu.is_none() || (from_cpu && inner.uploaded != inner.version)
     }
 
     pub(crate) fn mark_uploaded(&self) {
@@ -303,6 +388,8 @@ impl std::fmt::Debug for Data3DTextureInner {
             .field("wrap_t", &self.wrap_t)
             .field("wrap_r", &self.wrap_r)
             .field("is_storage", &self.is_storage)
+            .field("is_render_target", &self.is_render_target)
+            .field("generate_mipmaps", &self.generate_mipmaps)
             .field("gpu", &self.gpu)
             .finish()
     }
@@ -350,6 +437,16 @@ mod tests {
         assert!(!texture.is_unfilterable());
         assert!(texture.borrow().data.is_none());
         assert_eq!(texture.format(), wgpu::TextureFormat::Rgba8Unorm);
+    }
+
+    /// `Textures.getMipLevels()`: 72 x 56 x 72 is `VXGI.Opacity` on
+    /// `webgpu_vxgi`, seven levels in three's own `createTexture()`.
+    #[test]
+    fn the_mip_chain_follows_width_and_height() {
+        let texture = Data3DTexture::storage(72, 56, 72);
+        assert_eq!(texture.mip_level_count(), 1);
+        texture.set_generate_mipmaps(true);
+        assert_eq!(texture.mip_level_count(), 7);
     }
 
     #[test]

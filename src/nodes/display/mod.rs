@@ -20,6 +20,7 @@ mod bloom;
 mod box_blur;
 mod chromatic_aberration;
 mod crt;
+mod curl_noise;
 mod denoise;
 mod depth_aware_blend;
 mod depth_of_field;
@@ -64,18 +65,20 @@ mod traa;
 mod trace_linear;
 mod transition;
 mod viewport_texture;
+pub(crate) use viewport_texture::framebuffer_texture;
 
 pub use after_image::{after_image, AfterImageNode};
 pub use anaglyph_pass::{
     anaglyph_matrices, anaglyph_pass, AnaglyphAlgorithm, AnaglyphColorMode, AnaglyphPassNode,
 };
-pub use bayer::bayer_dither;
+pub use bayer::{bayer16, bayer_dither};
 pub use bilateral_blur::{bilateral_blur, BilateralBlurNode};
 pub use bleach_bypass::bleach;
 pub use bloom::{bloom, luminosity_high_pass, BloomNode, HighPassInput};
 pub use box_blur::{box_blur, BoxBlurOptions};
 pub use chromatic_aberration::chromatic_aberration;
 pub use crt::{barrel_mask, barrel_uv, color_bleeding, scanlines, vignette};
+pub use curl_noise::{curl_noise, permute, snoise, snoise_vec3};
 pub use denoise::{
     denoise, temporal_denoise, DenoiseNode, DenoiseNormal, DenoiseOptions, DenoiseQuality,
 };

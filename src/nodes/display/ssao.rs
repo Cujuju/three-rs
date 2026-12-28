@@ -21,7 +21,7 @@
 //! Three swaps one blur material's `_blurInput.value` between the two blur
 //! draws; the port has two blur materials, one per input texture, each with
 //! its own direction uniform, and both build the same WGSL. Not ported: a
-//! logarithmic depth buffer (the port has none), and the `RedFormat`
+//! logarithmic depth buffer, and the `RedFormat`
 //! targets, which are `rgba8unorm` read through `.x` as in
 //! [`GtaoNode`](super::GtaoNode).
 
@@ -35,9 +35,9 @@ use crate::nodes::frame::register_texture_update;
 use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     block, depth_aware_blur, discard, dot, float, get_screen_position_from_clip, get_view_position,
-    if_then, int, interleaved_gradient_noise, loop_options, max, pass_depth_texture_uv, pi2,
-    screen_coordinate, texture_uv, to_var, uniform, uniform_settable, uv, vec4_join,
-    vogel_disk_sample,
+    if_then, int, interleaved_gradient_noise, is_background_depth, loop_options, max,
+    pass_depth_texture_uv, pi2, screen_coordinate, texture_uv, to_var, uniform, uniform_settable,
+    uv, vec4_join, vogel_disk_sample,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -282,7 +282,7 @@ fn ao_node(depth: &DepthTexture, normal: &SampleFn, u: &Uniforms) -> NodeRef {
     let sample_depth = |coord: NodeRef| pass_depth_texture_uv(depth, coord);
 
     let depth_value = to_var(None, sample_depth(uv_node.clone()));
-    let discard_far = if_then(depth_value.greater_than_equal(1.0), vec![discard()]);
+    let discard_far = if_then(is_background_depth(depth_value.clone()), vec![discard()]);
     let view_position = to_var(
         None,
         get_view_position(
@@ -360,9 +360,11 @@ impl NodeUpdate for SsaoState {
         if let Some(pass) = crate::nodes::frame::texture_update(self.depth.id()) {
             let outer_ao = renderer.context_ao.take();
             let outer_specular = renderer.context_indirect_specular.take();
+            let outer_diffuse = renderer.context_indirect_diffuse.take();
             renderer.update_before_node(&pass);
             renderer.context_ao = outer_ao;
             renderer.context_indirect_specular = outer_specular;
+            renderer.context_indirect_diffuse = outer_diffuse;
         }
 
         // `_rendererState = RendererUtils.resetRendererState( renderer, … )`.

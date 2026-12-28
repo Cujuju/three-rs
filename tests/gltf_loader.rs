@@ -38,6 +38,33 @@ fn unnamed_mesh_nodes_keep_a_unique_animation_target_name() {
     assert_eq!(names, ["jaw_left", "jaw_left_1", "mesh_2", "head", ""]);
 }
 
+/// `primitive.mode`: `LINES` is a `LineSegments` with a `LineBasicMaterial`
+/// made from the glTF's, not a `Mesh`. `ShadowmappableMesh.glb` has the
+/// model's faces and its edges, and the edges have no `uv`.
+#[test]
+fn lines_are_line_segments() {
+    let gltf = GltfLoader::load(models().join("ShadowmappableMesh.glb")).unwrap();
+    let object = gltf.scene.children()[0].clone();
+    let [faces, edges] = &object.children()[..] else {
+        panic!("two children");
+    };
+
+    let faces = faces.borrow();
+    assert_eq!(faces.object_type, "Mesh");
+    assert!(faces.mesh().unwrap().geometry.has_attribute("uv"));
+
+    let edges = edges.borrow();
+    assert_eq!(edges.object_type, "LineSegments");
+    assert!(edges.mesh().is_none());
+    let line = edges.payload.line().unwrap();
+    assert!(line.is_line_segments);
+    assert!(!line.geometry.has_attribute("uv"));
+    assert_eq!(
+        line.material.as_ref().unwrap().kind,
+        three_rs::materials::MaterialKind::Basic
+    );
+}
+
 #[test]
 fn michelle_tree() {
     let gltf = GltfLoader::load(models().join("Michelle.glb")).unwrap();
@@ -723,4 +750,36 @@ fn iridescence_lamp_materials() {
     assert!((iridescent.2 - 1.8).abs() < 1e-6);
     assert_eq!(iridescent.3, [485.0, 515.0]);
     assert_eq!(iridescent.4, Some(ColorSpace::NoColorSpace));
+}
+
+/// `DispersionTest.glb`, the asset `webgpu_loader_gltf_dispersion` draws:
+/// `GLTFMaterialsDispersionExtension` copies `dispersion` beside the index of
+/// refraction, the transmission and the thickness.
+#[test]
+fn dispersion_test_materials() {
+    use three_rs::materials::MaterialKind;
+
+    let gltf = GltfLoader::load(models().join("DispersionTest.glb")).unwrap();
+
+    let mut dispersions = Vec::new();
+    gltf.scene.traverse(&mut |node| {
+        let node = node.borrow();
+        if let Some(material) = node.mesh().and_then(|mesh| mesh.material.as_ref()) {
+            if material.transmission > 0.0 {
+                assert_eq!(material.kind, MaterialKind::Physical);
+                assert!((material.thickness - 0.018478).abs() < 1e-6);
+                dispersions.push(material.dispersion);
+            }
+        }
+    });
+    assert_eq!(dispersions.len() % 5, 0);
+    let rows = dispersions.len() / 5;
+    assert!(rows > 0);
+    for value in [0.0, 0.5, 1.0, 2.0, 5.0] {
+        assert_eq!(
+            dispersions.iter().filter(|d| **d == value).count(),
+            rows,
+            "{value}"
+        );
+    }
 }

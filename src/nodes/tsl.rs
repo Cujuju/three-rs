@@ -17,7 +17,7 @@ use std::rc::Rc;
 use super::builder::{current_context, push_context};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
-    InstanceBuffer, Lazy, LiveValue, Node, NodeRef, Object3DScope, Origin, SampleMode,
+    InstanceBuffer, Lazy, LiveValue, LoopUpdate, Node, NodeRef, Object3DScope, Origin, SampleMode,
     SettableValue, TextureReference, Type, UniformGroup, UniformNode, UniformSource, VarDef,
     VaryingDef,
 };
@@ -32,15 +32,21 @@ pub use super::node::{Interpolation, TextureSource};
 
 mod depth_aware_blur;
 mod gpgpu;
+mod hierarchical_hashed_weyl;
 mod lighting;
+mod lod_transition;
 mod rnoise;
+mod soft_particles;
 mod specular_helpers;
 mod utils;
 mod wrappers;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
+pub use hierarchical_hashed_weyl::*;
 pub use lighting::*;
+pub use lod_transition::*;
 pub use rnoise::*;
+pub use soft_particles::{soft_particles, SoftParticlesOptions};
 pub use specular_helpers::*;
 pub use utils::*;
 pub use wrappers::*;
@@ -154,7 +160,7 @@ thread_local! {
     /// `positionView` / `modelViewProjection` per context value — three.js' own
     /// `Fn( … ).once()` cache is per build, so a second material in the same
     /// process must not inherit the first one's node.
-    static POSITION_VIEW: RefCell<HashMap<Option<usize>, (NodeRef, NodeRef)>> =
+    static POSITION_VIEW: RefCell<HashMap<Option<usize>, (NodeRef, NodeRef, NodeRef)>> =
         RefCell::new(HashMap::new());
 }
 
@@ -234,6 +240,7 @@ pub(crate) fn with_material_normal<R>(
         cx.setup_normal = normal;
         cx.flat_shading = flat_shading;
         cx.material_side = side;
+        cx.in_material = true;
     });
     f()
 }
@@ -262,8 +269,16 @@ pub(crate) fn with_orthographic_camera<R>(orthographic: bool, f: impl FnOnce() -
 /// in scope there; the port builds the node up front and so has to open the
 /// scope explicitly, or a `DoubleSide` material's TBN frame would be built
 /// front-sided and then cached.
-pub(crate) fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
-    let _side = push_context(|cx| cx.material_side = side);
+///
+/// Public for a page's own `normalNode`, which is built before any material:
+/// `material.normalNode = bumpMap( height )` on a double-sided material is
+/// `with_material_side(Side::Double, || bump_map_with(…))`, which perturbs the
+/// normal that faces the viewer (`docs/nodes.md` §68.3).
+pub fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
+    let _side = push_context(|cx| {
+        cx.material_side = side;
+        cx.in_material = true;
+    });
     f()
 }
 
@@ -306,13 +321,14 @@ pub(crate) fn with_material_position_view<R>(value: Option<NodeRef>, f: impl FnO
     f()
 }
 
-/// `positionView` and `modelViewProjection`, built together because both hang
-/// off the same `builder.context` entry.
-fn position_view_pair() -> (NodeRef, NodeRef) {
+/// `positionView`, `modelViewProjection` and the `v_positionView` varying
+/// behind the first, built together because all hang off the same
+/// `builder.context` entry.
+fn position_view_nodes() -> (NodeRef, NodeRef, NodeRef) {
     let value = current_context(|cx| cx.setup_position_view.clone());
     let key = value.as_ref().map(|v| v.key());
-    if let Some(pair) = POSITION_VIEW.with(|m| m.borrow().get(&key).cloned()) {
-        return pair;
+    if let Some(nodes) = POSITION_VIEW.with(|m| m.borrow().get(&key).cloned()) {
+        return nodes;
     }
     // `NodeMaterial.setupPositionView()`: `modelViewMatrix.mul( positionLocal ).xyz`.
     let view = value.unwrap_or_else(|| {
@@ -326,9 +342,9 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         Some("v_modelViewProjection"),
         camera_projection_matrix().mul(view.clone()),
     );
-    let pair = (view, mvp);
-    POSITION_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
-    pair
+    let nodes = (custom(PositionViewFn(view.clone())), mvp, view);
+    POSITION_VIEW.with(|m| m.borrow_mut().insert(key, nodes.clone()));
+    nodes
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +436,24 @@ pub fn const_array_of(element_ty: Type, values: Vec<f64>) -> NodeRef {
     NodeRef::new(Node::ConstArray { element_ty, values })
 }
 
+/// `array( [ node, … ] )` — `ArrayNode` over computed elements, each of the
+/// first one's type. Index it with [`NodeRef::element`] or
+/// [`NodeRef::element_node`]; read more than once it is one `let`.
+///
+/// # Panics
+///
+/// If `elements` is empty.
+pub fn array(elements: Vec<NodeRef>) -> NodeRef {
+    let element_ty = elements
+        .first()
+        .expect("three-rs: array() takes at least one element")
+        .ty();
+    NodeRef::new(Node::Array {
+        element_ty,
+        elements,
+    })
+}
+
 /// `array( [ … ] )` held in a `var<private> nodeVarN : array< f32, N >`.
 ///
 /// Three emits the same literal as [`const_array`] does, but a `TempNode` the
@@ -435,8 +469,22 @@ pub fn array_var(values: Vec<f64>) -> NodeRef {
 }
 
 /// `attribute( name, type )`.
+///
+/// Every call with the same arguments returns the same node.
+/// `AttributeNode.getHash()` is the attribute's name, so three's builder takes
+/// all the nodes that read one attribute for one node, with one varying.
 pub fn attribute(name: &'static str, ty: Type) -> NodeRef {
-    NodeRef::new(Node::Attribute { name, ty })
+    thread_local! {
+        static NODES: RefCell<HashMap<(&'static str, Type), NodeRef>> =
+            RefCell::new(HashMap::new());
+    }
+    NODES.with(|nodes| {
+        nodes
+            .borrow_mut()
+            .entry((name, ty))
+            .or_insert_with(|| NodeRef::new(Node::Attribute { name, ty }))
+            .clone()
+    })
 }
 
 /// `uniform( value )` — a plain value uniform in the object group.
@@ -526,6 +574,37 @@ pub fn user_data(name: &str, ty: Type) -> NodeRef {
             }
             _ => Vec::new(),
         };
+        values.resize(length, 0.0);
+        values
+    })
+}
+
+/// `materialReference( name, type )` — `MaterialReferenceNode`: an object-group
+/// `uniform()` whose value is that property of the material being drawn, read
+/// again before every draw. It is how the materials made with
+/// [`MeshBasicNodeMaterial::instance`] give one shared graph their own values.
+///
+/// `name` is an entry of the material's
+/// [`properties`](crate::materials::MeshBasicNodeMaterial::properties)
+/// (`myColor`), `userData.` and an entry of its
+/// [`user_data`](crate::materials::MeshBasicNodeMaterial::user_data)
+/// (`userData.phase`), or a number or colour of the material itself by three's
+/// name for it (`emissiveIntensity`). A missing one reads as zero, as
+/// [`user_data`]'s does. In a shadow pass the material being drawn is the
+/// shadow's, in three too.
+///
+/// Three can leave `type` out and take it from the value; here it is given.
+/// Three's `material` argument and its array and texture types are not ported.
+///
+/// [`MeshBasicNodeMaterial::instance`]: crate::materials::MeshBasicNodeMaterial::instance
+pub fn material_reference(name: &str, ty: Type) -> NodeRef {
+    let name = name.to_owned();
+    let length = ty.components();
+    uniform_frame(ty, move |frame| {
+        let value = frame
+            .material
+            .and_then(|material| material.reference(&name));
+        let mut values = value.map_or_else(Vec::new, |value| value.components());
         values.resize(length, 0.0);
         values
     })
@@ -1070,22 +1149,30 @@ pub fn checker(coord: impl Into<NodeRef>) -> NodeRef {
 }
 
 /// Port of `three.js/src/nodes/display/ViewportDepthNode.js`'
-/// `perspectiveDepthToViewZ( depth, near, far )` with `reversedDepthBuffer`
-/// off: `near * far / ( ( far - near ) * depth - far )`.
+/// `perspectiveDepthToViewZ( depth, near, far )`: `near * far / ( ( far - near
+/// ) * depth - far )`, or `near * far / ( ( near - far ) * depth - near )` with
+/// a reversed depth buffer. Which it is, is the building renderer's.
 pub fn perspective_depth_to_view_z(
     depth: impl Into<NodeRef>,
     near: impl Into<NodeRef>,
     far: impl Into<NodeRef>,
 ) -> NodeRef {
     let (depth, near, far) = (depth.into(), near.into(), far.into());
-    near.clone()
-        .mul(far.clone())
-        .div(far.clone().sub(near).mul(depth).sub(far))
+    by_depth_direction(Type::F32, move |reversed| {
+        let (from, to) = if reversed {
+            (near.clone(), far.clone())
+        } else {
+            (far.clone(), near.clone())
+        };
+        near.clone()
+            .mul(far.clone())
+            .div(from.clone().sub(to).mul(depth.clone()).sub(from))
+    })
 }
 
 /// Port of `ViewportDepthNode.js`' `viewZToPerspectiveDepth( viewZ, near,
-/// far )` with `reversedDepthBuffer` off: `( near + viewZ ) * far / ( ( far -
-/// near ) * viewZ )`.
+/// far )`: `( near + viewZ ) * far / ( ( far - near ) * viewZ )`. The depth of
+/// a reversed depth buffer is [`view_z_to_reversed_perspective_depth`]'s.
 pub fn view_z_to_perspective_depth(
     view_z: impl Into<NodeRef>,
     near: impl Into<NodeRef>,
@@ -1214,17 +1301,33 @@ pub fn get_screen_position_and_depth(
 }
 
 /// `isBackgroundDepth( depth )` — `PostProcessingUtils.js`: whether a depth
-/// buffer value is the cleared far plane, `depth >= 1.0`. No layout in three,
-/// so it inlines. The renderer has no reversed depth buffer, whose branch is
-/// `depth <= 0.0`.
+/// buffer value is the cleared far plane, `depth >= 1.0`, or `depth <= 0.0`
+/// with a reversed depth buffer. No layout in three, so it inlines.
 pub fn is_background_depth(depth: NodeRef) -> NodeRef {
-    depth.greater_than_equal(float(1.0))
+    by_depth_direction(Type::Bool, move |reversed| {
+        if reversed {
+            depth.less_than_equal(float(0.0))
+        } else {
+            depth.greater_than_equal(float(1.0))
+        }
+    })
+}
+
+/// A node that depends on `builder.renderer.reversedDepthBuffer`, which only
+/// the build knows: `node` gets it and is inlined there.
+pub(crate) fn by_depth_direction(ty: Type, node: impl Fn(bool) -> NodeRef + 'static) -> NodeRef {
+    call(
+        &inline_fn(0, ty, move |_| {
+            node(current_context(|cx| cx.reversed_depth_buffer))
+        }),
+        Vec::new(),
+    )
 }
 
 /// `isDepthInFront( depth, referenceDepth )` — `PostProcessingUtils.js`:
 /// whether `depth` is nearer the camera than `referenceDepth`, `depth <
-/// referenceDepth`. A `Fn()` with a layout, so it is a WGSL function. The
-/// renderer has no reversed depth buffer, whose branch is `>`.
+/// referenceDepth`, or `>` with a reversed depth buffer. A `Fn()` with a
+/// layout, so it is a WGSL function.
 pub fn is_depth_in_front(depth: NodeRef, reference_depth: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
     let def = CELL.with(|c| {
@@ -1233,7 +1336,13 @@ pub fn is_depth_in_front(depth: NodeRef, reference_depth: NodeRef) -> NodeRef {
                 None,
                 vec![("depth", Type::F32), ("referenceDepth", Type::F32)],
                 Type::Bool,
-                |args| args[0].less_than(args[1].clone()),
+                |args| {
+                    if current_context(|cx| cx.reversed_depth_buffer) {
+                        args[0].greater_than(args[1].clone())
+                    } else {
+                        args[0].less_than(args[1].clone())
+                    }
+                },
             )
         })
     });
@@ -1373,15 +1482,23 @@ pub fn view_z_to_reversed_orthographic_depth(
     view_z.into().add(far.clone()).div(far.sub(near))
 }
 
-/// `orthographicDepthToViewZ( depth, near, far )` — `ViewportDepthNode.js`
-/// with `reversedDepthBuffer` off: `( near - far ) * depth - near`.
+/// `orthographicDepthToViewZ( depth, near, far )` — `ViewportDepthNode.js`:
+/// `( near - far ) * depth - near`, or `( far - near ) * depth - far` with a
+/// reversed depth buffer. Which it is, is the building renderer's.
 pub fn orthographic_depth_to_view_z(
     depth: impl Into<NodeRef>,
     near: impl Into<NodeRef>,
     far: impl Into<NodeRef>,
 ) -> NodeRef {
-    let near = near.into();
-    near.clone().sub(far.into()).mul(depth.into()).sub(near)
+    let (depth, near, far) = (depth.into(), near.into(), far.into());
+    by_depth_direction(Type::F32, move |reversed| {
+        let (from, to) = if reversed {
+            (far.clone(), near.clone())
+        } else {
+            (near.clone(), far.clone())
+        };
+        from.clone().sub(to).mul(depth.clone()).sub(from)
+    })
 }
 
 /// `viewZToReversedPerspectiveDepth( viewZ, near, far )` —
@@ -1425,6 +1542,23 @@ pub fn logarithmic_depth_to_view_z(
     float(std::f64::consts::E).pow(exponent).mul(near).negate()
 }
 
+/// `depth` — `ViewportDepthNode.DEPTH`: the fragment's own depth, as the camera
+/// the building material is drawn with (`builder.camera`) writes it. It is
+/// linear under an orthographic one.
+pub fn depth() -> NodeRef {
+    call(
+        &inline_fn(0, Type::F32, move |_| {
+            let view_z = position_view().z();
+            if current_context(|cx| cx.orthographic_camera) {
+                view_z_to_orthographic_depth(view_z, camera_near(), camera_far())
+            } else {
+                view_z_to_perspective_depth(view_z, camera_near(), camera_far())
+            }
+        }),
+        Vec::new(),
+    )
+}
+
 /// `linearDepth()` — `ViewportDepthNode.LINEAR_DEPTH` with no value: the
 /// fragment's own depth, `viewZToOrthographicDepth( positionView.z,
 /// cameraNear, cameraFar )`.
@@ -1434,32 +1568,45 @@ pub fn linear_depth() -> NodeRef {
 
 /// `projectionDepth( depth, near, far )` — `ViewportDepthNode.js`: a depth
 /// buffer value as `camera.projectionMatrix` would have produced it. Only a
-/// logarithmic depth buffer makes the two differ, and the port has none, so
-/// this is `depth` itself; `near` and `far` are the arguments that branch
-/// reads.
+/// logarithmic depth buffer makes the two differ; without one this is `depth`
+/// itself. Which it is, is the building renderer's, so it is read then.
 pub fn projection_depth(
     depth: impl Into<NodeRef>,
-    _near: impl Into<NodeRef>,
-    _far: impl Into<NodeRef>,
+    near: impl Into<NodeRef>,
+    far: impl Into<NodeRef>,
 ) -> NodeRef {
-    depth.into()
+    let (depth, near, far) = (depth.into(), near.into(), far.into());
+    call(
+        &inline_fn(0, Type::F32, move |_| {
+            if !current_context(|cx| cx.logarithmic_depth_buffer) {
+                return depth.clone();
+            }
+            let view_z = logarithmic_depth_to_view_z(depth.clone(), near.clone(), far.clone());
+            view_z_to_perspective_depth(view_z, near.clone(), far.clone())
+        }),
+        Vec::new(),
+    )
 }
 
 /// `depthToViewZ( depth, near, far, camera )` — `ViewportDepthNode.js`: a
 /// depth buffer value as a view-space z, by the kind of `camera` that wrote
-/// it: [`orthographic_depth_to_view_z`] or [`perspective_depth_to_view_z`].
-/// Three's third arm, `renderer.logarithmicDepthBuffer`, has no counterpart in
-/// the port's renderer.
+/// it: [`orthographic_depth_to_view_z`], or [`logarithmic_depth_to_view_z`]
+/// with a logarithmic depth buffer, or [`perspective_depth_to_view_z`].
 ///
-/// The kind is read here, when the graph is made; [`linear_depth_of`] is the
-/// form that asks the building material's camera.
+/// The camera's kind is read here, when the graph is made; [`linear_depth_of`]
+/// is the form that asks the building material's camera. The renderer's kind
+/// of depth buffer is read when a material is built.
 pub fn depth_to_view_z(
     depth: impl Into<NodeRef>,
     near: impl Into<NodeRef>,
     far: impl Into<NodeRef>,
     camera: &(impl RenderCamera + ?Sized),
 ) -> NodeRef {
-    depth_to_view_z_by_kind(depth, near, far, camera.is_orthographic_camera())
+    let orthographic = camera.is_orthographic_camera();
+    if orthographic {
+        return orthographic_depth_to_view_z(depth, near, far);
+    }
+    depth_to_view_z_deferred(depth.into(), near.into(), far.into(), || false)
 }
 
 fn depth_to_view_z_by_kind(
@@ -1470,13 +1617,16 @@ fn depth_to_view_z_by_kind(
 ) -> NodeRef {
     if orthographic {
         orthographic_depth_to_view_z(depth, near, far)
+    } else if current_context(|cx| cx.logarithmic_depth_buffer) {
+        logarithmic_depth_to_view_z(depth, near, far)
     } else {
         perspective_depth_to_view_z(depth, near, far)
     }
 }
 
 /// [`depth_to_view_z`] for a camera that is only known once a material is
-/// built: `orthographic` runs then. A `Fn()` without a layout, so it inlines
+/// built: `orthographic` runs then, beside the read of
+/// `renderer.logarithmicDepthBuffer`. A `Fn()` without a layout, so it inlines
 /// and leaves no trace in the shader.
 pub(crate) fn depth_to_view_z_deferred(
     depth: NodeRef,
@@ -1770,6 +1920,26 @@ pub(crate) fn light_penumbra_cos(index: usize) -> NodeRef {
     )
 }
 
+/// `RectAreaLightNode.halfWidth` — a `vec3` in world space.
+pub(crate) fn light_half_width(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfWidth(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `RectAreaLightNode.halfHeight` — a `vec3` in world space.
+pub(crate) fn light_half_height(index: usize) -> NodeRef {
+    uniform(
+        UniformSource::LightHalfHeight(index),
+        Type::Vec3,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `lightShadowMatrix( light )`.
 ///
 /// One node per light, as three caches it in `light.userData.shadowMatrix`:
@@ -1898,6 +2068,31 @@ pub(crate) fn shadow_map_size(index: usize) -> NodeRef {
     )
 }
 
+/// `SunShadowNode`'s `uniform( 'mat4' ).onRenderUpdate( () =>
+/// shadow.getMatrix( i ) )`.
+pub(crate) fn shadow_cascade_matrix(index: usize, cascade: usize) -> NodeRef {
+    uniform(
+        UniformSource::ShadowCascadeMatrix(index, cascade),
+        Type::Mat4,
+        UniformGroup::Render,
+        None,
+    )
+}
+
+/// `SunShadowNode`'s `uniform( 'vec4' ).onRenderUpdate( () =>
+/// shadow._cascadeData[ i ] )`: the cascade's `( begin, end, fade start )`
+/// view depths. A page reaches the same values with `reference( '_cascadeData',
+/// 'vec4', sunLight.shadow ).element( cascade )`; here `index` names the light,
+/// its place among the visible lights of the scene being drawn.
+pub fn shadow_cascade_data(index: usize, cascade: usize) -> NodeRef {
+    uniform(
+        UniformSource::ShadowCascadeData(index, cascade),
+        Type::Vec4,
+        UniformGroup::Render,
+        None,
+    )
+}
+
 /// `reference( 'intensity', 'float', shadow )`.
 pub(crate) fn shadow_intensity(index: usize) -> NodeRef {
     uniform(
@@ -2020,6 +2215,27 @@ pub fn material_iridescence_thickness_max() -> NodeRef {
 pub fn material_iridescence_thickness_min() -> NodeRef {
     uniform(
         UniformSource::MaterialIridescenceThicknessMin,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialDispersion` — `MaterialNode.DISPERSION`.
+pub fn material_dispersion() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDispersion,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialRetroreflectivity` — `MaterialNode.RETROREFLECTIVITY`, the raw
+/// uniform; the lighting model clamps it where it reads it.
+pub fn material_retroreflectivity() -> NodeRef {
+    uniform(
+        UniformSource::MaterialRetroreflectivity,
         Type::F32,
         UniformGroup::Object,
         None,
@@ -2186,6 +2402,26 @@ pub(crate) fn material_bump_scale() -> NodeRef {
     )
 }
 
+/// `materialReference( 'displacementScale', 'float' )`.
+pub(crate) fn material_displacement_scale() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementScale,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
+/// `materialReference( 'displacementBias', 'float' )`.
+pub(crate) fn material_displacement_bias() -> NodeRef {
+    uniform(
+        UniformSource::MaterialDisplacementBias,
+        Type::F32,
+        UniformGroup::Object,
+        None,
+    )
+}
+
 /// `toneMappingExposure` — `RenderOutputNode`'s render-group `f32`.
 pub fn tone_mapping_exposure() -> NodeRef {
     uniform(
@@ -2266,6 +2502,12 @@ fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
 /// `sqrt( x )`.
 pub fn sqrt(x: impl Into<NodeRef>) -> NodeRef {
     math_node("sqrt", vec![x.into()])
+}
+
+/// `atan( x )` — `MathNode.ATAN` with one argument; [`NodeRef::atan2`] is the
+/// one with two.
+pub fn atan(x: impl Into<NodeRef>) -> NodeRef {
+    math_node("atan", vec![x.into()])
 }
 
 /// `max( a, b )`.
@@ -2564,19 +2806,20 @@ impl NodeRef {
         })
     }
 
-    /// `m.element( i )` — a matrix column, or a vector component.
+    /// `m.element( i )` — a matrix column, a vector component, or an element
+    /// of an `array( … )`.
     pub fn element(&self, index: usize) -> NodeRef {
-        let ty = match self.ty() {
-            Type::Mat4 => Type::Vec4,
-            Type::Mat3 => Type::Vec3,
-            Type::Mat2 => Type::Vec2,
-            other => other.component_type(),
-        };
-        NodeRef::new(Node::Element {
-            node: self.clone(),
-            index: constant(Type::U32, vec![index as f64]),
-            ty,
-        })
+        self.element_node(constant(Type::U32, vec![index as f64]))
+    }
+
+    /// Whether this is an `array< T, N >`, itself or in a var or a `let`:
+    /// [`ty`](Self::ty) is then the element's type.
+    fn is_array(&self) -> bool {
+        match self.node() {
+            Node::ConstArray { .. } | Node::ArrayVar { .. } | Node::Array { .. } => true,
+            Node::Var(v) | Node::Let(v) => v.value.is_array(),
+            _ => false,
+        }
     }
 
     /// `array( … ).element( node )`.
@@ -2591,9 +2834,7 @@ impl NodeRef {
             // Without the distinction a `vec2`'s `[ 0 ]` claims to be a
             // `vec2`, which `NodeBuilder.format()` then swizzles down —
             // `nodeVar1[ 0 ].x`, which three does not emit.
-            other if matches!(self.node(), Node::ConstArray { .. } | Node::ArrayVar { .. }) => {
-                other
-            }
+            other if self.is_array() => other,
             other => other.component_type(),
         };
         NodeRef::new(Node::Element {
@@ -3081,6 +3322,7 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
     let _material = push_context(|cx| {
         cx.material_side = material.side;
         cx.flat_shading = material.flat_shading;
+        cx.in_material = true;
     });
     f()
 }
@@ -3569,13 +3811,63 @@ pub fn clip_space() -> NodeRef {
         })
     })
 }
-/// `positionView` — `Position.js`' `Fn( builder =>
-/// builder.context.setupPositionView() ).once( [ 'POSITION', 'VERTEX' ] )`.
+/// `positionView` — `Position.js`' `Fn( builder => { … } ).once( [
+/// 'POSITION', 'VERTEX' ] )`: `builder.context.setupPositionView()` carried in
+/// `v_positionView`, except in the fragment stage of a material with a
+/// `vertexNode`. That node replaces the position the varying is computed
+/// from, so there it is recovered from the clip-space output instead:
+/// `cameraProjectionMatrixInverse.mul( clipSpace )`, divided by its `w`.
 pub fn position_view() -> NodeRef {
     if let Some(node) = override_node(|o| &o.position_view) {
         return node;
     }
-    position_view_pair().0
+    position_view_nodes().0
+}
+
+/// [`position_view`] as a varying's value reads it. Three builds that value in
+/// the vertex stage, where `positionView` is always the varying. The port sets
+/// a [`CustomNode`] up once, in the stage that reaches it first, so the
+/// varying is named here instead of left to [`PositionViewFn`].
+fn position_view_in_varying() -> NodeRef {
+    override_node(|o| &o.position_view).unwrap_or_else(|| position_view_nodes().2)
+}
+
+/// The `Fn` behind [`position_view`], around the varying. Which arm it takes
+/// is read from the build, as three reads `builder.material.vertexNode`: a
+/// graph is made before the material it goes into.
+struct PositionViewFn(NodeRef);
+
+impl CustomNode for PositionViewFn {
+    fn type_name(&self) -> &'static str {
+        "PositionViewFn"
+    }
+    fn node_type(&self) -> Type {
+        self.0.ty()
+    }
+    // An inlined `Fn()` call, as `clipSpace`'s is.
+    fn is_cacheable(&self) -> bool {
+        false
+    }
+    fn setup(&self, builder: &crate::nodes::NodeBuilder) -> NodeRef {
+        if builder.is_fragment_stage() && current_context(|cx| cx.has_vertex_node) {
+            position_view_from_clip_space()
+        } else {
+            self.0.clone()
+        }
+    }
+}
+
+/// `viewPos.xyz.div( viewPos.w ).toVar( 'positionView' )`.
+fn position_view_from_clip_space() -> NodeRef {
+    thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| {
+            outside_sub_build(|| {
+                let view = camera_projection_matrix_inverse().mul(clip_space());
+                to_var(Some("positionView"), view.xyz().div(view.w()))
+            })
+        })
+    })
 }
 accessor!(
     /// `positionWorld` — `modelWorldMatrix * vec4( positionLocal, 1 )`, carried
@@ -3643,8 +3935,11 @@ pub fn position_view_direction() -> NodeRef {
                 outside_sub_build(|| {
                     to_var(
                         Some("positionViewDirection"),
-                        to_varying(Some("v_positionViewDirection"), position_view().negate())
-                            .normalize(),
+                        to_varying(
+                            Some("v_positionViewDirection"),
+                            position_view_in_varying().negate(),
+                        )
+                        .normalize(),
                     )
                 })
             })
@@ -3686,7 +3981,9 @@ pub fn normal_view_geometry() -> NodeRef {
         )
         .normalize()
     };
-    let node = to_var(Some("normalViewGeometry"), value);
+    // `.once()` with no layer named, so its var never takes a layer's prefix,
+    // whichever layer reaches it first.
+    let node = outside_sub_build(|| to_var(Some("normalViewGeometry"), value));
     NORMAL_VIEW_GEOMETRY.with(|m| m.borrow_mut().insert(flat, node.clone()));
     node
 }
@@ -3741,6 +4038,38 @@ pub fn normal_view() -> NodeRef {
     if let Some(node) = override_node(|o| &o.normal_view) {
         return node;
     }
+    if current_context(|cx| !cx.in_material && cx.sub_build.is_none()) {
+        thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
+        return CELL.with(|c| c.get(|| custom(NormalViewFn)));
+    }
+    normal_view_in_material()
+}
+
+/// The `Fn` behind a [`normal_view`] made before the material it goes into:
+/// three reads `builder.material.side` and `.flatShading` when it builds the
+/// node, so this does too. One graph then has the right normal in both draws
+/// of a double-sided transmissive material and in their shadow passes. The
+/// material's `normalNode` is not reached from here (`docs/nodes.md` §68.9).
+struct NormalViewFn;
+
+impl CustomNode for NormalViewFn {
+    fn type_name(&self) -> &'static str {
+        "NormalViewFn"
+    }
+    fn node_type(&self) -> Type {
+        Type::Vec3
+    }
+    // An inlined `Fn()` call, as `positionView`'s is.
+    fn is_cacheable(&self) -> bool {
+        false
+    }
+    fn setup(&self, _builder: &crate::nodes::NodeBuilder) -> NodeRef {
+        normal_view_in_material()
+    }
+}
+
+/// [`normal_view`] for the material in scope.
+fn normal_view_in_material() -> NodeRef {
     let key = normal_key();
     let flat = current_context(|cx| cx.flat_shading);
     if let Some(node) = NORMAL_VIEW.with(|m| m.borrow().get(&key).cloned()) {
@@ -4093,7 +4422,7 @@ accessor!(
 );
 /// `modelViewProjection` — `builder.context.setupModelViewProjection()`.
 pub fn model_view_projection() -> NodeRef {
-    position_view_pair().1
+    position_view_nodes().1
 }
 /// `reflectView` — `ReflectVector.js`' `positionViewDirection.negate()
 /// .reflect( normalView )`: the view ray mirrored about the normal, in view
@@ -4265,6 +4594,22 @@ lighting_var!(
     vec3(0.0, 0.0, 0.0)
 );
 
+lighting_var!(
+    /// `builder.context.lightProbeIrradiance`, `vec3().toVar(
+    /// 'lightProbeIrradiance' )`: what the `LightProbeGridNode`s of a material
+    /// settle on, added to `irradiance` once after them all.
+    pub(crate) light_probe_irradiance,
+    "lightProbeIrradiance",
+    vec3(0.0, 0.0, 0.0)
+);
+lighting_var!(
+    /// `builder.context.lightProbePriority`, `INFINITY.negate().toVar(
+    /// 'lightProbePriority' )`. `INFINITY` is `float( 1e6 )`.
+    pub(crate) light_probe_priority,
+    "lightProbePriority",
+    float(1e6).negate()
+);
+
 // `PhysicalLightingModel`'s properties.
 prop!(
     /// `metalness` — the `Metalness` property.
@@ -4386,6 +4731,20 @@ prop!(
     /// `clearcoatRoughness`.
     clearcoat_roughness,
     "ClearcoatRoughness",
+    Type::F32
+);
+
+prop!(
+    /// `retroreflectivity` — the `Retroreflectivity` property.
+    retroreflectivity,
+    "Retroreflectivity",
+    Type::F32
+);
+
+prop!(
+    /// `dispersion` — the `Dispersion` property.
+    dispersion,
+    "Dispersion",
     Type::F32
 );
 
@@ -4659,6 +5018,22 @@ pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_reference_uv(map, None, coord, sample_mode_for(map))
 }
 
+/// `materialReference( property, 'texture' ).context( { getUV: () => coord } )`
+/// — a [`material_texture`] at a coordinate the context supplies, still
+/// through the texture's own matrix (see [`texture_with_uv`]).
+pub(crate) fn material_texture_with_uv(
+    property: &'static str,
+    map: &Texture,
+    coord: NodeRef,
+) -> NodeRef {
+    texture_reference_uv(
+        map,
+        Some(TextureReference::Material(property)),
+        coord,
+        sample_mode_for(map),
+    )
+}
+
 /// `materialReference( property, 'texture' ).context( { getUV: () => coord,
 /// getTextureLevel: () => level } )` — a [`material_texture`] at a coordinate
 /// and a mip level the context supplies, for a tap that may sit in
@@ -4834,6 +5209,7 @@ pub fn storage_texture_3d(texture: &crate::textures::Data3DTexture) -> StorageTe
         source: Rc::new(TextureSource::Storage3D(
             texture.clone(),
             crate::nodes::node::StorageAccess::WriteOnly,
+            0,
         )),
     }
 }
@@ -4843,12 +5219,56 @@ impl StorageTextureNode {
     pub fn set_access(self, access: crate::nodes::node::StorageAccess) -> Self {
         let source = match &*self.source {
             TextureSource::Storage(t, _) => TextureSource::Storage(t.clone(), access),
-            TextureSource::Storage3D(t, _) => TextureSource::Storage3D(t.clone(), access),
+            TextureSource::Storage3D(t, _, level) => {
+                TextureSource::Storage3D(t.clone(), access, *level)
+            }
             _ => unreachable!("three-rs: a StorageTextureNode holds a storage source"),
         };
         Self {
             source: Rc::new(source),
         }
+    }
+
+    /// `.setMipLevel( level )` — the level the binding views, of a
+    /// [`Data3DTexture`](crate::textures::Data3DTexture) that
+    /// [has a chain](crate::textures::Data3DTexture::set_generate_mipmaps).
+    ///
+    /// Each access and level is a binding of its own, so one kernel can load
+    /// level `n - 1` while it stores level `n`. Three shares one binding per
+    /// texture unless the node overrides `getUniformHash()`, as `VXGIVolume`'s
+    /// `MipStorageTexture3DNode` does; that override is what this is.
+    ///
+    /// # Panics
+    ///
+    /// For a 2-D storage texture (no page binds a level of one), or past the
+    /// end of the chain.
+    pub fn set_mip_level(self, level: u32) -> Self {
+        let TextureSource::Storage3D(texture, access, _) = &*self.source else {
+            panic!("three-rs: set_mip_level() is ported for a 3-D storage texture");
+        };
+        assert!(
+            level < texture.mip_level_count(),
+            "three-rs: mip level {level} of a storage texture with {}",
+            texture.mip_level_count()
+        );
+        Self {
+            source: Rc::new(TextureSource::Storage3D(texture.clone(), *access, level)),
+        }
+    }
+
+    /// `.size()` — `textureDimensions( t )`, a `vec2<u32>`: the size of the
+    /// texture as this binding sees it, read when the kernel runs.
+    ///
+    /// # Panics
+    ///
+    /// For a 3-D storage texture, whose size is a `vec3<u32>` that nothing
+    /// reads yet.
+    pub fn size(&self) -> NodeRef {
+        assert!(
+            matches!(&*self.source, TextureSource::Storage(..)),
+            "three-rs: size() is ported for a 2-D storage texture"
+        );
+        texture_size((*self.source).clone(), int(0))
     }
 
     /// `.load( coord )` — `textureLoad( t, coord )`, the texel at an integer
@@ -5098,9 +5518,8 @@ pub fn texture_gather(
 /// — `textureGatherCompare` on a depth texture with a comparison sampler:
 /// the four texels' results, as a `vec4`.
 ///
-/// The sampler is [`shadow_map_compare`]'s, `LessEqualCompare`: the one
-/// `compareFunction` a page on the ladder sets on its own `DepthTexture`, so
-/// the port's `DepthTexture` carries none (`docs/nodes.md` §44).
+/// The sampler is [`shadow_map_compare`]'s, with the texture's
+/// `compareFunction`, `LessEqualCompare` until it is set (`docs/nodes.md` §44).
 pub fn depth_texture_gather_compare(
     map: &DepthTexture,
     coord: NodeRef,
@@ -5163,8 +5582,12 @@ pub fn texture_bias(map: &Texture, coord: NodeRef, bias: NodeRef) -> NodeRef {
     )
 }
 
-/// `texture( map, uv ).depth( layer )` — one layer of a
-/// `CompressedArrayTexture`, sampled (`webgpu_textures_2d-array_compressed`).
+/// `texture( map, uv ).depth( layer )` — one layer of an array texture:
+/// sampled for a filterable one (`webgpu_textures_2d-array_compressed`), and a
+/// `textureLoad` for one whose filters are both `NearestFilter`, as
+/// [`Texture::data_array`]'s are (`webgpu_textures_2d-array`).
+/// The node's type is the format's, as for [`texture_uv`]: a `RedFormat`
+/// array is a `float`.
 /// The uv is taken as given, with no uv matrix, as for [`texture_uv`].
 pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
     assert!(
@@ -5175,7 +5598,17 @@ pub fn texture_array(map: &Texture, coord: NodeRef, layer: NodeRef) -> NodeRef {
         TextureSource::Texture2D(map.clone()),
         coord,
         SampleMode::SampleLayer(layer),
-        Type::Vec4,
+        texture_type_for(map),
+    )
+}
+
+/// `texture( map ).depth( layer )` — [`texture_array`] at the default
+/// coordinate, `uv()` through the map's uv matrix, as [`texture`] reads it.
+pub fn texture_layer(map: &Texture, layer: NodeRef) -> NodeRef {
+    texture_array(
+        map,
+        transformed_uv(default_uv(map), texture_matrix_of(map, None)),
+        layer,
     )
 }
 
@@ -5406,15 +5839,38 @@ fn texture_3d_type(volume: &crate::textures::Data3DTexture) -> Type {
 /// false )`: the texel at integer `coord` of mip 0, a `textureLoad`. The
 /// node is typed by the volume's format as three's is (a `RedFormat` volume
 /// is a `float` node, so its var holds `textureLoad( … ).x`).
-///
-/// The volume must still be filterable (`LinearFilter`): the binding of a
-/// `NearestFilter` volume, sampler-less in three, is not ported (see
-/// [`texture_3d`]).
 pub fn texture_3d_load(volume: &crate::textures::Data3DTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture3D(volume.clone()),
         coord.to_ivec3(),
         SampleMode::LoadTexel,
+        texture_3d_type(volume),
+    )
+}
+
+/// `texture3D( volume ).load( coord ).level( level )` — [`texture_3d_load`]
+/// of a mip level: `textureLoad( t, coord, u32( level ) )`.
+pub fn texture_3d_load_level(
+    volume: &crate::textures::Data3DTexture,
+    coord: NodeRef,
+    level: impl Into<NodeRef>,
+) -> NodeRef {
+    texture_node(
+        TextureSource::Texture3D(volume.clone()),
+        coord.to_ivec3(),
+        SampleMode::LoadTexelLevel(level.into()),
+        texture_3d_type(volume),
+    )
+}
+
+/// `texture3D( volume ).sample( uv )` — a `textureSample` of the volume at `uv`
+/// in `[ 0, 1 ]³`, typed by the volume's format as [`texture_3d_load`] is,
+/// where [`Texture3DNode::sample`] is a `vec4` whatever the format.
+pub fn texture_3d_sample(volume: &crate::textures::Data3DTexture, uv: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::Texture3D(volume.clone()),
+        uv,
+        SampleMode::Sample,
         texture_3d_type(volume),
     )
 }
@@ -5524,6 +5980,34 @@ pub fn cube_depth_texture_compare(map: &CubeDepthTexture, dir: NodeRef, dp: Node
         TextureSource::CubeDepth(map.clone()),
         dir,
         SampleMode::Compare(dp),
+        Type::F32,
+    )
+}
+
+/// `texture( shadow.map.depthTexture, uv )` with no `.compare()` — the depth a
+/// shadow map holds, for a shader that makes the comparison itself.
+///
+/// The map's `compareFunction` makes it filterable to
+/// `WGSLNodeBuilder.isUnfilterable()`, so three samples it, through a
+/// `non-filtering` sampler, where [`depth_texture_sample`] is a `textureLoad`.
+pub fn shadow_map_depth(map: &DepthTexture, coord: NodeRef) -> NodeRef {
+    texture_node(
+        TextureSource::DepthRead(map.clone()),
+        coord,
+        SampleMode::Sample,
+        Type::F32,
+    )
+}
+
+/// `cubeTexture( shadow.map.depthTexture, direction )` with no `.compare()` —
+/// [`shadow_map_depth`] of a point light's map, with the X flip
+/// [`cube_depth_texture_compare`] has.
+pub fn cube_shadow_map_depth(map: &CubeDepthTexture, dir: NodeRef) -> NodeRef {
+    let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
+    texture_node(
+        TextureSource::CubeDepthRead(map.clone()),
+        dir,
+        SampleMode::Sample,
         Type::F32,
     )
 }
@@ -5661,6 +6145,7 @@ pub fn instanced_array(count: usize, element_ty: Type) -> StorageArray {
             source: BufferSource::Storage,
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: false,
     }
@@ -5690,6 +6175,13 @@ pub fn storage_element(storage: &StorageArray, index: impl Into<NodeRef>) -> Nod
 }
 
 impl StorageArray {
+    /// `.setName( name )` — the storage buffer's name in the WGSL, set on the
+    /// node in place as three's `BufferNode` does and handed back.
+    pub fn set_name(&self, name: &'static str) -> StorageArray {
+        self.buffer.name.set(Some(name));
+        self.clone()
+    }
+
     /// `.element( index )` — `nodeUniformN.value[ index ]`.
     pub fn element(&self, index: impl Into<NodeRef>) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -5734,6 +6226,7 @@ impl StorageArray {
                 source: BufferSource::AtomicStorage,
                 element_ty: self.buffer.element_ty,
                 count: self.buffer.count,
+                name: self.buffer.name.clone(),
             }),
             per_vertex: self.per_vertex,
         }
@@ -5775,6 +6268,7 @@ pub fn storage_data(words: &[u32], element_ty: Type) -> StorageArray {
             },
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: false,
     }
@@ -5825,6 +6319,7 @@ pub fn storage(
             },
             element_ty,
             count,
+            name: Default::default(),
         }),
         per_vertex: !attribute.is_instanced(),
     }
@@ -5839,7 +6334,8 @@ impl StorageArray {
                 init: init.clone(),
                 read_only: true,
             },
-            _ => panic!("three-rs: to_read_only() is ported for storage over a CPU array"),
+            BufferSource::Storage | BufferSource::ReadOnlyStorage => BufferSource::ReadOnlyStorage,
+            _ => panic!("three-rs: to_read_only() of an atomic or a struct buffer is not ported"),
         };
         StorageArray {
             buffer: Rc::new(BufferNode {
@@ -5847,6 +6343,59 @@ impl StorageArray {
                 source,
                 element_ty: self.buffer.element_ty,
                 count: self.buffer.count,
+                name: self.buffer.name.clone(),
+            }),
+            per_vertex: self.per_vertex,
+        }
+    }
+
+    /// A second `storage( attribute, type, count )` over this array's buffer:
+    /// the same GPU buffer declared with another element type, such as a `u32`
+    /// array read four at a time as `vec4<u32>`. The view has a name of its
+    /// own to [set](Self::set_name), and writes through either show in both.
+    ///
+    /// Use one or the other in a program: the declaration is per buffer.
+    ///
+    /// # Panics
+    ///
+    /// If `count` elements of `element_ty` are not exactly the buffer, if
+    /// their component type differs, if either is a `vec3`, or if the array is
+    /// atomic or a struct's.
+    pub fn view(&self, element_ty: Type, count: usize) -> StorageArray {
+        let buffer = &self.buffer;
+        assert!(
+            matches!(
+                buffer.source,
+                BufferSource::Storage
+                    | BufferSource::ReadOnlyStorage
+                    | BufferSource::StorageData { .. }
+            ),
+            "three-rs: view() of an atomic or a struct buffer is not ported"
+        );
+        assert_eq!(
+            element_ty.component_type(),
+            buffer.element_ty.component_type(),
+            "three-rs: view() keeps the component type"
+        );
+        // A `vec3` is padded to four, so its arrays are laid out differently.
+        assert!(
+            ![element_ty, buffer.element_ty]
+                .iter()
+                .any(|ty| ty.components() == 3),
+            "three-rs: view() of a vec3 array is not ported"
+        );
+        assert_eq!(
+            count * element_ty.components(),
+            buffer.count * buffer.element_ty.components(),
+            "three-rs: view() covers the whole buffer"
+        );
+        StorageArray {
+            buffer: Rc::new(BufferNode {
+                id: buffer.id,
+                source: buffer.source.clone(),
+                element_ty,
+                count,
+                name: Default::default(),
             }),
             per_vertex: self.per_vertex,
         }
@@ -5883,7 +6432,7 @@ impl StorageArray {
 pub fn compute_node(flow: crate::nodes::ComputeFlow, output: NodeRef) -> NodeRef {
     NodeRef::new(Node::Compute {
         flow: Rc::new(flow),
-        output,
+        output: Some(output),
     })
 }
 
@@ -6002,7 +6551,9 @@ pub use super::node::StructLayout;
 pub use super::node::StructMember;
 
 /// `struct( { name: type, … }, 'Name' )` — `StructTypeNode`, a named WGSL
-/// struct laid out in the members' order.
+/// struct laid out in the members' order. `""` is a `struct( … )` without a
+/// name, which each program numbers `StructTypeN`; only a [`StructArray`]
+/// takes one.
 pub fn struct_type(name: &'static str, members: Vec<StructMember>) -> Rc<StructLayout> {
     Rc::new(StructLayout { name, members })
 }
@@ -6096,6 +6647,7 @@ pub fn storage_struct(
         },
         element_ty: Type::U32,
         count: attribute.count(),
+        name: Default::default(),
     }))
 }
 
@@ -6108,6 +6660,104 @@ impl StorageStruct {
         NodeRef::new(Node::StructMember {
             buffer: self.0.clone(),
             member: layout.member(member),
+        })
+    }
+}
+
+/// `instancedArray( count | typedArray, struct( … ) )` — a
+/// `StorageBufferNode` whose elements are structs. Held like a
+/// [`StorageArray`]: the GPU buffer is made on first use, zeroed or filled
+/// from the typed array, and shared by every kernel and material that reads it.
+#[derive(Clone)]
+pub struct StructArray(Rc<BufferNode>);
+
+/// `instancedArray( count, struct( … ) )`: `count` zeroed structs, each at the
+/// struct's stride in WGSL (`getMemoryLengthFromType()` over the padded
+/// members).
+pub fn instanced_struct_array(count: usize, layout: &Rc<StructLayout>) -> StructArray {
+    StructArray::new(count, layout, None)
+}
+
+/// `instancedArray( float32Array, struct( … ) )`. `array` is the typed array as
+/// the page fills it, padding and all: `StructTypeNode.getLength()` floats per
+/// element.
+///
+/// # Panics
+///
+/// If `array` is not a whole number of structs.
+pub fn instanced_struct_array_f32(array: &[f32], layout: &Rc<StructLayout>) -> StructArray {
+    let words = layout.stride() / 4;
+    assert_eq!(
+        array.len() % words,
+        0,
+        "three-rs: {} floats are not a whole number of {words}-word structs",
+        array.len()
+    );
+    let init = array.iter().map(|v| v.to_bits()).collect();
+    StructArray::new(array.len() / words, layout, Some(Rc::new(init)))
+}
+
+impl StructArray {
+    fn new(count: usize, layout: &Rc<StructLayout>, init: Option<Rc<Vec<u32>>>) -> Self {
+        Self(Rc::new(BufferNode {
+            id: crate::nodes::node::BufferId::next(),
+            source: BufferSource::StructArray {
+                layout: layout.clone(),
+                init,
+            },
+            // Only the members have a type the port names.
+            element_ty: Type::Void,
+            count,
+            name: Default::default(),
+        }))
+    }
+
+    /// `.setName( name )` — see [`StorageArray::set_name`].
+    pub fn set_name(&self, name: &'static str) -> StructArray {
+        self.0.name.set(Some(name));
+        self.clone()
+    }
+
+    /// `.element( index )` — `StorageArrayElementNode`.
+    pub fn element(&self, index: impl Into<NodeRef>) -> StructElement {
+        StructElement {
+            buffer: self.0.clone(),
+            index: index.into(),
+        }
+    }
+
+    /// The identity of the GPU buffer.
+    pub fn id(&self) -> crate::nodes::node::BufferId {
+        self.0.id
+    }
+
+    /// `node.bufferCount`.
+    pub fn count(&self) -> usize {
+        self.0.count
+    }
+
+    /// Bytes from one element to the next.
+    pub fn stride(&self) -> usize {
+        self.0.source.struct_array_layout().stride()
+    }
+}
+
+/// `structArray.element( i )`: one struct of the array, of which the port reads
+/// and writes members only.
+#[derive(Clone)]
+pub struct StructElement {
+    buffer: Rc<BufferNode>,
+    index: NodeRef,
+}
+
+impl StructElement {
+    /// `.get( 'member' )` — `MemberNode`: `nodeUniformN.value[ i ].member`, an
+    /// l-value for `assign()` and a pointer for the atomics.
+    pub fn get(&self, member: &str) -> NodeRef {
+        NodeRef::new(Node::BufferMember {
+            buffer: self.buffer.clone(),
+            index: self.index.clone(),
+            member: self.buffer.source.struct_array_layout().member(member),
         })
     }
 }
@@ -6228,7 +6878,7 @@ pub fn texture_barrier() -> NodeRef {
 /// Held by the caller like a [`StorageArray`], because its identity is the
 /// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
 /// the *same* `nodeUniformN` binding.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct UniformArray(Rc<BufferNode>);
 
 /// `uniformArray( [ Vector3, … ] )`.
@@ -6247,6 +6897,7 @@ pub fn uniform_array_vec3(values: &[[f64; 3]]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
@@ -6263,6 +6914,7 @@ pub fn uniform_array_vec2(values: &[[f64; 2]]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
@@ -6278,10 +6930,19 @@ pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
         source: BufferSource::UniformArray(Rc::new(padded)),
         element_ty: Type::Vec4,
         count: values.len(),
+        name: Default::default(),
     }))
 }
 
 impl UniformArray {
+    /// `.element( i )` on a `Vector4` array — `nodeUniformN.value[ i ]`.
+    pub(crate) fn element_vec4(&self, index: usize) -> NodeRef {
+        NodeRef::new(Node::BufferElement {
+            buffer: self.0.clone(),
+            index: constant(Type::U32, vec![index as f64]),
+        })
+    }
+
     /// `.element( i )` — `nodeUniformN.value[ i ].xyz`.
     pub fn element(&self, index: usize) -> NodeRef {
         NodeRef::new(Node::BufferElement {
@@ -6311,6 +6972,16 @@ impl UniformArray {
         .xyz()
     }
 
+    /// The fourth component of `.element( i )` on a `Vector4` array —
+    /// `nodeUniformN.value[ i ].w`, the index a node (a loop's `i`).
+    pub(crate) fn element_w(&self, index: NodeRef) -> NodeRef {
+        NodeRef::new(Node::BufferElement {
+            buffer: self.0.clone(),
+            index,
+        })
+        .w()
+    }
+
     /// `.element( i )` on a float array — `nodeUniformN.value[ i ].x`, the
     /// index a node (a loop's `i`, or a `u32` constant).
     pub fn element_x(&self, index: NodeRef) -> NodeRef {
@@ -6320,6 +6991,25 @@ impl UniformArray {
         })
         .x()
     }
+}
+
+/// `uniformArray( [ Vector3, … ] )` whose vectors can be written between
+/// draws: `UniformArrayNode.array`, which three pads and uploads again every
+/// render. The cell holds the components end to end, three to an element;
+/// [`uniform_array_vec3`] is the form that never changes.
+pub fn uniform_array_vec3_settable(values: &[[f64; 3]]) -> (UniformArray, SettableValue) {
+    let cell = SettableValue::new(values.concat());
+    let read = cell.clone();
+    let array = uniform_array_live(values.len(), move || {
+        let values = read.get();
+        values
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|[x, y, z]| [*x, *y, *z, 0.0])
+            .collect()
+    });
+    (array, cell)
 }
 
 /// `uniformArray( array )` over a `Vector3` array the application keeps
@@ -6334,6 +7024,44 @@ pub(crate) fn uniform_array_live(
         source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
         element_ty: Type::Vec4,
         count,
+        name: Default::default(),
+    }))
+}
+
+/// `reference( 'array', 'vec2', object ).setGroup( renderGroup ).setName( name )`
+/// over an array of vectors: [`uniform_array_live`] in the render group under a
+/// name.
+pub(crate) fn uniform_array_render(
+    name: &'static str,
+    count: usize,
+    read: impl Fn() -> Vec<f64> + 'static,
+) -> UniformArray {
+    UniformArray(Rc::new(BufferNode {
+        id: crate::nodes::node::BufferId::next(),
+        source: BufferSource::RenderLive {
+            name,
+            value: crate::nodes::node::LiveValue::new(read),
+        },
+        element_ty: Type::Vec4,
+        count,
+        name: Default::default(),
+    }))
+}
+
+/// `uniformArray( values ).setGroup( renderGroup )` over one of the arrays of a
+/// [`LightDataNode`](crate::addons::lighting::LightDataNode), which each pass
+/// fills with its own lights.
+pub(crate) fn uniform_array_light_data(
+    kind: crate::lights::LightKind,
+    field: crate::addons::lighting::LightDataField,
+    count: usize,
+) -> UniformArray {
+    UniformArray(Rc::new(BufferNode {
+        id: crate::nodes::node::BufferId::next(),
+        source: BufferSource::LightData(kind, field),
+        element_ty: Type::Vec4,
+        count,
+        name: Default::default(),
     }))
 }
 
@@ -6350,36 +7078,30 @@ pub(crate) fn uniform_array_live(
 /// the `2.0 * …` constants are folded the way JavaScript folds them, so the
 /// WGSL is three's character for character.
 pub fn get_sh_irradiance_at(normal: NodeRef, sh: &UniformArray) -> NodeRef {
+    get_sh_irradiance_at_with(normal, |index| sh.element(index))
+}
+
+/// [`get_sh_irradiance_at`] over any nine coefficients: three's
+/// `shCoefficients.element( i )`, which an `array()` answers as well as a
+/// `uniformArray()`.
+pub fn get_sh_irradiance_at_with(normal: NodeRef, sh: impl Fn(usize) -> NodeRef) -> NodeRef {
     let (x, y, z) = (normal.x(), normal.y(), normal.z());
 
     // band 0
-    let mut result = sh.element(0).mul(0.886227);
+    let mut result = sh(0).mul(0.886227);
 
     // band 1
-    result = result.add(sh.element(1).mul(2.0 * 0.511664).mul(y.clone()));
-    result = result.add(sh.element(2).mul(2.0 * 0.511664).mul(z.clone()));
-    result = result.add(sh.element(3).mul(2.0 * 0.511664).mul(x.clone()));
+    result = result.add(sh(1).mul(2.0 * 0.511664).mul(y.clone()));
+    result = result.add(sh(2).mul(2.0 * 0.511664).mul(z.clone()));
+    result = result.add(sh(3).mul(2.0 * 0.511664).mul(x.clone()));
 
     // band 2
-    result = result.add(
-        sh.element(4)
-            .mul(2.0 * 0.429043)
-            .mul(x.clone())
-            .mul(y.clone()),
-    );
-    result = result.add(
-        sh.element(5)
-            .mul(2.0 * 0.429043)
-            .mul(y.clone())
-            .mul(z.clone()),
-    );
-    result = result.add(
-        sh.element(6)
-            .mul(z.mul(z.clone()).mul(0.743125).sub(0.247708)),
-    );
-    result = result.add(sh.element(7).mul(2.0 * 0.429043).mul(x.clone()).mul(z));
+    result = result.add(sh(4).mul(2.0 * 0.429043).mul(x.clone()).mul(y.clone()));
+    result = result.add(sh(5).mul(2.0 * 0.429043).mul(y.clone()).mul(z.clone()));
+    result = result.add(sh(6).mul(z.mul(z.clone()).mul(0.743125).sub(0.247708)));
+    result = result.add(sh(7).mul(2.0 * 0.429043).mul(x.clone()).mul(z));
     result.add(
-        sh.element(8)
+        sh(8)
             .mul(0.429043)
             .mul(x.mul(x.clone()).sub(y.mul(y.clone()))),
     )
@@ -6392,6 +7114,7 @@ fn buffer_element(source: BufferSource, element_ty: Type, count: usize, index: N
             source,
             element_ty,
             count,
+            name: Default::default(),
         }),
         index,
     })
@@ -6727,7 +7450,7 @@ pub fn ivec2(x: impl Into<NodeRef>, y: impl Into<NodeRef>) -> NodeRef {
 }
 
 /// `textureSize( textureLoad( map ), level )` — `textureDimensions`, a
-/// `vec2<u32>`.
+/// `vec2<u32>`. A storage texture has no levels, so its `level` is not written.
 pub fn texture_size(source: TextureSource, level: NodeRef) -> NodeRef {
     NodeRef::new(Node::TextureSize {
         texture: Rc::new(source),
@@ -7473,6 +8196,23 @@ pub fn reinhard_tone_mapping(color: NodeRef, exposure: NodeRef) -> NodeRef {
     call(&def, vec![color, exposure])
 }
 
+/// `dither( color )` — `three.js/src/nodes/display/DitherFunctions.js`: a
+/// little screen-space noise on a `vec4`'s colour, within half an 8-bit step
+/// either way, so a smooth gradient does not band. For the final colour, right
+/// before it is written to an 8-bit target; `Renderer::dithering` puts it
+/// there.
+pub fn dither(color: impl Into<NodeRef>) -> NodeRef {
+    let color = color.into();
+    let noise = fract(
+        dot(vec2(171.0, 231.0), frag_coord().xy())
+            .to(Type::Vec3)
+            .div(vec3(103.0, 71.0, 97.0)),
+    )
+    .sub(0.5)
+    .div(255.0);
+    vec4_join(vec![color.rgb().add(noise), color.a()])
+}
+
 /// `premultiplyAlpha` — `PremultiplyAlphaFunctions.js`.
 pub fn premultiply_alpha(color: NodeRef) -> NodeRef {
     thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
@@ -7596,6 +8336,53 @@ pub fn loop_options(
     })
 }
 
+/// `Loop( { start, end, type, condition, name, update }, ( { i } ) => { … } )`
+/// with a string `update`, which three writes after the index as it stands:
+/// `"<<= shift"` makes the loop's step `i <<= shift`. The variables it names
+/// are the caller's to declare.
+pub fn loop_options_update(
+    name: &'static str,
+    ty: Type,
+    start: NodeRef,
+    end: NodeRef,
+    condition: &'static str,
+    update: &'static str,
+    body: impl FnOnce(&NodeRef) -> Vec<NodeRef>,
+) -> NodeRef {
+    let index = NodeRef::new(Node::Param { name, ty });
+    let opened = Origin::now().time;
+    let body = body(&index);
+    NodeRef::new(Node::Loop {
+        start: Some(start),
+        count: end,
+        index,
+        condition,
+        update: Some(LoopUpdate::Text(update)),
+        body,
+        opened,
+    })
+}
+
+/// `Loop( condition, () => { … } )` — a `bool` node instead of a count is a
+/// `while ( condition )`, which has no index.
+pub fn loop_while(condition: NodeRef, body: impl FnOnce() -> Vec<NodeRef>) -> NodeRef {
+    let index = NodeRef::new(Node::Param {
+        name: "",
+        ty: Type::Bool,
+    });
+    let opened = Origin::now().time;
+    let body = body();
+    NodeRef::new(Node::Loop {
+        start: None,
+        count: condition,
+        index,
+        condition: "<",
+        update: None,
+        body,
+        opened,
+    })
+}
+
 /// `Loop( { type: 'float', start, end, update }, () => { … } )` — a float
 /// index stepped by `update`: `for ( var i : f32 = start; i < end; i +=
 /// update )`. `RaymarchingBox` is the one user.
@@ -7617,7 +8404,7 @@ pub fn loop_float(
         count: end,
         index,
         condition: "<",
-        update: Some(update),
+        update: Some(LoopUpdate::Step(update)),
         body,
         opened,
     })
@@ -7669,7 +8456,13 @@ pub fn if_else_if(
 /// `return value;` inside a `Fn()` body — the statement an early-out `If(
 /// cond, () => { return x; } )` compiles to.
 pub fn return_statement(value: NodeRef) -> NodeRef {
-    NodeRef::new(Node::Return { value })
+    NodeRef::new(Node::Return { value: Some(value) })
+}
+
+/// `Return()` — a bare `return;`. In a compute kernel it ends the invocation:
+/// `If( isFixed, () => { Return(); } )` skips one index.
+pub fn return_void() -> NodeRef {
+    NodeRef::new(Node::Return { value: None })
 }
 
 /// `Discard()`.
@@ -7736,6 +8529,27 @@ pub fn shadow_map_compare(map: &DepthTexture, coord: NodeRef, z: NodeRef) -> Nod
         TextureSource::ShadowMap(map.clone()),
         coord,
         SampleMode::Compare(z),
+        Type::F32,
+    )
+}
+
+/// `texture( depthTexture, uv ).depth( layer ).compare( z )` —
+/// [`shadow_map_compare`] on one layer of a depth array texture
+/// ([`DepthTexture::new_array`]). A layer that is not an `int` is cast to one.
+pub fn shadow_map_compare_layer(
+    map: &DepthTexture,
+    coord: NodeRef,
+    layer: NodeRef,
+    z: NodeRef,
+) -> NodeRef {
+    assert!(
+        map.is_array(),
+        "three-rs: shadow_map_compare_layer needs a depth array texture"
+    );
+    texture_node(
+        TextureSource::ShadowMap(map.clone()),
+        coord,
+        SampleMode::CompareLayer(layer, z),
         Type::F32,
     )
 }

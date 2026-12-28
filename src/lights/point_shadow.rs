@@ -3,13 +3,14 @@
 //! are `LightShadow::point()`.
 
 use crate::math::Vector3;
+use crate::nodes::builder::current_context;
 use crate::nodes::node::NodeRef;
 use crate::nodes::tsl::{
     abs, block, cross, cube_depth_texture_compare, float, frag_coord, if_node, int,
     interleaved_gradient_noise, length, loop_n, max, mix, normal_world, shadow_bias,
     shadow_camera_far, shadow_camera_near, shadow_intensity, shadow_map_size, shadow_matrix,
     shadow_normal_bias, shadow_position_world, shadow_radius, to_const, to_var, vec3, vec4_join,
-    vogel_disk_sample,
+    view_z_to_logarithmic_depth, vogel_disk_sample,
 };
 use crate::textures::CubeDepthTexture;
 
@@ -91,25 +92,72 @@ pub(crate) const CUBE_UPS: [Vector3; 6] = [
 /// along its own axis, and perspective depth is `depthA + depthB / max( |x|,
 /// |y|, |z| )`, so everything but the division is computed once.
 ///
-/// The port has neither a reversed nor a logarithmic depth buffer, so only the
-/// default branch is here.
-struct PointShadowDepth {
-    depth_a: NodeRef,
-    depth_b: NodeRef,
+/// A logarithmic depth buffer has its own function of that component, worked
+/// out in full at each tap.
+enum PointShadowDepth {
+    Projected {
+        depth_a: NodeRef,
+        depth_b: NodeRef,
+    },
+    Logarithmic {
+        distance: NodeRef,
+        near: NodeRef,
+        far: NodeRef,
+        bias: NodeRef,
+    },
 }
 
 impl PointShadowDepth {
     fn new(distance: NodeRef, near: NodeRef, far: NodeRef, bias: NodeRef) -> Self {
+        if current_context(|cx| cx.logarithmic_depth_buffer) {
+            return Self::Logarithmic {
+                distance,
+                near,
+                far,
+                bias,
+            };
+        }
         let depth_range = far.sub(near.clone());
-        let near_far = near.mul(far.clone()).div(depth_range.mul(distance));
-        Self {
+        let near_far = near
+            .clone()
+            .mul(far.clone())
+            .div(depth_range.clone().mul(distance));
+        if current_context(|cx| cx.reversed_depth_buffer) {
+            return Self::Projected {
+                depth_a: to_const(None, near.div(depth_range).add(bias).negate()),
+                depth_b: to_const(None, near_far),
+            };
+        }
+        Self::Projected {
             depth_a: to_const(None, far.div(depth_range).add(bias)),
             depth_b: to_const(None, near_far.negate()),
         }
     }
 
     fn at(&self, max_abs: NodeRef) -> NodeRef {
-        self.depth_a.add(self.depth_b.div(max_abs))
+        match self {
+            Self::Projected { depth_a, depth_b } => depth_a.add(depth_b.div(max_abs)),
+            Self::Logarithmic {
+                distance,
+                near,
+                far,
+                bias,
+            } => view_z_to_logarithmic_depth(
+                max_abs.mul(distance.clone()).negate(),
+                near.clone(),
+                far.clone(),
+            )
+            .add(bias.clone()),
+        }
+    }
+
+    /// The `toConst()`s made with the function, which are declared outside the
+    /// taps' loop.
+    fn constants(&self) -> Vec<NodeRef> {
+        match self {
+            Self::Projected { depth_a, depth_b } => vec![depth_a.clone(), depth_b.clone()],
+            Self::Logarithmic { .. } => Vec::new(),
+        }
     }
 }
 
@@ -197,19 +245,10 @@ pub fn point_shadow_filter(inputs: &ShadowFilterInputs) -> NodeRef {
         ))]
     });
 
-    block(
-        vec![
-            texel_size,
-            tangent,
-            bitangent,
-            phi,
-            depth.depth_a.clone(),
-            depth.depth_b.clone(),
-            result.clone(),
-            taps,
-        ],
-        result.mul(1.0 / 5.0),
-    )
+    let mut statements = vec![texel_size, tangent, bitangent, phi];
+    statements.extend(depth.constants());
+    statements.extend([result.clone(), taps]);
+    block(statements, result.mul(1.0 / 5.0))
 }
 
 /// `pointShadowFilter` — the whole `PointShadowNode` shader side: the shadow
@@ -268,6 +307,7 @@ pub(crate) fn point_shadow_filtered(
         shadow_coord: shadow_position.normalize(),
         dp: Some(depth.at(view_z.div(distance.clone()))),
         distance: Some(distance),
+        depth_layer: None,
     });
 
     let node = if_node(

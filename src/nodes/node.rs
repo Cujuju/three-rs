@@ -350,6 +350,16 @@ pub enum UniformSource {
     LightConeCos(usize),
     /// `SpotLightNode.penumbraCosNode` — see [`UniformSource::LightConeCos`].
     LightPenumbraCos(usize),
+    /// `AmbientLightDataNode.colorNode` — the batched ambient lights, summed.
+    LightDataColor,
+    /// `countNode` of the `DynamicLighting` data node for the lights of a
+    /// kind, and the most it can be.
+    LightDataCount(crate::lights::LightKind, usize),
+    /// `RectAreaLightNode.halfWidth` — half the light's width along its
+    /// local x axis, in world space.
+    LightHalfWidth(usize),
+    /// `RectAreaLightNode.halfHeight` — see [`UniformSource::LightHalfWidth`].
+    LightHalfHeight(usize),
     /// `ShadowNode`'s per-shadow references: `lightShadowMatrix( light )`, the
     /// shadow camera's near and far planes (`PointShadowNode`) and
     /// `reference( …, shadow )` for the five scalars.
@@ -371,6 +381,11 @@ pub enum UniformSource {
     ShadowMapSize(usize),
     /// `reference( 'intensity', 'float', shadow )`.
     ShadowIntensity(usize),
+    /// `SunShadowNode`'s two uniforms per cascade, by light and cascade:
+    /// `shadow.getMatrix( i )`.
+    ShadowCascadeMatrix(usize, usize),
+    /// `shadow._cascadeData[ i ]` — see [`UniformSource::ShadowCascadeMatrix`].
+    ShadowCascadeData(usize, usize),
     /// `materialLineWidth` — `MaterialNode.LINE_WIDTH`, i.e.
     /// `material.linewidth`. Only a fat-line material reads it; a hairline
     /// `Line` ignores it, as WebGL and WebGPU both do.
@@ -381,6 +396,10 @@ pub enum UniformSource {
     MaterialRoughness,
     /// `MeshStandardMaterial.bumpScale`.
     MaterialBumpScale,
+    /// `material.displacementScale`.
+    MaterialDisplacementScale,
+    /// `material.displacementBias`.
+    MaterialDisplacementBias,
     /// `MeshPhysicalMaterial`'s `ior` / `specularIntensity` / `specularColor`,
     /// and `MeshStandardMaterial.normalScale`.
     MaterialIor,
@@ -394,6 +413,10 @@ pub enum UniformSource {
     MaterialSheenColor,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     MaterialSheenRoughness,
+    /// `MeshPhysicalMaterial.retroreflectivity`.
+    MaterialRetroreflectivity,
+    /// `MeshPhysicalMaterial.dispersion`.
+    MaterialDispersion,
     /// `MeshPhysicalMaterial.diffuseRoughness`.
     MaterialDiffuseRoughness,
     /// `MeshPhysicalMaterial.iridescence` — `KHR_materials_iridescence`.
@@ -476,7 +499,7 @@ pub enum UniformSource {
     /// whose `OBJECT` update reads `object3d.matrixWorld`). Unlike
     /// [`UniformSource::ObjectUpdate`] it does not need a render object, so a
     /// compute kernel can read it: `computeSkinning()` and
-    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §44.
+    /// `webgpu_skinning_points` are the first. See `docs/nodes.md` §49.
     Live(LiveValue),
     /// `cameraNormalMatrix` — `uniform( camera.normalMatrix )`. Nothing in
     /// `WebGPURenderer` ever writes a camera's `normalMatrix` (only
@@ -596,6 +619,10 @@ pub(crate) type ObjectUpdateFn = dyn Fn(&NodeFrame) -> Vec<f64>;
 pub struct NodeFrame<'a> {
     /// `frame.object` — the render object about to be drawn.
     pub object: &'a crate::core::Object3D,
+    /// `frame.material` — the material about to be drawn, which in a shadow
+    /// pass is the pass' override material. `None` where the port draws with
+    /// no material of an application's.
+    pub material: Option<&'a crate::materials::MeshBasicNodeMaterial>,
     /// `renderContextData.occluded` for the current render context: the ids of
     /// the objects whose last resolved occlusion query drew no samples. `None`
     /// until a query has resolved, as three's is `undefined`.
@@ -703,12 +730,16 @@ impl UniformSource {
             | UniformSource::MaterialMetalness
             | UniformSource::MaterialRoughness
             | UniformSource::MaterialBumpScale
+            | UniformSource::MaterialDisplacementScale
+            | UniformSource::MaterialDisplacementBias
             | UniformSource::MaterialIor
             | UniformSource::MaterialSpecularIntensity
             | UniformSource::MaterialSpecularColor
             | UniformSource::MaterialSheen
             | UniformSource::MaterialSheenColor
             | UniformSource::MaterialSheenRoughness
+            | UniformSource::MaterialRetroreflectivity
+            | UniformSource::MaterialDispersion
             | UniformSource::MaterialDiffuseRoughness
             | UniformSource::MaterialIridescence
             | UniformSource::MaterialIridescenceIor
@@ -812,6 +843,9 @@ pub enum BufferSource {
     /// `WGSLNodeBuilder.getStorageAccess()` emits a runtime-sized array; the
     /// `count` on the [`BufferNode`] is only what the renderer allocates.
     Storage,
+    /// `storage( attribute, type ).toReadOnly()` over the same kind of buffer:
+    /// `var<storage, read>` in a kernel too.
+    ReadOnlyStorage,
     /// `instancedArray( count, 'uint' ).toAtomic()` — [`BufferSource::Storage`]
     /// whose elements are declared `atomic< T >`
     /// (`WGSLNodeBuilder.getUniforms()`'s `bufferNode.isAtomic` arm), so the
@@ -844,23 +878,73 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
+    /// `instancedArray( count | array, struct( … ) )` — an array of a
+    /// `StructTypeNode`, declared `{ value : array< StructType0 > }`. See
+    /// [`tsl::StructArray`](crate::nodes::tsl::StructArray).
+    StructArray {
+        /// The element's members.
+        layout: Rc<StructLayout>,
+        /// The typed array's bits, uploaded once, or `None` for a buffer that
+        /// starts at zero.
+        init: Option<Rc<Vec<u32>>>,
+    },
     /// `uniformArray( values )` over an array the application keeps changing
     /// — a JavaScript array the shader's owner writes into. The reader returns
     /// the elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// [`Live`](Self::Live) with `setGroup( renderGroup ).setName( name )`.
+    RenderLive {
+        /// The binding's name in WGSL.
+        name: &'static str,
+        /// The reader.
+        value: LiveValue,
+    },
+    /// One of the arrays of a `DynamicLighting` data node, in the render
+    /// group: the pass's batched lights of a kind.
+    LightData(
+        crate::lights::LightKind,
+        crate::addons::lighting::LightDataField,
+    ),
 }
 
 impl BufferSource {
+    /// The element's layout.
+    ///
+    /// # Panics
+    ///
+    /// If this is no [`StructArray`](Self::StructArray).
+    pub(crate) fn struct_array_layout(&self) -> &Rc<StructLayout> {
+        match self {
+            BufferSource::StructArray { layout, .. } => layout,
+            _ => unreachable!("three-rs: only a struct array has members per element"),
+        }
+    }
+
     /// A `var<storage>` binding rather than a `var<uniform>` one — every
     /// `StorageBufferNode` shape the port has.
     pub(crate) fn is_storage(&self) -> bool {
         matches!(
             self,
             BufferSource::Storage
+                | BufferSource::ReadOnlyStorage
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+                | BufferSource::StructArray { .. }
+        )
+    }
+
+    /// `.toReadOnly()` — `var<storage, read>` in the compute stage, where a
+    /// storage buffer is `read_write` otherwise.
+    pub(crate) fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            BufferSource::ReadOnlyStorage
+                | BufferSource::StorageData {
+                    read_only: true,
+                    ..
+                }
         )
     }
 
@@ -878,9 +962,10 @@ impl BufferSource {
                 (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
             // `setGroup( renderGroup )` without a name: `nodeUniformN`.
-            BufferSource::ClippingIntersection | BufferSource::ClippingUnion => {
-                (UniformGroup::Render, None)
-            }
+            BufferSource::ClippingIntersection
+            | BufferSource::ClippingUnion
+            | BufferSource::LightData(..) => (UniformGroup::Render, None),
+            BufferSource::RenderLive { name, .. } => (UniformGroup::Render, Some(name)),
             _ => (UniformGroup::Object, None),
         }
     }
@@ -927,7 +1012,9 @@ pub struct StructMember {
 /// members keep their declaration order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StructLayout {
-    /// The struct's name in WGSL.
+    /// The struct's name in WGSL. Empty for a `struct( members )` with no name,
+    /// which each program numbers `StructTypeN` in the order it meets them;
+    /// only a [`BufferSource::StructArray`] takes one.
     pub name: &'static str,
     /// The struct's members, in declaration order.
     pub members: Vec<StructMember>,
@@ -938,6 +1025,11 @@ impl StructLayout {
     /// `WGSLNodeBuilder.getStructMembers()`'s spelling, `atomic< u32 >` with
     /// the spaces three puts inside it.
     pub(crate) fn wgsl(&self) -> String {
+        self.wgsl_as(self.name)
+    }
+
+    /// [`wgsl`](Self::wgsl) under the name a program gave it.
+    pub(crate) fn wgsl_as(&self, name: &str) -> String {
         let members: Vec<String> = self
             .members
             .iter()
@@ -950,7 +1042,30 @@ impl StructLayout {
                 }
             })
             .collect();
-        format!("struct {} {{\n{}\n}};", self.name, members.join(",\n"))
+        format!("struct {name} {{\n{}\n}};", members.join(",\n"))
+    }
+
+    /// The stride of `array< T >` over this struct in a storage buffer, in
+    /// bytes: each member at a multiple of its alignment, and the whole rounded
+    /// up to the largest (WGSL, "Alignment and Size").
+    pub(crate) fn stride(&self) -> usize {
+        let (mut end, mut align) = (0usize, 4usize);
+        for member in &self.members {
+            let (member_align, size) = match member.ty {
+                Type::Mat2 => (8, 16),
+                Type::Mat3 => (16, 48),
+                Type::Mat4 => (16, 64),
+                ty => match ty.components() {
+                    1 => (4, 4),
+                    2 => (8, 8),
+                    3 => (16, 12),
+                    _ => (16, 16),
+                },
+            };
+            end = end.next_multiple_of(member_align) + size;
+            align = align.max(member_align);
+        }
+        end.next_multiple_of(align)
     }
 
     /// The member's index, by name — `.get( name )`.
@@ -1040,6 +1155,9 @@ pub struct BufferNode {
     pub element_ty: Type,
     /// The number of elements.
     pub count: usize,
+    /// `node.setName( name )`: the binding's name in the WGSL, or `None` for
+    /// `nodeUniformN`. A `Cell` for the reason `UniformNode`'s is.
+    pub name: std::cell::Cell<Option<&'static str>>,
 }
 
 /// The texture a `TextureNode` / `CubeTextureNode` samples.
@@ -1068,8 +1186,17 @@ pub enum TextureSource {
     /// `storageTexture( StorageTexture )` — a `texture_storage_2d<format,
     /// access>`, what `textureStore()` writes and `.load()` reads.
     Storage(Texture, StorageAccess),
-    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`.
-    Storage3D(Data3DTexture, StorageAccess),
+    /// `storageTexture( Storage3DTexture )` — `texture_storage_3d`, one mip
+    /// level of it (`StorageTextureNode.mipLevel`).
+    Storage3D(Data3DTexture, StorageAccess, u32),
+    /// `texture( depthTexture, uv )` with no `.compare()` of a map that has a
+    /// `compareFunction` — a shadow map read for its depth. The function makes
+    /// it filterable to `WGSLNodeBuilder.isUnfilterable()`, so unlike
+    /// [`Depth`](Self::Depth) it is sampled, through a `non-filtering` sampler.
+    DepthRead(DepthTexture),
+    /// `cubeTexture( cubeDepthTexture, direction )` with no `.compare()` — the
+    /// same read of a point light's shadow map.
+    CubeDepthRead(CubeDepthTexture),
     /// `texture( skeleton.boneTexture )`, whose `value` `Skinning.js`' object
     /// update sets to the drawn object's skeleton's: the renderer resolves it
     /// for each draw, so skeletons share a program.
@@ -1086,12 +1213,14 @@ impl TextureSource {
     pub(crate) fn id(&self) -> usize {
         match self {
             TextureSource::Texture2D(t) | TextureSource::Storage(t, _) => t.id(),
-            TextureSource::Depth(t) | TextureSource::ShadowMap(t) => t.id(),
+            TextureSource::Depth(t) | TextureSource::ShadowMap(t) | TextureSource::DepthRead(t) => {
+                t.id()
+            }
             TextureSource::Cube(t) => t.id(),
             TextureSource::DataArray(t) => t.id(),
             TextureSource::Data(t) => t.id(),
-            TextureSource::CubeDepth(t) => t.id(),
-            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, _) => t.id(),
+            TextureSource::CubeDepth(t) | TextureSource::CubeDepthRead(t) => t.id(),
+            TextureSource::Texture3D(t) | TextureSource::Storage3D(t, ..) => t.id(),
             // A `TextureId` counts up from the bottom and an address is
             // never this high, so neither is ever another texture's.
             TextureSource::Bones => usize::MAX,
@@ -1102,16 +1231,53 @@ impl TextureSource {
         }
     }
 
-    /// Bound as a storage texture rather than a sampled one. A texture a
-    /// kernel stores into and a material samples is two bindings of one
-    /// texture, so the builder keys its binding names on this as well as on
-    /// [`id`](Self::id).
+    /// Bound as a storage texture rather than a sampled one.
     pub(crate) fn is_storage_binding(&self) -> bool {
         matches!(
             self,
             TextureSource::Storage(..) | TextureSource::Storage3D(..)
         )
     }
+
+    /// The mip level a storage binding views — `binding.mipLevel`, 0 but for a
+    /// [`Storage3D`](Self::Storage3D) that names another.
+    pub(crate) fn storage_level(&self) -> u32 {
+        match self {
+            TextureSource::Storage3D(_, _, level) => *level,
+            _ => 0,
+        }
+    }
+
+    /// How the texture is bound; see [`TextureRole`].
+    pub(crate) fn role(&self) -> TextureRole {
+        match self {
+            TextureSource::Storage(..) => TextureRole::Storage,
+            TextureSource::Storage3D(_, access, level) => {
+                TextureRole::StorageLevel(*access, *level)
+            }
+            TextureSource::DepthRead(_) | TextureSource::CubeDepthRead(_) => TextureRole::DepthRead,
+            _ => TextureRole::Sampled,
+        }
+    }
+}
+
+/// What a program binds a texture as. A texture a kernel stores into and a
+/// material samples is two bindings of one texture, and so are two mip levels
+/// of one, so the builder keys its binding names on this as well as on the
+/// texture's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TextureRole {
+    /// A sampled (or loaded) `texture_*`.
+    Sampled,
+    /// A shadow map read for its depth, beside the comparison read of it.
+    DepthRead,
+    /// `texture_storage_2d`: one binding per texture, whatever the access, as
+    /// `TextureNode.getUniformHash()` has it.
+    Storage,
+    /// `texture_storage_3d`: one per access and level, as `VXGIVolume`'s
+    /// `MipStorageTexture3DNode.getUniformHash()` has it, so a kernel can read
+    /// one level while it writes the next.
+    StorageLevel(StorageAccess, u32),
 }
 
 /// `NodeAccess` for a `StorageTextureNode` — the `access` of its
@@ -1170,12 +1336,14 @@ impl TextureSource {
     pub(crate) fn owner(&self) -> crate::textures::TextureOwner {
         match self {
             TextureSource::Texture2D(texture) => texture.owner(),
-            TextureSource::Depth(depth) | TextureSource::ShadowMap(depth) => depth.owner(),
+            TextureSource::Depth(depth)
+            | TextureSource::ShadowMap(depth)
+            | TextureSource::DepthRead(depth) => depth.owner(),
             TextureSource::Cube(cube) => cube.owner(),
             TextureSource::DataArray(data) => data.owner(),
             TextureSource::Data(data) => data.owner(),
-            TextureSource::CubeDepth(cube) => cube.owner(),
-            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => data.owner(),
+            TextureSource::CubeDepth(cube) | TextureSource::CubeDepthRead(cube) => cube.owner(),
+            TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
             TextureSource::Bones
             | TextureSource::PreviousBones
@@ -1235,12 +1403,20 @@ pub enum SampleMode {
     /// `textureSampleCompare( t, t_sampler, uv, depth )` — the depth-compare
     /// read `ShadowFilterNode`'s `depthCompare` lowers to.
     Compare(NodeRef),
+    /// `textureSampleCompare( t, t_sampler, uv, i32( layer ), depth )` —
+    /// [`Compare`](Self::Compare) on one layer of a depth array texture,
+    /// `texture( depthTexture, uv ).depth( layer ).compare( depth )`. The
+    /// layer comes first.
+    CompareLayer(NodeRef, NodeRef),
     /// `textureLoad( t, coord, u32( 0u ) )` — an unclamped texel fetch at an
     /// integer coordinate, what `Batch.js` reads its data textures with. When
     /// the node's type is a scalar the snippet is swizzled (`.x`), which is
     /// how Three's `textureLoad( … ).x` on the `r32uint` indirect table lands
     /// in one `u32` property.
     LoadTexel,
+    /// `textureNode.load( coord ).level( level )` —
+    /// `textureLoad( t, coord, u32( level ) )`.
+    LoadTexelLevel(NodeRef),
     /// `storageTexture( t ).load( coord )` — `textureLoad( t, coord )` on a
     /// `texture_storage_*`, which takes no level argument
     /// (`WGSLNodeBuilder.generateStorageTextureLoad()`).
@@ -1709,6 +1885,25 @@ impl std::fmt::Debug for DebugCallback {
     }
 }
 
+/// `Loop( { update } )`.
+#[derive(Clone, Debug)]
+pub enum LoopUpdate {
+    /// A node: `i += update`.
+    Step(NodeRef),
+    /// A string, written after the index as it stands: `i <<= shift`.
+    Text(&'static str),
+}
+
+impl LoopUpdate {
+    /// The node the update reads. A string names its variables itself.
+    pub(crate) fn node(&self) -> Option<&NodeRef> {
+        match self {
+            LoopUpdate::Step(step) => Some(step),
+            LoopUpdate::Text(_) => None,
+        }
+    }
+}
+
 /// The node set. Closed on purpose: an exhaustive `match` in the builder is
 /// what tells the next rung it has added something the generator cannot emit.
 /// [`Node::Custom`] is the one opening, and it can only compose the others.
@@ -1732,6 +1927,14 @@ pub enum Node {
         element_ty: Type,
         /// The array's contents, one entry per component of each element.
         values: Vec<f64>,
+    },
+    /// `array( [ … ] )` of computed elements — `ArrayNode`, a `TempNode`: read
+    /// more than once, it is held in one `let`.
+    Array {
+        /// The array's element type.
+        element_ty: Type,
+        /// One node per element.
+        elements: Vec<NodeRef>,
     },
     /// The same literal array held in a `var<private> nodeVarN : array< T, N >`
     /// rather than written out at each use — three.js' `TempNode` promotion of
@@ -1779,12 +1982,14 @@ pub enum Node {
     /// itself runs from `updateBefore()` (`NodeUpdateType.FRAME`), which the
     /// builder records in
     /// [`NodeProgram::update_before`](crate::nodes::NodeProgram) for the
-    /// renderer to dispatch. See `docs/nodes.md` §44 and §57.
+    /// renderer to dispatch. See `docs/nodes.md` §49 and §57.
     Compute {
         /// The compute kernel's statements and dispatch size.
         flow: Rc<crate::nodes::ComputeFlow>,
-        /// The value read outside the compute stage.
-        output: NodeRef,
+        /// The value read outside the compute stage. `None` for a kernel
+        /// whose `Fn` returns nothing: it generates nothing there, and is
+        /// only dispatched.
+        output: Option<NodeRef>,
     },
     /// `VarNode` — a cached `var<private>`.
     Var(Rc<VarDef>),
@@ -1957,17 +2162,19 @@ pub enum Node {
         /// reaches the loop header as `i32( ( - nodeVar1 ) )`.
         start: Option<NodeRef>,
         /// `Loop( { start, end }, … )`'s `end`, or `Loop( count, … )`'s
-        /// count — the loop's exclusive upper bound.
+        /// count — the loop's exclusive upper bound. For a `while` it is the condition: see
+        /// `index`.
         count: NodeRef,
         /// The loop index, as it appears inside `body` (`Node::Param`). Its
         /// type is `Loop( { type } )`: `i32`, or `f32` for `hashBlur`'s
-        /// `type: 'float'`, which also changes the step to `i += 1.`.
+        /// `type: 'float'`, which also changes the step to `i += 1.`. `bool`
+        /// is three's `isWhile`: `while ( count )`, with no index at all.
         index: NodeRef,
         /// `Loop( { condition } )` — `"<"` unless the caller asked for
         /// another comparison (`boxBlur`'s `"<="`).
         condition: &'static str,
-        /// `Loop( { update } )` — `i += update` in place of the default step.
-        update: Option<NodeRef>,
+        /// `Loop( { update } )`, in place of the default step.
+        update: Option<LoopUpdate>,
         /// The loop body's statements.
         body: Vec<NodeRef>,
         /// When the body began to be built: a variable older than that was
@@ -2030,10 +2237,12 @@ pub enum Node {
     Discard,
     /// `return value;` inside an emitted `fn` — what an `If( cond, () => {
     /// return x; } )` in a `Fn()` body compiles to (`neutralToneMapping`'s
-    /// early out).
+    /// early out). With no value it is `Return()`, a bare `return;`, which can
+    /// also end a compute kernel early.
     Return {
-        /// The returned value.
-        value: NodeRef,
+        /// The returned value, or `None` for the bare `return;` a kernel's
+        /// `If( cond, () => { Return(); } )` compiles to.
+        value: Option<NodeRef>,
     },
     /// `x.not()` — `( ! x )`. A `bool`, or a `bvecN` for an `N`-vector
     /// operand (`OperatorNode.getNodeType()`'s `'!'` arm).
@@ -2065,6 +2274,17 @@ pub enum Node {
     StructMember {
         /// The struct buffer.
         buffer: Rc<BufferNode>,
+        /// The member's index in the struct's layout.
+        member: usize,
+    },
+    /// `structArray.element( i ).get( 'member' )` — `MemberNode` on an
+    /// `ArrayElementNode` of a [`BufferSource::StructArray`]:
+    /// `nodeUniformN.value[ i ].member`.
+    BufferMember {
+        /// The array of structs.
+        buffer: Rc<BufferNode>,
+        /// The element's index.
+        index: NodeRef,
         /// The member's index in the struct's layout.
         member: usize,
     },
@@ -2219,7 +2439,7 @@ impl NodeRef {
     pub fn ty(&self) -> Type {
         match &*self.0 {
             Node::Const { ty, .. } => *ty,
-            Node::ConstArray { element_ty, .. } => *element_ty,
+            Node::ConstArray { element_ty, .. } | Node::Array { element_ty, .. } => *element_ty,
             Node::ArrayVar { element_ty, .. } => *element_ty,
             Node::Uniform(u) => u.ty,
             Node::BufferElement { buffer, .. } => buffer.element_ty,
@@ -2262,12 +2482,15 @@ impl NodeRef {
                 BufferSource::Struct { layout, .. } => layout.members[*member].ty,
                 _ => unreachable!("three-rs: a struct member is only built on a struct buffer"),
             },
+            Node::BufferMember { buffer, member, .. } => {
+                buffer.source.struct_array_layout().members[*member].ty
+            }
             // `AtomicFunctionNode.getNodeType()` is the pointer's type.
             Node::Atomic { pointer, .. } => pointer.ty(),
             Node::Workgroup(def) => def.element_ty,
             Node::Barrier { .. } => Type::Void,
             Node::Subgroup { method, a, .. } => subgroup_type(method, a.as_ref()),
-            Node::Compute { output, .. } => output.ty(),
+            Node::Compute { output, .. } => output.as_ref().map_or(Type::Void, NodeRef::ty),
             Node::Custom(custom) => custom.node_type(),
             Node::Context { node, .. } | Node::Isolate { node } | Node::Debug { node, .. } => {
                 node.ty()
@@ -2282,6 +2505,19 @@ impl NodeRef {
 impl From<&NodeRef> for NodeRef {
     fn from(n: &NodeRef) -> Self {
         n.clone()
+    }
+}
+
+/// A `ComputeNode` whose `Fn` returns nothing, as a node: what
+/// `material.geometryNode` takes. It is dispatched once per frame before the
+/// pass that draws with the material and adds no line to the shader; for a
+/// kernel with a value to read, see [`compute_node`](crate::nodes::tsl::compute_node).
+impl From<crate::nodes::ComputeFlow> for NodeRef {
+    fn from(flow: crate::nodes::ComputeFlow) -> Self {
+        NodeRef::new(Node::Compute {
+            flow: Rc::new(flow),
+            output: None,
+        })
     }
 }
 
@@ -2450,6 +2686,8 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::LightGroundColor(i)
             | UniformSource::LightConeCos(i)
             | UniformSource::LightPenumbraCos(i)
+            | UniformSource::LightHalfWidth(i)
+            | UniformSource::LightHalfHeight(i)
             | UniformSource::ShadowMatrix(i)
             | UniformSource::ShadowCameraNear(i)
             | UniformSource::ShadowCameraFar(i)
@@ -2459,6 +2697,9 @@ impl std::hash::Hash for UniformSource {
             | UniformSource::ShadowBlurSamples(i)
             | UniformSource::ShadowMapSize(i)
             | UniformSource::ShadowIntensity(i) => i.hash(state),
+            UniformSource::LightDataCount(kind, max_count) => (kind, max_count).hash(state),
+            UniformSource::ShadowCascadeMatrix(i, cascade)
+            | UniformSource::ShadowCascadeData(i, cascade) => (i, cascade).hash(state),
             // A baked `uniform( value )`: two materials can generate identical
             // WGSL and differ only here (a texture's uv matrix, say), so the
             // bits are part of the key.
@@ -2488,7 +2729,7 @@ impl std::hash::Hash for BufferSource {
             }
             // The layout is spelled into the WGSL, which the key already
             // hashes; the initial contents are a value and stay out.
-            BufferSource::Struct { layout, .. } => {
+            BufferSource::Struct { layout, .. } | BufferSource::StructArray { layout, .. } => {
                 layout.name.hash(state);
                 for member in &layout.members {
                     member.name.hash(state);
@@ -2499,6 +2740,11 @@ impl std::hash::Hash for BufferSource {
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::LightData(kind, field) => (kind, field).hash(state),
+            BufferSource::RenderLive { name, value } => {
+                name.hash(state);
+                value.hash(state);
+            }
             BufferSource::InstanceMatrix
             | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstanceColor
@@ -2510,6 +2756,7 @@ impl std::hash::Hash for BufferSource {
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
+            | BufferSource::ReadOnlyStorage
             | BufferSource::AtomicStorage => {}
         }
     }
@@ -2542,22 +2789,25 @@ impl std::hash::Hash for TextureSource {
             // per draw. Neither the image data nor the `gpu` handle either —
             // the key must not move when the texture is uploaded.
             TextureSource::Texture2D(texture) => texture.id().hash(state),
-            TextureSource::Depth(texture) | TextureSource::ShadowMap(texture) => {
-                texture.id().hash(state)
-            }
+            TextureSource::Depth(texture)
+            | TextureSource::ShadowMap(texture)
+            | TextureSource::DepthRead(texture) => texture.id().hash(state),
             TextureSource::Cube(texture) => texture.id().hash(state),
             TextureSource::DataArray(texture) => texture.id().hash(state),
             TextureSource::Data(texture) => texture.id().hash(state),
-            TextureSource::CubeDepth(texture) => texture.id().hash(state),
+            TextureSource::CubeDepth(texture) | TextureSource::CubeDepthRead(texture) => {
+                texture.id().hash(state)
+            }
             TextureSource::Texture3D(texture) => texture.id().hash(state),
             // The access is part of the declaration, so it is part of the key.
             TextureSource::Storage(texture, access) => {
                 texture.id().hash(state);
                 access.hash(state);
             }
-            TextureSource::Storage3D(texture, access) => {
+            TextureSource::Storage3D(texture, access, level) => {
                 texture.id().hash(state);
                 access.hash(state);
+                level.hash(state);
             }
             TextureSource::Bones | TextureSource::PreviousBones => {}
             TextureSource::SkeletonBones(skeleton) => skeleton.address().hash(state),
@@ -2574,11 +2824,17 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
             BufferSource::Storage => f.write_str("Storage"),
+            BufferSource::ReadOnlyStorage => f.write_str("ReadOnlyStorage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),
             BufferSource::Struct { layout, init } => f
                 .debug_struct("Struct")
                 .field("layout", &layout.name)
                 .field("init", &format_args!("{} words", init.len()))
+                .finish(),
+            BufferSource::StructArray { layout, init } => f
+                .debug_struct("StructArray")
+                .field("layout", &layout.members)
+                .field("init", &init.as_ref().map(|init| init.len()))
                 .finish(),
             BufferSource::MorphInfluences => f.write_str("MorphInfluences"),
             BufferSource::PreviousMorphInfluences => f.write_str("PreviousMorphInfluences"),
@@ -2601,6 +2857,14 @@ impl std::fmt::Debug for BufferSource {
                 .field("read_only", read_only)
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::LightData(kind, field) => {
+                f.debug_tuple("LightData").field(kind).field(field).finish()
+            }
+            BufferSource::RenderLive { name, value } => f
+                .debug_struct("RenderLive")
+                .field("name", name)
+                .field("value", value)
+                .finish(),
         }
     }
 }
