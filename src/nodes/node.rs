@@ -1499,6 +1499,12 @@ pub trait CustomNode {
     /// here see the same context through the crate's own accessors.
     fn setup(&self, builder: &crate::nodes::NodeBuilder) -> NodeRef;
 
+    /// What `node.assign( value )` writes, for a node that overrides
+    /// `assign()`, as `ViewportDepthNode` does. `None`: the node's own output.
+    fn assign_target(&self) -> Option<NodeRef> {
+        None
+    }
+
     /// `Node.updateReference( frame )`: what the once-a-frame or once-a-render
     /// guard on the update methods is keyed on. Nodes that answer the same
     /// value share one update. `None` keys it on the node itself.

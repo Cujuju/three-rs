@@ -6,19 +6,21 @@
 //! through a view of its depth aspect alone; a view of both aspects fails
 //! bind-group validation, so the frame below would not render.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use three_rs::nodes::display::{
     viewport_depth_texture, viewport_linear_depth, viewport_mip_texture_level,
-    viewport_opaque_mip_texture_level,
+    viewport_opaque_mip_texture, viewport_opaque_mip_texture_level,
 };
 use three_rs::nodes::tsl::{
-    block, depth_assign, float, linear_depth_of, screen_uv, uniform_texture, vec3_join, vec4,
+    block, depth, float, linear_depth_of, screen_uv, uniform_texture, vec2, vec3_join, vec4,
 };
 use three_rs::nodes::{NodeRef, Type};
+use three_rs::textures::Wrapping;
 use three_rs::{
-    plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
-    RenderTarget, Renderer, RendererParameters, Scene, Texture,
+    pass, plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
+    PassNode, RenderTarget, Renderer, RendererParameters, Scene, Texture,
 };
 
 const W: u32 = 16;
@@ -174,7 +176,7 @@ fn depth_assign_moves_the_fragment() {
         ));
         let mut material = MeshBasicNodeMaterial::new();
         material.fragment_node = Some(block(
-            vec![depth_assign(float(assigned))],
+            vec![depth().assign(assigned)],
             vec4(0.0, 1.0, 0.0, 1.0),
         ));
         scene.add(&quad(material, 5.0));
@@ -256,4 +258,83 @@ fn uniform_texture_swaps_without_a_build() {
     renderer.render(&scene, &mut camera);
     assert_near(middle(&mut renderer), [0.0, 1.0, 0.0]);
     assert_eq!(renderer.info().build.programs_compiled, 0);
+}
+
+/// A pass over one quad of `node`'s colour, on a background of `behind`.
+fn nested_pass(behind: u32, node: NodeRef) -> PassNode {
+    let scene = Scene::new();
+    scene.add(&quad(
+        MeshBasicNodeMaterial::line(Color::from_hex(behind)),
+        0.0,
+    ));
+    scene.add(&quad(grey(node), 1.0));
+    pass(
+        Rc::new(RefCell::new(scene)),
+        Rc::new(RefCell::new(camera())),
+    )
+}
+
+/// A material reads the shared opaque copy and a pass whose own scene reads it
+/// too. The outer read is still the outer frame, for that draw and for a later
+/// one behind the same once-a-render guard.
+#[test]
+fn a_nested_render_keeps_the_outer_copy() {
+    let mut renderer = renderer(false);
+    let mut camera = camera();
+    let nested = nested_pass(GREEN, viewport_opaque_mip_texture().xyz());
+    let outer = || viewport_opaque_mip_texture().xyz();
+    let half = |node: NodeRef| node.mul(0.5);
+
+    let scene = Scene::new();
+    scene.add(&quad(
+        MeshBasicNodeMaterial::line(Color::from_hex(RED)),
+        0.0,
+    ));
+    scene.add(&quad(
+        grey(half(outer()).add(half(nested.texture_node("output").xyz()))),
+        1.0,
+    ));
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [0.5, 0.5, 0.0]);
+
+    scene.add(&quad(grey(outer()), 2.0));
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [1.0, 0.0, 0.0]);
+}
+
+/// The texture a slot is swapped to may be a pass's, which has to render.
+#[test]
+fn uniform_texture_swaps_to_a_pass() {
+    let mut renderer = renderer(false);
+    let mut camera = camera();
+    let green = nested_pass(RED, vec4(0.0, 1.0, 0.0, 1.0));
+    let red = nested_pass(GREEN, vec4(1.0, 0.0, 0.0, 1.0));
+    let node = uniform_texture(&green.texture());
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(node.node().xyz());
+    let scene = Scene::new();
+    scene.add(&quad(material, 0.0));
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [0.0, 1.0, 0.0]);
+    node.set_value(&red.texture());
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [1.0, 0.0, 0.0]);
+}
+
+/// The held texture's uv matrix is read at the draw, not at the swap.
+#[test]
+fn uniform_texture_follows_the_uv_matrix() {
+    let mut renderer = renderer(false);
+    let mut camera = camera();
+    let map = Texture::new(2, 1, Some(vec![255, 0, 0, 255, 0, 255, 0, 255]));
+    map.set_wrapping(Wrapping::Repeat, Wrapping::Repeat);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(uniform_texture(&map).sample(vec2(0.25, 0.5)).xyz());
+    let scene = Scene::new();
+    scene.add(&quad(material, 0.0));
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [1.0, 0.0, 0.0]);
+    map.set_offset(0.5, 0.0);
+    renderer.render(&scene, &mut camera);
+    assert_near(middle(&mut renderer), [0.0, 1.0, 0.0]);
 }

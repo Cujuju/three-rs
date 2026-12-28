@@ -29,7 +29,7 @@ use crate::textures::{
 pub use super::display::color_space::{
     color_space_to_working, convert_color_space, working_to_color_space,
 };
-pub use super::display::viewport_depth::{depth, depth_assign, linear_depth, linear_depth_of};
+pub use super::display::viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use super::node::{Interpolation, TextureSource};
 
 mod bsdf;
@@ -263,8 +263,8 @@ pub fn negate_on_back_side(vector: impl Into<NodeRef>) -> NodeRef {
     call(&def, vec![vector])
 }
 
-/// [`negate_on_back_side`] for the material being set up now. A back-sided material
-/// inverts the vector outright; a double-sided one scales it by
+/// [`negate_on_back_side`] for the material being set up now. A back-sided
+/// material inverts the vector outright; a double-sided one scales it by
 /// `faceDirection`, so only the back-facing fragments flip. `normalView` and
 /// the tangent frame both go through it, which is why a `DoubleSide` material's
 /// dump multiplies three vectors by the same `( f32( isFront ) * 2 - 1 )`.
@@ -2528,8 +2528,12 @@ impl NodeRef {
 
     /// `target.assign( value )` — a statement.
     pub fn assign(&self, value: impl Into<NodeRef>) -> NodeRef {
+        let target = match self.node() {
+            Node::Custom(custom) => custom.assign_target(),
+            _ => None,
+        };
         NodeRef::new(Node::Assign {
-            target: self.clone(),
+            target: target.unwrap_or_else(|| self.clone()),
             value: value.into(),
         })
     }

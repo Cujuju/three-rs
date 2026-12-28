@@ -4589,6 +4589,13 @@ impl Renderer {
             for entry in &node.update_before {
                 self.update_before_node(entry);
             }
+            // A swapped `uniformTexture()` may hold another pass's texture.
+            for slot in &node.texture_slots {
+                let value = slot.slot_value().map(|value| value.id());
+                if let Some(entry) = value.and_then(crate::nodes::frame::texture_update) {
+                    self.update_before_node(&entry);
+                }
+            }
             for entry in &node.update {
                 self.update_node(entry);
             }
@@ -4842,6 +4849,9 @@ impl Renderer {
         // order they asked. A stable sort keeps that order within an index.
         let screen_reads = std::mem::replace(&mut self.screen_reads, outer_screen_reads)
             .expect("three-rs: draw() installed its screen reads above");
+        if let Some(outer) = &self.screen_reads {
+            outer.rebind();
+        }
         let mut copies: Vec<(usize, screen_reads::FramebufferCopy)> = transmission_copies
             .into_iter()
             .map(|(index, texture)| (index, screen_reads::FramebufferCopy::OpaqueFrame(texture)))

@@ -33,6 +33,11 @@ impl CustomNode for ViewportDepthNode {
         false
     }
 
+    /// `ViewportDepthNode.assign()`: `builtin( frag_depth )`.
+    fn assign_target(&self) -> Option<NodeRef> {
+        matches!(self, Self::Depth).then(|| NodeRef::new(Node::Builtin(Builtin::FragDepth)))
+    }
+
     fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
         let orthographic = current_context(|cx| cx.orthographic_camera);
         let fragment_depth =
@@ -55,16 +60,12 @@ impl CustomNode for ViewportDepthNode {
 }
 
 /// `depth`: the depth-buffer value of the fragment being shaded.
+///
+/// `depth().assign( value )` is a statement that writes the fragment's
+/// `@builtin( frag_depth )`, for a [`block`](crate::nodes::tsl::block).
 pub fn depth() -> NodeRef {
     thread_local! { static CELL: Lazy<NodeRef> = const { Lazy::new() }; }
     CELL.with(|c| c.get(|| custom(ViewportDepthNode::Depth)))
-}
-
-/// `depth.assign( value )`: a statement that writes the fragment's
-/// `@builtin( frag_depth )`. Three's needs `.toStack()` to take effect; here
-/// it goes in a [`block`](crate::nodes::tsl::block) like any other statement.
-pub fn depth_assign(value: impl Into<NodeRef>) -> NodeRef {
-    NodeRef::new(Node::Builtin(Builtin::FragDepth)).assign(value)
 }
 
 /// `linearDepth()`: the fragment's own depth, linear in `[0,1]` between the

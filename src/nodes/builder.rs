@@ -401,6 +401,9 @@ pub struct NodeProgram {
     /// Whether the program was built differently for a multisampled target:
     /// see [`NodeBuilder::multisampled_target`].
     pub(crate) depends_on_samples: bool,
+    /// The bound [`TextureSource`]s whose texture can be swapped. The node that
+    /// fills the one they hold is looked up at every draw.
+    pub(crate) texture_slots: Vec<TextureSource>,
 }
 
 impl NodeProgram {
@@ -2387,10 +2390,10 @@ impl NodeBuilder {
                 // indirect table: Three splits the `uvec4` and caches
                 // the scalar, so the swizzle rides along with the
                 // fetch rather than becoming a second property.
-                if node.ty().components() == 1 {
-                    format!("{snippet}.x")
-                } else {
-                    snippet
+                match node.ty().components() {
+                    1 => format!("{snippet}.x"),
+                    2 => format!("{snippet}.xy"),
+                    _ => snippet,
                 }
             }
             SampleMode::Load => {
@@ -4269,11 +4272,14 @@ impl NodeBuilder {
         // is its own texture node, so a material that samples a pass has the
         // pass among its update-before nodes. The port's texture node is a
         // bare texture, so the link is looked up by the texture bound.
+        let mut texture_slots = Vec::new();
         for binding in groups.iter().flatten() {
             if let BindingDesc::Texture { source, .. } = binding {
-                let id = source
-                    .slot_value()
-                    .map_or_else(|| source.id(), |value| value.id());
+                if source.slot_value().is_some() {
+                    texture_slots.push(source.clone());
+                    continue;
+                }
+                let id = source.id();
                 if self.weak_texture_updates {
                     if let Some((entry, types)) = crate::nodes::frame::texture_update_weak(id) {
                         self.add_update_node_with_types(entry, types);
@@ -4313,6 +4319,7 @@ impl NodeBuilder {
             update_after,
             reads_velocity,
             depends_on_samples: self.depends_on_samples.get(),
+            texture_slots,
         }
     }
 

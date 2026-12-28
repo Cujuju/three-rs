@@ -47,6 +47,10 @@ pub(super) struct ScreenReads {
     target: Option<(usize, TextureOwner)>,
     /// The index the draw being built will have in the pass.
     pub(super) draw_index: usize,
+    /// What each viewport texture this pass reads was pointed at. A nested
+    /// render points the same handles at its own copies, so
+    /// [`rebind`](Self::rebind) puts these back after it.
+    bound: Vec<BoundRead>,
     /// The requests, in the order they were made.
     pub(super) copies: Vec<(usize, FramebufferCopy)>,
 }
@@ -73,6 +77,53 @@ struct Destination {
     texture: TextureOwner,
     target: Option<TextureOwner>,
     gpu: wgpu::Texture,
+}
+
+enum BoundRead {
+    Color(Texture, wgpu::Texture),
+    Depth(DepthTexture, wgpu::Texture),
+}
+
+impl BoundRead {
+    fn id(&self) -> usize {
+        match self {
+            Self::Color(texture, _) => texture.id(),
+            Self::Depth(depth, _) => depth.id(),
+        }
+    }
+
+    fn bind(&self) {
+        match self {
+            Self::Color(texture, gpu) => bind_color(texture, gpu),
+            Self::Depth(depth, gpu) => bind_depth(depth, gpu),
+        }
+    }
+}
+
+/// Make `gpu` the texture behind `texture`.
+fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
+    if texture.has_gpu() && texture.with_gpu(|current| current == gpu) {
+        return;
+    }
+    texture.set_size(gpu.width(), gpu.height());
+    texture.set_format(gpu.format());
+    texture.set_gpu(gpu.clone());
+}
+
+/// Make `gpu` the texture behind `depth`. The type follows the source, as
+/// three's `updateTexture( framebufferTexture, { renderTarget } )` does.
+fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
+    let texture_type = match gpu.format() {
+        wgpu::TextureFormat::Depth32Float => TextureType::Float,
+        _ => TextureType::UnsignedInt,
+    };
+    depth
+        .set_type(texture_type)
+        .expect("three-rs: a depth format maps to a depth type");
+    let mut inner = depth.inner().borrow_mut();
+    inner.width = gpu.width();
+    inner.height = gpu.height();
+    inner.gpu = Some(gpu.clone());
 }
 
 /// What a destination has to match to be used again.
@@ -140,12 +191,33 @@ impl ScreenReads {
                 (texture.id(), texture.owner())
             }),
             draw_index: 0,
+            bound: Vec::new(),
             copies: Vec::new(),
         }
+    }
+
+    /// Point every handle this pass reads at this pass's copies again.
+    pub(super) fn rebind(&self) {
+        self.bound.iter().for_each(BoundRead::bind);
+    }
+
+    fn bind(&mut self, read: BoundRead) {
+        read.bind();
+        self.bound.retain(|other| other.id() != read.id());
+        self.bound.push(read);
     }
 }
 
 impl Renderer {
+    /// Whether the pass being built has asked for a copy into the texture `id`.
+    /// The update guard alone misses it when a nested render of the same node
+    /// overwrote its stamp.
+    pub(crate) fn screen_read_requested(&self, id: usize) -> bool {
+        self.screen_reads
+            .as_ref()
+            .is_some_and(|reads| reads.bound.iter().any(|read| read.id() == id))
+    }
+
     /// `renderer.copyFramebufferToTexture( framebufferTexture )`: size
     /// `texture` to the pass being built and copy the colour attachment into
     /// it before the draw being built. With `generate_mipmaps` it gets a full
@@ -179,14 +251,12 @@ impl Renderer {
             shape,
             "three-rs FramebufferTexture",
         );
-        let current = texture.has_gpu() && texture.with_gpu(|current| *current == gpu);
-        if !current {
-            texture.set_size(width, height);
-            texture.set_format(format);
-            texture.set_gpu(gpu.clone());
-        }
-
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+        let Some(reads) = self.screen_reads.as_mut() else {
+            bind_color(texture, &gpu);
+            return;
+        };
+        reads.bind(BoundRead::Color(texture.clone(), gpu.clone()));
+        if copy {
             reads
                 .copies
                 .push((reads.draw_index, FramebufferCopy::Color(gpu)));
@@ -232,22 +302,12 @@ impl Renderer {
             shape,
             "three-rs viewport DepthTexture",
         );
-        // The type follows the source, as three's `updateTexture(
-        // framebufferTexture, { renderTarget } )` does.
-        let texture_type = match format {
-            wgpu::TextureFormat::Depth32Float => TextureType::Float,
-            _ => TextureType::UnsignedInt,
+        let Some(reads) = self.screen_reads.as_mut() else {
+            bind_depth(depth, &gpu);
+            return;
         };
-        depth
-            .set_type(texture_type)
-            .expect("three-rs: a depth format maps to a depth type");
-        let mut inner = depth.inner().borrow_mut();
-        inner.width = width;
-        inner.height = height;
-        inner.gpu = Some(gpu.clone());
-        drop(inner);
-
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+        reads.bind(BoundRead::Depth(depth.clone(), gpu.clone()));
+        if copy {
             reads
                 .copies
                 .push((reads.draw_index, FramebufferCopy::Depth(gpu)));

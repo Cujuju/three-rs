@@ -6,10 +6,12 @@ use std::rc::Rc;
 
 use super::{
     call, cube_texture, default_uv, float, inline_fn, reflect_vector, refract_vector,
-    sample_mode_for, texture, texture_node, texture_type_for, uniform_settable, uv, vec3_join,
+    sample_mode_for, texture, texture_node, texture_type_for, uniform, uv, vec3_join,
 };
 use crate::math::Matrix3;
-use crate::nodes::node::{NodeRef, SampleMode, SettableValue, TextureSlot, TextureSource, Type};
+use crate::nodes::node::{
+    LiveValue, NodeRef, SampleMode, TextureSlot, TextureSource, Type, UniformGroup, UniformSource,
+};
 use crate::textures::{CubeTexture, DepthTexture, Mapping, Texture};
 
 /// `texture.matrix`, as a `mat3` uniform's value.
@@ -27,17 +29,24 @@ fn matrix_value(matrix: Matrix3) -> Vec<f64> {
 pub struct UniformTextureNode {
     slot: Rc<TextureSlot<Texture>>,
     matrix: NodeRef,
-    matrix_value: SettableValue,
 }
 
-/// `uniformTexture( texture )`.
+/// `uniformTexture( texture )`. A pass or `rtt()` that draws the texture is
+/// not kept alive by the node: hold on to it.
 pub fn uniform_texture(map: &Texture) -> UniformTextureNode {
-    let (matrix, matrix_value) = uniform_settable(Type::Mat3, matrix_value(map.matrix()));
-    UniformTextureNode {
-        slot: Rc::new(TextureSlot::new(map.clone())),
-        matrix,
-        matrix_value,
-    }
+    let slot = Rc::new(TextureSlot::new(map.clone()));
+    // `TextureNode.update()`: the uv matrix of the texture held at the draw.
+    let live = {
+        let slot = slot.clone();
+        LiveValue::new(move || matrix_value(slot.get().matrix()))
+    };
+    let matrix = uniform(
+        UniformSource::Live(live),
+        Type::Mat3,
+        UniformGroup::Object,
+        None,
+    );
+    UniformTextureNode { slot, matrix }
 }
 
 impl UniformTextureNode {
@@ -67,17 +76,19 @@ impl UniformTextureNode {
     ///
     /// # Panics
     ///
-    /// If the shader would have to read the new texture differently: one is an
-    /// array or read without a sampler (`NearestFilter` both ways), or has
-    /// another channel count, and the other is not.
+    /// If the shader would have to read the new texture differently: only one
+    /// is an array or read without a sampler (`NearestFilter` both ways), the
+    /// channel counts differ, or the wrapping does with no sampler to hold it.
     pub fn set_value(&self, map: &Texture) {
-        let shape = |t: &Texture| (t.is_array(), t.is_unfilterable(), texture_type_for(t));
+        let shape = |t: &Texture| {
+            let wrapping = t.is_unfilterable().then(|| t.wrapping());
+            (t.is_array(), wrapping, texture_type_for(t))
+        };
         assert_eq!(
             shape(&self.slot.get()),
             shape(map),
             "three-rs: uniformTexture: the new texture needs a different shader"
         );
-        self.matrix_value.set(matrix_value(map.matrix()));
         self.slot.set(map.clone());
     }
 }

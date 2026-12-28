@@ -5858,6 +5858,10 @@ the node, so `webgpu_backdrop`'s eight spheres copy the frame eight times, and
 each sphere sees the spheres drawn before it. For the others it is the
 texture, so nodes on one framebuffer share one copy a render.
 
+A nested render that reads the same node points its texture at the nested
+target's copy. The outer pass keeps a list of what it bound and puts it back
+when the nested render returns (`ScreenReads::rebind`).
+
 ### 61.4 `backdropNode`
 
 `MeshBasicNodeMaterial` has `backdrop_node` and `backdrop_alpha_node`, and
@@ -9843,8 +9847,9 @@ that reads them is built. `MaterialFlow` carries the build context of the
 material's own setup, and `NodeBuilder::build` pushes it again, so a deferred
 node sees the same side and camera.
 
-`depth_assign( value )` is three's `depth.assign( value )`: a write to
-`output.depth`, which adds the `frag_depth` member to the output struct.
+`depth().assign( value )` writes `output.depth`, which adds the `frag_depth`
+member to the output struct. `CustomNode::assign_target` is the hook, for
+three's `ViewportDepthNode.assign()` override.
 
 ### 98.3 Bindings
 
@@ -9855,6 +9860,10 @@ new texture needs a different one (another component type or sampling mode),
 because the generated WGSL would no longer match the binding. Three has the
 same limit and WebGPU reports it. Both take their first texture, because the
 port has no empty texture to start from.
+
+The uv matrix is read from the texture held at each draw, and so is the pass
+that fills it, so a slot can move from one pass's texture to another's. The slot
+does not keep the pass alive.
 
 `sampler` and `sampler_comparison` are arguments for `wgsl_fn`, which names
 the texture's sampler binding.

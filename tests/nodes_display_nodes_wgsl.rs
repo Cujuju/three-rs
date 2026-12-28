@@ -19,7 +19,7 @@ use three_rs::nodes::display::{
 };
 use three_rs::nodes::tsl::*;
 use three_rs::nodes::{NodeBuilder, NodeProgram, NodeRef, Type};
-use three_rs::textures::DataArrayTexture;
+use three_rs::textures::{DataArrayTexture, Wrapping};
 use three_rs::{
     pass, pass_texture, ColorSpace, CubeTexture, DepthTexture, MinFilter, PerspectiveCamera, Scene,
     Texture, TextureFilter,
@@ -208,7 +208,7 @@ fn depth_nodes_follow_the_camera() {
 fn depth_assign_writes_the_fragment_depth() {
     assert_matches(
         "depth_assign",
-        block(vec![depth_assign(uv().x())], source()),
+        block(vec![depth().assign(uv().x())], source()),
     );
 }
 
@@ -313,4 +313,28 @@ fn samplers_are_wgsl_arguments() {
 #[test]
 fn barrel_mask_matches() {
     assert_matches("barrel_mask", barrel_mask(uv().mul(2.0)).to(Type::Vec4));
+}
+
+/// A two-channel texture's fetch is narrowed to the node's `vec2`.
+#[test]
+fn texture_load_narrows_two_channels() {
+    let map = map();
+    map.set_format(wgpu::TextureFormat::Rg16Float);
+    let node = texture_load_level(&map, ivec2(1, 2), int(3));
+    let wgsl = program(vec4_join(vec![node, vec2(0.0, 1.0)]), Side::Front, false).fragment_wgsl;
+    assert!(wgsl.contains("u32( 3.0 ) ).xy;"), "{wgsl}");
+}
+
+/// With no sampler the wrapping is in the shader, so it cannot be swapped.
+#[test]
+#[should_panic(expected = "needs a different shader")]
+fn uniform_texture_refuses_other_wrapping_without_a_sampler() {
+    let nearest = |wrapping| {
+        let map = map();
+        map.set_min_filter(MinFilter::Nearest);
+        map.set_mag_filter(TextureFilter::Nearest);
+        map.set_wrapping(wrapping, wrapping);
+        map
+    };
+    uniform_texture(&nearest(Wrapping::ClampToEdge)).set_value(&nearest(Wrapping::Repeat));
 }

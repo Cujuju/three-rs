@@ -20,7 +20,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - **Colour-space, viewport, depth and texture binding nodes** (#81):
   `convert_color_space`, `working_to_color_space`, `color_space_to_working`;
   `viewport_mip_texture`, `viewport_opaque_mip_texture` and explicit levels;
-  `depth` and `depth_assign`; `uniform_texture`, `uniform_cube_texture`,
+  an assignable `depth`; `uniform_texture`, `uniform_cube_texture`,
   `cube_texture_base`, `sampler`, `sampler_comparison`; `texture_load_level`,
   `texture_load_array_level`; `pass_texture`; and a public
   `negate_on_back_side`. `ColorSpace` gains `DisplayP3`, `LinearDisplayP3` and

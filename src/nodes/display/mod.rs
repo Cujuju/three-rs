@@ -123,7 +123,7 @@ pub use temporal_reproject::{
 pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};
 pub use transition::transition;
-pub use viewport_depth::{depth, depth_assign, linear_depth, linear_depth_of};
+pub use viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use viewport_texture::{
     viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_mip_texture,
     viewport_mip_texture_at, viewport_mip_texture_level, viewport_opaque_mip_texture,

@@ -146,11 +146,23 @@ impl CustomNode for ViewportTextureNode {
             Framebuffer::Color {
                 texture,
                 generate_mipmaps,
-            } => renderer.copy_framebuffer_to_texture(texture, *generate_mipmaps),
+            } => {
+                let shared = self.name == VIEWPORT_SHARED_TEXTURE_NODE;
+                if shared || !renderer.screen_read_requested(texture.id()) {
+                    renderer.copy_framebuffer_to_texture(texture, *generate_mipmaps);
+                }
+            }
             Framebuffer::Depth {
                 single,
                 multisampled,
-            } => renderer.copy_framebuffer_to_depth_texture(single, multisampled),
+            } => {
+                if ![single, multisampled]
+                    .iter()
+                    .any(|depth| renderer.screen_read_requested(depth.id()))
+                {
+                    renderer.copy_framebuffer_to_depth_texture(single, multisampled);
+                }
+            }
         }
         true
     }
