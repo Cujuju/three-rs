@@ -157,7 +157,9 @@ an error), cube textures, KTX2,
 clips (`AnimationLoader`). Every loader is synchronous and, but for
 `GltfLoader` (`load_with`), implements the `Loader` trait, some through
 `configured()`. All report to a `LoadingManager`; `loaders::cache` is three's `Cache`.
-There is no `ObjectLoader` or `MaterialLoader`.
+`MaterialLoader` parses 14 built-in material classes with caller-supplied
+2D and cube texture handles. Unsupported types and settings return errors.
+There is no `ObjectLoader`.
 
 **Animation.** Keyframe tracks of every value type, clips, `PropertyMixer`,
 `PropertyBinding` (any numeric property of a node, its material, map or
