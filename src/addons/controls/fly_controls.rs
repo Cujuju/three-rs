@@ -1,6 +1,7 @@
 //! Port of `three.js/examples/jsm/controls/FlyControls.js`.
 
-use super::{KeyCode, MouseButton};
+use super::base::EventQueue;
+use super::{Controls, ControlsEvent, KeyCode, MouseButton, OrbitCamera};
 use crate::core::ObjectRef;
 use crate::math::{Quaternion, Vector3};
 
@@ -77,14 +78,12 @@ pub struct MoveState {
 /// [`PerspectiveCamera`](crate::cameras::PerspectiveCamera)) because the JS
 /// only needs an `Object3D`.
 ///
-/// # What is left out
+/// # The host's part
 ///
-/// - The `change` event. [`update`](Self::update) returns the boolean the JS
-///   dispatches it on.
-/// - `connect()` / `disconnect()` / `dispose()` and the `contextmenu`
-///   suppression, which are DOM listener bookkeeping, and the
-///   `domElement === document` branch of `_getContainerDimensions()` (the
-///   host passes whichever size it means).
+/// `connect()`, `disconnect()` and `dispose()` are [`Controls`]'. Suppressing
+/// the context menu is the host's. For controls on a whole window
+/// (`domElement === document`), pass the window's inner size to
+/// [`set_element_size`](Self::set_element_size), and window coordinates.
 pub struct FlyControls {
     /// `controls.enabled` (from the `Controls` base class). When `false`,
     /// input is ignored and [`update`](Self::update) does nothing.
@@ -122,6 +121,10 @@ pub struct FlyControls {
     /// The element's `offsetWidth` / `offsetHeight`.
     element_width: f64,
     element_height: f64,
+
+    /// Dispatched events not yet drained by [`take_events`](Self::take_events).
+    events: EventQueue,
+    connected: bool,
 }
 
 impl Default for FlyControls {
@@ -156,6 +159,9 @@ impl FlyControls {
 
             element_width: 800.0,
             element_height: 500.0,
+
+            events: EventQueue::default(),
+            connected: true,
         }
     }
 
@@ -183,8 +189,26 @@ impl FlyControls {
     /// `update( delta )`, `delta` in seconds.
     ///
     /// Returns whether the camera moved by more than `_EPS` since the last
-    /// time it did — the JS's guard on dispatching `change`.
+    /// time it did, which is when the JS dispatches `change`; so does this,
+    /// to [`take_events`](Self::take_events).
     pub fn update(&mut self, object: &ObjectRef, delta: f64) -> bool {
+        self.events.begin_update();
+        let changed = self.step(object, delta);
+        if changed {
+            self.events.push(ControlsEvent::Change);
+        }
+        self.events.end_update();
+        changed
+    }
+
+    /// Drains the dispatched events, oldest first. The JS class dispatches
+    /// only `change`, from [`update`](Self::update). An event no one takes is
+    /// dropped as the next `update` begins.
+    pub fn take_events(&mut self) -> Vec<ControlsEvent> {
+        self.events.take()
+    }
+
+    fn step(&mut self, object: &ObjectRef, delta: f64) -> bool {
         if !self.enabled {
             return false;
         }
@@ -245,7 +269,7 @@ impl FlyControls {
 
     /// `onKeyDown`. Ignored while Alt is held, as in the JS.
     pub fn key_down(&mut self, key: KeyCode, alt_key: bool) {
-        if alt_key || !self.enabled {
+        if alt_key || !self.connected || !self.enabled {
             return;
         }
 
@@ -254,7 +278,7 @@ impl FlyControls {
 
     /// `onKeyUp`.
     pub fn key_up(&mut self, key: KeyCode) {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return;
         }
 
@@ -296,7 +320,7 @@ impl FlyControls {
     /// `onPointerDown`: with `drag_to_look`, starts steering; otherwise the
     /// left button flies forward and the right backward.
     pub fn pointer_down(&mut self, button: MouseButton) {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return;
         }
 
@@ -317,7 +341,7 @@ impl FlyControls {
     /// pointer's offset from the element's centre, in half-sizes. Ignored with
     /// `drag_to_look` and no button down.
     pub fn pointer_move(&mut self, x: f64, y: f64) {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return;
         }
 
@@ -334,7 +358,7 @@ impl FlyControls {
 
     /// `onPointerUp`.
     pub fn pointer_up(&mut self, button: MouseButton) {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return;
         }
 
@@ -358,7 +382,7 @@ impl FlyControls {
 
     /// `onPointerCancel`.
     pub fn pointer_cancel(&mut self) {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return;
         }
 
@@ -375,5 +399,39 @@ impl FlyControls {
         }
 
         self.update_rotation_vector();
+    }
+}
+
+impl Controls for FlyControls {
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    fn connect(&mut self, width: f64, height: f64) {
+        self.disconnect();
+        self.set_element_size(width, height);
+        self.connected = true;
+    }
+
+    /// As in the JS, keys and buttons that are down stay down: the camera
+    /// keeps moving while [`update`](FlyControls::update) is called.
+    fn disconnect(&mut self) {
+        self.connected = false;
+    }
+
+    fn dispose(&mut self) {
+        self.disconnect();
+    }
+
+    fn update(&mut self, camera: &mut dyn OrbitCamera, delta: f64) {
+        FlyControls::update(self, &camera.object(), delta);
     }
 }

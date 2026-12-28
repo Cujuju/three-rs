@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 use std::rc::Rc;
 
+use super::Controls;
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
 use crate::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use crate::geometries::{
@@ -1122,12 +1123,12 @@ fn set_property<T: PartialEq>(
 ///
 /// # What is left out, and what differs
 ///
-/// - No listeners: `connect()`, `dispose()`, `setPointerCapture` and
-///   `touchAction` are listener and DOM bookkeeping, and are left out.
-///   [`disconnect`](Self::disconnect) is kept for the one listener whose
-///   removal the port can see, the drag one: it stops moves from dragging, so
-///   a host can end a drag from outside. As in three, it leaves `dragging`
-///   and `axis` as they are.
+/// - The host owns DOM listeners, pointer capture and `touchAction`.
+///   [`Controls::connect`] enables the `on_pointer_*` handlers.
+///   [`disconnect`](Self::disconnect) and [`Controls::dispose`] disable
+///   all of them, leaving `dragging` and `axis` unchanged as in three.
+///   Direct calls to `pointer_down`, `pointer_move` and `pointer_up`
+///   remain available.
 /// - `getRaycaster()` returns this instance's raycaster. Three's is one
 ///   module-level `Raycaster` all instances share.
 /// - Three shares one material between handles (one `matInvisible` for every
@@ -1154,6 +1155,7 @@ pub struct TransformControls {
     /// `enabled`. Off, the handlers and [`reset`](Self::reset) do nothing and
     /// nothing is highlighted.
     pub enabled: bool,
+    connected: bool,
     /// `showX`: show the handles whose name contains X.
     pub show_x: bool,
     /// `showY`.
@@ -1277,6 +1279,7 @@ impl TransformControls {
 
         Self {
             enabled: true,
+            connected: true,
             show_x: true,
             show_y: true,
             show_z: true,
@@ -1641,7 +1644,7 @@ impl TransformControls {
         event: &TransformPointerEvent,
         camera: &mut impl TransformCamera,
     ) -> Vec<TransformControlsEvent> {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return Vec::new();
         }
         self.moving = true;
@@ -1659,7 +1662,7 @@ impl TransformControls {
         camera: &mut impl TransformCamera,
     ) -> Vec<TransformControlsEvent> {
         let mut events = Vec::new();
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return events;
         }
         if matches!(event.pointer_type, PointerType::Mouse | PointerType::Pen) {
@@ -1673,22 +1676,20 @@ impl TransformControls {
         events
     }
 
-    /// `disconnect()`: drop the drag listener, so that
-    /// [`on_pointer_move`](Self::on_pointer_move) only hovers until the next
-    /// [`on_pointer_down`](Self::on_pointer_down).
+    /// `disconnect()`: stop listening. The `on_pointer_*` handlers do nothing
+    /// until [`Controls::connect`].
     ///
-    /// Three's `disconnect()` removes all four listeners and touches no
-    /// state: a drag in progress keeps `dragging` and `axis` (and sends no
-    /// `mouseUp`) until a later `pointerUp`. The other three listeners are the
-    /// host's own calls here, so stopping them is the host's; what this
-    /// mirrors is that a move after `disconnect()` no longer drags.
+    /// Three's `disconnect()` touches no other state: a drag in progress keeps
+    /// `dragging` and `axis`, and sends no `mouseUp`, until a later
+    /// [`pointer_up`](Self::pointer_up).
     pub fn disconnect(&mut self) {
+        self.connected = false;
         self.moving = false;
     }
 
     /// The `pointerup` handler.
     pub fn on_pointer_up(&mut self, event: &TransformPointerEvent) -> Vec<TransformControlsEvent> {
-        if !self.enabled {
+        if !self.connected || !self.enabled {
             return Vec::new();
         }
         self.moving = false;
@@ -2342,5 +2343,37 @@ impl TransformControls {
             plane.quaternion.set_from_rotation_matrix(&m);
         }
         plane.sync_rotation_from_quaternion();
+    }
+}
+
+/// [`Controls::update`] keeps the base class's empty `update( delta )`; the
+/// per-frame call is [`TransformControls::update`], which takes the camera
+/// alone.
+impl Controls for TransformControls {
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    fn connect(&mut self, width: f64, height: f64) {
+        self.disconnect();
+        self.set_element_size(width, height);
+        self.connected = true;
+    }
+
+    fn disconnect(&mut self) {
+        TransformControls::disconnect(self);
+    }
+
+    /// The gizmo's geometries and materials go when the value is dropped.
+    fn dispose(&mut self) {
+        TransformControls::disconnect(self);
     }
 }

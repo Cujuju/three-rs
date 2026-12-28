@@ -123,9 +123,8 @@ Not ported: `BundleGroup`, `copyFramebufferToTexture` and storage array
 textures.
 
 **Addons.** `src/addons/` holds the `three/addons/…` tier that the graded
-examples import: `controls` (`OrbitControls`, `FirstPersonControls`,
-`FlyControls`, `TransformControls`, each graded against the JS class
-itself), `renderers` (`Css2DRenderer`, which returns label positions and
+examples import: `controls` (all nine of three's controls classes and their
+`Controls` base, each graded against the JS class itself), `renderers` (`Css2DRenderer`, which returns label positions and
 leaves drawing them to the application), `lines` (fat lines:
 `LineSegmentsGeometry`, `LineGeometry`, `LineSegments2`, `Line2`),
 `text_geometry`, `curve_modifier_gpu` (`Flow`), `lights`
@@ -506,10 +505,11 @@ controls serve a winit window, a DOM canvas and a test. It is graded the way
 everything else here is, against the original: `tools/orbit_controls_reference.mjs`
 runs the JS class under node over twelve scripted scenarios and prints the
 camera it ends with, and `tests/addons_orbit_controls.rs` replays the same
-scenarios and asserts every number to 1e-9. `FirstPersonControls`,
-`FlyControls` and `TransformControls` (the translate/rotate/scale gizmo) sit
-beside it in the same module and are graded the same way;
-`docs/controls.md` describes all four.
+scenarios and asserts every number to 1e-9. The rest of three's controls
+(`MapControls`, `TrackballControls`, `ArcballControls`, `FirstPersonControls`,
+`FlyControls`, `PointerLockControls`, `DragControls` and `TransformControls`)
+sit beside it in the same module and are graded the same way;
+`docs/controls.md` describes them.
 
 `addons/controls/` is a different addon: `three-rs-controls`, a `MapControls` in the spirit of
 three.js' addon of that name, over a `Ground` — a sphere whose north pole is the

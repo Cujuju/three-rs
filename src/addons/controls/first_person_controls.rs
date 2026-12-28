@@ -1,6 +1,6 @@
 //! Port of `three.js/examples/jsm/controls/FirstPersonControls.js`.
 
-use super::{KeyCode, MouseButton};
+use super::{Controls, KeyCode, MouseButton, OrbitCamera};
 use crate::core::ObjectRef;
 use crate::math::math_utils::{clamp, deg_to_rad, lerp, map_linear, rad_to_deg};
 use crate::math::{Spherical, Vector3};
@@ -47,8 +47,8 @@ use crate::math::{Spherical, Vector3};
 ///
 /// # What is left out
 ///
-/// - The `Controls` base class's `connect()` / `disconnect()` / `dispose()`,
-///   and the `contextmenu` suppression: they are DOM listener bookkeeping.
+/// - The host owns DOM listeners and suppresses the context menu. The
+///   [`Controls`] lifecycle methods govern whether input is recorded.
 /// - `handleResize()`, a deprecated no-op since r184.
 pub struct FirstPersonControls {
     /// `controls.enabled` (from the `Controls` base class). When `false`,
@@ -115,6 +115,8 @@ pub struct FirstPersonControls {
     lon: f64,
     lon_velocity: f64,
     lat_velocity: f64,
+
+    connected: bool,
 }
 
 impl FirstPersonControls {
@@ -161,6 +163,8 @@ impl FirstPersonControls {
             lon: 0.0,
             lon_velocity: 0.0,
             lat_velocity: 0.0,
+
+            connected: true,
         };
         controls.set_orientation(object);
         controls
@@ -313,6 +317,10 @@ impl FirstPersonControls {
     /// the right backward (unless a forward / backward key is held, when the
     /// click only looks), and every button starts a look drag at `(x, y)`.
     pub fn pointer_down(&mut self, button: MouseButton, x: f64, y: f64) {
+        if !self.connected {
+            return;
+        }
+
         self.pointer_count += 1;
 
         if !self.key_forward && !self.key_backward {
@@ -329,6 +337,10 @@ impl FirstPersonControls {
     /// `onPointerDown` for `pointerType === 'touch'`: one finger moves
     /// forward, two or more backward.
     pub fn touch_start(&mut self, x: f64, y: f64) {
+        if !self.connected {
+            return;
+        }
+
         self.pointer_count += 1;
 
         self.pointer_forward = self.pointer_count == 1;
@@ -349,7 +361,7 @@ impl FirstPersonControls {
 
     /// `onPointerUp` (and `pointercancel`) for a mouse or pen.
     pub fn pointer_up(&mut self, button: MouseButton) {
-        if !self.mouse_drag_on {
+        if !self.connected || !self.mouse_drag_on {
             return;
         }
 
@@ -366,7 +378,7 @@ impl FirstPersonControls {
 
     /// `onPointerUp` (and `pointercancel`) for `pointerType === 'touch'`.
     pub fn touch_end(&mut self) {
-        if !self.mouse_drag_on {
+        if !self.connected || !self.mouse_drag_on {
             return;
         }
 
@@ -390,7 +402,7 @@ impl FirstPersonControls {
     /// `onPointerMove`: the drag's offset from where it started, which sets
     /// the look velocity. Ignored with no pointer down.
     pub fn pointer_move(&mut self, x: f64, y: f64) {
-        if !self.mouse_drag_on {
+        if !self.connected || !self.mouse_drag_on {
             return;
         }
 
@@ -410,6 +422,10 @@ impl FirstPersonControls {
     }
 
     fn set_key(&mut self, key: KeyCode, held: bool) {
+        if !self.connected {
+            return;
+        }
+
         match key {
             KeyCode::ArrowUp | KeyCode::KeyW => self.key_forward = held,
             KeyCode::ArrowLeft | KeyCode::KeyA => self.move_left = held,
@@ -433,5 +449,38 @@ impl FirstPersonControls {
 
         self.lat = 90.0 - rad_to_deg(spherical.phi);
         self.lon = rad_to_deg(spherical.theta);
+    }
+}
+
+impl Controls for FirstPersonControls {
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    /// The size is not read: the controls only use distances dragged.
+    fn connect(&mut self, _width: f64, _height: f64) {
+        self.connected = true;
+    }
+
+    /// As in the JS, keys and buttons that are down stay down: the camera
+    /// keeps moving while [`update`](FirstPersonControls::update) is called.
+    fn disconnect(&mut self) {
+        self.connected = false;
+    }
+
+    fn dispose(&mut self) {
+        self.disconnect();
+    }
+
+    fn update(&mut self, camera: &mut dyn OrbitCamera, delta: f64) {
+        FirstPersonControls::update(self, &camera.object(), delta);
     }
 }
