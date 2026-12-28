@@ -312,35 +312,42 @@ pub fn shadow_material_for(
     // `castShadowNode`'s `.rgb` / `.a` — and the source material's own colour
     // only contributes its alpha.
     let cast = &source.cast_shadow_node;
-    material.color_node = Some(
-        match (&source.color_node, &source.map, &source.mask_node, cast) {
-            // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
-            // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
-            // which is a flat four-component constant rather than a join.
-            (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
-            (color, map, _, cast) => {
-                // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
-                // three's `.a` on a three-component node emits it.
-                let (rgb, alpha) = match cast {
-                    Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
-                    None => (vec3(0.0, 0.0, 0.0), float(1.0)),
-                };
-                // The colour node's alpha when there is one, else the map's.
-                let alpha = match (color, map) {
-                    (Some(color), _) => alpha.mul(to_vec4(color.clone()).w()),
-                    (None, Some(map)) => alpha.mul(texture(map).a()),
-                    (None, None) => alpha,
-                };
-                vec4_join(vec![rgb, alpha])
-            }
-        },
-    );
+    // `material.maskShadowNode || material.maskNode`.
+    let mask = source
+        .mask_shadow_node
+        .as_ref()
+        .or(source.mask_node.as_ref());
+    material.color_node = Some(match (&source.color_node, &source.map, mask, cast) {
+        // `hasMap || hasColorNode || hasCastShadowNode || hasMaskNode` is
+        // false: the override material keeps its own `vec4( 0, 0, 0, 1 )`,
+        // which is a flat four-component constant rather than a join.
+        (None, None, None, None) => vec4(0.0, 0.0, 0.0, 1.0),
+        (color, map, _, cast) => {
+            // `castShadowNode.a` of a `vec3` is `vec4( node, 1 ).w`, as
+            // three's `.a` on a three-component node emits it.
+            let (rgb, alpha) = match cast {
+                Some(cast) => (cast.clone().rgb(), to_vec4(cast.clone()).w()),
+                None => (vec3(0.0, 0.0, 0.0), float(1.0)),
+            };
+            // Both alphas count, the map's first, although a colour node
+            // replaces the map on the visible surface.
+            let alpha = match map {
+                Some(map) => alpha.mul(texture(map).a()),
+                None => alpha,
+            };
+            let alpha = match color {
+                Some(color) => alpha.mul(to_vec4(color.clone()).w()),
+                None => alpha,
+            };
+            vec4_join(vec![rgb, alpha])
+        }
+    });
     // `overrideMaterial.alphaTest = material.alphaTest` and `.alphaMap =
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
     material.alpha_map = source.alpha_map.clone();
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
-    material.mask_node = source.mask_node.clone();
+    material.mask_node = mask.cloned();
     // `Renderer._getShadowNodes()` (`src/renderers/common/Renderer.js:3628-3634`
     // and `:3827`): `castShadowPositionNode ?? positionNode`.
     material.position_node = source

@@ -4201,10 +4201,14 @@ Three pieces were missing from the port:
   `Renderer._getShadowNodes()` makes the override material's colour
   `vec4( castShadowNode.rgb, castShadowNode.a )` and its position
   `castShadowPositionNode ?? positionNode`. That alpha is then multiplied by
-  the map's and the `colorNode`'s alphas, as before. For a `vec3` node, `.a`
-  is `vec4( node, 1 ).w`, which is what three emits. The port has
+  the map's and then the `colorNode`'s alpha, both when a material has both.
+  For a `vec3` node, `.a` is `vec4( node, 1 ).w`, which is what three emits.
+  The port has
   `MeshBasicNodeMaterial::cast_shadow_node`,
   `MeshBasicNodeMaterial::cast_shadow_position_node` and `shadow_material_for`.
+  It also discards by `maskShadowNode ?? maskNode`, the port's
+  `MeshBasicNodeMaterial::mask_shadow_node`; `maskNode` alone cuts the
+  visible surface.
 * **`AgXToneMapping`.** `ToneMappingFunctions.js`' `agxToneMapping` is
   `tsl::agx_tone_mapping`, statement for statement: the Rec.2020 matrices,
   the log2 encoding and the polynomial contrast approximation. The matrices

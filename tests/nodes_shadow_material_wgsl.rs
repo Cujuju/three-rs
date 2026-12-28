@@ -26,7 +26,9 @@
 //!
 //! The shadow-pass override of a caster with a `depth_node` (issue #70) is gated
 //! the same way against `tests/fixtures/shadow_depth_node/`, dumped from
-//! `tools/dump-pages/shadow_depth_node.html`.
+//! `tools/dump-pages/shadow_depth_node.html`, and that of casters combining
+//! `map`, `color_node` and `mask_shadow_node` (issue #85) against
+//! `tests/fixtures/shadow_alpha_mask/`, from `shadow_alpha_mask.html`.
 //!
 //! Within each compared section, [`canonical`] is the only transform between
 //! the two texts (`docs/nodes.md` §8): blank lines dropped, three's
@@ -39,7 +41,7 @@ use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
 use three_rs::materials::{setup, shadow_material, MaterialKind, SetupContext};
 use three_rs::math::Color;
-use three_rs::nodes::tsl::{float, position_local, position_view, uv, vec3, vec4};
+use three_rs::nodes::tsl::{float, position_local, position_view, uv, vec3, vec4, vec4_join};
 use three_rs::nodes::NodeBuilder;
 use three_rs::textures::{CubeDepthTexture, DepthTexture, Texture};
 use three_rs::{Fog, MeshBasicNodeMaterial, SceneFog, ShadowNodeMaterial};
@@ -62,6 +64,13 @@ const DEPTH_ONLY_FRAGMENT: &str =
     include_str!("fixtures/shadow_depth_node/m03_fragment_fragment_ShadowMaterial.wgsl");
 const DEPTH_MASK_FRAGMENT: &str =
     include_str!("fixtures/shadow_depth_node/m11_fragment_fragment_ShadowMaterial.wgsl");
+
+const MAP_COLOR_FRAGMENT: &str =
+    include_str!("fixtures/shadow_alpha_mask/m03_fragment_fragment_ShadowMaterial.wgsl");
+const MASK_SHADOW_FRAGMENT: &str =
+    include_str!("fixtures/shadow_alpha_mask/m11_fragment_fragment_ShadowMaterial.wgsl");
+const COMBINED_FRAGMENT: &str =
+    include_str!("fixtures/shadow_alpha_mask/m15_fragment_fragment_ShadowMaterial.wgsl");
 
 /// Renumber every `{prefix}N` in `wgsl` by order of first appearance.
 fn renumber(wgsl: &str, prefix: &str) -> String {
@@ -628,6 +637,49 @@ fn shadow_pass_depth_node_matches_three() {
             &section(three, "struct OutputStruct", "var<private> output"),
             &format!("{what} output struct"),
         );
+        assert_same(
+            &fragment_flow(&port),
+            &fragment_flow(three),
+            &format!("{what} fragment flow"),
+        );
+    }
+}
+
+/// `Renderer._getShadowNodes()` multiplies the `castShadowNode`'s, the map's
+/// and the `colorNode`'s alphas in that order, and masks by
+/// `maskShadowNode || maskNode`.
+#[test]
+fn shadow_pass_alpha_and_mask_match_three() {
+    let mut map_color = MeshBasicNodeMaterial::new();
+    map_color.map = Some(Texture::new(1, 1, None));
+    map_color.alpha_test = 0.5;
+    map_color.color_node = Some(vec4_join(vec![
+        float(0.25),
+        float(0.5),
+        float(0.75),
+        uv().x(),
+    ]));
+
+    let mut mask_shadow_only = MeshBasicNodeMaterial::new();
+    mask_shadow_only.mask_shadow_node = Some(uv().y().greater_than(0.25));
+
+    let mut mask_shadow = mask_shadow_only.clone();
+    mask_shadow.mask_node = Some(uv().x().greater_than(0.5));
+
+    let mut combined = map_color.clone();
+    combined.cast_shadow_node = Some(vec4(0.75, 0.5, 0.25, 0.875));
+    combined.mask_node = mask_shadow.mask_node.clone();
+    combined.mask_shadow_node = mask_shadow.mask_shadow_node.clone();
+
+    for (source, three, what) in [
+        (&map_color, MAP_COLOR_FRAGMENT, "MapColor"),
+        (&mask_shadow, MASK_SHADOW_FRAGMENT, "MaskShadow"),
+        // three compiles one module for both mask casters.
+        (&mask_shadow_only, MASK_SHADOW_FRAGMENT, "MaskShadowOnly"),
+        (&combined, COMBINED_FRAGMENT, "Combined"),
+    ] {
+        let flow = setup(&shadow_material(source), &SetupContext::default(), None);
+        let port = NodeBuilder::new().build(&flow).fragment_wgsl;
         assert_same(
             &fragment_flow(&port),
             &fragment_flow(three),
