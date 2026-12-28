@@ -7,6 +7,7 @@ pub mod environment;
 pub(crate) mod fields;
 pub mod lighting_model;
 pub(crate) mod line2;
+pub(crate) mod material_lightings;
 mod node_material;
 pub mod phong;
 pub mod physical;
@@ -178,6 +179,29 @@ pub enum ToneMapping {
     Cineon,
 }
 
+/// `three.js/src/constants.js` texture combine operations — `Material.combine`:
+/// how `BasicLightingModel.finish()` blends the environment into the light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Combine {
+    /// `MultiplyOperation` — `mix( light, light * env, strength )`; the default.
+    #[default]
+    Multiply,
+    /// `MixOperation` — `mix( light, env, strength )`.
+    Mix,
+    /// `AddOperation` — `light + env * strength`.
+    Add,
+}
+
+/// `three.js/src/constants.js` normal map types — `Material.normalMapType`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NormalMapType {
+    /// `TangentSpaceNormalMap` — through the TBN frame; the default.
+    #[default]
+    TangentSpace,
+    /// `ObjectSpaceNormalMap` — through `transformNormalToView()`.
+    ObjectSpace,
+}
+
 /// Which `NodeMaterial` subclass this is — i.e. which `setupLightingModel()`
 /// the fragment flow runs. three.js models it with subclasses; here the flow is
 /// one function with a `match`, so a new lighting model cannot be silently
@@ -238,6 +262,10 @@ pub enum MaterialKind {
     /// `1 - shadowMask`, where `shadowMask` is the product of each
     /// shadow-casting direct light's shadow factor.
     Shadow,
+    /// `MeshMatcapNodeMaterial` — unlit: `setupVariants()` multiplies the
+    /// diffuse colour by [`matcap`](MeshBasicNodeMaterial#structfield.matcap), read at
+    /// `matcapUV`, the view normal projected onto a frame facing the eye.
+    Matcap,
 }
 
 /// Port of `MeshBasicNodeMaterial.js` + the `NodeMaterial.js` / `Material.js`
@@ -254,6 +282,7 @@ pub enum MaterialKind {
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
 ///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
+///   `combine`, `normal_map_type`, `shadow_side`,
 ///   `blending`, `alpha_to_coverage`, `world_units`, `dashed`, `size_attenuation`, `mask_node`, `mask_shadow_node`, `cast_shadow_node`, `cast_shadow_position_node`,
 ///   and toggling `dash_offset` between `0.0` and non-zero — needs
 ///   [`set_needs_update`](Self::set_needs_update) after it changes, which is
@@ -262,6 +291,7 @@ pub enum MaterialKind {
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
 ///   `roughness`, `bump_scale`, `size`, `rotation`, `reflectivity`,
 ///   `refraction_ratio`, `env_map_intensity`, `env_map_rotation`, `linewidth`,
+///   `displacement_scale`, `displacement_bias`, `light_map_intensity`, a non-zero `dispersion`,
 ///   `scale`, `dash_size`, `gap_size`, and a non-zero `dash_offset` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `depth_func`, `color_write`, the
@@ -300,9 +330,14 @@ pub struct MeshBasicNodeMaterial {
     /// until a Basic, Lambert or Phong draw writes it, and the last value
     /// written after that; the port writes this field every draw instead.
     pub refraction_ratio: f64,
-    /// `MeshBasicMaterial.envMap` — `setupEnvironment()` turns it into
-    /// `BasicEnvironmentNode( cubeTexture( envMap ) )`.
+    /// `MeshBasicMaterial.envMap`, `MeshLambertMaterial.envMap` and
+    /// `MeshPhongMaterial.envMap` — `setupEnvironment()` turns it into
+    /// `BasicEnvironmentNode( cubeTexture( envMap ) )`, read along the reflect
+    /// or refract vector its [`Mapping`](crate::textures::Mapping) names.
     pub env_map: Option<CubeTexture>,
+    /// `material.combine` — how [`env_map`](Self::env_map) blends into the
+    /// outgoing light, on the kinds that read it.
+    pub combine: Combine,
     /// `MeshStandardMaterial.envMap` on a PBR material, which
     /// `NodeMaterial.setupEnvironment()` turns into `EnvironmentNode(
     /// pmremTexture( envMap ) )` rather than a plain cube read. The handle
@@ -371,6 +406,9 @@ pub struct MeshBasicNodeMaterial {
     pub specular: Color,
     /// `MeshPhongMaterial.shininess` — the Blinn-Phong specular exponent.
     pub shininess: f64,
+    /// `MeshPhongNodeMaterial.shininessNode` — replaces the
+    /// `materialShininess` uniform.
+    pub shininess_node: Option<NodeRef>,
     /// `Material.emissive` — the uniform tail `NodeMaterial.setupLighting()`
     /// adds to `outgoingLight` on a lit material.
     pub emissive: Color,
@@ -485,18 +523,34 @@ pub struct MeshBasicNodeMaterial {
     pub ao_map_intensity: f64,
     /// `material.lightMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) —
-    /// read by [`material_light_map`](crate::nodes::tsl::material_light_map)
-    /// only: three's `setupLightMap()` (an `IrradianceNode` in the lights
-    /// list) is not ported, so the material's own flow does not apply it.
+    /// baked indirect light. `setupLightMap()` adds
+    /// [`material_light_map`](crate::nodes::tsl::material_light_map) to the
+    /// `irradiance` (`IrradianceNode`); on Basic it replaces the constant
+    /// white indirect light (`BasicLightMapNode`).
     pub light_map: Option<Texture>,
     /// `material.lightMapIntensity`, on the same materials as
     /// [`light_map`](Self::light_map) — the `materialLightMap` scale.
     pub light_map_intensity: f64,
     /// `material.specularMap` (`MeshBasicMaterial`, `MeshLambertMaterial`,
-    /// `MeshPhongMaterial`) — read by
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength)
-    /// only; the Phong flow does not apply it.
+    /// `MeshPhongMaterial`) — its red channel is
+    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
+    /// which scales Phong's direct specular lobe and the
+    /// [`env_map`](Self::env_map) blend.
     pub specular_map: Option<Texture>,
+    /// `NodeMaterial.aoNode` — replaces `materialAO`, map included, in
+    /// `setupAmbientOcclusion()`.
+    pub ao_node: Option<NodeRef>,
+    /// `material.displacementMap` — its red channel moves each vertex along
+    /// its normal in `setupPosition()`, on every kind and in the shadow pass.
+    pub displacement_map: Option<Texture>,
+    /// `material.displacementScale` — scales
+    /// [`displacement_map`](Self::displacement_map)'s texel.
+    pub displacement_scale: f64,
+    /// `material.displacementBias` — added to the scaled texel.
+    pub displacement_bias: f64,
+    /// `MeshMatcapMaterial.matcap` — the lit-sphere image the
+    /// [`Matcap`](MaterialKind::Matcap) kind reads; a grey ramp without one.
+    pub matcap: Option<Texture>,
     /// `MeshStandardMaterial.bumpMap` / `.bumpScale` — `BumpMapNode`.
     pub bump_map: Option<Texture>,
     /// `MeshStandardMaterial.bumpScale` — scales [`bump_map`](Self::bump_map)'s
@@ -529,19 +583,33 @@ pub struct MeshBasicNodeMaterial {
     pub sheen: f64,
     /// `MeshPhysicalMaterial.sheenColor` — the sheen lobe's tint.
     pub sheen_color: Color,
+    /// `MeshPhysicalMaterial.sheenColorMap` — `MaterialNode.SHEEN` multiplies
+    /// the tint by the texel's colour.
+    pub sheen_color_map: Option<Texture>,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     pub sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.sheenRoughnessMap` —
+    /// `MaterialNode.SHEEN_ROUGHNESS` multiplies the roughness by the
+    /// texel's alpha, before the clamp.
+    pub sheen_roughness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
-    /// the energy-preserving Oren–Nayar one (EON). `diffuseRoughnessMap` is
-    /// not ported: no graded page carries one.
+    /// the energy-preserving Oren–Nayar one (EON).
     pub diffuse_roughness: f64,
+    /// `MeshPhysicalMaterial.diffuseRoughnessMap` —
+    /// `MaterialNode.DIFFUSE_ROUGHNESS` multiplies
+    /// [`diffuse_roughness`](Self::diffuse_roughness) by the texel's red channel.
+    pub diffuse_roughness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.ior` — drives the dielectric F0 that
     /// `setupSpecular()` derives before `specular_color` modulates it.
     pub ior: f64,
     /// `MeshPhysicalMaterial.specularIntensity` — `KHR_materials_specular`.
     pub specular_intensity: f64,
+    /// `MeshPhysicalMaterial.specularIntensityMap` —
+    /// `MaterialNode.SPECULAR_INTENSITY` multiplies the intensity by the
+    /// texel's alpha.
+    pub specular_intensity_map: Option<Texture>,
     /// `MeshPhysicalMaterial.specularColor` — `KHR_materials_specular`.
     pub specular_color: Color,
     /// `material.specularNode`.
@@ -554,6 +622,9 @@ pub struct MeshBasicNodeMaterial {
     /// `Material.normalScale` — scales [`normal_map`](Self::normal_map)'s `x`
     /// and `y` before it perturbs the surface normal.
     pub normal_scale: crate::math::Vector2,
+    /// `material.normalMapType` — the space [`normal_map`](Self::normal_map)
+    /// stores its directions in.
+    pub normal_map_type: NormalMapType,
     /// `MeshPhysicalMaterial.specularColorMap` — multiplies `specularColor`.
     pub specular_color_map: Option<Texture>,
     /// `MeshPhysicalMaterial.anisotropy` / `.anisotropyRotation` /
@@ -624,6 +695,13 @@ pub struct MeshBasicNodeMaterial {
     pub attenuation_distance: f64,
     /// `MeshPhysicalMaterial.attenuationColor` — `KHR_materials_volume`.
     pub attenuation_color: Color,
+    /// `MeshPhysicalMaterial.dispersion` — `KHR_materials_dispersion`. Above
+    /// zero (`useDispersion`), a transmissive material refracts red, green and
+    /// blue each at its own index.
+    pub dispersion: f64,
+    /// `MeshPhysicalNodeMaterial`'s node inputs, each replacing the uniform
+    /// and the map of the same name.
+    pub physical_nodes: PhysicalNodes,
     /// `material.normalNode` — e.g. `normalMap( texture( map ) )`.
     pub normal_node: Option<NodeRef>,
     /// `NodeMaterial.positionNode` — replaces `positionLocal`.
@@ -763,6 +841,9 @@ pub struct MeshBasicNodeMaterial {
     pub context_node: Option<crate::nodes::ContextValue>,
     /// `Material.side` — which face(s) are drawn.
     pub side: Side,
+    /// `Material.shadowSide` — which face(s) cast shadows. `None` is three's
+    /// `null`: the opposite of [`side`](Self::side), or `side` itself under VSM.
+    pub shadow_side: Option<Side>,
     /// `Material.visible` — `_projectObject()` skips an object whose material is
     /// not visible.
     pub visible: bool,
@@ -861,6 +942,81 @@ pub struct MeshBasicNodeMaterial {
     pub name: &'static str,
 }
 
+/// `MeshPhysicalNodeMaterial`'s node inputs (`clearcoatNode`, `sheenNode`, …).
+///
+/// Each one set replaces its `material*` accessor, uniform and map together.
+/// `clearcoat`, `sheen`, `iridescence`, `anisotropy`, `diffuse_roughness`,
+/// `transmission` and `dispersion` also turn their feature on, as three's
+/// `use*` getters do (`value > 0 || node !== null`). Read by
+/// [`Physical`](MaterialKind::Physical) only.
+#[derive(Clone, Debug, Default)]
+pub struct PhysicalNodes {
+    /// `clearcoatNode` — a `float`.
+    pub clearcoat: Option<NodeRef>,
+    /// `clearcoatRoughnessNode` — a `float`.
+    pub clearcoat_roughness: Option<NodeRef>,
+    /// `clearcoatNormalNode` — a view-space `vec3`.
+    pub clearcoat_normal: Option<NodeRef>,
+    /// `diffuseRoughnessNode` — a `float`.
+    pub diffuse_roughness: Option<NodeRef>,
+    /// `sheenNode` — the `vec3` tint, intensity included.
+    pub sheen: Option<NodeRef>,
+    /// `sheenRoughnessNode` — a `float`, used unclamped.
+    pub sheen_roughness: Option<NodeRef>,
+    /// `iridescenceNode` — a `float`.
+    pub iridescence: Option<NodeRef>,
+    /// `iridescenceIORNode` — a `float`.
+    pub iridescence_ior: Option<NodeRef>,
+    /// `iridescenceThicknessNode` — a `float`, in nanometres.
+    pub iridescence_thickness: Option<NodeRef>,
+    /// `specularIntensityNode` — a `float`.
+    pub specular_intensity: Option<NodeRef>,
+    /// `specularColorNode` — a `vec3`.
+    pub specular_color: Option<NodeRef>,
+    /// `iorNode` — a `float`.
+    pub ior: Option<NodeRef>,
+    /// `transmissionNode` — a `float`.
+    pub transmission: Option<NodeRef>,
+    /// `thicknessNode` — a `float`.
+    pub thickness: Option<NodeRef>,
+    /// `attenuationDistanceNode` — a `float`.
+    pub attenuation_distance: Option<NodeRef>,
+    /// `attenuationColorNode` — a `vec3`.
+    pub attenuation_color: Option<NodeRef>,
+    /// `dispersionNode` — a `float`.
+    pub dispersion: Option<NodeRef>,
+    /// `anisotropyNode` — the `vec2` direction scaled by the strength.
+    pub anisotropy: Option<NodeRef>,
+}
+
+impl PhysicalNodes {
+    /// Whether any input is set.
+    pub(crate) fn any(&self) -> bool {
+        [
+            &self.clearcoat,
+            &self.clearcoat_roughness,
+            &self.clearcoat_normal,
+            &self.diffuse_roughness,
+            &self.sheen,
+            &self.sheen_roughness,
+            &self.iridescence,
+            &self.iridescence_ior,
+            &self.iridescence_thickness,
+            &self.specular_intensity,
+            &self.specular_color,
+            &self.ior,
+            &self.transmission,
+            &self.thickness,
+            &self.attenuation_distance,
+            &self.attenuation_color,
+            &self.dispersion,
+            &self.anisotropy,
+        ]
+        .iter()
+        .any(|node| node.is_some())
+    }
+}
+
 impl Default for MeshBasicNodeMaterial {
     fn default() -> Self {
         Self {
@@ -877,6 +1033,7 @@ impl Default for MeshBasicNodeMaterial {
             // does not override `specularNode`.
             specular: Color::from_hex(0x111111),
             shininess: 30.0,
+            shininess_node: None,
             emissive: Color::new(0.0, 0.0, 0.0),
             emissive_intensity: 1.0,
             flat_shading: false,
@@ -904,6 +1061,11 @@ impl Default for MeshBasicNodeMaterial {
             light_map: None,
             light_map_intensity: 1.0,
             specular_map: None,
+            ao_node: None,
+            displacement_map: None,
+            displacement_scale: 1.0,
+            displacement_bias: 0.0,
+            matcap: None,
             bump_map: None,
             bump_scale: 1.0,
             // `MeshPhysicalMaterial` defaults.
@@ -913,14 +1075,19 @@ impl Default for MeshBasicNodeMaterial {
             clearcoat_roughness_map: None,
             sheen: 0.0,
             sheen_color: Color::new(0.0, 0.0, 0.0),
+            sheen_color_map: None,
             sheen_roughness: 1.0,
+            sheen_roughness_map: None,
             diffuse_roughness: 0.0,
+            diffuse_roughness_map: None,
             ior: 1.5,
             specular_intensity: 1.0,
+            specular_intensity_map: None,
             specular_color: Color::new(1.0, 1.0, 1.0),
             specular_node: None,
             normal_map: None,
             normal_scale: crate::math::Vector2::new(1.0, 1.0),
+            normal_map_type: NormalMapType::TangentSpace,
             specular_color_map: None,
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
@@ -940,11 +1107,14 @@ impl Default for MeshBasicNodeMaterial {
             thickness_map: None,
             attenuation_distance: f64::INFINITY,
             attenuation_color: Color::new(1.0, 1.0, 1.0),
+            dispersion: 0.0,
+            physical_nodes: PhysicalNodes::default(),
             normal_node: None,
             position_node: None,
             reflectivity: 1.0,
             refraction_ratio: 0.98,
             env_map: None,
+            combine: Combine::Multiply,
             pmrem_env: None,
             env_map_intensity: 1.0,
             env_map_rotation: crate::math::Euler::default(),
@@ -982,6 +1152,7 @@ impl Default for MeshBasicNodeMaterial {
             backdrop_alpha_node: None,
             mrt_node: None,
             side: Side::Front,
+            shadow_side: None,
             visible: true,
             transparent: false,
             force_single_pass: false,
@@ -1053,23 +1224,10 @@ impl MeshBasicNodeMaterial {
             .collect()
     }
 
-    /// The maps set on this material that the built-in lighting flow does not
-    /// apply but that an accessor does read: `lightMap` (three's
-    /// `setupLightMap()`, an `IrradianceNode` in the lights list, is not
-    /// ported) reaches a shader only through
-    /// [`material_light_map`](crate::nodes::tsl::material_light_map), and
-    /// Phong's `specularMap` only through
-    /// [`material_specular_strength`](crate::nodes::tsl::material_specular_strength),
-    /// in a node the application builds. Not in
-    /// [`unsupported_fields`](Self::unsupported_fields), so
-    /// [`check_supported`](Self::check_supported) passes them; the renderer
-    /// still says once per material that the flow leaves them out.
-    pub(crate) fn accessor_only_fields(&self) -> Vec<&'static str> {
-        fields::ACCESSOR_ONLY
-            .iter()
-            .filter(|field| field.is_set(self))
-            .map(|field| field.name())
-            .collect()
+    /// `useTransmission` — `transmission > 0 || transmissionNode !== null`:
+    /// what routes a draw through the transmission pass.
+    pub(crate) fn uses_transmission(&self) -> bool {
+        self.transmission > 0.0 || self.physical_nodes.transmission.is_some()
     }
 
     /// `Err(Error::Unsupported)` for the first of
@@ -1163,11 +1321,35 @@ impl MeshBasicNodeMaterial {
         })
     }
 
+    /// `RenderList`'s `needsDoublePass( material )`: a transmissive
+    /// `DoubleSide` material draws its back faces ahead of the transparent
+    /// list, whatever `transparent` says.
+    pub(crate) fn needs_double_pass(&self) -> bool {
+        self.uses_transmission() && self.side == Side::Double && !self.force_single_pass
+    }
+
+    /// This material as `scene.overrideMaterial` draws an object that has
+    /// `source`: `Renderer.renderObject()` copies onto it what decides the
+    /// object's silhouette and blending.
+    pub(crate) fn overriding(&self, source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial {
+        let mut material = self.clone();
+        if source.position_node.is_some() {
+            material.position_node = source.position_node.clone();
+        }
+        material.alpha_test = source.alpha_test;
+        material.alpha_map = source.alpha_map.clone();
+        material.displacement_map = source.displacement_map.clone();
+        material.displacement_scale = source.displacement_scale;
+        material.displacement_bias = source.displacement_bias;
+        material.transparent = source.in_transparent_list();
+        material
+    }
+
     /// `RenderList.push()`'s choice of list: `transparent === true ||
-    /// transmission > 0 || backdropNode` — a material that reads the frame
-    /// has to be drawn after it.
+    /// transmission > 0 || transmissionNode || backdropNode` — a material that
+    /// reads the frame has to be drawn after it.
     pub(crate) fn in_transparent_list(&self) -> bool {
-        self.transparent || self.transmission > 0.0 || self.backdrop_node.is_some()
+        self.transparent || self.uses_transmission() || self.backdrop_node.is_some()
     }
 
     /// `NodeBuilder.isOpaque()` — `transparent === false && blending ===
@@ -1302,8 +1484,7 @@ impl MeshBasicNodeMaterial {
     /// `opacity_node` feed `alpha_test`/`alpha_hash`/`mask_node` discards only,
     /// while output alpha is always `opacity` (even when opaque; set
     /// `transparent` to blend). No `RGBA`/`RGB`/`RGDepthPacking` (use a
-    /// [`DepthTexture`](crate::DepthTexture) or `HalfFloat` target) or
-    /// `displacementMap` (use `position_node`).
+    /// [`DepthTexture`](crate::DepthTexture) or `HalfFloat` target).
     pub fn depth() -> Self {
         let depth = crate::nodes::tsl::frag_coord().z().one_minus();
         Self {
@@ -1356,6 +1537,18 @@ impl MeshBasicNodeMaterial {
             color,
             gradient_map,
             lights: true,
+            refraction_ratio: 0.0,
+            ..Self::default()
+        }
+    }
+
+    /// `new MeshMatcapNodeMaterial( { matcap } )` — `MeshMatcapMaterial` under
+    /// `WebGPURenderer`: white, unlit, fogged, coloured by the lit-sphere
+    /// image, or by a grey ramp without one.
+    pub fn matcap(matcap: Option<Texture>) -> Self {
+        Self {
+            kind: MaterialKind::Matcap,
+            matcap,
             refraction_ratio: 0.0,
             ..Self::default()
         }
@@ -1415,6 +1608,10 @@ pub type MeshLambertNodeMaterial = MeshBasicNodeMaterial;
 /// three.js' name for a `NodeMaterial` whose kind is `Toon` — see
 /// [`MeshBasicNodeMaterial::toon`].
 pub type MeshToonNodeMaterial = MeshBasicNodeMaterial;
+
+/// three.js' name for a `NodeMaterial` whose kind is `Matcap` — see
+/// [`MeshBasicNodeMaterial::matcap`](fn@MeshBasicNodeMaterial::matcap).
+pub type MeshMatcapNodeMaterial = MeshBasicNodeMaterial;
 
 /// three.js' name for a `NodeMaterial` whose kind is `Sprite`.
 pub type SpriteNodeMaterial = MeshBasicNodeMaterial;
@@ -1516,6 +1713,12 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.clearcoat_normal_map,
             &m.transmission_map,
             &m.thickness_map,
+            &m.displacement_map,
+            &m.matcap,
+            &m.sheen_color_map,
+            &m.sheen_roughness_map,
+            &m.specular_intensity_map,
+            &m.diffuse_roughness_map,
         ] {
             map.as_ref()
                 .map(|t| {

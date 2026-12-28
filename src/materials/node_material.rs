@@ -4,6 +4,7 @@
 
 use super::environment;
 use super::fields::{Field, Flow};
+use super::material_lightings;
 use super::phong::{self, LightDesc};
 use super::physical::{self, Physical, PhysicalFeatures};
 use super::toon;
@@ -95,8 +96,9 @@ pub struct SetupContext {
     /// normal attribute instead of the `dFdx`/`dFdy` term, because the
     /// derivative would be taken of a constant. `webgpu_deferred`'s resolve
     /// quad is exactly that case: a `MeshStandardNodeMaterial` on the
-    /// two-attribute quad geometry. It changes the generated WGSL, so it
-    /// belongs in the dynamic cache key.
+    /// two-attribute quad geometry. `NodeBuilder.isFlatShading()` reads it
+    /// too: such a geometry shades with `normalFlat`. It changes the generated
+    /// WGSL, so it belongs in the dynamic cache key.
     pub geometry_missing_normal: bool,
     /// `builder.geometry.hasAttribute( 'tangent' )`. A glTF primitive with a
     /// `TANGENT` accessor gets three's attribute tangent frame; anything else
@@ -284,8 +286,7 @@ pub fn shadow_material(source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial 
 /// ```
 ///
 /// — VSM draws the faces the material itself draws, where every other type
-/// draws the opposite ones. (The port has no `material.shadowSide`; it is
-/// always `null` on the ladder.)
+/// draws the opposite ones.
 #[doc(hidden)]
 pub fn shadow_material_for(
     source: &MeshBasicNodeMaterial,
@@ -295,18 +296,20 @@ pub fn shadow_material_for(
     material.name = "ShadowMaterial";
     material.blending = Blending::No;
     material.fog = false;
-    // `overrideMaterial.transparent = material.transparent`, and
-    // `_shadowSide[ material.side ]` — the shadow pass draws the *back* faces
-    // of a front-sided material, which is where the shadow pipelines'
-    // `frontFace: cw` comes from.
-    material.transparent = source.transparent;
-    material.side = match (shadow_type.resolved(), source.side) {
-        (crate::lights::ShadowMapType::Vsm, side) => side,
-        (_, Side::Front) => Side::Back,
-        (_, Side::Back) => Side::Front,
-        // `_shadowSide = { [ DoubleSide ]: DoubleSide }`.
-        (_, Side::Double) => Side::Double,
-    };
+    // `material.transparent || transmission > 0 || transmissionNode ||
+    // backdropNode`, and `material.shadowSide ?? _shadowSide[ material.side ]`
+    // — the shadow pass draws the *back* faces of a front-sided material,
+    // which is where the shadow pipelines' `frontFace: cw` comes from.
+    material.transparent = source.in_transparent_list();
+    material.side = source
+        .shadow_side
+        .unwrap_or(match (shadow_type.resolved(), source.side) {
+            (crate::lights::ShadowMapType::Vsm, side) => side,
+            (_, Side::Front) => Side::Back,
+            (_, Side::Back) => Side::Front,
+            // `_shadowSide = { [ DoubleSide ]: DoubleSide }`.
+            (_, Side::Double) => Side::Double,
+        });
 
     // `shadowRGB = vec3( 0 )`, `shadowAlpha = float( 1 )` — or the
     // `castShadowNode`'s `.rgb` / `.a` — and the source material's own colour
@@ -346,6 +349,11 @@ pub fn shadow_material_for(
     // material.alphaMap`: a cut-away texel casts no shadow.
     material.alpha_test = source.alpha_test;
     material.alpha_map = source.alpha_map.clone();
+    // `.displacementMap`, `.displacementScale` and `.displacementBias`: the
+    // shadow is cast by the displaced surface.
+    material.displacement_map = source.displacement_map.clone();
+    material.displacement_scale = source.displacement_scale;
+    material.displacement_bias = source.displacement_bias;
     // `Fn( ( [ color ] ) => { maskNode.not().discard(); return color; } )`.
     material.mask_node = mask.cloned();
     // `Renderer._getShadowNodes()` (`src/renderers/common/Renderer.js:3628-3634`
@@ -568,14 +576,25 @@ fn setup_overridden(
     ctx: &SetupContext,
     fog: Option<&FogNode>,
 ) -> MaterialFlow {
-    let normal = with_material_side(material.side, || {
+    // `NodeBuilder.isFlatShading()`.
+    let flat_shading = material.flat_shading || ctx.geometry_missing_normal;
+    let normal = with_material_normal(None, flat_shading, material.side, || {
+        // `MeshBasicNodeMaterial.setupNormal()`: `negateOnBackSide(
+        // normalViewGeometry )`, "not affected by normal and bump maps".
+        if material.kind == MaterialKind::Basic {
+            return Some(negated_on_back_side(normal_view_geometry()));
+        }
         match (
             &material.normal_node,
             &material.normal_map,
             &material.bump_map,
         ) {
             (Some(node), _, _) => Some(node.clone()),
-            (None, Some(map), _) => Some(normal_map_scaled(texture(map), material_normal_scale())),
+            (None, Some(map), _) => Some(normal_map_typed(
+                map,
+                material_normal_scale(),
+                material.normal_map_type,
+            )),
             (None, None, Some(bump)) => Some(bump_map(bump, material_bump_scale())),
             (None, None, None) => None,
         }
@@ -597,11 +616,18 @@ fn setup_overridden(
     // `MaterialNode.CLEARCOAT_NORMAL` is the clearcoat normal map through the
     // same `NORMAL` sub-build the base normal map uses, which is why the two
     // share one `NORMAL_TBNViewMatrix` in the dump.
-    let clearcoat_normal = with_material_side(material.side, || {
-        material
-            .clearcoat_normal_map
-            .as_ref()
-            .map(|map| normal_map_scaled(texture(map), material_clearcoat_normal_scale()))
+    let clearcoat_normal = with_material_normal(None, flat_shading, material.side, || {
+        match (
+            &material.physical_nodes.clearcoat_normal,
+            &material.clearcoat_normal_map,
+        ) {
+            (Some(node), _) => Some(to_vec3(node.clone())),
+            (None, Some(map)) => Some(normal_map_scaled(
+                texture(map),
+                material_clearcoat_normal_scale(),
+            )),
+            (None, None) => None,
+        }
     });
     // `materialMetalness` / `materialRoughness`, one node each for the whole
     // setup — the material's own `Metalness` / `Roughness` and a deferred MRT
@@ -623,7 +649,7 @@ fn setup_overridden(
         Some(map) => reference(material_roughness().mul(texture(map).y())),
         None => material_roughness(),
     };
-    with_material_normal(normal, material.flat_shading, material.side, || {
+    with_material_normal(normal, flat_shading, material.side, || {
         with_clearcoat_normal(clearcoat_normal, || {
             with_material_values(metalness_value, roughness_value, || {
                 with_material_position_view(position_view, || setup_inner(material, ctx, fog))
@@ -664,7 +690,9 @@ fn setup_inner(
         pre_vertex.extend(crate::nodes::skinning::skinning(entry));
     }
 
-    //
+    // `if ( material.displacementMap )` — third, along the skinned normal.
+    material_lightings::displacement(material, &mut pre_vertex);
+
     // `material.positionNode` is applied *before* the instance transform. three
     // r186 does the reverse (`NodeMaterial.js:798` instancing, then `:804`
     // `positionLocal.assign( positionNode )`), which throws the instance matrix
@@ -1229,7 +1257,7 @@ fn setup_normal_flow(
 }
 
 /// The fragment flow of a kind with no lighting model of its own
-/// ([`Flow::Unlit`]): Basic, Sprite, Points and Line2.
+/// ([`Flow::Unlit`]): Basic, Matcap, Sprite, Points and the lines.
 #[inline(never)]
 fn setup_unlit_flow(
     material: &MeshBasicNodeMaterial,
@@ -1245,16 +1273,15 @@ fn setup_unlit_flow(
     if material.kind == MaterialKind::LineDashed {
         setup_line_dashed_variants(material, fragment);
     }
-    let basic_ao = has_ao && material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
-    // Only `MeshBasicNodeMaterial.setupEnvironment()` wraps the env map in
-    // a `BasicEnvironmentNode`. `SpriteNodeMaterial`, `PointsNodeMaterial`
-    // and `Line2NodeMaterial` also reach this flow but override no
-    // `setupEnvironment()`, and `NodeMaterial.lights` is false for them,
-    // so three never samples their `envMap` (#253).
-    let basic_env_map = material
-        .env_map
-        .as_ref()
-        .filter(|_| material.kind.table().reads(Field::EnvMap));
+    if material.kind == MaterialKind::Matcap {
+        material_lightings::matcap(material, fragment);
+    }
+    // `setupMaterialLightings()`, which only `lights = true` and
+    // `renderer.lighting.enabled` run.
+    let material_lighting = material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
+    let basic_ao = has_ao && material_lighting;
+    let basic_light_map = material.light_map.is_some() && material_lighting;
+    let basic_env_map = material_lightings::basic_env_map(material).filter(|_| material_lighting);
 
     // `NodeMaterial.setupLighting()` for a material with no lighting model
     // of its own: `lights = this.lights || this.lightsNode !== null`, and
@@ -1284,7 +1311,10 @@ fn setup_unlit_flow(
             &|base| backdrop_blend(material, base),
             fragment,
         )
-    } else if basic_env_map.is_some() || basic_ao || (material.backdrop_node.is_some() && basic_lit)
+    } else if basic_env_map.is_some()
+        || basic_light_map
+        || basic_ao
+        || (material.backdrop_node.is_some() && basic_lit)
     {
         // `BasicLightingModel`: `indirect()` makes the diffuse colour
         // the indirect light, and `LightsNode.setup()` sums it — or
@@ -1293,16 +1323,7 @@ fn setup_unlit_flow(
         if basic_ao {
             ao_lighting_node(fragment);
         }
-        fragment.push(indirect_diffuse().assign(vec4(0.0, 0.0, 0.0, 0.0).xyz()));
-        fragment.push(
-            indirect_diffuse().assign(
-                vec4_join(vec![indirect_diffuse(), float(1.0)])
-                    .add(vec4(1.0, 1.0, 1.0, 0.0))
-                    .xyz(),
-            ),
-        );
-        fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(ambient_occlusion())));
-        fragment.push(indirect_diffuse().assign(indirect_diffuse().mul(diffuse_color().xyz())));
+        material_lightings::basic_indirect(material, basic_light_map, fragment);
         fragment.push(total_diffuse().assign(backdrop_blend(
             material,
             direct_diffuse().add(indirect_diffuse()),
@@ -1310,17 +1331,9 @@ fn setup_unlit_flow(
         fragment.push(total_specular().assign(direct_specular().add(indirect_specular())));
         fragment.push(outgoing_light().assign(total_diffuse().add(total_specular())));
 
-        // `MeshBasicNodeMaterial.setupEnvironment()` →
-        // `BasicEnvironmentNode( cubeTexture( envMap ) )`, sampled along the
-        // reflect vector and blended in by `reflectivity`.
         if let Some(env_map) = basic_env_map {
-            let dir = material_env_rotation().mul(vec4_join(vec![reflect_vector(), float(1.0)]));
-            let env = cube_texture(env_map, dir);
-            fragment.push(outgoing_light().assign(mix(
-                outgoing_light(),
-                outgoing_light().mul(env.xyz()),
-                float(1.0).mul(material_reflectivity()),
-            )));
+            let strength = material_specular_strength(material);
+            material_lightings::basic_finish(material, env_map, strength, fragment);
         }
         outgoing_light()
     } else {
@@ -1507,13 +1520,7 @@ fn setup_shadow_flow(
         fragment.push(outgoing_light().assign(diffuse_color().xyz()));
         outgoing_light()
     } else {
-        // `NodeMaterial.setupOutgoingLight()` when `LightsNode` does not run.
-        let base = if material.lights {
-            vec3(0.0, 0.0, 0.0)
-        } else {
-            diffuse_color().xyz()
-        };
-        backdrop_blend(material, base)
+        outgoing_without_lighting(material)
     };
 
     // `setupLighting()`'s EMISSIVE tail: `ShadowMaterial` has no `emissive`
@@ -1559,7 +1566,11 @@ fn setup_phong(
 
     // setupVariants: `PhongLightingModel` reads these three properties.
     if specular {
-        fragment.push(shininess().assign(max(material_shininess(), float(0.0001))));
+        let shininess_value = match &material.shininess_node {
+            Some(node) => to_float(node.clone()),
+            None => material_shininess(),
+        };
+        fragment.push(shininess().assign(max(shininess_value, float(0.0001))));
         let specular_value = match &material.specular_node {
             Some(node) => node.clone().xyz(),
             None => material_specular(),
@@ -1571,10 +1582,24 @@ fn setup_phong(
     // its statements land after this.
     fragment.extend(clip_alpha);
 
-    let outgoing = if material.lights {
-        // `LightsNode`: the scene's lights, or the selective subset the
-        // material's `lights( [ … ] )` node names.
-        let lights = material_lights(material, ctx);
+    // `setupMaterialLightings()`: `PhongLightingModel extends
+    // BasicLightingModel`, so the environment map blends in `finish()`.
+    let scene_lighting = material.lights && !ctx.lighting_disabled;
+    let env_map = material_lightings::basic_env_map(material).filter(|_| scene_lighting);
+    let has_material_lightings =
+        scene_lighting && (env_map.is_some() || material.light_map.is_some() || has_ao);
+    // `LightsNode`: the scene's lights, or the selective subset the
+    // material's `lights( [ … ] )` node names.
+    let lights = if material.lights {
+        material_lights(material, ctx)
+    } else {
+        Vec::new()
+    };
+
+    let outgoing = if has_material_lightings || !lights.is_empty() {
+        // `materialSpecularStrength`: one node, read by every direct lobe and
+        // by the environment blend.
+        let specular_strength = material_specular_strength(material);
         let ambient: Vec<usize> = lights
             .iter()
             .filter(|light| light.kind == LightKind::Ambient)
@@ -1615,17 +1640,20 @@ fn setup_phong(
                 phong::direct_light(
                     light,
                     material.received_shadow_position_node.as_ref(),
-                    specular,
+                    specular.then_some(&specular_strength),
                     fragment,
                 );
             }
         }
 
-        // `AONode`, after the scene's lights and before `indirect()`. A pass
-        // with lighting disabled collects no `materialLightings`, so no
-        // `AONode` either.
-        if has_ao && !ctx.lighting_disabled {
-            ao_lighting_node(fragment);
+        // `materialLightings`, after the scene's lights and before
+        // `indirect()`: the light map, then the `AONode`. A pass with
+        // lighting disabled collects none.
+        if scene_lighting {
+            material_lightings::light_map_irradiance(material, fragment);
+            if has_ao {
+                ao_lighting_node(fragment);
+            }
         }
 
         // The tail every lit material shares.
@@ -1646,14 +1674,28 @@ fn setup_phong(
         )));
         fragment.push(total_specular().assign(direct_specular().add(indirect_specular())));
         fragment.push(outgoing_light().assign(total_diffuse().add(total_specular())));
+        if let Some(env_map) = env_map {
+            material_lightings::basic_finish(material, env_map, specular_strength, fragment);
+        }
         outgoing_light()
     } else {
-        // `lights = false` — the example's light spheres.
-        diffuse_color().xyz()
+        outgoing_without_lighting(material)
     };
 
     // `Output = max( vec4( outgoingLight + EmissiveColor, DiffuseColor.w ), 0 )`.
     vec4_join(vec![outgoing.add(emissive_color()), diffuse_color().w()]).max(float(0.0))
+}
+
+/// What `NodeMaterial.setupLighting()` returns when `LightsNode` does not run:
+/// `setupOutgoingLight()`, black for a material that wanted lights and its
+/// diffuse colour for one that did not, under the backdrop.
+fn outgoing_without_lighting(material: &MeshBasicNodeMaterial) -> NodeRef {
+    let base = if material.lights {
+        vec3(0.0, 0.0, 0.0)
+    } else {
+        diffuse_color().xyz()
+    };
+    backdrop_blend(material, base)
 }
 
 /// `material.backdropNode` over `base`: `LightsNode.setup()`'s blend into
@@ -1695,8 +1737,8 @@ fn material_lights(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Vec<
 }
 
 /// `NodeMaterial.setupAmbientOcclusion()` — `AmbientOcclusion.assign( aoNode )`
-/// when the material has an `aoMap`, the pass has a `builtinAOContext`, or
-/// both. Returns whether it assigned, which is three's
+/// when the material has an `aoNode` or `aoMap`, the pass has a
+/// `builtinAOContext`, or both. Returns whether it assigned, which is three's
 /// `builder.context.ambientOcclusion` being set — what makes
 /// `setupMaterialLightings()` push the `AONode` the lighting models multiply
 /// their `ambientOcclusion` var by.
@@ -1718,7 +1760,12 @@ fn setup_ambient_occlusion(
     ctx: &SetupContext,
     fragment: &mut Vec<NodeRef>,
 ) -> bool {
-    let map_ao = material.ao_map.as_ref().map(|_| material_ao(material));
+    // `this.aoNode ?? materialAO`.
+    let map_ao = match (&material.ao_node, &material.ao_map) {
+        (Some(node), _) => Some(to_float(node.clone())),
+        (None, Some(_)) => Some(material_ao(material)),
+        (None, None) => None,
+    };
     // `builtinAOContext`'s `getAO`: `if ( material.transparent === true )
     // return inputNode;`.
     let context_ao = ctx
@@ -1772,6 +1819,21 @@ fn material_emissive_value(material: &MeshBasicNodeMaterial) -> NodeRef {
     }
 }
 
+/// `node ? float( node ) : material*` — how `MeshPhysicalNodeMaterial` reads
+/// each scalar input.
+fn float_input(node: &Option<NodeRef>, accessor: impl FnOnce() -> NodeRef) -> NodeRef {
+    match node {
+        Some(node) => to_float(node.clone()),
+        None => accessor(),
+    }
+}
+
+/// A `MaterialNode` product read more than once: spelt out at each read over
+/// one texture var, as three's `ReferenceNode` is (see `setup_overridden`).
+fn shared_product(value: NodeRef, texel: NodeRef) -> NodeRef {
+    context(value.mul(texel), crate::nodes::node::ContextValue::new())
+}
+
 /// `MeshStandardNodeMaterial`'s fragment flow: `setupDiffuseColor`,
 /// `setupVariants` (metalness / roughness / specular / diffuse contribution),
 /// then the `LightsNode` loop with `PhysicalLightingModel`. Read off
@@ -1821,21 +1883,31 @@ fn setup_standard(
         // `specularColor` (times `specularColorMap`) and scaled by
         // `specularIntensity` — which is also the F90. This block is the entire
         // delta over the Standard material above.
-        fragment.push(ior().assign(material_ior()));
+        let nodes = &material.physical_nodes;
+        fragment.push(ior().assign(float_input(&nodes.ior, material_ior)));
         // `pow2( ior.sub( 1 ).div( ior.add( 1 ) ) )` — the quotient is read
         // twice, so it is a var.
         let f0 = to_var(None, ior().sub(float(1.0)).div(ior().add(float(1.0))));
-        let specular = match &material.specular_color_map {
-            Some(map) => material_specular_color().mul(texture(map).xyz()),
-            None => material_specular_color(),
+        let specular = match (&nodes.specular_color, &material.specular_color_map) {
+            (Some(node), _) => to_vec3(node.clone()),
+            (None, Some(map)) => material_specular_color().mul(texture(map).xyz()),
+            (None, None) => material_specular_color(),
         };
+        // `MaterialNode.SPECULAR_INTENSITY`: times the map's alpha. One node,
+        // read by F0 and by F90.
+        let specular_intensity = float_input(&nodes.specular_intensity, || {
+            match &material.specular_intensity_map {
+                Some(map) => shared_product(material_specular_intensity(), texture(map).w()),
+                None => material_specular_intensity(),
+            }
+        });
         fragment.push(
             specular_color().assign(
                 f0.clone()
                     .mul(f0)
                     .mul(specular)
                     .min(vec3(1.0, 1.0, 1.0))
-                    .mul(material_specular_intensity()),
+                    .mul(specular_intensity.clone()),
             ),
         );
         fragment.push(specular_color_blended().assign(mix(
@@ -1843,11 +1915,7 @@ fn setup_standard(
             diffuse_color().xyz(),
             metalness(),
         )));
-        fragment.push(specular_f90().assign(mix(
-            material_specular_intensity(),
-            float(1.0),
-            metalness(),
-        )));
+        fragment.push(specular_f90().assign(mix(specular_intensity, float(1.0), metalness())));
     } else {
         // `setupSpecular()`: a dielectric F0 of 0.04, blended towards the
         // albedo by metalness, and an F90 of 1.
@@ -1866,28 +1934,45 @@ fn setup_standard(
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
     // retroreflection, iridescence, then anisotropy.
     //
-    // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
-    // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
-    let use_diffuse_roughness =
-        table.reads(Field::DiffuseRoughness) && material.diffuse_roughness > 0.0;
+    // Each `use*` getter is `value > 0 || node !== null`.
+    let nodes = &material.physical_nodes;
+    let uses = |field, value: f64, node: &Option<NodeRef>| {
+        table.reads(field) && (value > 0.0 || node.is_some())
+    };
+
+    // DIFFUSE ROUGHNESS — `DiffuseRoughness` is the clamped input.
+    let use_diffuse_roughness = uses(
+        Field::DiffuseRoughness,
+        material.diffuse_roughness,
+        &nodes.diffuse_roughness,
+    );
     if use_diffuse_roughness {
-        fragment.push(diffuse_roughness().assign(material_diffuse_roughness().clamp(0.0, 1.0)));
+        let value = float_input(&nodes.diffuse_roughness, || {
+            // `MaterialNode.DIFFUSE_ROUGHNESS`: times the map's red channel.
+            match &material.diffuse_roughness_map {
+                Some(map) => material_diffuse_roughness().mul(texture(map).x()),
+                None => material_diffuse_roughness(),
+            }
+        });
+        fragment.push(diffuse_roughness().assign(value.clamp(0.0, 1.0)));
     }
 
-    let use_clearcoat = table.reads(Field::Clearcoat) && material.clearcoat > 0.0;
-    let use_anisotropy = table.reads(Field::Anisotropy) && material.anisotropy > 0.0;
+    let use_clearcoat = uses(Field::Clearcoat, material.clearcoat, &nodes.clearcoat);
+    let use_anisotropy = uses(Field::Anisotropy, material.anisotropy, &nodes.anisotropy);
 
     if use_clearcoat {
         // `MaterialNode.CLEARCOAT` / `.CLEARCOAT_ROUGHNESS`: the factor
         // times the map's red channel, the roughness times its green one.
-        let clearcoat_value = match &material.clearcoat_map {
+        let clearcoat_value = float_input(&nodes.clearcoat, || match &material.clearcoat_map {
             Some(map) => material_clearcoat().mul(texture(map).x()),
             None => material_clearcoat(),
-        };
-        let clearcoat_roughness_value = match &material.clearcoat_roughness_map {
+        });
+        let clearcoat_roughness_value = float_input(&nodes.clearcoat_roughness, || match &material
+            .clearcoat_roughness_map
+        {
             Some(map) => material_clearcoat_roughness().mul(texture(map).y()),
             None => material_clearcoat_roughness(),
-        };
+        });
         fragment.push(clearcoat().assign(clearcoat_value));
         fragment.push(clearcoat_roughness().assign(physical::get_roughness(
             clearcoat_roughness_value,
@@ -1896,14 +1981,28 @@ fn setup_standard(
     }
 
     // `setupVariants()`' SHEEN block, gated on
-    // `useSheen` — `this.sheen > 0`. `MaterialNode.SHEEN` is `sheenColor.mul(
-    // sheen )` with the multiply left in the shader, and
-    // `MaterialNode.SHEEN_ROUGHNESS` clamps to `[ 0.0001, 1 ]` so `1 / alpha`
-    // in `D_Charlie` cannot divide by zero.
-    let use_sheen = table.reads(Field::Sheen) && material.sheen > 0.0;
+    // `useSheen`. `MaterialNode.SHEEN` is `sheenColor.mul( sheen )` with the
+    // multiply left in the shader, times the map's colour, and
+    // `MaterialNode.SHEEN_ROUGHNESS` (times its map's alpha) clamps to
+    // `[ 0.0001, 1 ]` so `1 / alpha` in `D_Charlie` cannot divide by zero.
+    let use_sheen = uses(Field::Sheen, material.sheen, &nodes.sheen);
     if use_sheen {
-        fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
-        fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+        let sheen_value = match (&nodes.sheen, &material.sheen_color_map) {
+            (Some(node), _) => to_vec3(node.clone()),
+            (None, Some(map)) => material_sheen_color()
+                .mul(material_sheen())
+                .mul(texture(map).xyz()),
+            (None, None) => material_sheen_color().mul(material_sheen()),
+        };
+        fragment.push(sheen().assign(sheen_value));
+        let sheen_roughness_value = float_input(&nodes.sheen_roughness, || {
+            match &material.sheen_roughness_map {
+                Some(map) => material_sheen_roughness().mul(texture(map).w()),
+                None => material_sheen_roughness(),
+            }
+            .clamp(0.0001, 1.0)
+        });
+        fragment.push(sheen_roughness().assign(sheen_roughness_value));
     }
 
     // RETROREFLECTION — `useRetroreflection` is `retroreflectivity > 0 ||
@@ -1918,32 +2017,43 @@ fn setup_standard(
         fragment.push(retroreflectivity().assign(value));
     }
 
-    // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
+    // IRIDESCENCE, gated on `useIridescence`.
     // `MaterialNode.IRIDESCENCE_THICKNESS` is the odd one: with no thickness
     // map it is the *maximum* of `iridescenceThicknessRange` alone (the
     // minimum is not even referenced), and with a map it interpolates between
     // the two by the map's green channel.
-    let use_iridescence = table.reads(Field::Iridescence) && material.iridescence > 0.0;
+    let use_iridescence = uses(Field::Iridescence, material.iridescence, &nodes.iridescence);
     if use_iridescence {
-        fragment.push(iridescence().assign(material_iridescence()));
-        fragment.push(iridescence_ior().assign(material_iridescence_ior()));
-        let thickness_value = match &material.iridescence_thickness_map {
-            // One `iridescenceThicknessMinimum` uniform, read twice.
-            Some(map) => {
-                let minimum = material_iridescence_thickness_min();
-                material_iridescence_thickness_max()
-                    .sub(minimum.clone())
-                    .mul(texture(map).y())
-                    .add(minimum)
+        fragment.push(iridescence().assign(float_input(&nodes.iridescence, material_iridescence)));
+        fragment.push(iridescence_ior().assign(float_input(
+            &nodes.iridescence_ior,
+            material_iridescence_ior,
+        )));
+        let thickness_value = float_input(&nodes.iridescence_thickness, || {
+            match &material.iridescence_thickness_map {
+                // One `iridescenceThicknessMinimum` uniform, read twice.
+                Some(map) => {
+                    let minimum = material_iridescence_thickness_min();
+                    material_iridescence_thickness_max()
+                        .sub(minimum.clone())
+                        .mul(texture(map).y())
+                        .add(minimum)
+                }
+                None => material_iridescence_thickness_max(),
             }
-            None => material_iridescence_thickness_max(),
-        };
+        });
         fragment.push(iridescence_thickness().assign(thickness_value));
     }
 
     if use_anisotropy {
         // `materialAnisotropy` — `MaterialNode.ANISOTROPY`.
-        let anisotropy_v = to_var(None, material_anisotropy(material));
+        let anisotropy_v = to_var(
+            None,
+            match &nodes.anisotropy {
+                Some(node) => to_vec2(node.clone()),
+                None => material_anisotropy(material),
+            },
+        );
 
         fragment.push(anisotropy().assign(length(anisotropy_v.clone())));
         fragment.push(if_else(
@@ -1979,29 +2089,45 @@ fn setup_standard(
         );
     }
 
-    // TRANSMISSION. `useTransmission` is `transmission > 0`; the volume
-    // fields ride with it whether or not `KHR_materials_volume` set them,
-    // because three assigns all four unconditionally inside the branch.
-    let opaque_frame = if table.reads(Field::Transmission) && material.transmission > 0.0 {
+    // TRANSMISSION. The volume fields ride with `useTransmission` whether or
+    // not `KHR_materials_volume` set them, because three assigns all four
+    // unconditionally inside the branch.
+    let use_transmission = uses(
+        Field::Transmission,
+        material.transmission,
+        &nodes.transmission,
+    );
+    let use_dispersion = uses(Field::Dispersion, material.dispersion, &nodes.dispersion);
+    let opaque_frame = if use_transmission {
         ctx.viewport_opaque_mip.as_ref()
     } else {
         None
     };
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
-        let transmission_value = match &material.transmission_map {
-            Some(map) => material_transmission().mul(texture(map).x()),
-            None => material_transmission(),
-        };
+        let transmission_value =
+            float_input(&nodes.transmission, || match &material.transmission_map {
+                Some(map) => material_transmission().mul(texture(map).x()),
+                None => material_transmission(),
+            });
         fragment.push(transmission().assign(transmission_value));
         // `MaterialNode.THICKNESS`: the factor times the map's green channel.
-        let thickness_value = match &material.thickness_map {
+        let thickness_value = float_input(&nodes.thickness, || match &material.thickness_map {
             Some(map) => material_thickness().mul(texture(map).y()),
             None => material_thickness(),
-        };
+        });
         fragment.push(thickness().assign(thickness_value));
-        fragment.push(attenuation_distance().assign(material_attenuation_distance()));
-        fragment.push(attenuation_color().assign(material_attenuation_color()));
+        fragment.push(attenuation_distance().assign(float_input(
+            &nodes.attenuation_distance,
+            material_attenuation_distance,
+        )));
+        fragment.push(attenuation_color().assign(match &nodes.attenuation_color {
+            Some(node) => to_vec3(node.clone()),
+            None => material_attenuation_color(),
+        }));
+        if use_dispersion {
+            fragment.push(dispersion().assign(float_input(&nodes.dispersion, material_dispersion)));
+        }
     }
 
     fragment.push(emissive_color().assign(material_emissive_value(material)));
@@ -2014,7 +2140,7 @@ fn setup_standard(
     // those, so a pass with lighting disabled drops it too — and the chain is
     // built only `if ( lightsNode && ( materialLightings.length > 0 ||
     // lightsNode.getScope().hasLights ) )`. With neither, `setupOutgoingLight()`
-    // stands as it is: `DiffuseColor.rgb`.
+    // stands as it is.
     let scene_lighting = material.lights && !ctx.lighting_disabled;
     let material_environment = material
         .pmrem_env
@@ -2030,9 +2156,10 @@ fn setup_standard(
         Vec::new()
     };
 
-    // The `AONode` is one of the `materialLightings` too, so an occluded
-    // material runs the chain even with no light and no environment.
-    let outgoing = if scene_lighting && (environment.is_some() || has_ao || !lights.is_empty()) {
+    // The light map and the `AONode` are `materialLightings` too, so either
+    // runs the chain even with no light and no environment.
+    let has_material_lightings = environment.is_some() || material.light_map.is_some() || has_ao;
+    let outgoing = if scene_lighting && (has_material_lightings || !lights.is_empty()) {
         let model = Physical::start(
             PhysicalFeatures {
                 clearcoat: use_clearcoat,
@@ -2043,6 +2170,7 @@ fn setup_standard(
                 diffuse_roughness: use_diffuse_roughness,
             },
             opaque_frame,
+            use_dispersion,
             fragment,
         );
 
@@ -2069,6 +2197,9 @@ fn setup_standard(
             );
         }
 
+        // `IrradianceNode( materialLightMap )`, ahead of `indirectDiffuse()`,
+        // which reads `irradiance`.
+        material_lightings::light_map_irradiance(material, fragment);
         model.indirect_diffuse(fragment);
         // `EnvironmentNode` is a lighting node, so its two `addAssign`s land
         // between `indirectDiffuse()` and `indirectSpecular()` — and with them
@@ -2106,7 +2237,7 @@ fn setup_standard(
         model.finish(fragment);
         outgoing_light()
     } else {
-        diffuse_color().xyz()
+        outgoing_without_lighting(material)
     };
 
     vec4_join(vec![outgoing.add(emissive_color()), diffuse_color().w()]).max(float(0.0))
@@ -2293,7 +2424,8 @@ mod tests {
         assert_ne!(with, hasher.hash_one(lit(Some(ao_context()))));
         drop(ao);
     }
-    /// A plain `envMap` is sampled only by `MeshBasicNodeMaterial`: Sprite,
+    /// Of the unlit flow's kinds, `MeshBasicNodeMaterial` alone samples a plain
+    /// `envMap`: Sprite,
     /// Points and Line2 reach the same unlit flow but three never wraps their
     /// `envMap` in a `BasicEnvironmentNode`, so with `env_map` set they bind
     /// no cube texture and sample nothing along the reflect vector (#253).

@@ -398,6 +398,12 @@ pub enum UniformSource {
     /// `MeshPhongMaterial`, `MeshStandardMaterial`, `MeshToonMaterial`) — the
     /// scale in `materialLightMap`'s `tex.rgb.mul( lightMapIntensity )`.
     MaterialLightMapIntensity,
+    /// `material.displacementScale`, read in the vertex stage.
+    MaterialDisplacementScale,
+    /// `material.displacementBias`, read in the vertex stage.
+    MaterialDisplacementBias,
+    /// `MeshPhysicalMaterial.dispersion` — `materialDispersion`.
+    MaterialDispersion,
     /// `PointsMaterial.size` — `materialPointSize`.
     MaterialPointSize,
     /// `toneMappingExposure` — `renderer.toneMappingExposure`.
@@ -697,6 +703,9 @@ impl UniformSource {
             | UniformSource::MaterialNormalScale
             | UniformSource::MaterialAoMapIntensity
             | UniformSource::MaterialLightMapIntensity
+            | UniformSource::MaterialDisplacementScale
+            | UniformSource::MaterialDisplacementBias
+            | UniformSource::MaterialDispersion
             | UniformSource::MaterialPointSize
             | UniformSource::EnvRotationMatrix
             | UniformSource::MorphBase
@@ -1705,6 +1714,14 @@ pub enum Node {
         /// The attribute's WGSL type.
         ty: Type,
     },
+    /// `builder.geometry.hasAttribute( name ) ? attribute : fallback`, for an
+    /// accessor that has a value of its own on a geometry without `attribute`.
+    AttributeOr {
+        /// The [`Node::Attribute`] read when the geometry has it.
+        attribute: NodeRef,
+        /// The node read when it does not.
+        fallback: NodeRef,
+    },
     /// `instancedBufferAttribute( buffer, type, stride, offset )`: a vertex
     /// attribute whose buffer steps once per instance. `offset` is in floats
     /// from the start of the instance; the stride is the buffer's `item_size`,
@@ -2161,6 +2178,7 @@ impl NodeRef {
             Node::Uniform(u) => u.ty,
             Node::BufferElement { buffer, .. } => buffer.element_ty,
             Node::Attribute { ty, .. } => *ty,
+            Node::AttributeOr { attribute, .. } => attribute.ty(),
             Node::InstancedAttribute { ty, .. } => *ty,
             Node::Builtin(b) => b.ty(),
             Node::Var(v) => v.ty,

@@ -79,14 +79,13 @@ field, outline, OIT, the stereo passes, the denoisers and the rest) live in
 custom tone mapping, and JSON node loading.
 
 **Materials.** Basic, Lambert, Phong, Standard, Physical (clearcoat, sheen,
-anisotropy, transmission and volume, iridescence, specular and ior, diffuse
-roughness), Toon, Normal, Points, Sprite, Shadow, Depth (`BasicDepthPacking`
+anisotropy, transmission and volume, dispersion, iridescence, specular and
+ior, diffuse roughness), Toon, Matcap, Normal, Points, Sprite, Shadow, Depth (`BasicDepthPacking`
 only), `LineBasic`, `LineDashed` and the fat `Line2NodeMaterial` (including
-dashes), as node materials with their node slots. Bump and normal maps,
-environment maps, blending modes and `BlendMode`, alpha test and alpha hash,
+dashes), as node materials with their node slots. Bump, normal, light,
+specular and displacement maps, environment maps and their `combine` modes, blending modes and `BlendMode`, alpha test and alpha hash,
 wireframe, stencil state, backdrop nodes, fog and tone mapping. Absent:
-distance, matcap and SSS materials, dispersion, and the light, displacement
-and specular maps. A field the port does not read is reported, not silently
+distance and SSS materials, and retroreflectivity. A field the port does not read is reported, not silently
 dropped (`docs/api.md` §7).
 
 **Lights and shadows.** Ambient, hemisphere, point, spot (no projected

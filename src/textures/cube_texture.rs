@@ -217,6 +217,12 @@ impl CubeTexture {
         self.0.borrow().color_space
     }
 
+    /// `texture.mapping = …` — which vector an `envMap` is read along. A
+    /// material's program is keyed on it, so no `needsUpdate` is due.
+    pub fn set_mapping(&self, mapping: Mapping) {
+        self.0.borrow_mut().mapping = mapping;
+    }
+
     /// `texture.mapping`.
     pub fn mapping(&self) -> Mapping {
         self.0.borrow().mapping

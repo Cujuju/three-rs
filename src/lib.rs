@@ -182,10 +182,11 @@ pub use loaders::{
     TextureLoader,
 };
 pub use materials::{
-    Line2NodeMaterial, LineBasicNodeMaterial, LineDashedNodeMaterial, MaterialKind,
-    MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshNormalNodeMaterial, MeshPhongNodeMaterial,
-    MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, MeshToonNodeMaterial, PointsNodeMaterial,
-    ShadowNodeMaterial, SpriteNodeMaterial, ToneMapping,
+    Combine, Line2NodeMaterial, LineBasicNodeMaterial, LineDashedNodeMaterial, MaterialKind,
+    MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshMatcapNodeMaterial, MeshNormalNodeMaterial,
+    MeshPhongNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial,
+    MeshToonNodeMaterial, NormalMapType, PhysicalNodes, PointsNodeMaterial, ShadowNodeMaterial,
+    SpriteNodeMaterial, ToneMapping,
 };
 pub use math::{Color, ColorSpace, Euler, Matrix3, Matrix4, Quaternion, Vector2, Vector3};
 pub use objects::{

@@ -2645,7 +2645,7 @@ loads rather than clears. Three things fall out of that:
   between is correct, and it keeps one `Draw` list for both passes.
 * **No double pass.** `needsDoublePass()` is `hasTransmission && side ===
   DoubleSide && forceSinglePass === false`. The lamp's glass is single-sided,
-  so `transparentDoublePass` is empty and the port does not implement it.
+  so `transparentDoublePass` is empty here. §99.3 covers the port's.
 
 `Renderer::opaque_frame_texture()` mirrors `viewportOpaqueMipTexture()`: a
 `FramebufferTexture` with `generateMipmaps: true` and
@@ -2676,8 +2676,8 @@ the glow missing. §26.6 lists the pixel counts.
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
 * **Double-pass transmission.** See §26.3.
-* **Dispersion, iridescence, sheen, retroreflection (§97).** Other flags of the same
-  lighting model; none is in this glTF.
+* **Dispersion, iridescence, sheen, retroreflection.** Other flags of the same
+  lighting model; none is in this glTF. §97 and §99 have the port's.
 
 ### 26.6 What the pixels found
 
@@ -2737,7 +2737,7 @@ sets on the fly; no new node type was needed.
 `lightsNode.setLights( this.lighting.enabled ? this.lightsArray : _emptyArray )`,
 so the obvious reading is "build the materials with an empty light list". That
 is not what three's G-buffer fragment (`m12`) shows: it has no lighting chain at
-all, and `outgoingLight` is `DiffuseColor.xyz`. The gate is in
+all, and its colour is `vec3( 0 ) + EmissiveColor`. The gate is in
 `NodeMaterial.setupLighting()`:
 
 ```js
@@ -6693,8 +6693,9 @@ from the material it is set on. The other material classes are not covered.
 build, as three's build reads them from `builder.material`: the side for
 `negateOnBackSide()` in the TBN frame and in `normalView`, and flat shading
 for `normalViewGeometry` (`normalFlat`). Whether the geometry has a `tangent`
-attribute is not known until a mesh draws the material, so it is not read.
-Outside a material's setup the context says there is none, and a normal map
+or `normal` attribute is not known until a mesh draws the material, so
+neither is read.
+Outside a material's setup the context says there is no tangent, and a normal map
 takes the derivative (screen-space) branch. A mesh with tangents gets
 the attribute branch in three and the derivative branch here.
 
@@ -6723,14 +6724,11 @@ them. If a filter or a shared depth texture is needed, build a
 Both are object-group `f32` uniforms with no name, like the other
 `MaterialNode` properties.
 
-### 68.7 Maps only an accessor reads
+### 68.7 The light and specular maps
 
 `MeshBasicNodeMaterial` gains `light_map` and `specular_map`, because
-`materialLightMap` and `materialSpecularStrength` read them. The port's
-material flows do not apply either map: three's basic, Lambert and Phong
-materials do. `check_supported()` does not fail on them, since a material
-that sets them for an accessor is valid. The renderer warns once per
-material that only the accessors read them.
+`materialLightMap` and `materialSpecularStrength` read them. This sweep added
+only the accessors; the material flows read both maps since §99.
 
 `ToneMapping::Cineon` is new as well, so `cineonToneMapping` can be a
 material's or a pass's tone mapping (`tone_mapping_node`). Three's
@@ -7583,11 +7581,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `dispersion` is a `PropertyNode`, a named fragment var that three's physical
-  material assigns. In the port it would be a var nothing assigns. (`retroreflectivity`,
-  `iridescence`, `iridescenceIOR`,
+- `dispersion`, `retroreflectivity`, `iridescence`, `iridescenceIOR`,
   `iridescenceThickness`, `dashSize` and `gapSize` were in this list at sweep 5
-  and have since been ported.)
+  and have since been ported.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7605,8 +7601,8 @@ The features they wait on:
   `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`) —
   since ported (#14) with `LineDashedNodeMaterial` and `Line2NodeMaterial`'s
   `useDash` branch.
-- **`dispersion` and `materialDispersion`.** They need a dispersion field and
-  the dispersion loop in `getIBLVolumeRefraction`.
+- **`dispersion` and `materialDispersion`.** Since ported, with the field and
+  the loop in `getIBLVolumeRefraction` (§99).
 - **`retroreflectivity` and `materialRetroreflectivity`.** Since ported, with
   the field and the lobe (§97).
 
@@ -9675,8 +9671,8 @@ OrbitControls auto-rotates at −0.5. With no `deltaTime`, each `update()` turns
 `2π / 3600 · speed`. Three's page calls `update()` three times before the
 screenshot: in `init()` after setting `autoRotate`, through its explicit
 `render()` in `init()`, and in the single animation frame the harness fires.
-The port makes the same three calls. Of the `PhysicalLightingModel` flags only
-dispersion is still off for every material; retroreflection is §97.
+The port makes the same three calls.
+
 ## 96. `webgpu_materials_transmission` — an alpha map, and two transmission copies
 
 The transmission sphere page (`examples/webgpu_materials_transmission.rs`,
@@ -9754,12 +9750,11 @@ at the index of the first item that reads it. Copying the same texture twice
 in one pass is what `NodeFrame` prevents. Most pages are unchanged: a
 front-only transmissive scene still makes one copy, at the same draw.
 
-What the port still does not do is `RenderList.transparentDoublePass`. Three
-splits every transmissive `DoubleSide` material, `transparent` or not, and draws
-*all* back faces before *any* front face. The port splits only transparent
-ones (`_renderObjectDirect()`'s rule), per object, in list order. A single
-object draws in the same order either way. Two transmissive spheres, or an
-opaque `DoubleSide` glass, would not. No graded page has either.
+`RenderList.transparentDoublePass` splits every transmissive `DoubleSide`
+material, `transparent` or not, and draws *all* back faces before *any* front
+face. The port does the same (§99.3). A single object draws in the same order
+as `_renderObjectDirect()`'s per-object split. No graded page has two
+transmissive objects, or an opaque `DoubleSide` glass.
 
 ### 96.4 The copies' nearest mag filter
 
@@ -9801,8 +9796,8 @@ The flip is static in both: the back half writes
 
 It is still a scene with no lights. No graded example calls
 `PhysicalLightingModel.direct()` on a transmissive material, so transmission
-under a light is untested. So are dispersion and the multi-object
-`transparentDoublePass` order (§96.3).
+under a light is untested here (§99's WGSL gate has a directional light). So
+is the multi-object `transparentDoublePass` order (§96.3).
 
 ## 97. The direct physical lobes, and `BSDF/*.js` as TSL
 
@@ -9883,3 +9878,70 @@ does not keep the pass alive.
 
 `sampler` and `sampler_comparison` are arguments for `wgsl_fn`, which names
 the texture's sampler binding.
+
+## 99. Material maps, node inputs, matcap and dispersion (issue #80)
+
+`tests/nodes_material_maps_wgsl.rs` gates every feature here against three's
+dump of `tools/dump-pages/material_maps.html`. The gate compares the whole
+fragment flow after substituting temps assigned once; the Physical family,
+whose lobes the port reaches in a different order, compares every write to each
+named property. `tests/renderer_material_maps.rs` checks the pixels.
+
+### 99.1 What each map feeds
+
+* **`light_map`.** Basic is `BasicLightMapNode`: `lightMap / π` replaces the
+  white indirect light. Lambert, Phong, Toon, Standard and Physical are
+  `IrradianceNode`: it adds to `irradiance`, ahead of `indirectDiffuse()`. A
+  light map alone runs the lighting chain in a scene with no lights.
+* **`specular_map`.** Its red channel is `materialSpecularStrength`. It scales
+  Phong's direct specular lobe, and the environment blend on Basic, Lambert and
+  Phong.
+* **`env_map` and `combine`.** `BasicLightingModel.finish()` on Basic, Lambert
+  and Phong. The cube's own mapping picks `reflectVector` or `refractVector`;
+  `CubeTexture::set_mapping()` sets it.
+* **`displacement_map`.** `positionLocal += normalize( normalLocal ) *
+  ( map.x * scale + bias )`, after skinning and before `position_node`. The
+  shadow override copies it, so a displaced mesh casts a displaced shadow. Scale
+  and bias are uniforms. Bounds are not displaced, as in three: a mesh whose
+  displacement leaves its bounding sphere can be culled.
+  `scene.override_material` takes the drawn object's displacement, alpha test,
+  alpha map, transparency and `position_node`, so it has a program per source
+  material.
+* **`normal_map_type`** and two-channel normal maps (RG, BC5, EAC RG11), whose
+  `z` is rebuilt from `xy`. On a flat-shaded material the back-side flip moves
+  from the tangent frame to the normal scale, the clearcoat's included.
+* **Physical.** `sheen_color_map`, `sheen_roughness_map` (alpha),
+  `specular_intensity_map` (alpha) and `diffuse_roughness_map`.
+  `physical_nodes` holds the `*Node` inputs; one that is set replaces the factor
+  and its map, and turns its lobe on whatever the factor is.
+
+### 99.2 Dispersion
+
+`getIBLVolumeRefraction`'s dispersion branch: a loop over three indices of
+refraction, `ior ∓ ( ior - 1 ) * dispersion * 0.025`. Each pass refracts, samples
+the opaque copy and attenuates one channel. The alpha is `( 1 + a + a + a ) / 3`,
+because `vec4().toVar()` starts at 1. It needs transmission, which is where
+three reads it.
+
+### 99.3 Fixes the dumps showed
+
+* **Clearcoat goes on before sheen.** `PhysicalLightingModel.finish()`
+  attenuates the base lobes by the coat's Fresnel, then adds sheen. The port had
+  them reversed, so the coat darkened the sheen.
+* **No lights means black.** `setupOutgoingLight()` is `vec3( 0 )` when
+  `material.lights` is true. The port showed a Standard or Physical material's
+  full diffuse colour in a scene with no lights, environment, light map or AO.
+* **Basic ignores its normal inputs.** `MeshBasicNodeMaterial.setupNormal()` is
+  the geometry normal, so normal maps, bump maps and `normal_node` no longer
+  bend a Basic material's reflection.
+* **No `normal` attribute shades flat.** `isFlatShading()` is true for such a
+  geometry whatever `flat_shading` says; a `QuadMesh` is one. `normalLocal` is
+  `vec3( 0, 1, 0 )` there, so displacement moves it along +Y.
+* **Double-sided transmission is two passes.** `RenderList.transparentDoublePass`
+  draws the back faces of every transmissive `DoubleSide` item before the
+  transparent list, whether or not the material is `transparent`.
+
+### 99.4 Not ported
+
+* **`iridescenceMap`.** Three's `WebGPURenderer` never samples it either.
+* **`envNode`** and a raw `envMap` on Standard and Physical, which take a PMREM.

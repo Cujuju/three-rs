@@ -1,6 +1,6 @@
 # three.js → three-rs parity
 
-This matrix judges every exported name in three.js revision 5f610f5 (r187) — `src/`, the TSL exports and `examples/jsm` addons, 1319 rows — against three-rs `main` at 22d8630. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
+This matrix judges every exported name in three.js revision 5f610f5 (r187) — `src/`, the TSL exports and `examples/jsm` addons, 1319 rows — against three-rs `main` at b96da364. A row counts as **Present** only when a QUnit port, a bit-exact oracle (the WGSL gates that diff generated shaders against three's own dumps count) or a graded e2e example verifies it, **Partial** when it exists but has a named gap or its only check is an ungraded example (a TSL function called by material or renderer code that graded examples render counts as verified), **Absent** when there is no definition (a name in a comment or TODO counts as Absent), and **N.A.** when it cannot apply to a native WebGPU port; coverage percentages leave N.A. rows out.
 
 ## Summary
 
@@ -17,17 +17,17 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 8 | 1 | 2 | 0 | 73% |
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 10 | 18 | 6 | 2 | 29% |
+| materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 8 | 8 | 0 | 2 | 50% |
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 11 | 7 | 3 | 18 | 52% |
-| nodes | 141 | 109 | 21 | 6 | 5 | 80% |
-| tsl | 683 | 600 | 36 | 22 | 25 | 91% |
+| nodes | 141 | 113 | 19 | 4 | 5 | 83% |
+| tsl | 683 | 602 | 36 | 20 | 25 | 91% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 20 | 6 | 55 | 23 | 25% |
-| **total** | **1319** | **907** | **117** | **175** | **120** | **76%** |
+| **total** | **1319** | **925** | **105** | **169** | **120** | **77%** |
 
 TSL by family:
 
@@ -37,7 +37,7 @@ TSL by family:
 | operators | 68 | 51 | 1 | 2 | 14 |
 | conditionals/flow | 13 | 9 | 1 | 3 | 0 |
 | textures | 23 | 23 | 0 | 0 | 0 |
-| lighting/material | 121 | 114 | 2 | 5 | 0 |
+| lighting/material | 121 | 116 | 2 | 3 | 0 |
 | accessors | 95 | 79 | 8 | 7 | 1 |
 | display/postprocessing | 75 | 75 | 0 | 0 | 0 |
 | compute/storage | 53 | 46 | 7 | 0 | 0 |
@@ -337,7 +337,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 10 Present, 18 Partial, 6 Absent, 2 N.A.
+36 rows: 22 Present, 8 Partial, 4 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -346,33 +346,33 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `PointsMaterial` | Present | MaterialKind::Points, ::points (src/materials/mod.rs:1112) | tests/nodes_points_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | same impl as PointsNodeMaterial, so it is sized on a `Sprite` too, where three.js leaves a plain `PointsMaterial` unsized |
-| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:939) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps |
-| `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:925) | webgpu_lights_physical, webgpu_loader_gltf, tests/renderer_env_map_params.rs | no displacementMap, lightMap; raw envMap ignored (needs pmrem_env) |
-| `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:884) | webgpu_lights_phong, webgpu_shadowmap | no lightMap, specularMap, displacementMap; envMap ignored (docs/api.md §7) |
-| `MeshToonMaterial` | Partial | MaterialKind::Toon, ::toon (src/materials/mod.rs:914) | webgpu_materials_toon | no lightMap, displacementMap |
-| `MeshNormalMaterial` | Partial | MaterialKind::Normal, ::normal (src/materials/mod.rs:874) | webgpu_materials | no displacementMap or normalMapType |
-| `MeshLambertMaterial` | Partial | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:898) | webgpu_postprocessing_outline | no lightMap/specularMap/displacementMap, envMap ignored |
-| `MeshDepthMaterial` | Partial | MeshBasicNodeMaterial::depth (src/materials/mod.rs) | tests/renderer_depth_material.rs | three.js' WebGPURenderer lacks it too; BasicDepthPacking only, no displacementMap; the default canvas is sRGB-encoded and tone-mapped, unlike WebGL |
+| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:1531), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | a raw envMap is ignored and reported (needs pmrem_env); `iridescenceMap` is not a field, and three's WebGPURenderer never reads it |
+| `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1516), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | a raw envMap is ignored and reported (needs pmrem_env) |
+| `MeshPhongMaterial` | Present | MaterialKind::Phong, ::phong (src/materials/mod.rs:1462) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, specular, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:1492) | webgpu_materials_toon; tests/nodes_material_maps_wgsl.rs (light map) |  |
+| `MeshNormalMaterial` | Present | MaterialKind::Normal, ::normal (src/materials/mod.rs:1426) | webgpu_materials; tests/nodes_material_maps_wgsl.rs (object-space, two-channel and flat double-sided normal maps) |  |
+| `MeshLambertMaterial` | Present | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1476) | webgpu_postprocessing_outline; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshDepthMaterial` | Partial | MeshBasicNodeMaterial::depth (src/materials/mod.rs) | tests/renderer_depth_material.rs | three.js' WebGPURenderer lacks it too; BasicDepthPacking only; the default canvas is sRGB-encoded and tone-mapped, unlike WebGL |
 | `MeshDistanceMaterial` | Absent | — | — | not ported |
-| `MeshBasicMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204), MaterialKind::Basic | webgpu_materials_basic, webgpu_materials | no lightMap, specularMap, combine (api.md §7) |
-| `MeshMatcapMaterial` | Absent | — | — | not ported |
+| `MeshBasicMaterial` | Present | MaterialKind::Basic, MeshBasicNodeMaterial (src/materials/mod.rs:304) | webgpu_materials_basic, webgpu_materials; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light map, specular map, `combine`, refraction) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshMatcapMaterial` | Present | MaterialKind::Matcap, ::matcap (src/materials/mod.rs:1506) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
 | `LineDashedMaterial` | Present | MaterialKind::LineDashed, ::line_dashed, LineDashedNodeMaterial alias (src/materials/mod.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/renderer_dashed_lines.rs | same impl as LineDashedNodeMaterial |
 | `LineBasicMaterial` | Present | ::line (src/materials/mod.rs:838), LineBasicNodeMaterial alias (src/materials/mod.rs:981) | tests/renderer_lines.rs, tests/renderer_vertex_colors.rs; webgpu_modifier_curve | same impl as LineBasicNodeMaterial |
-| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite); tests/renderer_polygon_offset.rs (polygonOffset*) | no dithering, shadowSide, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
+| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite); tests/renderer_polygon_offset.rs (polygonOffset*) | no dithering, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
 | `NodeMaterialObserver` | Absent | — | — | no change detection; set_needs_update + per-frame uniform upload instead |
-| `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:204), setup (src/materials/node_material.rs:413) | tests/nodes_*_wgsl.rs, tests/renderer_shadow_position.rs, tests/renderer_shadow_depth.rs, webgpu_materials | no envNode, aoNode, geometryNode, receivedShadowNode |
+| `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:204), setup (src/materials/node_material.rs:413) | tests/nodes_*_wgsl.rs, tests/renderer_shadow_position.rs, tests/renderer_shadow_depth.rs, webgpu_materials | no envNode, geometryNode, receivedShadowNode |
 | `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:981), ::line (src/materials/mod.rs:838) | tests/renderer_lines.rs; webgpu_modifier_curve |  |
 | `LineDashedNodeMaterial` | Present | LineDashedNodeMaterial alias, ::line_dashed (src/materials/mod.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/renderer_dashed_lines.rs |  |
 | `Line2NodeMaterial` | Partial | Line2NodeMaterial alias (src/materials/mod.rs), src/materials/line2.rs | tests/nodes_line2_layout.rs, tests/nodes_line2_world_units.rs, tests/nodes_dashed_lines_wgsl.rs, tests/renderer_dashed_lines.rs; webgpu_lines_fat, webgpu_lines_fat_raycasting | transparent viewportOpaqueMipTexture blend not ported |
-| `MeshNormalNodeMaterial` | Partial | MeshNormalNodeMaterial alias (src/materials/mod.rs:973) | webgpu_materials | no displacementMap or normalMapType |
-| `MeshBasicNodeMaterial` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204) | webgpu_materials_basic, webgpu_materials | no lightMap, specularMap, combine (api.md §7) |
-| `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:954) | webgpu_postprocessing_outline | no lightMap/specularMap/displacementMap, envMap ignored |
-| `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:950), src/materials/phong.rs | webgpu_lights_phong | no lightMap, specularMap, displacementMap; envMap ignored (docs/api.md §7) |
-| `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:966), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred, tests/renderer_env_map_params.rs | no displacementMap, lightMap |
-| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:969), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps |
+| `MeshNormalNodeMaterial` | Present | MeshNormalNodeMaterial alias, MaterialKind::Normal, ::normal (src/materials/mod.rs:1426) | webgpu_materials; tests/nodes_material_maps_wgsl.rs (object-space, two-channel and flat double-sided normal maps) |  |
+| `MeshBasicNodeMaterial` | Present | MaterialKind::Basic, MeshBasicNodeMaterial (src/materials/mod.rs:304) | webgpu_materials_basic, webgpu_materials; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light map, specular map, `combine`, refraction) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshLambertNodeMaterial` | Present | MeshLambertNodeMaterial alias, MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1476) | webgpu_postprocessing_outline; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshPhongNodeMaterial` | Present | MeshPhongNodeMaterial alias, MaterialKind::Phong, ::phong (src/materials/mod.rs:1462) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, specular, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
+| `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias, MaterialKind::Standard, ::standard (src/materials/mod.rs:1516), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | a raw envMap is ignored and reported (needs pmrem_env) |
+| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias, MaterialKind::Physical, ::physical (src/materials/mod.rs:1531), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | a raw envMap is ignored and reported (needs pmrem_env); `iridescenceMap` is not a field, and three's WebGPURenderer never reads it |
 | `MeshSSSNodeMaterial` | Absent | — | — | not ported |
-| `MeshToonNodeMaterial` | Partial | MeshToonNodeMaterial alias (src/materials/mod.rs:958), src/materials/toon.rs | webgpu_materials_toon | no lightMap, displacementMap |
-| `MeshMatcapNodeMaterial` | Absent | — | — | not ported |
+| `MeshToonNodeMaterial` | Present | MeshToonNodeMaterial alias, MaterialKind::Toon, ::toon (src/materials/mod.rs:1492) | webgpu_materials_toon; tests/nodes_material_maps_wgsl.rs (light map) |  |
+| `MeshMatcapNodeMaterial` | Present | MeshMatcapNodeMaterial alias, MaterialKind::Matcap, ::matcap (src/materials/mod.rs:1506) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
 | `PointsNodeMaterial` | Present | PointsNodeMaterial alias (src/materials/mod.rs:1270) | tests/nodes_points_wgsl.rs, tests/nodes_compute_indirect_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | `Points` are 1 pixel in WebGPU; any other object is expanded by `size` |
 | `SpriteNodeMaterial` | Present | SpriteNodeMaterial alias (src/materials/mod.rs:961), ::sprite (src/materials/mod.rs:794) | tests/renderer_sprites.rs; webgpu_sprites, webgpu_instance_sprites |  |
 | `ShadowNodeMaterial` | Present | ShadowNodeMaterial alias (src/materials/mod.rs:1343), ::shadow (src/materials/mod.rs:1291), setup_shadow_flow (src/materials/node_material.rs:1336) | tests/nodes_shadow_material_wgsl.rs, tests/renderer_shadow_material.rs | ShadowMaskModel flow |
@@ -478,7 +478,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-141 rows: 109 Present, 21 Partial, 6 Absent, 5 N.A.
+141 rows: 113 Present, 19 Partial, 4 Absent, 5 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -574,13 +574,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:386,223) | webgpu_materials_toon |  |
 | `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:214) | webgpu_lights_phong |  |
 | `AONode` | Present | setup_ambient_occlusion, ao_lighting_node (src/materials/node_material.rs:1706,1734) | webgpu_loader_gltf; src/materials/fields.rs (every_kind_reads_what_its_table_declares) | Basic and all lit kinds read `ao_map` |
-| `BasicEnvironmentNode` | Partial | env_map on MeshBasic (src/materials/environment.rs) | webgpu_materials_envmaps | MeshBasic only; env_map loud on Phong/Lambert |
-| `BasicLightMapNode` | Absent | — | — | no lightMap |
+| `BasicEnvironmentNode` | Present | basic_env_map, basic_finish (src/materials/material_lightings.rs:58,67) | webgpu_materials_envmaps; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs | Basic, Phong and Lambert, as in three |
+| `BasicLightMapNode` | Present | basic_indirect (src/materials/material_lightings.rs:36) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
 | `DirectionalLightNode` | Present | setup_light Directional arm (src/materials/phong.rs:280) | webgpu_shadowmap |  |
 | `EnvironmentNode` | Present | EnvironmentNode (src/materials/environment.rs:94) | webgpu_pmrem_scene |  |
 | `HemisphereLightNode` | Present | setup_light Hemisphere arm (src/materials/phong.rs:229) | webgpu_lights_physical |  |
 | `IESSpotLightNode` | Absent | — | — | no IES lights |
-| `IrradianceNode` | Absent | — | — | no lightMap |
+| `IrradianceNode` | Present | light_map_irradiance (src/materials/material_lightings.rs:27) | tests/nodes_material_maps_wgsl.rs (Lambert, Phong, Toon, Standard) | the light map only; `getGI` contexts are not ported |
 | `LightingContextNode` | Present | lighting context (src/materials/node_material.rs:1509) | webgpu_lights_physical | role only |
 | `LightingNode` | Present | setup_light / lights_node (src/materials/phong.rs:214) | webgpu_lights_phong | base role only |
 | `LightProbeNode` | Present | BufferSource::LightProbe (src/nodes/node.rs:739), LightKind::Probe in lights_node (src/materials/node_material.rs:1156) | webgpu_lightprobe (graded); tests/nodes_light_probe.rs |  |
@@ -621,7 +621,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SplitNode` | Present | Node::Swizzle (src/nodes/node.rs:1430) | all *_wgsl gates | a whole-vector swizzle collapses into its node at construction, except `saturation()`'s shared `.rgb`, whose suffix the builder drops as `SplitNode.generate()` does (docs/nodes.md §89.2) |
 | `StorageArrayElementNode` | Present | StorageArray.element (src/nodes/tsl.rs:3644) | webgpu_compute_points |  |
 | `PhongLightingModel` | Present | brdf_blinn_phong (src/materials/phong.rs:90) | webgpu_lights_phong |  |
-| `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:1039) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_physical_lobes_wgsl.rs, tests/physical_lobes_frame.rs, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | no dispersion; iridescence on webgpu_loader_gltf_iridescence (graded, docs/nodes.md §95); `webgpu_postprocessing_ssr_denoise`'s `indirectSpecular` patch is `MeshBasicNodeMaterial::environment_specular`, set per material (docs/nodes.md §89.2) |
+| `PhysicalLightingModel` | Present | direct_light (src/materials/physical.rs:1039) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_physical_lobes_wgsl.rs, tests/physical_lobes_frame.rs, tests/nodes_material_maps_wgsl.rs (dispersion), tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | iridescence on webgpu_loader_gltf_iridescence (graded, docs/nodes.md §95); `webgpu_postprocessing_ssr_denoise`'s `indirectSpecular` patch is `MeshBasicNodeMaterial::environment_specular`, set per material (docs/nodes.md §89.2) |
 | `NodeUtils` | Present | align_of/size_of (src/nodes/wgsl.rs:453,463), CacheKey (src/nodes/builder.rs:409) | all *_wgsl gates | role only |
 
 ## addons/controls
@@ -1184,9 +1184,9 @@ Partial: none.
 
 ### lighting/material
 
-114 of 121 applicable present (2 Partial, 5 Absent, 0 N.A.).
+116 of 121 applicable present (2 Partial, 3 Absent, 0 N.A.).
 
-Missing (Absent): `dispersion`, `materialDispersion`, `materialReference`, `lightingContext`, `shadow`.
+Missing (Absent): `materialReference`, `lightingContext`, `shadow`.
 
 Partial: `lights`, `pointShadow`.
 
@@ -1196,6 +1196,8 @@ Partial: `lights`, `pointShadow`.
 | `varyingProperty` | Present | varying_property (src/nodes/tsl.rs:4325) | tests/nodes_wgsl_varying.rs, webgpu_struct_drawindirect (graded) |  |
 | `diffuseColor` | Present | diffuse_color (src/nodes/tsl.rs:2749) | webgpu_deferred (graded) |  |
 | `diffuseContribution` | Present | diffuse_contribution (src/nodes/tsl.rs:2857) | indirect: used by src/materials/physical.rs |  |
+| `dispersion` | Present | dispersion (src/nodes/tsl.rs:4109) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
+| `materialDispersion` | Present | material_dispersion (src/nodes/tsl.rs:2916) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
 | `diffuseRoughness` | Present | diffuse_roughness (src/nodes/tsl.rs:2874) | webgpu_loader_gltf_diffuse_roughness (graded) |  |
 | `emissive` | Present | emissive_color (src/nodes/tsl.rs:2783) | webgpu_mrt (graded) |  |
 | `roughness` | Present | roughness (src/nodes/tsl.rs:2844) | tests/e2e/main.rs, webgpu_clearcoat (graded) |  |
@@ -1224,7 +1226,6 @@ Partial: `lights`, `pointShadow`.
 | `thickness` | Present | thickness (src/nodes/tsl.rs:2923) | webgpu_loader_gltf_transmission (graded, thicknessTexture); webgpu_materials_transmission (graded, at the default 0) |  |
 | `attenuationDistance` | Present | attenuation_distance (src/nodes/tsl.rs:4329) | tests/physical_lobes_frame.rs (a finite and an infinite distance) |  |
 | `attenuationColor` | Present | attenuation_color (src/nodes/tsl.rs:2929) | webgpu_shadowmap_opacity (graded) |  |
-| `dispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs:15 |
 | `retroreflectivity` | Present | retroreflectivity (src/nodes/tsl.rs:4297) | tests/nodes_physical_lobes_wgsl.rs (retroreflective_direct_lobe_matches_three), tests/physical_lobes_frame.rs | docs/nodes.md §97.2 |
 | `ambientOcclusion` | Present | ambient_occlusion (src/nodes/tsl.rs:2826) | indirect: used by src/materials/physical.rs |  |
 | `materialAlphaTest` | Present | material_alpha_test (src/nodes/tsl.rs:2161) | tests/nodes_display_wgsl.rs (gltf_transmission_gold_leaf_alpha_test_matches_three); webgpu_loader_gltf_transmission (graded) |  |
@@ -1235,7 +1236,7 @@ Partial: `lights`, `pointShadow`.
 | `materialSpecular` | Present | material_specular (src/nodes/tsl.rs:2193) | indirect: used by src/renderer/mod.rs |  |
 | `materialSpecularIntensity` | Present | material_specular_intensity (src/nodes/tsl.rs:1233) | indirect: used by src/renderer/mod.rs |  |
 | `materialSpecularColor` | Present | material_specular_color (src/nodes/tsl.rs:1243) | indirect: used by src/renderer/mod.rs |  |
-| `materialSpecularStrength` | Present | material_specular_strength (src/nodes/tsl.rs:2674) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies specularMap |
+| `materialSpecularStrength` | Present | material_specular_strength (src/nodes/tsl.rs:2674) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
 | `materialReflectivity` | Present | material_reflectivity (src/nodes/tsl.rs:2244) | indirect: used by src/renderer/mod.rs |  |
 | `materialRoughness` | Present | material_roughness (src/nodes/tsl.rs:1389); with its map, material_roughness_value | indirect: used by src/renderer/mod.rs; tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | the uniform alone is material_roughness; the map-resolved node three's name stands for is material_roughness_value (docs/nodes.md §89.2) |
 | `materialDiffuseRoughness` | Present | material_diffuse_roughness (src/nodes/tsl.rs:1287) | indirect: used by src/renderer/mod.rs |  |
@@ -1262,9 +1263,8 @@ Partial: `lights`, `pointShadow`.
 | `materialLineWidth` | Present | material_line_width (src/nodes/tsl.rs:2343) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `materialLineDashOffset` | Present | material_line_dash_offset (src/nodes/tsl.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/nodes_accessor_uniforms.rs, tests/renderer_dashed_lines.rs |  |
 | `materialPointSize` | Present | material_point_size (src/nodes/tsl.rs:2854) | tests/nodes_tsl_batch.rs (material_point_size_matches), tests/nodes_points_wgsl.rs, tests/renderer_points.rs | used by `PointsNodeMaterial.setupVertexSprite()` when `sizeNode` is unset |
-| `materialDispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs:15 |
 | `materialRetroreflectivity` | Present | material_retroreflectivity (src/nodes/tsl.rs:1837) | tests/nodes_physical_lobes_wgsl.rs (retroreflective_direct_lobe_matches_three), tests/physical_lobes_frame.rs |  |
-| `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:2683) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies lightMap |
+| `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:2683) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
 | `materialAO` | Present | material_ao (src/nodes/tsl.rs:2692) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
 | `materialAnisotropyVector` | Present | material_anisotropy_vector (src/nodes/tsl.rs:1300) | indirect: used by src/materials/node_material.rs |  |
 | `materialRefractionRatio` | Present | material_refraction_ratio (src/nodes/tsl.rs:2728) | tests/nodes_tsl_batch.rs (reflect_refract_match), tests/nodes_accessor_uniforms.rs | `MeshBasicNodeMaterial::refraction_ratio`: 0.98 for Basic, Lambert and Phong, 0 for the other constructors (docs/nodes.md §67.3) |
@@ -1729,5 +1729,5 @@ The first refresh of this matrix closed the previous top five. Velocity and TRAA
 
 **Runners-up, and why they rank lower:**
 - RectAreaLightHelper (`RectAreaLight`, `RectAreaLightNode` and `RectAreaLightTexturesLib` are ported; `webgpu_lights_rectarealight` still needs the helper).
-- The TSL long tail: 22 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
-- One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), and shared meshes, primitive modes and dedup, instancing, bump and `KHR_meshopt_compression` (#66), leaving `EXT_texture_avif` (#96), `KHR_materials_dispersion` and the physical maps no material field holds yet (#97), `extras.pivot` (#98) and drawing morph targets on points and lines (#99).
+- The TSL long tail: 20 absent `three/tsl` names, most of them unused by any r187 page. They port cheaply in batches against WGSL dump gates.
+- One Partial matters more than its page count suggests: `GLTFLoader` now has cameras and `KHR_lights_punctual` (#21), and shared meshes, primitive modes and dedup, instancing, bump and `KHR_meshopt_compression` (#66), leaving `EXT_texture_avif` (#96), `KHR_materials_dispersion` and the remaining physical maps the loader does not read (#97), `extras.pivot` (#98) and drawing morph targets on points and lines (#99).

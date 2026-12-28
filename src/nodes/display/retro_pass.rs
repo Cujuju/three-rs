@@ -327,6 +327,8 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
         &m.cast_shadow_position_node,
         &m.received_shadow_position_node,
         &m.specular_node,
+        &m.shininess_node,
+        &m.ao_node,
         &m.normal_node,
         &m.position_node,
         &m.scale_node,
@@ -344,6 +346,7 @@ pub(crate) fn is_node_material(material: &MeshBasicNodeMaterial) -> bool {
     ]
     .iter()
     .any(|slot| slot.is_some())
+        || m.physical_nodes.any()
         || m.mrt_node.is_some()
         || m.context_overrides.is_some()
         || m.context_node.is_some()
@@ -540,7 +543,8 @@ impl RenderObjectFunction for RetroFunction {
             | MaterialKind::Lambert
             | MaterialKind::Standard
             | MaterialKind::Physical
-            | MaterialKind::Toon => false,
+            | MaterialKind::Toon
+            | MaterialKind::Matcap => false,
             // Not ported; see the module documentation.
             _ => return material,
         };

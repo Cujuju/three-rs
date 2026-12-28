@@ -1545,9 +1545,9 @@ fn material_normal_flat_matches() {
     );
 }
 
-/// The two maps only an accessor reads are warned about, not failed on.
+/// Basic reads both maps in its built-in flow.
 #[test]
-fn accessor_only_maps_pass_check_supported() {
+fn light_and_specular_maps_pass_check_supported() {
     let map = filterable_map();
     let mut material = MeshBasicNodeMaterial::new();
     material.light_map = Some(map.clone());
