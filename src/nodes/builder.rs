@@ -519,8 +519,8 @@ const BUILD_DATA_CACHE: usize = 0;
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum CacheKey {
     /// A node's generated snippet: the var, `let` or result it left
-    /// (`nodeData.snippet` / `nodeData.propertyName`), keyed by identity.
-    Node(usize),
+    /// (`nodeData.snippet` / `nodeData.propertyName`), keyed by data owner and node.
+    Node(usize, usize),
     /// The same for a node three marks `global`, whose data is in
     /// `builder.globalCache` whatever cache is current ([`Node::is_global`]).
     Global(usize),
@@ -531,16 +531,6 @@ enum CacheKey {
     /// on the texture object and `levelSnippet`: `"0"` for a plain tap, the
     /// level node's snippet for `texture( map, uv ).level( n )`.
     TextureDimensions(String, String),
-}
-
-impl CacheKey {
-    fn node(node: &NodeRef) -> Self {
-        if node.node().is_global() {
-            CacheKey::Global(node.key())
-        } else {
-            CacheKey::Node(node.key())
-        }
-    }
 }
 
 /// `NodeCache`: per-build data with a parent chain. A lookup falls through
@@ -615,13 +605,13 @@ impl NodeCache {
 
     /// Inherited node data belongs to the parent, but declarations must stay
     /// in the WGSL block that generated them.
-    fn set(&mut self, key: CacheKey, text: String, owner: Option<usize>) {
+    fn set(&mut self, key: CacheKey, text: String) {
         let mut cache = self;
         while match cache.scope {
             CacheScope::Block => false,
             _ if matches!(key, CacheKey::Global(_)) => true,
             CacheScope::Detached => false,
-            CacheScope::Isolate(id) => owner.is_some_and(|owner| owner != id),
+            CacheScope::Isolate(id) => matches!(key, CacheKey::Node(owner, _) if owner != id),
         } {
             cache = cache
                 .parent
@@ -1812,14 +1802,21 @@ impl NodeBuilder {
         self.cache().get(&key).cloned()
     }
 
+    /// An expired snippet leaves its node data in place. Only that owner
+    /// can supply a replacement, even on re-entry through another isolate.
+    fn cache_key(&self, node: &NodeRef) -> CacheKey {
+        if node.node().is_global() {
+            CacheKey::Global(node.key())
+        } else {
+            CacheKey::Node(
+                self.usage_owner(node).unwrap_or(self.data_cache),
+                node.key(),
+            )
+        }
+    }
+
     fn cache_put(&mut self, key: CacheKey, snippet: String) {
-        let owner = match key {
-            CacheKey::Node(node) if self.data_cache != BUILD_DATA_CACHE => {
-                self.data_owner(|b, id| b.usage.contains_key(&(id, node)))
-            }
-            _ => None,
-        };
-        self.cache_mut().set(key, snippet, owner);
+        self.cache_mut().set(key, snippet);
     }
 
     /// `NodeBuilder.getVarFromNode()` — declare a `var` and return its name.
@@ -2432,7 +2429,7 @@ impl NodeBuilder {
             let output = output.clone();
             return self.generate(&output);
         }
-        if let Some(name) = self.cache_get(CacheKey::node(node)) {
+        if let Some(name) = self.cache_get(self.cache_key(node)) {
             return name;
         }
 
@@ -2440,7 +2437,7 @@ impl NodeBuilder {
             let snippet = self.generate_inner(node);
             let name = self.declare_var(None, node.ty());
             self.emit(format!("{name} = {snippet};"));
-            self.cache_put(CacheKey::node(node), name.clone());
+            self.cache_put(self.cache_key(node), name.clone());
             return name;
         }
 
@@ -2507,7 +2504,7 @@ impl NodeBuilder {
         if self.usage_of(node) > 1 {
             let name = self.declare_var(None, ty);
             self.emit(format!("{name} = {select};"));
-            self.cache_put(CacheKey::node(node), name.clone());
+            self.cache_put(self.cache_key(node), name.clone());
             return name;
         }
         select
@@ -2580,7 +2577,7 @@ impl NodeBuilder {
                 eprintln!("// #{title}#\n{flow}\n/* ... */ {snippet} /* ... */\n// #{border}#");
             }
         }
-        self.cache_put(CacheKey::node(node), snippet.clone());
+        self.cache_put(self.cache_key(node), snippet.clone());
         snippet
     }
 
@@ -2997,7 +2994,7 @@ impl NodeBuilder {
                 let snippet = self.generate(&v.value);
                 let name = self.declare_var(v.name, v.ty);
                 self.emit(format!("{name} = {snippet};"));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
             Stage::Fragment => {
@@ -3032,7 +3029,7 @@ impl NodeBuilder {
                 // by its `positionNode`). The port's vertex stage
                 // holds that value in the private var until now.
                 let reassigned = self.reassigned_varyings.contains(&node.key());
-                let snippet = match self.cache_get(CacheKey::node(node)) {
+                let snippet = match self.cache_get(self.cache_key(node)) {
                     Some(var) if reassigned => var,
                     _ => self.generate(&v.value),
                 };
@@ -3330,7 +3327,7 @@ impl NodeBuilder {
         // `ConditionalNode.generate()` remembers its result property in
         // `nodeData`, so a second reference reuses the branch rather
         // than emitting the whole if/else again.
-        self.cache_put(CacheKey::node(node), result.clone());
+        self.cache_put(self.cache_key(node), result.clone());
         result
     }
 
@@ -3448,7 +3445,7 @@ impl NodeBuilder {
         let name = self.declare_const(None);
         // `generateLetStatement()` is `let ${ name }` in WGSL — no type.
         self.emit(format!("let {name} = {call};"));
-        self.cache_put(CacheKey::node(node), name.clone());
+        self.cache_put(self.cache_key(node), name.clone());
         name
     }
 
@@ -3526,7 +3523,7 @@ impl NodeBuilder {
         self.emit(String::new());
         self.emit("}".to_string());
         self.emit(String::new());
-        self.cache_put(CacheKey::node(node), name.clone());
+        self.cache_put(self.cache_key(node), name.clone());
         name
     }
 
@@ -3691,7 +3688,7 @@ impl NodeBuilder {
                     format!("array< {}, {} >", wgsl::type_name(element_ty), values.len()),
                 );
                 self.emit(format!("{name} = {literal};"));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
 
@@ -3790,7 +3787,7 @@ impl NodeBuilder {
                     }
                 };
                 self.emit(format!("{name} = {snippet};"));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
 
@@ -3810,7 +3807,7 @@ impl NodeBuilder {
                     _ => wgsl::type_name(v.ty).to_string(),
                 };
                 self.emit(format!("var {name} : {ty} = {snippet};"));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
 
@@ -3822,7 +3819,7 @@ impl NodeBuilder {
                 let snippet = self.generate(&v.value);
                 let name = self.declare_const(v.name.as_deref());
                 self.emit(format!("let {name} = {snippet};"));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
 
@@ -3995,7 +3992,7 @@ impl NodeBuilder {
                     self.generate_statement(stmt);
                 }
                 let snippet = self.generate(&result);
-                self.cache_put(CacheKey::node(node), snippet.clone());
+                self.cache_put(self.cache_key(node), snippet.clone());
                 snippet
             }
 
@@ -4044,7 +4041,7 @@ impl NodeBuilder {
                     .collect();
                 let name = self.declare_var_typed(None, layout.name.to_string());
                 self.emit(format!("{name} = {}( {} );", layout.name, args.join(", ")));
-                self.cache_put(CacheKey::node(node), name.clone());
+                self.cache_put(self.cache_key(node), name.clone());
                 name
             }
 

@@ -3450,3 +3450,60 @@ fn isolate_siblings_restore_the_parent_cache() {
     }
     assert_eq!(body(&shader), expected);
 }
+
+/// Closing the first arm expires its locals, but the isolate still owns e.
+/// Neither the parent nor a sibling can supply the value after c changes.
+#[test]
+fn isolate_reentry_after_a_closed_arm() {
+    for (owner, sibling) in [("sibling", true), ("parent", false)] {
+        for effect in [true, false] {
+            let c = to_var(Some("c"), float(1.0));
+            let a = to_var(Some("a"), float(0.0));
+            let b = to_var(Some("b"), float(0.0));
+            let d = to_var(Some("d"), float(0.0));
+            let value = if effect {
+                let counter = c.clone();
+                let step = inline_fn(0, Type::F32, move |_| {
+                    block(vec![counter.add_assign(1.0)], counter.clone())
+                });
+                call(&step, vec![])
+            } else {
+                c.clone()
+            };
+            let e = value.mul(2.0);
+            let shared = isolate(e.add(&e));
+            let mut statements = vec![
+                c.clone(),
+                a.clone(),
+                b.clone(),
+                d.clone(),
+                if_then(x().greater_than(0.5), vec![a.assign(&shared)]),
+            ];
+            let rest = vec![
+                c.assign(if sibling { 2.5 } else { 2.0 }),
+                b.assign(e.add(&e)),
+                c.assign(3.0),
+                d.assign(shared),
+            ];
+            let last = if sibling {
+                isolate(block(rest, d))
+            } else {
+                statements.extend(rest);
+                d
+            };
+            let shader = fragment(block(statements, vec4_join(vec![a, b, last, c])));
+            let suffix = if effect { "_effect" } else { "" };
+            let name = format!("isolate_reentry_{owner}{suffix}");
+            for source in [&shader, &fixture(&name)] {
+                let body = body(source);
+                assert_eq!(body.matches("c * 2.0").count(), 3, "{name}: {body}");
+                let after = body.split_once("c = 3.0;").unwrap().1;
+                assert!(after.contains("c * 2.0"), "{name}: {body}");
+                if effect {
+                    assert_eq!(body.matches("c = ( c + 1.0 )").count(), 3, "{name}: {body}");
+                    assert!(after.starts_with(" c = ( c + 1.0 );"), "{name}: {body}");
+                }
+            }
+        }
+    }
+}

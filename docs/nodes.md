@@ -3726,7 +3726,7 @@ The builder now has three's shape instead. `NodeCache` (`NodeCache.js`) is a
 map with an optional parent: `get` falls through to the parent, and `set`
 writes only to the cache it is called on.
 
-* **What it holds.** The key is a `CacheKey` enum. `Node(key)` is a node's
+* **What it holds.** The key is a `CacheKey` enum. `Node(owner, key)` is a node's
   generated snippet: the var, `let`, `if` result or block result it left.
   `TextureDimensions(name)` is `generateTextureDimension()`'s
   `textureData.dimensionsSnippet` for one texture binding. The two can no
@@ -4618,9 +4618,11 @@ per-node data in two places:
   This is three's rule exactly.
 * **Snippets** go into a child `NodeCache` that `generate` pushes around the
   isolate's node, like a block scope without the indent. The child's entries
-  are kept per isolate (and per stage and `fn` depth), so a second build of
-  the same isolate finds its vars again, unless the WGSL block that declares
-  them is closed (`nodeData.flowBlock`).
+  are kept per resolved isolate cache and `fn` depth. Closing the declaring
+  block expires the snippet (`nodeData.flowBlock`). The data owner stays
+  the same. On re-entry, a parent or sibling can have a newer value for
+  the same expression under a different owner. Using that value would
+  skip the isolate’s own computation and any writes it performs.
 
 A var, property, varying, attribute or code node is shared with the outside
 by both kinds of isolate, because three marks those `global` and keeps their
@@ -5748,7 +5750,7 @@ stack. A call with statements then runs once before the loop. A declaration
 inside the loop stays inside, and a cacheable expression can still be inlined.
 `StackNode.js` skips the other unassigned declarations.
 
-The `intent_*` and `isolate_siblings` fixtures use
+The `intent_*`, `isolate_siblings` and `isolate_reentry_*` fixtures use
 `src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
 `build/three.webgpu.js` and `build/three.tsl.js` pair instead emitted the
 call and the saved expression inside the loop. To regenerate these fixtures in

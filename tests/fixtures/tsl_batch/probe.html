@@ -265,8 +265,30 @@
 				const pick = overloadingFn( [ one, two, both ] );
 				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
 			} );
-			// Use src/Three.WebGPU.js and src/Three.TSL.js for intent_* and isolate_siblings.
+			// Use src/Three.WebGPU.js and src/Three.TSL.js for intent_*, isolate_siblings and isolate_reentry_*.
 			// At 5f610f5 the bundled pair moves the captured call into the loop.
+			for ( const sibling of [ false, true ] ) for ( const effect of [ false, true ] ) {
+				const name = 'isolate_reentry_' + ( sibling ? 'sibling' : 'parent' ) + ( effect ? '_effect' : '' );
+				probe( name, () => Fn( () => {
+					const c = float( 1 ).toVar( 'c' );
+					const a = float( 0 ).toVar( 'a' );
+					const b = float( 0 ).toVar( 'b' );
+					const d = float( 0 ).toVar( 'd' );
+					const value = effect ? Fn( () => { c.addAssign( 1 ); return c; } )() : c;
+					const e = value.mul( 2 );
+					const shared = cache( e.add( e ), true );
+					If( x().greaterThan( 0.5 ), () => { a.assign( shared ); } );
+					const rest = () => {
+						c.assign( sibling ? 2.5 : 2 );
+						b.assign( e.add( e ) );
+						c.assign( 3 );
+						d.assign( shared );
+						return d;
+					};
+					const last = sibling ? cache( Fn( rest )(), true ) : rest();
+					return vec4( a, b, last, c );
+				} )() );
+			}
 			probe( 'intent_effect', () => Fn( () => {
 				const c = float( 1 ).toVar( 'c' );
 				const twice = Fn( () => { c.addAssign( 1 ); return c; } )().mul( 2 );
