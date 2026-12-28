@@ -224,6 +224,10 @@ have their own sections after the release they ship with. The format follows [Ke
   honour `BufferGeometry::instance_count` while sizing `InstanceNode` from the
   `instanceMatrix` array length. (Breaking for `MeshBasicNodeMaterial` literals
   without `..`.)
+- **Shadows honour `depth_node`** (#70): `shadow_material_for` now forwards it
+  to the shadow pass (`Renderer._getShadowNodes()`), and `camera_near` /
+  `camera_far` in a shadow pass are the shadow camera's planes instead of the
+  defaults `0.1` and `2000`.
 - **`SpriteNodeMaterial` `size_attenuation = false` under orthographic cameras** (#47):
   `setup_position_view_sprite` now multiplies sprite scale by `-mvPosition.z`
   only for perspective cameras, matching three.js `SpriteNodeMaterial.js`.

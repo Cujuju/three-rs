@@ -347,6 +347,8 @@ pub fn shadow_material_for(
         .cast_shadow_position_node
         .clone()
         .or_else(|| source.position_node.clone());
+    // `if ( depthNode !== null ) overrideMaterial.depthNode = depthNode`.
+    material.depth_node = source.depth_node.clone();
     material
 }
 

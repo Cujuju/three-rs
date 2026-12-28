@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs dump page - depthNode in the shadow pass</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!--
+			Not a three.js example: a minimal page for tools/dump-webgpu.mjs --html,
+			so the shadow-pass WGSL of materials with a depthNode can be dumped and
+			gated in tests/nodes_shadow_material_wgsl.rs (issue #70).
+
+			Regenerate:
+			  node tools/dump-webgpu.mjs shadow_depth_node \
+			    --html tools/dump-pages/shadow_depth_node.html \
+			    --out target/dumps/shadow_depth_node
+
+			Scenes rendered, one caster each:
+			  - DepthOnly: depthNode alone
+			  - DepthMask: depthNode with maskNode, castShadowNode and
+			    castShadowPositionNode
+		-->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { positionLocal, positionView, uv, vec3, vec4 } from 'three/tsl';
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.set( 0, 2, 4 );
+			camera.lookAt( 0, 0, 0 );
+
+			function makeScene( material ) {
+
+				const scene = new THREE.Scene();
+				const light = new THREE.DirectionalLight( 0xffffff, 2 );
+				light.position.set( 2, 4, 2 );
+				light.castShadow = true;
+				scene.add( light );
+
+				const receiver = new THREE.Mesh( new THREE.PlaneGeometry( 4, 4 ), new THREE.MeshLambertNodeMaterial() );
+				receiver.rotation.x = - Math.PI / 2;
+				receiver.receiveShadow = true;
+				scene.add( receiver );
+
+				const caster = new THREE.Mesh( new THREE.BoxGeometry(), material );
+				caster.position.y = 1;
+				caster.castShadow = true;
+				scene.add( caster );
+
+				return scene;
+
+			}
+
+			const depthOnly = new THREE.MeshBasicNodeMaterial();
+			depthOnly.name = 'DepthOnly';
+			depthOnly.depthNode = positionView.z.negate().div( 20 );
+
+			const depthMask = new THREE.MeshBasicNodeMaterial();
+			depthMask.name = 'DepthMask';
+			depthMask.depthNode = positionView.z.negate().div( 20 );
+			depthMask.maskNode = uv().x.greaterThan( 0.5 );
+			depthMask.castShadowNode = vec4( 0.25, 0.5, 0.75, 1 );
+			depthMask.castShadowPositionNode = positionLocal.add( vec3( 1, 0, 0 ) );
+
+			const scenes = [ makeScene( depthOnly ), makeScene( depthMask ) ];
+
+			const renderer = new THREE.WebGPURenderer();
+			renderer.shadowMap.enabled = true;
+			renderer.shadowMap.transmitted = true;
+			renderer.setPixelRatio( window.devicePixelRatio );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.setAnimationLoop( () => {
+
+				for ( const scene of scenes ) renderer.render( scene, camera );
+
+			} );
+			document.body.appendChild( renderer.domElement );
+
+		</script>
+	</body>
+</html>

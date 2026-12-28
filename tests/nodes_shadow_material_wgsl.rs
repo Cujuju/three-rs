@@ -24,6 +24,10 @@
 //!   returns `vec3( 0 )`, `ShadowMaskModel` is skipped, `DiffuseColor.w` stays
 //!   `opacity`).
 //!
+//! The shadow-pass override of a caster with a `depth_node` (issue #70) is gated
+//! the same way against `tests/fixtures/shadow_depth_node/`, dumped from
+//! `tools/dump-pages/shadow_depth_node.html`.
+//!
 //! Within each compared section, [`canonical`] is the only transform between
 //! the two texts (`docs/nodes.md` §8): blank lines dropped, three's
 //! `let nodeConstN` temps read alongside the port's `nodeVarN` ones, and
@@ -33,12 +37,12 @@ use std::collections::HashMap;
 
 use three_rs::lights::LightKind;
 use three_rs::materials::phong::{LightDesc, ShadowMap};
-use three_rs::materials::{setup, MaterialKind, SetupContext};
+use three_rs::materials::{setup, shadow_material, MaterialKind, SetupContext};
 use three_rs::math::Color;
-use three_rs::nodes::tsl::float;
+use three_rs::nodes::tsl::{float, position_local, position_view, uv, vec3, vec4};
 use three_rs::nodes::NodeBuilder;
 use three_rs::textures::{CubeDepthTexture, DepthTexture, Texture};
-use three_rs::{Fog, SceneFog, ShadowNodeMaterial};
+use three_rs::{Fog, MeshBasicNodeMaterial, SceneFog, ShadowNodeMaterial};
 
 const DIR_VERTEX: &str = include_str!("fixtures/shadow_material/m00_vertex_vertex_ShadowDir.wgsl");
 const DIR_FRAGMENT: &str =
@@ -53,6 +57,11 @@ const NO_RECEIVE_FRAGMENT: &str =
     include_str!("fixtures/shadow_material/m11_fragment_fragment_ShadowNoReceive.wgsl");
 const NO_LIGHTS_FRAGMENT: &str =
     include_str!("fixtures/shadow_material/m12_fragment_fragment_ShadowNoLights.wgsl");
+
+const DEPTH_ONLY_FRAGMENT: &str =
+    include_str!("fixtures/shadow_depth_node/m03_fragment_fragment_ShadowMaterial.wgsl");
+const DEPTH_MASK_FRAGMENT: &str =
+    include_str!("fixtures/shadow_depth_node/m11_fragment_fragment_ShadowMaterial.wgsl");
 
 /// Renumber every `{prefix}N` in `wgsl` by order of first appearance.
 fn renumber(wgsl: &str, prefix: &str) -> String {
@@ -594,4 +603,35 @@ fn lights_off_skips_the_shadow_mask() {
         .fragment_wgsl;
     assert!(!wgsl.contains("shadowMask"), "{wgsl}");
     assert!(wgsl.contains("DiffuseColor.xyz, DiffuseColor.w"), "{wgsl}");
+}
+
+/// `Renderer._getShadowNodes()` forwards `depthNode`, which `setupDepth()`
+/// writes ahead of the mask's discard.
+#[test]
+fn shadow_pass_depth_node_matches_three() {
+    let mut depth_only = MeshBasicNodeMaterial::new();
+    depth_only.depth_node = Some(position_view().z().negate().div(20.0));
+
+    let mut depth_mask = depth_only.clone();
+    depth_mask.mask_node = Some(uv().x().greater_than(0.5));
+    depth_mask.cast_shadow_node = Some(vec4(0.25, 0.5, 0.75, 1.0));
+    depth_mask.cast_shadow_position_node = Some(position_local().add(vec3(1.0, 0.0, 0.0)));
+
+    for (source, three, what) in [
+        (&depth_only, DEPTH_ONLY_FRAGMENT, "DepthOnly"),
+        (&depth_mask, DEPTH_MASK_FRAGMENT, "DepthMask"),
+    ] {
+        let flow = setup(&shadow_material(source), &SetupContext::default(), None);
+        let port = NodeBuilder::new().build(&flow).fragment_wgsl;
+        assert_same(
+            &section(&port, "struct OutputStruct", "var<private> output"),
+            &section(three, "struct OutputStruct", "var<private> output"),
+            &format!("{what} output struct"),
+        );
+        assert_same(
+            &fragment_flow(&port),
+            &fragment_flow(three),
+            &format!("{what} fragment flow"),
+        );
+    }
 }
