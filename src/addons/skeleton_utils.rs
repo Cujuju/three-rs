@@ -272,8 +272,8 @@ fn push_f32(out: &mut Vec<f64>, values: &[f64]) {
 /// retargets every frame and returns the target's motion as a clip of
 /// `.bones[ name ]` tracks, to be played with `target` as the mixer's root.
 ///
-/// Leaves both skeletons in the last sampled pose, as three.js does. Fails
-/// with [`Error::MissingSkeleton`] like [`retarget`].
+/// Leaves `target` in the last sampled pose and `source` in its own, as
+/// three.js does. Fails with [`Error::MissingSkeleton`] like [`retarget`].
 pub fn retarget_clip(
     target: &ObjectRef,
     source: impl Into<RetargetSkeleton>,
@@ -354,6 +354,9 @@ pub fn retarget_clip(
         });
         root.update_matrix_world(false);
     }
+
+    // Puts the animated source bones back where they were.
+    mixer.uncache_action(clip, None);
 
     let mut tracks = Vec::new();
     for sample in samples.into_iter().flatten() {

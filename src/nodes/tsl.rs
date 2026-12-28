@@ -5385,12 +5385,7 @@ pub fn texture_3d_level(
 /// shares one matrix per map instead, which is what three does when the same
 /// *node* is read twice.
 pub fn texture_sample(map: &Texture, coord: NodeRef) -> NodeRef {
-    let matrix = uniform(
-        live_uv_matrix(map),
-        Type::Mat3,
-        UniformGroup::Object,
-        None,
-    );
+    let matrix = uniform(live_uv_matrix(map), Type::Mat3, UniformGroup::Object, None);
     texture_uv(map, matrix.mul(vec3_join(vec![coord, float(1.0)])).xy())
 }
 
@@ -5415,7 +5410,11 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
 pub fn depth_texture(map: &DepthTexture) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
-        transformed_uv(uv(), (1, map.id()), UniformSource::Value(padded_matrix(&Matrix3::identity()))),
+        transformed_uv(
+            uv(),
+            (1, map.id()),
+            UniformSource::Value(padded_matrix(&Matrix3::identity())),
+        ),
         SampleMode::Load,
         Type::F32,
     )
@@ -6598,7 +6597,12 @@ pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
 pub fn depth_texture_load_transformed(map: &DepthTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
-        transformed_uv(coord.to(Type::Vec2), (1, map.id()), UniformSource::Value(padded_matrix(&Matrix3::identity()))).to(Type::IVec2),
+        transformed_uv(
+            coord.to(Type::Vec2),
+            (1, map.id()),
+            UniformSource::Value(padded_matrix(&Matrix3::identity())),
+        )
+        .to(Type::IVec2),
         SampleMode::LoadTexel,
         Type::F32,
     )

@@ -156,10 +156,7 @@ fn a_changed_offset_reaches_a_built_material() {
     material.color = Color::from_hex(0xffffff);
     material.map = Some(map.clone());
 
-    let frames = render_frames(
-        material,
-        &[&|| (), &|| map.set_offset(0.5, 0.0)],
-    );
+    let frames = render_frames(material, &[&|| (), &|| map.set_offset(0.5, 0.0)]);
     assert_texel(&frames[0], 0, 0, RED, "before");
     assert_texel(&frames[0], 1, 0, GREEN, "before");
     assert_texel(&frames[1], 0, 0, GREEN, "after");

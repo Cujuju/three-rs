@@ -10,7 +10,7 @@
 // Prints one JSON object:
 //   { "bindings": [ null | { "before", "after", "rotation", "quaternion", "uv" } ],
 //     "retarget": { name: [ [ position, quaternion, scale ] per bone ] },
-//     "clips": { name: { "duration", "tracks": [ { "name", "times", "values" } ] } },
+//     "clips": { name: { "source": pose left behind, "duration", "tracks": [ { "name", "times", "values" } ] } },
 //     "morphAnim": [ influences per step ], "morphBlend": [ influences per step ],
 //     "morphBlendRanges": { name: [ start, end, duration ] } }
 //
@@ -206,7 +206,8 @@ const clipOptions = {
 };
 
 const clips = {};
-const clipJSON = clip => ( {
+const clipJSON = ( clip, source ) => ( {
+	source: poseOf( source.skeleton.bones ),
 	name: clip.name,
 	duration: clip.duration,
 	tracks: clip.tracks.map( track => ( { name: track.name, times: Array.from( track.times ), values: Array.from( track.values ) } ) ),
@@ -214,14 +215,14 @@ const clipJSON = clip => ( {
 for ( const name in clipOptions ) {
 
 	const { source, target } = rigs();
-	clips[ name ] = clipJSON( SkeletonUtils.retargetClip( target, source, sourceClip(), clipOptions[ name ]() ) );
+	clips[ name ] = clipJSON( SkeletonUtils.retargetClip( target, source, sourceClip(), clipOptions[ name ]() ), source );
 
 }
 
 {
 
 	const { source, target } = rigs();
-	clips.skeleton = clipJSON( SkeletonUtils.retargetClip( target, source.skeleton, sourceClip(), { names } ) );
+	clips.skeleton = clipJSON( SkeletonUtils.retargetClip( target, source.skeleton, sourceClip(), { names } ), source );
 
 }
 

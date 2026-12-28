@@ -114,6 +114,7 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("mesh", ".visible", vec![0.0]),
         ("mesh", ".castShadow", vec![1.0]),
         ("mesh", ".renderOrder", vec![7.0]),
+        ("mesh", ".count", vec![3.0]),
         ("mesh", ".noSuchProperty", vec![1.0]),
         ("mesh", ".intensity", vec![1.0]),
         ("mesh", "child.position", vec![1.0, 2.0, 3.0]),
@@ -141,6 +142,8 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
             vec![5.0, 6.0],
         ),
         ("mesh", ".material.iridescenceThicknessRange[1]", vec![6.0]),
+        ("mesh", ".material.reflectivity", vec![1.0]),
+        ("mesh", ".material.retroreflectivity", vec![0.5]),
         ("mesh", ".material.transparent", vec![1.0]),
         ("mesh", ".material.side", vec![2.0]),
         ("mesh", ".material.depthFunc", vec![6.0]),
@@ -154,6 +157,7 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("mesh", ".map.repeat[x]", vec![3.0]),
         ("mesh", ".map.rotation", vec![0.5]),
         ("mesh", ".map.wrapS", vec![1000.0]),
+        ("mesh", ".map.channel", vec![1.0]),
         ("mesh", ".map.minFilter", vec![1003.0]),
         ("mesh", ".bones[hip].position", vec![1.0, 2.0, 3.0]),
         ("materials", ".material[1].opacity", vec![0.5]),
@@ -488,6 +492,7 @@ fn check_retarget_clip(reference: &Value) {
         let clip =
             skeleton_utils::retarget_clip(&target, &source, &source_clip(), &options).unwrap();
         assert_clip(name, &clip, &reference[name]);
+        assert_close(name, &pose_of(&source), &reference[name]["source"]);
     }
 
     let (source, target, _holder) = rigs();
@@ -633,6 +638,34 @@ fn material_tracks_rebuild_the_program_only_when_it_changes() {
     assert_eq!(version_after(".material.visible", &[0.0, 1.0]), 0);
     // An element of the node, not a property of the material.
     assert_eq!(version_after(".material[transparent]", &[1.0]), 0);
+    // Its own setter raises the version, however it is written.
+    assert_eq!(version_after(".material[clearcoat]", &[0.7, 0.5]), 1);
+}
+
+/// `Versioning.MatrixWorldNeedsUpdate`, for every write to a node.
+#[test]
+fn writes_to_a_node_mark_its_world_matrix() {
+    for (path, marks) in [
+        (".position", true),
+        (".morphTargetInfluences[smile]", true),
+        (".material[opacity]", true),
+        (".material.opacity", false),
+    ] {
+        let mesh = mapped_mesh();
+        mesh.borrow_mut().matrix_world_needs_update = false;
+        resolve(&mesh, path).unwrap().set_value(&[1.0; 3], 0);
+        assert_eq!(mesh.borrow().matrix_world_needs_update, marks, "{path}");
+    }
+}
+
+/// Setting a physical material's reflectivity sets its index of refraction.
+#[test]
+fn physical_reflectivity_is_backed_by_the_ior() {
+    let mesh = mapped_mesh();
+    let mut target = resolve(&mesh, ".material.reflectivity").unwrap();
+    target.set_value(&[1.0], 0);
+    let ior = mesh.borrow().material().unwrap().ior;
+    assert!((ior - 7.0 / 3.0).abs() < 1e-12);
 }
 
 #[test]
@@ -705,6 +738,21 @@ fn a_track_too_narrow_for_its_property_is_skipped() {
     mixer.play(action);
     mixer.update(0.5);
     assert_eq!(node.borrow().position.to_array(), [0.0; 3]);
+
+    // Nor does it use the binding another clip already made.
+    let values = vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0];
+    let whole = KeyframeTrack::vector(".position", vec![0.0, 1.0], values, None).unwrap();
+    let whole = mixer.clip_action(&AnimationClip::from_tracks("good", vec![whole]), None, None);
+    mixer.play(whole);
+    let narrow = KeyframeTrack::number(".position", vec![0.0, 1.0], vec![5.0, 6.0], None).unwrap();
+    let narrow = mixer.clip_action(
+        &AnimationClip::from_tracks("late", vec![narrow]),
+        None,
+        None,
+    );
+    mixer.play(narrow);
+    mixer.update(0.25);
+    assert_eq!(node.borrow().position.to_array(), [1.0, 2.0, 3.0]);
 }
 
 #[test]

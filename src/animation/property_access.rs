@@ -7,7 +7,7 @@
 use crate::animation::property_value::PropertyValue as V;
 use crate::core::Object3D;
 use crate::lights::{LightKind, LightObject};
-use crate::materials::MeshBasicNodeMaterial;
+use crate::materials::{MaterialKind, MeshBasicNodeMaterial};
 use crate::objects::Payload;
 use crate::textures::TextureInner;
 
@@ -30,10 +30,12 @@ pub(crate) fn node_accessor(name: &str) -> Option<Accessor<Object3D>> {
         "receiveShadow" => |o| Some(V::Flag(&mut o.receive_shadow)),
         "frustumCulled" => |o| Some(V::Flag(&mut o.frustum_culled)),
         "renderOrder" => |o| Some(V::Number(&mut o.render_order)),
+        "matrixWorldNeedsUpdate" => |o| Some(V::Flag(&mut o.matrix_world_needs_update)),
         "matrixAutoUpdate" => |o| Some(V::Flag(&mut o.matrix_auto_update)),
         "matrixWorldAutoUpdate" => |o| Some(V::Flag(&mut o.matrix_world_auto_update)),
         "count" => |o| match &mut o.payload {
-            Payload::Mesh(mesh) => mesh.count.as_mut().map(V::Count),
+            // three.js starts a mesh at 1, which `None` means here.
+            Payload::Mesh(mesh) => Some(V::Count(mesh.count.get_or_insert(1))),
             Payload::InstancedMesh(mesh) => Some(V::Count(&mut mesh.count)),
             Payload::Points(points) => points.count.as_mut().map(V::Count),
             Payload::Sprite(sprite) => Some(V::Count(&mut sprite.count)),
@@ -56,6 +58,14 @@ pub(crate) fn node_accessor(name: &str) -> Option<Accessor<Object3D>> {
         "clipShadows" => |o| {
             let group = o.payload.clipping_group_mut()?;
             Some(V::Flag(&mut group.clip_shadows))
+        },
+        "perObjectFrustumCulled" => |o| {
+            let batch = o.payload.batched_mesh_mut()?;
+            Some(V::Flag(&mut batch.per_object_frustum_culled))
+        },
+        "sortObjects" => |o| {
+            let batch = o.payload.batched_mesh_mut()?;
+            Some(V::Flag(&mut batch.sort_objects))
         },
         "color" => |o| Some(V::Color(&mut o.light_mut()?.light.color)),
         "intensity" => |o| Some(V::Number(&mut o.light_mut()?.light.intensity)),
@@ -107,7 +117,13 @@ pub(crate) fn material_accessor(name: &str) -> Option<Accessor<MeshBasicNodeMate
         "envMapRotation" => |m| Some(V::Euler(&mut m.env_map_rotation)),
         "iridescenceThicknessRange" => |m| Some(V::Array(&mut m.iridescence_thickness_range)),
         "opacity" => |m| Some(V::Number(&mut m.opacity)),
-        "reflectivity" => |m| Some(V::Number(&mut m.reflectivity)),
+        "reflectivity" => |m| {
+            Some(match m.kind {
+                MaterialKind::Physical => V::Reflectivity(&mut m.ior),
+                _ => V::Number(&mut m.reflectivity),
+            })
+        },
+        "retroreflectivity" => |m| Some(V::Number(&mut m.retroreflectivity)),
         "refractionRatio" => |m| Some(V::Number(&mut m.refraction_ratio)),
         "envMapIntensity" => |m| Some(V::Number(&mut m.env_map_intensity)),
         "alphaTest" => |m| Some(V::Number(&mut m.alpha_test)),
@@ -193,6 +209,7 @@ pub(crate) fn texture_accessor(name: &str) -> Option<Accessor<TextureInner>> {
         "wrapT" => |t| Some(V::Constant(&mut t.wrap_t)),
         "magFilter" => |t| Some(V::Constant(&mut t.mag_filter)),
         "minFilter" => |t| Some(V::Constant(&mut t.min_filter)),
+        "channel" => |t| Some(V::Count(&mut t.channel)),
         "anisotropy" => |t| Some(V::Level(&mut t.anisotropy)),
         "flipY" => |t| Some(V::Flag(&mut t.flip_y)),
         "generateMipmaps" => |t| Some(V::Flag(&mut t.generate_mipmaps)),

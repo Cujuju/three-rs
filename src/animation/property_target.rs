@@ -46,8 +46,10 @@ pub(crate) enum Owner {
         index: Option<usize>,
         /// The property.
         access: Accessor<MeshBasicNodeMaterial>,
-        /// Whether three.js' material cache key covers the property.
-        in_cache_key: bool,
+        /// Whether three.js can rebuild the program after this write.
+        can_rebuild: bool,
+        /// Whether three.js counts the write as one to the node.
+        marks_node: bool,
     },
     /// A property of a texture.
     Texture {
@@ -208,7 +210,8 @@ impl BindingTarget for PropertyTarget {
             Owner::Material {
                 node,
                 index,
-                in_cache_key,
+                can_rebuild,
+                marks_node,
                 ..
             } => {
                 let rebuild = self.with_value(|value| {
@@ -220,8 +223,9 @@ impl BindingTarget for PropertyTarget {
                     self.write(value, source);
                     value.changes_program(before, value.read_element(0))
                 });
-                if *in_cache_key && rebuild == Some(true) {
-                    let mut object = node.borrow_mut();
+                let mut object = node.borrow_mut();
+                object.matrix_world_needs_update |= *marks_node;
+                if *can_rebuild && rebuild == Some(true) {
                     if let Some(material) = object.payload.material_at_mut(*index) {
                         material.set_needs_update();
                     }
@@ -242,6 +246,7 @@ impl BindingTarget for PropertyTarget {
                 });
                 if let Some(influences) = influences {
                     set_morph_influences(node, shared.as_ref(), &influences);
+                    node.borrow_mut().matrix_world_needs_update = true;
                 }
             }
             Owner::Shared(_) => {

@@ -183,6 +183,19 @@ fn search_node_subtree(children: &[ObjectRef], name: &str) -> Option<ObjectRef> 
 /// Properties `RenderObject.getMaterialCacheKey()` skips.
 const OUTSIDE_CACHE_KEY: [&str; 2] = ["visible", "opacity"];
 
+/// Properties whose own setter raises `material.version`, however written.
+const VERSIONED_SETTERS: [&str; 9] = [
+    "alphaTest",
+    "anisotropy",
+    "clearcoat",
+    "diffuseRoughness",
+    "dispersion",
+    "iridescence",
+    "retroreflectivity",
+    "sheen",
+    "transmission",
+];
+
 /// Properties `Texture.updateMatrix()` reads.
 const UV_TRANSFORM: [&str; 4] = ["offset", "repeat", "center", "rotation"];
 
@@ -216,19 +229,24 @@ impl SceneResolver {
 
         match (parsed.object_name.as_deref(), index) {
             // `.material[opacity]` is an element of `node.material`, so
-            // three.js leaves `material.needsUpdate` alone.
-            (None, _) if name == "material" => Some(Owner::Material {
-                node,
-                index: None,
-                access: material_accessor(parsed.property_index.as_deref()?)?,
-                in_cache_key: false,
-            }),
+            // three.js marks the node and leaves `material.needsUpdate` alone.
+            (None, _) if name == "material" => {
+                let element = parsed.property_index.as_deref()?;
+                Some(Owner::Material {
+                    node,
+                    index: None,
+                    access: material_accessor(element)?,
+                    can_rebuild: VERSIONED_SETTERS.contains(&element),
+                    marks_node: true,
+                })
+            }
             (None, _) => self.node_owner(node, name),
             (Some("material"), index) => Some(Owner::Material {
                 node,
                 index: index.map(str::parse).transpose().ok()?,
                 access: material_accessor(name)?,
-                in_cache_key: !OUTSIDE_CACHE_KEY.contains(&name),
+                can_rebuild: !OUTSIDE_CACHE_KEY.contains(&name),
+                marks_node: false,
             }),
             (Some("map"), None) => {
                 let map = node.borrow().material()?.map.clone()?;

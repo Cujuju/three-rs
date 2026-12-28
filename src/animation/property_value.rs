@@ -5,6 +5,7 @@ use crate::animation::text_id::{text_id, text_of};
 use crate::lights::LightObject;
 use crate::materials::{BlendEquation, BlendFactor, Blending, DepthFunc, Side};
 use crate::materials::{StencilFunc, StencilOp};
+use crate::math::math_utils::clamp;
 use crate::math::{
     Color, Euler, Matrix3, Matrix4, Quaternion, SphericalHarmonics3, Vector2, Vector3,
 };
@@ -82,6 +83,8 @@ pub(crate) enum PropertyValue<'a> {
     Constant(&'a mut dyn Constant),
     /// `light.power`, a getter and setter over `intensity`.
     Power(&'a mut LightObject),
+    /// `MeshPhysicalMaterial.reflectivity`, a getter and setter over `ior`.
+    Reflectivity(&'a mut f64),
     /// A `Vector2`.
     Vector2(&'a mut Vector2),
     /// A `Vector3`.
@@ -113,7 +116,8 @@ impl PropertyValue<'_> {
             | Self::Flag(_)
             | Self::Text(_)
             | Self::Constant(_)
-            | Self::Power(_) => 1,
+            | Self::Power(_)
+            | Self::Reflectivity(_) => 1,
             Self::Vector2(_) => 2,
             Self::Vector3(_) | Self::Euler(_) | Self::Color(_) => 3,
             Self::Quaternion(_) => 4,
@@ -163,6 +167,9 @@ impl PropertyValue<'_> {
             Self::Text(value) => out[0] = text_id(value),
             Self::Constant(value) => out[0] = value.code(),
             Self::Power(light) => out[0] = light.power(),
+            Self::Reflectivity(ior) => {
+                out[0] = clamp(2.5 * (**ior - 1.0) / (**ior + 1.0), 0.0, 1.0);
+            }
             Self::Vector2(value) => out[..2].copy_from_slice(&value.to_array()),
             Self::Vector3(value) => out[..3].copy_from_slice(&value.to_array()),
             Self::Euler(value) => out[..3].copy_from_slice(&value.to_array()),
@@ -190,6 +197,9 @@ impl PropertyValue<'_> {
             }
             Self::Constant(value) => value.set_code(values[0]),
             Self::Power(light) => light.set_power(values[0]),
+            Self::Reflectivity(ior) => {
+                **ior = (1.0 + 0.4 * values[0]) / (1.0 - 0.4 * values[0]);
+            }
             Self::Vector2(value) => {
                 value.from_array(values, 0);
             }
