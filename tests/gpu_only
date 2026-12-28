@@ -68,6 +68,7 @@ three-rs/renderer_store_multisampled
 three-rs/renderer_texture_matrix
 three-rs/renderer_texture_updates
 three-rs/renderer_textures
+three-rs/renderer_tsl_accessors
 three-rs/renderer_typed_attributes
 three-rs/renderer_update_ranges
 three-rs/renderer_vertex_colors

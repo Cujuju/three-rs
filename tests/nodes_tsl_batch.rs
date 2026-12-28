@@ -2319,7 +2319,8 @@ fn subgroup_bits_matches_three() {
 /// WGSL takes an `i32` or a `u32` lane id; naga 30's validator only a `u32`
 /// (`naga-30.0.1/src/valid/function.rs` `validate_subgroup_gather`), so
 /// three's spelling is checked as text and naga sees the same calls with
-/// `uint` ids.
+/// `uint` ids. The renderer converts the id (`src/renderer/subgroups.rs`);
+/// `tests/renderer_compute_subgroups.rs` runs that.
 #[test]
 fn subgroup_shuffle_matches_three() {
     let with_uint_ids = instanced_array(64, Type::F32);
@@ -2559,12 +2560,30 @@ fn subgroup_fragment_matches_three() {
     validate(&ours, "subgroup_fragment");
 }
 
+#[test]
+fn vector_gathers_keep_integer_lanes_scalar() {
+    let out = instanced_array(64, Type::Vec2);
+    let value = || vec2(1.0, 2.0);
+    let program = kernel(
+        "vector_gathers",
+        vec![
+            workgroup_barrier(),
+            out.element(instance_index()).assign(
+                subgroup_broadcast(value(), uint(1))
+                    .add(subgroup_shuffle(value(), invocation_subgroup_index()))
+                    .add(quad_broadcast(value(), uint(1))),
+            ),
+        ],
+    );
+    validate(&program.wgsl, "vector gathers");
+}
+
 /// `quadBroadcast( e, id )` has no probe: three declares it with
 /// `setParameterLength( 1 )`, so the lane id is dropped with a warning and
 /// `generate()` then throws reading the missing input — three cannot build
 /// it. The port takes both arguments and builds them as `subgroupBroadcast`
 /// does: a JS-number id as an `int` (which naga 30 refuses, see
-/// [`subgroup_shuffle_matches_three`]), a `uint` id as the value's type.
+/// [`subgroup_shuffle_matches_three`]), a `uint` id as a scalar `uint`.
 #[test]
 fn quad_broadcast_validates() {
     let out = instanced_array(64, Type::F32);

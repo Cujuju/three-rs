@@ -36,13 +36,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use crate::core::{ObjectRef as SceneNode, WeakObjectRef};
+use crate::core::{AttributeId, ObjectRef as SceneNode, WeakObjectRef};
 use crate::math::Matrix4;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     float, model_view_matrix, position_local, position_previous, to_const, uniform, vec4_join,
 };
 use crate::nodes::NodeRef;
+use crate::objects::InstanceData;
 use crate::objects::Skeleton;
 
 /// `velocity` — `nodeImmutable( VelocityNode )`, a `vec2`.
@@ -132,6 +133,18 @@ struct CameraHistory {
     current_view: Matrix4,
 }
 
+/// `getPreviousInstance()` — one attribute's arrays, rolled once per frame.
+/// Holding them makes the next write copy, which is three's per-frame copy.
+#[derive(Debug)]
+struct InstanceHistory {
+    /// The previous attribute's own identity, as three's clone has.
+    id: AttributeId,
+    version: u32,
+    frame_id: u64,
+    previous: Rc<Vec<f32>>,
+    current: Rc<Vec<f32>>,
+}
+
 /// Three's `_objectData` `WeakMap` and `Skinning.js`'
 /// `_previousBoneMatricesData`, owned by the renderer's frame.
 ///
@@ -147,6 +160,8 @@ pub struct VelocityState {
     cameras: HashMap<u32, (CameraHistory, u64)>,
     /// `_previousBoneMatricesData`, by skeleton address.
     bones: HashMap<usize, (Weak<RefCell<Skeleton>>, Vec<f32>)>,
+    /// `Instance.js`' `_previousInstanceMatrices`, by attribute id.
+    instances: HashMap<usize, InstanceHistory>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
     /// Three's `velocity` is one shared node, so one override serves every
     /// draw; `TRAANode` sets it to the unjittered projection for the length of
@@ -258,8 +273,43 @@ impl VelocityState {
             .clone()
     }
 
+    /// `getPreviousInstance( instancedMesh, instanceMatrix, builder )`: the
+    /// attribute as the last frame that drew it left it, seeded with this
+    /// frame's on first sight.
+    pub(crate) fn previous_instances(
+        &mut self,
+        frame_id: u64,
+        attribute: &InstanceData,
+    ) -> InstanceData {
+        let history = self
+            .instances
+            .entry(attribute.id)
+            .or_insert_with(|| InstanceHistory {
+                id: AttributeId::next(),
+                version: 0,
+                frame_id,
+                previous: attribute.array.clone(),
+                current: attribute.array.clone(),
+            });
+        if history.frame_id != frame_id {
+            history.frame_id = frame_id;
+            if !Rc::ptr_eq(&history.previous, &history.current) {
+                history.previous = history.current.clone();
+                history.version = history.version.wrapping_add(1);
+            }
+        }
+        history.current = attribute.array.clone();
+        InstanceData {
+            id: history.id.get(),
+            version: history.version,
+            array: history.previous.clone(),
+            item_size: attribute.item_size,
+            update_ranges: Default::default(),
+        }
+    }
+
     /// Drop the history of objects and skeletons that are gone, and of cameras
-    /// nothing has drawn through for `grace` frames.
+    /// and instanced attributes nothing has drawn with for `grace` frames.
     pub(crate) fn sweep(&mut self, frame_id: u64, grace: u64) {
         if !self.objects.is_empty() {
             self.objects.retain(|_, (node, _)| node.upgrade().is_some());
@@ -268,9 +318,13 @@ impl VelocityState {
             self.bones
                 .retain(|_, (skeleton, _)| skeleton.strong_count() > 0);
         }
+        let cutoff = frame_id.saturating_sub(grace);
         if !self.cameras.is_empty() {
-            let cutoff = frame_id.saturating_sub(grace);
             self.cameras.retain(|_, (_, touched)| *touched >= cutoff);
+        }
+        if !self.instances.is_empty() {
+            self.instances
+                .retain(|_, history| history.frame_id >= cutoff);
         }
     }
 
@@ -346,6 +400,29 @@ mod tests {
         );
         assert_eq!(uniforms.current_projection, unjittered);
         assert_eq!(uniforms.previous_projection, unjittered);
+    }
+
+    #[test]
+    fn instance_matrices_roll_once_per_frame() {
+        let mut attribute = crate::objects::InstancedBufferAttribute::new(vec![1.0; 16], 16);
+        let mut state = VelocityState::default();
+        let first = state.previous_instances(1, &attribute.snapshot());
+        assert_eq!(first.array[0], 1.0, "seeded with the first frame's");
+        assert_ne!(first.id, attribute.id(), "a buffer of its own");
+
+        attribute.array_mut()[0] = 2.0;
+        for _ in 0..2 {
+            let second = state.previous_instances(2, &attribute.snapshot());
+            assert_eq!(second.array[0], 1.0);
+        }
+        let third = state.previous_instances(3, &attribute.snapshot());
+        assert_eq!(third.array[0], 2.0);
+        assert_ne!(third.version, first.version, "the roll is uploaded");
+        let still = state.previous_instances(4, &attribute.snapshot());
+        assert_eq!(still.version, third.version, "a still array is not");
+
+        state.sweep(10, 4);
+        assert!(state.instances.is_empty());
     }
 
     #[test]

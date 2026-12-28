@@ -2,8 +2,8 @@
 //! first frame an object and a camera are seen, carries the screen-space
 //! motion on the frame after one of them moves, and is zero again once they
 //! hold still. A skinned mesh moves through its bones (`positionPrevious`
-//! skinned with last frame's bones) and a projection override is what the
-//! camera history records.
+//! skinned with last frame's bones), an instance through its matrix, and a
+//! projection override is what the camera history records.
 //!
 //! `webgpu_postprocessing_motion_blur`'s graded frame is a first frame, where
 //! every velocity is zero, so the motion itself is checked here.
@@ -18,10 +18,11 @@ use three_rs::cameras::RenderCamera;
 use three_rs::core::BufferAttribute;
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::math::Matrix4;
 use three_rs::nodes::mrt;
-use three_rs::nodes::tsl::{output_property, texture_uv, uv};
+use three_rs::nodes::tsl::{block, instance, output_property, position_local, texture_uv, uv};
 use three_rs::nodes::velocity::velocity;
-use three_rs::objects::{Bone, Skeleton, SkinnedMesh};
+use three_rs::objects::{Bone, InstancedBufferAttribute, InstancedMesh, Skeleton, SkinnedMesh};
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::textures::TextureType;
 use three_rs::{Mesh, PerspectiveCamera, QuadMesh, Renderer, RendererParameters, Scene, Vector3};
@@ -123,6 +124,9 @@ fn velocity_follows_the_motion() {
 
     let renderer = an_object_that_moves(Rig::new(renderer, Scene::new()));
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
+    let renderer = an_instance_that_moves(renderer);
+    let renderer = partial_instance_upload(renderer);
+    let renderer = instances_placed_by_a_node(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
 
@@ -181,6 +185,133 @@ fn a_skinned_mesh_whose_bone_moves(renderer: Renderer) -> Renderer {
 
     assert_near(rig.frame(), [0.0, 0.0], "the bone at rest");
     rig.renderer
+}
+
+/// `positionPrevious` placed by last frame's `instanceMatrix`: the mesh never
+/// moves, its one instance does.
+fn an_instance_that_moves(renderer: Renderer) -> Renderer {
+    let mesh = InstancedMesh::new(plane(), MeshBasicNodeMaterial::new(), 1);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    assert_near(rig.frame(), [0.0, 0.0], "the instance's first frame");
+
+    let mut matrix = Matrix4::identity();
+    matrix.make_translation(1.0, 0.0, 0.0);
+    mesh.borrow_mut()
+        .payload
+        .instanced_mesh_mut()
+        .unwrap()
+        .set_matrix_at(0, &matrix);
+    assert_near(
+        rig.frame(),
+        [ONE_UNIT_NDC, 0.0],
+        "the frame after the instance moves",
+    );
+    assert_near(rig.frame(), [0.0, 0.0], "the instance at rest");
+    rig.renderer
+}
+
+/// Only the second plane covers the probe. Its CPU edit stays out of the upload.
+fn partial_instance_upload(renderer: Renderer) -> Renderer {
+    let mesh = InstancedMesh::new(plane(), MeshBasicNodeMaterial::new(), 2);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    let move_plane = |index, x| {
+        let mut matrix = Matrix4::identity();
+        matrix.make_translation(x, 0.0, 0.0);
+        mesh.borrow_mut()
+            .payload
+            .instanced_mesh_mut()
+            .unwrap()
+            .set_matrix_at(index, &matrix);
+    };
+    let outside_view = 30.0;
+    move_plane(0, outside_view);
+    assert_near(rig.frame(), [0.0, 0.0], "before partial upload");
+    move_plane(0, outside_view + 1.0);
+    move_plane(1, 1.0);
+    mesh.borrow()
+        .payload
+        .instanced_mesh()
+        .unwrap()
+        .instance_matrix
+        .add_update_range(0, Matrix4::identity().elements.len());
+    assert_near(rig.frame(), [0.0, 0.0], "only the offscreen plane moved");
+    assert_near(
+        rig.frame(),
+        [0.0, 0.0],
+        "unuploaded edit stays out of history",
+    );
+    rig.renderer
+}
+
+/// The same through `instance( matrices )`, in a uniform buffer and, past its
+/// limit, in vertex attributes.
+fn instances_placed_by_a_node(mut renderer: Renderer) -> Renderer {
+    /// 64-byte matrices past `maxUniformBufferBindingSize`.
+    const MANY: usize = 1100;
+    // A second declaration after growth uses vertex attributes. Exercise both draw orders.
+    for (count, shared_order) in [(1, None), (MANY, None), (1, Some(1.0)), (1, Some(-1.0))] {
+        let identity = Matrix4::identity().elements.map(|e| e as f32);
+        let matrices = Rc::new(RefCell::new(InstancedBufferAttribute::new(
+            identity.repeat(count),
+            16,
+        )));
+        let placed_mesh = || {
+            let mut material = MeshBasicNodeMaterial::new();
+            material.position_node = Some(block(
+                vec![instance(matrices.clone(), None)],
+                position_local(),
+            ));
+            let mesh = Mesh::new(plane(), material);
+            mesh.borrow_mut().mesh_mut().unwrap().count = Some(count);
+            mesh
+        };
+        let mesh = placed_mesh();
+        let scene = Scene::new();
+        scene.add(&mesh);
+        let mut rig = Rig::new(renderer, scene);
+        if count == 1 {
+            // Build the uniform layout before requesting velocity. Only the backing grows.
+            rig.renderer.render(&rig.scene, &mut rig.camera);
+            *matrices.borrow_mut() =
+                InstancedBufferAttribute::new(identity.repeat(MANY), identity.len());
+        }
+        if let Some(order) = shared_order {
+            let behind = placed_mesh();
+            behind.borrow_mut().position.z = -1.0;
+            behind.borrow_mut().render_order = order;
+            rig.scene.add(&behind);
+        }
+        assert_near(rig.frame(), [0.0, 0.0], "instance()'s first frame");
+        if count == 1 {
+            // Edit matrix zero but upload only the second matrix.
+            matrices.borrow_mut().array_mut()[12] = 1.0;
+            matrices
+                .borrow()
+                .add_update_range(identity.len(), identity.len());
+            assert_near(rig.frame(), [0.0, 0.0], "pending motion");
+            assert_near(
+                rig.frame(),
+                [0.0, 0.0],
+                "pending motion stays out of history",
+            );
+        }
+
+        for matrix in matrices.borrow_mut().array_mut().chunks_mut(16) {
+            matrix[12] = 1.0;
+        }
+        assert_near(
+            rig.frame(),
+            [ONE_UNIT_NDC, 0.0],
+            "the frame after instance()'s matrices move",
+        );
+        assert_near(rig.frame(), [0.0, 0.0], "instance() at rest");
+        renderer = rig.renderer;
+    }
+    renderer
 }
 
 /// `velocity.setProjectionMatrix( m )`: with the override held at the

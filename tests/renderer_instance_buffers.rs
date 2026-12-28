@@ -11,7 +11,7 @@
 //!
 //! Both of `createInstanceMatrixNode()`'s branches: under the uniform-buffer
 //! limit the matrices are a uniform array, over it an instanced vertex
-//! buffer; each is its own buffer usage and its own cache entry.
+//! buffer. Both usages share one upload per attribute version.
 //!
 //! One `#[test]` on purpose: each render builds its own device, and cargo runs
 //! test functions inside a binary concurrently.

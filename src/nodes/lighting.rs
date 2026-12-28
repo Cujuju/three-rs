@@ -2,7 +2,7 @@
 //! `LightingContextNode.js`, `ShadowNode.js` and `PointShadowNode.js` as nodes
 //! a graph can hold.
 //!
-//! A light a graph names itself is a [`LightSlot`]: an index no scene light
+//! A light a graph names itself is a `LightSlot`: an index no scene light
 //! has, which its uniforms are read through, and shadow maps of its own in
 //! each renderer that draws it. A light that is in the scene being drawn is read as that
 //! scene's, map included. See `docs/nodes.md` §40.5.

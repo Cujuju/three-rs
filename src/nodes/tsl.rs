@@ -33,17 +33,23 @@ pub use super::display::viewport_depth::{depth, linear_depth, linear_depth_of};
 pub use super::node::{Interpolation, TextureSource};
 
 mod bsdf;
+mod buffer;
 mod depth_aware_blur;
 mod gpgpu;
+mod instancing;
 mod lighting;
 mod rnoise;
 mod specular_helpers;
 mod uniform_texture;
 mod utils;
 mod wrappers;
+pub use super::batch::batch_indirect_index;
 pub use bsdf::*;
+pub use buffer::*;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
+pub(crate) use instancing::instance_transform;
+pub use instancing::{instance, instanced_mesh, InstanceAttribute};
 pub use lighting::*;
 pub use rnoise::*;
 pub use specular_helpers::*;
@@ -2625,6 +2631,38 @@ fn outside_sub_build<R>(f: impl FnOnce() -> R) -> R {
 }
 
 accessor!(
+    /// `cameraIndex` — which of an `ArrayCamera`'s sub-cameras is drawing, a
+    /// flat `uint` varying; 0 under any other camera.
+    camera_index,
+    NodeRef::new(Node::Varying(Rc::new(super::node::VaryingDef {
+        name: Some("v_cameraIndex"),
+        value: uniform(
+            UniformSource::CameraIndex,
+            Type::U32,
+            UniformGroup::CameraIndex,
+            Some("u_cameraIndex"),
+        ),
+        ty: Type::U32,
+        flat: true,
+    })))
+);
+accessor!(
+    /// `cameraViewport` — `( x, y, width, height )` of what the camera draws
+    /// into: the sub-camera's `viewport` as it was set under an `ArrayCamera`,
+    /// else the whole drawing buffer. The builder makes the choice; see
+    /// [`NodeBuilder::with_array_cameras`](crate::nodes::NodeBuilder::with_array_cameras).
+    camera_viewport,
+    to_const(
+        Some("cameraViewport"),
+        vec4_join(vec![
+            float(0.0),
+            float(0.0),
+            viewport_size().x(),
+            viewport_size().y(),
+        ]),
+    )
+);
+accessor!(
     /// `positionGeometry` — the `position` attribute.
     position_geometry,
     attribute("position", Type::Vec3)
@@ -3720,21 +3758,15 @@ pub fn normal_view() -> NodeRef {
     node
 }
 
-/// `tangentView` / `bitangentView` for a geometry with no `tangent` attribute:
-/// the derivative frame of `TangentUtils.js`, both `.once( [ 'NORMAL',
-/// 'VERTEX' ] )` so they take the layer prefix. They are returned as a pair
-/// because `tangentViewFrame` and `bitangentViewFrame` share the `scale` temp.
-fn tangent_frame() -> (NodeRef, NodeRef) {
-    let key = normal_key();
-    if let Some(pair) = TANGENT_VIEW.with(|m| m.borrow().get(&key).cloned()) {
-        return pair;
+/// `TangentUtils.js`: the tangent and bitangent `positionView` and `uv` have
+/// across the triangle. A pair because the two share the `scale` temp.
+fn view_frame() -> (NodeRef, NodeRef) {
+    thread_local! {
+        static VIEW_FRAME: RefCell<HashMap<NormalViewKey, (NodeRef, NodeRef)>> =
+            RefCell::new(HashMap::new());
     }
-    // `builder.subBuildFn === 'VERTEX' || builder.geometry.hasAttribute(
-    // 'tangent' )`: the vertex layer always takes the attribute, which reads
-    // as zero on a geometry that has none.
-    if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
-        let pair = tangent_attribute_frame();
-        TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
+    let key = normal_key();
+    if let Some(pair) = VIEW_FRAME.with(|m| m.borrow().get(&key).cloned()) {
         return pair;
     }
     // `q1perp = dFdy( positionView ).cross( N )`, `q0perp = N.cross( dFdx(
@@ -3757,33 +3789,56 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
         .clone()
         .equal(float(0.0))
         .select(float(0.0), inverse_sqrt(det));
+    let pair = (
+        to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
+        to_var_untagged("bitangentViewFrame", b.mul(scale)),
+    );
+    VIEW_FRAME.with(|m| m.borrow_mut().insert(key, pair.clone()));
+    pair
+}
 
+/// `tangentViewFrame` — the view-space tangent derived from the screen-space
+/// derivatives of `positionView` and `uv`, whatever `tangent` attribute the
+/// geometry has. Fragment stage only.
+pub fn tangent_view_frame() -> NodeRef {
+    view_frame().0
+}
+
+/// `bitangentViewFrame` — the bitangent of [`tangent_view_frame`].
+pub fn bitangent_view_frame() -> NodeRef {
+    view_frame().1
+}
+
+/// `tangentView` / `bitangentView` for a geometry with no `tangent` attribute:
+/// the derivative frame of `TangentUtils.js`, both `.once( [ 'NORMAL',
+/// 'VERTEX' ] )` so they take the layer prefix.
+fn tangent_frame() -> (NodeRef, NodeRef) {
+    let key = normal_key();
+    if let Some(pair) = TANGENT_VIEW.with(|m| m.borrow().get(&key).cloned()) {
+        return pair;
+    }
+    // `builder.subBuildFn === 'VERTEX' || builder.geometry.hasAttribute(
+    // 'tangent' )`: the vertex layer always takes the attribute, which reads
+    // as zero on a geometry that has none.
+    if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
+        let pair = tangent_attribute_frame();
+        TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
+        return pair;
+    }
+    let (tangent, bitangent) = view_frame();
     // `tangentView` / `bitangentView` go through `negateOnBackSide()` too,
     // unless the material is flat shaded.
     let flat = current_context(|cx| cx.flat_shading);
-    let frame = |name, value| {
+    let frame = |value| {
         if flat {
             value
         } else {
-            let _ = name;
             negated_on_back_side(value)
         }
     };
     let pair = (
-        to_var(
-            Some("tangentView"),
-            frame(
-                "tangentView",
-                to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
-            ),
-        ),
-        to_var(
-            Some("bitangentView"),
-            frame(
-                "bitangentView",
-                to_var_untagged("bitangentViewFrame", b.mul(scale)),
-            ),
-        ),
+        to_var(Some("tangentView"), frame(tangent)),
+        to_var(Some("bitangentView"), frame(bitangent)),
     );
     TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
@@ -6333,21 +6388,26 @@ fn instanced_attribute(buffer: &Rc<InstanceBuffer>, offset: usize, ty: Type) -> 
 /// back into a `mat4`. The second branch is what lets an `InstancedMesh` go
 /// past `maxUniformBufferBindingSize / 64` ≈ 1024 instances.
 pub(crate) fn instance_matrix(count: usize) -> NodeRef {
+    instance_matrix_from(BufferSource::InstanceMatrix, count)
+}
+
+/// `getPreviousInstance( … )` for the drawn `InstancedMesh`.
+pub(crate) fn previous_instance_matrix(count: usize) -> NodeRef {
+    instance_matrix_from(BufferSource::PreviousInstanceMatrix, count)
+}
+
+/// [`instance_matrix`] over any attribute of matrices.
+fn instance_matrix_from(source: BufferSource, count: usize) -> NodeRef {
     let matrix_count = count.max(1);
     let uniform_buffer_size = matrix_count * 16 * 4;
 
     if uniform_buffer_size <= crate::nodes::builder::uniform_buffer_limit() {
-        return buffer_element(
-            BufferSource::InstanceMatrix,
-            Type::Mat4,
-            count,
-            instance_index(),
-        );
+        return buffer_element(source, Type::Mat4, matrix_count, instance_index());
     }
 
     let interleaved = Rc::new(InstanceBuffer {
         id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::InstanceMatrix,
+        source,
         count: matrix_count,
         item_size: 16,
         per_vertex: false,

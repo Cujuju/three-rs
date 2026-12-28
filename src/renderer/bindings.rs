@@ -11,7 +11,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::CACHE_GRACE_FRAMES;
-use crate::nodes::node::TextureSource;
+use crate::nodes::node::{BufferSource, TextureSource};
+use crate::nodes::Type;
 use crate::textures::{MinFilter, TextureFilter, Wrapping};
 
 /// One draw's identity, for the buffers that hold its per-draw data — its
@@ -307,14 +308,31 @@ impl Serials {
 /// One binding's resource, as a bind group entry needs it.
 pub(super) enum Resource {
     Buffer(Serial<wgpu::Buffer>),
+    /// The shader layout fixes the bound size even if the live attribute grows.
+    MatrixArray(Serial<wgpu::Buffer>, wgpu::BufferSize),
     View(Serial<wgpu::TextureView>),
     Sampler(Serial<wgpu::Sampler>),
 }
 
 impl Resource {
+    pub fn node_buffer(buffer: Serial<wgpu::Buffer>, source: &BufferSource, count: usize) -> Self {
+        match source {
+            BufferSource::InstanceMatrix
+            | BufferSource::PreviousInstanceMatrix
+            | BufferSource::InstancedAttribute(_)
+            | BufferSource::PreviousInstancedAttribute(_) => {
+                let words = count * Type::Mat4.components();
+                let size = wgpu::BufferSize::new((words * std::mem::size_of::<f32>()) as u64)
+                    .expect("instance matrix arrays have at least one element");
+                Self::MatrixArray(buffer, size)
+            }
+            _ => Self::Buffer(buffer),
+        }
+    }
+
     pub fn serial(&self) -> u64 {
         match self {
-            Resource::Buffer(buffer) => buffer.serial,
+            Resource::Buffer(buffer) | Resource::MatrixArray(buffer, _) => buffer.serial,
             Resource::View(view) => view.serial,
             Resource::Sampler(sampler) => sampler.serial,
         }
@@ -323,6 +341,13 @@ impl Resource {
     pub fn binding(&self) -> wgpu::BindingResource<'_> {
         match self {
             Resource::Buffer(buffer) => buffer.gpu.as_entire_binding(),
+            Resource::MatrixArray(buffer, size) => {
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer.gpu,
+                    offset: 0,
+                    size: Some(*size),
+                })
+            }
             Resource::View(view) => wgpu::BindingResource::TextureView(&view.gpu),
             Resource::Sampler(sampler) => wgpu::BindingResource::Sampler(&sampler.gpu),
         }

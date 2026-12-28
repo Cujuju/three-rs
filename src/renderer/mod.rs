@@ -27,6 +27,8 @@ mod renderer_utils;
 mod screen_reads;
 mod shadow_targets;
 mod ssaa_pass;
+#[cfg(not(target_arch = "wasm32"))]
+mod subgroups;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -166,6 +168,11 @@ struct BufferEntry {
     data: Option<Rc<Vec<f32>>>,
 }
 
+/// Different declarations can read one matrix attribute as a uniform and a
+/// vertex buffer. Both must see the same upload when update ranges are consumed.
+const INSTANCE_MATRIX_USAGE: wgpu::BufferUsages =
+    wgpu::BufferUsages::UNIFORM.union(wgpu::BufferUsages::VERTEX);
+
 /// An `InstancedBufferAttribute`'s GPU buffer — `instanceMatrix`,
 /// `instanceColor` — with the attribute version it last wrote, keyed on the
 /// attribute's id and the buffer usage. three.js' `Attributes` entry: written
@@ -174,6 +181,8 @@ struct BufferEntry {
 /// [`CACHE_GRACE_FRAMES`], like [`BufferEntry`]: the attribute is the
 /// application's and the renderer only ever sees a snapshot of it.
 struct AttributeBuffer {
+    /// Matrices as uploaded, including any untouched ranges, for velocity.
+    matrices: Option<Rc<Vec<f32>>>,
     buffer: Serial<wgpu::Buffer>,
     version: u32,
     last_used: u64,
@@ -5825,27 +5834,29 @@ impl Renderer {
                         ))
                     }
                     BindingDesc::Buffer {
-                        source: BufferSource::SkeletonBoneMatrices(skeleton),
-                        count,
-                        ..
-                    } => Resource::Buffer(self.skeleton_bone_buffer(
-                        SlotKey {
-                            owner: SlotOwner::Compute(program_key),
-                            group: group_index as u32,
-                            binding: resources.len() as u32,
-                        },
-                        skeleton,
-                        *count,
-                    )),
-                    BindingDesc::Buffer {
                         id,
                         count,
                         element_ty,
                         source,
                         ..
-                    } => {
-                        Resource::Buffer(self.storage_buffer_for(*id, source, *count, *element_ty))
-                    }
+                    } => Resource::node_buffer(
+                        self.node_buffer(
+                            SlotKey {
+                                owner: SlotOwner::Compute(program_key),
+                                group: group_index as u32,
+                                binding: resources.len() as u32,
+                            },
+                            *id,
+                            source,
+                            *count,
+                            *element_ty,
+                            &None,
+                            &None,
+                            uniforms,
+                        ),
+                        source,
+                        *count,
+                    ),
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
                     }
@@ -6615,16 +6626,20 @@ impl Renderer {
                         count,
                         element_ty,
                         ..
-                    } => Resource::Buffer(self.node_buffer(
-                        slot,
-                        *id,
+                    } => Resource::node_buffer(
+                        self.node_buffer(
+                            slot,
+                            *id,
+                            source,
+                            *count,
+                            *element_ty,
+                            instance_matrix,
+                            instance_color,
+                            uniforms,
+                        ),
                         source,
                         *count,
-                        *element_ty,
-                        instance_matrix,
-                        instance_color,
-                        uniforms,
-                    )),
+                    ),
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
                     }
@@ -6810,6 +6825,18 @@ impl Renderer {
             return self.slot_buffer(
                 slot,
                 "three-rs camera matrices",
+                bytemuck::cast_slice(&data),
+                wgpu::BufferUsages::UNIFORM,
+            );
+        }
+        if let BufferSource::CameraViewports = source {
+            let mut data = vec![[0f32; 4]; count];
+            for (out, v) in data.iter_mut().zip(uniforms.camera_viewports) {
+                *out = [v.x as f32, v.y as f32, v.z as f32, v.w as f32];
+            }
+            return self.slot_buffer(
+                slot,
+                "three-rs camera viewports",
                 bytemuck::cast_slice(&data),
                 wgpu::BufferUsages::UNIFORM,
             );
@@ -7060,6 +7087,7 @@ impl Renderer {
             | BufferSource::PreviousBoneMatrices
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
+            | BufferSource::CameraViewports
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
@@ -7073,7 +7101,35 @@ impl Renderer {
                 let attribute = instance_matrix
                     .as_ref()
                     .expect("three-rs: instanceMatrix needs an InstancedMesh");
-                self.attribute_buffer("three-rs instanceMatrix", attribute, usage)
+                self.matrix_buffer(attribute)
+            }
+            BufferSource::PreviousInstanceMatrix => {
+                let attribute = instance_matrix
+                    .as_ref()
+                    .expect("three-rs: instanceMatrix needs an InstancedMesh");
+                self.previous_attribute_buffer(attribute)
+            }
+            BufferSource::InstancedAttribute(attribute) => {
+                let attribute = live_instances(attribute, count);
+                if attribute.item_size == Type::Mat4.components() {
+                    self.matrix_buffer(&attribute)
+                } else {
+                    self.attribute_buffer("three-rs instance()", &attribute, usage)
+                }
+            }
+            BufferSource::PreviousInstancedAttribute(attribute) => {
+                self.previous_attribute_buffer(&live_instances(attribute, count))
+            }
+            BufferSource::Value(value) => {
+                let bytes = value.bytes();
+                self.versioned_buffer(
+                    "three-rs buffer()",
+                    value.id(),
+                    value.version(),
+                    &bytes,
+                    value.update_ranges(),
+                    usage,
+                )
             }
             BufferSource::InstanceColor => {
                 let attribute = instance_color
@@ -9655,11 +9711,73 @@ impl Renderer {
         attribute: &InstanceData,
         usage: wgpu::BufferUsages,
     ) -> Serial<wgpu::Buffer> {
+        self.versioned_buffer(
+            label,
+            attribute.id,
+            attribute.version,
+            bytemuck::cast_slice(attribute.array.as_slice()),
+            &attribute.update_ranges,
+            usage,
+        )
+    }
+
+    fn matrix_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
+        let key = (attribute.id, INSTANCE_MATRIX_USAGE);
+        let cached = self.attribute_buffers.get(&key);
+        if cached.is_some_and(|entry| entry.version == attribute.version) {
+            return self.attribute_buffer(
+                "three-rs instanceMatrix",
+                attribute,
+                INSTANCE_MATRIX_USAGE,
+            );
+        }
+        // Capture the upload before attribute_buffer consumes the ranges.
+        let matrices =
+            uploaded_matrices(cached.and_then(|entry| entry.matrices.as_ref()), attribute);
+        let buffer =
+            self.attribute_buffer("three-rs instanceMatrix", attribute, INSTANCE_MATRIX_USAGE);
+        self.attribute_buffers.get_mut(&key).unwrap().matrices = Some(matrices);
+        buffer
+    }
+
+    /// [`attribute_buffer`](Self::attribute_buffer) of `getPreviousInstance()`'s
+    /// clone of `attribute`.
+    fn previous_attribute_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
+        // Either binding may be resolved first.
+        self.matrix_buffer(attribute);
+        let mut uploaded = attribute.clone();
+        uploaded.array = self.attribute_buffers[&(attribute.id, INSTANCE_MATRIX_USAGE)]
+            .matrices
+            .as_ref()
+            .unwrap()
+            .clone();
+        let frame_id = self.node_frame.frame_id;
+        let previous = self
+            .node_frame
+            .velocity
+            .previous_instances(frame_id, &uploaded);
+        self.attribute_buffer(
+            "three-rs previousInstanceMatrix",
+            &previous,
+            INSTANCE_MATRIX_USAGE,
+        )
+    }
+
+    /// [`attribute_buffer`](Self::attribute_buffer) over any array of 32-bit
+    /// elements with an attribute's id, version and update ranges.
+    fn versioned_buffer(
+        &mut self,
+        label: &str,
+        id: usize,
+        version: u32,
+        bytes: &[u8],
+        update_ranges: &std::cell::RefCell<Vec<UpdateRange>>,
+        usage: wgpu::BufferUsages,
+    ) -> Serial<wgpu::Buffer> {
         let frames = self.node_frame.frame_id;
-        let bytes: &[u8] = bytemuck::cast_slice(attribute.array.as_slice());
-        if let Some(entry) = self.attribute_buffers.get_mut(&(attribute.id, usage)) {
+        if let Some(entry) = self.attribute_buffers.get_mut(&(id, usage)) {
             entry.last_used = frames;
-            if entry.version == attribute.version {
+            if entry.version == version {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {
@@ -9667,11 +9785,11 @@ impl Renderer {
                     &self.queue,
                     &entry.buffer.gpu,
                     bytes,
-                    attribute.array.len(),
-                    &attribute.update_ranges.borrow(),
+                    bytes.len() / std::mem::size_of::<f32>(),
+                    &update_ranges.borrow(),
                 );
-                attribute.update_ranges.borrow_mut().clear();
-                entry.version = attribute.version;
+                update_ranges.borrow_mut().clear();
+                entry.version = version;
                 if wrote {
                     self.info.build.buffers_written += 1;
                 }
@@ -9680,13 +9798,14 @@ impl Renderer {
         }
         let buffer = self.create_buffer_init(label, bytes, usage);
         let buffer = self.serial(buffer);
-        attribute.update_ranges.borrow_mut().clear();
+        update_ranges.borrow_mut().clear();
         self.info.build.buffers_written += 1;
         self.attribute_buffers.insert(
-            (attribute.id, usage),
+            (id, usage),
             AttributeBuffer {
+                matrices: None,
                 buffer: buffer.clone(),
-                version: attribute.version,
+                version,
                 last_used: frames,
             },
         );
@@ -10748,6 +10867,35 @@ fn hash_of(value: &impl std::hash::Hash) -> u64 {
     hasher.finish()
 }
 
+/// First uploads and reallocations write the whole array. Subsequent writes
+/// use the same clamped byte ranges as the GPU queue.
+fn uploaded_matrices(previous: Option<&Rc<Vec<f32>>>, attribute: &InstanceData) -> Rc<Vec<f32>> {
+    let ranges = attribute.update_ranges.borrow();
+    let Some(previous) =
+        previous.filter(|old| old.len() == attribute.array.len() && !ranges.is_empty())
+    else {
+        return attribute.array.clone();
+    };
+    let mut uploaded = previous.clone();
+    let bytes: &[u8] = bytemuck::cast_slice(attribute.array.as_slice());
+    for (start, end) in merged_f32_byte_ranges(attribute.array.len(), &ranges) {
+        let dest: &mut [u8] = bytemuck::cast_slice_mut(Rc::make_mut(&mut uploaded).as_mut_slice());
+        dest[start..end].copy_from_slice(&bytes[start..end]);
+    }
+    uploaded
+}
+
+/// `instance()`'s attribute now, checked against the count it was built for.
+fn live_instances(attribute: &crate::nodes::node::LiveAttribute, count: usize) -> InstanceData {
+    let data = attribute.read();
+    assert!(
+        data.count() >= count,
+        "three-rs: instance() was built for {count} instances and its attribute now has {}",
+        data.count()
+    );
+    data
+}
+
 /// The stride WGSL gives one element of a runtime-sized `array< T >` in a
 /// storage buffer — `RoundUp( sizeof(T), AlignOf(T) )`, WGSL §Alignment and
 /// Size. Only `vec3` differs from the packed size: it is 12 bytes with an
@@ -11007,6 +11155,39 @@ mod tests {
     use crate::math::Vector3;
     use crate::nodes::{UniformMember, UniformSource};
 
+    fn bind_replacement(declared: usize, available: usize) {
+        let stride = Type::Mat4.components();
+        let replacement =
+            crate::objects::InstancedBufferAttribute::new(vec![0.0; stride * available], stride);
+        let live = crate::nodes::node::LiveAttribute::new(move || replacement.snapshot());
+        live_instances(&live, declared);
+    }
+
+    #[test]
+    #[should_panic(expected = "was built for 1 instances and its attribute now has 0")]
+    fn live_matrix_rejects_empty_replacement() {
+        bind_replacement(1, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "was built for 2 instances and its attribute now has 1")]
+    fn live_matrix_rejects_short_replacement() {
+        bind_replacement(2, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "replacement changed itemSize")]
+    fn live_matrix_rejects_replacement_with_a_short_stride() {
+        let stride = Type::Mat4.components();
+        let matrices = Rc::new(std::cell::RefCell::new(
+            crate::objects::InstancedBufferAttribute::new(vec![0.0; stride], stride),
+        ));
+        let handle = matrices.clone();
+        let live = crate::nodes::node::LiveAttribute::new(move || handle.borrow().snapshot());
+        matrices.borrow_mut().item_size = Type::Vec4.components();
+        live_instances(&live, 1);
+    }
+
     #[test]
     #[ignore = "requires a GPU"]
     fn only_submitted_depth_copies_initialize_the_destination() {
@@ -11030,6 +11211,20 @@ mod tests {
         assert!(!destination.inner().borrow().initialized);
         renderer.copy_depth_texture(&source, &destination);
         assert!(destination.inner().borrow().initialized);
+    }
+
+    #[test]
+    fn partial_matrix_upload_keeps_unwritten_instances_still() {
+        let stride = Type::Mat4.components();
+        let mut matrices =
+            crate::objects::InstancedBufferAttribute::new(vec![0.0; stride * 2], stride);
+        let first = uploaded_matrices(None, &matrices.snapshot());
+        matrices.array_mut().fill(1.0);
+        matrices.add_update_range(0, stride);
+        let second = uploaded_matrices(Some(&first), &matrices.snapshot());
+        assert!(second[..stride].iter().all(|&value| value == 1.0));
+        assert_eq!(&second[stride..], &first[stride..]);
+        assert_eq!(first[0], 0.0);
     }
 
     /// The `ShadowMatrix( 0 )` uniform's bytes for one gathered light.
