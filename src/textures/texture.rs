@@ -861,6 +861,11 @@ impl Texture {
         self.0.borrow()
     }
 
+    /// The shared state behind every handle to this texture.
+    pub(crate) fn inner(&self) -> &Rc<RefCell<TextureInner>> {
+        &self.0
+    }
+
     pub(crate) fn borrow_mut_inner(&self) -> std::cell::RefMut<'_, TextureInner> {
         self.0.borrow_mut()
     }
@@ -921,8 +926,8 @@ impl Texture {
     /// `texture.matrix.set( … )` with `texture.matrixAutoUpdate = false` — the
     /// escape hatch `GLTFTextureTransformExtension` uses, because glTF composes
     /// its uv transform as `T * R * S` and three.js as `T * S * R`. There is no
-    /// `matrixAutoUpdate` field here: the matrix is read once, when the texture
-    /// node is built, so an override simply has to be the last write.
+    /// `matrixAutoUpdate` field here: only the `set_offset` family rebuilds the
+    /// matrix, so an override simply has to be the last write.
     pub fn set_matrix(&self, matrix: Matrix3) {
         self.0.borrow_mut().matrix = matrix;
     }

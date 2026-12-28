@@ -68,6 +68,7 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use crate::addons::buffer_geometry_utils::{to_triangles_draw_mode, DrawMode};
+use crate::addons::skeleton_utils::rebind_cloned_skins;
 use crate::animation::property_binding::sanitize_node_name;
 use crate::animation::{AnimationClip, InterpolationMode, KeyframeTrack, SceneResolver};
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
@@ -3891,6 +3892,7 @@ impl GltfPrimitive {
             PrimitiveKind::Mesh => {
                 let mut mesh = Mesh::of(geometry, Some(material));
                 mesh.morph_target_influences = self.morph_target_influences.borrow().clone();
+                mesh.morph_target_dictionary = self.morph_target_dictionary.clone();
                 match &self.instances {
                     None => ("Mesh", Payload::Mesh(mesh)),
                     Some(instances) => (
@@ -4265,44 +4267,6 @@ fn clone_scene_subtree(
     }
 
     cloned
-}
-
-/// `SkeletonUtils.clone`'s skin-rebinding pass over all nodes cloned for one
-/// scene.
-///
-/// **Divergence from three.js 5f610f5** (see `docs/nodes.md` §8): three calls
-/// `SkeletonUtils.clone( node )` per root, so a bone outside that root resolves
-/// to `undefined` in `cloneLookup` and `Skeleton.update()` falls back to the
-/// identity matrix. Here one `clone_lookup` is shared across all roots cloned
-/// for the same scene — so sibling `[mesh, armature]` roots bind to that
-/// scene's own cloned bones — and any bone not cloned in that scene falls back
-/// to the original bone (`Skeleton::bones` is non-null `Vec<ObjectRef>`).
-fn rebind_cloned_skins(pairs: &[(ObjectRef, ObjectRef)], clone_lookup: &HashMap<u32, ObjectRef>) {
-    for (source_node, cloned_node) in pairs {
-        let skin_info = source_node.borrow().skinned_mesh().and_then(|skin| {
-            let skeleton = skin.skeleton.as_ref()?.clone();
-            Some((skeleton, skin.bind_matrix))
-        });
-        let Some((source_skeleton, bind_matrix)) = skin_info else {
-            continue;
-        };
-        let (bones, bone_inverses) = {
-            let skeleton = source_skeleton.borrow();
-            let bones = skeleton
-                .bones
-                .iter()
-                .map(|bone| {
-                    clone_lookup
-                        .get(&bone.borrow().id)
-                        .cloned()
-                        .unwrap_or_else(|| bone.clone())
-                })
-                .collect();
-            (bones, skeleton.bone_inverses.clone())
-        };
-        let new_skeleton = Rc::new(RefCell::new(Skeleton::new(bones, Some(bone_inverses))));
-        SkinnedMesh::bind(cloned_node, new_skeleton, Some(bind_matrix));
-    }
 }
 
 /// Clones a cached light node for `_getNodeRef` when multiple nodes share one

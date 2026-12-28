@@ -1,14 +1,36 @@
 //! Port of `three.js/test/unit/src/animation/PropertyBinding.tests.js`.
 //!
-//! Only the pure-string tests are ported: `sanitizeNodeName` and
-//! `parseTrackName`. See the `// SKIPPED:` notes below for the rest.
+//! `new PropertyBinding( root, path )` is `SceneResolver::new( root )` and
+//! `resolve( parse_track_name( path ) )`. `tests/animation_targets.rs` compares
+//! the bindings themselves with three.js'.
+
+use std::rc::Rc;
 
 use three_rs::animation::property_binding as pb;
 use three_rs::animation::property_binding::{ParseTrackNameError, ParsedTrackName};
+use three_rs::animation::{BindingTarget, SceneResolver, TargetResolver};
+use three_rs::core::ObjectRef;
+use three_rs::geometries::box_geometry_default;
+use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::objects::Mesh;
 
-// SKIPPED: `Instancing` — needs a real scene graph (`BoxGeometry` /
-// `MeshBasicMaterial` / `Mesh`) and the `PropertyBinding` constructor, which is
-// deferred until the `Object3D` tree lands.
+fn mesh(opacity: f64) -> ObjectRef {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.opacity = opacity;
+    Mesh::new(Rc::new(box_geometry_default()), material)
+}
+
+fn bind(root: &ObjectRef, path: &str) -> Option<Box<dyn BindingTarget>> {
+    SceneResolver::new(root.clone()).resolve(&pb::parse_track_name(path).unwrap())
+}
+
+#[test]
+fn instancing() {
+    assert!(
+        bind(&mesh(1.0), ".material.opacity").is_some(),
+        "Can instantiate a PropertyBinding."
+    );
+}
 
 #[test]
 fn sanitize_node_name() {
@@ -189,6 +211,15 @@ fn parse_track_name_errors() {
     );
 }
 
-// SKIPPED: `setValue` — needs a real `Mesh` / `MeshBasicMaterial` and the
-// binding machinery (`bind()` / `setValue()`), which is deferred until the
-// `Object3D` tree lands.
+#[test]
+fn set_value() {
+    for path in [".material.opacity", ".material[opacity]"] {
+        let mesh = mesh(0.0);
+        let opacity = || mesh.borrow().material().unwrap().opacity;
+        let mut binding = bind(&mesh, path).unwrap();
+
+        assert_eq!(opacity(), 0.0, "{path} (pre-setValue)");
+        binding.set_value(&[1.0], 0);
+        assert_eq!(opacity(), 1.0, "{path} (post-setValue)");
+    }
+}

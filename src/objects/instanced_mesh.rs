@@ -206,14 +206,7 @@ impl InstancedMesh {
             ..Default::default()
         };
         let mut instanced = Self {
-            mesh: Mesh {
-                geometry,
-                material: Some(material),
-                materials: Vec::new(),
-                morph_target_influences: Vec::new(),
-                line_segments: None,
-                count: None,
-            },
+            mesh: Mesh::of(geometry, Some(material)),
             count,
             instance_matrix: InstancedBufferAttribute::new(vec![0.0; count * 16], 16),
             instance_color: None,

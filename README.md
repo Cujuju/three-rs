@@ -152,7 +152,8 @@ loader is synchronous; there is no `LoadingManager`, `Cache` or
 `ObjectLoader`.
 
 **Animation.** Keyframe tracks of every value type, clips, `PropertyMixer`,
-`PropertyBinding` (position, quaternion, scale and morph influences),
+`PropertyBinding` (any numeric property of a node, its material, map or
+bones), `SkeletonUtils`,
 `AnimationAction`, `AnimationMixer` (its `loop` / `finished` events are a
 `MixerEvent` queue drained with `take_events()`), `AnimationObjectGroup` and
 `AnimationUtils`.

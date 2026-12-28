@@ -158,11 +158,15 @@ impl LightObject {
     }
 
     /// `set power( power )` — luminous power in lumens. `RectAreaLight` uses
-    /// `intensity * width * height * π`; `PointLight` uses `intensity * 4π`.
+    /// `intensity * width * height * π`, `PointLight` `intensity * 4π` and
+    /// `SpotLight` `intensity * π`.
     pub fn set_power(&mut self, power: f64) {
         match self.kind {
             LightKind::RectArea => {
                 self.light.intensity = power / (self.width * self.height * std::f64::consts::PI);
+            }
+            LightKind::Spot => {
+                self.light.intensity = power / std::f64::consts::PI;
             }
             _ => {
                 self.light.intensity = power / (4.0 * std::f64::consts::PI);
@@ -171,12 +175,14 @@ impl LightObject {
     }
 
     /// `get power()` — luminous power in lumens (`intensity * width * height
-    /// * π` for `RectAreaLight`, `intensity * 4π` for `PointLight`).
+    /// * π` for `RectAreaLight`, `intensity * 4π` for `PointLight`,
+    /// `intensity * π` for `SpotLight`).
     pub fn power(&self) -> f64 {
         match self.kind {
             LightKind::RectArea => {
                 self.light.intensity * self.width * self.height * std::f64::consts::PI
             }
+            LightKind::Spot => self.light.intensity * std::f64::consts::PI,
             _ => self.light.intensity * 4.0 * std::f64::consts::PI,
         }
     }

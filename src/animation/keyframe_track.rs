@@ -12,6 +12,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::animation::animation_utils;
+use crate::animation::text_id::text_id;
 use crate::error::Error;
 use crate::math::interpolant::{Interpolant, InterpolantData};
 use crate::math::interpolants::{
@@ -379,14 +380,14 @@ impl KeyframeTrack {
 
     /// `createInterpolant( result )`, i.e. whichever
     /// `InterpolantFactoryMethod*` `setInterpolation` installed. A string
-    /// track has no numeric samples and returns `None`.
+    /// track is sampled as the ids of its strings.
     pub fn create_interpolant(&self, result: Option<Vec<f64>>) -> Option<TrackInterpolant> {
-        if self.value_type == TrackValueType::String {
-            return None;
-        }
-
         let times = self.times.clone();
-        let values = self.values.clone();
+        let values = if self.value_type == TrackValueType::String {
+            self.strings.iter().map(|text| text_id(text)).collect()
+        } else {
+            self.values.clone()
+        };
         let size = self.get_value_size();
 
         if self.gltf_cubic_spline {

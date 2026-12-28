@@ -34,14 +34,8 @@ too because it exercises two skins and a split mesh.
   records (`GltfMaterial` keeps the PBR fields; `GltfImage` keeps the bytes).
 - `src/animation/object3d_target.rs` — `PropertyBinding`'s getter/setter half
   for the `Object3D` tree: `SceneResolver` is a `TargetResolver` (`findNode`
-  included, skeleton branch and all), `NodeTarget` the `BindingTarget` for
-  `.position` / `.quaternion` / `.scale` / `.morphTargetInfluences`, each a
-  `HasFromToArray`-or-`EntireArray` setter with
-  `Versioning.MatrixWorldNeedsUpdate`. `objectName`, `propertyIndex` and every
-  other property are explicit TODOs returning `None` (three's "it wasn't
-  found"). `morphTargetInfluences` lives in an `Rc<RefCell<Vec<f64>>>` on
-  `SkinnedMesh`/`GltfPrimitive` and is registered with the resolver by node id,
-  because `Object3D` has no such field.
+  included, skeleton branch and all). `property_access.rs` names the
+  properties it can reach and `property_target.rs` reads and writes them.
 - `tests/gltf_loader.rs` — 6 tests, all checked to 1e-6 against three.js'
   own `GLTFLoader` run under node: `tests/gltf/samples/sample.mjs` (note the
   `loader.register` texture stub — `loadImageSource` touches `self.URL`, which

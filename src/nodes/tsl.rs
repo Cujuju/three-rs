@@ -4544,30 +4544,36 @@ pub(crate) fn texture_node(
 /// (`(kind tag, texture id)`), so that two samples of the same map share one
 /// uniform member the way three.js' per-texture `uniform( texture.matrix )`
 /// does — `BumpMapNode` samples its map three times.
-fn transformed_uv(uv: NodeRef, key: (u8, usize), matrix: Matrix3) -> NodeRef {
+fn transformed_uv(uv: NodeRef, key: (u8, usize), matrix: UniformSource) -> NodeRef {
     thread_local! {
         static CACHE: RefCell<HashMap<(u8, usize), NodeRef>> = RefCell::new(HashMap::new());
     }
     let matrix_uniform = CACHE.with(|c| {
         c.borrow_mut()
             .entry(key)
-            .or_insert_with(|| {
-                uniform(
-                    UniformSource::Value(
-                        matrix
-                            .to_padded_f32_array()
-                            .iter()
-                            .map(|&v| v as f64)
-                            .collect(),
-                    ),
-                    Type::Mat3,
-                    UniformGroup::Object,
-                    None,
-                )
-            })
+            .or_insert_with(|| uniform(matrix, Type::Mat3, UniformGroup::Object, None))
             .clone()
     });
     matrix_uniform.mul(vec3_join(vec![uv, float(1.0)])).xy()
+}
+
+/// `uniform( texture.matrix ).onObjectUpdate( () => texture.matrix )`. Holds
+/// the texture weakly, since `transformed_uv` keeps its uniforms for good.
+fn live_uv_matrix(map: &Texture) -> UniformSource {
+    let inner = Rc::downgrade(map.inner());
+    UniformSource::Live(LiveValue::new(move || {
+        let matrix = inner.upgrade().map(|inner| inner.borrow().matrix);
+        padded_matrix(&matrix.unwrap_or_default())
+    }))
+}
+
+/// A `mat3x3` uniform's value: three padded `vec4` columns.
+fn padded_matrix(matrix: &Matrix3) -> Vec<f64> {
+    matrix
+        .to_padded_f32_array()
+        .iter()
+        .map(|&v| f64::from(v))
+        .collect()
 }
 
 /// `TextureNode.getDefaultUV()` — `uv( texture.channel )`.
@@ -4603,7 +4609,7 @@ pub fn texture(map: &Texture) -> NodeRef {
     };
     texture_node(
         TextureSource::Texture2D(map.clone()),
-        transformed_uv(uv, (0, map.id()), map.matrix()),
+        transformed_uv(uv, (0, map.id()), live_uv_matrix(map)),
         mode,
         texture_type_for(map),
     )
@@ -4618,7 +4624,7 @@ pub fn texture(map: &Texture) -> NodeRef {
 pub fn texture_with_uv(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture2D(map.clone()),
-        transformed_uv(coord, (0, map.id()), map.matrix()),
+        transformed_uv(coord, (0, map.id()), live_uv_matrix(map)),
         sample_mode_for(map),
         texture_type_for(map),
     )
@@ -4974,7 +4980,7 @@ fn bump_map_unlayered(
         height(&|map: &Texture| {
             texture_uv(
                 map,
-                transformed_uv(coord.clone(), (0, map.id()), map.matrix()),
+                transformed_uv(coord.clone(), (0, map.id()), live_uv_matrix(map)),
             )
         })
     };
@@ -5380,13 +5386,7 @@ pub fn texture_3d_level(
 /// *node* is read twice.
 pub fn texture_sample(map: &Texture, coord: NodeRef) -> NodeRef {
     let matrix = uniform(
-        UniformSource::Value(
-            map.matrix()
-                .to_padded_f32_array()
-                .iter()
-                .map(|&v| v as f64)
-                .collect(),
-        ),
+        live_uv_matrix(map),
         Type::Mat3,
         UniformGroup::Object,
         None,
@@ -5415,7 +5415,7 @@ pub fn texture_uv(map: &Texture, coord: NodeRef) -> NodeRef {
 pub fn depth_texture(map: &DepthTexture) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
-        transformed_uv(uv(), (1, map.id()), Matrix3::identity()),
+        transformed_uv(uv(), (1, map.id()), UniformSource::Value(padded_matrix(&Matrix3::identity()))),
         SampleMode::Load,
         Type::F32,
     )
@@ -6585,7 +6585,7 @@ pub fn depth_texture_load(map: &DepthTexture, coord: NodeRef) -> NodeRef {
 pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Texture2D(map.clone()),
-        transformed_uv(coord.to(Type::Vec2), (0, map.id()), map.matrix()).to(Type::IVec2),
+        transformed_uv(coord.to(Type::Vec2), (0, map.id()), live_uv_matrix(map)).to(Type::IVec2),
         SampleMode::LoadTexel,
         texture_type_for(map),
     )
@@ -6598,7 +6598,7 @@ pub fn texture_load_transformed(map: &Texture, coord: NodeRef) -> NodeRef {
 pub fn depth_texture_load_transformed(map: &DepthTexture, coord: NodeRef) -> NodeRef {
     texture_node(
         TextureSource::Depth(map.clone()),
-        transformed_uv(coord.to(Type::Vec2), (1, map.id()), Matrix3::identity()).to(Type::IVec2),
+        transformed_uv(coord.to(Type::Vec2), (1, map.id()), UniformSource::Value(padded_matrix(&Matrix3::identity()))).to(Type::IVec2),
         SampleMode::LoadTexel,
         Type::F32,
     )

@@ -125,6 +125,20 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js logs and returns `null`, with live Node oracle tests against
   three.js covering indexed/non-indexed inputs, groups, morph attributes,
   typed/normalized/interleaved buffers and vertex-merge tolerances.
+- **`PropertyBinding` reaches every animatable property** (#77): tracks may name
+  any numeric, boolean, constant or math-typed property of a node, light or
+  sprite, `.material.*`, `.material[ i ].*`, `.map.*`, `.bones[ name ].*` and
+  `.children[ i ].*`, whole or by element (`.position[y]`,
+  `.morphTargetInfluences[smile]`), and string tracks can drive `.name`.
+  `SceneResolver::add_property` binds values kept elsewhere, such as a camera's
+  `fov`. A material track rebuilds the program only when three.js' cache key
+  would change. `KeyframeTrack::create_interpolant` now samples string tracks.
+- **`addons::skeleton_utils`** (#77): `retarget`, `retarget_clip` and `clone`.
+- **`addons::morph_anim_mesh::MorphAnimMesh` and
+  `addons::morph_blend_mesh::MorphBlendMesh`** (#77).
+- **`Mesh::morph_target_dictionary` and `BufferAttribute::name`** (#77): morph
+  targets are found by name, as in three.js. (Breaking for `Mesh`,
+  `SkinnedMesh` and `BufferAttribute` literals without `..`.)
 - **External GPU-backed vertex buffers** (#3): `BufferAttribute::external` /
   `external_instanced`, `InterleavedBuffer::external` / `external_instanced`,
   `is_external()`, `set_external_buffer( gpu, count )`, `InterleavedBuffer::kind()`
@@ -315,6 +329,14 @@ have their own sections after the release they ship with. The format follows [Ke
   own copy, and each render target has its own copy of a viewport texture.
 - **`OrbitControls` reads the camera's `up` once, at construction** (#78), as
   three.js does. A later change of `up` used to turn the orbit axis with it.
+- **Animated `Texture` UV transforms reach the shader** (#77): `offset`,
+  `repeat`, `rotation` and `center` are now read on every draw; changes after
+  the first build used to be ignored.
+- **`Skeleton::pose` leaves the transform above a root bone out of it** (#77),
+  as in three.js; it used to move the rest pose when the mesh was moved.
+- **`SpotLight` power uses π, not 4π** (#77), as in three.js.
+- **A keyframe track narrower than its property is skipped** (#77) instead of
+  indexing past its samples.
 - **Replacing a `Background::Node` or other node-keyed cache entry always draws
   the new program** (#61): `NodeRef::key()`, `MrtNode::set_deferred`, and
   `ShadowFilterFn` now use never-reused monotonic ids instead of heap

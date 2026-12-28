@@ -63,6 +63,7 @@ use std::collections::HashMap;
 use crate::animation::animation_action::{AnimationAction, LoopMode};
 use crate::animation::animation_clip::{AnimationBlendMode, AnimationClip};
 use crate::animation::binding_target::TargetResolver;
+use crate::animation::keyframe_track::TrackValueType;
 use crate::animation::property_binding::parse_track_name;
 use crate::animation::property_mixer::PropertyMixer;
 use crate::math::interpolant::InterpolantData;
@@ -469,6 +470,17 @@ impl AnimationMixer {
             let Some(target) = self.roots[root.0].resolve(&parsed) else {
                 continue;
             };
+
+            // three.js reads and writes past a track narrower than its
+            // property, into the neighbouring buffer regions.
+            if target.value_size() > track.sample_value_size() {
+                continue;
+            }
+
+            // A string and a number have no value in common.
+            if target.is_text() != (track.value_type() == TrackValueType::String) {
+                continue;
+            }
 
             let binding = PropertyMixer::new(target, track.value_type(), track.sample_value_size());
 
