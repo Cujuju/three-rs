@@ -402,6 +402,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Resized render targets** initialize fresh depth even with `auto_clear`
+  disabled. Resizing a target that borrows a depth texture preserves the
+  owner's depth, and warmed targets retain copied depth (#134).
 - **A lit Standard or Physical material in a scene with no lights** is black
   plus its emissive colour, as in three.js, not its full diffuse colour (#80).
 - **Clearcoat no longer darkens sheen**: the coat attenuates the base lobes and
