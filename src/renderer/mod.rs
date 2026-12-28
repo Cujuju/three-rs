@@ -14,6 +14,7 @@ pub mod pmrem;
 /// Additive seam for the interactive viewer; see `present.rs`.
 mod present;
 mod programs;
+mod readback;
 mod reflector;
 mod render_list;
 mod render_pipeline;
@@ -44,6 +45,7 @@ use programs::{
     ComputeProgramGpu, ExtraColorTarget, PipelineKey, Program, MAX_EXTRA_COLOR_ATTACHMENTS,
 };
 pub use programs::{LightState, UniformContext};
+pub use readback::{ReadbackBuffer, ReadbackSource, ReadbackView};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
@@ -1484,6 +1486,8 @@ pub struct Renderer {
     ///
     /// [`buffers`]: Self::buffers
     storage_buffers: HashMap<usize, Serial<wgpu::Buffer>>,
+    /// The live [`ReadbackBuffer`]s this renderer has read into.
+    readback_buffers: readback::ReadbackTally,
     /// Each draw's uniform groups, bone matrices and morph influences, one
     /// persistent buffer per (draw, group, binding) that
     /// every frame writes into rather than re-creating. Keyed on ids, see
@@ -1937,6 +1941,7 @@ impl Renderer {
             attribute_buffers: HashMap::new(),
             interleaved_buffers: HashMap::new(),
             storage_buffers: HashMap::new(),
+            readback_buffers: Default::default(),
             slot_buffers: HashMap::new(),
             views: HashMap::new(),
             samplers: HashMap::new(),
@@ -5104,25 +5109,24 @@ impl Renderer {
         if let Some(value) = clear.color_value {
             discard.clear_color_value.set(value);
         }
-        let load_for = |index: usize, default: [f64; 4]| match clear.color.is_some()
-            || discard.color
-        {
-            true => {
-                let color = target
-                    .clear_colors
-                    .get(index)
-                    .copied()
-                    .flatten()
-                    .unwrap_or(default);
-                wgpu::LoadOp::Clear(wgpu::Color {
-                    r: color[0],
-                    g: color[1],
-                    b: color[2],
-                    a: color[3],
-                })
-            }
-            false => wgpu::LoadOp::Load,
-        };
+        let load_for =
+            |index: usize, default: [f64; 4]| match clear.color.is_some() || discard.color {
+                true => {
+                    let color = target
+                        .clear_colors
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(default);
+                    wgpu::LoadOp::Clear(wgpu::Color {
+                        r: color[0],
+                        g: color[1],
+                        b: color[2],
+                        a: color[3],
+                    })
+                }
+                false => wgpu::LoadOp::Load,
+            };
         let first_clear = clear
             .color
             .unwrap_or_else(|| discard.clear_color_value.get());
@@ -5671,14 +5675,7 @@ impl Renderer {
             components * 4,
             "three-rs: read_storage_buffer does not unpick a padded element stride"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -5691,52 +5688,8 @@ impl Renderer {
             Type::U32,
             "three-rs: read_storage_buffer_u32 reads u32 arrays"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
-    }
-
-    /// Copy a whole GPU buffer into a `MAP_READ` staging buffer and map it —
-    /// `getArrayBufferAsync()`, blocking.
-    fn read_buffer(&mut self, buffer: &wgpu::Buffer) -> Result<Vec<u8>, Error> {
-        let size = buffer.size();
-
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("three-rs storage readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("three-rs storage readback"),
-            });
-        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
-        self.queue.submit(Some(encoder.finish()));
-
-        let slice = staging.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        let bytes = slice
-            .get_mapped_range()
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?
-            .to_vec();
-        staging.unmap();
-        Ok(bytes)
     }
 
     /// Reads the canvas's colour attachment back as `(width, height, rgba8)`.
@@ -5776,31 +5729,7 @@ impl Renderer {
         &self,
         readback: PendingReadback,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
-        let slice = readback.buffer.slice(..);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            slice.map_async(wgpu::MapMode::Read, |_| {});
-            self.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|e| Error::Readback {
-                    reason: e.to_string(),
-                })?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let mapped = MapFuture::default();
-            let done = mapped.state.clone();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let mut state = done.borrow_mut();
-                state.0 = Some(result);
-                if let Some(waker) = state.1.take() {
-                    waker.wake();
-                }
-            });
-            mapped.await.map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        }
+        self.map_read_async(readback.buffer.slice(..)).await?;
         readback.finish()
     }
 
@@ -6820,8 +6749,7 @@ impl Renderer {
         &mut self,
         attribute: &crate::core::IndirectStorageBufferAttribute,
     ) -> Result<Vec<u32>, Error> {
-        let buffer = self.indirect_buffer(attribute).gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(attribute, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -7029,12 +6957,10 @@ impl Renderer {
             }
             TextureSource::Storage(texture, _) => {
                 let TextureKind::Storage {
-                    format,
-                    dim3: false,
-                    ..
+                    format, dimension, ..
                 } = kind
                 else {
-                    unreachable!("three-rs: 2D storage binding has a 2D storage TextureKind");
+                    unreachable!("three-rs: a storage binding has a storage TextureKind");
                 };
                 let gpu = self.ensure_texture_2d(texture);
                 if gpu.format() != format && texture.format() == format {
@@ -7045,10 +6971,12 @@ impl Renderer {
                     );
                 }
                 // `if ( binding.store === true ) textureData.needsMipmap = true`.
-                if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
-                    entry.needs_mipmap = true;
+                if texture.borrow().mipmaps_auto_update {
+                    if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
+                        entry.needs_mipmap = true;
+                    }
                 }
-                (texture.id(), gpu, None)
+                (texture.id(), gpu, Some(dimension))
             }
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, _) => {
                 let gpu = self.ensure_data3d_texture(data);
@@ -7175,8 +7103,11 @@ impl Renderer {
     /// `generateMipmaps = true`, so the mips the kernel's `textureStore` left
     /// stale are rebuilt from mip 0 before the first draw that samples them.
     fn update_storage_mipmaps(&mut self, texture: &Texture) {
-        if !texture.is_storage() || !texture.borrow().generate_mipmaps {
-            return;
+        {
+            let inner = texture.borrow();
+            if !(inner.is_storage && inner.generate_mipmaps && inner.mipmaps_auto_update) {
+                return;
+            }
         }
         let Some(entry) = self.textures_2d.get_mut(&texture.id()) else {
             return;
@@ -7490,7 +7421,9 @@ impl Renderer {
         }
         // `create_texture_2d_upload` omits `RENDER_ATTACHMENT` when manual
         // mipmaps are supplied, so `generate_mipmaps` skips them automatically.
-        self.generate_mipmaps(gpu);
+        if texture.borrow().mipmaps_auto_update {
+            self.generate_mipmaps(gpu);
+        }
         self.info.build.textures_uploaded += 1;
         true
     }
@@ -8095,7 +8028,11 @@ impl Renderer {
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are
         // skipped even when the flag is on.
-        if dst_texture.borrow().generate_mipmaps {
+        let regenerate = {
+            let inner = dst_texture.borrow();
+            inner.generate_mipmaps && inner.mipmaps_auto_update
+        };
+        if regenerate {
             self.generate_mipmaps(&destination);
         }
     }
@@ -9072,6 +9009,7 @@ impl Renderer {
         self.interleaved_buffers
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();
+        self.sweep_readback_buffers();
 
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
@@ -9846,8 +9784,9 @@ impl Renderer {
                     Some(texture) => texture.clone(),
                     None => create_canvas_color(&self.device, width, height),
                 });
-                let depth = (needs_depth && canvas.depth.is_none())
-                    .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil, false));
+                let depth = (needs_depth && canvas.depth.is_none()).then(|| {
+                    self.create_depth_buffer(width, height, sample_count, self.stencil, false)
+                });
                 let canvas = self
                     .canvas
                     .as_mut()

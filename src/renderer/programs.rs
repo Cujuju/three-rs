@@ -369,14 +369,13 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
         },
         // `WebGPUBindingUtils.createBindingsLayout()`'s `storageTexture`
         // branch: the texture's own format, the node's access in a compute
-        // stage and `read-only` in any other, and a 3D view for a
-        // `Storage3DTexture`.
+        // stage and `read-only` in any other, and the texture's dimension.
         BindingDesc::Texture {
             kind:
                 TextureKind::Storage {
                     format,
                     access,
-                    dim3,
+                    dimension,
                 },
             visibility,
             ..
@@ -390,11 +389,7 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                     wgpu::StorageTextureAccess::ReadOnly
                 },
                 format: *format,
-                view_dimension: if *dim3 {
-                    wgpu::TextureViewDimension::D3
-                } else {
-                    wgpu::TextureViewDimension::D2
-                },
+                view_dimension: *dimension,
             },
             count: None,
         },
