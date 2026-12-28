@@ -997,9 +997,7 @@ mod tests {
             AnisotropyRotation => m.anisotropy_rotation = 1.0,
             AnisotropyMap => m.anisotropy_map = t.map(field),
             Retroreflectivity => m.retroreflectivity = 0.5,
-            RetroreflectivityNode => {
-                m.retroreflectivity_node = t.node(field).map(|n| n.x())
-            }
+            RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
             Iridescence => m.iridescence = 1.0,
             IridescenceIor => m.iridescence_ior = 1.5,
             IridescenceThicknessRange => m.iridescence_thickness_range = [200.0, 300.0],

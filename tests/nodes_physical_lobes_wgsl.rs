@@ -54,7 +54,9 @@ fn is_temporary(word: &str) -> bool {
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     };
     // three's two `toConst( name )`s; the port leaves both unnamed.
-    numbered("nodeVar") || numbered("nodeConst") || ["dfg", "multiScatteringCompensation"].contains(&word)
+    numbered("nodeVar")
+        || numbered("nodeConst")
+        || ["dfg", "multiScatteringCompensation"].contains(&word)
 }
 
 /// Splits `text` into identifiers and the runs between them.

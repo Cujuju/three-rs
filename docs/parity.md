@@ -22,12 +22,12 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | loaders | 20 | 2 | 2 | 12 | 4 | 12% |
 | renderers | 39 | 11 | 7 | 3 | 18 | 52% |
 | nodes | 141 | 106 | 24 | 6 | 5 | 78% |
-| tsl | 683 | 574 | 50 | 34 | 25 | 87% |
+| tsl | 683 | 582 | 44 | 32 | 25 | 88% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 71 | 9 | 3 | 59 | 0 | 13% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 20 | 5 | 56 | 23 | 25% |
-| **total** | **1319** | **878** | **133** | **188** | **120** | **73%** |
+| **total** | **1319** | **886** | **127** | **186** | **120** | **74%** |
 
 TSL by family:
 
@@ -37,7 +37,7 @@ TSL by family:
 | operators | 68 | 51 | 1 | 2 | 14 |
 | conditionals/flow | 13 | 9 | 1 | 3 | 0 |
 | textures | 23 | 17 | 1 | 5 | 0 |
-| lighting/material | 121 | 106 | 8 | 7 | 0 |
+| lighting/material | 121 | 114 | 2 | 5 | 0 |
 | accessors | 95 | 79 | 8 | 7 | 1 |
 | display/postprocessing | 75 | 63 | 7 | 5 | 0 |
 | compute/storage | 53 | 46 | 7 | 0 | 0 |
@@ -346,7 +346,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `PointsMaterial` | Present | MaterialKind::Points, ::points (src/materials/mod.rs:1112) | tests/nodes_points_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | same impl as PointsNodeMaterial, so it is sized on a `Sprite` too, where three.js leaves a plain `PointsMaterial` unsized |
-| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:939) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:939) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps |
 | `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:925) | webgpu_lights_physical, webgpu_loader_gltf, tests/renderer_env_map_params.rs | no displacementMap, lightMap; raw envMap ignored (needs pmrem_env) |
 | `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:884) | webgpu_lights_phong, webgpu_shadowmap | no lightMap, specularMap, displacementMap; envMap ignored (docs/api.md §7) |
 | `MeshToonMaterial` | Partial | MaterialKind::Toon, ::toon (src/materials/mod.rs:914) | webgpu_materials_toon | no lightMap, displacementMap |
@@ -369,7 +369,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:954) | webgpu_postprocessing_outline | no lightMap/specularMap/displacementMap, envMap ignored |
 | `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:950), src/materials/phong.rs | webgpu_lights_phong | no lightMap, specularMap, displacementMap; envMap ignored (docs/api.md §7) |
 | `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:966), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred, tests/renderer_env_map_params.rs | no displacementMap, lightMap |
-| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:969), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:969), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission | no dispersion, sheen/diffuseRoughness maps |
 | `MeshSSSNodeMaterial` | Absent | — | — | not ported |
 | `MeshToonNodeMaterial` | Partial | MeshToonNodeMaterial alias (src/materials/mod.rs:958), src/materials/toon.rs | webgpu_materials_toon | no lightMap, displacementMap |
 | `MeshMatcapNodeMaterial` | Absent | — | — | not ported |
@@ -621,7 +621,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SplitNode` | Present | Node::Swizzle (src/nodes/node.rs:1430) | all *_wgsl gates | a whole-vector swizzle collapses into its node at construction, except `saturation()`'s shared `.rgb`, whose suffix the builder drops as `SplitNode.generate()` does (docs/nodes.md §89.2) |
 | `StorageArrayElementNode` | Present | StorageArray.element (src/nodes/tsl.rs:3644) | webgpu_compute_points |  |
 | `PhongLightingModel` | Present | brdf_blinn_phong (src/materials/phong.rs:90) | webgpu_lights_phong |  |
-| `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:915) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | no dispersion or direct anisotropic GGX; iridescence on webgpu_loader_gltf_iridescence (graded, docs/nodes.md §95); `webgpu_postprocessing_ssr_denoise`'s `indirectSpecular` patch is `MeshBasicNodeMaterial::environment_specular`, set per material (docs/nodes.md §89.2) |
+| `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:1039) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_physical_lobes_wgsl.rs, tests/physical_lobes_frame.rs, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor) | no dispersion; iridescence on webgpu_loader_gltf_iridescence (graded, docs/nodes.md §95); `webgpu_postprocessing_ssr_denoise`'s `indirectSpecular` patch is `MeshBasicNodeMaterial::environment_specular`, set per material (docs/nodes.md §89.2) |
 | `NodeUtils` | Present | align_of/size_of (src/nodes/wgsl.rs:453,463), CacheKey (src/nodes/builder.rs:409) | all *_wgsl gates | role only |
 
 ## addons/controls
@@ -1184,11 +1184,11 @@ Partial: `textureLoad`.
 
 ### lighting/material
 
-106 of 121 applicable present (8 Partial, 7 Absent, 0 N.A.).
+114 of 121 applicable present (2 Partial, 5 Absent, 0 N.A.).
 
-Missing (Absent): `dispersion`, `retroreflectivity`, `materialDispersion`, `materialRetroreflectivity`, `materialReference`, `lightingContext`, `shadow`.
+Missing (Absent): `dispersion`, `materialDispersion`, `materialReference`, `lightingContext`, `shadow`.
 
-Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `DFGLUT`, `EnvironmentBRDF`, `V_GGX_SmithCorrelated`.
+Partial: `lights`, `pointShadow`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1208,7 +1208,7 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `iridescenceIOR` | Present | iridescence_ior (src/nodes/tsl.rs:4029) | webgpu_loader_gltf_iridescence (graded) |  |
 | `iridescenceThickness` | Present | iridescence_thickness (src/nodes/tsl.rs:4033) | webgpu_loader_gltf_iridescence (graded) |  |
 | `alphaT` | Present | alpha_t (src/nodes/tsl.rs:2903) | indirect: used by src/materials/node_material.rs |  |
-| `anisotropy` | Present | anisotropy (src/nodes/tsl.rs:2900) | webgpu_loader_gltf_anisotropy (graded) | IBL only; direct anisotropic BRDF not ported |
+| `anisotropy` | Present | anisotropy (src/nodes/tsl.rs:2900) | webgpu_loader_gltf_anisotropy (graded, IBL); tests/physical_lobes_frame.rs (direct light) |  |
 | `anisotropyT` | Present | anisotropy_t (src/nodes/tsl.rs:2906) | indirect: used by src/materials/node_material.rs |  |
 | `anisotropyB` | Present | anisotropy_b (src/nodes/tsl.rs:2909) | indirect: used by src/materials/node_material.rs |  |
 | `specularColor` | Present | specular_color (src/nodes/tsl.rs:2780) | indirect: used by src/materials/physical.rs |  |
@@ -1222,10 +1222,10 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `ior` | Present | ior (src/nodes/tsl.rs:2854) | webgpu_furnace_test (graded) |  |
 | `transmission` | Present | transmission (src/nodes/tsl.rs:2920) | webgpu_materials_transmission (graded), webgpu_loader_gltf_transmission (graded), webgpu_loader_gltf_anisotropy (graded); tests/nodes_transmission_wgsl.rs | back-side and front-side viewport copies as in three (docs/nodes.md §96.3); dispersion is its own row |
 | `thickness` | Present | thickness (src/nodes/tsl.rs:2923) | webgpu_loader_gltf_transmission (graded, thicknessTexture); webgpu_materials_transmission (graded, at the default 0) |  |
-| `attenuationDistance` | Partial | attenuation_distance (src/nodes/tsl.rs:2926) | webgpu_materials_transmission (graded, at the default) | no graded page sets a finite attenuation distance |
+| `attenuationDistance` | Present | attenuation_distance (src/nodes/tsl.rs:4329) | tests/physical_lobes_frame.rs (a finite and an infinite distance) |  |
 | `attenuationColor` | Present | attenuation_color (src/nodes/tsl.rs:2929) | webgpu_shadowmap_opacity (graded) |  |
 | `dispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs:15 |
-| `retroreflectivity` | Absent | — | — | needs a retroreflectivity material field and the retroreflective lobe of PhysicalLightingModel.direct() (three r187 PhysicalLightingModel.js:689) |
+| `retroreflectivity` | Present | retroreflectivity (src/nodes/tsl.rs:4297) | tests/nodes_physical_lobes_wgsl.rs (retroreflective_direct_lobe_matches_three), tests/physical_lobes_frame.rs | docs/nodes.md §97.2 |
 | `ambientOcclusion` | Present | ambient_occlusion (src/nodes/tsl.rs:2826) | indirect: used by src/materials/physical.rs |  |
 | `materialAlphaTest` | Present | material_alpha_test (src/nodes/tsl.rs:2161) | tests/nodes_display_wgsl.rs (gltf_transmission_gold_leaf_alpha_test_matches_three); webgpu_loader_gltf_transmission (graded) |  |
 | `materialColor` | Present | material_color (src/nodes/tsl.rs:2141) | indirect: used by src/renderer/mod.rs |  |
@@ -1263,7 +1263,7 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `materialLineDashOffset` | Present | material_line_dash_offset (src/nodes/tsl.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/nodes_accessor_uniforms.rs, tests/renderer_dashed_lines.rs |  |
 | `materialPointSize` | Present | material_point_size (src/nodes/tsl.rs:2854) | tests/nodes_tsl_batch.rs (material_point_size_matches), tests/nodes_points_wgsl.rs, tests/renderer_points.rs | used by `PointsNodeMaterial.setupVertexSprite()` when `sizeNode` is unset |
 | `materialDispersion` | Absent | — | — | needs a dispersion material field and the dispersion loop of getIBLVolumeRefraction, left out of src/materials/transmission.rs:15 |
-| `materialRetroreflectivity` | Absent | — | — | needs a retroreflectivity material field and the retroreflective lobe of PhysicalLightingModel.direct() (three r187 PhysicalLightingModel.js:689) |
+| `materialRetroreflectivity` | Present | material_retroreflectivity (src/nodes/tsl.rs:1837) | tests/nodes_physical_lobes_wgsl.rs (retroreflective_direct_lobe_matches_three), tests/physical_lobes_frame.rs |  |
 | `materialLightMap` | Present | material_light_map (src/nodes/tsl.rs:2683) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material; no material flow applies lightMap |
 | `materialAO` | Present | material_ao (src/nodes/tsl.rs:2692) | tests/nodes_tsl_batch.rs (material_defaults_match, material_maps_match) | takes the material |
 | `materialAnisotropyVector` | Present | material_anisotropy_vector (src/nodes/tsl.rs:1300) | indirect: used by src/materials/node_material.rs |  |
@@ -1295,17 +1295,17 @@ Partial: `attenuationDistance`, `lights`, `pointShadow`, `BRDF_GGX`, `D_GGX`, `D
 | `VSMShadowFilter` | Present | vsm_shadow_filter (src/lights/shadow_filter.rs:227) | indirect: used by src/lights/mod.rs |  |
 | `BRDF_EON` | Present | brdf_eon (src/materials/physical.rs:364) | indirect: used by src/materials/physical.rs |  |
 | `EON_DirectionalAlbedo` | Present | eon_directional_albedo (src/materials/physical.rs:339) | indirect: used by src/materials/physical.rs |  |
-| `BRDF_GGX` | Partial | brdf_ggx (src/materials/physical.rs:126) | webgpu_clearcoat (graded) | anisotropic branch missing; the iridescence branch is ported but no graded page reaches it (docs/nodes.md §95.2) |
+| `BRDF_GGX` | Present | brdf_ggx (src/nodes/tsl/bsdf.rs:148) | tests/nodes_physical_lobes_wgsl.rs (brdf_ggx_matches_three, brdf_ggx_about_another_frame_matches_three, combined_direct_lobes_match_three), tests/physical_lobes_frame.rs; webgpu_clearcoat (graded) | takes a `BrdfGgx` where three takes an object |
 | `BRDF_Lambert` | Present | brdf_lambert (src/materials/phong.rs:66) | indirect: used by src/materials/toon.rs |  |
 | `BRDF_Sheen` | Present | brdf_sheen (src/materials/physical.rs:228) | indirect: used by src/materials/physical.rs |  |
-| `D_GGX` | Partial | d_ggx (src/materials/physical.rs:102) | — | internal only (not public) |
-| `D_GGX_Anisotropic` | Present | d_ggx_anisotropic (src/nodes/tsl/lighting.rs:69) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) | standalone: BRDF_GGX's anisotropic branch is not wired (docs/nodes.md §26.5) |
-| `DFGLUT` | Partial | dfg_lut (src/materials/dfg_lut.rs:47) | — | internal only (not public) |
-| `EnvironmentBRDF` | Partial | Physical::environment_brdf (src/materials/physical.rs:569) | — | internal only (not public) |
+| `D_GGX` | Present | d_ggx (src/nodes/tsl/bsdf.rs:69) | tests/nodes_physical_lobes_wgsl.rs (ggx_terms_match_three), tests/physical_lobes_frame.rs |  |
+| `D_GGX_Anisotropic` | Present | d_ggx_anisotropic (src/nodes/tsl/lighting.rs:69) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches), tests/nodes_physical_lobes_wgsl.rs (anisotropic_direct_lobe_matches_three) | BRDF_GGX's anisotropic branch calls it |
+| `DFGLUT` | Present | dfg_lut (src/nodes/tsl/bsdf.rs:215) | tests/nodes_physical_lobes_wgsl.rs (dfg_lut_matches_three), tests/physical_lobes_frame.rs |  |
+| `EnvironmentBRDF` | Present | environment_brdf (src/nodes/tsl/bsdf.rs:226) | tests/nodes_physical_lobes_wgsl.rs (environment_brdf_matches_three), tests/physical_lobes_frame.rs |  |
 | `F_Schlick` | Present | f_schlick (src/materials/phong.rs:72) | indirect: used by src/materials/physical.rs |  |
 | `Schlick_to_F0` | Present | schlick_to_f0 (src/nodes/tsl/lighting.rs:188) | tests/nodes_tsl_batch.rs (schlick_to_f0_matches) | PhysicalLightingModel.start()'s iridescence block calls it; webgpu_loader_gltf_iridescence (graded) |
-| `V_GGX_SmithCorrelated` | Partial | v_ggx_smith_correlated (src/materials/physical.rs:63) | — | internal only (not public) |
-| `V_GGX_SmithCorrelated_Anisotropic` | Present | v_ggx_smith_correlated_anisotropic (src/nodes/tsl/lighting.rs:123) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) | standalone: BRDF_GGX's anisotropic branch is not wired (docs/nodes.md §26.5) |
+| `V_GGX_SmithCorrelated` | Present | v_ggx_smith_correlated (src/nodes/tsl/bsdf.rs:26) | tests/nodes_physical_lobes_wgsl.rs (ggx_terms_match_three), tests/physical_lobes_frame.rs |  |
+| `V_GGX_SmithCorrelated_Anisotropic` | Present | v_ggx_smith_correlated_anisotropic (src/nodes/tsl/lighting.rs:123) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches), tests/nodes_physical_lobes_wgsl.rs (anisotropic_direct_lobe_matches_three) | BRDF_GGX's anisotropic branch calls it |
 | `LTC_Evaluate` | Present | ltc_evaluate (src/nodes/tsl/lighting.rs:379) | tests/nodes_tsl_batch.rs (ltc_matches), tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | driven by `RectAreaLightNode` / `Physical::direct_rect_area` |
 | `LTC_Evaluate_Volume` | Present | ltc_evaluate_volume (src/nodes/tsl/lighting.rs:442) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone |
 | `LTC_Uv` | Present | ltc_uv (src/nodes/tsl/lighting.rs:221) | tests/nodes_tsl_batch.rs (ltc_matches), tests/nodes_rect_area_light_wgsl.rs, tests/renderer_rect_area_light.rs | driven by `RectAreaLightNode` / `Physical::direct_rect_area` |

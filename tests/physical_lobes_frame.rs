@@ -144,11 +144,7 @@ fn physical_lobes_match_three() {
         ),
         (
             &plane,
-            graph(vec![
-                dfg_lut(x.clone(), y.clone()),
-                float(0.0),
-                float(1.0),
-            ]),
+            graph(vec![dfg_lut(x.clone(), y.clone()), float(0.0), float(1.0)]),
             4,
             1,
         ),
@@ -178,11 +174,9 @@ fn physical_lobes_match_three() {
     ];
     for (geometry, material, column, row) in cells {
         let mesh = Mesh::new(geometry.clone(), material);
-        mesh.borrow_mut().position.set(
-            (column as f64 - 2.0) * 2.1,
-            (1.0 - row as f64) * 2.2,
-            0.0,
-        );
+        mesh.borrow_mut()
+            .position
+            .set((column as f64 - 2.0) * 2.1, (1.0 - row as f64) * 2.2, 0.0);
         scene.add(&mesh);
     }
 
