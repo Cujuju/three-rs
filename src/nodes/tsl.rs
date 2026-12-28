@@ -192,6 +192,11 @@ pub(crate) fn shared_accessor(node: &NodeRef) -> Option<&'static str> {
     one(&NORMAL_VIEW, "normalView")
         .or_else(|| one(&NORMAL_WORLD, "normalWorld"))
         .or_else(|| {
+            NORMAL_VIEW_GEOMETRY
+                .with(|m| m.borrow().values().any(is))
+                .then_some("normalViewGeometry")
+        })
+        .or_else(|| {
             TANGENT_VIEW.with(|m| {
                 let names = ["tangentView", "bitangentView"];
                 m.borrow().values().find_map(|p| pair(p, names))
@@ -682,7 +687,7 @@ pub fn uniform_group(
 /// `sharedUniformGroup( name, order, updateType )`: a [`uniform_group`] that
 /// three keeps in one buffer for every object that draws it, with a default
 /// `order` of 0. The port gives each draw a buffer, `renderGroup`'s included,
-/// so here the two differ by name only (`docs/nodes.md` §99).
+/// so here the two differ by name only (`docs/nodes.md` §100, #94).
 pub fn shared_uniform_group(
     name: &'static str,
     order: i32,
@@ -692,7 +697,7 @@ pub fn shared_uniform_group(
 }
 
 /// `frameGroup` — `sharedUniformGroup( 'frame', 0, NodeUpdateType.FRAME )`:
-/// written once per frame.
+/// written once per frame per draw slot. Shared binding identity is tracked in #94.
 pub fn frame_group() -> UniformGroupNode {
     thread_local! { static CELL: Lazy<UniformGroupNode> = const { Lazy::new() }; }
     CELL.with(|c| {
@@ -723,43 +728,18 @@ pub fn to_const(name: Option<&'static str>, value: NodeRef) -> NodeRef {
     })))
 }
 
-/// `node.toVarIntent()` — what `pow()`, `mix()` and the other
-/// `nodeProxyIntent` functions wrap their result in — for a node that is then
-/// assigned to.
+/// `node.toVarIntent()`: use the expression directly unless this shader
+/// assigns to it or a later loop needs its value captured at declaration.
 ///
-/// The intent var is transparent until an `assign()` targets it: read, it is
-/// `value` itself, and once something assigns to it — or to a swizzle, an
-/// element or a member of it — it is a function-scope
-/// `var nodeVarN : T = …;` (`NodeVar.local`). So a function may return one
-/// without costing its caller a var.
-///
-/// Three collects the assignments of one build in its setup stage. The port's
-/// graph is made before it is built, so an `assign()` counts from when it is
-/// made, whether or not that build reaches it. Three also declares the var
-/// of an uncacheable, non-deterministic value read in a later loop, to
-/// evaluate it once; ask for [`to_var`] there (`docs/nodes.md` §8).
+/// Adds the declaration to the active [`stack_body`]. In an explicit
+/// statement list, place the returned node before the loop or assignment.
 pub fn to_var_intent(value: NodeRef) -> NodeRef {
     let ty = value.ty();
-    let var = NodeRef::new(Node::VarIntent(Rc::new(VarDef {
+    to_stack(NodeRef::new(Node::VarIntent(Rc::new(VarDef {
         name: None,
         value,
         ty,
-    })));
-    NodeRef::new(Node::Intent {
-        var,
-        assigned: std::cell::Cell::new(false),
-    })
-}
-
-/// `AssignNode.setup()`'s `targetNode.getScope()` data: the var a target is
-/// part of is assigned to.
-fn mark_assigned(target: &NodeRef) {
-    match target.node() {
-        Node::Intent { assigned, .. } => assigned.set(true),
-        Node::Swizzle { node, .. } | Node::Element { node, .. } => mark_assigned(node),
-        Node::StructGet { value, .. } => mark_assigned(value),
-        _ => {}
-    }
+    }))))
 }
 
 /// `toVar( name )` for a var that keeps its name inside a sub-build layer.
@@ -2785,7 +2765,6 @@ impl NodeRef {
 
     /// `target.assign( value )` — a statement.
     pub fn assign(&self, value: impl Into<NodeRef>) -> NodeRef {
-        mark_assigned(self);
         let target = match self.node() {
             Node::Custom(custom) => custom.assign_target(),
             _ => None,

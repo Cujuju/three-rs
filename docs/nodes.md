@@ -4624,12 +4624,10 @@ by both kinds of isolate, because three marks those `global` and keeps their
 data in `builder.globalCache`. Their counts live in cache `0`, and their
 snippets in the block around the isolate.
 
-**One divergence.** When three's lookup finds another node's data in the
-parent, it hands back the parent's object, and the snippet written into it
-later is visible outside. The port's snippet cache writes into the isolate's
-child. The two differ only for a node that was counted outside the isolate but
-first *generated* inside it. That would need `analyze` and `generate` to
-visit the graph in different orders, which neither does today.
+When analysis finds a node in a parent cache, generation writes its snippet
+back to that cache within the same WGSL block. This matters for `bypass`,
+which analyzes the output first but emits the call first. An assignment in
+the call can change the value of a shared expression if it is computed twice.
 
 `cache( node, false )`, the deprecated parentless form, is
 `Node::IsolateRoot`. Its data cache has no parent.
@@ -5735,18 +5733,23 @@ function-scope `var nodeVarN : T = …;` written where the var is first built,
 with no entry in `// vars`. `SkyMesh`'s `Lin` is a `pow()` that the page then
 `mulAssign`s, so three's fragment has `var nodeVar0 : vec3<f32> = pow( … );`.
 
-`tsl::to_var_intent()` builds a `Node::Intent`, which the builder sees
-through: to the value itself, or, once an `assign()` targets it, a swizzle, an
-element or a member of it, to the `Node::VarIntent` that declares the var. The
-var counts on the same `nodeVarN` counter as a hoisted var, as three's `_var`
-counter does. The `var_intent` probe gates both forms.
+`to_var_intent()` adds its declaration to the current `stack_body`. In an
+explicit list, put the returned node in the statements at its declaration.
+Each shader stage tracks the assignments it reaches. Assigning to a swizzle,
+element or member marks its containing variable. An assignment left out of
+the graph, or reached only by a different build, has no effect.
 
-Two differences remain. Three collects the assignments a build reaches in its
-setup stage. The port's graph exists before its build, so an `assign()` counts
-from when it is made, reached or not. And three also declares the var of an
-uncacheable, non-deterministic value that a later loop reads
-(`forceDeclaration`), to evaluate it once. The port does not; use `to_var()`
-for such a value.
+`VarNode.js` lines 201–209 at `5f610f5` also force a declaration when a
+later loop reads an uncacheable, non-deterministic value from an enclosing
+stack. A call with statements then runs once before the loop. A declaration
+inside the loop stays inside, and a cacheable expression can still be inlined.
+`StackNode.js` skips the other unassigned declarations.
+
+The `intent_loop`, `intent_nested`, `intent_call` and `intent_discarded` fixtures use
+`src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
+`build/three.webgpu.js` and `build/three.tsl.js` pair instead emitted the
+call and the saved expression inside the loop. Use the source entry points
+for these probes.
 
 ### 59.2 `showSunDisc` is a `bool`
 
@@ -10185,18 +10188,35 @@ bound in the order of its `order`, as `NodeBuilder.getBindings()` sorts them.
 `tests/nodes_tsl_batch.rs` (`uniform_groups_are_blocks_in_order`) gates both
 against three's shader.
 
-A block is written when `NodeManager.updateGroup()` would write it: once a
-frame, once a render, on every draw, or (`NodeUpdateType::None`) only after
-`needs_update()`.
+**Update timing.** The port keys a uniform buffer by draw slot or compute
+program, group index and binding index. A new program, an intervening slot
+write (such as a clipping plane) or `needs_update()` invalidates the stamp. Otherwise `None` keeps the
+first upload, `Object` uploads every draw, `Render` uploads on a new render or
+dispatch, and `Frame` uploads on a new frame. The tests in
+`tests/renderer_uniform_groups.rs` cover changes across frames and dispatches.
 
-What differs:
+**Shared bindings (#94).** In r187, `NodeBuilder._getBindGroup()` reuses a
+shared group within a render context when the bindings use the same group
+node and the binding identities match. It sorts uniform members by node ID.
+`NodeBuilderState.createBindings()` clones ordinary groups and reuses shared
+ones. `NodeManager.updateGroup()` checks the version per group node and
+binding. A shared `frameGroup` therefore sees one snapshot per frame for that
+binding, unless explicitly invalidated.
 
-- **`set_group()` returns a new uniform.** three sets `groupNode` on the one it
+Here each `uniform_group()` or `shared_uniform_group()` call creates a distinct
+handle even for identical names. Within one program the builder combines
+matching names into the first group's block, including its update policy.
+`shared_uniform_group()` stores no shared flag.
+`frame_group()` returns the same handle on a thread, but two draws still get
+separate buffers. If a value changes between their first uses in one frame,
+the second draw can see the new value. Sharing the handle does not share the
+upload or the snapshot. The same limitation applies to shared render groups
+within a render. Shared ownership and non-uniform bindings remain open in #94.
+
+Other differences include the following.
+
+- **`set_group()` returns a new uniform.** Three sets `groupNode` on the one it
   is called on. Keep the result, and call it before the uniform is shared.
-- **A shared group has a buffer per draw.** three shares one bind group between
-  every program that reads the block. Here `shared_uniform_group()` and
-  `uniform_group()` differ by name only: the values are the same, the memory
-  and the writes are not.
 - **Equal orders.** three breaks a tie by first use, so its `frame` can come
   before `render`. Here `render` comes first, then named groups by first use.
   Only the `@group` number changes.

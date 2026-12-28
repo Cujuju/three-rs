@@ -2860,6 +2860,81 @@ fn var_intent() {
     );
 }
 
+/// Creating an assignment cannot change a shader that never reaches it.
+#[test]
+fn intent_assignment_is_local_to_the_build() {
+    let value = to_var_intent(x().mul(2.0));
+    let write = value.assign(3.0);
+    let color = vec4_join(vec![value.clone(), float(0.0), float(0.0), float(1.0)]);
+    let read = block(vec![value.clone()], color.clone());
+    assert_body("intent_discarded", read.clone());
+    let changed = fragment(block(vec![value, write], color));
+    assert!(changed.contains("var nodeVar0 : f32"), "{changed}");
+    assert_body("intent_discarded", read);
+}
+
+/// OperatorNode already returns an intent in three. An explicit second
+/// wrapper captures a changing product, but leaves constant math inline.
+#[test]
+fn intent_nested_distinguishes_deterministic_math() {
+    let c = to_var(Some("c"), float(1.0));
+    let saved = to_var_intent(to_var_intent(c.mul(2.0)));
+    let fixed = to_var_intent(to_var_intent(float(2.0).mul(3.0)));
+    let body = loop_n("k", int(2), |_| vec![c.add_assign(saved.add(&fixed))]);
+    assert_body(
+        "intent_nested",
+        block(
+            vec![c.clone(), saved, fixed, body],
+            vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// Only the uncacheable expression on the enclosing stack is captured.
+#[test]
+fn intent_loop_uses_the_declaration_stack() {
+    let c = to_var(Some("c"), float(1.0));
+    let (statements, ()) = stack_body(|| {
+        c.to_stack();
+        let saved = to_var_intent(expression("c", Type::F32));
+        let live = to_var_intent(c.mul(2.0));
+        loop_n("k", int(2), |_| {
+            stack_body(|| {
+                let inside = to_var_intent(expression("c", Type::F32));
+                c.add_assign(saved.add(live).add(inside)).to_stack();
+            })
+            .0
+        })
+        .to_stack();
+    });
+    assert_body(
+        "intent_loop",
+        block(
+            statements,
+            vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// A call with statements runs once before the loop that reads it.
+#[test]
+fn intent_loop_evaluates_a_stateful_call_once() {
+    let c = to_var(Some("c"), float(1.0));
+    let counter = c.clone();
+    let step = inline_fn(0, Type::F32, move |_| {
+        block(vec![counter.add_assign(1.0)], counter.mul(2.0))
+    });
+    let saved = to_var_intent(call(&step, vec![]));
+    let body = loop_n("k", int(2), |_| vec![c.add_assign(&saved)]);
+    assert_body(
+        "intent_call",
+        block(
+            vec![c.clone(), saved, body],
+            vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
 /// `cache( node, false )` builds what it shares with its surroundings again,
 /// except a `toVar()`, whose data is global; `cache( node, true )` is
 /// `isolate( node )`.
@@ -2895,6 +2970,20 @@ fn an_isolate_shares_a_global_node() {
         vec4_join(vec![first_inside, float(0.0), float(0.0), float(1.0)]),
     ));
     assert_eq!(ours.matches("v = 0.0;").count(), 1, "{ours}");
+}
+
+/// Bypass analyzes the output first. The call computes the shared value
+/// before writing v, so the result must use that same value twice.
+#[test]
+fn bypass_reuses_an_inherited_expression_after_assignment() {
+    let v = to_var(Some("v"), float(0.0));
+    let e = v.add(0.125);
+    let result = e.add(&e).bypass(isolate(v.assign(&e)));
+    let wgsl = fragment(vec4_join(vec![result, float(0.0), float(0.0), float(1.0)]));
+    for shader in [&wgsl, &fixture("isolate_bypass")] {
+        assert_eq!(shader.matches("0.125").count(), 1, "{shader}");
+        assert!(shader.contains("v = node"), "{shader}");
+    }
 }
 
 /// What an isolate computed in one `If` arm is computed again in the other.
@@ -3029,6 +3118,20 @@ fn an_accessor_override_reaches_a_normal_mapped_material() {
         .fragment_wgsl;
     assert!(wgsl.contains("0.75"), "{wgsl}");
     assert!(!wgsl.contains("normalView ="), "{wgsl}");
+}
+
+/// The smooth and flat variants share one override target in Normal.js.
+#[test]
+fn an_accessor_override_reaches_flat_geometry_roughness() {
+    let mut lit = MeshBasicNodeMaterial::standard(three_rs::Color::from_hex(0xffffff), 0.5, 0.0);
+    lit.flat_shading = true;
+    lit.context_overrides = Some(
+        OverrideNodes::default().with(normal_view_geometry(), vec3_join(vec![uv(), float(0.375)])),
+    );
+    let wgsl = NodeBuilder::new()
+        .build(&setup(&lit, &SetupContext::default(), None))
+        .fragment_wgsl;
+    assert!(wgsl.contains("0.375"), "{wgsl}");
 }
 
 /// `replaceDefaultUV( callback, node )` reaches a tap made before it, hands

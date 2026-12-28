@@ -74,9 +74,9 @@ use crate::nodes::node::{SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     abs, block, break_loop, discard, float, fract, get_view_position, if_then,
     interleaved_gradient_noise, loop_n, max, mix, orthographic_depth_to_view_z,
-    pass_depth_texture_default, perspective_depth_to_view_z, rand, screen_coordinate,
-    texture_default, texture_uv, to_const, to_var, transform_direction, uniform, uniform_settable,
-    uv, vec2_join, vec4_join,
+    pass_depth_texture_uv, perspective_depth_to_view_z, rand, screen_coordinate, texture_default,
+    texture_uv, to_const, to_var, transform_direction, uniform, uniform_settable, uv, vec2_join,
+    vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;

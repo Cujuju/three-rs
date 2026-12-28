@@ -1868,17 +1868,17 @@ impl std::fmt::Debug for PipelineEvents {
 
 /// What a node is replaced by: three's override callback, given the builder.
 #[derive(Clone)]
-pub struct NodeOverride(pub(crate) Rc<dyn Fn(&NodeBuilder) -> NodeRef>);
+pub struct NodeOverride(pub(crate) Rc<dyn Fn(&NodeBuilder) -> NodeRef>, usize);
 
 impl NodeOverride {
     /// `builder => node`.
     pub fn new(callback: impl Fn(&NodeBuilder) -> NodeRef + 'static) -> Self {
-        Self(Rc::new(callback))
+        Self(Rc::new(callback), next_node_id())
     }
 
     /// Identity, for a program cache key.
     pub(crate) fn key(&self) -> usize {
-        Rc::as_ptr(&self.0) as *const u8 as usize
+        self.1
     }
 }
 
@@ -2073,22 +2073,9 @@ pub enum Node {
     },
     /// `VarNode` — a cached `var<private>`.
     Var(Rc<VarDef>),
-    /// `VarNode` with `intent` set, as it ends up when something assigns to
-    /// it — see [`to_var_intent`](crate::nodes::tsl::to_var_intent). A WGSL
-    /// function-scope `var`, declared with its value where it is first
-    /// built (`var nodeVar0 : vec3<f32> = …;`) instead of hoisted into the
-    /// `// vars` block.
+    /// `VarNode` with `intent` set. Analysis decides per shader stage
+    /// whether the value needs a local declaration.
     VarIntent(Rc<VarDef>),
-    /// `VarNode` with `intent` set, before it is known whether anything
-    /// assigns to it — [`var_intent`](crate::nodes::tsl::var_intent). It is
-    /// `var` once something does and `var`'s own value until then.
-    Intent {
-        /// The [`Node::VarIntent`] an assignment turns this node into.
-        var: NodeRef,
-        /// `builder.getDataFromNode( this ).assign`, set when the
-        /// `AssignNode` is made: the port's graph exists before its build.
-        assigned: std::cell::Cell<bool>,
-    },
     /// The uv of a texture tap made without one — `uvNode === null`, decided
     /// when the tap is built: `builder.context.getUV( textureNode )`, else
     /// the texture's own `uv( channel )`.
@@ -2508,6 +2495,18 @@ impl Node {
     }
 }
 
+/// Program keys can outlive both graph nodes and override callbacks.
+fn next_node_id() -> usize {
+    thread_local! {
+        static NODE_ID: Cell<usize> = const { Cell::new(1) };
+    }
+    NODE_ID.with(|cell| {
+        let next = cell.get();
+        cell.set(next + 1);
+        next
+    })
+}
+
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
 #[derive(Clone, Debug)]
 pub struct NodeRef(Rc<Node>, usize);
@@ -2515,15 +2514,7 @@ pub struct NodeRef(Rc<Node>, usize);
 impl NodeRef {
     /// Wraps a node in a new handle with a never-reused identity.
     pub fn new(node: Node) -> Self {
-        thread_local! {
-            static NODE_ID: Cell<usize> = const { Cell::new(1) };
-        }
-        let id = NODE_ID.with(|cell| {
-            let next = cell.get();
-            cell.set(next + 1);
-            next
-        });
-        NodeRef(Rc::new(node), id)
+        NodeRef(Rc::new(node), next_node_id())
     }
 
     /// The `Rc<Node>` this handle wraps.
@@ -2556,7 +2547,6 @@ impl NodeRef {
             Node::Builtin(b) => b.ty(),
             Node::Var(v) => v.ty,
             Node::VarIntent(v) => v.ty,
-            Node::Intent { var, .. } => var.ty(),
             Node::DefaultUv { uv, .. } => uv.ty(),
             Node::Let(v) => v.ty,
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => v.ty,
@@ -2947,6 +2937,16 @@ mod tests {
         let before = manual.stamp(1, 1);
         manual.needs_update();
         assert_ne!(before, manual.stamp(1, 1));
+    }
+
+    #[test]
+    fn override_key_is_stable_on_clone_and_never_reused_after_drop() {
+        let mut seen = HashSet::new();
+        for _ in 0..256 {
+            let callback = NodeOverride::new(|_| crate::nodes::tsl::float(1.0));
+            assert_eq!(callback.key(), callback.clone().key());
+            assert!(seen.insert(callback.key()), "reused override key");
+        }
     }
 
     #[test]

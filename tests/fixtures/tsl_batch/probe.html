@@ -43,7 +43,7 @@
 				getScreenPosition, getNormalFromDepth, cameraProjectionMatrix, cameraProjectionMatrixInverse, viewportCoordinate, viewportUV, screenSize, depthPass,
 				materialNormal, materialClearcoatNormal, materialSpecularStrength, materialLightMap, materialAO, materialPointSize, pointWidth,
 				lightProjectionUV, directPointLight, getParallaxCorrectNormal,
-				bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
+				assign, bypass, uniformFlow, setName, label, select, vertexStage, unpackNormal, colorToDirection, directionToColor,
 				expression, debug, sample, wgsl, wgslFn, OnObjectUpdate, OnBeforeFrameUpdate,
 				instancedArray, attributeArray, storageElement, atomicFunc, textureBarrier, workgroupBarrier, storageTexture3D, textureStore, instanceIndex, invocationLocalIndex,
 				subgroupSize, subgroupIndex, invocationSubgroupIndex, subgroupElect, subgroupBallot, subgroupAdd, subgroupInclusiveAdd, subgroupExclusiveAdd,
@@ -265,6 +265,41 @@
 				const pick = overloadingFn( [ one, two, both ] );
 				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
 			} );
+			// These intent fixtures use src/Three.WebGPU.js and src/Three.TSL.js.
+			// At 5f610f5 the bundled pair moves the captured call into the loop.
+			probe( 'intent_nested', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = c.mul( 2 ).toVarIntent();
+				const fixed = float( 2 ).mul( 3 ).toVarIntent();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					c.addAssign( saved.add( fixed ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'intent_loop', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = expression( 'c', 'float' ).toVarIntent();
+				const live = c.mul( 2 );
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					const inside = expression( 'c', 'float' ).toVarIntent();
+					c.addAssign( saved.add( live ).add( inside ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'intent_discarded', () => Fn( () => {
+				const value = x().mul( 2 ).toVarIntent();
+				assign( value, float( 3 ) );
+				return vec4( value, 0, 0, 1 );
+			} )() );
+			probe( 'intent_call', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = Fn( () => {
+					c.addAssign( 1 );
+					return c.mul( 2 );
+				} )();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => { c.addAssign( saved ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
 			probe( 'var_intent', () => Fn( () => {
 				const kept = x().mul( 2 ).toVarIntent();
 				const written = y().mul( 3 ).toVarIntent();
@@ -281,6 +316,11 @@
 				cache( v.assign( 1 ), true ).toStack();
 				return vec4( v, 0, 0, 1 );
 			} ) );
+			probe( 'isolate_bypass', () => {
+				const v = float( 0 ).toVar( 'v' );
+				const e = v.add( 0.125 );
+				return vec4( e.add( e ).bypass( cache( assign( v, e ), true ) ), 0, 0, 1 );
+			} );
 			probe( 'isolate_in_arms', Fn( () => {
 				const c = float( 0 ).toVar( 'c' );
 				const twice = x().mul( 2 ).add( 1 );

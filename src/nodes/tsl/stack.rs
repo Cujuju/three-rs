@@ -50,7 +50,7 @@ pub fn stack_body<R>(body: impl FnOnce() -> R) -> (Vec<NodeRef>, R) {
 ///
 /// Three calls it from `assign()`, `toVar()` and the other statement makers.
 /// The port's return the node for the caller to place, so it is called by
-/// name — except by the `on_*` events, which a caller has no other use for.
+/// name except for `to_var_intent()` and the `on_*` events.
 pub fn to_stack(node: impl Into<NodeRef>) -> NodeRef {
     let node = node.into();
     CURRENT.with(|stacks| {

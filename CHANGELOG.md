@@ -204,7 +204,8 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js' callback form.
 - **Uniform groups** (#81): `uniform_group()`, `shared_uniform_group()`,
   `frame_group()` and `NodeRef::set_group()` give uniforms a block of their
-  own, written once a frame, a render or a draw, or on `needs_update()`.
+  own. Each draw slot tracks frame, render, object or manual updates.
+  Shared buffers across draws remain open in #94.
 - **`builtinGIContext`** (#81): `PassNode::set_context_gi( ao, gi )`.
 - **`NodeFrame.object` and `.material`** (#81): `NodeFrameState::object()` and
   `material()` in an update callback, and `on_before_render_pipeline()` /
@@ -424,8 +425,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `PlaneHelper::plane` an `Rc<RefCell<Plane>>` and `PlaneHelper::size` an
   `Rc<Cell<f64>>`. Calls to `helper.update_matrix_world( force )` still work and
   are no longer needed each frame.
-- `to_var_intent()` is the value itself until something is assigned to it, as
-  three.js' `toVarIntent()` is; it used to declare a var always (#81).
+- `to_var_intent()` now declares a local only when the shader assigns to it
+  or a later loop needs to capture its value at declaration (#81).
 - `replace_default_uv()` reaches the taps of a pass's or an effect's output,
   and taps made before it, not only `texture()` calls made inside it (#81).
 - **Breaking: `UniformGroup` has a `Named` variant** (#93), for the groups of

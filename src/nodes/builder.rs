@@ -544,7 +544,7 @@ impl CacheKey {
 }
 
 /// `NodeCache`: per-build data with a parent chain. A lookup falls through
-/// to the parent when this cache has no entry; a write lands here only.
+/// to the parent when this cache has no entry.
 ///
 /// three.js' builder holds one (`builder.cache`) and swaps in a child for a
 /// subgraph (`IsolateNode`, via `getCacheFromNode( node, parent )`). The port
@@ -578,7 +578,7 @@ enum CacheScope {
     #[default]
     Block,
     /// `isolate( node )`: no block of its own.
-    Isolate,
+    Isolate(usize),
     /// `cache( node, false )`: an isolate that sees only global nodes outside.
     Detached,
 }
@@ -613,17 +613,20 @@ impl NodeCache {
         }
     }
 
-    /// `NodeCache.setData()`. A global node's entry goes past the isolates
-    /// to the block they are in.
-    fn set(&mut self, key: CacheKey, text: String) {
+    /// Inherited node data belongs to the parent, but declarations must stay
+    /// in the WGSL block that generated them.
+    fn set(&mut self, key: CacheKey, text: String, owner: Option<usize>) {
         let mut cache = self;
-        if matches!(key, CacheKey::Global(_)) {
-            while cache.scope != CacheScope::Block {
-                cache = cache
-                    .parent
-                    .as_deref_mut()
-                    .expect("three-rs: an isolate's NodeCache is always a child");
-            }
+        while match cache.scope {
+            CacheScope::Block => false,
+            _ if matches!(key, CacheKey::Global(_)) => true,
+            CacheScope::Detached => false,
+            CacheScope::Isolate(id) => owner.is_some_and(|owner| owner != id),
+        } {
+            cache = cache
+                .parent
+                .as_deref_mut()
+                .expect("three-rs: an isolate's NodeCache is always a child");
         }
         let block = cache.block;
         cache.data.insert(key, Snippet { text, block });
@@ -906,6 +909,12 @@ pub(crate) fn current_context<R>(read: impl FnOnce(&BuildContext) -> R) -> R {
 
 #[derive(Default)]
 struct StageState {
+    /// Intent vars assigned to or captured before a loop in this stage.
+    declared_intents: HashSet<usize>,
+    /// Intent declarations on active stacks, in statement order.
+    active_intents: Vec<usize>,
+    /// Prefix of `active_intents` declared outside the current loop.
+    loop_boundary: usize,
     lines: Vec<String>,
     indent: usize,
     decls: Vec<(String, String)>,
@@ -1000,7 +1009,7 @@ pub struct NodeBuilder {
     /// `nodeData.sharedNode`: what an override callback returned for a node,
     /// kept apart from `outputs` because the callback may read the node itself.
     /// Per stage, as `getDataFromNode()` is: the callback may ask which it is.
-    override_outputs: HashMap<(usize, usize, Stage), (NodeRef, NodeRef)>,
+    override_outputs: HashMap<(usize, usize, Stage), NodeRef>,
     /// The half of three's `NodeCache` that `analyze` and `setup` write: the
     /// cache a node's usage count and output live in. `0` is the build's own
     /// cache; each [`Node::Isolate`] gets one more, whose parent is whichever
@@ -1075,24 +1084,33 @@ fn struct_layout_of(node: &NodeRef) -> Option<Rc<super::node::StructLayout>> {
     match node.node() {
         Node::StructNew { layout, .. } => Some(layout.clone()),
         Node::Block { result, .. } => struct_layout_of(result),
-        Node::Var(v) => struct_layout_of(&v.value),
-        Node::Intent { var, .. } => match var.node() {
-            Node::VarIntent(v) => struct_layout_of(&v.value),
-            _ => None,
-        },
+        Node::Var(v) | Node::VarIntent(v) => struct_layout_of(&v.value),
         _ => None,
     }
 }
 
-/// Whether `node` is an intent var nothing assigns to, which
-/// `StackNode.build()` skips: it is its value wherever it is read.
-fn is_transparent_intent(node: &NodeRef) -> bool {
-    matches!(node.node(), Node::Intent { assigned, .. } if !assigned.get())
+/// `NodeBuilder.isDeterministic()` looks through an intent to constant math.
+fn deterministic(node: &NodeRef) -> bool {
+    match node.node() {
+        Node::Const { .. } | Node::ConstArray { .. } => true,
+        Node::VarIntent(v) => deterministic(&v.value),
+        Node::Op { a, b, .. } => deterministic(a) && deterministic(b),
+        Node::Math { args, .. } => args.iter().all(deterministic),
+        Node::Neg { node, .. } | Node::Not { node } | Node::BitNot { node, .. } => {
+            deterministic(node)
+        }
+        _ => false,
+    }
 }
 
-/// The statements of a body `StackNode.build()` builds.
-fn live_statements(body: &[NodeRef]) -> impl Iterator<Item = NodeRef> + '_ {
-    body.iter().filter(|n| !is_transparent_intent(n)).cloned()
+/// `AssignNode.setup()` uses the target's `getScope()`.
+fn intent_target(node: &NodeRef) -> Option<usize> {
+    match node.node() {
+        Node::VarIntent(_) => Some(node.key()),
+        Node::Swizzle { node, .. } | Node::Element { node, .. } => intent_target(node),
+        Node::StructGet { value, .. } => intent_target(value),
+        _ => None,
+    }
 }
 
 /// `WGSLNodeBuilder.getDirectives( shaderStage )`: one `enable X;` line per
@@ -1183,6 +1201,55 @@ impl NodeBuilder {
 
     // -- analyze ---------------------------------------------------------
 
+    /// StackNode skips a declaration until a use requires a variable.
+    fn analyze_statement(&mut self, stmt: &NodeRef) {
+        if matches!(stmt.node(), Node::VarIntent(_)) {
+            self.stages[self.stage.index()]
+                .active_intents
+                .push(stmt.key());
+        } else {
+            self.analyze(stmt);
+        }
+    }
+
+    fn analyze_stack(&mut self, statements: &[NodeRef], result: Option<&NodeRef>) {
+        let stage = self.stage.index();
+        let start = self.stages[stage].active_intents.len();
+        for stmt in statements {
+            self.analyze_statement(stmt);
+        }
+        if let Some(result) = result {
+            self.analyze(result);
+        }
+        self.stages[stage].active_intents.truncate(start);
+    }
+
+    /// VarNode.js: an uncacheable, non-deterministic value declared before
+    /// the loop must be evaluated once. Constants and pure calls stay inline.
+    fn capture_in_loop(&mut self, value: &NodeRef) -> bool {
+        match value.node() {
+            Node::Call { def, args } if !def.layout => {
+                let body = self.call_body(value, def, args);
+                matches!(body.node(), Node::Block { statements, .. } if !statements.is_empty())
+            }
+            Node::Custom(custom) => !custom.is_cacheable(),
+            Node::Block { statements, .. } => !statements.is_empty(),
+            Node::VarIntent(v) => !deterministic(&v.value),
+            Node::Const { .. }
+            | Node::ConstArray { .. }
+            | Node::Op { .. }
+            | Node::Math { .. }
+            | Node::Neg { .. }
+            | Node::Not { .. }
+            | Node::BitNot { .. }
+            | Node::Join { .. }
+            | Node::Cast { .. }
+            | Node::CodeCall { .. }
+            | Node::Call { .. } => false,
+            _ => true,
+        }
+    }
+
     /// `Node.analyze()`: count reaches, recursing only the first time a node is
     /// seen. The `usageCount > 1` test is what promotes a `TempNode` to a var.
     pub(crate) fn analyze(&mut self, node: &NodeRef) {
@@ -1190,7 +1257,22 @@ impl NodeBuilder {
             self.analyze(&element);
             return;
         }
+        if let Node::VarIntent(v) = node.node() {
+            let stage = &self.stages[self.stage.index()];
+            if stage.active_intents[..stage.loop_boundary].contains(&node.key())
+                && self.capture_in_loop(&v.value)
+            {
+                self.stages[self.stage.index()]
+                    .declared_intents
+                    .insert(node.key());
+            }
+        }
         if let Some(shared) = self.forwarded(node) {
+            // A later assignment can materialize this intent. Its initializer
+            // has already been visited through the transparent read.
+            if matches!(node.node(), Node::VarIntent(_)) {
+                self.increase_usage(node);
+            }
             self.analyze(&shared);
             return;
         }
@@ -1250,8 +1332,60 @@ impl NodeBuilder {
             Node::Context { value, .. } => Some(push_context_value(value)),
             _ => None,
         };
-        for child in self.children(node) {
-            self.analyze(&child);
+        match node.node() {
+            Node::Block {
+                statements,
+                result,
+                bypass,
+            } => {
+                if *bypass {
+                    self.analyze(result);
+                    self.analyze_stack(statements, None);
+                } else {
+                    self.analyze_stack(statements, Some(result));
+                }
+            }
+            Node::Loop {
+                start,
+                count,
+                update,
+                body,
+                ..
+            } => {
+                if let Some(start) = start {
+                    self.analyze(start);
+                }
+                self.analyze(count);
+                let stage = &mut self.stages[self.stage.index()];
+                let outer = stage.loop_boundary;
+                stage.loop_boundary = stage.active_intents.len();
+                if let Some(update) = update {
+                    self.analyze(update);
+                }
+                self.analyze_stack(body, None);
+                self.stages[self.stage.index()].loop_boundary = outer;
+            }
+            Node::If {
+                cond,
+                body,
+                else_body,
+            } => {
+                self.analyze(cond);
+                self.analyze_stack(body, None);
+                self.analyze_stack(else_body, None);
+            }
+            Node::Assign { target, value } => {
+                if let Some(key) = intent_target(target) {
+                    self.stages[self.stage.index()].declared_intents.insert(key);
+                }
+                self.analyze(value);
+                self.analyze(target);
+            }
+            _ => {
+                for child in self.children(node) {
+                    self.analyze(&child);
+                }
+            }
         }
     }
 
@@ -1349,12 +1483,11 @@ impl NodeBuilder {
             Node::BufferElement { index, .. } => vec![index.clone()],
             Node::Var(v) => vec![v.value.clone()],
             Node::VarIntent(v) => vec![v.value.clone()],
-            Node::Intent { .. } | Node::DefaultUv { .. } => {
+            Node::DefaultUv { .. } => {
                 unreachable!("three-rs: `forwarded` resolves these before they are walked")
             }
             Node::Let(v) => vec![v.value.clone()],
             Node::Varying(v) | Node::InterpolatedVarying(v, _) => vec![v.value.clone()],
-            Node::Assign { target, value } => vec![value.clone(), target.clone()],
             Node::Op { a, b, .. } => vec![a.clone(), b.clone()],
             Node::Math { args, .. } => args.clone(),
             Node::Swizzle { node, .. } => vec![node.clone()],
@@ -1420,39 +1553,8 @@ impl NodeBuilder {
                 .map(|(_, arg)| arg.clone())
                 .collect(),
             Node::Select { cond, a, b, .. } => vec![cond.clone(), a.clone(), b.clone()],
-            Node::Block {
-                statements,
-                result,
-                bypass,
-            } => {
-                let mut v: Vec<NodeRef> = live_statements(statements).collect();
-                let at = if *bypass { 0 } else { v.len() };
-                v.insert(at, result.clone());
-                v
-            }
-            Node::Loop {
-                start,
-                count,
-                update,
-                body,
-                ..
-            } => {
-                let mut v = Vec::new();
-                v.extend(start.iter().cloned());
-                v.push(count.clone());
-                v.extend(update.iter().cloned());
-                v.extend(live_statements(body));
-                v
-            }
-            Node::If {
-                cond,
-                body,
-                else_body,
-            } => {
-                let mut v = vec![cond.clone()];
-                v.extend(live_statements(body));
-                v.extend(live_statements(else_body));
-                v
+            Node::Block { .. } | Node::Loop { .. } | Node::If { .. } | Node::Assign { .. } => {
+                unreachable!("statement stacks are analyzed in order")
             }
             Node::IfVar {
                 pre,
@@ -1512,10 +1614,13 @@ impl NodeBuilder {
             return Some(self.override_output(node, &value));
         }
         match node.node() {
-            Node::Intent { var, assigned } => Some(match var.node() {
-                Node::VarIntent(v) if !assigned.get() => v.value.clone(),
-                _ => var.clone(),
-            }),
+            Node::VarIntent(v)
+                if !self.stages[self.stage.index()]
+                    .declared_intents
+                    .contains(&node.key()) =>
+            {
+                Some(v.value.clone())
+            }
             Node::DefaultUv { texture, uv } => {
                 let (callback, replacement) =
                     current_context(|cx| (cx.get_uv.clone(), cx.extra.get(GET_UV).cloned()));
@@ -1538,7 +1643,7 @@ impl NodeBuilder {
         if let Some(cache) =
             self.data_owner(|b, id| b.override_outputs.contains_key(&(id, key, stage)))
         {
-            return self.override_outputs[&(cache, key, stage)].1.clone();
+            return self.override_outputs[&(cache, key, stage)].clone();
         }
         let output = (value.0)(self);
         // Readers were typed by the node they were built on.
@@ -1547,10 +1652,8 @@ impl NodeBuilder {
             (_, to) => output.to(to),
         };
         let output = super::tsl::override_nodes(vec![(node.clone(), None)], output);
-        self.override_outputs.insert(
-            (self.data_cache, key, stage),
-            (node.clone(), output.clone()),
-        );
+        self.override_outputs
+            .insert((self.data_cache, key, stage), output.clone());
         output
     }
 
@@ -1672,7 +1775,13 @@ impl NodeBuilder {
     }
 
     fn cache_put(&mut self, key: CacheKey, snippet: String) {
-        self.cache_mut().set(key, snippet);
+        let owner = match key {
+            CacheKey::Node(node) if self.data_cache != BUILD_DATA_CACHE => {
+                self.data_owner(|b, id| b.usage.contains_key(&(id, node)))
+            }
+            _ => None,
+        };
+        self.cache_mut().set(key, snippet, owner);
     }
 
     /// `NodeBuilder.getVarFromNode()` — declare a `var` and return its name.
@@ -2219,7 +2328,11 @@ impl NodeBuilder {
     /// parent the flow's statements share; [`Node::Atomic`] asks whether it is
     /// one, which is `AtomicFunctionNode`'s `parents[ 0 ].isStackNode`.
     fn generate_statement(&mut self, stmt: &NodeRef) -> String {
-        if is_transparent_intent(stmt) {
+        if matches!(stmt.node(), Node::VarIntent(_))
+            && !self.stages[self.stage.index()]
+                .declared_intents
+                .contains(&stmt.key())
+        {
             return String::new();
         }
         self.statement = Some(stmt.key());
@@ -3620,7 +3733,7 @@ impl NodeBuilder {
 
             Node::Param { name, .. } => name.to_string(),
 
-            Node::Intent { .. } | Node::DefaultUv { .. } => {
+            Node::DefaultUv { .. } => {
                 unreachable!("three-rs: `forwarded` resolves these before they are generated")
             }
 
@@ -3971,7 +4084,7 @@ impl NodeBuilder {
                 let slot = (node.key(), self.stage.index(), self.fn_scopes.len());
                 let scope = match node.node() {
                     Node::IsolateRoot { .. } => CacheScope::Detached,
-                    _ => CacheScope::Isolate,
+                    _ => CacheScope::Isolate(self.data_cache),
                 };
                 let data = self.isolate_snippets.remove(&slot).unwrap_or_default();
                 self.cache_mut().push_isolate(scope, data);
@@ -4329,7 +4442,7 @@ impl NodeBuilder {
             u32::try_from(flow.count).expect("ComputeNode count must fit the WGSL u32 index");
         self.stage = Stage::Compute;
         for stmt in &flow.statements {
-            self.analyze(stmt);
+            self.analyze_statement(stmt);
         }
         for stmt in &flow.statements {
             self.generate_statement(stmt);
@@ -4515,14 +4628,14 @@ impl NodeBuilder {
         // in the stage that first reaches it.
         self.stage = Stage::Vertex;
         for stmt in &flow.pre_vertex_statements {
-            self.analyze(stmt);
+            self.analyze_statement(stmt);
         }
         self.stage = Stage::Fragment;
         if let Some(node) = &flow.depth {
             self.analyze(node);
         }
         for stmt in &flow.fragment_statements {
-            self.analyze(stmt);
+            self.analyze_statement(stmt);
         }
         // The output node is reached twice — once by the `Output` property and
         // once by `output.color` — which is what gives it its own var.
@@ -4548,7 +4661,7 @@ impl NodeBuilder {
         }
         self.stage = Stage::Vertex;
         for stmt in &flow.vertex_statements {
-            self.analyze(stmt);
+            self.analyze_statement(stmt);
         }
         self.analyze(&flow.position);
         self.analyze(&flow.position);
