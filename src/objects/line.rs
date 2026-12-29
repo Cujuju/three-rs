@@ -10,6 +10,7 @@
 //! THREE.LineSegments."), so there is nothing to port. [`Line`] documents how to
 //! draw a closed loop.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::core::{
@@ -19,7 +20,7 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Matrix4, Ray, Sphere, Vector3};
 use crate::objects::Payload;
 
-/// The state `Line` adds to `Object3D`: `geometry` and `material`, exactly as
+/// A line holds geometry, materials and morph targets, just as
 /// `Mesh` has them. It lives in a node's [`Payload`](crate::objects::Payload) —
 /// see `docs/scene-graph.md`.
 ///
@@ -58,8 +59,11 @@ use crate::objects::Payload;
 /// skips indexed geometry), so the closing segment needs its own last vertex
 /// carrying the loop's total length rather than reusing vertex `0` at
 /// distance `0`.
-#[derive(Clone)]
 pub struct Line {
+    /// Per-object weights shared with the animation binding.
+    pub morph_target_influences: Rc<RefCell<Vec<f64>>>,
+    /// Morph attribute names (or numeric fallbacks) and their indices.
+    pub morph_target_dictionary: Vec<(String, usize)>,
     /// `Line.geometry`.
     pub geometry: Rc<BufferGeometry>,
     /// `Line.material`.
@@ -72,7 +76,32 @@ pub struct Line {
     pub is_line_segments: bool,
 }
 
+// Keep weights independent across glTF scenes sharing the same geometry.
+impl Clone for Line {
+    fn clone(&self) -> Self {
+        Self {
+            geometry: self.geometry.clone(),
+            material: self.material.clone(),
+            materials: self.materials.clone(),
+            is_line_segments: self.is_line_segments,
+            morph_target_influences: Rc::new(RefCell::new(
+                self.morph_target_influences.borrow().clone(),
+            )),
+            morph_target_dictionary: self.morph_target_dictionary.clone(),
+        }
+    }
+}
+
 impl Line {
+    /// `Line.updateMorphTargets()` resets the weights and target names.
+    pub fn update_morph_targets(&mut self) {
+        super::mesh::update_morph_targets(
+            &self.geometry,
+            &mut self.morph_target_influences.borrow_mut(),
+            &mut self.morph_target_dictionary,
+        );
+    }
+
     /// `new Line( geometry, material )`.
     ///
     /// three.js defaults the material to `new LineBasicMaterial()`, which under
@@ -287,12 +316,16 @@ impl Line {
             },
             ..Default::default()
         };
-        object.payload = Payload::Line(Self {
+        let mut drawable = Self {
+            morph_target_influences: Default::default(),
+            morph_target_dictionary: Vec::new(),
             geometry,
             material,
             materials,
             is_line_segments,
-        });
+        };
+        drawable.update_morph_targets();
+        object.payload = Payload::Line(drawable);
         object.into_node()
     }
 }

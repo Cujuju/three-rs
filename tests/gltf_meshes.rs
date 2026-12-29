@@ -265,16 +265,14 @@ impl Dump {
         }
         if let Some(primitive) = gltf.primitive(node) {
             let influences = primitive.morph_target_influences.borrow().clone();
-            if o.payload.is_mesh() {
-                assert_eq!(o.payload.morph_target_influences(), influences);
-            }
-            if let Some(mesh) = o.payload.mesh() {
-                let names = match &o.payload {
-                    Payload::SkinnedMesh(skin) => &skin.morph_target_dictionary,
-                    _ => &mesh.morph_target_dictionary,
-                };
-                assert_eq!(names, &primitive.morph_target_dictionary);
-            }
+            assert_eq!(o.payload.morph_target_influences(), influences);
+            let names = match &o.payload {
+                Payload::SkinnedMesh(skin) => &skin.morph_target_dictionary,
+                Payload::Points(points) => &points.morph_target_dictionary,
+                Payload::Line(line) => &line.morph_target_dictionary,
+                _ => &o.payload.mesh().unwrap().morph_target_dictionary,
+            };
+            assert_eq!(names, &primitive.morph_target_dictionary);
             let dictionary: BTreeMap<_, _> =
                 primitive.morph_target_dictionary.iter().cloned().collect();
             out["influences"] = json!(influences);
@@ -782,10 +780,11 @@ fn a_weights_track_animates_only_its_own_clone() {
             "targets": [{ "POSITION": position }]
         })
     };
+    const MODES: [usize; 5] = [4, 0, 1, 2, 3];
     let glb = asset.glb(json!({
         "scene": 0,
         "scenes": [{ "nodes": [0, 1] }, { "nodes": [1] }, { "nodes": [0, 1] }],
-        "meshes": [{ "name": "Face", "primitives": [primitive(4), primitive(0), primitive(3)] }],
+        "meshes": [{ "name": "Face", "primitives": MODES.map(primitive) }],
         "nodes": [{ "mesh": 0 }, { "mesh": 0 }],
         "animations": [{
             "samplers": [{ "input": time, "output": output }],
@@ -799,11 +798,18 @@ fn a_weights_track_animates_only_its_own_clone() {
         let primitives = children.iter().flat_map(|node| node.children().to_vec());
         primitives
             .map(|node| gltf.primitive(&node).unwrap())
-            .map(|primitive| primitive.morph_target_influences.borrow()[0])
+            .map(|primitive| {
+                let weights = primitive.morph_target_influences.borrow();
+                let node = primitive.node.borrow();
+                if node.is_points() || node.is_line() {
+                    assert_eq!(node.payload.morph_target_influences(), *weights);
+                }
+                weights[0]
+            })
             .collect()
     };
-    let still = [0.0; 3];
-    let moved = [0.75; 3];
+    let still = [0.0; MODES.len()];
+    let moved = [0.75; MODES.len()];
     let before = [
         [still, still].concat(),
         still.to_vec(),

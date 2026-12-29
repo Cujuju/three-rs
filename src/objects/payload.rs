@@ -427,13 +427,11 @@ impl Payload {
         }
     }
 
-    /// `Mesh.morphTargetInfluences`. A `Line` has the field in three.js too, but
-    /// nothing on the ladder morphs one, so it is always empty here. A
-    /// `SkinnedMesh` keeps its influences behind an `Rc<RefCell<…>>` — the
-    /// animation binding writes into them from outside — so this returns a
-    /// value rather than a borrow.
+    /// Snapshot the current weights for a draw, including animation writes.
     pub fn morph_target_influences(&self) -> Vec<f64> {
         match self {
+            Payload::Line(line) => line.morph_target_influences.borrow().clone(),
+            Payload::Points(points) => points.morph_target_influences.borrow().clone(),
             Payload::SkinnedMesh(skin) => skin.morph_target_influences.borrow().clone(),
             _ => match self.mesh() {
                 Some(mesh) => mesh.morph_target_influences.clone(),
