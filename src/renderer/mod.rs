@@ -2833,10 +2833,12 @@ impl Renderer {
             });
             // The target scene updates attached subtrees in with_scene_camera.
             if !attached {
-                if let Some(parent) = root.parent() {
+                let parent = root.parent();
+                if let Some(parent) = &parent {
                     parent.update_world_matrix(true, false);
                 }
-                root.update_matrix_world(false);
+                // A changed ancestor also moves a root with a fixed local matrix.
+                root.update_matrix_world(parent.is_some());
             }
         }
         let camera = camera.into_scene_camera();
