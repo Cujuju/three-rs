@@ -1890,3 +1890,75 @@ fn compile_uploads_sampled_mip_chains() {
     assert_eq!(renderer.info().build.textures_uploaded, 0);
     assert_eq!(renderer.info().build.pipelines_built, 0);
 }
+
+#[test]
+fn compile_same_scene_pass_supplies_attachments_to_downstream_quads() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, camera) = plane_scene(0);
+    let scene = Rc::new(RefCell::new(scene));
+    let camera = Rc::new(RefCell::new(camera));
+    let source = pass(scene.clone(), camera.clone());
+    let effect = three_rs::nodes::display::rtt(source.texture_node("output"));
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(effect.node().xyz());
+    scene.borrow().add(&Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        material,
+    ));
+    renderer.compile(&scene.borrow(), &camera);
+    assert!(renderer.info().render.calls > 0);
+}
+
+#[test]
+fn compile_object_projects_detached_shadow_casters() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    renderer.shadow_map_enabled = true;
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    scene.remove(&mesh);
+    mesh.borrow_mut().cast_shadow = true;
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 1.0);
+    light.borrow_mut().position.set(1.0, 1.0, 4.0);
+    light.borrow_mut().cast_shadow = true;
+    scene.add(&light);
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| {});
+    scene.add(&mesh);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn compile_object_respects_matrix_overrides() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    scene.remove(&mesh);
+    mesh.borrow_mut().update_matrix_world_override = Some(Rc::new(|node, force| {
+        node.borrow_mut().position.x = 100.0;
+        node.update_matrix_world_base(force);
+    }));
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| panic!("off screen"));
+}
+
+#[test]
+fn compile_object_counts_attached_lights_once() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    scene.remove(&scene.children()[0]);
+    let group = three_rs::objects::Group::new();
+    group.add(&DirectionalLight::new(Color::from_hex(0xffffff), 1.0));
+    group.add(&Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff)),
+    ));
+    scene.add(&group);
+    renderer.compile_object(&group, &mut camera, &scene, |_, _| {});
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
