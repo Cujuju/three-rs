@@ -5764,7 +5764,10 @@ inside the loop stays inside, and a cacheable expression can still be inlined.
 `intent_arrays` checks both conditions. An `ArrayNode` inherits
 `Node.isCacheable()`, so a single intent reads the current elements on each
 iteration. A second intent wraps an uncacheable `VarNode`. It captures the
-array only if an element can change, as in `NodeBuilder.isDeterministic()`.
+array only if an element is non-deterministic. `NodeBuilder.isDeterministic()`
+unwraps one intent per call and checks each element recursively. In
+`intent_triple`, the outer intent checks two nested intents. One remains
+after unwrapping, so three captures even an array of constants.
 
 The `intent_*`, `isolate_siblings` and `isolate_reentry_*` fixtures use
 `src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled
